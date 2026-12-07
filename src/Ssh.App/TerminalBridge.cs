@@ -107,6 +107,16 @@ public sealed class VtModes
     /// <summary>Starts a new output chunk's check for normal-screen text.</summary>
     public void ResetPrintedOnNormalScreen() => PrintedOnNormalScreen = false;
 
+    /// <summary>
+    /// Whether the last feed saw a BEL in the ground state: a bell. A BEL that
+    /// ends an OSC string (a title, a link) or sits inside a DCS, SOS, PM or APC
+    /// string does not count. <see cref="ResetRang"/> starts the check for a chunk.
+    /// </summary>
+    public bool Rang { get; private set; }
+
+    /// <summary>Starts a new output chunk's bell check.</summary>
+    public void ResetRang() => Rang = false;
+
     public void Feed(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
@@ -122,6 +132,11 @@ public sealed class VtModes
                 {
                     int escape = rest.IndexOf('\u001b');
                     ReadOnlySpan<char> plain = escape < 0 ? rest : rest[..escape];
+                    if (plain.Contains('\a'))
+                    {
+                        Rang = true;
+                    }
+
                     if (!AlternateScreen && PrintsSomething(plain))
                     {
                         PrintedOnNormalScreen = true;
@@ -187,9 +202,16 @@ public sealed class VtModes
             {
                 _state = State.Ground;
             }
-            else if (_state == State.Osc && c == '\a')
+            else if (c == '\a')
             {
-                _state = State.Ground;
+                if (_state == State.Ground)
+                {
+                    Rang = true;
+                }
+                else if (_state == State.Osc)
+                {
+                    _state = State.Ground;
+                }
             }
 
             return;
@@ -642,6 +664,12 @@ public sealed class TerminalBridge : ITerminalConnection
     /// </summary>
     public event Action? ActivityArrived;
 
+    /// <summary>
+    /// A chunk carried a bell (a BEL the parser saw in its ground state). Raised
+    /// on the session's reader thread; text the app shows itself never raises it.
+    /// </summary>
+    public event Action? BellRang;
+
     /// <summary>The control's grid changed: columns, rows.</summary>
     public event Action<uint, uint>? Resized;
 
@@ -670,14 +698,22 @@ public sealed class TerminalBridge : ITerminalConnection
             ArrayPool<char>.Shared.Return(chars);
         }
 
+        bool rang;
         lock (_showGate)
         {
             Modes.ResetPrintedOnNormalScreen();
+            Modes.ResetRang();
             ShowCore(text);
+            rang = Modes.Rang;
             if (Modes.PrintedOnNormalScreen && Interlocked.Exchange(ref _activity, 1) == 0)
             {
                 ActivityArrived?.Invoke();
             }
+        }
+
+        if (rang)
+        {
+            BellRang?.Invoke();
         }
     }
 

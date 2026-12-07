@@ -77,6 +77,7 @@ public partial class SettingsPage : UserControl
         Fill(TerminalFontCombo, settings.TerminalFont);
         TabTitleCombo.SelectedIndex = (int)settings.TabTitle;
         ColorSchemeCombo.SelectedIndex = (int)settings.ColorScheme;
+        BellCombo.SelectedIndex = (int)settings.Bell;
         Fill(TabFontCombo, settings.TabFont, InstalledFonts.All);
         TabFontWidthCombo.SelectedIndex = (int)settings.TabFontWidth;
         CursorShapeCombo.SelectedIndex = (int)settings.CursorShape;
@@ -168,6 +169,7 @@ public partial class SettingsPage : UserControl
             TabFontWidth = TabFontWidthCombo.SelectedIndex >= 0 ? (TabFontWidth)TabFontWidthCombo.SelectedIndex : TabFontWidth.Condensed,
             CursorShape = CursorShapeCombo.SelectedIndex >= 0 ? (CursorShape)CursorShapeCombo.SelectedIndex : CursorShape.Block,
             ColorScheme = ColorSchemeCombo.SelectedIndex >= 0 ? (ColorScheme)ColorSchemeCombo.SelectedIndex : ColorScheme.Xterm,
+            Bell = BellCombo.SelectedIndex >= 0 ? (Bell)BellCombo.SelectedIndex : Bell.Flash,
             CursorBlink = CursorBlinkCheck.IsChecked == true,
         };
         if (!AppSettings.TryValidate(settings, out string error))

@@ -473,4 +473,26 @@ public sealed class TerminalBridgeTests
             System.Runtime.InteropServices.NativeLibrary.TryGetExport(native, "TerminalGetSelection", out _),
             "TerminalGetSelection");
     }
+
+    [TestMethod]
+    public void A_bell_rings_only_outside_strings()
+    {
+        var modes = new VtModes();
+        modes.Feed("hello\a");
+        Assert.IsTrue(modes.Rang, "a plain BEL rings");
+
+        modes.ResetRang();
+        modes.Feed("\u001b]0;my title\a");
+        Assert.IsFalse(modes.Rang, "a BEL that ends a title does not ring");
+        modes.Feed("\u001b]8;;https://example.com\aLINK\u001b]8;;\a");
+        Assert.IsFalse(modes.Rang, "OSC 8 link BELs do not ring");
+        modes.Feed("\u001bPq\a\u001b\\");
+        Assert.IsFalse(modes.Rang, "a BEL inside a DCS string does not ring");
+        modes.Feed("\u001b]0;split");
+        modes.Feed("\a");
+        Assert.IsFalse(modes.Rang, "a title's BEL in the next chunk does not ring");
+
+        modes.Feed("\u001b[?1049h\a");
+        Assert.IsTrue(modes.Rang, "the alternate screen rings too");
+    }
 }

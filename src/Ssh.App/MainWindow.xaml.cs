@@ -1254,7 +1254,7 @@ public partial class MainWindow : Window
     /// from an overlay being typed in.
     /// </summary>
     private bool QuestionBlocked(Question question) =>
-        !IsEnabled ||
+        (!IsEnabled && !question.AllowOverModal) ||
         (question.Source == QuestionSource.App && !question.WasShown && AnyOverlayHasKeyboard());
 
     private bool AnyOverlayHasKeyboard() =>
@@ -1970,6 +1970,7 @@ public partial class MainWindow : Window
             ShowTabItem(menu, "TabMenuSeparator1", false);
             ShowTabItem(menu, "TabMenuSeparator2", false);
             ShowTabItem(menu, "TabMenuDuplicate", false);
+            ShowTabItem(menu, "TabMenuEditSession", false);
             ShowTabItem(menu, "TabMenuClose", true);
             ShowTabItem(menu, "TabMenuSeparator3", menuButton && hasTab);
             ShowTabItem(menu, "TabMenuSettings", menuButton);
@@ -1988,6 +1989,7 @@ public partial class MainWindow : Window
         ShowTabItem(menu, "TabMenuSeparator1", (copy || paste || selectAll || find || forwardsVisible || files) && reset);
         ShowTabItem(menu, "TabMenuSeparator2", copy || paste || selectAll || find || forwardsVisible || files || reset);
         ShowTabItem(menu, "TabMenuDuplicate", tab);
+        ShowTabItem(menu, "TabMenuEditSession", tab && !(view!.IsConnecting && !view.HasConnected));
         ShowTabItem(menu, "TabMenuClose", tab);
         ShowTabItem(menu, "TabMenuSeparator3", menuButton && hasTab);
         ShowTabItem(menu, "TabMenuSettings", menuButton);
@@ -2156,6 +2158,14 @@ public partial class MainWindow : Window
         if (ViewFromMenu(sender) is { } view)
         {
             DuplicateTab(view);
+        }
+    }
+
+    private void EditSessionMenu_Click(object sender, RoutedEventArgs e)
+    {
+        if (ActivateFromMenu(sender) is { } view)
+        {
+            view.ShowForm();
         }
     }
 

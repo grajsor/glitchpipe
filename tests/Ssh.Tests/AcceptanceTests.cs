@@ -1233,7 +1233,8 @@ public sealed partial class AcceptanceTests
     [TestMethod]
     public async Task A_background_tab_shows_new_output()
     {
-        (AppDriver app, Term first) = await ConnectedAsync();
+        string bellTrace = Path.Combine(_directory, "bell.trace");
+        (AppDriver app, Term first) = await ConnectedAsync(new Dictionary<string, string> { ["SSH_BELL_TRACE"] = bellTrace });
         await using (app)
         {
             app.Invoke("NewTabButton");
@@ -1291,6 +1292,27 @@ public sealed partial class AcceptanceTests
             await WaitActiveAsync(app, second);
             await AppDriver.PauseAsync((int)TimeSpan.FromSeconds(6).TotalMilliseconds);
             Assert.AreEqual("off", app.Pills()[0].Current.ItemStatus, "htop's redraws are not activity");
+
+            // A bell on the alternate screen (htop is still up in A) while B is
+            // active marks A's pill, and does not flash a tab that is not shown.
+            AppDriver.Click(app.Pills()[0]);
+            await WaitActiveAsync(app, first);
+            await first.TypeAsync("q"); // htop ends
+            await first.RunAsync("tput smcup; sleep 3; printf '\\a'; sleep 20; tput rmcup");
+            AppDriver.Click(app.Pills()[1]);
+            await WaitActiveAsync(app, second);
+            await AppDriver.WaitAsync(() => app.Pills()[0].Current.ItemStatus == "off · bell", TimeSpan.FromSeconds(10), "a bell on the alternate screen marks the background tab");
+            Assert.IsTrue(app.Pills()[0].FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "TabBellMark")) is { Current.IsOffscreen: false }, "the bell mark shows");
+            StringAssert.Contains(File.ReadAllText(bellTrace), " · mark", "the trace has the mark");
+            Assert.IsFalse(File.ReadAllText(bellTrace).Contains(" · flash", StringComparison.Ordinal), "a background tab does not flash");
+
+            await second.RunAsync("printf '\\a'");
+            await AppDriver.WaitAsync(() => File.ReadAllText(bellTrace).Contains(" · flash", StringComparison.Ordinal), Short, "the active tab flashes (the default)");
+            Assert.IsFalse(File.ReadAllText(bellTrace).Contains(" · beep", StringComparison.Ordinal), "flash is silent");
+
+            AppDriver.Click(app.Pills()[0]);
+            await WaitActiveAsync(app, first);
+            await AppDriver.WaitAsync(() => app.Pills()[0].Current.ItemStatus == "on", Short, "looking clears the bell");
 
             // + opens the dialog; no unconnected tab is made.
             app.Invoke("NewTabButton");
@@ -3170,12 +3192,13 @@ public sealed partial class AcceptanceTests
                 "auth": "password", "protocol": "rdp", "rdp": {} } ] }
             """);
         AppDriver.SavePasswordFor(_directory, $"rdp:sshtest@{FixtureHost.Address}:3390", Password);
-        await using AppDriver app = await StartAsync();
+        string rdpTrace = Path.Combine(_directory, "rdp-trace.txt");
+        await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_RDP_TRACE"] = rdpTrace });
         await app.OpenSavedAsync("a");
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
 
         (IntPtr menu, AutomationElement root, string[] items) = await TabMenuAsync(app);
-        Assert.AreEqual("Paste|Select All|Find…|Forwards…|Files (SFTP)|Reset Screen and Scrollback|Duplicate Tab|Close Tab|Settings|About", string.Join('|', items), "the connected tab's items");
+        Assert.AreEqual("Paste|Select All|Find…|Forwards…|Files (SFTP)|Reset Screen and Scrollback|Duplicate Tab|Edit Session…|Close Tab|Settings|About", string.Join('|', items), "the connected tab's items");
         int separators = root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Separator)).Count;
         Assert.AreEqual(3, separators, "separators around Reset and before Settings");
         await CloseTabMenuAsync(app, menu);
@@ -3186,7 +3209,7 @@ public sealed partial class AcceptanceTests
         (double x, double y) = page.CellCenter("MenuCopyWord", 3);
         await page.DoubleClickAsync(x, y);
         (menu, _, items) = await TabMenuAsync(app);
-        Assert.AreEqual("Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Reset Screen and Scrollback|Duplicate Tab|Close Tab|Settings|About", string.Join('|', items), "a selection adds Copy");
+        Assert.AreEqual("Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Reset Screen and Scrollback|Duplicate Tab|Edit Session…|Close Tab|Settings|About", string.Join('|', items), "a selection adds Copy");
         await CloseTabMenuAsync(app, menu);
 
         // No unconnected tab or RDP form exists any more: the form is a
@@ -3225,10 +3248,36 @@ public sealed partial class AcceptanceTests
             () => app.Text("StatusLine").StartsWith("connected · rdp · ", StringComparison.Ordinal),
             TimeSpan.FromSeconds(30),
             "the RDP tab connects");
-        (menu, _, items) = await TabMenuAsync(app);
-        Assert.AreEqual("Duplicate Tab|Close Tab|Settings|About", string.Join('|', items), "an RDP tab has only the tab items");
-        await CloseTabMenuAsync(app, menu);
         string rdpTitle = app.PillTitle(0);
+        (menu, _, items) = await TabMenuAsync(app);
+        Assert.AreEqual("Duplicate Tab|Edit Session…|Close Tab|Settings|About", string.Join('|', items), "an RDP tab has only the tab items");
+        await CloseTabMenuAsync(app, menu);
+
+        // Edit Session on the connected RDP tab: Reconnect uses the form, so
+        // the clipboard setting it now carries is what the new connect has.
+        (menu, _, _) = await TabMenuAsync(app);
+        AppDriver.Click(await app.WaitMenuItemAsync("Edit Session…", Short));
+        await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "the menu closes before Edit Session");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null, Short, "Edit Session opens the RDP form");
+        Assert.AreEqual(ToggleState.On, ToggleOf(app, "RdpClipboardCheck"), "the rdp row starts with the clipboard shared");
+        Toggle(app, "RdpClipboardCheck");
+        app.Invoke("ConnectButton");
+        Assert.AreEqual($"reconnect {rdpTitle} with these settings?", await app.WaitConfirmAsync("the RDP reconnect question"), "RDP Connect asks first");
+        app.ConfirmYes();
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "Reconnect closes the form");
+        await AppDriver.WaitAsync(
+            () => TraceCount(rdpTrace, " connect ") >= 2,
+            TimeSpan.FromSeconds(30),
+            "the RDP reconnect starts");
+        // The certificate pin counts for its own connection, so a new connect asks again.
+        await app.AnswerRdpCertificateAsync(TimeSpan.FromSeconds(30));
+        await AppDriver.WaitAsync(
+            () => TraceLineCount(TraceText(rdpTrace), "connected") >= 2,
+            TimeSpan.FromSeconds(30),
+            "the RDP tab reconnects");
+        StringAssert.EndsWith(LastTraceLine(rdpTrace, " connect ").TrimEnd(), " clipboard=off", "the reconnect used the form's clipboard setting");
+        Assert.IsTrue(TraceLineCount(TraceText(rdpTrace), "clipboard=on") >= 1, $"the first connect had it on:\n{TraceText(rdpTrace)}");
+
         AppDriver.Click(app.CloseTabButtons()[0]);
         Assert.AreEqual($"close {rdpTitle}?", await app.WaitConfirmAsync());
         app.ConfirmYes();
@@ -4517,6 +4566,10 @@ public sealed partial class AcceptanceTests
         CollectionAssert.AreEqual(Wake.MagicPacket("9c:6b:00:86:08:9e"), received.Buffer, "the magic packet for the session's MAC");
         Assert.AreEqual(0, app.SshConnects(sleepy), "no connection before the port answers");
 
+        (IntPtr waking, _, string[] wakingItems) = await TabMenuAsync(app);
+        CollectionAssert.DoesNotContain(wakingItems, "Edit Session…", "a tab still connecting has no Edit Session");
+        await CloseTabMenuAsync(app, waking);
+
         // The host wakes: the relay starts listening on its port.
         await using var relay = new TcpRelay(2222, listenPort: sleepy);
 
@@ -5220,6 +5273,21 @@ public sealed partial class AcceptanceTests
         app.SelectCombo("TerminalCombo", "xterm");
         app.Invoke("SaveConnectButton");
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "Save & Connect");
+        (IntPtr editMenu, _, _) = await TabMenuAsync(app);
+        AppDriver.Click(await app.WaitMenuItemAsync("Edit Session…", Short));
+        await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(editMenu), Short, "the menu closes before Edit Session");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null, Short, "Edit Session opens the form on a connected tab");
+        Assert.AreEqual("lab", app.Value("FormName"), "the tab's own session");
+        app.Invoke("SaveSessionButton");
+        await AppDriver.WaitAsync(() => app.Text("MessageLine").EndsWith(" · the font changes now, the rest at the next connect", StringComparison.Ordinal), Short, "Save says when it applies");
+        app.Invoke("ConnectButton");
+        Assert.AreEqual("reconnect lab with these settings?", await app.WaitConfirmAsync("the reconnect question"), "Connect asks first");
+        app.ConfirmCancel();
+        await AppDriver.WaitAsync(() => !app.IsShown("ConfirmCancelButton"), Short, "Cancel");
+        Assert.IsNotNull(app.Find("ConnectDialog"), "Cancel keeps the form");
+        StringAssert.StartsWith(app.Text("StatusLine"), "connected", "and the connection");
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "Escape closes the form");
         using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath)))
         {
             JsonElement row = document.RootElement.GetProperty("sessions")[0];
@@ -5237,6 +5305,23 @@ public sealed partial class AcceptanceTests
         Term page = await app.ActiveTerminalAsync();
         await page.RunAsync("echo form-$TERM");
         await page.WaitForAsync("form-xterm");
+
+        // Connect on a connected tab, answered Yes: the tab reconnects with the
+        // form as it stands (not saved, so the saved row keeps xterm).
+        (IntPtr againMenu, _, _) = await TabMenuAsync(app);
+        AppDriver.Click(await app.WaitMenuItemAsync("Edit Session…", Short));
+        await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(againMenu), Short, "the menu closes before Edit Session");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null, Short, "Edit Session opens the form again");
+        app.SelectCombo("TerminalCombo", "xterm-direct");
+        app.Invoke("ConnectButton");
+        Assert.AreEqual("reconnect lab with these settings?", await app.WaitConfirmAsync("the reconnect question"), "Connect asks first");
+        app.ConfirmYes();
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "Reconnect closes the form");
+        page = await app.ActiveTerminalAsync();
+        await page.WaitForAsync("[reconnected after", Short);
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects again");
+        await page.RunAsync("echo form-$TERM");
+        await page.WaitForAsync("form-xterm-direct");
         await app.ExitAsync();
 
         // Back on the connect screen: the drawer's Edit fills the form; Connect

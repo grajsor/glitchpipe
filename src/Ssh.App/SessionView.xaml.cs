@@ -106,6 +106,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private Brush _badgeBrush = Brushes.Gray;
     private bool _hasBadge;
     private bool _hasActivity;
+    private bool _hasBell;
     private bool _showsQuestionMark;
     private string _pillQuestion = string.Empty;
     private bool _isActive;
@@ -317,6 +318,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _login = new LoginPrompt(_bridge.Show);
         _bridge.InputWithoutSession += OnInputWithoutSession;
         _bridge.ActivityArrived += OnActivityArrived;
+        _bridge.BellRang += OnBellRang;
 
         LoadRecent();
         RefreshKeys();
@@ -393,11 +395,16 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 ResetActivity();
 
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PillStatus)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ShowsBellMark)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ShowsActivityMarkNow)));
             }
         }
     }
 
     public bool IsConnected => _connected;
+
+    /// <summary>True while a connect runs; a tab's first connect has no Edit Session….</summary>
+    internal bool IsConnecting => _connecting;
 
     /// <summary>The SSH terminal is showing, connected or after the connection was lost.</summary>
     internal bool TerminalShowing => _terminal is not null;
@@ -947,6 +954,30 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>The mark is for a connected SSH tab; RDP and every other state show their word.</summary>
     public bool ShowsActivityMark => _connected && _rdpView is null;
 
+    /// <summary>A bell rang while this tab was not active; looking at the tab clears it.</summary>
+    public bool HasBell
+    {
+        get => _hasBell;
+        private set
+        {
+            if (Set(ref _hasBell, value))
+            {
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PillStatus)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ShowsBellMark)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ShowsActivityMarkNow)));
+            }
+        }
+    }
+
+    /// <summary>The bell mark shows on a background connected SSH tab that rang.</summary>
+    public bool ShowsBellMark => ShowsActivityMark && HasBell && !IsActive;
+
+    /// <summary>The activity mark is hidden while the bell mark takes its 10 px slot.</summary>
+    public bool ShowsActivityMarkNow => ShowsActivityMark && !ShowsBellMark;
+
+    /// <summary>The area a bell's flash covers: the terminal's own surface.</summary>
+    internal FrameworkElement BellArea => TerminalHost;
+
     /// <summary>
     /// This tab's question state (PLAN.md 7): "" when none, "question open"
     /// when its question is on the card, "question waiting" when another
@@ -982,7 +1013,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 status += $" · {_stateWord}";
             }
 
-            if (!IsActive && HasActivity)
+            if (!IsActive && HasBell)
+            {
+                status += " · bell";
+            }
+            else if (!IsActive && HasActivity)
             {
                 status += " · new output";
             }
@@ -2340,6 +2375,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return;
         }
 
+        if (IsConnected)
+        {
+            // The save is done; replacing a live connection is asked first.
+            AskReconnect();
+            return;
+        }
+
         // Save & Connect connects as Open does: the form closes at once, and
         // the tab carries progress, questions and failure (_connectFromForm is
         // also what decides where a question is asked).
@@ -2458,6 +2500,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         catch (Win32Exception ex)
         {
             message = $"saved {session.Name}, but {ex.Message}";
+        }
+
+        if (IsConnected)
+        {
+            message += " · the font changes now, the rest at the next connect";
         }
 
         _linkedSession = session;
@@ -2726,17 +2773,96 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     private async void ConnectButton_Click(object sender, RoutedEventArgs e)
     {
-        _connectFromForm = true;
         if (IsPending)
         {
+            _connectFromForm = true;
             ConnectRequested?.Invoke();
             return;
         }
 
-        if (!IsConnected)
+        if (IsConnected)
         {
-            _ = await ConnectAsync();
+            // A live connection is only replaced once the user agrees.
+            AskReconnect();
+            return;
         }
+
+        _connectFromForm = true;
+        _ = await ConnectAsync();
+    }
+
+    /// <summary>
+    /// Connect or Save &amp; Connect on a connected tab: the tab's question asks
+    /// before the live connection is replaced. Cancel changes nothing; Reconnect
+    /// closes the form and connects again in this tab as Reconnect does.
+    /// </summary>
+    private void AskReconnect()
+    {
+        if (Window.GetWindow(this) is not MainWindow window)
+        {
+            return;
+        }
+
+        _ = window.Ask(new Question
+        {
+            Text = $"reconnect {TabTitle} with these settings?",
+            Action = "Reconnect",
+            OnYes = () => _ = ReconnectNowAsync(),
+            Tab = this,
+            Source = QuestionSource.User,
+            AllowOverModal = true,
+        });
+    }
+
+    /// <summary>Reconnect on demand: drop the live session, then connect again in this tab.</summary>
+    private async Task ReconnectNowAsync()
+    {
+        _connectFromForm = false;
+        HideForm();
+        if (IsRdp)
+        {
+            // The question says "with these settings": read the form as Connect does.
+            string formName = FormName.Text.Trim() is { Length: > 0 } typed ? typed : "tab";
+            if (!TryReadForm(formName, out SavedSession rdpSession, out string rdpError))
+            {
+                ShowForm();
+                ShowMessage(rdpError, "Bad");
+                return;
+            }
+
+            DisposeRdpView();
+            _connected = false;
+            ResetActivity();
+            RefreshActivityMark();
+            ShowStatusLinks(false);
+            _ = await ConnectRdpAsync(rdpSession);
+            return;
+        }
+
+        Session? old = _session;
+        if (old is not null)
+        {
+            // This end is the app's own: the tab is not ending, it is reconnecting.
+            old.Closed -= OnSessionClosed;
+            old.ForwardsChanged -= OnForwardsChanged;
+        }
+
+        _session = null;
+        _bridge.Session = null;
+        _connected = false;
+        if (old is not null)
+        {
+            await DisposeSessionAsync(old);
+        }
+
+        ResetActivity();
+        RefreshActivityMark();
+        ResetTerminalModes();
+        _awaitingReconnect = true;
+        _lostAt = DateTime.UtcNow;
+        _retryAttempt = 0;
+        ShowStatusLinks(false);
+        await RetryAsync();
     }
 
     /// <summary>The owner made this view a tab: connect now, as the form's Connect does while the dialog stays open.</summary>
@@ -6454,6 +6580,37 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     }
 
     /// <summary>
+    /// The session's reader thread says a chunk carried a bell. The setting's
+    /// actions and the mark run on the UI thread; the reader thread only queues
+    /// one item per ringing chunk (PLAN.md 6 "Output path").
+    /// </summary>
+    private void OnBellRang()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Normal, () =>
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            if (!IsActive)
+            {
+                HasBell = true;
+            }
+
+            if ((Window.GetWindow(this) ?? OwnerWindow) is { } window)
+            {
+                BellSignal.Ring(window, this, IsActive);
+            }
+        });
+    }
+
+    /// <summary>
     /// No news on the tab. An active tab marks its output seen, so a flood in
     /// the tab being watched raises nothing; any other tab is cleared, so its
     /// next normal-screen output lights it.
@@ -6461,6 +6618,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private void ResetActivity()
     {
         HasActivity = false;
+        HasBell = false;
         if (IsActive)
         {
             _bridge.MarkActivitySeen();
@@ -6472,8 +6630,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     }
 
     /// <summary>The mark follows connecting, disconnecting and the RDP surface.</summary>
-    private void RefreshActivityMark() =>
+    private void RefreshActivityMark()
+    {
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ShowsActivityMark)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ShowsBellMark)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ShowsActivityMarkNow)));
+    }
 
     private void OnSessionClosed(string reason)
     {
@@ -6836,10 +6998,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             "Ok" => OkBrush,
             _ => DimBrush,
         };
-        if (IsConnected && text.Length > 0)
+        if (IsConnected && text.Length > 0 && !IsFormShown)
         {
-            // The message line is hidden while connected; the status line
-            // shows it until the next status update.
+            // No form is on screen while connected: the message line is hidden,
+            // and the status line shows the text until the next status update.
             SetStatus(text, brush);
             return;
         }

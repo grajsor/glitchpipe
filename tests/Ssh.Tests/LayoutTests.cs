@@ -565,11 +565,11 @@ public sealed class LayoutTests
         AssertStartsAtValueEdgeIn(
             app,
             "SettingsDialog",
-            "InterfaceFontCombo", "TerminalFontCombo", "TabTitleCombo", "ColorSchemeCombo", "TabFontCombo", "KeepAliveDefaultField",
+            "InterfaceFontCombo", "TerminalFontCombo", "TabTitleCombo", "ColorSchemeCombo", "BellCombo", "TabFontCombo", "KeepAliveDefaultField",
             "CompressionDefaultCombo", "WakeProgramField", "EditorField", "WordDelimitersField", "ClickDriftField", "RightClickPastesCheck",
             "EditMultiLinePasteCheck", "ScrollbackLinesField", "ScrollToBottomOnInputCheck", "AgentForwardingCheck");
         AssertSameWidth(app, Name, "InterfaceFontCombo");
-        AssertSameWidth(app, Choice, "TabTitleCombo", "TabFontWidthCombo", "CompressionDefaultCombo", "ColorSchemeCombo");
+        AssertSameWidth(app, Choice, "TabTitleCombo", "TabFontWidthCombo", "CompressionDefaultCombo", "ColorSchemeCombo", "BellCombo");
         AssertSameWidth(app, Number, "TerminalFontSizeField", "KeepAliveDefaultField", "ClickDriftField", "ScrollbackLinesField");
 
         double scale = Scale(app);
@@ -586,8 +586,8 @@ public sealed class LayoutTests
             Bounds(app, "EditMultiLinePasteCheck").Top - Bounds(app, "RightClickPastesCheck").Top,
             scale,
             "the two copy checkboxes are a checkbox row apart");
-        // Settings has eleven labels (the inline size/width sit right of the edge).
-        AssertLabelsNotClipped(app, "Cascadia Mono", "SettingsDialog", "InterfaceFontCombo", minLabels: 11);
+        // Settings has twelve labels (the inline size/width sit right of the edge).
+        AssertLabelsNotClipped(app, "Cascadia Mono", "SettingsDialog", "InterfaceFontCombo", minLabels: 12);
     }
 
     [TestCategory("Release")]

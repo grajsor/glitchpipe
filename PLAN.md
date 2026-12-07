@@ -285,6 +285,14 @@ state: `no connections`, **New Connection** and **Saved Sessions**.
 - **Save & Connect** saves, closes the dialog at once, then connects with what
   was typed as the drawer's Open connects: progress and any question show in
   the tab, and a failure ends the tab like Open's.
+- **On a connected tab:** the tab menu's `Edit Session…` opens the form again
+  for the tab's own session (on an SSH or RDP tab; not on a tab that is still
+  making its first connection). `Save` there saves and says ` · the font changes
+  now, the rest at the next connect`; `Connect` or `Save & Connect` asks
+  `reconnect <tab> with these settings?` (action `Reconnect`, Cancel the
+  default) instead of dropping the live connection. Cancel keeps the form and
+  the connection; Reconnect closes the form and connects again in the same tab
+  as the status line's `Reconnect` does.
 - **After a failure:** Connect's failures keep the dialog; a field that is
   waiting for an answer keeps the keyboard, otherwise `Connect` has it, so
   Enter tries again. Save & Connect's failure is the tab's: `failed`, the
@@ -1367,6 +1375,7 @@ settings are written to `%APPDATA%\ssh\settings.json`:
 | `cursorShape` | `block` | the terminal cursor: `block`, `underline` or `bar`; an unknown value reads as `block` and the rest of the file is kept |
 | `cursorBlink` | true | whether the cursor blinks; Windows' animation effects off always means steady |
 | `colorScheme` | xterm | the terminal's palette: `xterm`, `campbell`, `oneHalfDark`, `solarizedDark` or `tango`, shown as display names with a 16-colour strip under the `colours` row; a change repaints every open terminal; an unknown value reads as `xterm` and the rest of the file is kept |
+| `bell` | flash | what a bell from the remote does: `off`, `flash`, `beep` or `flashAndBeep`, shown as `off`, `flash`, `beep`, `flash and beep`; a BEL that ends a title, link or DCS string never rings; an unknown value reads as `flash` and the rest of the file is kept |
 | `keepAliveSeconds` | 30 | 0–3600, 0 off |
 | `compression` | false | |
 | `wakeProgram` | (empty) | a program that wakes a host (gowake); it gets `-mac`, `-check-host`, `-check-port` and `-skip-check`; empty sends the packet on this network |
@@ -1584,13 +1593,14 @@ defaults.
   (whether or not it is active). It has Copy (a selection), Paste (connected),
   Select All (a terminal), Find… (a terminal, 6), Forwards… (a connected SSH
   tab, 3.5), Files (a connected SSH tab, 7.1), a separator, Reset Screen and Scrollback (a terminal), a separator,
-  Duplicate Tab and Close Tab. It ends with a separator, Settings and About, also on a file
+  Duplicate Tab, Edit Session… and Close Tab. It ends with a separator, Settings and About, also on a file
   tab and with no tab (then it is only Settings and About, without the separator); a pill's own
   menu has no About. About opens a box with the app's name, who made it, the
   version, the build's date and time, and facts about the exe. Inapplicable items are collapsed, and separators
   collapse with the items around them. The items about what a tab shows (Copy,
-  Paste, Select All, Find…, Forwards…, Files, Reset Screen and Scrollback) make that
-  tab active first; Duplicate Tab and Close Tab act on it without switching.
+  Paste, Select All, Find…, Forwards…, Files, Reset Screen and Scrollback, Edit
+  Session…) make that tab active first; Duplicate Tab and Close Tab act on it
+  without switching.
   Escape closes either menu and gives the active terminal the keyboard. `Ctrl+Shift+T/W`,
   `Ctrl+Shift+D` to duplicate the active tab (nothing on a file tab),
   `Ctrl+Tab`, `Ctrl+Shift+Tab`, `Ctrl+Shift+PageUp/PageDown` to move the
@@ -1631,10 +1641,14 @@ defaults.
   depending on hue. Output that only reaches the alternate screen (vim, less,
   htop, tmux) does not count, and neither does text the app writes itself
   (`[connection lost …]`). The active tab never lights, because you are looking
-  at it; making a tab active clears its mark. A new, connecting, closed or
+  at it; making a tab active clears its mark. A tab that is not active and rang
+  shows a bell instead of the exclamation point (the same 10 px slot, `Acc`),
+  and its `ItemStatus` says ` · bell` instead of ` · new output`; making it
+  active clears it. A BEL that ends a title, an OSC 8 link or a DCS/SOS/PM/APC
+  string does not ring. A new, connecting, closed or
   failed tab, and an RDP tab, have no mark (their state word is enough). The
   pill's `ItemStatus` carries the state word and the mark: `on`, `off`,
-  `off · new output`, `off · asks`, `on · retrying`,
+  `off · new output`, `off · bell`, `off · asks`, `on · retrying`,
   `off · asks · new output`.
   The signal is raised once per transition by the terminal bridge's reader
   thread (6), so a flood in a background tab only queues one UI dispatch, and
