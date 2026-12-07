@@ -527,9 +527,40 @@ public sealed partial class AcceptanceTests
         Random.Shared.NextBytes(other);
         File.WriteAllText(app.KnownHostsPath, $"[{FixtureHost.Address}]:2222 ssh-ed25519 {Convert.ToBase64String(other)}\n");
 
-        _ = await app.ConnectAsync(Modern, password: Password, expectConnected: false);
-        StringAssert.StartsWith(app.Text("MessageLine"), $"host key changed for [{FixtureHost.Address}]:2222 — server sent ED25519 SHA256:");
-        StringAssert.Contains(app.Text("MessageLine"), ", stored SHA256:");
+        app.SetValue("TargetField", Modern);
+        app.SelectAuth("password");
+        app.SetValue("PasswordField", Password);
+        app.Invoke("ConnectButton");
+        string question = await app.WaitConfirmAsync("the replace question");
+        Assert.IsNull(app.Find("ConnectDialog"), "the form closed");
+        Assert.IsFalse(app.IsShown("TargetField"), "no form inline in the tab");
+        StringAssert.StartsWith(app.Text("StatusLine"), $"host key changed for [{FixtureHost.Address}]:2222 — server sent ED25519 SHA256:");
+        StringAssert.Contains(app.Text("StatusLine"), ", stored SHA256:");
+        StringAssert.EndsWith(AppDriver.PillText(app.Pills()[0]), "failed");
+        StringAssert.Contains(question, $"the host key of [{FixtureHost.Address}]:2222 changed · stored SHA256:");
+        StringAssert.EndsWith(question, "· replace the stored key?");
+        await app.WaitFocusAsync("ConfirmCancelButton", "Cancel is the default");
+        app.ConfirmCancel();
+        await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect") && app.IsShown("StatusEditSession"), Short, "Cancel leaves an ended tab");
+        Assert.IsFalse(app.IsShown("TargetField"), "still no form inline");
+        app.Invoke("StatusReconnect");
+        question = await app.WaitConfirmAsync("the question again after Reconnect");
+        StringAssert.EndsWith(question, "· replace the stored key?");
+        app.ConfirmYes();
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "Replace connects again");
+        string[] lines = File.ReadAllLines(app.KnownHostsPath);
+        Assert.AreEqual(1, lines.Length, "one line for the host");
+        Assert.IsFalse(lines[0].Contains(Convert.ToBase64String(other), StringComparison.Ordinal), "the old key is gone");
+        await app.ExitAsync();
+
+        // The legacy half needs a form again: the ended tab's own (added here;
+        // the old test went straight from one connect to the next).
+        app.Invoke("StatusEditSession");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null, Short, "the form on the ended tab");
+        await AppDriver.WaitAsync(() => app.Text("HostKeyState") == "host keys known · ED25519", Short, "the form says which keys are known");
+        app.Invoke("ForgetHostKeysButton");
+        await AppDriver.WaitAsync(() => !app.IsShown("HostKeyStateRow"), Short, "forgotten at once");
+        Assert.AreEqual(0, File.ReadAllLines(app.KnownHostsPath).Length, "known_hosts holds no line for the host");
         Assert.AreEqual(0, app.HostKeyPrompts);
 
         _ = await app.ConnectAsync(Legacy, password: Password, expectConnected: false);

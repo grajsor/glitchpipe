@@ -247,6 +247,75 @@ public sealed class KnownHosts
         ArgumentNullException.ThrowIfNull(keyBlob);
 
         string fullPath = System.IO.Path.GetFullPath(Path);
+        lock (_gate)
+        {
+            using (SafeFile.Lock(fullPath))
+            {
+                AppendLocked(fullPath, host, port, keyType, keyBlob);
+            }
+
+            _snapshot = null;
+        }
+    }
+
+    /// <summary>
+    /// Removes this host's entries of <paramref name="keyType"/> (every type
+    /// when it is null) and returns how many entries went. The same per-file
+    /// lock as <see cref="Append"/>, and the file is re-read under it: only the
+    /// host's own names go (plain or hashed; a pattern is not an entry of a
+    /// host and stays), a line naming several hosts keeps the others, and every
+    /// other line — comments and blank lines included — stays byte for byte.
+    /// <c>@revoked</c> and <c>@cert-authority</c> lines are never touched.
+    /// </summary>
+    public int Remove(string host, int port, string? keyType = null)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(host);
+        if (keyType is not null)
+        {
+            ArgumentException.ThrowIfNullOrEmpty(keyType);
+        }
+
+        string fullPath = System.IO.Path.GetFullPath(Path);
+        lock (_gate)
+        {
+            int removed;
+            using (SafeFile.Lock(fullPath))
+            {
+                removed = RemoveLocked(fullPath, host, port, keyType);
+            }
+
+            _snapshot = null;
+            return removed;
+        }
+    }
+
+    /// <summary>
+    /// This host's entry for one key type becomes <paramref name="keyBlob"/>:
+    /// the removal and the append happen under one lock, so no other window's
+    /// reader sees the host without a key (PLAN.md 2.1, 4.2).
+    /// </summary>
+    public void Replace(string host, int port, string keyType, byte[] keyBlob)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(host);
+        ArgumentException.ThrowIfNullOrEmpty(keyType);
+        ArgumentNullException.ThrowIfNull(keyBlob);
+
+        string fullPath = System.IO.Path.GetFullPath(Path);
+        lock (_gate)
+        {
+            using (SafeFile.Lock(fullPath))
+            {
+                _ = RemoveLocked(fullPath, host, port, keyType);
+                AppendLocked(fullPath, host, port, keyType, keyBlob);
+            }
+
+            _snapshot = null;
+        }
+    }
+
+    /// <summary>The append itself; the caller holds the file lock.</summary>
+    private static void AppendLocked(string fullPath, string host, int port, string keyType, byte[] keyBlob)
+    {
         string? directory = System.IO.Path.GetDirectoryName(fullPath);
         if (!string.IsNullOrEmpty(directory))
         {
@@ -256,38 +325,161 @@ public sealed class KnownHosts
         string entry = $"{LookupName(host, port)} {NormalizeKeyType(keyType)} {Convert.ToBase64String(keyBlob)}\n";
         string line = entry.TrimEnd('\n');
 
-        lock (_gate)
+        if (File.Exists(fullPath) &&
+            File.ReadLines(fullPath).Any(existing => string.Equals(existing.Trim(), line, StringComparison.Ordinal)))
         {
-            using (SafeFile.Lock(fullPath))
-            {
-                if (File.Exists(fullPath) &&
-                    File.ReadLines(fullPath).Any(existing => string.Equals(existing.Trim(), line, StringComparison.Ordinal)))
-                {
-                    return;
-                }
-
-                bool needsNewline = false;
-                if (File.Exists(fullPath) && new FileInfo(fullPath).Length > 0)
-                {
-                    using var reader = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-                    reader.Seek(-1, SeekOrigin.End);
-                    needsNewline = reader.ReadByte() != '\n';
-                }
-
-                using var stream = new FileStream(fullPath, FileMode.Append, FileAccess.Write, FileShare.Read, 4096, FileOptions.WriteThrough);
-                using var writer = new StreamWriter(stream, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-                if (needsNewline)
-                {
-                    writer.Write('\n');
-                }
-
-                writer.Write(entry);
-                writer.Flush();
-                stream.Flush(flushToDisk: true);
-                _snapshot = null;
-            }
+            return;
         }
+
+        bool needsNewline = false;
+        if (File.Exists(fullPath) && new FileInfo(fullPath).Length > 0)
+        {
+            using var reader = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            reader.Seek(-1, SeekOrigin.End);
+            needsNewline = reader.ReadByte() != '\n';
+        }
+
+        using var stream = new FileStream(fullPath, FileMode.Append, FileAccess.Write, FileShare.Read, 4096, FileOptions.WriteThrough);
+        using var writer = new StreamWriter(stream, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        if (needsNewline)
+        {
+            writer.Write('\n');
+        }
+
+        writer.Write(entry);
+        writer.Flush();
+        stream.Flush(flushToDisk: true);
     }
+
+    /// <summary>The removal itself; the caller holds the file lock.</summary>
+    private static int RemoveLocked(string fullPath, string host, int port, string? keyType)
+    {
+        if (!File.Exists(fullPath))
+        {
+            return 0;
+        }
+
+        string lookup = LookupName(host, port);
+        string? wantedType = keyType is null ? null : NormalizeKeyType(keyType);
+        // The file as text with a BOM kept as its character: only the lines this
+        // removes change, every other byte goes back as it came (PLAN.md 2.1).
+        string text = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetString(File.ReadAllBytes(fullPath));
+        var kept = new StringBuilder();
+        int removed = 0;
+        for (int start = 0; start < text.Length;)
+        {
+            int newline = text.IndexOf('\n', start);
+            int end = newline < 0 ? text.Length : newline + 1;
+            string line = text[start..end];
+            string ending = EndingOf(line);
+            string content = line[..^ending.Length];
+            // The first line's BOM is not part of its host list: take it off to
+            // match, and write it back in front of what is kept — in front of
+            // the rewritten line, or alone when the line goes whole.
+            bool bom = start == 0 && content.Length > 0 && content[0] == '\uFEFF';
+            if (bom)
+            {
+                content = content[1..];
+            }
+
+            if (!TryRemoveFromLine(content, lookup, wantedType, out string? rewritten))
+            {
+                kept.Append(line);
+            }
+            else
+            {
+                removed++;
+                if (bom)
+                {
+                    kept.Append('\uFEFF');
+                }
+
+                if (rewritten is not null)
+                {
+                    kept.Append(rewritten).Append(ending);
+                }
+            }
+
+            start = end;
+        }
+
+        if (removed > 0)
+        {
+            SafeFile.WriteAllText(fullPath, kept.ToString());
+        }
+
+        return removed;
+    }
+
+    /// <summary>A line's own ending: <c>\r\n</c>, <c>\n</c>, or nothing for a last line.</summary>
+    private static string EndingOf(string line) =>
+        line.EndsWith("\r\n", StringComparison.Ordinal) ? "\r\n"
+        : line.EndsWith('\n') ? "\n"
+        : string.Empty;
+
+    /// <summary>
+    /// One line against the host: its own names are taken out of the host list,
+    /// and a line left with no name is dropped (<paramref name="rewritten"/>
+    /// null). A pattern, a comment and <c>@revoked</c>/<c>@cert-authority</c>
+    /// are never an entry of a host, so they stay.
+    /// </summary>
+    private static bool TryRemoveFromLine(string rawLine, string lookup, string? wantedType, out string? rewritten)
+    {
+        rewritten = null;
+        string line = rawLine.Trim();
+        if (line.Length == 0 || line[0] is '#' or '@')
+        {
+            return false;
+        }
+
+        string[] fields = line.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries);
+        if (fields.Length < 3)
+        {
+            return false;
+        }
+
+        if (wantedType is not null && !string.Equals(NormalizeKeyType(fields[1]), wantedType, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var remaining = new List<string>();
+        bool matched = false;
+        foreach (string name in fields[0].Split(','))
+        {
+            string trimmed = name.Trim();
+            if (trimmed.Length == 0)
+            {
+                continue;
+            }
+
+            if (IsEntryOf(trimmed, lookup))
+            {
+                matched = true;
+                continue;
+            }
+
+            remaining.Add(name);
+        }
+
+        if (!matched)
+        {
+            return false;
+        }
+
+        if (remaining.Count > 0)
+        {
+            int end = line.IndexOf(fields[0], StringComparison.Ordinal) + fields[0].Length;
+            rewritten = string.Join(',', remaining) + line[end..];
+        }
+
+        return true;
+    }
+
+    /// <summary>A name that is this host: written plainly, or hashed by OpenSSH.</summary>
+    private static bool IsEntryOf(string pattern, string lookup) =>
+        string.Equals(pattern, lookup, StringComparison.OrdinalIgnoreCase) ||
+        (pattern.StartsWith("|1|", StringComparison.Ordinal) && HashedMatches(pattern, lookup));
 
     private string[] Lines()
     {

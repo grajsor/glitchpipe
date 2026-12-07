@@ -163,6 +163,29 @@
                     </Grid>
                 </DockPanel>
 
+                <!-- PLAN.md 5, 7.1: the editor a server file opens in. -->
+                <TextBlock Text="FILES" Style="{StaticResource SectionHeading}" />
+                <DockPanel Style="{StaticResource FormRow}">
+                    <TextBlock Text="editor" Style="{StaticResource FormLabel}" />
+                    <Grid Width="{StaticResource FormValueWidth}" HorizontalAlignment="Left">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox x:Name="EditorField"
+                                 ToolTip="the program a server file opens in with F4; empty opens it in Windows' app for its type, Notepad when there is none"
+                                 automation:AutomationProperties.Name="Editor"
+                                 automation:AutomationProperties.AutomationId="EditorField" />
+                        <Button Grid.Column="1"
+                                Content="Browse…"
+                                Margin="8,0,0,0"
+                                VerticalAlignment="Center"
+                                Click="BrowseEditor_Click"
+                                automation:AutomationProperties.Name="Browse for the editor"
+                                automation:AutomationProperties.AutomationId="BrowseEditorButton" />
+                    </Grid>
+                </DockPanel>
+
                 <!-- PLAN.md 6: copy and paste, as SecureCRT. -->
                 <TextBlock Text="COPY AND PASTE" Style="{StaticResource SectionHeading}" />
                 <DockPanel Style="{StaticResource FormRow}">

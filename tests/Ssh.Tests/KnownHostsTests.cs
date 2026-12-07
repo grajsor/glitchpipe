@@ -79,6 +79,32 @@ public sealed class KnownHostsTests
 
         writer.Append("new.example", 22, "ssh-ed25519", blob);
         Assert.AreEqual(KnownHostsState.Known, reader.Check("new.example", 22, "ssh-ed25519", blob).State);
+
+        byte[] other = Blob(7, 7, 7);
+        File.AppendAllText(path, $"# a comment\nnew.example,keep.example ssh-rsa {Convert.ToBase64String(other)}\n@revoked new.example ssh-dss {Convert.ToBase64String(other)}\n");
+        Assert.AreEqual(1, writer.Remove("new.example", 22, "ssh-ed25519"), "one ed25519 entry removed");
+        Assert.AreEqual(KnownHostsState.Unknown, reader.Check("new.example", 22, "ssh-ed25519", blob).State, "the removed key is unknown again");
+        Assert.AreEqual(KnownHostsState.Known, reader.Check("keep.example", 22, "ssh-rsa", other).State, "a shared line keeps its other host");
+        StringAssert.Contains(File.ReadAllText(path), "# a comment", "comments stay");
+        StringAssert.Contains(File.ReadAllText(path), "@revoked new.example", "revoked lines stay");
+
+        writer.Replace("new.example", 22, "ssh-rsa", blob);
+        Assert.AreEqual(KnownHostsState.Known, reader.Check("new.example", 22, "ssh-rsa", blob).State, "the replaced key is known");
+        Assert.AreEqual(KnownHostsState.Known, reader.Check("keep.example", 22, "ssh-rsa", other).State, "and the other host's still is");
+
+        File.WriteAllText(path, "\uFEFF# crlf\r\nold.example ssh-ed25519 " + Convert.ToBase64String(blob) + "\r\nstay.example ssh-rsa " + Convert.ToBase64String(other));
+        Assert.AreEqual(1, writer.Remove("old.example", 22), "the CRLF line goes");
+        using (var keeping = new StreamReader(path, new UTF8Encoding(false), detectEncodingFromByteOrderMarks: false))
+        {
+            Assert.AreEqual("\uFEFF# crlf\r\nstay.example ssh-rsa " + Convert.ToBase64String(other), keeping.ReadToEnd(), "the other lines keep their bytes: the BOM, CRLF, no final newline");
+        }
+
+        File.WriteAllText(path, "\uFEFFold.example ssh-ed25519 " + Convert.ToBase64String(blob) + "\nstay.example ssh-rsa " + Convert.ToBase64String(other) + "\n");
+        Assert.AreEqual(1, writer.Remove("old.example", 22), "a first line after a BOM is an entry too");
+        using (var afterBom = new StreamReader(path, new UTF8Encoding(false), detectEncodingFromByteOrderMarks: false))
+        {
+            Assert.AreEqual("\uFEFFstay.example ssh-rsa " + Convert.ToBase64String(other) + "\n", afterBom.ReadToEnd(), "the BOM stays when its line goes");
+        }
     }
 
     [TestMethod]

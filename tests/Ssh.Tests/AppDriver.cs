@@ -502,6 +502,7 @@ internal sealed class AppDriver : IAsyncDisposable
         "EnvironmentField", "FontCombo", "EditForwardsButton", "FormFolder", "FormName", "FormTitle", "KeepAliveField",
         "LoginCommandsField", "KeyPathField", "MessageLine", "PasswordField", "PortField", "ProtocolCombo", "ProxyField",
         "SaveSessionButton", "StartupCheck", "TargetField", "TerminalCombo", "UserField", "UserModeCombo", "X11Field",
+        "HostKeyState", "HostKeyStateRow", "ForgetHostKeysButton",
     ];
 
     /// <summary>A test may only touch a form element while its dialog is open; nothing opens it implicitly.</summary>

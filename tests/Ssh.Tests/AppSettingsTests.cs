@@ -134,10 +134,11 @@ public sealed class AppSettingsTests
             Assert.AreEqual("Cascadia Mono", AppSettings.Current.TerminalFont);
             Assert.AreEqual(10, AppSettings.Current.TerminalFontSize);
 
-            var chosen = new AppSettings { InterfaceFont = "Consolas", TerminalFont = "Consolas", TerminalFontSize = 14 };
+            var chosen = new AppSettings { InterfaceFont = "Consolas", TerminalFont = "Consolas", TerminalFontSize = 14, Editor = @"C:\Tools\edit.exe" };
             AppSettings.Save(chosen);
             Assert.AreEqual(chosen, AppSettings.Load());
             StringAssert.Contains(File.ReadAllText(path), "\"terminalFontSize\": 14");
+            StringAssert.Contains(File.ReadAllText(path), "\"editor\": \"C:\\\\Tools\\\\edit.exe\"");
 
             File.WriteAllText(path, """{ "terminalFont": "Consolas", "terminalFontSize": 99 }""");
             Assert.AreEqual(new AppSettings(), AppSettings.Load(), "an out-of-range size: the defaults");

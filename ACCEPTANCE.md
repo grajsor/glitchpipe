@@ -426,6 +426,8 @@ keep your own `known_hosts` untouched, start the exe with
 - [ ] **The save offer on a real host:** after a password typed at `Password:`, the offer sits right of the status text with `Save`, `Not now` and `Never`; Save writes it, Not now hides it for this login, Never stops it for that user@host, and the terminal keeps the keyboard throughout.
 - [ ] **The Cylon busy line's look:** while connecting, the 2 px `Acc` sweep runs back and forth at the card's top edge and stops when the tab connects or fails; it is smooth at 100 % and 150 % DPI and stops with Windows' animation effects off.
 - [ ] **Paste a password at `Password:`** (a password manager): the whole line is taken, Enter submits it, it logs on, and nothing of it is shown in the terminal.
+- [ ] **F4 with an empty `editor` setting:** on a server `.txt` the copy opens in Windows' app for the type, and a file type Windows has no app for opens in Notepad; a save reaches the server.
+- [ ] **F4 with a real editor** (Notepad, or vim): the save goes back to the server, `saved to <host>` appears, and a file changed on the server meanwhile asks before the copy replaces it.
 - [ ] **A real host of yours,** key or password: the first connection asks
       with its fingerprint and appends one line; a host known under another
       key type is announced as such.

@@ -78,6 +78,7 @@ public partial class SettingsPage : UserControl
         KeepAliveDefaultField.Text = settings.KeepAliveSeconds.ToString(CultureInfo.InvariantCulture);
         CompressionDefaultCombo.SelectedIndex = settings.Compression ? 1 : 0;
         WakeProgramField.Text = settings.WakeProgram;
+        EditorField.Text = settings.Editor;
         ScrollbackLinesField.Text = settings.ScrollbackLines.ToString(CultureInfo.InvariantCulture);
         ScrollToBottomOnInputCheck.IsChecked = settings.ScrollToBottomOnInput;
         AgentForwardingCheck.IsChecked = settings.AgentForwarding;
@@ -143,6 +144,7 @@ public partial class SettingsPage : UserControl
                 : -1,
             Compression = CompressionDefaultCombo.SelectedIndex == 1,
             WakeProgram = WakeProgramField.Text.Trim(),
+            Editor = EditorField.Text.Trim(),
             ScrollbackLines = int.TryParse(ScrollbackLinesField.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int scrollback)
                 ? scrollback
                 : -1,
@@ -228,6 +230,28 @@ public partial class SettingsPage : UserControl
         if ((owner is null ? dialog.ShowDialog() : dialog.ShowDialog(owner)) == true)
         {
             WakeProgramField.Text = dialog.FileName;
+        }
+    }
+
+    /// <summary>Picks the editor a server file opens in (PLAN.md 5, 7.1); the folder of the one set, if any, comes first.</summary>
+    private void BrowseEditor_Click(object sender, RoutedEventArgs e)
+    {
+        string current = EditorField.Text.Trim();
+        string? folder = current.Length > 0 ? Path.GetDirectoryName(current) : null;
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            CheckFileExists = true,
+            Filter = "Programs (*.exe)|*.exe|All files|*.*",
+        };
+        if (folder is { Length: > 0 } && Directory.Exists(folder))
+        {
+            dialog.InitialDirectory = folder;
+        }
+
+        Window? owner = Window.GetWindow(this);
+        if ((owner is null ? dialog.ShowDialog() : dialog.ShowDialog(owner)) == true)
+        {
+            EditorField.Text = dialog.FileName;
         }
     }
 }

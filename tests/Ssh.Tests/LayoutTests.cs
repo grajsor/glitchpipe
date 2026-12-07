@@ -566,7 +566,7 @@ public sealed class LayoutTests
             app,
             "SettingsDialog",
             "InterfaceFontCombo", "TerminalFontCombo", "TabTitleCombo", "TabFontCombo", "KeepAliveDefaultField",
-            "CompressionDefaultCombo", "WakeProgramField", "WordDelimitersField", "ClickDriftField", "RightClickPastesCheck",
+            "CompressionDefaultCombo", "WakeProgramField", "EditorField", "WordDelimitersField", "ClickDriftField", "RightClickPastesCheck",
             "EditMultiLinePasteCheck", "ScrollbackLinesField", "ScrollToBottomOnInputCheck", "AgentForwardingCheck");
         AssertSameWidth(app, Name, "InterfaceFontCombo");
         AssertSameWidth(app, Choice, "TabTitleCombo", "TabFontWidthCombo", "CompressionDefaultCombo");
@@ -574,7 +574,7 @@ public sealed class LayoutTests
 
         double scale = Scale(app);
         double right = DialogValueEdgeX(app, "SettingsDialog") + (ValueColumn * scale);
-        foreach (string id in new[] { "TerminalFontSizeField", "TabFontWidthCombo", "DefaultDelimitersButton", "BrowseWakeProgramButton" })
+        foreach (string id in new[] { "TerminalFontSizeField", "TabFontWidthCombo", "DefaultDelimitersButton", "BrowseWakeProgramButton", "BrowseEditorButton" })
         {
             Assert.AreEqual(right, Bounds(app, id).Right, scale, $"{id} ends at the value edge");
         }
@@ -584,8 +584,8 @@ public sealed class LayoutTests
             Bounds(app, "EditMultiLinePasteCheck").Top - Bounds(app, "RightClickPastesCheck").Top,
             scale,
             "the two copy checkboxes are a checkbox row apart");
-        // Settings has nine labels (the inline size/width sit right of the edge).
-        AssertLabelsNotClipped(app, "Cascadia Mono", "SettingsDialog", "InterfaceFontCombo", minLabels: 9);
+        // Settings has ten labels (the inline size/width sit right of the edge).
+        AssertLabelsNotClipped(app, "Cascadia Mono", "SettingsDialog", "InterfaceFontCombo", minLabels: 10);
     }
 
     [TestCategory("Release")]
@@ -910,6 +910,8 @@ public sealed class LayoutTests
     public async Task The_ssh_form_lines_up()
     {
         await using AppDriver app = await StartAsync();
+        // A known host key for the form's host, so its host-key row shows below.
+        File.WriteAllText(app.KnownHostsPath, $"BUILD_VM_HOST ssh-ed25519 {Convert.ToBase64String(new byte[32])}\n");
         await EditWithAdvancedAsync(app, "WinCI-PF");
 
         AssertStartsAtValueEdge(
@@ -933,6 +935,16 @@ public sealed class LayoutTests
         await AppDriver.WaitAsync(() => app.Find("BrowseKeyButton") is not null, Short, "the key row");
         Assert.AreEqual(right, Bounds(app, "BrowseKeyButton").Right, 1, "key and Browse… end at the value column's edge");
         Assert.AreEqual(right, Bounds(app, "WakeLookupButton").Right, 1, "wake MAC and Look up end at the value column's edge");
+
+        // The host keys known for the host sit in the value column, under the host row.
+        Assert.AreEqual(
+            DialogValueEdgeX(app, "ConnectDialog"),
+            Bounds(app, "HostKeyState").Left,
+            Scale(app),
+            "the known host keys start at the value column's edge");
+        Assert.IsTrue(
+            Bounds(app, "ForgetHostKeysButton").Right <= Bounds(app, "TargetField").Right + 0.5,
+            "Forget host keys ends inside the value column");
 
         AssertLabelsNotClipped(app, "Cascadia Mono");
 

@@ -36,11 +36,18 @@ to this file first.
   `n`/`no` declines, anything else asks again, and Escape or Ctrl+C declines.
   An RDP tab's jump host asks the same question in the tab's own RDP dialog,
   with **Cancel** as the default, and waits until the tab is shown.
-- A changed key is a hard failure with no override.
+- A changed key fails the connect: the tab ends `failed` with the reason on its
+  status line (the form closes), then asks in the tab's question card: the
+  stored and the new fingerprint, **Replace** or Cancel (the default). Cancel
+  leaves the ended tab's `Reconnect` and `Edit Session`, and Reconnect asks
+  again. Replace removes the host's stored key of that type, saves the new one
+  and connects again. An RDP tab's jump host keeps the hard failure.
 - Key types `known_hosts` already holds for a host are asked for first.
 - `@revoked` (including patterns) always wins; `@cert-authority` is ignored.
 - `known_hosts` stays OpenSSH-compatible: lowercase host, `[host]:port` when
-  not 22, plain appends, existing lines never rewritten or reordered. Host
+  not 22, plain appends, existing lines never reordered, and rewritten only
+  when the user replaces or forgets a host's keys (2.1, 4.2): then only that
+  host's entries go, every other line stays byte for byte. Host
   names that would change a line's meaning are refused before connecting.
 - A new line is appended once, under a per-file lock with a re-read and an
   exact duplicate check, and flushed to disk; two concurrent first connects
@@ -271,6 +278,10 @@ state: `no connections`, **New Connection** and **Saved Sessions**.
   the stored password at once (not on Save); `never offered` with `ask again`
   clears a save-offer Never mark. Both show when the password is saved and the
   target is also marked never.
+- The host row says which keys `known_hosts` holds for the host and port:
+  `host keys known · ED25519, RSA` with `Forget host keys`, which removes every
+  entry for that host at once (not on Save). No entries, no row. An ssh session
+  only.
 - **Save & Connect** saves, then connects with what was typed.
 - **After a failure:** the dialog stays; a field that is waiting for an answer
   keeps the keyboard, otherwise `Connect` has it, so Enter tries again. The
@@ -1328,6 +1339,7 @@ settings are written to `%APPDATA%\ssh\settings.json`:
 | `keepAliveSeconds` | 30 | 0–3600, 0 off |
 | `compression` | false | |
 | `wakeProgram` | (empty) | a program that wakes a host (gowake); it gets `-mac`, `-check-host`, `-check-port` and `-skip-check`; empty sends the packet on this network |
+| `editor` | (empty) | the program a server file opens in with `F4 Edit`; empty opens it in Windows' app for its type, and in Notepad when there is none (7.1) |
 | `wordDelimiters` | SecureCRT's: every printable ASCII character but letters, digits and `_` | at most 100 printable characters; whitespace always ends a word |
 | `clickDriftPixels` | 5 | pixels the pointer may move between a press and its release, or a double-click's two presses, and still count as a click; 0–50 |
 | `rightClickPastes` | true | a plain right-click pastes (`Shift`+right-click always does) when nothing is selected; off means only `Shift`+right-click does; a press on a marked selection clears it first |
@@ -1717,8 +1729,34 @@ pill says `copying`, closing the tab asks `stop the copy and close <title>?`,
 and the window's close question counts running copies. The local pane works
 throughout.
 
-**Renaming, moving and deleting:** the key row is `F2 Rename`, `F5 Copy`,
-`F6 Move`, `F7 New Folder`, `F8 Delete`. F2 and F7 replace it with a name
+**Editing:** `F4 Edit` (or `Edit` in the row menu) on a server file copies it
+to `<root>\<8 hex>\<name>` (`SSH_EDIT_DIR`, else `%LOCALAPPDATA%\ssh\edit`), one
+folder per file, opens it in the editor from Settings (5, `editor`) — Windows'
+app for the type when that is empty, Notepad when Windows has none — and says
+`editing <name> · each save goes back to <host>`. Every save is uploaded back
+through the tab's copy queue, with V6's safe replace, half a second after the
+copy goes quiet; one upload at a time, and a save during one starts one more, so
+the last bytes win. Before uploading, a server file that changed since it was
+opened or last uploaded (size or changed time) asks `<name> changed on <host>
+since it was opened here · replace it with your copy?`, and one that is gone
+asks `<name> is no longer on <host> · put your copy there?`; Cancel uploads
+nothing and the next save asks again. After an upload the line says
+`<name> saved to <host> · HH:mm:ss`; a failed one `<name>: not saved to <host> ·
+<reason>` in `Bad`, the copy stays and the next save tries again; a copy the
+editor still holds is tried every 500 ms for up to 10 s, then the line says
+`the file is in use`. F4 on a file already being edited opens the same copy
+again and downloads nothing; F4 in this PC's pane opens that file where it is,
+copying and watching nothing. A folder, a link or `..` says `only a file can be
+edited` in `Warn`; a file of 64 MB or more says `<name>: 64 MB or more · too big
+to edit here` in `Bad`; an editor that did not start says `the editor did not
+start: <reason>` in `Bad`. Edit copies older than a week are deleted at start,
+and closing the tab deletes each copy that still matches the server's file. An
+edit goes on after the tab reconnects: its next save goes to the new
+connection. The edit's line gives way when a pane's selection changes, and when
+the connection is lost or comes back.
+
+**Renaming, moving and deleting:** the key row is `F2 Rename`, `F4 Edit`,
+`F5 Copy`, `F6 Move`, `F7 New Folder`, `F8 Delete`. F2 and F7 replace it with a name
 field (`rename <name> to`, `new folder in <folder>`): Enter does it, Escape or
 losing the keyboard cancels, and the pane reloads with the new name selected.
 A refused name says `<name>: <reason>` in `Bad`.
@@ -1731,7 +1769,7 @@ A name that is a link by now is skipped `a link` by a move and removed as the
 link by a delete, at any depth; its target stays.
 A file already there is skipped `already there` when the move or copy would
 replace it unless the question answered `Overwrite`/`Overwrite All`. A
-right-click in a list opens `Copy`, `Move`, `Rename`, `Delete` and
+right-click in a list opens `Edit`, `Copy`, `Move`, `Rename`, `Delete` and
 `New Folder` with its key; dragging between the panes copies, with Shift
 moves, and a drop from Explorer onto the server's pane copies. While moving or
 deleting the pill says `moving`/`deleting` and the close question says

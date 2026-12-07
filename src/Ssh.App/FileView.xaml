@@ -37,6 +37,11 @@
                             Style="{StaticResource Button.FileKey}"
                             Margin="0,0,8,0"
                             automation:AutomationProperties.AutomationId="FilesRename" />
+                    <Button x:Name="EditButton"
+                            Content="F4 Edit"
+                            Style="{StaticResource Button.FileKey}"
+                            Margin="0,0,8,0"
+                            automation:AutomationProperties.AutomationId="FilesEdit" />
                     <Button x:Name="CopyButton"
                             Content="F5 Copy"
                             Style="{StaticResource Button.FileKey}"

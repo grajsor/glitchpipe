@@ -139,16 +139,24 @@ public partial class FilePane : UserControl
         }
     }
 
-    public Task ReloadAsync()
+    public async Task ReloadAsync()
     {
         if (_opening)
         {
             // Another folder is on its way, and it is read fresh. If it fails, this one is read again.
             _reloadAfter = true;
-            return Task.CompletedTask;
+            return;
         }
 
-        return GoAsync(Folder);
+        Reloading = true;
+        try
+        {
+            await GoAsync(Folder).ConfigureAwait(true);
+        }
+        finally
+        {
+            Reloading = false;
+        }
     }
 
     public void FocusList() => List.Focus();
@@ -248,6 +256,9 @@ public partial class FilePane : UserControl
         UpdateNameWidth();
         SelectionChanged?.Invoke(this);
     }
+
+    /// <summary>True while it reads its own folder again: the selection change is the reload's, not the user's.</summary>
+    public bool Reloading { get; private set; }
 
     /// <summary>Moves the keyboard to the cursor's row without changing the selection.</summary>
     private void FocusCursor()
@@ -674,6 +685,7 @@ public partial class FilePane : UserControl
                 {
                     "Copy" or "Move" or "Delete" => selected,
                     "Rename" => one,
+                    "Edit" => one && Selected[0].Kind is FileKind.File,
                     "New Folder" => !drives,
                     _ => item.IsEnabled,
                 };
@@ -693,6 +705,7 @@ public partial class FilePane : UserControl
         Key key = number switch
         {
             2 => Key.F2,
+            4 => Key.F4,
             5 => Key.F5,
             6 => Key.F6,
             7 => Key.F7,

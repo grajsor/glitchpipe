@@ -581,7 +581,7 @@ public sealed partial class AcceptanceTests
                 $"{id} is inside the window: {rect} in {window}");
         }
 
-        foreach (string id in new[] { "LocalPane", "RemotePane", "LocalPath", "RemotePath", "LocalFiles", "RemoteFiles", "FilesRename", "FilesCopy", "FilesMove", "FilesNewFolder", "FilesDelete" })
+        foreach (string id in new[] { "LocalPane", "RemotePane", "LocalPath", "RemotePath", "LocalFiles", "RemoteFiles", "FilesRename", "FilesEdit", "FilesCopy", "FilesMove", "FilesNewFolder", "FilesDelete" })
         {
             Inside(id);
         }
@@ -665,15 +665,33 @@ public sealed partial class AcceptanceTests
                 },
             },
         }));
-        await using AppDriver app = await StartAsync(env: new Dictionary<string, string> { ["SSH_RECONNECT_INTERVAL"] = "1" });
+        await using AppDriver app = await StartAsync(env: new Dictionary<string, string>
+        {
+            ["SSH_RECONNECT_INTERVAL"] = "1",
+            ["SSH_OPEN_EDITOR"] = Path.Combine(_directory, "opened.txt"),
+            ["SSH_EDIT_DIR"] = Path.Combine(_directory, "edit"),
+        });
         await app.OpenSavedAsync("relay");
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        Term page = await app.ActiveTerminalAsync();
+
+        // A file being edited here survives the reconnect: its next save goes to the new connection.
+        // A folder of its own, so the pane has one row to find.
+        string folder = $"/tmp/acc-edit-{Guid.NewGuid():N}";
+        string name = $"acc-edit-{Guid.NewGuid():N}.txt";
+        string opened = Path.Combine(_directory, "opened.txt");
+        await page.RunAsync($"mkdir -p '{folder}' && printf before > '{folder}/{name}' && printf 'cre%s\n' ated");
+        await page.WaitForAsync("created", TimeSpan.FromSeconds(10));
         await OpenFilesTabAsync(app);
-        string folder = "/tmp";
         app.SetValue("RemotePath", folder);
         app.Get("RemotePath").SetFocus();
         await app.KeyAsync(0x0D);
         await AppDriver.WaitAsync(() => app.Value("RemotePath") == folder, Short, "the server's folder");
+        await AppDriver.WaitAsync(() => HasRow(app, "RemoteFiles", name), TimeSpan.FromSeconds(15), "the new file in the pane");
+        SelectRow(app, "RemoteFiles", name);
+        await app.KeyAsync(0x73); // F4
+        await AppDriver.WaitAsync(() => File.Exists(opened) && File.ReadAllText(opened).Length > 0, Short, "the editor opens");
+        string copy = File.ReadAllLines(opened)[0].Split('\t')[1];
 
         relay.Drop();
         await AppDriver.WaitAsync(
@@ -684,6 +702,12 @@ public sealed partial class AcceptanceTests
             () => VisibleStatus(app).StartsWith("connected", StringComparison.Ordinal) && app.Value("RemotePath") == folder,
             TimeSpan.FromSeconds(30),
             "the file tab comes back in the same folder");
+
+        File.WriteAllText(copy, "after");
+        await AppDriver.WaitAsync(() => VisibleStatus(app).StartsWith($"{name} saved to 127.0.0.1 · ", StringComparison.Ordinal), TimeSpan.FromSeconds(15), "a save after the reconnect goes to the server");
+        AppDriver.Click(app.Pills()[0]);
+        await page.RunAsync($"test \"$(cat '{folder}/{name}')\" = after && printf 'up%s\n' loaded; rm -rf '{folder}'");
+        await page.WaitForAsync("uploaded", TimeSpan.FromSeconds(15));
     }
 
     [TestCategory("Release")]
@@ -822,7 +846,14 @@ public sealed partial class AcceptanceTests
         string local = Path.Combine(_directory, "files", "target");
         Directory.CreateDirectory(local);
         File.WriteAllText(Path.Combine(local, "note.txt"), "note");
-        await using AppDriver app = await StartAsync();
+        File.WriteAllText(Path.Combine(_directory, "settings.json"), """{ "editor": "C:\\Tools\\edit.exe" }""");
+        string opened = Path.Combine(_directory, "opened.txt");
+        string edits = Path.Combine(_directory, "edit");
+        await using AppDriver app = await StartAsync(new Dictionary<string, string>
+        {
+            ["SSH_OPEN_EDITOR"] = opened,
+            ["SSH_EDIT_DIR"] = edits,
+        });
         await app.OpenSavedAsync("modern");
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
         Term page = await app.ActiveTerminalAsync();
@@ -951,10 +982,72 @@ public sealed partial class AcceptanceTests
             await app.KeyAsync(0x2D); // Insert: mark keep
             await app.KeyAsync(0x5D); // VK_APPS: the menu key, which does not move the focus
             AutomationElement rename = await app.WaitMenuItemAsync("Rename", Short);
+            AutomationElement edit = await app.WaitMenuItemAsync("Edit", Short);
             AutomationElement delete = await app.WaitMenuItemAsync("Delete", Short);
             Assert.IsFalse(rename.Current.IsEnabled, "Rename needs exactly one row");
+            Assert.IsFalse(edit.Current.IsEnabled, "Edit needs exactly one file");
             Assert.IsTrue(delete.Current.IsEnabled, "Delete takes several");
             await app.KeyAsync(0x1B);
+
+            SelectRow(app, "RemoteFiles", "keep.txt");
+            await app.KeyAsync(0x73); // F4
+            await AppDriver.WaitAsync(() => File.Exists(opened) && File.ReadAllText(opened).Length > 0, Short, "the editor opens");
+            string[] line = File.ReadAllLines(opened)[0].Split('\t');
+            Assert.AreEqual(@"C:\Tools\edit.exe", line[0], "the editor from Settings");
+            string copy = line[1];
+            Assert.AreEqual("keep.txt", Path.GetFileName(copy), "the copy keeps the name");
+            Assert.IsTrue(copy.StartsWith(edits + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase), $"the copy is under SSH_EDIT_DIR: {copy}");
+            Assert.AreEqual("keep", File.ReadAllText(copy), "the server's bytes");
+            Assert.AreEqual($"editing keep.txt · each save goes back to {FixtureHost.Address}", VisibleStatus(app), "the editing status");
+
+            File.WriteAllText(copy, "kept");
+            await AppDriver.WaitAsync(() => VisibleStatus(app).StartsWith($"keep.txt saved to {FixtureHost.Address} · ", StringComparison.Ordinal), Short, "the save is uploaded");
+            AppDriver.Click(app.Pills()[0]);
+            await page.RunAsync($"test \"$(cat '{remote}/keep.txt')\" = kept && printf 'up%s\n' loaded; printf other > '{remote}/keep.txt'");
+            await page.WaitForAsync("uploaded", TimeSpan.FromSeconds(10));
+            AppDriver.Click(app.Pills()[1]);
+
+            File.WriteAllText(copy, "mine");
+            Assert.AreEqual(
+                $"keep.txt changed on {FixtureHost.Address} since it was opened here · replace it with your copy?",
+                await app.WaitConfirmAsync(),
+                "the conflict question");
+            app.ConfirmCancel();
+            await AppDriver.WaitAsync(() => !app.IsShown("ConfirmCancelButton"), Short, "the question gone after Cancel");
+            File.WriteAllText(copy, "mine2");
+            await app.WaitConfirmAsync();
+            app.ConfirmYes();
+            await AppDriver.WaitAsync(() => VisibleStatus(app).StartsWith($"keep.txt saved to {FixtureHost.Address} · ", StringComparison.Ordinal), Short, "Yes uploads");
+            AppDriver.Click(app.Pills()[0]);
+            await page.RunAsync($"test \"$(cat '{remote}/keep.txt')\" = mine2 && printf 'rep%s\n' laced");
+            await page.WaitForAsync("replaced", TimeSpan.FromSeconds(10));
+            AppDriver.Click(app.Pills()[1]);
+
+            SelectRow(app, "RemoteFiles", "keep.txt");
+            await app.KeyAsync(0x73);
+            await AppDriver.WaitAsync(() => File.ReadAllLines(opened).Length == 2, Short, "F4 again opens the editor again");
+            Assert.AreEqual(copy, File.ReadAllLines(opened)[1].Split('\t')[1], "the same copy, nothing downloaded");
+
+            await app.KeyAsync(0x09);
+            await AppDriver.WaitAsync(() => PaneHasKeyboard(app, "LocalFiles"), Short, "the local pane for F4 here");
+            SelectRow(app, "LocalFiles", "Note.txt");
+            await app.KeyAsync(0x73);
+            await AppDriver.WaitAsync(() => File.ReadAllLines(opened).Length == 3, Short, "F4 here opens the editor");
+            Assert.AreEqual(Path.Combine(local, "Note.txt"), File.ReadAllLines(opened)[2].Split('\t')[1], "a file here opens where it is");
+
+            // A copy whose save was cancelled is the user's work: closing the tab keeps it.
+            AppDriver.Click(app.Pills()[0]);
+            await page.RunAsync($"printf other2 > '{remote}/keep.txt' && printf 'ch%s\n' anged");
+            await page.WaitForAsync("changed", TimeSpan.FromSeconds(10));
+            AppDriver.Click(app.Pills()[1]);
+            File.WriteAllText(copy, "local"); // as long as "mine2", the last upload
+            await app.WaitConfirmAsync("the changed question before the close");
+            app.ConfirmCancel();
+            await AppDriver.WaitAsync(() => !app.IsShown("ConfirmCancelButton"), Short, "nothing uploaded");
+            AppDriver.Click(app.CloseTabButtons()[1]);
+            await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "the file tab closed");
+            Assert.IsTrue(File.Exists(copy), "a copy that was not uploaded stays when the tab closes");
+            Assert.AreEqual("local", File.ReadAllText(copy), "with the user's bytes");
         }
         finally
         {
@@ -1601,12 +1694,11 @@ public sealed partial class AcceptanceTests
             .Any(row => row.Current.HasKeyboardFocus);
     }
 
-    /// <summary>The active tab's status line (the other tab's is collapsed).</summary>
+    /// <summary>The active tab's status line (the other tab's is collapsed); empty while the tree is being rebuilt.</summary>
     private static string VisibleStatus(AppDriver app) => app.Window
         .FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "StatusLine"))
         .Cast<AutomationElement>()
-        .First(status => !status.Current.IsOffscreen)
-        .Current.Name;
+        .FirstOrDefault(status => !status.Current.IsOffscreen)?.Current.Name ?? string.Empty;
 
     private static AutomationElement Row(AppDriver app, string listId, string name) =>
         app.Get(listId).FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.NameProperty, name))

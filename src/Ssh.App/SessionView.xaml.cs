@@ -1666,6 +1666,49 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     private void StatusEditSession_Click(object sender, RoutedEventArgs e) => ShowForm();
 
+    /// <summary>
+    /// A changed host key, after its failure line: the stored and the new
+    /// fingerprint, Replace or Cancel (the default, as every question). Replace
+    /// forgets that host's stored key of that type, saves the new one and
+    /// connects again (PLAN.md 2.1).
+    /// </summary>
+    private void AskReplaceChangedHostKey(ChangedHostKey changed)
+    {
+        if (Window.GetWindow(this) is not MainWindow window)
+        {
+            return;
+        }
+
+        string display = Session.DisplayHost(changed.Host, changed.Port);
+        window.Ask(
+            $"{TabTitle}: the host key of {display} changed · stored {changed.Stored}, now {Session.FriendlyKeyType(changed.KeyType)} {changed.Offered} · replace the stored key?",
+            "Replace",
+            () => ReplaceChangedHostKeyAsync(changed),
+            near: this,
+            source: QuestionSource.App);
+    }
+
+    /// <summary>Replace: the stored key of that type becomes the server's, then connect again.</summary>
+    private async void ReplaceChangedHostKeyAsync(ChangedHostKey changed)
+    {
+        try
+        {
+            KnownHosts.For(KnownHostsPath).Replace(changed.Host, changed.Port, changed.KeyType, changed.KeyBlob);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            ShowMessage($"known_hosts could not be written: {ex.Message}", "Bad");
+            return;
+        }
+
+        // Connects again as Reconnect does from the status line.
+        _awaitingReconnect = true;
+        _lostAt = DateTime.UtcNow;
+        _retryAttempt = 0;
+        ShowStatusLinks(false);
+        await RetryAsync();
+    }
+
     private void ShowTerminalSurface()
     {
         _rdpEndReason = string.Empty;
@@ -1792,6 +1835,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         StartupCheck.IsChecked = session.Startup;
         _passwordStateTarget = CredentialTargetOf(session);
         UpdatePasswordState(session);
+        UpdateHostKeyState();
         ApplyAuthVisibility();
         ApplyProtocolVisibility();
         _openingSaved = false;
@@ -1832,7 +1876,92 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () => TargetField.Focus());
     }
 
-    private void TargetField_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e) => SplitTargetField();
+    private void TargetField_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        SplitTargetField();
+        UpdateHostKeyState();
+    }
+
+    private void PortField_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e) => UpdateHostKeyState();
+
+    /// <summary>
+    /// The host row's state line: which key types <c>known_hosts</c> holds for
+    /// the form's host and port, with Forget (PLAN.md 3.1). Hidden for an RDP
+    /// session, and when the host has no entries.
+    /// </summary>
+    private void UpdateHostKeyState()
+    {
+        if (HostKeyStateRow is null)
+        {
+            return;
+        }
+
+        if (!TryHostKeyTarget(out string host, out int port))
+        {
+            HostKeyState.Text = string.Empty;
+            HostKeyStateRow.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        IReadOnlySet<string> types;
+        try
+        {
+            types = KnownHosts.For(KnownHostsPath).KnownTypes(host, port);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            HostKeyState.Text = string.Empty;
+            HostKeyStateRow.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        HostKeyState.Text = types.Count == 0
+            ? string.Empty
+            : "host keys known · " + string.Join(", ", types.Select(Session.FriendlyKeyType).Order(StringComparer.Ordinal));
+        HostKeyStateRow.Visibility = types.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    /// <summary>The form's host and port, when it names one.</summary>
+    private bool TryHostKeyTarget(out string host, out int port)
+    {
+        host = string.Empty;
+        port = 0;
+        if (IsRdp || !TryFormTarget(out string target, out _, split: false))
+        {
+            return false;
+        }
+
+        try
+        {
+            (_, host, port) = Session.ParseTarget(target);
+            return true;
+        }
+        catch (SshConnectException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Forget: every entry for the host and port goes at once, as Forget saved password does.</summary>
+    private void ForgetHostKeysButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (!TryHostKeyTarget(out string host, out int port))
+        {
+            return;
+        }
+
+        try
+        {
+            KnownHosts.For(KnownHostsPath).Remove(host, port);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            ShowMessage($"known_hosts could not be written: {ex.Message}", "Bad");
+            return;
+        }
+
+        UpdateHostKeyState();
+    }
 
     private void TerminalCombo_SelectionChanged(object sender, SelectionChangedEventArgs e) =>
         _terminalType = (TerminalCombo.SelectedItem as ComboBoxItem)?.Content as string ?? TerminalTypes.Default;
@@ -2976,6 +3105,27 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             SetConnecting(false);
             StopBusy();
             _rdpPendingSave = null;
+
+            // A changed key ends the tab the way every other failed connect
+            // does — failed pill, the reason on the status line, Reconnect and
+            // Edit Session — and then asks; a Reconnect asks again from
+            // RetryAsync, once its own ending has run (PLAN.md 2.1). It never
+            // leaves the form in the tab. An RDP tab's jump host never reaches
+            // this path: it keeps its hard failure.
+            if (ex.ChangedHostKey is { } changed)
+            {
+                _askedField = null;
+                _retryFailure = ex;
+                HideForm();
+                if (!retrying)
+                {
+                    EndWithoutDialog(ex.Message);
+                    AskReplaceChangedHostKey(changed);
+                }
+
+                return false;
+            }
+
             if (retrying)
             {
                 _retryFailure = ex;
@@ -6313,12 +6463,18 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         string why = _retryFailure?.Message ?? StatusText.Text;
-        if (_retryFailure is { Retryable: false })
+        if (_retryFailure is { Retryable: false } refusedRetry)
         {
             // Refused (auth, host key): another try would only fail again.
             StopReconnect();
             _bridge.Show($"[reconnect refused: {why}]\r\n");
             ShowEnded(why, "failed", BadBrush);
+            if (refusedRetry.ChangedHostKey is { } changedKey)
+            {
+                // A Reconnect asks again, after the ending has taken its focus.
+                AskReplaceChangedHostKey(changedKey);
+            }
+
             return;
         }
 
@@ -6920,6 +7076,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         FontRow.Visibility = rdp ? Visibility.Collapsed : Visibility.Visible;
         SshOnlyAdvancedPanel.Visibility = rdp ? Visibility.Collapsed : Visibility.Visible;
         ApplyAuthVisibility();
+        UpdateHostKeyState();
     }
 
     private void AuthCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
