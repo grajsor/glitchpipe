@@ -2443,6 +2443,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         // The file's own order is the drawer's order; _savedSessions is sorted
         // for the form's lists (PLAN.md 4.2).
         var sessions = _savedStore.Load().Sessions.ToList();
+        (IReadOnlyList<SavedSession> ordered, int startupOrder) =
+            SavedSessionStore.StartupForForm(sessions, originalName, session.Startup);
+        sessions = [.. ordered];
+        session = session with { StartupOrder = startupOrder };
         int index = originalName is null
             ? -1
             : sessions.FindIndex(item => string.Equals(item.Name, originalName, StringComparison.OrdinalIgnoreCase));
@@ -2457,11 +2461,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             ShowMessage("100 saved sessions is the limit", "Bad");
             return false;
         }
-
-        session = session with
-        {
-            StartupOrder = SavedSessionStore.StartupOrderFor(sessions, originalName, session.Startup),
-        };
 
         SavedSession? original = index >= 0 ? sessions[index] : null;
         if (index >= 0)

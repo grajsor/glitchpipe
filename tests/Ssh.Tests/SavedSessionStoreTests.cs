@@ -79,11 +79,37 @@ public sealed class SavedSessionStoreTests
                 "x, y, z",
                 string.Join(", ", SavedSessionStore.InStartupOrder(mixed).Select(session => session.Name)));
 
-            // The form's checkbox: keep a place, drop it, join the end.
-            Assert.AreEqual(1, SavedSessionStore.StartupOrderFor(ordered, "x", true), "a place is kept on a rename");
-            Assert.AreEqual(0, SavedSessionStore.StartupOrderFor(ordered, "x", false), "unchecked has no place");
-            Assert.AreEqual(3, SavedSessionStore.StartupOrderFor(ordered, "z", true), "checked again joins the end");
-            Assert.AreEqual(3, SavedSessionStore.StartupOrderFor(ordered, null, true), "a new session joins the end");
+            // The form's checkbox: a save keeps an old file's order, a ticked
+            // session joins the end, a placed one keeps its place.
+            (IReadOnlyList<SavedSession> kept, int keptOrder) = SavedSessionStore.StartupForForm(all, "z", true);
+            Assert.AreEqual(0, keptOrder, "a form save keeps an old file's order");
+            SavedSession[] afterKept = [.. kept.Select(session => session.Name == "z" ? session with { StartupOrder = keptOrder } : session)];
+            Assert.AreEqual(
+                "y, z, x",
+                string.Join(", ", SavedSessionStore.InStartupOrder(afterKept).Select(session => session.Name)));
+
+            (IReadOnlyList<SavedSession> ticked, int tickedOrder) = SavedSessionStore.StartupForForm(all, "w", true);
+            Assert.AreEqual(4, tickedOrder, "a newly ticked session joins the end");
+            Assert.AreEqual(1, ticked.Single(session => session.Name == "y").StartupOrder);
+            Assert.AreEqual(2, ticked.Single(session => session.Name == "z").StartupOrder);
+            Assert.AreEqual(3, ticked.Single(session => session.Name == "x").StartupOrder);
+            SavedSession[] afterTicked = [.. ticked.Select(session => session.Name == "w" ? session with { Startup = true, StartupOrder = tickedOrder } : session)];
+            Assert.AreEqual(
+                "y, z, x, w",
+                string.Join(", ", SavedSessionStore.InStartupOrder(afterTicked).Select(session => session.Name)));
+
+            // Mixed: a place and no places.
+            SavedSession[] partially = [x with { StartupOrder = 1 }, y, z];
+            (IReadOnlyList<SavedSession> numbered, int numberedOrder) = SavedSessionStore.StartupForForm(partially, "w", true);
+            Assert.AreEqual(1, numbered.Single(session => session.Name == "x").StartupOrder, "a place is kept");
+            Assert.AreEqual(2, numbered.Single(session => session.Name == "y").StartupOrder, "no place is numbered in order");
+            Assert.AreEqual(3, numbered.Single(session => session.Name == "z").StartupOrder);
+            Assert.AreEqual(4, numberedOrder);
+
+            // A numbered list: the same place, 0 when off, the end for a new one.
+            Assert.AreEqual(1, SavedSessionStore.StartupForForm(ordered, "x", true).Order, "a place is kept on a rename");
+            Assert.AreEqual(0, SavedSessionStore.StartupForForm(ordered, "x", false).Order, "unchecked has no place");
+            Assert.AreEqual(3, SavedSessionStore.StartupForForm(ordered, null, true).Order, "a new session joins the end");
 
             // A bad value reads as no place and the rest of the file is kept.
             File.WriteAllText(path, """

@@ -666,14 +666,6 @@ public sealed record SavedSessionLoadResult(
     public IReadOnlyList<string> Folders { get; init; } = [];
 }
 
-/// <summary>
-/// Reads and writes <c>%APPDATA%\ssh\sessions.json</c>. The file is metadata
-/// only; <see cref="Ssh.App.SavedSession"/> has no secret fields. Version 4
-/// keeps a <c>folders</c> list of its own, so empty folders persist. Versions
-/// 1, 2 and 3 are read and upgraded on the first save, keeping one
-/// <c>sessions.v1.json</c> / <c>sessions.v2.json</c> / <c>sessions.v3.json</c>
-/// backup.
-/// </summary>
 /// <summary>Reads a missing, bad or negative startup order as no place, keeping the rest of the file.</summary>
 internal sealed class StartupOrderConverter : JsonConverter<int?>
 {
@@ -705,6 +697,14 @@ internal sealed class StartupOrderConverter : JsonConverter<int?>
     }
 }
 
+/// <summary>
+/// Reads and writes <c>%APPDATA%\ssh\sessions.json</c>. The file is metadata
+/// only; <see cref="Ssh.App.SavedSession"/> has no secret fields. Version 4
+/// keeps a <c>folders</c> list of its own, so empty folders persist. Versions
+/// 1, 2 and 3 are read and upgraded on the first save, keeping one
+/// <c>sessions.v1.json</c> / <c>sessions.v2.json</c> / <c>sessions.v3.json</c>
+/// backup.
+/// </summary>
 public sealed class SavedSessionStore
 {
     public const int CurrentVersion = 5;
@@ -770,26 +770,35 @@ public sealed class SavedSessionStore
     }
 
     /// <summary>
-    /// The place a session saved from the form takes: 0 when the checkbox is
-    /// off; the place the session (by the name it had before this save) already
-    /// has; otherwise one past the highest place. A session with no place
-    /// (new, or once removed) joins the end (PLAN.md 3.6).
+    /// The sessions and the place a form save gives its session (PLAN.md 3.6):
+    /// the checkbox off leaves the list as it is with no place; a session
+    /// already at startup keeps its place as it is (0 included); otherwise every
+    /// startup session without a place is numbered first, in the order it opens,
+    /// so a newly ticked session joins the end.
     /// </summary>
-    public static int StartupOrderFor(IReadOnlyList<SavedSession> all, string? originalName, bool startup)
+    public static (IReadOnlyList<SavedSession> Sessions, int Order) StartupForForm(
+        IReadOnlyList<SavedSession> all,
+        string? originalName,
+        bool startup)
     {
         ArgumentNullException.ThrowIfNull(all);
         if (!startup)
         {
-            return 0;
+            return (all, 0);
         }
 
         if (originalName is { Length: > 0 } name &&
-            all.FirstOrDefault(session => string.Equals(session.Name, name, StringComparison.OrdinalIgnoreCase)) is { StartupOrder: > 0 } before)
+            all.FirstOrDefault(session => string.Equals(session.Name, name, StringComparison.OrdinalIgnoreCase)) is { Startup: true } before)
         {
-            return before.StartupOrder;
+            return (all, before.StartupOrder);
         }
 
-        return all.Count == 0 ? 1 : all.Max(session => session.StartupOrder) + 1;
+        IReadOnlyList<SavedSession> numbered =
+            all.Any(session => session.Startup && session.StartupOrder == 0)
+                ? WithStartupOrder(all, [.. InStartupOrder(all).Select(session => session.Name)])
+                : all;
+        int highest = numbered.Count == 0 ? 0 : numbered.Max(session => session.StartupOrder);
+        return (numbered, highest + 1);
     }
 
     private SavedSessionLoadResult? _cachedResult;

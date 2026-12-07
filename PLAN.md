@@ -476,7 +476,10 @@ One forward per line, as OpenSSH writes them; IPv6 in brackets; at most 32:
 `connect at startup` is a session field. When the app starts, each such
 session opens in its own tab, in the order of Settings → Startup (its
 `startupOrder`: 1, 2, 3 …), then sessions without a place in folder-and-name
-order, so a file with no orders opens as before; each tab is selected
+order, so a file with no orders opens as before. Saving the session form keeps
+a startup session's place; a newly ticked session joins the end (any startup
+session without a place is numbered first, in its old order). Each tab is
+selected
 while its native terminal is prepared (a terminal created while its tab is in
 the background never gets WPF's `Loaded`), then the **right-most** tab is
 selected and all connections start concurrently, so a slow host does not hold
