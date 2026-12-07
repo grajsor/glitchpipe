@@ -596,11 +596,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        List<SavedSession> startup = [.. new SavedSessionStore().Load().Sessions
-            .Where(session => session.Startup)
-            .OrderBy(session => session.Folder.Length == 0 ? 0 : 1)
-            .ThenBy(session => session.Folder, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(session => session.Name, StringComparer.OrdinalIgnoreCase)];
+        List<SavedSession> startup = [.. SavedSessionStore.InStartupOrder(new SavedSessionStore().Load().Sessions)];
         if (startup.Count == 0)
         {
             OpenLauncherOrDialog();

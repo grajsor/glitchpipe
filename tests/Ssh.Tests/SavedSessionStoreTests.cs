@@ -28,6 +28,73 @@ public sealed class SavedSessionStoreTests
             store.Save([old with { Startup = true }]);
             StringAssert.Contains(File.ReadAllText(path), "\"startup\": true");
             Assert.IsTrue(new SavedSessionStore(path).Load().Sessions.Single().Startup);
+
+            // The startup order: a place per session, 0 = no place.
+            var x = Session("x", folder: "b", host: "x.lan") with { Startup = true };
+            var y = Session("y", host: "y.lan") with { Startup = true };
+            var z = Session("z", folder: "a", host: "z.lan") with { Startup = true };
+            var w = Session("w", host: "w.lan");
+            SavedSession[] all = [x, y, z, w];
+
+            Assert.AreEqual(
+                "y, z, x",
+                string.Join(", ", SavedSessionStore.InStartupOrder(all).Select(session => session.Name)),
+                "no place: today's order, no folder first, then folder and name");
+            store.Save(all);
+            Assert.IsFalse(
+                File.ReadAllText(path).Contains("startupOrder", StringComparison.Ordinal),
+                "a file without places has no startupOrder");
+
+            IReadOnlyList<SavedSession> ordered = SavedSessionStore.WithStartupOrder(all, ["x", "y", "gone"]);
+            Assert.AreEqual(1, ordered.Single(session => session.Name == "x").StartupOrder);
+            Assert.AreEqual(2, ordered.Single(session => session.Name == "y").StartupOrder);
+            Assert.IsFalse(ordered.Single(session => session.Name == "z").Startup, "a session left out is not startup");
+            Assert.AreEqual(0, ordered.Single(session => session.Name == "z").StartupOrder);
+            Assert.IsFalse(ordered.Single(session => session.Name == "w").Startup);
+            Assert.AreEqual(
+                "x, y",
+                string.Join(", ", SavedSessionStore.InStartupOrder(ordered).Select(session => session.Name)));
+            store.Save(ordered);
+            string written = File.ReadAllText(path);
+            StringAssert.Contains(written, "\"startupOrder\": 1");
+            StringAssert.Contains(written, "\"startupOrder\": 2");
+            IReadOnlyList<SavedSession> back = new SavedSessionStore(path).Load().Sessions;
+            Assert.AreEqual(
+                "x, y, z, w",
+                string.Join(", ", back.Select(session => session.Name)),
+                "the file's order is unchanged");
+            Assert.AreEqual(
+                "x, y",
+                string.Join(", ", SavedSessionStore.InStartupOrder(back).Select(session => session.Name)),
+                "the order survives a save and a load");
+
+            // Mixed: a place, no place, a place.
+            SavedSession[] mixed =
+            [
+                x with { StartupOrder = 1 },
+                y with { StartupOrder = 0 },
+                z with { Startup = true, StartupOrder = 0 },
+            ];
+            Assert.AreEqual(
+                "x, y, z",
+                string.Join(", ", SavedSessionStore.InStartupOrder(mixed).Select(session => session.Name)));
+
+            // The form's checkbox: keep a place, drop it, join the end.
+            Assert.AreEqual(1, SavedSessionStore.StartupOrderFor(ordered, "x", true), "a place is kept on a rename");
+            Assert.AreEqual(0, SavedSessionStore.StartupOrderFor(ordered, "x", false), "unchecked has no place");
+            Assert.AreEqual(3, SavedSessionStore.StartupOrderFor(ordered, "z", true), "checked again joins the end");
+            Assert.AreEqual(3, SavedSessionStore.StartupOrderFor(ordered, null, true), "a new session joins the end");
+
+            // A bad value reads as no place and the rest of the file is kept.
+            File.WriteAllText(path, """
+                { "version": 5, "sessions": [
+                  { "name": "bad", "host": "bad.lan", "startup": true, "startupOrder": "bad", "user": "bmr" },
+                  { "name": "minus", "host": "minus.lan", "startup": true, "startupOrder": -4, "user": "bmr" } ] }
+                """);
+            IReadOnlyList<SavedSession> bad = new SavedSessionStore(path).Load().Sessions;
+            Assert.AreEqual(0, bad.Single(session => session.Name == "bad").StartupOrder, "a string order is no place");
+            Assert.AreEqual(0, bad.Single(session => session.Name == "minus").StartupOrder, "a negative order is no place");
+            Assert.AreEqual("minus.lan", bad.Single(session => session.Name == "minus").Host, "the rest of the file is kept");
         }
         finally
         {

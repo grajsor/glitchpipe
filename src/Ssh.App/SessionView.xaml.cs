@@ -2458,6 +2458,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return false;
         }
 
+        session = session with
+        {
+            StartupOrder = SavedSessionStore.StartupOrderFor(sessions, originalName, session.Startup),
+        };
+
         SavedSession? original = index >= 0 ? sessions[index] : null;
         if (index >= 0)
         {

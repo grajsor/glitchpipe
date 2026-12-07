@@ -474,7 +474,10 @@ One forward per line, as OpenSSH writes them; IPv6 in brackets; at most 32:
 ### 3.6 Connect at startup
 
 `connect at startup` is a session field. When the app starts, each such
-session opens in its own tab, in folder and name order: each tab is selected
+session opens in its own tab, in `startupOrder` order when it has a place
+(1, 2, 3 …), then the rest in folder-and-name order, so a file with no orders
+opens as before. The Settings page's Startup category edits that order (5);
+each tab is selected
 while its native terminal is prepared (a terminal created while its tab is in
 the background never gets WPF's `Loaded`), then the **right-most** tab is
 selected and all connections start concurrently, so a slow host does not hold
@@ -988,6 +991,7 @@ secret.
 | `terminal` | a value of 3.3; missing is `xterm-256color` |
 | `font`, `fontSize` | empty / 0 is the settings page's; else a family name and 6–36 |
 | `startup` | connect at startup (3.6); false when missing |
+| `startupOrder` | this session's place among the startup tabs, 1, 2, 3 …; 0 or missing is no place, and a bad or negative value reads as 0 while the rest of the file is kept (3.6, 5) |
 | `keepAlive`, `compression` | null is the settings page's; else 0–3600 / true or false |
 | `environment`, `forwards` | lines as in 3.4 and 3.5 |
 | `loginCommands` | the AFTER LOGIN lines as in 3.4, joined with `\n`; empty is none |
