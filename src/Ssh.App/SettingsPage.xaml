@@ -27,6 +27,8 @@
             <ListBox x:Name="SettingsCategories"
                      Grid.Column="0"
                      VerticalAlignment="Top"
+                     Background="Transparent"
+                     BorderThickness="0"
                      SelectionChanged="SettingsCategories_SelectionChanged"
                      automation:AutomationProperties.Name="Settings categories"
                      automation:AutomationProperties.AutomationId="SettingsCategories">
