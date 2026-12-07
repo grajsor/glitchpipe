@@ -116,6 +116,13 @@ and [README.md](README.md) is for people using the app.
 - Every text file is LF (`.gitattributes`: `* text=auto eol=lf`; the
   fixture's `.sh` and `.conf` explicitly).
 - Stage files by name, never `git add -A`.
+- **`ci/cleanup-worktrees.ps1`** removes `.worktrees/<branch>` worktrees whose
+  branch is merged into `origin/master` and whose tree is clean, together with
+  their merged local branches. Run it from the main checkout at the **start of
+  a round, before creating or pulling that round's worktree** — merges happen
+  elsewhere, so a branch only looks merged after a fetch. `-WhatIf` lists the
+  plan first; dirty, unmerged, detached and locked worktrees are kept and the
+  reason is printed.
 - **Never pipe a script into `ssh … bash -s` from Windows.** PowerShell sends
   CR LF and the remote shell fails on `fi\r`. Pass the script as ssh's command
   argument, or base64-encode it and decode on the other side.
