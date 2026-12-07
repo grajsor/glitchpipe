@@ -164,8 +164,11 @@
                                                            VerticalAlignment="Center"
                                                            Visibility="{Binding View.ShowsQuestionMark, Converter={StaticResource BoolToVis}}"
                                                            automation:AutomationProperties.AutomationId="TabQuestionMark" />
+                                                <Image Style="{StaticResource TabBellMark}"
+                                                       Visibility="{Binding View.ShowsBellMark, Converter={StaticResource BoolToVis}}"
+                                                       automation:AutomationProperties.AutomationId="TabBellMark" />
                                                 <Image Style="{StaticResource TabActivityMark}"
-                                                       Visibility="{Binding View.ShowsActivityMark, Converter={StaticResource BoolToVis}}"
+                                                       Visibility="{Binding View.ShowsActivityMarkNow, Converter={StaticResource BoolToVis}}"
                                                        automation:AutomationProperties.AutomationId="TabActivityMark" />
                                                 <Grid x:Name="TabTitleClip"
                                                       MaxWidth="{Binding PillTitleWidth, RelativeSource={RelativeSource AncestorType=Window}}"

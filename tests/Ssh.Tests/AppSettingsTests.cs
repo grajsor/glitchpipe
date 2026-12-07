@@ -197,23 +197,26 @@ public sealed class AppSettingsTests
         var defaults = new AppSettings();
         Assert.AreEqual(CursorShape.Block, defaults.CursorShape, "today's cursor is a block");
         Assert.IsTrue(defaults.CursorBlink, "and it blinks");
+        Assert.AreEqual(Bell.Flash, defaults.Bell, "the bell flashes by default");
 
         string path = Path.Combine(Path.GetTempPath(), "ssh-settings-" + Guid.NewGuid().ToString("N") + ".json");
         string? before = Environment.GetEnvironmentVariable("SSH_SETTINGS");
         Environment.SetEnvironmentVariable("SSH_SETTINGS", path);
         try
         {
-            var chosen = new AppSettings { CursorShape = CursorShape.Bar, CursorBlink = false };
+            var chosen = new AppSettings { CursorShape = CursorShape.Bar, CursorBlink = false, Bell = Bell.FlashAndBeep };
             AppSettings.Save(chosen);
             Assert.AreEqual(chosen, AppSettings.Load());
             string json = File.ReadAllText(path);
+            StringAssert.Contains(json, @"""bell"": ""flashAndBeep""", "the bell is written as a word");
             StringAssert.Contains(json, "\"cursorShape\": \"bar\"", "written as a word");
             StringAssert.Contains(json, "\"cursorBlink\": false");
 
-            File.WriteAllText(path, """{ "cursorShape": "triangle", "cursorBlink": false }""");
+            File.WriteAllText(path, """{ "cursorShape": "triangle", "cursorBlink": false, "bell": "gong" }""");
             AppSettings loaded = AppSettings.Load();
             Assert.AreEqual(CursorShape.Block, loaded.CursorShape, "an unknown shape reads as the default");
             Assert.IsFalse(loaded.CursorBlink, "the rest of the file is kept");
+            Assert.AreEqual(Bell.Flash, loaded.Bell, "an unknown bell reads as flash");
         }
         finally
         {

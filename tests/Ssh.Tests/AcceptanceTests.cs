@@ -1233,7 +1233,8 @@ public sealed partial class AcceptanceTests
     [TestMethod]
     public async Task A_background_tab_shows_new_output()
     {
-        (AppDriver app, Term first) = await ConnectedAsync();
+        string bellTrace = Path.Combine(_directory, "bell.trace");
+        (AppDriver app, Term first) = await ConnectedAsync(new Dictionary<string, string> { ["SSH_BELL_TRACE"] = bellTrace });
         await using (app)
         {
             app.Invoke("NewTabButton");
@@ -1291,6 +1292,27 @@ public sealed partial class AcceptanceTests
             await WaitActiveAsync(app, second);
             await AppDriver.PauseAsync((int)TimeSpan.FromSeconds(6).TotalMilliseconds);
             Assert.AreEqual("off", app.Pills()[0].Current.ItemStatus, "htop's redraws are not activity");
+
+            // A bell on the alternate screen (htop is still up in A) while B is
+            // active marks A's pill, and does not flash a tab that is not shown.
+            AppDriver.Click(app.Pills()[0]);
+            await WaitActiveAsync(app, first);
+            await first.TypeAsync("q"); // htop ends
+            await first.RunAsync("tput smcup; sleep 3; printf '\\a'; sleep 20; tput rmcup");
+            AppDriver.Click(app.Pills()[1]);
+            await WaitActiveAsync(app, second);
+            await AppDriver.WaitAsync(() => app.Pills()[0].Current.ItemStatus == "off · bell", TimeSpan.FromSeconds(10), "a bell on the alternate screen marks the background tab");
+            Assert.IsTrue(app.Pills()[0].FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "TabBellMark")) is { Current.IsOffscreen: false }, "the bell mark shows");
+            StringAssert.Contains(File.ReadAllText(bellTrace), " · mark", "the trace has the mark");
+            Assert.IsFalse(File.ReadAllText(bellTrace).Contains(" · flash", StringComparison.Ordinal), "a background tab does not flash");
+
+            await second.RunAsync("printf '\\a'");
+            await AppDriver.WaitAsync(() => File.ReadAllText(bellTrace).Contains(" · flash", StringComparison.Ordinal), Short, "the active tab flashes (the default)");
+            Assert.IsFalse(File.ReadAllText(bellTrace).Contains(" · beep", StringComparison.Ordinal), "flash is silent");
+
+            AppDriver.Click(app.Pills()[0]);
+            await WaitActiveAsync(app, first);
+            await AppDriver.WaitAsync(() => app.Pills()[0].Current.ItemStatus == "on", Short, "looking clears the bell");
 
             // + opens the dialog; no unconnected tab is made.
             app.Invoke("NewTabButton");

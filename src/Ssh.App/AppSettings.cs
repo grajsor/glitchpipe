@@ -118,6 +118,10 @@ public sealed record AppSettings
     [JsonConverter(typeof(ColorSchemeConverter))]
     public ColorScheme ColorScheme { get; init; } = ColorScheme.Xterm;
 
+    /// <summary>What a bell from the remote does; a bad value reads as flash (PLAN.md 5).</summary>
+    [JsonConverter(typeof(BellConverter))]
+    public Bell Bell { get; init; } = Bell.Flash;
+
     public static AppSettings Current { get; private set; } = new();
 
     public static string FilePath =>

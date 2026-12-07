@@ -91,6 +91,20 @@
                     </ItemsControl.ItemsPanel>
                 </ItemsControl>
                 <DockPanel Style="{StaticResource FormRow}">
+                    <TextBlock Text="bell" Style="{StaticResource FormLabel}" />
+                    <ComboBox x:Name="BellCombo"
+                              Width="{StaticResource ChoiceWidth}"
+                              HorizontalAlignment="Left"
+                              ToolTip="what a bell from the remote does"
+                              automation:AutomationProperties.Name="Bell"
+                              automation:AutomationProperties.AutomationId="BellCombo">
+                        <ComboBoxItem Content="off" />
+                        <ComboBoxItem Content="flash" />
+                        <ComboBoxItem Content="beep" />
+                        <ComboBoxItem Content="flash and beep" />
+                    </ComboBox>
+                </DockPanel>
+                <DockPanel Style="{StaticResource FormRow}">
                     <TextBlock Text="tab font" Style="{StaticResource FormLabel}" />
                     <Grid Width="{StaticResource FormValueWidth}" HorizontalAlignment="Left">
                         <Grid.ColumnDefinitions>

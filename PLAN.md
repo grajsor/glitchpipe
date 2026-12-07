@@ -1367,6 +1367,7 @@ settings are written to `%APPDATA%\ssh\settings.json`:
 | `cursorShape` | `block` | the terminal cursor: `block`, `underline` or `bar`; an unknown value reads as `block` and the rest of the file is kept |
 | `cursorBlink` | true | whether the cursor blinks; Windows' animation effects off always means steady |
 | `colorScheme` | xterm | the terminal's palette: `xterm`, `campbell`, `oneHalfDark`, `solarizedDark` or `tango`, shown as display names with a 16-colour strip under the `colours` row; a change repaints every open terminal; an unknown value reads as `xterm` and the rest of the file is kept |
+| `bell` | flash | what a bell from the remote does: `off`, `flash`, `beep` or `flashAndBeep`, shown as `off`, `flash`, `beep`, `flash and beep`; a BEL that ends a title, link or DCS string never rings; an unknown value reads as `flash` and the rest of the file is kept |
 | `keepAliveSeconds` | 30 | 0–3600, 0 off |
 | `compression` | false | |
 | `wakeProgram` | (empty) | a program that wakes a host (gowake); it gets `-mac`, `-check-host`, `-check-port` and `-skip-check`; empty sends the packet on this network |
@@ -1631,10 +1632,14 @@ defaults.
   depending on hue. Output that only reaches the alternate screen (vim, less,
   htop, tmux) does not count, and neither does text the app writes itself
   (`[connection lost …]`). The active tab never lights, because you are looking
-  at it; making a tab active clears its mark. A new, connecting, closed or
+  at it; making a tab active clears its mark. A tab that is not active and rang
+  shows a bell instead of the exclamation point (the same 10 px slot, `Acc`),
+  and its `ItemStatus` says ` · bell` instead of ` · new output`; making it
+  active clears it. A BEL that ends a title, an OSC 8 link or a DCS/SOS/PM/APC
+  string does not ring. A new, connecting, closed or
   failed tab, and an RDP tab, have no mark (their state word is enough). The
   pill's `ItemStatus` carries the state word and the mark: `on`, `off`,
-  `off · new output`, `off · asks`, `on · retrying`,
+  `off · new output`, `off · bell`, `off · asks`, `on · retrying`,
   `off · asks · new output`.
   The signal is raised once per transition by the terminal bridge's reader
   thread (6), so a flood in a background tab only queues one UI dispatch, and
