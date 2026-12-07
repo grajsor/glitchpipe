@@ -11182,8 +11182,6 @@ public sealed partial class AcceptanceTests
         }
 
         app.SelectCombo("JumpCombo", "none");
-        await AppDriver.WaitAsync(() => app.Find("JumpCombo") is not null, Short, "the advanced options");
-        app.SelectCombo("JumpCombo", "none");
         app.SetValue("TargetField", FixtureHost.Address);
         app.SetValue("PortField", "3390");
         app.SetValue("PasswordField", Password);
