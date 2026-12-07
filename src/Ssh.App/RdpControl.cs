@@ -14,7 +14,15 @@ public sealed record RdpConnection(
     string Domain,
     string Password,
     RdpSettings Settings,
-    RdpFit Size);
+    RdpFit Size)
+{
+    /// <summary>
+    /// True when the tab read the target's certificate through the jump host
+    /// and the stored pin matches: the app did the identity check the control
+    /// would do against 127.0.0.1.
+    /// </summary>
+    public bool CertificateVerified { get; init; }
+}
 
 /*
  The interop values below were checked against C:\Windows\System32\mstscax.dll
@@ -56,8 +64,10 @@ public sealed record RdpConnection(
  - Through a tunnel (Task 9): the type library has no separate certificate/NLA
    target name. IMsRdpExtendedSettings exposes only its generic Property bag
    (no documented server-name key), so the control dials and checks Server.
-   With 127.0.0.1 that is a name mismatch; AuthenticationLevel stays 2 and the
-   user answers the warning (PLAN.md 3.13).
+   With 127.0.0.1 that is a name mismatch; the tab therefore reads and pins the
+   certificate itself before the control connects, and only a matching pin
+   sets AuthenticationLevel 0 (stage E, PLAN.md 3.13). Everywhere else it
+   stays 2 and the user answers the warning.
 */
 
 /// <summary>
@@ -158,9 +168,11 @@ public sealed class RdpControl : AxHost
         advanced.AudioRedirectionMode = (int)connection.Settings.Audio;
         secured.KeyboardHookMode = (int)connection.Settings.Keys;
 
-        // The identity check stays on: 2 is "warn me", never 0 ("connect anyway").
+        // The identity check stays on: 2 is "warn me". It is 0 only when the
+        // tab itself read and matched the certificate through the jump host,
+        // so the control would otherwise warn about its own 127.0.0.1.
         advanced.EnableCredSspSupport = true;
-        advanced.AuthenticationLevel = 2;
+        advanced.AuthenticationLevel = connection.CertificateVerified ? 0 : 2;
         advanced.EnableAutoReconnect = true;
         advanced.MaxReconnectAttempts = MaxReconnectAttempts;
 

@@ -1591,6 +1591,22 @@ internal sealed class AppDriver : IAsyncDisposable
     }
 
     /// <summary>
+    /// Answers the tab's first-use tunnel-certificate question with Trust, and
+    /// throws when the question on screen is not that one.
+    /// </summary>
+    public async Task TrustTunnelCertificateAsync(TimeSpan timeout)
+    {
+        await WaitAsync(() => IsShown("ConfirmCancelButton"), timeout, "the tunnel certificate question");
+        string text = await WaitConfirmAsync();
+        if (!text.Contains(" · trust it?", StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException($"expected the tunnel certificate question: {text}");
+        }
+
+        ConfirmYes();
+    }
+
+    /// <summary>
     /// Answers the RDP control's certificate warning with Yes if one is already
     /// up, and returns true. Returns false at once when no such dialog is up,
     /// so a wait loop can keep working.

@@ -137,6 +137,7 @@ public sealed class WindowsRdpTests
         ((TogglePattern)app.Get("RdpLoginSave").GetCurrentPattern(TogglePattern.Pattern)).Toggle();
         app.SetValue("RdpLoginPassword", Password + "-wrong");
         app.Invoke("RdpLoginConnect");
+        await app.TrustTunnelCertificateAsync(Connect);
         Assert.IsTrue(await WatchAsync(
             app,
             Connect,
@@ -481,6 +482,7 @@ public sealed class WindowsRdpTests
         }
 
         await using AppDriver app = await StartAsync(Host, RdpPort, User, Password, env, sessions);
+        await app.TrustTunnelCertificateAsync(Connect);
         await ConnectedAsync(app);
         await LoggedOnAsync(app);
         Match via = Regex.Match(app.Text("StatusLine"), @" · via jump \(:(\d+)\)");
