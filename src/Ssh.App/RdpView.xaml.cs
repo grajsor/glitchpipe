@@ -77,7 +77,7 @@ public sealed partial class RdpView : UserControl, IDisposable
         ArgumentNullException.ThrowIfNull(connection);
         UpdateLayout();
         _currentFit = FitNow();
-        RdpTrace.Write($"connect {_currentFit.Width}x{_currentFit.Height}");
+        RdpTrace.Write($"connect {_currentFit.Width}x{_currentFit.Height} clipboard={(connection.Settings.Clipboard ? "on" : "off")}");
         _control.Apply(connection with { Size = _currentFit });
         _control.Connect();
         return Task.CompletedTask;

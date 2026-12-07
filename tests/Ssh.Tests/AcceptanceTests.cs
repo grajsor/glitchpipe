@@ -3192,7 +3192,8 @@ public sealed partial class AcceptanceTests
                 "auth": "password", "protocol": "rdp", "rdp": {} } ] }
             """);
         AppDriver.SavePasswordFor(_directory, $"rdp:sshtest@{FixtureHost.Address}:3390", Password);
-        await using AppDriver app = await StartAsync();
+        string rdpTrace = Path.Combine(_directory, "rdp-trace.txt");
+        await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_RDP_TRACE"] = rdpTrace });
         await app.OpenSavedAsync("a");
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
 
@@ -3247,10 +3248,36 @@ public sealed partial class AcceptanceTests
             () => app.Text("StatusLine").StartsWith("connected · rdp · ", StringComparison.Ordinal),
             TimeSpan.FromSeconds(30),
             "the RDP tab connects");
+        string rdpTitle = app.PillTitle(0);
         (menu, _, items) = await TabMenuAsync(app);
         Assert.AreEqual("Duplicate Tab|Edit Session…|Close Tab|Settings|About", string.Join('|', items), "an RDP tab has only the tab items");
         await CloseTabMenuAsync(app, menu);
-        string rdpTitle = app.PillTitle(0);
+
+        // Edit Session on the connected RDP tab: Reconnect uses the form, so
+        // the clipboard setting it now carries is what the new connect has.
+        (menu, _, _) = await TabMenuAsync(app);
+        AppDriver.Click(await app.WaitMenuItemAsync("Edit Session…", Short));
+        await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "the menu closes before Edit Session");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null, Short, "Edit Session opens the RDP form");
+        Assert.AreEqual(ToggleState.On, ToggleOf(app, "RdpClipboardCheck"), "the rdp row starts with the clipboard shared");
+        Toggle(app, "RdpClipboardCheck");
+        app.Invoke("ConnectButton");
+        Assert.AreEqual($"reconnect {rdpTitle} with these settings?", await app.WaitConfirmAsync("the RDP reconnect question"), "RDP Connect asks first");
+        app.ConfirmYes();
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "Reconnect closes the form");
+        await AppDriver.WaitAsync(
+            () => TraceCount(rdpTrace, " connect ") >= 2,
+            TimeSpan.FromSeconds(30),
+            "the RDP reconnect starts");
+        // The certificate pin counts for its own connection, so a new connect asks again.
+        await app.AnswerRdpCertificateAsync(TimeSpan.FromSeconds(30));
+        await AppDriver.WaitAsync(
+            () => TraceLineCount(TraceText(rdpTrace), "connected") >= 2,
+            TimeSpan.FromSeconds(30),
+            "the RDP tab reconnects");
+        StringAssert.EndsWith(LastTraceLine(rdpTrace, " connect ").TrimEnd(), " clipboard=off", "the reconnect used the form's clipboard setting");
+        Assert.IsTrue(TraceLineCount(TraceText(rdpTrace), "clipboard=on") >= 1, $"the first connect had it on:\n{TraceText(rdpTrace)}");
+
         AppDriver.Click(app.CloseTabButtons()[0]);
         Assert.AreEqual($"close {rdpTitle}?", await app.WaitConfirmAsync());
         app.ConfirmYes();
@@ -5274,6 +5301,23 @@ public sealed partial class AcceptanceTests
         Term page = await app.ActiveTerminalAsync();
         await page.RunAsync("echo form-$TERM");
         await page.WaitForAsync("form-xterm");
+
+        // Connect on a connected tab, answered Yes: the tab reconnects with the
+        // form as it stands (not saved, so the saved row keeps xterm).
+        (IntPtr againMenu, _, _) = await TabMenuAsync(app);
+        AppDriver.Click(await app.WaitMenuItemAsync("Edit Session…", Short));
+        await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(againMenu), Short, "the menu closes before Edit Session");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null, Short, "Edit Session opens the form again");
+        app.SelectCombo("TerminalCombo", "xterm-direct");
+        app.Invoke("ConnectButton");
+        Assert.AreEqual("reconnect lab with these settings?", await app.WaitConfirmAsync("the reconnect question"), "Connect asks first");
+        app.ConfirmYes();
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "Reconnect closes the form");
+        page = await app.ActiveTerminalAsync();
+        await page.WaitForAsync("[reconnected after", Short);
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects again");
+        await page.RunAsync("echo form-$TERM");
+        await page.WaitForAsync("form-xterm-direct");
         await app.ExitAsync();
 
         // Back on the connect screen: the drawer's Edit fills the form; Connect

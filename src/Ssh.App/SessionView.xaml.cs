@@ -2818,16 +2818,21 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         HideForm();
         if (IsRdp)
         {
-            if (_rdpSession is { } rdpSession)
+            // The question says "with these settings": read the form as Connect does.
+            string formName = FormName.Text.Trim() is { Length: > 0 } typed ? typed : "tab";
+            if (!TryReadForm(formName, out SavedSession rdpSession, out string rdpError))
             {
-                DisposeRdpView();
-                _connected = false;
-                ResetActivity();
-                RefreshActivityMark();
-                ShowStatusLinks(false);
-                _ = await ConnectRdpAsync(rdpSession);
+                ShowForm();
+                ShowMessage(rdpError, "Bad");
+                return;
             }
 
+            DisposeRdpView();
+            _connected = false;
+            ResetActivity();
+            RefreshActivityMark();
+            ShowStatusLinks(false);
+            _ = await ConnectRdpAsync(rdpSession);
             return;
         }
 
