@@ -2271,12 +2271,14 @@ public sealed partial class AcceptanceTests
         await AppDriver.PauseAsync(ResizeDebounceMs + 100);
         await app.OpenSettingsAsync();
         await AppDriver.WaitAsync(() => app.IsShown("SettingsCard"), Short, "the settings card");
+        app.Invoke("SettingsPageTerminal");
+        await AppDriver.WaitAsync(() => app.IsShown("WordDelimitersField"), Short, "the Terminal page");
 
-        // The form is taller than the content area at the minimum window: it
+        // The page is taller than the content area at the minimum window: it
         // scrolls under the rule, and the action row stays on screen.
         Assert.IsFalse(app.Get("ApplySettingsButton").Current.IsOffscreen, "Apply at 900 × 520");
         Assert.IsFalse(app.Get("CancelSettingsButton").Current.IsOffscreen, "Cancel at 900 × 520");
-        Assert.IsFalse(app.Get("InterfaceFontCombo").Current.IsOffscreen, "the first field");
+        Assert.IsFalse(app.Get("WordDelimitersField").Current.IsOffscreen, "the first field");
 
         AutomationElement scroll = app.Get("FormScroll");
         var pattern = (ScrollPattern)scroll.GetCurrentPattern(ScrollPattern.Pattern);
@@ -2568,7 +2570,7 @@ public sealed partial class AcceptanceTests
 
                 // Turned off, a plain right-click does not paste.
                 await app.OpenSettingsAsync();
-                await AppDriver.WaitAsync(() => app.IsShown("RightClickPastesCheck"), Short, "the settings card");
+                await AppDriver.WaitAsync(() => app.IsShown("SettingsCard"), Short, "the settings card");
                 Toggle(app, "RightClickPastesCheck");
                 app.Invoke("ApplySettingsButton");
                 await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "saved", Short, "right-click paste off");

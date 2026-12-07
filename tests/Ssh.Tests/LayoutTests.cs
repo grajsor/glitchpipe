@@ -414,9 +414,17 @@ public sealed class LayoutTests
         Assert.IsTrue(note.Top >= line.Bottom, $"the note is under the line field: {note.Top:0} above {line.Bottom:0}");
     }
 
-    /// <summary>A dialog's value edge: its 1 px border, its 16 px content margin and the 144 label column.</summary>
+    /// <summary>
+    /// A dialog's value edge: its 1 px border, its 16 px content margin and the
+    /// 144 label column. Settings adds its 152 px category list and 12 px gap.
+    /// </summary>
     internal static double DialogValueEdgeX(AppDriver app, string dialogId) =>
-        Bounds(app, dialogId).Left + ((1 + 16 + 144) * Scale(app));
+        Bounds(app, dialogId).Left + ((1 + 16 + 144) * Scale(app))
+        + (dialogId == "SettingsDialog" ? 164 * Scale(app) : 0);
+
+    /// <summary>Whether a list item is the selected one (the settings categories).</summary>
+    private static bool IsSelectedItem(AppDriver app, string automationId) =>
+        ((SelectionItemPattern)app.Get(automationId).GetCurrentPattern(SelectionItemPattern.Pattern)).Current.IsSelected;
 
     /// <summary>A combo's item names, read by expanding it with its own arrow.</summary>
     private static async Task<string[]> ComboItemsAsync(AppDriver app, string comboId)
@@ -535,18 +543,43 @@ public sealed class LayoutTests
         double scale = Scale(app);
         Rect bounds = dialog.Current.BoundingRectangle;
         Rect main = app.Window.Current.BoundingRectangle;
-        Assert.AreEqual(Dialog, bounds.Width / scale, 2, "the dialog is the dialog's width");
+        Assert.AreEqual(Dialog + 164, bounds.Width / scale, 2, "the dialog is the form's width plus the category list");
         Assert.AreEqual(main.Left + (main.Width / 2), bounds.Left + (bounds.Width / 2), 2 * scale, "centred on the main window");
         Assert.IsTrue(bounds.Top >= main.Top && bounds.Bottom <= main.Bottom, $"the dialog is inside the main window: {bounds} in {main}");
         Assert.IsFalse(app.Window.Current.IsEnabled, "the main window takes no input");
 
         // Escape closes without saving: the value set here is not there next time.
+        app.Invoke("SettingsPageConnections");
+        await AppDriver.WaitAsync(() => app.IsShown("KeepAliveDefaultField"), Short, "the Connections page");
         string keepAlive = app.Value("KeepAliveDefaultField");
         app.SetValue("KeepAliveDefaultField", "45");
+        app.Invoke("SettingsPageAppearance");
+        await AppDriver.WaitAsync(() => app.IsShown("InterfaceFontCombo"), Short, "Appearance again");
         await app.EscapeAsync();
         await AppDriver.WaitAsync(() => app.Find("SettingsDialog") is null, Short, "Escape closes Settings");
         await app.OpenSettingsAsync();
+        app.Invoke("SettingsPageConnections");
+        await AppDriver.WaitAsync(() => app.IsShown("KeepAliveDefaultField"), Short, "Connections again");
         Assert.AreEqual(keepAlive, app.Value("KeepAliveDefaultField"), "Escape does not save");
+        app.Invoke("SettingsPageAppearance");
+        await AppDriver.WaitAsync(() => app.IsShown("InterfaceFontCombo"), Short, "back on Appearance");
+
+        Assert.IsTrue(IsSelectedItem(app, "SettingsPageAppearance"), "Appearance first");
+        app.Invoke("SettingsPageConnections");
+        await AppDriver.WaitAsync(() => app.IsShown("KeepAliveDefaultField") && !app.IsShown("InterfaceFontCombo"), Short, "only the chosen page shows");
+        app.SetValue("KeepAliveDefaultField", "99999");
+        app.Invoke("SettingsPageAppearance");
+        await AppDriver.WaitAsync(() => app.IsShown("InterfaceFontCombo"), Short, "back on Appearance");
+        app.Invoke("OkSettingsButton");
+        await AppDriver.WaitAsync(() => app.IsShown("KeepAliveDefaultField"), Short, "Save jumps to the bad value's page");
+        await app.WaitFocusAsync("KeepAliveDefaultField", "the bad field has the keyboard");
+        app.SetValue("KeepAliveDefaultField", keepAlive);
+        await app.ChordAsync(0x09, ctrl: true); // Ctrl+Tab
+        await AppDriver.WaitAsync(() => app.IsShown("EditorField"), Short, "Ctrl+Tab moves on to Files");
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(() => app.Find("SettingsDialog") is null, Short, "Escape closes");
+        await app.OpenSettingsAsync();
+        await AppDriver.WaitAsync(() => app.IsShown("EditorField"), Short, "Settings opens on the page it closed on");
 
         // A click on the disabled main window must not reach it, so the modal stays.
         var window = new IntPtr(app.Window.Current.NativeWindowHandle);
@@ -561,33 +594,90 @@ public sealed class LayoutTests
     {
         await using AppDriver app = await StartAsync();
         await app.OpenSettingsAsync();
+        double scale = Scale(app);
+        Assert.AreEqual(152, Bounds(app, "SettingsCategories").Width / scale, 1, "the category list is 152 wide");
 
+        Rect dialog = app.Get("SettingsDialog").Current.BoundingRectangle;
+        double listTop = Bounds(app, "SettingsCategories").Top;
+        void AssertSameDialog(string page)
+        {
+            Rect now = app.Get("SettingsDialog").Current.BoundingRectangle;
+            Assert.AreEqual(dialog.Top, now.Top, 1, $"the dialog does not move on {page}");
+            Assert.AreEqual(dialog.Height, now.Height, 1, $"the dialog keeps its height on {page}");
+            Assert.AreEqual(listTop, Bounds(app, "SettingsCategories").Top, 1, $"the list does not move on {page}");
+        }
+
+        // Appearance
+        await AppDriver.WaitAsync(() => app.IsShown("InterfaceFontCombo"), Short, "the Appearance page");
+        AssertSameDialog("Appearance");
         AssertStartsAtValueEdgeIn(
             app,
             "SettingsDialog",
-            "InterfaceFontCombo", "TerminalFontCombo", "TabTitleCombo", "ColorSchemeCombo", "BellCombo", "TabFontCombo", "KeepAliveDefaultField",
-            "CompressionDefaultCombo", "WakeProgramField", "EditorField", "WordDelimitersField", "ClickDriftField", "RightClickPastesCheck",
-            "EditMultiLinePasteCheck", "ScrollbackLinesField", "ScrollToBottomOnInputCheck", "AgentForwardingCheck");
+            "InterfaceFontCombo", "TerminalFontCombo", "TabTitleCombo", "ColorSchemeCombo", "TabFontCombo");
         AssertSameWidth(app, Name, "InterfaceFontCombo");
-        AssertSameWidth(app, Choice, "TabTitleCombo", "TabFontWidthCombo", "CompressionDefaultCombo", "ColorSchemeCombo", "BellCombo");
-        AssertSameWidth(app, Number, "TerminalFontSizeField", "KeepAliveDefaultField", "ClickDriftField", "ScrollbackLinesField");
+        AssertSameWidth(app, Choice, "TabTitleCombo", "ColorSchemeCombo");
+        AssertSameWidth(app, Number, "TerminalFontSizeField");
 
-        double scale = Scale(app);
         double right = DialogValueEdgeX(app, "SettingsDialog") + (ValueColumn * scale);
         Assert.AreEqual(DialogValueEdgeX(app, "SettingsDialog"), Bounds(app, "ColorSchemeSwatches").Left, scale, "the colours strip starts at the value edge");
         Assert.IsTrue(Bounds(app, "ColorSchemeSwatches").Right <= right, "the colours strip ends inside the value column");
-        foreach (string id in new[] { "TerminalFontSizeField", "TabFontWidthCombo", "DefaultDelimitersButton", "BrowseWakeProgramButton", "BrowseEditorButton" })
-        {
-            Assert.AreEqual(right, Bounds(app, id).Right, scale, $"{id} ends at the value edge");
-        }
+        Assert.AreEqual(right, Bounds(app, "TerminalFontSizeField").Right, scale, "TerminalFontSizeField ends at the value edge");
+        Assert.AreEqual(right, Bounds(app, "TabFontWidthCombo").Right, scale, "TabFontWidthCombo ends at the value edge");
+        AssertLabelsNotClipped(app, "Cascadia Mono", "SettingsDialog", "InterfaceFontCombo", minLabels: 7);
 
+        // Terminal
+        app.Invoke("SettingsPageTerminal");
+        await AppDriver.WaitAsync(() => app.IsShown("BellCombo"), Short, "the Terminal page");
+        AssertSameDialog("Terminal");
+        AssertStartsAtValueEdgeIn(
+            app,
+            "SettingsDialog",
+            "BellCombo", "WordDelimitersField", "ClickDriftField", "RightClickPastesCheck",
+            "EditMultiLinePasteCheck", "ScrollbackLinesField", "ScrollToBottomOnInputCheck");
+        AssertSameWidth(app, Choice, "BellCombo");
+        AssertSameWidth(app, Number, "ClickDriftField", "ScrollbackLinesField");
+        Assert.AreEqual(right, Bounds(app, "DefaultDelimitersButton").Right, scale, "DefaultDelimitersButton ends at the value edge");
         Assert.AreEqual(
             CheckRow * scale,
             Bounds(app, "EditMultiLinePasteCheck").Top - Bounds(app, "RightClickPastesCheck").Top,
             scale,
             "the two copy checkboxes are a checkbox row apart");
-        // Settings has twelve labels (the inline size/width sit right of the edge).
-        AssertLabelsNotClipped(app, "Cascadia Mono", "SettingsDialog", "InterfaceFontCombo", minLabels: 12);
+        AssertLabelsNotClipped(app, "Cascadia Mono", "SettingsDialog", "WordDelimitersField", minLabels: 4);
+
+        // Connections
+        app.Invoke("SettingsPageConnections");
+        await AppDriver.WaitAsync(() => app.IsShown("KeepAliveDefaultField"), Short, "the Connections page");
+        AssertSameDialog("Connections");
+        AssertStartsAtValueEdgeIn(
+            app,
+            "SettingsDialog",
+            "KeepAliveDefaultField", "CompressionDefaultCombo", "WakeProgramField", "AgentForwardingCheck");
+        AssertSameWidth(app, Number, "KeepAliveDefaultField");
+        Assert.AreEqual(right, Bounds(app, "BrowseWakeProgramButton").Right, scale, "BrowseWakeProgramButton ends at the value edge");
+        AssertLabelsNotClipped(app, "Cascadia Mono", "SettingsDialog", "KeepAliveDefaultField", minLabels: 3);
+
+        // Files
+        app.Invoke("SettingsPageFiles");
+        await AppDriver.WaitAsync(() => app.IsShown("EditorField"), Short, "the Files page");
+        AssertSameDialog("Files");
+        AssertStartsAtValueEdgeIn(app, "SettingsDialog", "EditorField");
+        Assert.AreEqual(right, Bounds(app, "BrowseEditorButton").Right, scale, "BrowseEditorButton ends at the value edge");
+        AssertLabelsNotClipped(app, "Cascadia Mono", "SettingsDialog", "EditorField", minLabels: 1);
+
+        // The keyboard skips a page that is not shown: Tab from the last field
+        // goes to its button, then to the footer, never into a hidden page.
+        app.Get("EditorField").SetFocus();
+        await app.ChordAsync(0x09);
+        await AppDriver.WaitAsync(
+            () => AutomationElement.FocusedElement?.Current.AutomationId == "BrowseEditorButton",
+            Short,
+            "Tab from the editor goes to its Browse button");
+        await app.ChordAsync(0x09);
+        await AppDriver.WaitAsync(
+            () => AutomationElement.FocusedElement?.Current.AutomationId is
+                "DefaultsSettingsButton" or "CancelSettingsButton" or "ApplySettingsButton" or "OkSettingsButton",
+            Short,
+            "Tab from Browse goes to the footer");
     }
 
     [TestCategory("Release")]
@@ -1300,19 +1390,26 @@ public sealed class LayoutTests
     /// <summary>A dialog form's scroll area: the first ancestor of its first field that scrolls vertically.</summary>
     internal static AutomationElement FormScroller(AppDriver app, string firstField = "FormName")
     {
-        AutomationElement? current = app.Get(firstField);
+        // The field itself may be a combo with its own scroll provider: start above it.
+        AutomationElement? current = TreeWalker.RawViewWalker.GetParent(app.Get(firstField));
+        AutomationElement? notScrollable = null;
         while (current is not null)
         {
-            if (current.GetCurrentPropertyValue(AutomationElement.IsScrollPatternAvailableProperty) is true &&
-                ((ScrollPattern)current.GetCurrentPattern(ScrollPattern.Pattern)).Current.VerticallyScrollable)
+            if (current.GetCurrentPropertyValue(AutomationElement.IsScrollPatternAvailableProperty) is true)
             {
-                return current;
+                if (((ScrollPattern)current.GetCurrentPattern(ScrollPattern.Pattern)).Current.VerticallyScrollable)
+                {
+                    return current;
+                }
+
+                // A page shorter than the dialog: the scroller is still the page's area.
+                notScrollable ??= current;
             }
 
             current = TreeWalker.RawViewWalker.GetParent(current);
         }
 
-        throw new AssertFailedException("the form's scroll area was not found");
+        return notScrollable ?? throw new AssertFailedException("the form's scroll area was not found");
     }
 
     private Task<AppDriver> StartAsync() =>

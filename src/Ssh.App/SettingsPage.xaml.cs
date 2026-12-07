@@ -10,6 +10,16 @@ namespace Ssh.App;
 /// <summary>The settings card (PLAN.md 5): fonts, the defaults sessions use, copy and paste.</summary>
 public partial class SettingsPage : UserControl
 {
+    /// <summary>The category list's width and the gap to the page (PLAN.md 5).</summary>
+    internal const double CategoriesWidth = 152;
+    internal const double CategoriesGap = 12;
+
+    /// <summary>The page shown when Settings last closed, this run only; never saved.</summary>
+    private static int _lastPage;
+
+    private ListBoxItem[] _categoryItems = [];
+    private FrameworkElement[] _pagePanels = [];
+
     public SettingsPage()
     {
         InitializeComponent();
@@ -18,6 +28,8 @@ public partial class SettingsPage : UserControl
             _ = ColorSchemeCombo.Items.Add(ColorSchemes.DisplayName(scheme));
         }
 
+        _categoryItems = [.. SettingsCategories.Items.OfType<ListBoxItem>()];
+        _pagePanels = [PageAppearance, PageTerminal, PageConnections, PageFiles];
         Loaded += (_, _) => FitForm();
         SizeChanged += (_, _) => FitForm();
     }
@@ -64,10 +76,66 @@ public partial class SettingsPage : UserControl
     public void Open()
     {
         FillForm(AppSettings.Current);
+        SelectPage(_lastPage);
         // Deferred: the page is not laid out yet when the dialog opens.
         _ = Dispatcher.BeginInvoke(
             System.Windows.Threading.DispatcherPriority.Input,
-            () => InterfaceFontCombo.Focus());
+            () => FirstFieldOf(_lastPage).Focus());
+    }
+
+    /// <summary>Shows one page and remembers it for the next open (this run only).</summary>
+    private void ShowPage(int index)
+    {
+        if (index < 0 || index >= _pagePanels.Length)
+        {
+            return;
+        }
+
+        _lastPage = index;
+        for (int i = 0; i < _pagePanels.Length; i++)
+        {
+            // Hidden, not Collapsed: every page takes the tallest page's space,
+            // so the dialog's height (and the category list) never moves.
+            _pagePanels[i].Visibility = i == index ? Visibility.Visible : Visibility.Hidden;
+        }
+    }
+
+    private void SelectPage(int index)
+    {
+        if (_categoryItems.Length > 0)
+        {
+            SettingsCategories.SelectedIndex = Math.Clamp(index, 0, _categoryItems.Length - 1);
+        }
+    }
+
+    /// <summary>The first field the keyboard goes to when a page is shown.</summary>
+    private Control FirstFieldOf(int index) => index switch
+    {
+        1 => WordDelimitersField,
+        2 => KeepAliveDefaultField,
+        3 => EditorField,
+        _ => InterfaceFontCombo,
+    };
+
+    private void SettingsCategories_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (SettingsCategories.SelectedIndex >= 0)
+        {
+            ShowPage(SettingsCategories.SelectedIndex);
+        }
+    }
+
+    /// <summary>Selects the page a field lives on; Save's jump to a bad value.</summary>
+    private void ShowPageOf(FrameworkElement field)
+    {
+        for (int i = 0; i < _pagePanels.Length; i++)
+        {
+            if (_pagePanels[i].IsAncestorOf(field))
+            {
+                SelectPage(i);
+                return;
+            }
+        }
     }
 
     /// <summary>Fills every control from <paramref name="settings"/>, saved or not.</summary>
@@ -175,11 +243,13 @@ public partial class SettingsPage : UserControl
         if (!AppSettings.TryValidate(settings, out string error))
         {
             ShowMessage(error, "Bad");
-            (error.StartsWith("keepalive", StringComparison.Ordinal) ? KeepAliveDefaultField
+            Control field = error.StartsWith("keepalive", StringComparison.Ordinal) ? KeepAliveDefaultField
                 : error.StartsWith("scrollback", StringComparison.Ordinal) ? ScrollbackLinesField
                 : error.StartsWith("word", StringComparison.Ordinal) ? WordDelimitersField
                 : error.StartsWith("click drift", StringComparison.Ordinal) ? ClickDriftField
-                : TerminalFontSizeField).Focus();
+                : TerminalFontSizeField;
+            ShowPageOf(field);
+            field.Focus();
             return false;
         }
 
@@ -222,6 +292,15 @@ public partial class SettingsPage : UserControl
 
     private void Page_PreviewKeyDown(object sender, KeyEventArgs e)
     {
+        if (e.Key == Key.Tab && Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
+        {
+            int step = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? -1 : 1;
+            SelectPage((_lastPage + step + _pagePanels.Length) % _pagePanels.Length);
+            FirstFieldOf(_lastPage).Focus();
+            e.Handled = true;
+            return;
+        }
+
         if (e.Key == Key.Escape)
         {
             e.Handled = true;
