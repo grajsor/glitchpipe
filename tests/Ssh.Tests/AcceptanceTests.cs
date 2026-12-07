@@ -5252,6 +5252,17 @@ public sealed partial class AcceptanceTests
         app.Invoke("ConnectButton");
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "connected without typing the password");
         await app.ExitAsync();
+        app.Invoke("StatusEditSession");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null, Short, "the form on the ended tab");
+        app.SetValue("PortField", "1");
+        app.Invoke("SaveConnectButton");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "Save & Connect closes the form at once");
+        await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect") && app.IsShown("StatusEditSession"), TimeSpan.FromSeconds(20), "the failure lands in the tab");
+        StringAssert.EndsWith(AppDriver.PillText(app.Pills()[^1]), "failed");
+        using (JsonDocument saved = JsonDocument.Parse(File.ReadAllText(app.SessionsPath)))
+        {
+            Assert.AreEqual(1, saved.RootElement.GetProperty("sessions")[0].GetProperty("port").GetInt32(), "the save happened first");
+        }
 
         // Rename, key auth, connect at startup: one Save.
         await app.WaitSavedAsync("lab");

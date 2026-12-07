@@ -282,11 +282,15 @@ state: `no connections`, **New Connection** and **Saved Sessions**.
   `host keys known · ED25519, RSA` with `Forget host keys`, which removes every
   entry for that host at once (not on Save). No entries, no row. An ssh session
   only.
-- **Save & Connect** saves, then connects with what was typed.
-- **After a failure:** the dialog stays; a field that is waiting for an answer
-  keeps the keyboard, otherwise `Connect` has it, so Enter tries again. The
-  same applies to an unexpected RDP end and to giving up a reconnect. A filled
-  target box is not focused by a failure.
+- **Save & Connect** saves, closes the dialog at once, then connects with what
+  was typed as the drawer's Open connects: progress and any question show in
+  the tab, and a failure ends the tab like Open's.
+- **After a failure:** Connect's failures keep the dialog; a field that is
+  waiting for an answer keeps the keyboard, otherwise `Connect` has it, so
+  Enter tries again. Save & Connect's failure is the tab's: `failed`, the
+  reason on the status line, `Reconnect` and `Edit Session`. The same applies
+  to an unexpected RDP end and to giving up a reconnect. A filled target box is
+  not focused by a failure.
 - **Cancel while connecting:** the dialog stays while a connect runs and
   Connect is disabled; its `Cancel` cancels the attempt (TCP, SSH, agent, shell
   or jump), closes the dialog and removes a tab that never connected. A

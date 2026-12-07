@@ -58,14 +58,6 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
   attached as `Ssh.App-<tag>.exe`. To settle when picked up: how the download
   is verified, since the exe is unsigned. Raised by the user on 2026-12-03.
 
-- **Save and connect should close the session form at once.** Today the
-  form stays open until the connection succeeds, so it looks as if nothing
-  happened. With a wake MAC it is worst: the form sits there for the whole
-  wake wait (15 seconds or more) before RDP starts. Close the form when
-  Save and connect is pressed and show the progress (waking, waiting for the
-  port, connecting) in the tab, where a failure then also lands. Raised by the
-  user on 2026-12-06.
-
 - **Settings in the tab menu.** The ⌄ menu at the end of the pills ends with
   `About`; add `Settings` just above it, opening the same settings page the
   app has today. The menu's tests that list its items
@@ -75,6 +67,10 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
 ## Questions
 
 ## Done
+
+- **Save and connect closes the session form at once** (quick-wins,
+  2026-12-07). The form closes when the save succeeds, and the connect's
+  progress, questions and failure land in the tab, as the drawer's Open does.
 
 - **Wake a sleeping host (wake-on-LAN)** (wake-on-lan, merged 2026-12-05). A
   session's wake MAC (typed, or Look up from the ARP table) and wait; when its

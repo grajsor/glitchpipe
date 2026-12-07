@@ -2332,16 +2332,23 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     private async void FormSaveConnect_Click(object sender, RoutedEventArgs e)
     {
-        if (SaveForm(keepPassword: true))
+        if (!SaveForm(keepPassword: true))
         {
-            if (IsPending)
-            {
-                ConnectRequested?.Invoke();
-                return;
-            }
-
-            _ = await ConnectAsync();
+            return;
         }
+
+        // Save & Connect connects as Open does: the form closes at once, and
+        // the tab carries progress, questions and failure (_connectFromForm is
+        // also what decides where a question is asked).
+        _connectFromForm = false;
+        HideForm();
+        if (IsPending)
+        {
+            ConnectRequested?.Invoke();
+            return;
+        }
+
+        _ = await ConnectAsync();
     }
 
     /// <summary>
@@ -2729,10 +2736,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
     }
 
-    /// <summary>The owner made this view a tab: connect now, the dialog staying open meanwhile.</summary>
+    /// <summary>The owner made this view a tab: connect now, as the form's Connect does while the dialog stays open.</summary>
     internal Task StartConnectAsync()
     {
-        _connectFromForm = true;
+        // Save & Connect has already closed the form; its connect runs as Open's.
+        _connectFromForm = IsFormShown;
         return ConnectAsync();
     }
 
