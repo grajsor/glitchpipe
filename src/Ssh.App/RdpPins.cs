@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.IO;
-using System.Text;
 using System.Text.RegularExpressions;
 
 namespace Ssh.App;
@@ -103,7 +102,9 @@ public sealed class RdpPins(string path)
                     : text + (text.EndsWith('\n') ? string.Empty : "\n") + line + "\n";
             }
 
-            File.WriteAllText(fullPath, result, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            // The caller holds the per-file lock; SafeFile writes a temp file and
+            // replaces this one, so a crash mid-write cannot leave it short.
+            SafeFile.WriteAllText(fullPath, result);
         }
     }
 
