@@ -78,6 +78,9 @@
                       Click="CloseTabMenu_Click"
                       automation:AutomationProperties.AutomationId="TabMenuClose" />
             <Separator automation:AutomationProperties.AutomationId="TabMenuSeparator3" />
+            <MenuItem Header="Settings"
+                      Click="SettingsMenu_Click"
+                      automation:AutomationProperties.AutomationId="TabMenuSettings" />
             <MenuItem Header="About"
                       Click="AboutMenu_Click"
                       automation:AutomationProperties.AutomationId="TabMenuAbout" />

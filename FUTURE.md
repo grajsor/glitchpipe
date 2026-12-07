@@ -58,13 +58,11 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
   attached as `Ssh.App-<tag>.exe`. To settle when picked up: how the download
   is verified, since the exe is unsigned. Raised by the user on 2026-12-03.
 
-- **Settings in the tab menu.** The ⌄ menu at the end of the pills ends with
-  `About`; add `Settings` just above it, opening the same settings page the
-  app has today. The menu's tests that list its items
-  (`Paste|Select All|…|Close Tab|About`) change with it. Raised by the user on
-  2026-12-06.
+- **Settings in the tab menu** (quick-wins, 2026-12-07). The ⌄ menu now has
+  `Settings` just above `About`, opening the same settings page the drawer's ⚙
+  does.
 
-## Questions
+- **Wake a sleeping host (wake-on-LAN)** (wake-on-lan, merged 2026-12-05). A## Questions
 
 ## Done
 
