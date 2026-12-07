@@ -11166,20 +11166,9 @@ public sealed partial class AcceptanceTests
         // would not carry the pinned field: it adds a tab and removes the
         // ended one. The form connects in place, which is the path the vet's
         // finding describes.)
-        // The first automation Invoke right after the dialog appears can be
-        // lost while its peer comes up (seen: the button stayed "Show
-        // Advanced"); a second click is what a user would do.
-        await AppDriver.WaitAsync(() => app.IsShown("AdvancedButton"), Short, "the form's advanced button");
-        app.Invoke("AdvancedButton");
-        try
-        {
-            await AppDriver.WaitAsync(() => app.Find("JumpCombo") is not null, TimeSpan.FromSeconds(5), "the advanced options");
-        }
-        catch (TimeoutException)
-        {
-            app.Invoke("AdvancedButton");
-            await AppDriver.WaitAsync(() => app.Find("JumpCombo") is not null, Short, "the advanced options");
-        }
+        // An rdp session's form opens with its advanced options shown (the jump
+        // host is there), so nothing is clicked: AdvancedButton would hide them.
+        await AppDriver.WaitAsync(() => app.IsShown("JumpCombo"), Short, "an rdp session's form shows its jump host");
 
         app.SelectCombo("JumpCombo", "none");
         app.SetValue("TargetField", FixtureHost.Address);
