@@ -74,6 +74,8 @@
                              automation:AutomationProperties.AutomationId="SettingsPageConnections" />
                 <ListBoxItem Content="Files"
                              automation:AutomationProperties.AutomationId="SettingsPageFiles" />
+                <ListBoxItem Content="Startup"
+                             automation:AutomationProperties.AutomationId="SettingsPageStartup" />
             </ListBox>
             <ScrollViewer x:Name="FormScroll"
                           Grid.Column="2"
@@ -367,6 +369,118 @@
                                         Click="BrowseEditor_Click"
                                         automation:AutomationProperties.Name="Browse for the editor"
                                         automation:AutomationProperties.AutomationId="BrowseEditorButton" />
+                            </Grid>
+                        </DockPanel>
+                    </StackPanel>
+
+                    <StackPanel x:Name="PageStartup"
+                                MaxWidth="{StaticResource FormGridWidth}"
+                                HorizontalAlignment="Left"
+                                Margin="0,0,0,12"
+                                Visibility="Hidden">
+                        <TextBlock Text="CONNECT AT STARTUP" Style="{StaticResource SectionHeading}" />
+                        <TextBlock Style="{StaticResource FieldHint}"
+                                   Margin="144,0,0,6"
+                                   TextWrapping="Wrap"
+                                   Text="these open left to right when the app starts; the last one is active" />
+                        <DockPanel Style="{StaticResource FormRow}">
+                            <TextBlock Text="order" Style="{StaticResource FormLabel}" VerticalAlignment="Top" Margin="0,5,0,0" />
+                            <Grid Width="{StaticResource FormValueWidth}" HorizontalAlignment="Left">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <Grid Grid.Row="0">
+                                    <ListBox x:Name="StartupList"
+                                             Height="168"
+                                             Background="{StaticResource Bg}"
+                                             BorderBrush="{StaticResource Line}"
+                                             BorderThickness="1"
+                                             SelectionChanged="StartupList_SelectionChanged"
+                                             automation:AutomationProperties.Name="Startup sessions"
+                                             automation:AutomationProperties.AutomationId="StartupList">
+                                        <ListBox.ItemContainerStyle>
+                                            <Style TargetType="ListBoxItem">
+                                                <Setter Property="Height" Value="28" />
+                                                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                                <Setter Property="Padding" Value="0" />
+                                                <Setter Property="Background" Value="Transparent" />
+                                                <Setter Property="Foreground" Value="{StaticResource Fg}" />
+                                                <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+                                                <Setter Property="Template">
+                                                    <Setter.Value>
+                                                        <ControlTemplate TargetType="ListBoxItem">
+                                                            <Border x:Name="Row"
+                                                                    Background="{TemplateBinding Background}"
+                                                                    BorderBrush="Transparent"
+                                                                    BorderThickness="1"
+                                                                    CornerRadius="4">
+                                                                <ContentPresenter Margin="8,0" VerticalAlignment="Center" />
+                                                            </Border>
+                                                            <ControlTemplate.Triggers>
+                                                                <Trigger Property="IsMouseOver" Value="True">
+                                                                    <Setter TargetName="Row" Property="Background" Value="{StaticResource RowHover}" />
+                                                                </Trigger>
+                                                                <Trigger Property="IsSelected" Value="True">
+                                                                    <Setter TargetName="Row" Property="Background" Value="{StaticResource RowSel}" />
+                                                                </Trigger>
+                                                                <Trigger Property="IsKeyboardFocused" Value="True">
+                                                                    <Setter TargetName="Row" Property="BorderBrush" Value="{StaticResource Acc}" />
+                                                                </Trigger>
+                                                            </ControlTemplate.Triggers>
+                                                        </ControlTemplate>
+                                                    </Setter.Value>
+                                                </Setter>
+                                            </Style>
+                                        </ListBox.ItemContainerStyle>
+                                    </ListBox>
+                                    <TextBlock x:Name="StartupEmpty"
+                                               Style="{StaticResource FieldHint}"
+                                               HorizontalAlignment="Center"
+                                               VerticalAlignment="Center"
+                                               Text="no session connects at startup"
+                                               automation:AutomationProperties.AutomationId="StartupEmpty" />
+                                </Grid>
+                                <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,8,0,0">
+                                    <Button x:Name="StartupUpButton"
+                                            Content="Up"
+                                            Click="StartupUp_Click"
+                                            automation:AutomationProperties.Name="Move the session up"
+                                            automation:AutomationProperties.AutomationId="StartupUpButton" />
+                                    <Button x:Name="StartupDownButton"
+                                            Content="Down"
+                                            Margin="8,0,0,0"
+                                            Click="StartupDown_Click"
+                                            automation:AutomationProperties.Name="Move the session down"
+                                            automation:AutomationProperties.AutomationId="StartupDownButton" />
+                                    <Button x:Name="StartupRemoveButton"
+                                            Content="Remove"
+                                            Margin="8,0,0,0"
+                                            Click="StartupRemove_Click"
+                                            automation:AutomationProperties.Name="Remove the session"
+                                            automation:AutomationProperties.AutomationId="StartupRemoveButton" />
+                                </StackPanel>
+                            </Grid>
+                        </DockPanel>
+                        <DockPanel Style="{StaticResource FormRow}">
+                            <TextBlock Text="add" Style="{StaticResource FormLabel}" />
+                            <Grid Width="{StaticResource FormValueWidth}" HorizontalAlignment="Left">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <ComboBox x:Name="StartupAddCombo"
+                                          SelectionChanged="StartupAddCombo_SelectionChanged"
+                                          automation:AutomationProperties.Name="Session to add"
+                                          automation:AutomationProperties.AutomationId="StartupAddCombo" />
+                                <Button x:Name="StartupAddButton"
+                                        Grid.Column="1"
+                                        Content="Add"
+                                        Margin="8,0,0,0"
+                                        VerticalAlignment="Center"
+                                        Click="StartupAdd_Click"
+                                        automation:AutomationProperties.Name="Add the session"
+                                        automation:AutomationProperties.AutomationId="StartupAddButton" />
                             </Grid>
                         </DockPanel>
                     </StackPanel>

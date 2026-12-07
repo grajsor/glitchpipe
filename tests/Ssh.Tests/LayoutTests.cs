@@ -668,16 +668,31 @@ public sealed class LayoutTests
         // goes to its button, then to the footer, never into a hidden page.
         app.Get("EditorField").SetFocus();
         await app.ChordAsync(0x09);
-        await AppDriver.WaitAsync(
-            () => AutomationElement.FocusedElement?.Current.AutomationId == "BrowseEditorButton",
-            Short,
-            "Tab from the editor goes to its Browse button");
+        await app.WaitFocusAsync("BrowseEditorButton", "Tab from the editor goes to its Browse button");
         await app.ChordAsync(0x09);
         await AppDriver.WaitAsync(
-            () => AutomationElement.FocusedElement?.Current.AutomationId is
-                "DefaultsSettingsButton" or "CancelSettingsButton" or "ApplySettingsButton" or "OkSettingsButton",
+            () => app.Find("DefaultsSettingsButton")?.Current.HasKeyboardFocus == true ||
+                app.Find("CancelSettingsButton")?.Current.HasKeyboardFocus == true ||
+                app.Find("ApplySettingsButton")?.Current.HasKeyboardFocus == true ||
+                app.Find("OkSettingsButton")?.Current.HasKeyboardFocus == true,
             Short,
             "Tab from Browse goes to the footer");
+
+        // Startup
+        app.Invoke("SettingsPageStartup");
+        await AppDriver.WaitAsync(() => app.IsShown("StartupList"), Short, "the Startup page");
+        AssertSameDialog("Startup");
+        AssertStartsAtValueEdgeIn(app, "SettingsDialog", "StartupList", "StartupAddCombo");
+        Assert.AreEqual(ValueColumn, Bounds(app, "StartupList").Width / scale, 1, "the list is the value column wide");
+        Assert.AreEqual(right, Bounds(app, "StartupAddButton").Right, scale, "StartupAddButton ends at the value edge");
+        Assert.AreEqual(
+            DialogValueEdgeX(app, "SettingsDialog"),
+            Bounds(app, "StartupUpButton").Left,
+            scale,
+            "the order buttons start at the value edge");
+        Assert.AreEqual(Bounds(app, "StartupUpButton").Top, Bounds(app, "StartupDownButton").Top, scale, "Up and Down share a top");
+        Assert.AreEqual(Bounds(app, "StartupUpButton").Top, Bounds(app, "StartupRemoveButton").Top, scale, "Up and Remove share a top");
+        AssertLabelsNotClipped(app, "Cascadia Mono", "SettingsDialog", "StartupList", minLabels: 2);
     }
 
     [TestCategory("Release")]

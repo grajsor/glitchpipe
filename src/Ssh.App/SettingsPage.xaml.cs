@@ -20,6 +20,13 @@ public partial class SettingsPage : UserControl
     private ListBoxItem[] _categoryItems = [];
     private FrameworkElement[] _pagePanels = [];
 
+    /// <summary>The sessions the page loaded, and the startup list in its order (bare names).</summary>
+    private IReadOnlyList<SavedSession> _startupSessions = [];
+    private List<string> _startupNames = [];
+    private string[] _startupLoaded = [];
+    private string? _startupError;
+    private bool _fillingStartup;
+
     public SettingsPage()
     {
         InitializeComponent();
@@ -29,7 +36,7 @@ public partial class SettingsPage : UserControl
         }
 
         _categoryItems = [.. SettingsCategories.Items.OfType<ListBoxItem>()];
-        _pagePanels = [PageAppearance, PageTerminal, PageConnections, PageFiles];
+        _pagePanels = [PageAppearance, PageTerminal, PageConnections, PageFiles, PageStartup];
         Loaded += (_, _) => FitForm();
         SizeChanged += (_, _) => FitForm();
     }
@@ -76,6 +83,7 @@ public partial class SettingsPage : UserControl
     public void Open()
     {
         FillForm(AppSettings.Current);
+        LoadStartup();
         SelectPage(_lastPage);
         // Deferred: the page is not laid out yet when the dialog opens.
         _ = Dispatcher.BeginInvoke(
@@ -114,6 +122,7 @@ public partial class SettingsPage : UserControl
         1 => WordDelimitersField,
         2 => KeepAliveDefaultField,
         3 => EditorField,
+        4 => StartupList,
         _ => InterfaceFontCombo,
     };
 
@@ -263,6 +272,11 @@ public partial class SettingsPage : UserControl
             return false;
         }
 
+        if (!SaveStartup())
+        {
+            return false;
+        }
+
         settings.ApplyInterfaceFont();
         settings.ApplyTabFont();
         Saved?.Invoke();
@@ -271,6 +285,190 @@ public partial class SettingsPage : UserControl
     }
 
     private void DefaultDelimiters_Click(object sender, RoutedEventArgs e) => WordDelimitersField.Text = AppSettings.DefaultWordDelimiters;
+
+    // ------------------------------------------------------------------ startup
+
+    /// <summary>Fills the Startup page from sessions.json (PLAN.md 5).</summary>
+    private void LoadStartup()
+    {
+        _startupSessions = [];
+        _startupNames = [];
+        _startupError = null;
+        try
+        {
+            SavedSessionLoadResult loaded = new SavedSessionStore().Load();
+            _startupSessions = loaded.Sessions;
+            _startupError = loaded.Error;
+            _startupNames = [.. SavedSessionStore.InStartupOrder(loaded.Sessions).Select(session => session.Name)];
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _startupError = ex.Message;
+        }
+
+        _startupLoaded = [.. _startupNames];
+        ShowStartup();
+    }
+
+    private static string DisplayOf(SavedSession session) =>
+        session.Folder.Length > 0 ? $"{session.Folder} / {session.Name}" : session.Name;
+
+    private string DisplayOf(string name) =>
+        _startupSessions.FirstOrDefault(session => string.Equals(session.Name, name, StringComparison.OrdinalIgnoreCase)) is { } session
+            ? DisplayOf(session)
+            : name;
+
+    private void ShowStartup()
+    {
+        _fillingStartup = true;
+        try
+        {
+            StartupList.ItemsSource = _startupNames.Select(DisplayOf).ToArray();
+            StartupList.SelectedIndex = -1;
+        }
+        finally
+        {
+            _fillingStartup = false;
+        }
+
+        bool broken = _startupError is not null;
+        StartupList.IsEnabled = !broken;
+        StartupEmpty.Text = _startupError ?? "no session connects at startup";
+        StartupEmpty.Visibility = broken || _startupNames.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        StartupUpButton.IsEnabled = false;
+        StartupDownButton.IsEnabled = false;
+        StartupRemoveButton.IsEnabled = false;
+        RefreshStartupAdd();
+    }
+
+    /// <summary>The Add row: every saved session not in the list, in the drawer's order.</summary>
+    private void RefreshStartupAdd()
+    {
+        if (_startupError is not null)
+        {
+            StartupAddCombo.ItemsSource = null;
+            StartupAddCombo.IsEnabled = false;
+            StartupAddButton.IsEnabled = false;
+            return;
+        }
+
+        string[] choices =
+        [
+            .. _startupSessions
+                .Where(session => !_startupNames.Contains(session.Name, StringComparer.OrdinalIgnoreCase))
+                .Select(DisplayOf),
+        ];
+        StartupAddCombo.IsEnabled = choices.Length > 0;
+        StartupAddCombo.ItemsSource = choices;
+        StartupAddCombo.SelectedIndex = choices.Length > 0 ? 0 : -1;
+        StartupAddButton.IsEnabled = choices.Length > 0;
+    }
+
+    private void StartupList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_fillingStartup)
+        {
+            RefreshStartupButtons();
+        }
+    }
+
+    private void RefreshStartupButtons()
+    {
+        int index = StartupList.SelectedIndex;
+        bool has = index >= 0 && _startupError is null;
+        StartupUpButton.IsEnabled = has && index > 0;
+        StartupDownButton.IsEnabled = has && index < _startupNames.Count - 1;
+        StartupRemoveButton.IsEnabled = has;
+    }
+
+    private void StartupAddCombo_SelectionChanged(object sender, SelectionChangedEventArgs e) =>
+        StartupAddButton.IsEnabled = StartupAddCombo.SelectedItem is not null && _startupError is null;
+
+    private void StartupUp_Click(object sender, RoutedEventArgs e) => MoveStartup(-1);
+
+    private void StartupDown_Click(object sender, RoutedEventArgs e) => MoveStartup(1);
+
+    private void MoveStartup(int step)
+    {
+        int index = StartupList.SelectedIndex;
+        int to = index + step;
+        if (index < 0 || to < 0 || to >= _startupNames.Count)
+        {
+            return;
+        }
+
+        (_startupNames[index], _startupNames[to]) = (_startupNames[to], _startupNames[index]);
+        ShowStartup();
+        StartupList.SelectedIndex = to;
+        StartupList.ScrollIntoView(StartupList.SelectedItem);
+    }
+
+    private void StartupRemove_Click(object sender, RoutedEventArgs e)
+    {
+        int index = StartupList.SelectedIndex;
+        if (index < 0)
+        {
+            return;
+        }
+
+        _startupNames.RemoveAt(index);
+        ShowStartup();
+        if (_startupNames.Count > 0)
+        {
+            StartupList.SelectedIndex = Math.Min(index, _startupNames.Count - 1);
+        }
+    }
+
+    private void StartupAdd_Click(object sender, RoutedEventArgs e)
+    {
+        if (StartupAddCombo.SelectedItem is not string text ||
+            _startupSessions.FirstOrDefault(session =>
+                !_startupNames.Contains(session.Name, StringComparer.OrdinalIgnoreCase) &&
+                string.Equals(DisplayOf(session), text, StringComparison.Ordinal)) is not { } session)
+        {
+            return;
+        }
+
+        _startupNames.Add(session.Name);
+        ShowStartup();
+        StartupList.SelectedIndex = _startupNames.Count - 1;
+        StartupList.ScrollIntoView(StartupList.SelectedItem);
+    }
+
+    /// <summary>
+    /// Writes the list on Apply/OK when it differs from what the page loaded:
+    /// load again and number the named sessions in the page's order (PLAN.md 5).
+    /// A file that does not load writes nothing; a failed write shows its
+    /// message and selects the page.
+    /// </summary>
+    private bool SaveStartup()
+    {
+        if (_startupNames.SequenceEqual(_startupLoaded, StringComparer.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        var store = new SavedSessionStore();
+        SavedSessionLoadResult loaded = store.Load();
+        if (loaded.Error is not null)
+        {
+            return true;
+        }
+
+        try
+        {
+            store.Save(SavedSessionStore.WithStartupOrder(loaded.Sessions, _startupNames));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            ShowMessage($"sessions could not be saved: {ex.Message}", "Bad");
+            SelectPage(4);
+            return false;
+        }
+
+        _startupLoaded = [.. _startupNames];
+        return true;
+    }
 
     private void ColorSchemeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e) =>
         ShowSwatches(ColorSchemeCombo.SelectedIndex >= 0 ? (ColorScheme)ColorSchemeCombo.SelectedIndex : ColorScheme.Xterm);
