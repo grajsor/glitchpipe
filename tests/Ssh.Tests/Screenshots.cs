@@ -89,8 +89,14 @@ public sealed class Screenshots
                 Wait,
                 "the three tabs connected");
 
-            // Something on every server to look at.
+            // Something on every server to look at. The startup tabs connect in
+            // the background: give the right-most one the keyboard with a click,
+            // and wait for its prompt before typing.
+            AppDriver.Click(app.Pills()[2]);
+            await AppDriver.WaitAsync(() => app.Pills()[2].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal), Wait, "build-runner in front");
             Term term = await app.ActiveTerminalAsync();
+            await term.WaitForAsync("sshtest@");
+            await term.ClickAsync(5, 2);
             await term.RunAsync("mkdir -p ~/site/{assets,logs} && cd ~/site && printf 'hello\\n' > index.html && dd if=/dev/zero of=logs/access.log bs=1k count=900 2>/dev/null && cd ~ && clear");
 
             // 1. The hero: three tabs, htop in the active one.
