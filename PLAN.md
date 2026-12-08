@@ -1,25 +1,30 @@
 # PLAN.md
 
-What fkshh is and how it behaves: the decisions every change is held to. The
-look is [DESIGNGUIDE.md](DESIGNGUIDE.md), the tests that prove each item are
-in [ACCEPTANCE.md](ACCEPTANCE.md), and how the project is kept is
-[AGENTS.md](AGENTS.md). Changing what the app does means changing this file
-first.
+What GlitchPipe (GLPi) is and how it behaves: the decisions every change is
+held to. The look is [DESIGNGUIDE.md](DESIGNGUIDE.md), the tests that prove
+each item are in [ACCEPTANCE.md](ACCEPTANCE.md), how it is built and tested is
+[TOOLING.md](TOOLING.md), and ideas not planned yet are in
+[FUTURE.md](FUTURE.md). Changing what the app does means changing this file
+first. (`fkshh` is the name the patches and their exports still carry.)
 
 ## 1. Scope
 
-fkshh is a Windows SSH client: one session per tab, in a native terminal (the
-Windows Terminal control), with saved sessions, a deliberately modern
-algorithm allow-list and nothing to install.
+GlitchPipe is a Windows SSH and RDP client: one session per tab, an SSH
+session in a native terminal (the Windows Terminal control) and an RDP session
+in Windows' own Remote Desktop control, with saved sessions, a deliberately
+modern algorithm allow-list and nothing to install.
 
 **In the app:** key (with or without an OpenSSH certificate), SSH agent,
-password, keyboard-interactive and Kerberos authentication; saved sessions in folders, with passwords in Windows
-Credential Manager; import from `~/.ssh/config`; sessions that connect at
-startup; reconnect after a lost connection; per-connection keepalive,
-compression, environment variables, port forwarding, a proxy, a jump host,
-agent and X11 forwarding, Kerberos delegation and terminal font; the session
-drawer with its folders; a settings popup for the defaults and the interface
-font.
+password, keyboard-interactive and Kerberos authentication; saved sessions in
+folders, with passwords in Windows Credential Manager; import from
+`~/.ssh/config`, PuTTY, SecureCRT and an export file, and export; sessions
+that connect at startup, and reopening last time's tabs; reconnect after a
+lost connection; per-session keepalive, compression, environment variables,
+commands after login, port forwarding, a proxy, a jump host, agent and X11
+forwarding, Kerberos delegation, terminal type and font, a session log and
+wake-on-LAN; RDP sessions, directly or through an SSH jump host; a file tab on
+an SSH tab's own connection; input sent to several tabs; the session drawer
+with its folders; the Settings dialog for the defaults and the look.
 
 **Not in the app:** host certificates
 (`@cert-authority`), `Match` blocks, a light theme. Adding anything is a change
@@ -429,8 +434,7 @@ One forward per line, as OpenSSH writes them; IPv6 in brackets; at most 32:
   The signal is SSH.NET's: `RequestReceived` comes before the channel opens, so
   it clears, and (with patch `fkshh.5`) an open failure raises `Exception` with
   the server's reason, so it sets again at once. No timer.
-- **The Forwards editor** is one control with one look, live and saved (spec
-  2026-11-30, section 4): each row is its sentence and, under it, its OpenSSH
+- **The Forwards editor** is one control with one look, live and saved: each row is its sentence and, under it, its OpenSSH
   line in 11 px, with `Remove` at the right and vertically centred on the pair,
   a 1 px rule between rows, and the list never scrolls sideways. Live rows add
   the state after ` · ` in its colour and `Open in browser` for `L`
@@ -1656,7 +1660,7 @@ defaults.
   refuses another shell (`SSH_MAX_SHARED_SHELLS` forces it) makes the copy
   connect anew with `new connection: …`. An unconnected SSH tab and every RDP
   tab keep the old Duplicate. **The tab menu** is one menu,
-  not one per pill (spec 5): `▾` left of the strip opens it for the active tab,
+  not one per pill: `▾` left of the strip opens it for the active tab,
   and a pill's right-click or menu key opens the same menu for that pill's tab
   (whether or not it is active). An SSH tab's menu always lists Copy, Paste,
   Select All, Find…, Forwards…, Files (SFTP), Log to File, Reset Screen and
@@ -1751,7 +1755,7 @@ defaults.
   `LiveRegionChanged` when a tab enters `asks`, `failed`, `closed` or
   `retrying`, and when a question appears, only for a changed announcement.
   Never per output chunk; there is no setting to turn it off this round.
-- **The bars** are slimmer than stage 3's, about 20% each (spec 9): the header
+- **The bars** are slim: the header
   is a 32 DIP row (was 48) with a 26 DIP caption, and the status line a 20 DIP
   row with a 3 DIP top margin (was a 24 DIP row with 4), its buttons on a
   bar-sized class and its find field 20 DIP high.
@@ -2002,7 +2006,8 @@ stay only for what only the window shows:
 
 - **Unit** for pure logic: `known_hosts`, the allow-list, parsers (config,
   environment, forwards), the stores.
-- **Live,** against the WSL sshd fixture (`tests/sshd/up.sh`): instances on
+- **Live,** against the sshd fixture (`tests/sshd/up.sh`, in WSL or the
+  fixture container): instances on
   2222 (modern; it also trusts the fixture's user CA and forwards X11), 2223
   (keyboard-interactive), 2224 (legacy only) and 2225 (Kerberos), and a
   private MIT realm `SSHTEST.TEST` (KDC on 127.0.0.1:8888,
@@ -2014,8 +2019,9 @@ stay only for what only the window shows:
 - **Windows host,** opt-in: `WindowsRdpTests` drive the RDP side against a
   real Windows RDP host, which the xrdp fixture cannot stand in for
   (ACCEPTANCE.md, "Against a real Windows host").
-- **Public types only:** there is no `InternalsVisibleTo`, so a type a test
-  needs is public (`RdpEvents`, `RdpLifecycle`, `RdpDisplay`, …).
+- **Internals:** the app gives `Ssh.Tests` its internals (`InternalsVisibleTo`,
+  since the bell tone's test), so a member only a test needs can stay
+  `internal` (`BellSignal.Tone`); most tested types are public.
 - **Running them** (commands, the fixture, switches, the machines):
   [TOOLING.md](TOOLING.md#tests).
 - **Isolation:** tests point `SSH_KNOWN_HOSTS`, `SSH_SESSIONS`,
@@ -2025,7 +2031,7 @@ stay only for what only the window shows:
   `~/.ssh`. `SSH_RECONNECT_INTERVAL` and `SSH_RECONNECT_GIVEUP` (seconds)
   shorten reconnect.
 - **Performance** changes are measured against Windows Terminal + `ssh.exe`
-  (`documentation/BENCHMARKS.md`); fkshh uses less CPU and must stay so.
+  (`documentation/BENCHMARKS.md`); GlitchPipe uses less CPU and must stay so.
 
 ## When the app fails
 
@@ -2045,7 +2051,8 @@ seam that fails on purpose one second after the window appears.
 The `SSH_*` test variables (`SSH_KNOWN_HOSTS`, `SSH_SESSIONS`, `SSH_SETTINGS`,
 `SSH_RECENT`, `SSH_CONFIG`, `SSH_KEY_DIR`, `SSH_WINDOW`, `SSH_CRASH_DIR`,
 `SSH_CREDENTIAL_PREFIX`, `SSH_AUTH_SOCK`, `SSH_SECURECRT_CONFIG`,
-`SSH_PUTTY_SESSIONS`, `SSH_BENCH*`, `SSH_TEST_CRASH`, `SSH_TRACE_BINDINGS`,\n`SSH_OPEN_URI`)
+`SSH_PUTTY_SESSIONS`, `SSH_BENCH*`, `SSH_TEST_CRASH`, `SSH_TRACE_BINDINGS`,
+`SSH_OPEN_URI`)
 are same-user test seams: the app trusts them like its own files, and
 same-user code can already read or replace those files. There is no code gate.
 
@@ -2076,17 +2083,5 @@ same-user code can already read or replace those files. There is no code gate.
 
 ## 11. Next
 
-Nothing planned. Later, if asked: nested folders, host certificates. The benchmark check after the connection options is in
-`documentation/BENCHMARKS.md` (2026-11-22).
-
-A full-screen mode for RDP tabs, if asked: left out of the first RDP design
-on purpose, so it is a round of its own through this file first (how to enter
-and leave it when the remote desktop has the keyboard, the tab bar, which
-monitor, the control's own full screen and connection bar). It would also
-give `keys = fullScreen` its meaning.
-
-RDP loose ends from the 2026-11-26 checks against Windows 11, none blocking:
-
-- A server that cannot resize in place has only been simulated
-  (`SSH_RDP_RESIZE=reconnect`); no older host available (2026-11-26, the user
-  confirmed none).
+Nothing planned here. Ideas and open questions are in [FUTURE.md](FUTURE.md);
+one becomes a change to this file when it is picked up.

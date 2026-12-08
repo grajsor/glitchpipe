@@ -95,7 +95,23 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
   `user@domain` (RDP; PLAN.md 3.13) are accepted, but the user field has no
   tooltip saying so. From the 2026-12-06 review.
 
+- **Nested folders and host certificates**, if asked: the drawer has one
+  level of folders, and `@cert-authority` lines in `known_hosts` are ignored
+  (PLAN.md 1). Moved from PLAN.md's "Next".
+
+- **A full-screen mode for RDP tabs**, if asked. Left out of the first RDP
+  design on purpose, so it needs its own round through PLAN.md first: how to
+  enter and leave it while the remote desktop has the keyboard, the tab bar,
+  which monitor, and the control's own full screen and connection bar. It
+  would also give `keys = fullScreen` its meaning (PLAN.md 3.13). Moved from
+  PLAN.md's "Next".
+
 ## Questions
+
+- **An RDP server that can't resize in place** has only been simulated
+  (`SSH_RDP_RESIZE=reconnect`): no older Windows host was available on
+  2026-11-26. The reconnect-to-resize path is untested against a real one.
+  Moved from PLAN.md's "Next".
 
 ## Done
 
