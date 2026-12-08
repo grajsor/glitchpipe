@@ -9,10 +9,11 @@ and [README.md](README.md) is for people using the app.
 
 ## Machines
 
-- **The WSL machine** runs the fixture and the full gate
-  (`.\build.ps1 -Acceptance -Full`), and writes its results to a
+- **The WSL machine** carries out the rounds' plans: it implements and runs
+  the tests a plan names against the fixture, and writes its results to a
   `*-RESULT.md` scratch file in the repository root. That file is replaced on
-  every run; nothing lasting goes there. It also has LAN access to the Windows
+  every run; nothing lasting goes there. The full gate and the nightly run on
+  the build VM (see [CI](#ci)). It also has LAN access to the Windows
   11 VM and the Raspberry Pi below, so every kind of test — unit, live,
   acceptance, Windows host and benchmarks — can run there.
   **Its desktop is a remote (terminal-server) session that is usually
@@ -140,7 +141,7 @@ and [README.md](README.md) is for people using the app.
 .\build.ps1 -NoTest            # publish only
 .\build.ps1 -NoUpdateCheck     # skip the dependency report at the end
 .\build.ps1 -Acceptance        # then the 57 release UI acceptance tests (opens windows)
-.\build.ps1 -Acceptance -Full  # all 216, as the nightly's gate runs them
+.\build.ps1 -Acceptance -Full  # all 221, as the nightly's gate runs them
 ```
 
 `build.ps1`, in order: makes the patched SSH.NET package if it is missing
@@ -166,7 +167,7 @@ and is printed at the end. A table of phase wall times is printed last, also
 when a phase fails (`SSH_TRX` writes TRX files; see [Tests](#tests)). The file tab's command line has its own terminal: `AppDriver.FilesTerminalAsync()` finds it inside the `FilesConsole` element (the control's window is not a UI Automation child of the console, so it is found by its rectangle). Every
 `dotnet test` it runs has a 10-minute hang limit (`--blame-hang-timeout`): a
 test that runs that long (none does) is ended with a mini dump of its test host
-and children under `artifacts	est-results\<run>\`, and the run fails naming
+and children under `artifacts\test-results\<run>\`, and the run fails naming
 it, instead of hanging the gate. `SSH_FIXTURE_UP`, its word to the acceptance
 tests that the fixture is up, is cleared when it ends, and a test run trusts it
 only until one of its tests stops the fixture. After the
@@ -686,6 +687,14 @@ code can already read or replace those files.
 | `SSH_CLIPBOARD_TRACE=<file>` | appends every clipboard write's length and reason (never the text) |
 | `SSH_KEY_TRACE=<file>` | appends one `ssh-connect <user>@<host>:<port>` line per new SSH connection (before the connect, so failures count; the target's own host and port, not a jump tunnel's); appends every key-down the app's UI thread sees (`WM_KEYDOWN`/`WM_SYSKEYDOWN`, its key and window), the chord marker, each terminal/WPF key or char decision with `ScrolledBack` before and after, and the focus trace (`focus queue`, `focus question-callback`, `focus still-queued`, `focus question-open`, `focus question`, `focus question-idle`, `focus terminal`), and each operation queued at `Input` or lower that waited 200 ms or more (`stall priority=… waited=… from=…`); the key and focus lines also carry the queue's `input=0x…`; the launch's `startup phase=… ms=…` lines (`ms` since the process started; each phase once per process: `on-startup`, `before-window`, `xaml-done`, `window-built`, `show-called`, `loaded`, `show-returned`, `crash-notice-done`, `questions-waited`, `startup-tabs-done`, `window-shown`, `first-terminal`, `first-idle`, `jumplist-done`); `ui-load uia-calls=… uia-ms=… ui-ms=…` once a second |
 | `SSH_KEY_TRACE_DIR=<dir>` | when the test process has it, every app's key trace is `<dir>\<test>-<n>.txt` instead of the test folder (`n` the first number with no file of that name yet, so each launch has its own), so it survives the test; the driver also appends its waits to `<dir>\driver-waits.txt` (`<time> <test> <kind> <ms> <what>`, `kind` = `start`/`wait`/`connect`/`terminal`/`chord`/`pause`/`dispose`, ` (timed out)` on a timeout) |
+| `SSH_BELL_TRACE=<file>` | appends one line per bell action (`bell <tab> · mark`, `· flash`, `· beep <hz> Hz <ms> ms`, `· taskbar`) and per Settings `Play` (`bell settings · play …`), and sounds nothing |
+| `SSH_CREDENTIAL_TRACE=<file>` | appends one line per Credential Manager call, naming only the target and the result, never a secret |
+| `SSH_EDIT_DIR=<dir>` | where F4's copies of server files go (`%LOCALAPPDATA%\ssh\edit` otherwise) |
+| `SSH_HOVER_TRACE=<file>` | appends one line per `WM_SETCURSOR` decision over the terminal (the link hover tests) |
+| `SSH_OPEN_EDITOR=<file>` | F4 writes the editor (or `(default)`) and the path to the file instead of starting an editor |
+| `SSH_OPEN_FOLDER=<file>` | `Open Folder` appends the path to the file instead of opening Explorer |
+| `SSH_RDP_KNOWN_HOSTS=<file>` | the pinned RDP certificates' file (`rdp_known_hosts` beside `sessions.json` otherwise) |
+| `SSH_WAKE_BROADCAST=<host:port>` | where the wake packet goes (`255.255.255.255:9` otherwise) |
 | `SSH_DRAG_TRACE=<file>` | appends every posted drag's press, moves, begin and lost capture, with the mouse capture and `Mouse.LeftButton` state |
 
 A run that is killed skips that cleanup: remove the leftovers with
@@ -807,8 +816,10 @@ saved sessions and the fixture, written to `documentation/images/`).
 
 ### Hangs
 
-The app has no crash log of its own. An exception crash is in Windows'
-Application log (`.NET Runtime`, event 1026); a hang that Windows ended is
+An unhandled exception writes the app's own report,
+`%LOCALAPPDATA%\ssh\crash-<UTC stamp>.txt` (`SSH_CRASH_DIR` moves it; PLAN.md
+"When the app fails"), and is also in Windows' Application log (`.NET Runtime`,
+event 1026). A hang writes nothing of the app's: one that Windows ended is
 `Application Hang` 1002 and `AppHangB1`, without detail. To see where a hung
 app waits, dump it **before** ending it:
 
@@ -879,7 +890,7 @@ release set (`.\build.ps1 -Acceptance`, 57 tests, about 8 minutes) on a
 release. Branches and fix rounds run focused tests by hand.
 
 **The release set.** A test that a release must run has
-`[TestCategory("Release")]` (57 of the 216 acceptance tests). Every other
+`[TestCategory("Release")]` (57 of the 221 acceptance tests). Every other
 acceptance test is nightly-only, so **a new test never makes a release slower
 unless someone decides it should**: write it without the label, and add the
 label only when the plan says so. The unit, live and terminal-native tests run
@@ -1052,6 +1063,9 @@ is never the full gate; that is CI's, at milestones on `master`.
 .\ci\focus.ps1 -Install          # once, and after changing ci\vm-focus.ps1
 .\ci\focus.ps1 -Ref ui-redo -Filter "FullyQualifiedName~Ssh.Tests.LayoutTests." -Catalogue
 ```
+
+`ci\focus.ps1` directly is the quicker way and the usual one for a small fix;
+check first that no Forgejo run is using the VM.
 
 **Through Forgejo:** Actions → **focus** → Run workflow, with `ref`, `filter`
 and `catalogue`. It runs the same `shh-focus` task as `ci\focus.ps1`, but
