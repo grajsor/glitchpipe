@@ -4,7 +4,8 @@
 
 <p align="center">
   <b>A fast SSH and RDP client for Windows.</b><br>
-  Windows Terminal's own renderer, Windows' own Remote Desktop, one exe, nothing to install.
+  Windows Terminal's own renderer, Windows' own Remote Desktop, one exe, nothing to install.<br>
+  Heavily AI-assisted by Claude.
 </p>
 
 <p align="center">
