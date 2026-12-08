@@ -15,6 +15,7 @@ public sealed class LogText
     {
         Ground,
         Escape,
+        EscapeIntermediate,
         Csi,
         Osc,
         OscEscape,
@@ -103,9 +104,24 @@ public sealed class LogText
                     '[' => State.Csi,
                     ']' => State.Osc,
                     'P' or 'X' or '^' or '_' => State.String,
+                    >= ' ' and <= '/' => State.EscapeIntermediate,
                     '\u001b' => State.Escape,
                     _ => State.Ground,
                 };
+                break;
+
+            case State.EscapeIntermediate:
+                if (c == '\u001b')
+                {
+                    _state = State.Escape;
+                }
+                else if (c is < ' ' or > '/')
+                {
+                    // The final byte of a three-byte escape (ESC ( B and so on):
+                    // it ends the sequence without being text.
+                    _state = State.Ground;
+                }
+
                 break;
 
             case State.Csi:

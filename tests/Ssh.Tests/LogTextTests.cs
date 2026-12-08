@@ -21,6 +21,9 @@ public sealed class LogTextTests
         Assert.AreEqual(string.Empty, log.Write("\u001b["), "a split sequence keeps its state");
         Assert.AreEqual("green\n", log.Write("32mgreen\n"), "a split sequence");
         Assert.AreEqual("漢字\n", log.Write("漢字\n"), "text stays as it is");
+        Assert.AreEqual("abcd\n", log.Write("a\u001b(Bb\u001b)0c\u001b#8d\n"), "charset and line escapes go whole");
+        Assert.AreEqual(string.Empty, log.Write("\u001b("), "a split three-byte escape keeps its state");
+        Assert.AreEqual("e\n", log.Write("Be\n"), "its final byte is not text");
 
         var clock = new DateTime(2026, 12, 8, 10, 0, 0);
         var timestamped = new LogText(() => clock, timestamps: true);
