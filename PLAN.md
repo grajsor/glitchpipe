@@ -2035,6 +2035,11 @@ stay only for what only the window shows:
 - **Performance** changes are measured against Windows Terminal + `ssh.exe`
   (`documentation/BENCHMARKS.md`); GlitchPipe uses less CPU and must stay so.
 
+**Old unpacked copies:** a single-file build unpacks itself into
+`%TEMP%\.net\Ssh.App\<hash>` on its first start (about 176 MB, TOOLING.md
+"Publish"), and .NET never deletes the old ones. Each start of the app deletes
+the copies no one has started for a day.
+
 ## When the app fails
 
 An unhandled UI, AppDomain or observed-task exception writes

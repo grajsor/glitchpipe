@@ -121,7 +121,8 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | `~/.ssh/config` forwards become the app's `L/R/D` lines, every occurrence; keepalive, compression, agent, X11 and SetEnv are imported; a forward it cannot express and the un-imitated keywords are noted | `SshConfigTests.Forwards_are_imported_as_the_apps_lines`, `Keepalive_compression_agent_x11_and_setenv_are_imported`, `What_the_app_will_not_imitate_is_noted`, `SessionImportTests.Ssh_config_options_reach_the_session` |
 | A saved session named on the command line opens one tab and connects; startup sessions are skipped | `A_saved_session_named_on_the_command_line_connects`, `CommandLineTests` |
 | One window per user: a second start with a saved name opens it in the running window and exits 0; `--new` opens the dialog; `--drawer` the drawer; no arguments only brings it forward; still one main window | `A_second_start_opens_its_session_in_the_running_window`, `A_second_start_with_new_opens_the_connection_dialog` |
-| The jump list: `Saved Sessions`, `Quick Connect` and the five latest saved sessions, newest first, their names quoted | `JumpListTests` |
+| A start deletes an unpacked copy of the app in `%TEMP%\.net\Ssh.App` that no one has started for a day | `A_start_deletes_an_old_unpacked_copy_of_the_app` |
+| The jump list: `Saved Sessions`, `Quick Connect` and the five latest saved sessions, newest first, their names quoted | `JumpListTests`, `The_taskbar_jump_list_lists_recent_sessions_and_opens_one` |
 | `ssh://user@host:port` on the command line opens an unnamed tab that connects like the form; a password in the target is refused in the message line; unknown options and bare hosts are refused | `A_target_on_the_command_line_connects_unnamed`, `Command_line_errors_end_their_tabs_without_dialogs`, `CommandLineTests` |
 | After a refused connect the `Connect` action has the keyboard and retries; an asking field keeps the focus | `A_failed_connect_puts_the_keyboard_on_connect` |
 | Closing tabs on frozen sockets stays responsive (each close under 1 s) and the window exits within 3 s; `DisposeAsync` yields before the network teardown | `Closing_tabs_on_dead_connections_stays_responsive`, `LiveTests.Disposing_a_session_on_a_dead_socket_returns_at_once` |
@@ -164,6 +165,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | `kerberos`, `askUser`, fonts and the advanced options round-trip; the empty user resolves like PuTTY | `SavedSessionStoreTests` |
 | Startup sessions open in their own tabs, titled by their sessions' names before they connect; the right-most tab is active and its terminal has the keyboard; one without a saved password waits with the `asks` state word, and its terminal takes the keyboard when the tab is shown; a right-most asking tab has the keyboard at `Password:` | `Startup_makes_the_right_most_tab_active`, `Startup_sessions_connect_in_their_own_tabs` |
 | A held startup host does not block the next startup tab connecting | `Startup_does_not_wait_for_an_unreachable_host` |
+| A startup tab that fails ends `failed` on its own status line with no dialog, and the other startup tabs carry on | `A_failed_startup_tab_opens_no_dialog` |
 | The tab title follows the setting (name by default, user@name, host, user@host) on an open tab when saved; a typed connection shows user@host; a condensed tab font makes the title narrower | `Tab_titles_and_the_tab_font_follow_the_settings`, `TabTitlesTests` |
 | Every terminal type reaches `$TERM`; `COLORTERM=truecolor` is advertised | `LiveTests` |
 | A new default terminal size reaches a connected tab at once; a session's own size wins; the interface font is applied in place; a size of 99 is refused; `Ctrl`+wheel zooms | `Fonts_follow_the_settings_the_session_and_ctrl_wheel` |
@@ -243,6 +245,8 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | An RDP tab through an SSH jump: the jump's host key is checked first (asked in the tab's RDP host-key page if unknown), then the server's certificate is read through the tunnel and the first one asks `… · trust it?` in the header (pinned in `rdp_known_hosts`; a changed one asks `Replace`, and Cancel ends `certificate changed · not connecting`); the status ends `via modern (:port)` without `certificate not verified`; closing the tab closes the tunnel | `Rdp_through_an_ssh_session` |
 | An RDP tab's unknown jump-host key is asked in its own dialog, not a system box: the authenticity line, Cancel the default and focused, `Accept and save`/`Cancel` on one row at the bottom right, declining writes nothing and ends `host key for … was not trusted`, Reconnect asks again, accepting writes one `known_hosts` line | `An_rdp_tab_asks_its_jump_host_key_in_its_dialog` |
 | A background RDP tab whose jump host asks waits with `asks` on its pill and opens the key page only when it is shown | `A_background_rdp_tab_waits_with_its_jump_host_key` |
+| An RDP tab connected from its own form through a jump host gets the jump host's key and password pages over the form (the form steps aside for each) and connects | `An_rdp_tab_connected_from_its_form_asks_its_jump_host_over_it` |
+| A jump host that logs in but refuses the tunnel to the RDP target: the tab says what the jump host said, not the control's `can't connect` | `An_rdp_tab_says_why_its_jump_host_refused_the_tunnel` |
 | An RDP tab's jump host with no saved password asks in its dialog first: the target line names the jump, the user is fixed, the password focused, no save box; Connect returns it and the tab connects through the tunnel; Cancel ends the tab `login cancelled` | `An_rdp_tab_asks_its_jump_host_before_itself` |
 | A key used in one session is offered in every session's list, and a picked file too, the chosen key staying | `A_key_used_in_one_session_is_offered_in_another`, `KeyChoicesTests.The_list_has_every_key_in_use_once` |
 | An RDP tab's jump host with an encrypted key asks its passphrase in the RDP dialog; a wrong one asks again; Cancel ends the tab | `An_rdp_tab_asks_its_jump_hosts_passphrase_in_its_dialog` |
@@ -279,6 +283,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | A key's action on the command line (V, Tab, the arrows, Enter, F5, with modifiers) | `ConsoleKeysTests` |
 | A lost connection is said once, not per file | `A_lost_connection_is_said_once` |
 | A dropped RDP connection either comes back at `connected · rdp · …` or ends `failed` within the control's budget; it never stays on `reconnecting`, and the app stays up | `Rdp_a_dropped_connection_never_hangs_on_reconnecting` |
+| Reconnect on a failed RDP tab makes one attempt: no timed retries and no `reconnecting` wording, and the ended card's cause check connects once and sends nothing | `Rdp_reconnect_tries_once` |
 | A remote log-off ends the RDP tab `closed` (grey message), not `failed`, and the terminal stays with Reconnect / Edit Session… | `Rdp_a_remote_log_off_closes_the_tab_quietly` |
 | A dropped SSH tunnel ends its RDP tab `failed` within 20 s as `jump host modern: …` (the jump client's last error), with at most one `disconnected reason=` in the trace after the kill, and closes the local port | `Rdp_a_dropped_tunnel_ends_the_tab_and_closes_its_port` |
 | An ended RDP tab shows why in a card in the middle of its area, with Reconnect and Edit session; at the smallest window the card, its reason and both buttons stay inside the tab area and the buttons do not overlap; Escape leaves only the card (the status-line buttons stay); reopening the session shows its own card; an SSH tab has none | `The_rdp_ended_card_fits`, `Rdp_a_dropped_tunnel_ends_the_tab_and_closes_its_port`, `A_session_with_no_user_asks_the_user_name_in_the_terminal` |
@@ -461,7 +466,7 @@ keep your own `known_hosts` untouched, start the exe with
       `Ctrl+Shift+Tab` cycle tabs and `Alt+1` … `Alt+9` pick one (vim
       must not see them; `Alt+` a number past the last tab does nothing),
       `Ctrl+Shift+T`
-      opens one, `Ctrl+Shift+W` on a connected tab asks in the header bar,
+      opens one, `Ctrl+Shift+W` on a connected tab asks in the question card,
       `Ctrl+Shift+D` duplicates the tab, once however long it is held,
       `Ctrl+Shift+C` / `Ctrl+Shift+V` copy and paste. `Shift+Tab` reaches
       the server as `ESC [ Z` (in bash, `cat -v` then `Shift+Tab` shows
@@ -476,8 +481,8 @@ keep your own `known_hosts` untouched, start the exe with
 - [ ] **The drawer's drag by hand:** exactly one target lights up (the folder header or the no-folder bar), and no row shows a hover colour; a real drag is smooth, and Escape or losing the mouse mid-drag puts everything back.
 - [ ] **The drawer's motion and light dismiss:** a click outside the drawer (the terminal, the form, a tab pill) closes it and the click still acts; moving, resizing, minimizing or Alt+Tab away from the window closes it at once; the slide in and out is smooth, and instant with Windows' animation effects off; renaming a folder from its menu looks like one slim field where the name was, and Enter saves it; `Ctrl+Shift+O` from a connected terminal opens and closes it; a double-click on the app's icon does not maximize the window.
 - [ ] **A wheel over the tab strip:** with more tabs than fit (their titles at 40 DIP), the wheel scrolls the strip sideways with no scroll bar drawn; selecting a tab (a click, `Ctrl+Tab`, `Alt+1`) scrolls its pill into view; a drag still reorders while the strip is scrolled and does not scroll it by itself.
-- [ ] **The mouse on tabs:** middle-click a pill, its menu (`Close tab`,
-      `Duplicate tab`); a connected tab asks first. A drag reorders the tabs:
+- [ ] **The mouse on tabs:** middle-click a pill closes it, and its
+      right-click opens the tab menu; a connected tab asks first. A drag reorders the tabs:
       the pill follows the pointer and the others slide aside; with Windows'
       animation effects off they jump instead; `Alt+Tab` mid-drag puts every
       pill back; after a drop `Alt+1` picks the new first tab. A 3 px move is
@@ -508,8 +513,8 @@ keep your own `known_hosts` untouched, start the exe with
       maximize the window, close and restart; it comes back there. Unplug the
       monitor while it is away and restart: the window is visible on the
       remaining screen.
-- [ ] **NVDA announcements:** an asking tab, a lost connection, the header
-      question and every message line are each announced once; a flood in the
+- [ ] **NVDA announcements:** an asking tab, a lost connection, the
+      question card and every message line are each announced once; a flood in the
       terminal and routine drawer status do not announce per chunk. (The
       managed UI Automation client on this .NET
       throws for the `LiveSetting` property itself; the XAML sets `Polite` and
@@ -519,7 +524,7 @@ keep your own `known_hosts` untouched, start the exe with
 - [ ] **Reduced motion, the other state:** flip Windows' animation effects and
       reconnect: the cursor blinks or stays steady, the busy line sweeps or
       not.
-- [ ] **The file tab's look:** two cards equally wide, `this PC` and the server's host in `Dim`, a `BarField` path, `changed`/`size`/`name` headings, 24-high rows with folders first and `..` on top, the active card's `Acc` border, the `F2 Rename`/`F5 Copy`/`F6 Move`/`F7 New Folder`/`F8 Delete` row, the name row, the row menu, the `copying`/`moving`/`deleting`/`asks` badge and the progress line with its ×.
+- [ ] **The file tab's look:** two cards equally wide, `this PC` and the server's host in `Dim`, a `BarField` path, `changed`/`size`/`name` headings, 24-high rows with folders first and `..` on top, the active card's `Acc` border, the `F2 Rename`/`F4 Edit`/`F5 Copy`/`F6 Move`/`F7 New Folder`/`F8 Delete` row, the name row, the row menu, the `copying`/`moving`/`deleting`/`asks` badge and the progress line with its ×.
 - [ ] **Dragging in from a real Explorer window:** a file dropped on the server's pane copies; with Shift it still copies, and the original stays.
 - [ ] **Dragging a folder out to the desktop:** it arrives whole; Cancel in Explorer's progress window stops it and leaves no half file.
 - [ ] **Dropping on a folder that already has the file:** Explorer asks its own overwrite question.
@@ -587,7 +592,9 @@ keep your own `known_hosts` untouched, start the exe with
       led to the no-release-key decision; the switch now gives the remote
       desktop the keyboard
       (`Switching_to_an_rdp_tab_gives_the_remote_desktop_the_keyboard`).*
-- [ ] **RDP through SSH against a real host:** the certificate warning names
-      the tunnel; the tunnel closes with the tab (`netstat -ano | findstr`).
+- [ ] **RDP through SSH against a real host:** the first connection asks in
+      the tab's card to trust the certificate the app read through the tunnel,
+      and Windows shows no warning after `Trust`; a changed certificate asks
+      to replace it; the tunnel closes with the tab (`netstat -ano | findstr`).
 - [ ] **The look** against DESIGNGUIDE.md: header, pills and badges, the
       connection dialog, the empty state, the drawer, the Settings dialog and the sheets, the busy line.
