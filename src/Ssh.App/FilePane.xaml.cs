@@ -1,5 +1,4 @@
 using System.IO;
-using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation;
@@ -148,21 +147,8 @@ public partial class FilePane : UserControl
         }
     }
 
-    // DIAG (temporary): the pane's reloads and focus, in the SSH_KEY_TRACE file.
-    private static readonly string? DiagPath =
-        Environment.GetEnvironmentVariable("SSH_KEY_TRACE") is { Length: > 0 } diag ? diag : null;
-
-    private void Diag(string text)
+    public async Task ReloadAsync()
     {
-        if (DiagPath is not null)
-        {
-            KeyTraceFile.Append(DiagPath, $"{DateTime.Now:O} pane {(Side is LocalFiles ? "local" : "remote")} {text} focused={Keyboard.FocusedElement?.GetType().Name}:{((Keyboard.FocusedElement as FrameworkElement)?.DataContext is FileRow r ? r.Entry.Name : "-")}");
-        }
-    }
-
-    public async Task ReloadAsync([CallerMemberName] string caller = "")
-    {
-        Diag($"reload caller={caller} opening={_opening}");
         if (_opening)
         {
             // Another folder is on its way, and it is read fresh. If it fails, this one is read again.
@@ -233,11 +219,11 @@ public partial class FilePane : UserControl
                 IncludeSubdirectories = false,
                 InternalBufferSize = 64 * 1024,
             };
-            watcher.Created += (_, e) => Changed($"{e.ChangeType} {e.Name}");
-            watcher.Deleted += (_, e) => Changed($"{e.ChangeType} {e.Name}");
-            watcher.Changed += (_, e) => Changed($"{e.ChangeType} {e.Name}");
-            watcher.Renamed += (_, e) => Changed($"{e.ChangeType} {e.Name}");
-            watcher.Error += (_, _) => Changed("error"); // Too many changes at once: read it all again.
+            watcher.Created += (_, _) => Changed();
+            watcher.Deleted += (_, _) => Changed();
+            watcher.Changed += (_, _) => Changed();
+            watcher.Renamed += (_, _) => Changed();
+            watcher.Error += (_, _) => Changed(); // Too many changes at once: read it all again.
             watcher.EnableRaisingEvents = true;
             _watcher = watcher;
         }
@@ -248,9 +234,8 @@ public partial class FilePane : UserControl
     }
 
     /// <summary>On the watcher's thread: the first change of a burst starts the 500 ms timer.</summary>
-    private void Changed(string what) => Dispatcher.InvokeAsync(() =>
+    private void Changed() => Dispatcher.InvokeAsync(() =>
     {
-        Diag($"watcher {what}");
         if (!_changed.IsEnabled)
         {
             _changed.Start();
@@ -296,7 +281,6 @@ public partial class FilePane : UserControl
     private void Build(IReadOnlyList<FileEntry> entries, bool sameFolder)
     {
         bool hadFocus = List.IsKeyboardFocusWithin;
-        Diag($"build start hadFocus={hadFocus} same={sameFolder} cursor={_cursor?.Entry.Name}");
         bool navigated = _selectAfter is not null;
         string? cursorName = sameFolder && _cursor is not null ? _cursor.IsUp ? ".." : _cursor.Entry.Name : null;
         HashSet<string> selected = sameFolder ? SelectedNames() : [];
@@ -374,7 +358,6 @@ public partial class FilePane : UserControl
 
         UpdateNameWidth();
         SelectionChanged?.Invoke(this);
-        Diag($"build end cursor={_cursor?.Entry.Name} selected={List.SelectedItems.Count}");
     }
 
     /// <summary>True while it reads its own folder again: the selection change is the reload's, not the user's.</summary>
@@ -392,7 +375,6 @@ public partial class FilePane : UserControl
         List.UpdateLayout();
         if (List.ItemContainerGenerator.ContainerFromItem(_cursor) is not ListViewItem item)
         {
-            Diag($"focus-cursor no container for {_cursor.Entry.Name}");
             return;
         }
 

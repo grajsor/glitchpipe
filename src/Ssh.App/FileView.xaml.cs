@@ -269,11 +269,6 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         }
 
         UpdateLayout();
-        if (Environment.GetEnvironmentVariable("SSH_KEY_TRACE") is { Length: > 0 } diag)
-        {
-            KeyTraceFile.Append(diag, $"{DateTime.Now:O} fileview refresh-focus console={_consoleHadFocus} active-pane={(ReferenceEquals(_activePane, LocalPane) ? "local" : "remote")}"); // DIAG (temporary)
-        }
-
         if (_consoleHadFocus)
         {
             Console.FocusConsole();
