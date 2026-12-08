@@ -6097,6 +6097,86 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task The_last_tabs_reopen_when_asked()
+    {
+        File.WriteAllText(Path.Combine(_directory, "settings.json"), JsonSerializer.Serialize(new { reopenTabs = true }));
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 4,
+            folders = Array.Empty<string>(),
+            sessions = new object[]
+            {
+                new { name = "a", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+                new { name = "b", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true, startupOrder = 1 },
+                new { name = "c", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+            },
+        }));
+
+        await using (AppDriver app = await StartAsync())
+        {
+            await AppDriver.WaitAsync(
+                () => app.Pills().Length == 1 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+                Short,
+                "the startup tab b");
+            await app.OpenSavedInNewTabAsync("a");
+            await AppDriver.WaitAsync(() => app.Pills().Length == 2 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "a opens");
+            await app.OpenSavedInNewTabAsync("c");
+            await AppDriver.WaitAsync(() => app.Pills().Length == 3 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "c opens");
+
+            // A duplicate's second shell is not a tab of its own for the record.
+            await app.OpenContextMenuAsync(app.Pills()[1]);
+            AppDriver.Click(await app.WaitMenuItemAsync("Duplicate Tab", Short));
+            await AppDriver.WaitAsync(() => app.Pills().Length == 4 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the duplicate connects");
+
+            string tabsPath = Path.Combine(_directory, "tabs.json");
+            await AppDriver.WaitAsync(() => File.Exists(tabsPath), Short, "tabs.json");
+            using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(tabsPath)))
+            {
+                string[] recorded = [.. document.RootElement.GetProperty("tabs").EnumerateArray().Select(entry =>
+                    entry.TryGetProperty("session", out JsonElement session) ? session.GetString()! : entry.GetProperty("target").GetString()!)];
+                Assert.AreEqual("b|a|c", string.Join('|', recorded), "the tabs left to right, each once");
+            }
+
+            await CloseWindowAsync(app);
+        }
+
+        await using (AppDriver app = await StartAsync())
+        {
+            await AppDriver.WaitAsync(
+                () => app.Pills().Length == 3 && app.Pills()[2].Current.ItemStatus == "on",
+                Short,
+                "the last tabs came back");
+            Assert.AreEqual(3, app.Pills().Length, "the last tabs came back");
+            Assert.AreEqual("b tab", app.Pills()[0].Current.Name, "b first");
+            Assert.AreEqual("a tab", app.Pills()[1].Current.Name, "then a");
+            Assert.AreEqual("c tab", app.Pills()[2].Current.Name, "then c");
+            for (int index = 0; index < 3; index++)
+            {
+                AppDriver.Click(app.Pills()[index]);
+                await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, $"tab {index} connects");
+            }
+        }
+
+        File.WriteAllText(Path.Combine(_directory, "settings.json"), JsonSerializer.Serialize(new { reopenTabs = false }));
+        await using (AppDriver app = await StartAsync())
+        {
+            await AppDriver.WaitAsync(
+                () => app.Pills().Length == 1 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+                Short,
+                "only the startup tab");
+            Assert.AreEqual("b tab", app.Pills()[0].Current.Name, "b alone");
+        }
+
+        static async Task CloseWindowAsync(AppDriver app)
+        {
+            ((WindowPattern)app.Window.GetCurrentPattern(WindowPattern.Pattern)).Close();
+            await AppDriver.WaitAsync(() => app.IsShown("ConfirmYesButton"), Short, "the close question");
+            app.ConfirmYes();
+            await AppDriver.WaitAsync(() => app.HasExited, Short, "the window closes");
+        }
+    }
+
+    [TestMethod]
     public async Task A_forward_listed_twice_shows_two_rows()
     {
         int port = FreePort();

@@ -596,8 +596,10 @@ public partial class MainWindow : Window
             return;
         }
 
-        List<SavedSession> startup = [.. SavedSessionStore.InStartupOrder(new SavedSessionStore().Load().Sessions)];
-        if (startup.Count == 0)
+        SavedSessionLoadResult loadedSessions = new SavedSessionStore().Load();
+        List<SavedSession> startup = [.. SavedSessionStore.InStartupOrder(loadedSessions.Sessions)];
+        IReadOnlyList<LastTab> recorded = AppSettings.Current.ReopenTabs ? LastTabs.Read() : [];
+        if (startup.Count == 0 && recorded.Count == 0)
         {
             OpenLauncherOrDialog();
             return;
@@ -624,9 +626,60 @@ public partial class MainWindow : Window
 
         // The right-most startup tab is active: it has the keyboard, and a tab
         // on its left that is asking waits until it is shown (PLAN.md 3.6, goal 7).
-        SelectTab(Tabs[^1]);
+        if (Tabs.Count > 0)
+        {
+            SelectTab(Tabs[^1]);
+        }
+
         var starts = pending.Select(pair => StartupTabAsync(pair.View, pair.Session)).ToList();
         await Task.WhenAll(starts);
+
+        // The recorded tabs come after the startup ones, each once (PLAN.md 3.6).
+        var reopened = new List<(SessionView View, SavedSession Session)>();
+        foreach (LastTab record in recorded)
+        {
+            if (record.Session.Length > 0)
+            {
+                if (Tabs.OfType<SessionView>().Any(view =>
+                        string.Equals(view.RecordSessionName, record.Session, StringComparison.OrdinalIgnoreCase)))
+                {
+                    continue;
+                }
+
+                SavedSession? session = loadedSessions.Sessions.FirstOrDefault(item =>
+                    string.Equals(item.Name, record.Session, StringComparison.OrdinalIgnoreCase));
+                if (session is null || AddTab() is not { } view)
+                {
+                    continue;
+                }
+
+                try
+                {
+                    await view.PrepareTerminalAsync();
+                    reopened.Add((view, session));
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException or TimeoutException)
+                {
+                    view.ShowStartupError($"terminal could not start: {ex.Message}");
+                }
+            }
+            else if (record.Target.Length > 0 &&
+                !Tabs.OfType<SessionView>().Any(view =>
+                    string.Equals(view.RecordTarget, record.Target, StringComparison.OrdinalIgnoreCase)))
+            {
+                if (AddTab() is { } view)
+                {
+                    view.PrefillTarget(record.Target, record.Protocol == "rdp");
+                }
+            }
+        }
+
+        if (Tabs.Count > 0)
+        {
+            SelectTab(Tabs[^1]);
+        }
+
+        await Task.WhenAll(reopened.Select(pair => StartupTabAsync(pair.View, pair.Session)).ToList());
 
         static async Task StartupTabAsync(SessionView view, SavedSession session)
         {
@@ -791,6 +844,35 @@ public partial class MainWindow : Window
         SelectTab(view);
         RequestStripLayout();
         ShowEmptyState();
+        RecordTabs();
+    }
+
+    /// <summary>Writes the window's tabs, left to right, for the next start (PLAN.md 3.6).</summary>
+    private void RecordTabs()
+    {
+        List<LastTab> records = [];
+        foreach (TabInfo info in TabInfos)
+        {
+            if (info.View is not SessionView view)
+            {
+                continue;
+            }
+
+            string name = view.RecordSessionName;
+            if (name.Length > 0)
+            {
+                records.Add(LastTab.OfSession(name));
+                continue;
+            }
+
+            string target = view.RecordTarget;
+            if (target.Length > 0)
+            {
+                records.Add(LastTab.OfTarget(target, view.RecordRdp));
+            }
+        }
+
+        LastTabs.Write(records);
     }
 
     /// <summary>Tabs appear on Connect: the pending form's view becomes a tab, then connects.</summary>
@@ -946,6 +1028,7 @@ public partial class MainWindow : Window
         Tabs.Move(from, to);
         TabInfos.Move(from, to);
         RequestStripLayout();
+        RecordTabs();
     }
 
     /// <summary>
@@ -998,6 +1081,7 @@ public partial class MainWindow : Window
         }
 
         RequestStripLayout();
+        RecordTabs();
 
         if (Tabs.Count == 0)
         {
@@ -2423,6 +2507,7 @@ public partial class MainWindow : Window
             return;
         }
 
+        RecordTabs();
         try
         {
             WindowPlacement.Save(WindowPlacement.FromWindow(this) with

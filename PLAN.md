@@ -499,6 +499,18 @@ sessions exist (else the connection dialog over the empty state). **With
 positional targets on the command line, the startup sessions are skipped**
 (3.1).
 
+**Reopen the last tabs:** `reopenTabs` (off by default) brings back the
+window's tabs after the startup sessions. The window writes `tabs.json`
+beside `settings.json` whenever a tab opens, closes or moves, and when the
+window closes: each tab is `{ "session": "<name>" }` or, for a typed target,
+`{ "target": "<user@host[:port]>", "protocol": "ssh" | "rdp" }`; a file tab
+and a Duplicate's second shell are not recorded, and each session or target
+appears once. On start with the setting on, the startup sessions open as
+above, then each recorded session that is not already open, in recorded
+order, and each typed target as its prefilled form; a recorded session that
+no longer exists is skipped without a message. The right-most tab is active.
+With the setting off the file is still kept but not read.
+
 Every `ConnectionInfo` the app makes sets SSH.NET's `MaxSessions` to 100: its
 default of 10 makes the 11th channel wait for ever, while the server's own
 refusal should decide (7.1).
@@ -1419,6 +1431,7 @@ to `%APPDATA%\ssh\settings.json`:
 | `bell` | flash | what a bell from the remote does: `off`, `flash`, `beep` or `flashAndBeep`, shown as `off`, `flash`, `beep`, `flash and beep`; a BEL that ends a title, link or DCS string never rings; an unknown value reads as `flash` and the rest of the file is kept |
 | `logFolder` | (empty) | where session logs are written; empty is `Documents\GlitchPipe logs`, made at the first log; a wrong-typed value reads as empty and the rest of the file is kept; a character Windows cannot use is refused on save |
 | `logTimestamps` | false | whether each log line starts with the time its first character arrived |
+| `reopenTabs` | false | reopen the tabs recorded in `tabs.json` after the startup sessions (3.6); the file is kept either way |
 | `keepAliveSeconds` | 30 | 0–3600, 0 off |
 | `compression` | false | |
 | `wakeProgram` | (empty) | a program that wakes a host (gowake); it gets `-mac`, `-check-host`, `-check-port` and `-skip-check`; empty sends the packet on this network |

@@ -684,7 +684,7 @@ public sealed class LayoutTests
         app.Invoke("SettingsPageStartup");
         await AppDriver.WaitAsync(() => app.IsShown("StartupList"), Short, "the Startup page");
         AssertSameDialog("Startup");
-        AssertStartsAtValueEdgeIn(app, "SettingsDialog", "StartupList", "StartupAddCombo");
+        AssertStartsAtValueEdgeIn(app, "SettingsDialog", "StartupList", "StartupAddCombo", "ReopenTabsCheck");
         Assert.AreEqual(ValueColumn, Bounds(app, "StartupList").Width / scale, 1, "the list is the value column wide");
         Assert.AreEqual(right, Bounds(app, "StartupAddButton").Right, scale, "StartupAddButton ends at the value edge");
         Assert.AreEqual(

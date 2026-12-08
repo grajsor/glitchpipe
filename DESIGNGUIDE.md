@@ -762,7 +762,8 @@ its styles, so its labels and values line up with the form's. Only the chosen
 page shows: Appearance (the rows above), Terminal (`COPY AND PASTE`,
 `SCROLLBACK`, `BELL`, `LOGS`), Connections (`DEFAULTS`, `WAKE`, `AGENT FORWARDING`),
 Files (the editor) and Startup (`CONNECT AT STARTUP`: the `order` list in the
-drawer's row look with Up, Down and Remove under it, then the `add` row). The
+drawer's row look with Up, Down and Remove under it, then the `add` row, then
+`reopen the tabs from last time` as a `FormCheck`). The
 selected item uses the drawer's selected-row look.
 Notes are `FieldNote`s at the value edge; checkboxes are `FormCheck`s; paired
 fields end at the value edge.

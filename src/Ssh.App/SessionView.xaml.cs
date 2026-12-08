@@ -6846,6 +6846,45 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>Whether this tab is writing a log now (PLAN.md 5).</summary>
     public bool IsLogging => _log is not null;
 
+    /// <summary>The saved session's name for tabs.json; empty for a typed tab or a shared shell.</summary>
+    public string RecordSessionName =>
+        !IsSharedShell && _linkedSession is { Name.Length: > 0 } linked ? linked.Name : string.Empty;
+
+    /// <summary>A typed tab's target for tabs.json; empty for a saved session, a shared shell or an empty form.</summary>
+    public string RecordTarget
+    {
+        get
+        {
+            if (RecordSessionName.Length > 0 || IsSharedShell)
+            {
+                return string.Empty;
+            }
+
+            string host = TargetField.Text.Trim();
+            if (host.Length == 0)
+            {
+                return string.Empty;
+            }
+
+            int port = int.TryParse(PortField.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int parsed) &&
+                parsed is >= 1 and <= 65535
+                ? parsed
+                : 22;
+            string user = SavedSession.EffectiveUserOf(UserField.Text, UserModeCombo.SelectedIndex == 1);
+            return SavedSession.TargetOf(user, host, port);
+        }
+    }
+
+    /// <summary>Whether a typed tab is RDP, for tabs.json.</summary>
+    public bool RecordRdp => IsRdp;
+
+    /// <summary>Fills a reopened typed tab's form without connecting.</summary>
+    public void PrefillTarget(string target, bool rdp)
+    {
+        TargetField.Text = target;
+        ProtocolCombo.SelectedIndex = rdp ? 1 : 0;
+    }
+
     /// <summary>The tab menu's Start/Stop Logging.</summary>
     public void ToggleLog()
     {

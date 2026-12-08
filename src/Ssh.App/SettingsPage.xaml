@@ -502,6 +502,10 @@
                                         automation:AutomationProperties.AutomationId="StartupAddButton" />
                             </Grid>
                         </DockPanel>
+                        <CheckBox x:Name="ReopenTabsCheck"
+                                  Style="{StaticResource FormCheck}"
+                                  Content="reopen the tabs from last time"
+                                  automation:AutomationProperties.AutomationId="ReopenTabsCheck" />
                     </StackPanel>
                 </Grid>
             </ScrollViewer>

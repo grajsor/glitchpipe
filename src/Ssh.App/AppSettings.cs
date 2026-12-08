@@ -136,6 +136,9 @@ public sealed record AppSettings
     /// <summary>The folder a log is written in.</summary>
     public string EffectiveLogFolder => LogFolder.Trim().Length > 0 ? LogFolder.Trim() : DefaultLogFolder;
 
+    /// <summary>Reopen the tabs recorded in tabs.json at startup (PLAN.md 3.6); off by default.</summary>
+    public bool ReopenTabs { get; init; }
+
     public static AppSettings Current { get; private set; } = new();
 
     public static string FilePath =>

@@ -135,6 +135,7 @@ public sealed class AppSettingsTests
             Assert.AreEqual(10, AppSettings.Current.TerminalFontSize);
             Assert.AreEqual(string.Empty, AppSettings.Current.LogFolder, "logs go to Documents\\GlitchPipe logs by default");
             Assert.IsFalse(AppSettings.Current.LogTimestamps, "no timestamps by default");
+            Assert.IsFalse(AppSettings.Current.ReopenTabs, "the last tabs do not reopen by default");
 
             var chosen = new AppSettings
             {
@@ -144,6 +145,7 @@ public sealed class AppSettingsTests
                 Editor = @"C:\Tools\edit.exe",
                 LogFolder = @"C:\Logs",
                 LogTimestamps = true,
+                ReopenTabs = true,
             };
             AppSettings.Save(chosen);
             Assert.AreEqual(chosen, AppSettings.Load());

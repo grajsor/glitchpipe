@@ -173,6 +173,7 @@ public partial class SettingsPage : UserControl
         EditMultiLinePasteCheck.IsChecked = settings.EditMultiLinePaste;
         LogFolderField.Text = settings.LogFolder;
         LogTimestampsCheck.IsChecked = settings.LogTimestamps;
+        ReopenTabsCheck.IsChecked = settings.ReopenTabs;
         ShowMessage(string.Empty, "Dim");
     }
 
@@ -252,6 +253,7 @@ public partial class SettingsPage : UserControl
             CursorBlink = CursorBlinkCheck.IsChecked == true,
             LogFolder = LogFolderField.Text.Trim(),
             LogTimestamps = LogTimestampsCheck.IsChecked == true,
+            ReopenTabs = ReopenTabsCheck.IsChecked == true,
         };
         char[] invalidFolder = [.. Path.GetInvalidPathChars(), '"'];
         if (settings.LogFolder.Any(invalidFolder.Contains))
