@@ -867,6 +867,12 @@ Catalogue: `14-ended-tab.png`, `12-smallest-window-a/b.png`.
 connected · BUILD_VM_HOST · 12 ms
 ```
 
+The visible line leads with the host (and a non-default port): `connected ·
+BUILD_VM_HOST`, then warnings and details. The tooltip and the UI Automation
+`HelpText` carry the algorithms, the full fingerprint, the terminal type and
+the grid: `connected · BUILD_VM_HOST · mlkem768x25519-sha256 · … · ssh-ed25519
+SHA256:… · xterm-256color · 120×40`.
+
 A **20 px** row with a 3 px top margin and a 14 px right margin (the resize
 grip's corner) at the bottom of every tab, 11 px `Dim`.
 A normal close is `Dim`; a failure is `Bad`; a warning is `Warn`. The line

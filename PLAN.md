@@ -1542,12 +1542,13 @@ defaults.
   can sit over the native terminal.
 - **Mouse** is reported to programs that ask (tmux, vim, htop), SGR or
   legacy encoding.
-- **Status line:** `connected`, then any warnings first (`env not accepted`,
-  `fwd failed`, agent/X11 refused, an exposed forward), then the key exchange,
-  cipher, host-key algorithm with a **short** fingerprint, terminal type and
-  grid size, then `zlib`, active forwards and the `via jump`/`via proxy`
-  wording. The whole line, including the full fingerprint, is the `ToolTip`
-  and UI Automation `HelpText`; the visible line stays one row. `· <n> ms` at
+- **Status line:** `connected · <host>`, or `<host>:<port>` when the port is
+  not 22, then any warnings (`env not accepted`, `fwd failed`, agent/X11
+  refused, an exposed forward), then details (`zlib`, active forwards, the
+  `via jump`/`via proxy` wording, `logging`). The `ToolTip` and UI Automation
+  `HelpText` add the key exchange, cipher, host-key algorithm with the **full**
+  fingerprint, terminal type and grid size, then the refusal reasons; the
+  visible line stays one row. `· <n> ms` at
   its right end for a connected SSH tab: the lowest network round trip Windows
   has measured on the connection, which is close to what `ping` says. The
   smoothed round trip, which also counts the time the server holds back its

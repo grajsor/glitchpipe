@@ -6866,15 +6866,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         string shared = _sharedWith.Length > 0
             ? $" · shared with {_sharedWith}"
             : session.IsShared ? $" · shared with {session.SharedCount - 1} more" : string.Empty;
-        string visible =
-            $"connected{shared}{warnings} · {session.KeyExchangeAlgorithm} · {session.CipherAlgorithm} · " +
-            $"{hostKey} {ShortFingerprint(session.HostKeyFingerprint)} · {session.TerminalType} · {_columns}×{_rows}{details}";
+        // The connecting line's own form, without its user prefix: one formatter.
+        string hostDisplay = SavedSession.TargetOf(string.Empty, session.Host, session.Port)[1..];
+        string visible = $"connected · {hostDisplay}{shared}{warnings}{details}";
         string refusalReasons = string.Concat(session.Forwards
             .Where(forward => forward.Status == ForwardStatus.Refused)
             .Select(forward => $" · fwd {forward.Forward.Display}: target refused ({forward.Reason})"));
         string full =
-            $"connected{shared}{warnings} · {session.KeyExchangeAlgorithm} · {session.CipherAlgorithm} · " +
-            $"{hostKey} {session.HostKeyFingerprint} · {session.TerminalType} · {_columns}×{_rows}{details}{refusalReasons}";
+            $"{visible} · {session.KeyExchangeAlgorithm} · {session.CipherAlgorithm} · " +
+            $"{hostKey} {session.HostKeyFingerprint} · {session.TerminalType} · {_columns}×{_rows}{refusalReasons}";
         Brush brush = warnings.Length > 0 || _forwardAgentAsked || _x11Asked is not null || _delegationAsked
             ? WarnBrush
             : DimBrush;
@@ -6897,12 +6897,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             TabForwardsChanged?.Invoke();
         });
     }
-
-    /// <summary>SHA256: plus four fingerprint characters, an ellipsis and the last three.</summary>
-    private static string ShortFingerprint(string fingerprint) =>
-        fingerprint.Length <= 12
-            ? fingerprint
-            : string.Concat(fingerprint.AsSpan(0, 11), "…", fingerprint.AsSpan(fingerprint.Length - 3));
 
     private void ForwardAgent_Changed(object sender, RoutedEventArgs e) => UpdateAgentForwardingState();
 

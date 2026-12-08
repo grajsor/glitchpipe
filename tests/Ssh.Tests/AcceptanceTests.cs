@@ -426,8 +426,10 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(
             () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "yes accepts and saves");
         string firstStatus = app.Text("StatusLine");
-        StringAssert.StartsWith(firstStatus, $"connected · mlkem768x25519-sha256 · {AllowList.Cipher[0]} · ssh-ed25519 SHA256:");
-        StringAssert.Matches(firstStatus, new System.Text.RegularExpressions.Regex(@" · \d+×\d+$"));
+        StringAssert.StartsWith(firstStatus, $"connected · {FixtureHost.Address}:2222");
+        string firstHelp = app.Get("StatusLine").Current.HelpText;
+        StringAssert.Contains(firstHelp, $" · mlkem768x25519-sha256 · {AllowList.Cipher[0]} · ssh-ed25519 SHA256:");
+        StringAssert.Matches(firstHelp, new System.Text.RegularExpressions.Regex(@" · \d+×\d+$"));
         Assert.AreEqual($"{FixtureHost.Address} tab", app.Pills()[0].Current.Name);
         Assert.IsFalse(app.IsShown("TargetField"), "a connected tab has no connect row");
         string[] lines = File.ReadAllLines(app.KnownHostsPath);
@@ -442,8 +444,10 @@ public sealed partial class AcceptanceTests
         foreach (string key in new[] { "client_ecdsa384", "client_rsa3072" })
         {
             string status = await app.ConnectAsync(Modern, keyPath: Out(key));
-            StringAssert.StartsWith(status, $"connected · mlkem768x25519-sha256 · {AllowList.Cipher[0]} · ssh-ed25519 SHA256:");
-            StringAssert.Matches(status, new System.Text.RegularExpressions.Regex(@" · \d+×\d+$"));
+            StringAssert.StartsWith(status, $"connected · {FixtureHost.Address}:2222");
+            string help = app.Get("StatusLine").Current.HelpText;
+            StringAssert.Contains(help, $" · mlkem768x25519-sha256 · {AllowList.Cipher[0]} · ssh-ed25519 SHA256:");
+            StringAssert.Matches(help, new System.Text.RegularExpressions.Regex(@" · \d+×\d+$"));
             Assert.AreEqual($"{FixtureHost.Address} tab", app.Pills()[0].Current.Name);
             Assert.IsFalse(app.IsShown("TargetField"), "a connected tab has no connect row");
             await app.ExitAsync();
@@ -1022,13 +1026,13 @@ public sealed partial class AcceptanceTests
             StringAssert.Contains(page.Text(), " col-10", "the emoji and the CJK character take two cells each");
 
             // Resize: the remote sees the new grid.
-            (int beforeColumns, _) = Grid(app);
+            (int beforeColumns, int beforeRows) = Grid(app);
             app.Resize(1000, 640);
-            await AppDriver.WaitAsync(() => Grid(app).Columns != beforeColumns, Short, "the grid to follow the window");
+            await AppDriver.WaitAsync(() => Grid(app) != (beforeColumns, beforeRows), Short, "the grid to follow the window");
             (int cols, int rows) = Grid(app);
             await page.RunAsync("echo size-$(stty size | tr ' ' x)");
             await page.WaitForAsync($"size-{rows}x{cols}");
-            StringAssert.EndsWith(app.Text("StatusLine"), $" · {cols}×{rows}");
+            StringAssert.EndsWith(app.Get("StatusLine").Current.HelpText, $" · {cols}×{rows}");
 
             // exit closes the tab cleanly and keeps the scrollback.
             await page.RunAsync("exit");
@@ -1998,11 +2002,15 @@ public sealed partial class AcceptanceTests
     private static Task<(double X, double Y)> CellAsync(Term page, string needle, int offset) =>
         Task.FromResult(page.CellCenter(needle, offset));
 
-    /// <summary>Columns x rows, from the status line (`... · 120×40`).</summary>
+    /// <summary>Columns x rows, from the status line's HelpText (`... · 120×40`).</summary>
     private static (int Columns, int Rows) Grid(AppDriver app)
     {
-        string[] size = app.Text("StatusLine").Split(" · ")[^1].Split('×');
-        return (int.Parse(size[0], System.Globalization.CultureInfo.InvariantCulture), int.Parse(size[1], System.Globalization.CultureInfo.InvariantCulture));
+        string help = app.Get("StatusLine").Current.HelpText;
+        System.Text.RegularExpressions.Match match = System.Text.RegularExpressions.Regex.Match(help, @" · (\d+)×(\d+)(?: ·|$)");
+        Assert.IsTrue(match.Success, $"the grid is in HelpText: '{help}'");
+        return (
+            int.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture),
+            int.Parse(match.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture));
     }
 
     [TestMethod]
@@ -2456,9 +2464,10 @@ public sealed partial class AcceptanceTests
             string help = app.Get("StatusLine").Current.HelpText;
             Note($"status at 900 px: {status}");
             Assert.IsTrue(status.Length > 80, "the long status line is still the full text (ellipsized on screen)");
-            StringAssert.StartsWith(status, "connected · env not accepted", "the refused variable is visible first");
+            StringAssert.StartsWith(status, "connected · ", "the visible line starts with the host");
+            StringAssert.Contains(status, " · env not accepted", "the refused variable is visible before the details");
             Assert.IsTrue(status.IndexOf("fwd failed", StringComparison.Ordinal) is >= 0 and < 120, "the failed forward is in the first 120 characters");
-            Assert.IsTrue(status.Contains('…'), "the visible fingerprint is shortened");
+            Assert.IsFalse(status.Contains("SHA256:", StringComparison.Ordinal), "the visible line carries no fingerprint");
             StringAssert.Matches(help, new System.Text.RegularExpressions.Regex("SHA256:[A-Za-z0-9+/=]{40,}"), "the whole fingerprint is in HelpText");
             Assert.IsTrue(help.Length > status.Length, "the whole line is in HelpText");
 
