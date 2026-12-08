@@ -48,23 +48,23 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
 
   Raised by the user on 2026-11-30.
 
-- **SCP support for the current connection.** Copy files to and from the
-  server over the connection a tab already has, without a new login. PLAN.md
-  lists SFTP as out of scope, so picking this up changes that line too.
-  Raised by the user on 2026-12-03.
-
 - **Auto-update from Forgejo's releases page.** The app finds a newer release
   there and updates itself. Each release is tagged `YYMMDD.N` and has its exe
   attached as `Ssh.App-<tag>.exe`. To settle when picked up: how the download
   is verified, since the exe is unsigned. Raised by the user on 2026-12-03.
 
+## Questions
+
+## Done
+
+- **Copy files over a tab's own connection** (raised as "SCP support" on
+  2026-12-03). The file tab (`Files (SFTP)` in the tab menu) copies both ways
+  over the connection the tab already has, without a new login; SFTP is no
+  longer out of scope in PLAN.md.
+
 - **Settings in the tab menu** (quick-wins, 2026-12-07). The ⌄ menu now has
   `Settings` just above `About`, opening the same settings page the drawer's ⚙
   does.
-
-- **Wake a sleeping host (wake-on-LAN)** (wake-on-lan, merged 2026-12-05). A## Questions
-
-## Done
 
 - **Save and connect closes the session form at once** (quick-wins,
   2026-12-07). The form closes when the save succeeds, and the connect's
