@@ -118,9 +118,8 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
   the tab-menu round): the base version in `external/sshnet/build.ps1` against
   the newest stable on nuget.org, with an `[update]` line and the steps.
 
-- **A slimmer header and status line (about 20% each)** moved into the
-  ui-redo's stage 4 (`docs/superpowers/specs/2026-11-30-ui-redo-design.md`,
-  section 9), 2026-11-30.
+- **A slimmer header and status line (about 20% each)** (the ui-redo's
+  stage 4, 2026-12-01).
 
 - **Duplicate opens a new shell on the tab's own connection** (four-features,
   merged in `01e7eb7`, 2026-12-03).
