@@ -2288,7 +2288,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         {
             // After the theme (which carries the shape): the VT sequence is
             // what a running tab follows (PLAN.md 5).
-            _bridge.Show(CursorStyleSequence);
+            ShowSettingsCursor();
         }
 
         RefreshTitle();
@@ -5160,7 +5160,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _appliedScheme = AppSettings.Current.ColorScheme;
         terminal.SetTheme(MakeTheme(_appliedScheme), _appliedFont.Family, (short)_appliedFont.Size, ThemeBackground(_appliedScheme));
         terminal.Connection = _bridge;
-        _bridge.Show(CursorStyleSequence);
+        ShowSettingsCursor();
         await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Loaded);
 
         _terminal = terminal;
@@ -5253,6 +5253,16 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         AppSettings.Current.CursorShape,
         AppSettings.Current.CursorBlink,
         SystemParameters.ClientAreaAnimation);
+
+    /// <summary>
+    /// The settings cursor as both the sequence to show now and the one a
+    /// server's cursor reset brings back (PLAN.md 5).
+    /// </summary>
+    private void ShowSettingsCursor()
+    {
+        _bridge.SettingsCursor = CursorStyleSequence;
+        _bridge.Show(CursorStyleSequence);
+    }
 
     /// <summary>0xRRGGBB as a Win32 COLORREF (0x00BBGGRR).</summary>
     private static uint Rgb(int rgb) => (uint)(((rgb >> 16) & 0xFF) | (rgb & 0xFF00) | ((rgb & 0xFF) << 16));

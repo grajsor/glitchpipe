@@ -495,4 +495,37 @@ public sealed class TerminalBridgeTests
         modes.Feed("\u001b[?1049h\a");
         Assert.IsTrue(modes.Rang, "the alternate screen rings too");
     }
+
+    [TestMethod]
+    public void A_cursor_reset_brings_back_the_settings_cursor()
+    {
+        var modes = new VtModes();
+        modes.Feed("\u001b[0 q");
+        Assert.IsTrue(modes.CursorToDefault, "0 is a reset");
+        modes.ClearCursorToDefault();
+        modes.Feed("\u001b[ q");
+        Assert.IsTrue(modes.CursorToDefault, "no number is a reset");
+        modes.ClearCursorToDefault();
+        modes.Feed("\u001b[0 q\u001b[2 q");
+        Assert.IsFalse(modes.CursorToDefault, "a later explicit cursor wins");
+        modes.ClearCursorToDefault();
+        modes.Feed("\u001b[0");
+        modes.Feed(" q");
+        Assert.IsTrue(modes.CursorToDefault, "a reset split across chunks");
+        modes.ClearCursorToDefault();
+        modes.Feed("\u001b[7 q\u001b[0;1 q\u001b[?0 q0 q");
+        Assert.IsFalse(modes.CursorToDefault, "an unknown style, two numbers, a private marker and plain text are not resets");
+        modes.Feed("\u001b[38;2;1;2;3m\u001b[1;31mtext");
+        Assert.IsFalse(modes.CursorToDefault, "colours are not cursor changes");
+        Assert.AreEqual(0, modes.ParameterLength, "colours are still not buffered");
+
+        var bridge = new TerminalBridge { SettingsCursor = "\u001b[2 q" };
+        var shown = new List<string>();
+        ((Microsoft.Terminal.Wpf.ITerminalConnection)bridge).TerminalOutput += (_, e) => shown.Add(e.Data);
+        bridge.Output("prompt\u001b[0 q"u8);
+        Assert.AreEqual("prompt\u001b[0 q|\u001b[2 q", string.Join('|', shown), "a reset from the server is followed by the settings cursor");
+        shown.Clear();
+        bridge.Output("\u001b[0 q\u001b[6 q"u8);
+        Assert.AreEqual("\u001b[0 q\u001b[6 q", string.Join('|', shown), "a program's own cursor after the reset is left alone");
+    }
 }
