@@ -1,5 +1,4 @@
 using System.IO;
-using System.Windows.Input;
 using System.Windows.Media;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Ssh.App;
@@ -137,7 +136,7 @@ public sealed class AppSettingsTests
             Assert.AreEqual(string.Empty, AppSettings.Current.LogFolder, "logs go to Documents\\GlitchPipe logs by default");
             Assert.IsFalse(AppSettings.Current.LogTimestamps, "no timestamps by default");
             Assert.IsFalse(AppSettings.Current.ReopenTabs, "the last tabs do not reopen by default");
-            Assert.AreEqual("Shift+Tab", AppSettings.Current.DrawerKey, "the drawer's key by default");
+            Assert.IsEmpty(AppSettings.Current.Keys, "no key changed by default");
 
             var chosen = new AppSettings
             {
@@ -148,7 +147,7 @@ public sealed class AppSettingsTests
                 LogFolder = @"C:\Logs",
                 LogTimestamps = true,
                 ReopenTabs = true,
-                DrawerKey = "Ctrl+Shift+O",
+                Keys = new KeyList { ["closeTab"] = "Ctrl+Shift+Q" },
             };
             AppSettings.Save(chosen);
             Assert.AreEqual(chosen, AppSettings.Load());
@@ -158,7 +157,7 @@ public sealed class AppSettingsTests
             StringAssert.Contains(File.ReadAllText(path), "\"logTimestamps\": true");
             using (var document = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path)))
             {
-                Assert.AreEqual("Ctrl+Shift+O", document.RootElement.GetProperty("drawerKey").GetString(), "the drawer's key is written");
+                Assert.AreEqual("Ctrl+Shift+Q", document.RootElement.GetProperty("keys").GetProperty("closeTab").GetString(), "a changed key is written");
             }
 
             File.WriteAllText(path, """{ "logFolder": 42, "terminalFont": "Consolas" }""");
@@ -173,6 +172,13 @@ public sealed class AppSettingsTests
                 Assert.IsFalse(AppSettings.TryValidate(new AppSettings { LogFolder = bad }, out string folderError), bad);
                 Assert.AreEqual("log folder: contains a character Windows cannot use", folderError, bad);
             }
+
+            File.WriteAllText(path, """{ "keys": { "closeTab": "Ctrl+Shift+T" }, "terminalFont": "Consolas" }""");
+            AppSettings clash = AppSettings.Load();
+            Assert.AreEqual("Consolas", clash.TerminalFont, "a key clash keeps the rest of the file");
+            Assert.IsFalse(clash.KeyMap.IsChanged(KeyCommand.CloseTab), "and the keys' defaults");
+            File.WriteAllText(path, """{ "keys": 7, "terminalFont": "Consolas" }""");
+            Assert.AreEqual(new AppSettings { TerminalFont = "Consolas" }, AppSettings.Load(), "wrong-typed keys read as none");
 
             File.WriteAllText(path, """{ "terminalFont": "Consolas", "terminalFontSize": 99 }""");
             Assert.AreEqual(new AppSettings(), AppSettings.Load(), "an out-of-range size: the defaults");
@@ -311,42 +317,6 @@ public sealed class AppSettingsTests
         Assert.IsFalse(new AppSettings().Compression, "compression is opt-in");
         Assert.IsTrue(AppSettings.TryValidate(new AppSettings { KeepAliveSeconds = 0 }, out _));
         Assert.IsFalse(AppSettings.TryValidate(new AppSettings { KeepAliveSeconds = 3601 }, out _));
-    }
-
-    [TestMethod]
-    public void The_sessions_key_is_read_written_and_checked()
-    {
-        Assert.IsTrue(KeyChord.TryParse("Shift+Tab", out KeyChord shiftTab));
-        Assert.AreEqual(new KeyChord(ModifierKeys.Shift, Key.Tab), shiftTab);
-        Assert.AreEqual(new KeyChord(ModifierKeys.Shift, Key.Tab), new AppSettings().DrawerChord, "the default");
-        Assert.IsTrue(KeyChord.TryParse("ctrl + alt + k", out KeyChord typed), "case and spaces do not matter");
-        Assert.AreEqual("Ctrl+Alt+K", typed.ToString(), "written Ctrl, Alt, Shift, then the key");
-        Assert.IsTrue(KeyChord.TryParse("Alt+Shift+Ctrl+1", out KeyChord digit));
-        Assert.AreEqual("Ctrl+Alt+Shift+1", digit.ToString(), "a digit is 1, not D1");
-        Assert.IsTrue(KeyChord.TryParse("F7", out KeyChord function));
-        Assert.IsNull(KeyChord.Problem(function), "an F key needs no modifier");
-
-        foreach (string bad in new[] { "", "Ctrl+", "Ctrl+Ctrl+K", "Hyper+K", "Ctrl+NoSuchKey", "Ctrl+99" })
-        {
-            Assert.IsFalse(KeyChord.TryParse(bad, out _), bad);
-        }
-
-        Assert.IsFalse(AppSettings.TryValidate(new AppSettings { DrawerKey = "Ctrl+NoSuchKey" }, out string unread));
-        Assert.AreEqual("sessions key: not a key", unread);
-        foreach (string typing in new[] { "K", "Shift+K", "Tab", "Space", "Shift+1" })
-        {
-            Assert.IsFalse(AppSettings.TryValidate(new AppSettings { DrawerKey = typing }, out string error), typing);
-            StringAssert.StartsWith(error, "sessions key: needs Ctrl or Alt", typing);
-        }
-
-        foreach (string taken in new[] { "Ctrl+Tab", "Ctrl+Shift+Tab", "Ctrl+Shift+T", "Ctrl+Shift+V", "Shift+Insert", "Alt+3", "Ctrl+C" })
-        {
-            Assert.IsFalse(AppSettings.TryValidate(new AppSettings { DrawerKey = taken }, out string error), taken);
-            Assert.AreEqual($"sessions key: {taken} is already the app's", error, taken);
-        }
-
-        Assert.IsTrue(AppSettings.TryValidate(new AppSettings { DrawerKey = "Ctrl+Shift+O" }, out _), "the old key is fine");
-        Assert.IsTrue(AppSettings.TryValidate(new AppSettings { DrawerKey = "Alt+S" }, out _));
     }
 
     [TestMethod]

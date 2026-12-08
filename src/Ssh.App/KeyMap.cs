@@ -1,0 +1,296 @@
+using System.Windows.Input;
+
+namespace Ssh.App;
+
+/// <summary>Every command that has a key (PLAN.md 5, the Keyboard page).</summary>
+public enum KeyCommand
+{
+    Sessions,
+    NewTab,
+    CloseTab,
+    DuplicateTab,
+    NextTab,
+    PreviousTab,
+    GoToTab,
+    MoveTabLeft,
+    MoveTabRight,
+    Find,
+    Copy,
+    Paste,
+    PasteAlso,
+    ZoomIn,
+    ZoomInNumpad,
+    ZoomOut,
+    ZoomOutNumpad,
+    ZoomReset,
+    DrawerFilter,
+    DrawerEdit,
+    DrawerDelete,
+    FileRename,
+    FileEdit,
+    FileCopy,
+    FileMove,
+    FileNewFolder,
+    FileDelete,
+    FileReload,
+    FileMark,
+    FileOtherPane,
+    FilePanes,
+    FileCommandLine,
+    FindNext,
+    FindPrevious,
+    PasteBoxPaste,
+}
+
+/// <summary>Where a command's key works; an Everywhere key wins over a place's own.</summary>
+public enum KeyPlace
+{
+    Everywhere,
+    Drawer,
+    FileTab,
+    FindBar,
+    PasteBox,
+}
+
+/// <summary>A command: its place, its name in settings.json, its label on the page, its default key.</summary>
+public sealed record KeyCommandInfo(KeyCommand Command, KeyPlace Place, string Name, string Label, KeyChord Default);
+
+/// <summary>The commands in the Keyboard page's order (PLAN.md 5).</summary>
+public static class KeyCommands
+{
+    private static readonly KeyCommandInfo[] List =
+    [
+        new(KeyCommand.Sessions, KeyPlace.Everywhere, "sessions", "sessions", new(ModifierKeys.Shift, Key.Tab)),
+        new(KeyCommand.NewTab, KeyPlace.Everywhere, "newTab", "new tab", new(ModifierKeys.Control | ModifierKeys.Shift, Key.T)),
+        new(KeyCommand.CloseTab, KeyPlace.Everywhere, "closeTab", "close tab", new(ModifierKeys.Control | ModifierKeys.Shift, Key.W)),
+        new(KeyCommand.DuplicateTab, KeyPlace.Everywhere, "duplicateTab", "duplicate tab", new(ModifierKeys.Control | ModifierKeys.Shift, Key.D)),
+        new(KeyCommand.NextTab, KeyPlace.Everywhere, "nextTab", "next tab", new(ModifierKeys.Control, Key.Tab)),
+        new(KeyCommand.PreviousTab, KeyPlace.Everywhere, "previousTab", "previous tab", new(ModifierKeys.Control | ModifierKeys.Shift, Key.Tab)),
+        new(KeyCommand.GoToTab, KeyPlace.Everywhere, "goToTab", "go to tab 1–9", new(ModifierKeys.Alt, Key.None)),
+        new(KeyCommand.MoveTabLeft, KeyPlace.Everywhere, "moveTabLeft", "move tab left", new(ModifierKeys.Control | ModifierKeys.Shift, Key.PageUp)),
+        new(KeyCommand.MoveTabRight, KeyPlace.Everywhere, "moveTabRight", "move tab right", new(ModifierKeys.Control | ModifierKeys.Shift, Key.PageDown)),
+        new(KeyCommand.Find, KeyPlace.Everywhere, "find", "find", new(ModifierKeys.Control | ModifierKeys.Shift, Key.F)),
+        new(KeyCommand.Copy, KeyPlace.Everywhere, "copy", "copy", new(ModifierKeys.Control | ModifierKeys.Shift, Key.C)),
+        new(KeyCommand.Paste, KeyPlace.Everywhere, "paste", "paste", new(ModifierKeys.Control | ModifierKeys.Shift, Key.V)),
+        new(KeyCommand.PasteAlso, KeyPlace.Everywhere, "pasteAlso", "paste, second key", new(ModifierKeys.Shift, Key.Insert)),
+        new(KeyCommand.ZoomIn, KeyPlace.Everywhere, "zoomIn", "zoom in", new(ModifierKeys.Control, Key.OemPlus)),
+        new(KeyCommand.ZoomInNumpad, KeyPlace.Everywhere, "zoomInNumpad", "zoom in, numpad", new(ModifierKeys.Control, Key.Add)),
+        new(KeyCommand.ZoomOut, KeyPlace.Everywhere, "zoomOut", "zoom out", new(ModifierKeys.Control, Key.OemMinus)),
+        new(KeyCommand.ZoomOutNumpad, KeyPlace.Everywhere, "zoomOutNumpad", "zoom out, numpad", new(ModifierKeys.Control, Key.Subtract)),
+        new(KeyCommand.ZoomReset, KeyPlace.Everywhere, "zoomReset", "zoom back", new(ModifierKeys.Control, Key.D0)),
+        new(KeyCommand.DrawerFilter, KeyPlace.Drawer, "drawerFilter", "filter", new(ModifierKeys.Control, Key.F)),
+        new(KeyCommand.DrawerEdit, KeyPlace.Drawer, "drawerEdit", "edit or rename", new(ModifierKeys.None, Key.F2)),
+        new(KeyCommand.DrawerDelete, KeyPlace.Drawer, "drawerDelete", "delete", new(ModifierKeys.None, Key.Delete)),
+        new(KeyCommand.FileRename, KeyPlace.FileTab, "fileRename", "rename", new(ModifierKeys.None, Key.F2)),
+        new(KeyCommand.FileEdit, KeyPlace.FileTab, "fileEdit", "edit", new(ModifierKeys.None, Key.F4)),
+        new(KeyCommand.FileCopy, KeyPlace.FileTab, "fileCopy", "copy", new(ModifierKeys.None, Key.F5)),
+        new(KeyCommand.FileMove, KeyPlace.FileTab, "fileMove", "move", new(ModifierKeys.None, Key.F6)),
+        new(KeyCommand.FileNewFolder, KeyPlace.FileTab, "fileNewFolder", "new folder", new(ModifierKeys.None, Key.F7)),
+        new(KeyCommand.FileDelete, KeyPlace.FileTab, "fileDelete", "delete", new(ModifierKeys.None, Key.F8)),
+        new(KeyCommand.FileReload, KeyPlace.FileTab, "fileReload", "read again", new(ModifierKeys.Control, Key.R)),
+        new(KeyCommand.FileMark, KeyPlace.FileTab, "fileMark", "mark a row", new(ModifierKeys.None, Key.Insert)),
+        new(KeyCommand.FileOtherPane, KeyPlace.FileTab, "fileOtherPane", "other pane", new(ModifierKeys.None, Key.Tab)),
+        new(KeyCommand.FilePanes, KeyPlace.FileTab, "filePanes", "to the panes", new(ModifierKeys.Control, Key.Up)),
+        new(KeyCommand.FileCommandLine, KeyPlace.FileTab, "fileCommandLine", "to the command line", new(ModifierKeys.Control, Key.Down)),
+        new(KeyCommand.FindNext, KeyPlace.FindBar, "findNext", "find next", new(ModifierKeys.None, Key.Enter)),
+        new(KeyCommand.FindPrevious, KeyPlace.FindBar, "findPrevious", "find previous", new(ModifierKeys.Shift, Key.Enter)),
+        new(KeyCommand.PasteBoxPaste, KeyPlace.PasteBox, "pasteBoxPaste", "paste it", new(ModifierKeys.Control, Key.Enter)),
+    ];
+
+    public static IReadOnlyList<KeyCommandInfo> All => List;
+
+    public static KeyCommandInfo Of(KeyCommand command) => List[(int)command];
+
+    /// <summary>A place as a message names it after a key: <c>in the file tab</c>.</summary>
+    public static string PlaceName(KeyPlace place) => place switch
+    {
+        KeyPlace.Drawer => "the sessions drawer",
+        KeyPlace.FileTab => "the file tab",
+        KeyPlace.FindBar => "the find bar",
+        KeyPlace.PasteBox => "the paste box",
+        _ => "the window",
+    };
+}
+
+/// <summary>
+/// Every command's key: the defaults, with the ones settings.json's <c>keys</c>
+/// changed (PLAN.md 5). Every handler asks it instead of testing a fixed key.
+/// </summary>
+public sealed class KeyMap
+{
+    private readonly Dictionary<KeyCommand, KeyChord> _changed;
+
+    public KeyMap(IReadOnlyDictionary<KeyCommand, KeyChord> changed)
+    {
+        ArgumentNullException.ThrowIfNull(changed);
+        _changed = changed
+            .Where(entry => entry.Value != KeyCommands.Of(entry.Key).Default)
+            .ToDictionary(entry => entry.Key, entry => entry.Value);
+    }
+
+    public static KeyMap Defaults { get; } = new(new Dictionary<KeyCommand, KeyChord>());
+
+    /// <summary>The commands whose key is not the default, with their keys.</summary>
+    public IReadOnlyDictionary<KeyCommand, KeyChord> Changed => _changed;
+
+    public KeyChord this[KeyCommand command] =>
+        _changed.TryGetValue(command, out KeyChord? chord) ? chord : KeyCommands.Of(command).Default;
+
+    public bool IsChanged(KeyCommand command) => _changed.ContainsKey(command);
+
+    /// <summary>The key as the page and the menus show it; <c>Alt+1…9</c> for go to tab.</summary>
+    public string Text(KeyCommand command) =>
+        command == KeyCommand.GoToTab ? $"{this[command]}+1…9" : this[command].ToString();
+
+    /// <summary>A WPF key press is this command's (go to tab: its modifiers with a digit).</summary>
+    public bool Matches(KeyCommand command, KeyEventArgs e)
+    {
+        ArgumentNullException.ThrowIfNull(e);
+        return command == KeyCommand.GoToTab ? GoToTabIndex(e) is not null : this[command].Matches(e);
+    }
+
+    /// <summary>A terminal's WM_KEYDOWN is this command's.</summary>
+    public bool Matches(KeyCommand command, int virtualKey, ModifierKeys modifiers) =>
+        command == KeyCommand.GoToTab
+            ? IsGoToTab(KeyInterop.KeyFromVirtualKey(virtualKey), modifiers)
+            : this[command].Matches(virtualKey, modifiers);
+
+    /// <summary>0–8 when the press is go to tab's modifiers with 1–9; null otherwise.</summary>
+    public int? GoToTabIndex(KeyEventArgs e)
+    {
+        ArgumentNullException.ThrowIfNull(e);
+        Key key = e.Key == Key.System ? e.SystemKey : e.Key;
+        return IsGoToTab(key, Keyboard.Modifiers) ? key - Key.D1 : null;
+    }
+
+    /// <summary>The key is one of the window's: a terminal lets it through to the window.</summary>
+    public bool IsEverywhere(int virtualKey, ModifierKeys modifiers) =>
+        KeyCommands.All.Any(info => info.Place == KeyPlace.Everywhere && Matches(info.Command, virtualKey, modifiers));
+
+    /// <summary>settings.json's <c>keys</c>: the changed commands only, name → key.</summary>
+    public Dictionary<string, string> Write() =>
+        _changed.ToDictionary(entry => KeyCommands.Of(entry.Key).Name, entry => entry.Value.ToString());
+
+    /// <summary>
+    /// settings.json's <c>keys</c> read: an unknown name or an unreadable key is
+    /// dropped; keys that still break a rule together drop every change.
+    /// </summary>
+    public static KeyMap Read(IReadOnlyDictionary<string, string>? keys)
+    {
+        var changed = new Dictionary<KeyCommand, KeyChord>();
+        foreach ((string name, string text) in keys ?? new Dictionary<string, string>())
+        {
+            if (KeyCommands.All.FirstOrDefault(info => string.Equals(info.Name, name, StringComparison.OrdinalIgnoreCase)) is { } info &&
+                KeyChord.TryParse(text, out KeyChord chord))
+            {
+                changed[info.Command] = chord;
+            }
+        }
+
+        return Problem(changed) is null ? new KeyMap(changed) : Defaults;
+    }
+
+    /// <summary>
+    /// The first rule the changed keys break, as the Settings line says it; null
+    /// when every key is fine. Checked per changed command, in the page's order:
+    /// never-keys, typing, then a clash with any command it would meet.
+    /// </summary>
+    public static string? Problem(IReadOnlyDictionary<KeyCommand, KeyChord> changed)
+    {
+        ArgumentNullException.ThrowIfNull(changed);
+        var map = new KeyMap(changed);
+        foreach (KeyCommandInfo info in KeyCommands.All)
+        {
+            if (!changed.ContainsKey(info.Command))
+            {
+                continue;
+            }
+
+            KeyChord chord = map[info.Command];
+            if (Never(info, chord) is { } never)
+            {
+                return $"{info.Label}: {never} is never a command's key";
+            }
+
+            if (TakesTyping(info, chord))
+            {
+                return $"{info.Label}: needs Ctrl or Alt, or it would take typing";
+            }
+
+            foreach (KeyCommandInfo other in KeyCommands.All)
+            {
+                if (other.Command == info.Command ||
+                    !(other.Place == info.Place || other.Place == KeyPlace.Everywhere || info.Place == KeyPlace.Everywhere) ||
+                    Clash(map, info.Command, other.Command) is not { } key)
+                {
+                    continue;
+                }
+
+                string where = other.Place != info.Place && other.Place != KeyPlace.Everywhere
+                    ? $" in {KeyCommands.PlaceName(other.Place)}"
+                    : string.Empty;
+                return $"{info.Label}: {key} is already {other.Label}{where}";
+            }
+        }
+
+        return null;
+    }
+
+    private bool IsGoToTab(Key key, ModifierKeys modifiers) =>
+        key is >= Key.D1 and <= Key.D9 && (modifiers & KeyChord.Used) == this[KeyCommand.GoToTab].Modifiers;
+
+    /// <summary>The key two commands share, as the message names it; null when they share none.</summary>
+    private static string? Clash(KeyMap map, KeyCommand one, KeyCommand two)
+    {
+        KeyChord a = map[one];
+        KeyChord b = map[two];
+        if (one == KeyCommand.GoToTab || two == KeyCommand.GoToTab)
+        {
+            (KeyChord goTo, KeyChord other) = one == KeyCommand.GoToTab ? (a, b) : (b, a);
+            return other.Key is >= Key.D1 and <= Key.D9 && other.Modifiers == goTo.Modifiers ? other.ToString() : null;
+        }
+
+        return a == b ? a.ToString() : null;
+    }
+
+    private static string? Never(KeyCommandInfo info, KeyChord chord)
+    {
+        if (info.Command == KeyCommand.GoToTab)
+        {
+            return chord.Key != Key.None ? chord.ToString() : null;
+        }
+
+        return chord.Key == Key.None || KeyChord.IsModifierKey(chord.Key) || chord.Key == Key.Escape ||
+            (chord.Modifiers == ModifierKeys.Alt && chord.Key is Key.F4 or Key.Space)
+            ? chord.ToString()
+            : null;
+    }
+
+    /// <summary>
+    /// A key that would type or belong to whatever has the focus: go to tab
+    /// needs Ctrl or Alt; an Everywhere key may not be printable without Ctrl
+    /// or Alt, nor a key without modifiers except an F key; elsewhere only a
+    /// printable key without Ctrl or Alt is refused.
+    /// </summary>
+    private static bool TakesTyping(KeyCommandInfo info, KeyChord chord)
+    {
+        bool ctrlOrAlt = (chord.Modifiers & (ModifierKeys.Control | ModifierKeys.Alt)) != 0;
+        if (info.Command == KeyCommand.GoToTab)
+        {
+            return !ctrlOrAlt;
+        }
+
+        if (Printable(chord.Key) && !ctrlOrAlt)
+        {
+            return true;
+        }
+
+        return info.Place == KeyPlace.Everywhere && chord.Modifiers == ModifierKeys.None &&
+            chord.Key is not (>= Key.F1 and <= Key.F24);
+    }
+
+    private static bool Printable(Key key) =>
+        key is (>= Key.A and <= Key.Z) or (>= Key.D0 and <= Key.D9) or (>= Key.NumPad0 and <= Key.NumPad9) or
+            Key.Space or Key.Multiply or Key.Add or Key.Subtract or Key.Decimal or Key.Divide or
+            (>= Key.Oem1 and <= Key.OemBackslash);
+}

@@ -173,7 +173,7 @@ public partial class MainWindow : Window
     private void DrawerButton_Click(object sender, RoutedEventArgs e) => ToggleDrawer();
 
     /// <summary>The drawer button's tooltip names its key, as Settings has it (PLAN.md 4.2).</summary>
-    private void ShowDrawerKey() => DrawerButton.ToolTip = $"saved sessions · {AppSettings.Current.DrawerChord}";
+    private void ShowDrawerKey() => DrawerButton.ToolTip = $"saved sessions · {AppSettings.Current.KeyMap.Text(KeyCommand.Sessions)}";
 
     /// <summary>The drawer's button and its key (Settings, Shift+Tab by default) toggle it (PLAN.md 4.2).</summary>
     private void ToggleDrawer()
@@ -2453,7 +2453,7 @@ public partial class MainWindow : Window
 
         // The drawer's key, Shift+Tab unless Settings says otherwise (PLAN.md 4.2);
         // a held key toggles it once.
-        if (!inForm && AppSettings.Current.DrawerChord.Matches(e))
+        if (!inForm && AppSettings.Current.KeyMap.Matches(KeyCommand.Sessions, e))
         {
             if (!e.IsRepeat)
             {
