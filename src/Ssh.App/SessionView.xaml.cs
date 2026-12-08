@@ -6962,7 +6962,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         ProtocolCombo.SelectedIndex = rdp ? 1 : 0;
     }
 
-    /// <summary>The tab menu's Start/Stop Logging.</summary>
+    /// <summary>The tab menu's Log to File.</summary>
     public void ToggleLog()
     {
         if (_log is not null)

@@ -3189,7 +3189,7 @@ public sealed partial class AcceptanceTests
             .Cast<AutomationElement>()
             .Select(item => item.Current.Name)];
         Assert.AreEqual(
-            "Paste|Select All|Find…|Forwards…|Files (SFTP)|Start Logging|Reset Screen and Scrollback|Duplicate Tab|Edit Session…|Send Input to All Tabs|Close Tab",
+            "Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Log to File|Reset Screen and Scrollback|Duplicate Tab|Edit Session…|Send Input to All Tabs|Leave This Tab Out|Close Tab",
             string.Join('|', items),
             "a pill's menu is the tab menu");
         int separators = root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Separator)).Count;
@@ -3232,7 +3232,14 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
 
         (IntPtr menu, AutomationElement root, string[] items) = await TabMenuAsync(app);
-        Assert.AreEqual("Paste|Select All|Find…|Forwards…|Files (SFTP)|Start Logging|Reset Screen and Scrollback|Duplicate Tab|Edit Session…|Send Input to All Tabs|Close Tab|Settings|About", string.Join('|', items), "the connected tab's items");
+        Assert.AreEqual("Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Log to File|Reset Screen and Scrollback|Duplicate Tab|Edit Session…|Send Input to All Tabs|Leave This Tab Out|Close Tab|Settings|About", string.Join('|', items), "an SSH tab's items are the same in the same places");
+        Assert.IsFalse((await app.WaitMenuItemAsync("Copy", Short)).Current.IsEnabled, "Copy is greyed without a selection");
+        Assert.IsFalse((await app.WaitMenuItemAsync("Leave This Tab Out", Short)).Current.IsEnabled, "leave-out is greyed while sending is off");
+        string[] greyedBeforeSelection = ["Copy", "Leave This Tab Out"];
+        foreach (string name in items.Except(greyedBeforeSelection))
+        {
+            Assert.IsTrue((await app.WaitMenuItemAsync(name, Short)).Current.IsEnabled, $"{name} is enabled");
+        }
         int separators = root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Separator)).Count;
         Assert.AreEqual(3, separators, "separators around Reset and before Settings");
         await CloseTabMenuAsync(app, menu);
@@ -3243,7 +3250,8 @@ public sealed partial class AcceptanceTests
         (double x, double y) = page.CellCenter("MenuCopyWord", 3);
         await page.DoubleClickAsync(x, y);
         (menu, _, items) = await TabMenuAsync(app);
-        Assert.AreEqual("Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Start Logging|Reset Screen and Scrollback|Duplicate Tab|Edit Session…|Send Input to All Tabs|Close Tab|Settings|About", string.Join('|', items), "a selection adds Copy");
+        Assert.AreEqual("Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Log to File|Reset Screen and Scrollback|Duplicate Tab|Edit Session…|Send Input to All Tabs|Leave This Tab Out|Close Tab|Settings|About", string.Join('|', items), "a selection adds Copy");
+        Assert.IsTrue((await app.WaitMenuItemAsync("Copy", Short)).Current.IsEnabled, "a selection enables Copy");
         await CloseTabMenuAsync(app, menu);
 
         // No unconnected tab or RDP form exists any more: the form is a
@@ -6047,7 +6055,12 @@ public sealed partial class AcceptanceTests
         await page.WaitForAsync("log-42");
 
         await app.OpenContextMenuAsync(app.Pills()[0]);
-        AppDriver.Click(await app.WaitMenuItemAsync("Stop Logging", Short));
+        AutomationElement logItem = await app.WaitMenuItemAsync("Log to File", Short);
+        Assert.AreEqual(
+            ToggleState.On,
+            ((TogglePattern)logItem.GetCurrentPattern(TogglePattern.Pattern)).Current.ToggleState,
+            "a running log shows as checked");
+        AppDriver.Click(logItem);
         await AppDriver.WaitAsync(() => !app.Text("StatusLine").Contains(" · logging", StringComparison.Ordinal), Short, "logging stops");
 
         string text = ReadLog(files[0]);
@@ -6060,12 +6073,17 @@ public sealed partial class AcceptanceTests
             $"the stop line ends the file; last line '{lines.Last(line => line.Length > 0)}', {lines.Length} lines");
 
         await app.OpenContextMenuAsync(app.Pills()[0]);
-        AppDriver.Click(await app.WaitMenuItemAsync("Start Logging", Short));
+        AutomationElement stoppedItem = await app.WaitMenuItemAsync("Log to File", Short);
+        Assert.AreEqual(
+            ToggleState.Off,
+            ((TogglePattern)stoppedItem.GetCurrentPattern(TogglePattern.Pattern)).Current.ToggleState,
+            "a stopped log shows as unchecked");
+        AppDriver.Click(stoppedItem);
         await AppDriver.WaitAsync(() => app.Text("StatusLine").Contains(" · logging", StringComparison.Ordinal), Short, "logging starts again");
         await page.RunAsync("echo again-$((2*3))");
         await page.WaitForAsync("again-6");
         await app.OpenContextMenuAsync(app.Pills()[0]);
-        AppDriver.Click(await app.WaitMenuItemAsync("Stop Logging", Short));
+        AppDriver.Click(await app.WaitMenuItemAsync("Log to File", Short));
         await AppDriver.WaitAsync(() => !app.Text("StatusLine").Contains(" · logging", StringComparison.Ordinal), Short, "logging stops again");
 
         string[] all = Directory.GetFiles(logs, "logged-*.log");
@@ -6272,6 +6290,10 @@ public sealed partial class AcceptanceTests
             "all three pills show the input mark");
         StringAssert.Contains(app.Text("StatusLine"), " · input to 3 tabs", "all three receive");
 
+        await app.OpenContextMenuAsync(app.Pills()[0]);
+        Assert.AreEqual(ToggleState.On, await ToggleOfAsync(app, "Send Input to All Tabs"), "sending shows as checked");
+        await app.EscapeAsync();
+
         Assert.AreEqual("on", app.Pills()[0].Current.ItemStatus, "a is active before the menu");
         await app.OpenContextMenuAsync(app.Pills()[2]);
         AppDriver.Click(await app.WaitMenuItemAsync("Leave This Tab Out", Short));
@@ -6281,6 +6303,13 @@ public sealed partial class AcceptanceTests
             "leaving a tab out keeps the active tab");
         await AppDriver.WaitAsync(() => !InputMarked(app.Pills()[2]), Short, "c's mark goes");
         await AppDriver.WaitAsync(() => app.Text("StatusLine").Contains(" · input to 2 tabs", StringComparison.Ordinal), Short, "two receive");
+
+        await app.OpenContextMenuAsync(app.Pills()[2]);
+        Assert.AreEqual(ToggleState.On, await ToggleOfAsync(app, "Leave This Tab Out"), "a left-out tab shows as checked");
+        await app.EscapeAsync();
+        await app.OpenContextMenuAsync(app.Pills()[0]);
+        Assert.AreEqual(ToggleState.Off, await ToggleOfAsync(app, "Leave This Tab Out"), "a tab still in is not checked");
+        await app.EscapeAsync();
 
         page = await ShowTabAsync(app, 0);
         await page.RunAsync("echo sent-$((7*6))");
@@ -6331,12 +6360,22 @@ public sealed partial class AcceptanceTests
         await app.OpenContextMenuAsync(app.Pills()[1]);
         AppDriver.Click(await app.WaitMenuItemAsync("Send Input to All Tabs", Short));
         await AppDriver.WaitAsync(() => Enumerable.Range(0, 3).All(index => !InputMarked(app.Pills()[index])), Short, "no pill shows the mark");
+        await app.OpenContextMenuAsync(app.Pills()[0]);
+        Assert.AreEqual(ToggleState.Off, await ToggleOfAsync(app, "Send Input to All Tabs"), "off shows as unchecked");
+        Assert.IsFalse((await app.WaitMenuItemAsync("Leave This Tab Out", Short)).Current.IsEnabled, "leave-out is greyed while sending is off");
+        await app.EscapeAsync();
         page = await ShowTabAsync(app, 0);
         await page.RunAsync("echo alone");
         pageB = await ShowTabAsync(app, 1);
         // Negative window: b has time to show a relayed line.
         await AppDriver.PauseAsync(2000);
         Assert.IsFalse(pageB.Text().Contains("alone", StringComparison.Ordinal), "sending is off");
+
+        static async Task<ToggleState> ToggleOfAsync(AppDriver app, string name)
+        {
+            AutomationElement item = await app.WaitMenuItemAsync(name, Short);
+            return ((TogglePattern)item.GetCurrentPattern(TogglePattern.Pattern)).Current.ToggleState;
+        }
 
         static async Task<Term> ShowTabAsync(AppDriver app, int index)
         {

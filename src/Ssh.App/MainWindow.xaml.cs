@@ -2104,14 +2104,15 @@ public partial class MainWindow : Window
         bool find = view?.TerminalShowing == true;
         bool forwards = view?.HasForwardsMenu == true;
         bool sharedForwards = view?.IsSharedShell == true;
-        bool forwardsVisible = forwards || sharedForwards;
+        bool ssh = view is { IsRdp: false };
+        bool sendsInput = view is { IsConnected: true, IsRdp: false };
+        bool canLog = sendsInput;
         bool reset = view?.TerminalShowing == true;
         bool files = view is { CanShareShell: true, TerminalShowing: true };
         bool tab = view is not null;
         bool fileTab = info?.View is FileView;
         bool menuButton = ReferenceEquals(menu.PlacementTarget, TabMenuButton);
         bool hasTab = info?.View is not null;
-
         if (fileTab)
         {
             // A file tab's own menu has only what applies to it (PLAN.md 7.1).
@@ -2136,34 +2137,31 @@ public partial class MainWindow : Window
             return;
         }
 
-        ShowTabItem(menu, "TabMenuCopy", copy);
-        ShowTabItem(menu, "TabMenuPaste", paste);
-        ShowTabItem(menu, "TabMenuSelectAll", selectAll);
-        ShowTabItem(menu, "TabMenuFind", find);
-        ShowTabItem(menu, "TabMenuForwards", forwardsVisible);
+        ShowTabItem(menu, "TabMenuCopy", ssh);
+        SetTabItem(menu, "TabMenuCopy", copy, null);
+        ShowTabItem(menu, "TabMenuPaste", ssh);
+        SetTabItem(menu, "TabMenuPaste", paste, null);
+        ShowTabItem(menu, "TabMenuSelectAll", ssh && selectAll);
+        ShowTabItem(menu, "TabMenuFind", ssh && find);
+        ShowTabItem(menu, "TabMenuForwards", ssh);
         SetTabItem(menu, "TabMenuForwards", forwards, sharedForwards ? view!.SharedForwardsOwner : null);
-        ShowTabItem(menu, "TabMenuFiles", files);
-        bool canLog = view is { IsConnected: true, IsRdp: false };
-        ShowTabItem(menu, "TabMenuLog", canLog);
-        if (canLog)
-        {
-            SetTabItemHeader(menu, "TabMenuLog", view!.IsLogging ? "Stop Logging" : "Start Logging");
-        }
-
-        ShowTabItem(menu, "TabMenuReset", reset);
-        ShowTabItem(menu, "TabMenuSeparator1", (copy || paste || selectAll || find || forwardsVisible || files) && reset);
-        ShowTabItem(menu, "TabMenuSeparator2", copy || paste || selectAll || find || forwardsVisible || files || reset);
+        ShowTabItem(menu, "TabMenuFiles", ssh);
+        SetTabItem(menu, "TabMenuFiles", files, null);
+        ShowTabItem(menu, "TabMenuLog", ssh);
+        SetTabItem(menu, "TabMenuLog", canLog, null);
+        SetTabItemCheck(menu, "TabMenuLog", view?.IsLogging == true);
+        ShowTabItem(menu, "TabMenuReset", ssh && reset);
+        ShowTabItem(menu, "TabMenuSeparator1", ssh && reset);
+        ShowTabItem(menu, "TabMenuSeparator2", ssh || reset);
         ShowTabItem(menu, "TabMenuDuplicate", tab);
-        ShowTabItem(menu, "TabMenuEditSession", tab && !(view!.IsConnecting && !view.HasConnected));
-        bool sendsInput = view is { IsConnected: true, IsRdp: false };
-        ShowTabItem(menu, "TabMenuSendInput", sendsInput);
-        ShowTabItem(menu, "TabMenuLeaveOut", sendsInput && _sendToAll);
-        if (sendsInput)
-        {
-            SetTabItemCheck(menu, "TabMenuSendInput", _sendToAll);
-            SetTabItemCheck(menu, "TabMenuLeaveOut", view!.LeftOut);
-        }
-
+        ShowTabItem(menu, "TabMenuEditSession", tab);
+        SetTabItem(menu, "TabMenuEditSession", view is not null && !(view.IsConnecting && !view.HasConnected), null);
+        ShowTabItem(menu, "TabMenuSendInput", ssh);
+        SetTabItem(menu, "TabMenuSendInput", sendsInput, null);
+        SetTabItemCheck(menu, "TabMenuSendInput", _sendToAll);
+        ShowTabItem(menu, "TabMenuLeaveOut", ssh);
+        SetTabItem(menu, "TabMenuLeaveOut", sendsInput && _sendToAll, null);
+        SetTabItemCheck(menu, "TabMenuLeaveOut", view?.LeftOut == true);
         ShowTabItem(menu, "TabMenuClose", tab);
         ShowTabItem(menu, "TabMenuSeparator3", menuButton && hasTab);
         ShowTabItem(menu, "TabMenuSettings", menuButton);
@@ -2178,17 +2176,6 @@ public partial class MainWindow : Window
             .FirstOrDefault(item => AutomationProperties.GetAutomationId(item) == automationId) is { } element)
         {
             element.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
-        }
-    }
-
-    /// <summary>Sets one item's header by the AutomationId its XAML carries.</summary>
-    private static void SetTabItemHeader(ContextMenu menu, string automationId, string header)
-    {
-        if (menu.Items
-            .OfType<FrameworkElement>()
-            .FirstOrDefault(item => AutomationProperties.GetAutomationId(item) == automationId) is MenuItem item)
-        {
-            item.Header = header;
         }
     }
 

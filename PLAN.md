@@ -1020,13 +1020,13 @@ secret.
 | `protocol` | `ssh` (default when missing) or `rdp` (3.13) |
 | `rdp` | for `rdp` only: the six settings of 3.13; absent for `ssh` |
 
-**Session logs:** a session with `log`, or `Start Logging` in a connected SSH
-tab's menu, writes one file per connection: `<folder>\<name>-<yyyyMMdd-HHmmss>.log`,
+**Session logs:** a session with `log`, or `Log to File` ticked in a connected
+SSH tab's menu, writes one file per connection: `<folder>\<name>-<yyyyMMdd-HHmmss>.log`,
 `<name>` being the saved session's name or the host for a typed tab with
 every character Windows cannot use turned into `_`, and a second file in the
 same second getting `-2`, `-3` and so on. Its first line is
 `== <user>@<host>:<port> · started <yyyy-MM-dd HH:mm:ss> ==` and, when it ends
-(Stop Logging, disconnect, tab close or app exit), its last line is
+(Log to File unticked, disconnect, tab close or app exit), its last line is
 `== stopped <yyyy-MM-dd HH:mm:ss> ==`. The text is the output as the user
 reads it: escape sequences and C0 controls except tab and line feed removed,
 CR removed, UTF-8 without a BOM; with `logTimestamps` each line starts with
@@ -1650,20 +1650,22 @@ defaults.
   tab keep the old Duplicate. **The tab menu** is one menu,
   not one per pill (spec 5): `▾` left of the strip opens it for the active tab,
   and a pill's right-click or menu key opens the same menu for that pill's tab
-  (whether or not it is active). It has Copy (a selection), Paste (connected),
-  Select All (a terminal), Find… (a terminal, 6), Forwards… (a connected SSH
-  tab, 3.5), Files (a connected SSH tab, 7.1), Start Logging (a connected SSH
-  tab, 5; `Stop Logging` while one runs), a separator, Reset Screen and Scrollback (a terminal), a separator,
-  Duplicate Tab, Edit Session…, Send Input to All Tabs (a connected SSH tab),
-  Leave This Tab Out (while sending is on) and Close Tab. It ends with a separator, Settings and About, also on a file
-  tab and with no tab (then it is only Settings and About, without the separator); a pill's own
+  (whether or not it is active). An SSH tab's menu always lists Copy, Paste,
+  Select All, Find…, Forwards…, Files (SFTP), Log to File, Reset Screen and
+  Scrollback, Duplicate Tab, Edit Session…, Send Input to All Tabs, Leave This
+  Tab Out and Close Tab. Each is greyed when it can't be used now: Copy
+  without a selection; Paste, Forwards…, Files, Log to File and Send Input
+  when the tab isn't connected; Leave This Tab Out while sending is off; Edit
+  Session… during the first connect. An RDP tab lists only the tab items. It
+  ends with a separator, Settings and About, also on a file tab and with no
+  tab (then it is only Settings and About, without the separator); a pill's own
   menu has no About. About opens a box with the app's name, who made it, the
-  version, the build's date and time, and facts about the exe. Inapplicable items are collapsed, and separators
-  collapse with the items around them. The items about what a tab shows (Copy,
-  Paste, Select All, Find…, Forwards…, Files, Start Logging, Reset Screen and
-  Scrollback, Edit Session…) make that tab active first; Duplicate Tab and
-  Close Tab act on it without switching.
-  `Send Input to All Tabs` is checkable and turns relay on for the window:
+  version, the build's date and time, and facts about the exe. Items that never
+  apply to the tab's kind are collapsed, and separators collapse with them.
+  The items about what a tab shows (Copy, Paste, Select All, Find…, Forwards…,
+  Files, Log to File, Reset Screen and Scrollback, Edit Session…) make that tab
+  active first; Duplicate Tab and Close Tab act on it without switching.
+  `Send Input to All Tabs` is checkable, shows a checkmark while on, and turns relay on for the window:
   while it is on, what the user types or pastes into a connected SSH tab that
   is not left out also goes to every other connected SSH tab not left out —
   keys as that tab's terminal encoded them, a paste through each receiving
@@ -1809,8 +1811,7 @@ it. The drawer's filter waits
 A connected SSH tab's menu has `Files (SFTP)`: it opens a tab named `files · <tab's
 title>` beside it, on the same connection (no second login, jump host or 2FA),
 and choosing `Files (SFTP)` again goes to the tab it already has. Its menu has only
-`Close Tab`. A connected SSH tab's menu also has `Start Logging`, which reads
-`Stop Logging` while a log runs (5). The window is two panes, this PC on the left and the server on the
+`Close Tab`. A connected SSH tab's menu also has `Log to File`, ticked while a log runs (5). The window is two panes, this PC on the left and the server on the
 right, in the app's cards: each has a 31 px heading (`this PC` / the server's
 host beside its path, on the card's top line) and a list with `name`, `size`
 and `changed`. The server's list also shows `permissions`, and in a wide

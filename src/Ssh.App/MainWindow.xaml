@@ -64,7 +64,8 @@
             <MenuItem Header="Files (SFTP)"
                       Click="TabMenuFiles_Click"
                       automation:AutomationProperties.AutomationId="TabMenuFiles" />
-            <MenuItem Header="Start Logging"
+            <MenuItem Header="Log to File"
+                      IsCheckable="True"
                       Click="TabMenuLog_Click"
                       automation:AutomationProperties.AutomationId="TabMenuLog" />
             <Separator automation:AutomationProperties.AutomationId="TabMenuSeparator1" />

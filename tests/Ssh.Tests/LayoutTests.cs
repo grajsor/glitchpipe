@@ -856,6 +856,21 @@ public sealed class LayoutTests
     private static void Toggle(AppDriver app, string automationId) =>
         ((TogglePattern)app.Get(automationId).GetCurrentPattern(TogglePattern.Pattern)).Toggle();
 
+    /// <summary>The window's tab menu, opened from its header button.</summary>
+    private static async Task<(IntPtr Handle, AutomationElement Root, string[] Items)> TabMenuAsync(AppDriver app)
+    {
+        IntPtr[] before = app.TopLevelWindows();
+        app.Invoke("TabMenuButton");
+        IntPtr[] fresh = [];
+        await AppDriver.WaitAsync(() => (fresh = [.. app.TopLevelWindows().Except(before)]).Length == 1, Short, "the tab menu");
+        AutomationElement root = AutomationElement.FromHandle(fresh[0]);
+        string[] items = [.. root
+            .FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.MenuItem))
+            .Cast<AutomationElement>()
+            .Select(item => item.Current.Name)];
+        return (fresh[0], root, items);
+    }
+
     [TestMethod]
     public async Task The_bars_are_slim()
     {
@@ -963,10 +978,25 @@ public sealed class LayoutTests
             await AppDriver.WaitAsync(() => app.IsShown("ResizeGrip"), Short, "the grip back after a restore");
 
             // The tab menu opens below the header, never over the first tab's title.
-            app.Invoke("TabMenuButton");
-            AutomationElement selectAll = await app.WaitMenuItemAsync("Select All", Short); // an ended tab has no Copy/Paste
-            Rect first = selectAll.Current.BoundingRectangle;
+            (IntPtr menu, AutomationElement root, string[] menuItems) = await TabMenuAsync(app);
+            Assert.AreEqual(
+                "Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Log to File|Reset Screen and Scrollback|Duplicate Tab|Edit Session…|Send Input to All Tabs|Leave This Tab Out|Close Tab|Settings|About",
+                string.Join('|', menuItems),
+                "an ended SSH tab keeps every item in place");
+            string[] greyed = ["Copy", "Paste", "Forwards…", "Files (SFTP)", "Log to File", "Send Input to All Tabs", "Leave This Tab Out"];
+            foreach (string name in greyed)
+            {
+                Assert.IsFalse((await app.WaitMenuItemAsync(name, Short)).Current.IsEnabled, $"an ended SSH tab greys what needs a connection: {name}");
+            }
+
+            foreach (string name in menuItems.Except(greyed))
+            {
+                Assert.IsTrue((await app.WaitMenuItemAsync(name, Short)).Current.IsEnabled, $"an ended SSH tab leaves this enabled: {name}");
+            }
+
+            Rect first = (await app.WaitMenuItemAsync("Copy", Short)).Current.BoundingRectangle;
             Assert.IsTrue(first.Top >= header.Bottom, $"the tab menu opens below the header: its first item at {first.Top:0}, the header ends at {header.Bottom:0}");
+            await AppDriver.EscapeWindowAsync(menu);
         }
     }
 

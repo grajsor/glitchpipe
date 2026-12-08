@@ -514,10 +514,14 @@ The tab menu is one `ContextMenu` (`TabMenu`, `x:Shared="False"`) opened by
 the tests use: `Copy` (`Ctrl+Shift+C`), `Paste` (`Ctrl+Shift+V`), `Select All`,
 `Find…` (`Ctrl+Shift+F`), `Forwards…`, a separator, `Reset Screen and
 Scrollback`, a separator, `Duplicate Tab` (`Ctrl+Shift+D`), `Close Tab` (`Ctrl+Shift+W`), a
-separator and `About`. Only
-the items that apply are shown; About is on `▾` only, not a pill's menu, and
-is alone when there is no tab. Escape closes it and returns the keyboard to
-the terminal.
+separator and `About`. An SSH tab's menu always lists the same items; one that
+can't be used now is shown greyed, and only items that never apply to the
+tab's kind are hidden. A checked item shows a 14 px `Acc` checkmark (the
+checkbox's glyph) right of its text, 16 px after it; unchecked items reserve no
+space. An item that turns something on or off is checkable and keeps its name;
+no item changes its name to show its state. About is on `▾` only, not a pill's
+menu, and is alone when there is no tab. Escape closes it and returns the
+keyboard to the terminal.
 
 The drawer's row menus are the same kind: a session's `Open`, `Open in New
 Tab`, `Edit`, `Duplicate`, `Move to` (a submenu of `no folder` and the
@@ -529,7 +533,9 @@ The theme templates every menu (`ContextMenu`, `MenuItem`, `Separator`):
 - the menu: `Panel` fill, 1 px `BtnLine` border, radius 5, padding 3, no drop
   shadow, 13 px monospace;
 - an item: `Fg` text, padding `10,4`, the shortcut in `Dim` on the right, a
-  submenu arrow where it has items; highlighted `BtnBg`; disabled opacity 0.5;
+  submenu arrow where it has items, the check 16 px after the text (14 px,
+  `Acc`, the checkbox's glyph, collapsed while unchecked); highlighted
+  `BtnBg`; disabled opacity 0.5;
 - a separator: a 1 px `Line` with 4 px above and below;
 - a submenu: the same `Panel`/`BtnLine` box.
 
@@ -614,8 +620,8 @@ Catalogue: `08-tab-menu.png`, `09-pill-menu.png`, `14-ended-tab.png`.
 
 The `▾` and a pill's right-click open the same tab menu (section 6); `▾` acts
 on the active tab, a pill's menu on that pill's tab. A connected SSH tab's menu
-adds `Files (SFTP)` after `Forwards…` (7.13), then `Start Logging` (or `Stop
-Logging` while one runs).
+adds `Files (SFTP)` after `Forwards…` (7.13), then `Log to File` (ticked while
+a log runs).
 
 ### 7.2 The empty state
 
