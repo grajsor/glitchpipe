@@ -314,6 +314,11 @@
                                           Content="connect at startup"
                                           ToolTip="opens in its own tab and connects when fkshh starts"
                                           automation:AutomationProperties.AutomationId="StartupCheck" />
+                                <CheckBox x:Name="LogCheck"
+                                          Style="{StaticResource FormCheck}"
+                                          Content="log to file"
+                                          ToolTip="saves this session's output in the log folder (Settings → Terminal)"
+                                          automation:AutomationProperties.AutomationId="LogCheck" />
 
                                 <!-- PLAN.md 3.4: per-connection options; empty or "default" uses the settings. -->
                                 <Button x:Name="AdvancedButton"

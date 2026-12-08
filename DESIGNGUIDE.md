@@ -446,7 +446,9 @@ disabled opacity 0.45. 2 px apart; 4 px after the last tab. The app's icon is
 A connected SSH tab's 10 px activity mark
 sits 4 px from the left edge and 4 px before the title: an `Ok` checkmark while
 quiet, an `Acc` exclamation point when the tab is not active and new output
-arrived.
+arrived. A tab receiving `Send Input to All Tabs` shows the 10 px `TabInput`
+mark (two `Acc` chevrons, 1.5 px round-cap strokes) after it, 4 px before the
+title; a tab left out shows neither.
 
 **Tab close** (`TabClose`) — 18 × 18, transparent, `Dim` `×`, margin
 `8,0,-6,0`; hover `BtnHover` + `Bright`; pressed `BtnDown`.
@@ -512,10 +514,14 @@ The tab menu is one `ContextMenu` (`TabMenu`, `x:Shared="False"`) opened by
 the tests use: `Copy` (`Ctrl+Shift+C`), `Paste` (`Ctrl+Shift+V`), `Select All`,
 `Find…` (`Ctrl+Shift+F`), `Forwards…`, a separator, `Reset Screen and
 Scrollback`, a separator, `Duplicate Tab` (`Ctrl+Shift+D`), `Close Tab` (`Ctrl+Shift+W`), a
-separator and `About`. Only
-the items that apply are shown; About is on `▾` only, not a pill's menu, and
-is alone when there is no tab. Escape closes it and returns the keyboard to
-the terminal.
+separator and `About`. An SSH tab's menu always lists the same items; one that
+can't be used now is shown greyed, and only items that never apply to the
+tab's kind are hidden. A checked item shows a 14 px `Acc` checkmark (the
+checkbox's glyph) right of its text, 16 px after it; unchecked items reserve no
+space. An item that turns something on or off is checkable and keeps its name;
+no item changes its name to show its state. About is on `▾` only, not a pill's
+menu, and is alone when there is no tab. Escape closes it and returns the
+keyboard to the terminal.
 
 The drawer's row menus are the same kind: a session's `Open`, `Open in New
 Tab`, `Edit`, `Duplicate`, `Move to` (a submenu of `no folder` and the
@@ -527,7 +533,9 @@ The theme templates every menu (`ContextMenu`, `MenuItem`, `Separator`):
 - the menu: `Panel` fill, 1 px `BtnLine` border, radius 5, padding 3, no drop
   shadow, 13 px monospace;
 - an item: `Fg` text, padding `10,4`, the shortcut in `Dim` on the right, a
-  submenu arrow where it has items; highlighted `BtnBg`; disabled opacity 0.5;
+  submenu arrow where it has items, the check 16 px after the text (14 px,
+  `Acc`, the checkbox's glyph, collapsed while unchecked); highlighted
+  `BtnBg`; disabled opacity 0.5;
 - a separator: a 1 px `Line` with 4 px above and below;
 - a submenu: the same `Panel`/`BtnLine` box.
 
@@ -612,7 +620,8 @@ Catalogue: `08-tab-menu.png`, `09-pill-menu.png`, `14-ended-tab.png`.
 
 The `▾` and a pill's right-click open the same tab menu (section 6); `▾` acts
 on the active tab, a pill's menu on that pill's tab. A connected SSH tab's menu
-adds `Files (SFTP)` after `Forwards…` (7.13).
+adds `Files (SFTP)` after `Forwards…` (7.13), then `Log to File` (ticked while
+a log runs).
 
 ### 7.2 The empty state
 
@@ -643,6 +652,7 @@ Catalogue: `01-new-form.png`, `02-new-advanced-a/b.png`, `03-ssh-edit-a/b.png`,
 │ name        [ nas ]                                       │
 │ folder      [ home ▾ ]                                    │
 │ [x] connect at startup                                    │
+│ [ ] log to file                                           │
 │ [Show Advanced]                                           │
 │ [ Connect ] [Save] [Save & Connect] [Cancel]              │
 │ message line                                              │
@@ -758,9 +768,10 @@ The category list is 152 px wide with a 12 px gap, so the dialog is 164 px
 wider than the connection form; the page keeps the form's 144 + 500 grid and
 its styles, so its labels and values line up with the form's. Only the chosen
 page shows: Appearance (the rows above), Terminal (`COPY AND PASTE`,
-`SCROLLBACK`, `BELL`), Connections (`DEFAULTS`, `WAKE`, `AGENT FORWARDING`),
+`SCROLLBACK`, `BELL`, `LOGS`), Connections (`DEFAULTS`, `WAKE`, `AGENT FORWARDING`),
 Files (the editor) and Startup (`CONNECT AT STARTUP`: the `order` list in the
-drawer's row look with Up, Down and Remove under it, then the `add` row). The
+drawer's row look with Up, Down and Remove under it, then the `add` row, then
+`reopen the tabs from last time` as a `FormCheck`). The
 selected item uses the drawer's selected-row look.
 Notes are `FieldNote`s at the value edge; checkboxes are `FormCheck`s; paired
 fields end at the value edge.
@@ -866,6 +877,14 @@ Catalogue: `14-ended-tab.png`, `12-smallest-window-a/b.png`.
 ```
 connected · BUILD_VM_HOST · 12 ms
 ```
+
+The visible line leads with the host (and a non-default port): `connected ·
+BUILD_VM_HOST`, then warnings and details; a running log adds ` · logging`, and
+a tab receiving `Send Input to All Tabs` adds ` · input to N tabs` in `Warn`.
+The tooltip and the UI Automation `HelpText` carry the algorithms, the full
+fingerprint, the terminal type, the grid and ` · logging to <path>`:
+`connected · BUILD_VM_HOST · mlkem768x25519-sha256 · … · ssh-ed25519
+SHA256:… · xterm-256color · 120×40`.
 
 A **20 px** row with a 3 px top margin and a 14 px right margin (the resize
 grip's corner) at the bottom of every tab, 11 px `Dim`.

@@ -229,6 +229,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private string _titleUser = string.Empty;
     private string _titleHost = string.Empty;
     private string _titleName = string.Empty;
+    private SessionLog? _log;
+    private string _logFailure = string.Empty;
+    private bool _logWanted;
+    private bool _relayingPaste;
+    private bool _leftOut;
+    private bool _receivesInput;
+    private int _inputToTabs;
     private string _terminalType = TerminalTypes.Default;
     private bool _openingSaved;
     private bool _usedSavedPassword;
@@ -319,6 +326,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _bridge.InputWithoutSession += OnInputWithoutSession;
         _bridge.ActivityArrived += OnActivityArrived;
         _bridge.BellRang += OnBellRang;
+        _bridge.UserInput += OnUserInput;
 
         LoadRecent();
         RefreshKeys();
@@ -335,6 +343,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
+
+    /// <summary>The tab's saved session or target is now known, or changed: tabs.json should follow.</summary>
+    public event Action? RecordChanged;
 
     public UIElement Element => this;
 
@@ -552,6 +563,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         _linkedSession = linked with { Forwards = text };
+        RecordChanged?.Invoke();
         _forwardsBaseline = text;
         _forwardsBaselineSet = true;
         _savedStore.Load();
@@ -1225,6 +1237,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             if (settings.Name.Length == 0)
             {
                 _linkedSession = null;
+                RecordChanged?.Invoke();
             }
         }
 
@@ -1348,6 +1361,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         if (session.Name.Length == 0)
         {
             _linkedSession = null;
+            RecordChanged?.Invoke();
         }
 
         if (session.Protocol == SessionProtocol.Rdp)
@@ -1809,6 +1823,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _askedField = null;
         PasswordField.Clear();
         _linkedSession = session;
+        RecordChanged?.Invoke();
         _titleUser = SavedSession.EffectiveUserOf(session.User, session.AskUser);
         _titleHost = session.Host;
         _titleName = session.Name;
@@ -1861,6 +1876,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         WakeWaitField.Text = session.WakeWait?.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
         ForwardAgentCheck.IsChecked = session.ForwardAgent;
         AgentAllKeysCheck.IsChecked = session.ForwardAllAgentKeys;
+        LogCheck.IsChecked = session.Log;
         UpdateAgentForwardingState();
         X11Field.Text = session.X11;
         DelegateKerberosCheck.IsChecked = session.DelegateKerberos;
@@ -1882,6 +1898,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     {
         ApplySavedSession(new SavedSession());
         _linkedSession = null;
+        RecordChanged?.Invoke();
         _tabForwards = null;
         _forwardsBaseline = string.Empty;
         _forwardsBaselineSet = false;
@@ -2108,6 +2125,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             ForwardAllAgentKeys = !rdp && ForwardAgentCheck.IsChecked == true && AgentAllKeysCheck.IsChecked == true,
             X11 = rdp ? string.Empty : X11Field.Text,
             DelegateKerberos = !rdp && DelegateKerberosCheck.IsChecked == true,
+            Log = !rdp && LogCheck.IsChecked == true,
         }.Normalized();
         return SavedSession.TryValidate(session, _savedSessions.ToList(), out error);
     }
@@ -2512,6 +2530,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         _linkedSession = session;
+        RecordChanged?.Invoke();
         LoadSavedSessions();
         if (!keepPassword && _savedSessions.FirstOrDefault(item => string.Equals(item.Name, session.Name, StringComparison.OrdinalIgnoreCase)) is { } fresh)
         {
@@ -2707,6 +2726,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         StopReconnect();
         _connected = false;
         ResetActivity();
+        StopLog(update: false);
         _bridge.Session = null;
         if (_mouseFilter is not null)
         {
@@ -3659,9 +3679,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _passphraseMode = false;
         ApplyAuthVisibility();
         SetTitleParts(session.User, session.Host);
+        RecordChanged?.Invoke();
         ClearBadge();
         ShowMessage(string.Empty, "Dim");
         AddRecent(target);
+        _logWanted = LogCheck.IsChecked == true;
+        _logFailure = string.Empty;
+        StartLogIfWanted();
         UpdateConnectedStatus();
         TabForwardsChanged?.Invoke();
         HideForm();
@@ -5499,11 +5523,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 $"paste {mib:0.0} MiB ({lines:N0} lines) into {TabTitle}?");
             if (Window.GetWindow(this) is MainWindow window)
             {
-                window.Ask(question, "Paste", () => SendPasteText(filtered), near: this);
+                window.Ask(question, "Paste", () => SendPasteNow(filtered, text), near: this);
             }
             else
             {
-                SendPasteText(filtered);
+                SendPasteNow(filtered, text);
             }
 
             return;
@@ -5526,14 +5550,23 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// </summary>
     private void SendPaste(string text)
     {
-        ScrollToBottomIfNeeded();
-        _bridge.Send(PasteFilter.ForTerminal(text, _bridge.Modes.BracketedPaste));
+        SendPasteNow(PasteFilter.ForTerminal(text, _bridge.Modes.BracketedPaste), text);
     }
 
-    private void SendPasteText(string text)
+    private void SendPasteNow(string filtered, string raw)
     {
         ScrollToBottomIfNeeded();
-        _bridge.Send(text);
+        _relayingPaste = true;
+        try
+        {
+            _bridge.SendUserText(filtered);
+        }
+        finally
+        {
+            _relayingPaste = false;
+        }
+
+        UserTyped?.Invoke(raw, true);
     }
 
     /// <summary>Pastes bypass the control's own snap, so jump before sending.</summary>
@@ -5855,7 +5888,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 (Keyboard.Modifiers & ~ModifierKeys.Shift) == ModifierKeys.None)
             {
                 handled = true;
-                _bridge.Send(Keyboard.Modifiers == ModifierKeys.Shift ? "\u001b[Z" : "\t");
+                _bridge.SendUserText(Keyboard.Modifiers == ModifierKeys.Shift ? "\u001b[Z" : "\t");
                 TraceTerminalKey("filter", msg, "handled-tab", before, ScrolledBack());
             }
 
@@ -6666,6 +6699,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             }
 
             Session? session = _session;
+            StopLog(update: false);
             _session = null;
             StopLatencyTimer();
             if (session is not null)
@@ -6833,6 +6867,183 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         });
     }
 
+    /// <summary>Whether this tab is writing a log now (PLAN.md 5).</summary>
+    public bool IsLogging => _log is not null;
+
+    /// <summary>A typed key or paste (a paste's raw text), for relay to the other tabs.</summary>
+    public event Action<string, bool>? UserTyped;
+
+    /// <summary>Left out of Send Input to All Tabs (PLAN.md 5).</summary>
+    public bool LeftOut
+    {
+        get => _leftOut;
+        set
+        {
+            if (Set(ref _leftOut, value))
+            {
+                UpdateConnectedStatus();
+            }
+        }
+    }
+
+    /// <summary>Whether this tab receives the input sent to all tabs (the pill's mark).</summary>
+    public bool ReceivesInput
+    {
+        get => _receivesInput;
+        set => Set(ref _receivesInput, value);
+    }
+
+    /// <summary>How many tabs receive the typed input, this one included; 0 when sending is off.</summary>
+    public void SetInputToTabs(int count)
+    {
+        if (_inputToTabs != count)
+        {
+            _inputToTabs = count;
+            UpdateConnectedStatus();
+        }
+    }
+
+    /// <summary>Input relayed from another tab; a paste goes through this tab's own filter.</summary>
+    public void ReceiveOtherInput(string text, bool paste)
+    {
+        if (text.Length == 0 || !IsConnected || IsRdp)
+        {
+            return;
+        }
+
+        ScrollToBottomIfNeeded();
+        _bridge.Send(paste ? PasteFilter.ForTerminal(text, _bridge.Modes.BracketedPaste) : text);
+    }
+
+    private void OnUserInput(string text)
+    {
+        if (!_relayingPaste)
+        {
+            UserTyped?.Invoke(text, false);
+        }
+    }
+
+    /// <summary>The saved session's name for tabs.json; empty for a typed tab or a shared shell.</summary>
+    public string RecordSessionName =>
+        !IsSharedShell && _linkedSession is { Name.Length: > 0 } linked ? linked.Name : string.Empty;
+
+    /// <summary>A typed tab's target for tabs.json; empty for a saved session, a shared shell or an empty form.</summary>
+    public string RecordTarget
+    {
+        get
+        {
+            if (RecordSessionName.Length > 0 || IsSharedShell)
+            {
+                return string.Empty;
+            }
+
+            string host = TargetField.Text.Trim();
+            if (host.Length == 0)
+            {
+                return string.Empty;
+            }
+
+            int port = int.TryParse(PortField.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int parsed) &&
+                parsed is >= 1 and <= 65535
+                ? parsed
+                : 22;
+            string user = SavedSession.EffectiveUserOf(UserField.Text, UserModeCombo.SelectedIndex == 1);
+            return SavedSession.TargetOf(user, host, port);
+        }
+    }
+
+    /// <summary>Whether a typed tab is RDP, for tabs.json.</summary>
+    public bool RecordRdp => IsRdp;
+
+    /// <summary>Fills a reopened typed tab's form without connecting.</summary>
+    public void PrefillTarget(string target, bool rdp)
+    {
+        TargetField.Text = target;
+        ProtocolCombo.SelectedIndex = rdp ? 1 : 0;
+    }
+
+    /// <summary>The tab menu's Log to File.</summary>
+    public void ToggleLog()
+    {
+        if (_log is not null)
+        {
+            _logWanted = false;
+            StopLog();
+            return;
+        }
+
+        _logWanted = true;
+        _logFailure = string.Empty;
+        StartLog();
+    }
+
+    private void StartLogIfWanted()
+    {
+        if (_logWanted)
+        {
+            StartLog();
+        }
+    }
+
+    private void StartLog()
+    {
+        if (_log is not null || IsRdp || _session is not { } session)
+        {
+            return;
+        }
+
+        string name = _titleName.Length > 0 ? _titleName : _titleHost;
+        if (name.Length == 0)
+        {
+            name = session.Host;
+        }
+
+        string header = string.Create(
+            CultureInfo.InvariantCulture,
+            $"== {session.User}@{session.Host}:{session.Port} · started {DateTime.Now:yyyy-MM-dd HH:mm:ss} ==");
+        try
+        {
+            SessionLog log = SessionLog.Start(
+                AppSettings.Current.EffectiveLogFolder, name, header, AppSettings.Current.LogTimestamps);
+            log.Failed += reason => Dispatcher.BeginInvoke(DispatcherPriority.Normal, () =>
+            {
+                if (!ReferenceEquals(_log, log))
+                {
+                    return;
+                }
+
+                _bridge.Log = null;
+                _log = null;
+                _logFailure = reason;
+                UpdateConnectedStatus();
+            });
+            _log = log;
+            _logFailure = string.Empty;
+            _bridge.Log = log;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            _logFailure = ex.Message;
+        }
+
+        UpdateConnectedStatus();
+    }
+
+    private void StopLog(bool update = true)
+    {
+        if (_log is { } log)
+        {
+            _bridge.Log = null;
+            _log = null;
+            log.Dispose();
+        }
+
+        if (update)
+        {
+            UpdateConnectedStatus();
+        }
+    }
+
     private void UpdateConnectedStatus()
     {
         if (_session is not { } session)
@@ -6851,7 +7062,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             (session.AgentForwarded && session.AgentForwardedAllKeys ? " · agent forwarded · every key" : string.Empty) +
             (_agentOffInSettings ? " · agent forwarding off in settings" : string.Empty) +
             (_forwardAgentAsked && !session.AgentForwarded ? " · agent forwarding refused" : string.Empty) +
-            (_x11Asked is not null && !session.X11Forwarded ? " · X11 forwarding refused" : string.Empty);
+            (_x11Asked is not null && !session.X11Forwarded ? " · X11 forwarding refused" : string.Empty) +
+            (_inputToTabs > 0 ? $" · input to {_inputToTabs} tabs" : string.Empty) +
+            (_logFailure.Length > 0 ? $" · log not written: {_logFailure}" : string.Empty);
         string details =
             (session.AgentForwarded && !session.AgentForwardedAllKeys
                 ? session.AgentForwardedHasKey ? " · agent forwarded · 1 key" : " · agent forwarded · no key"
@@ -6861,20 +7074,22 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             (session.JumpDisplay.Length > 0 ? $" · via jump {session.JumpDisplay}" : string.Empty) +
             (session.ProxyDisplay.Length > 0 ? $" · via {session.ProxyDisplay}" : string.Empty) +
             (session.CompressionAlgorithm == "zlib@openssh.com" ? " · zlib" : string.Empty) +
+            (_log is not null ? " · logging" : string.Empty) +
             (session.ActiveForwards.Count > 0 ? $" · fwd {string.Join(", ", session.ActiveForwards)}" : string.Empty);
 
         string shared = _sharedWith.Length > 0
             ? $" · shared with {_sharedWith}"
             : session.IsShared ? $" · shared with {session.SharedCount - 1} more" : string.Empty;
-        string visible =
-            $"connected{shared}{warnings} · {session.KeyExchangeAlgorithm} · {session.CipherAlgorithm} · " +
-            $"{hostKey} {ShortFingerprint(session.HostKeyFingerprint)} · {session.TerminalType} · {_columns}×{_rows}{details}";
+        // The connecting line's own form, without its user prefix: one formatter.
+        string hostDisplay = SavedSession.TargetOf(string.Empty, session.Host, session.Port)[1..];
+        string visible = $"connected · {hostDisplay}{shared}{warnings}{details}";
         string refusalReasons = string.Concat(session.Forwards
             .Where(forward => forward.Status == ForwardStatus.Refused)
             .Select(forward => $" · fwd {forward.Forward.Display}: target refused ({forward.Reason})"));
         string full =
-            $"connected{shared}{warnings} · {session.KeyExchangeAlgorithm} · {session.CipherAlgorithm} · " +
-            $"{hostKey} {session.HostKeyFingerprint} · {session.TerminalType} · {_columns}×{_rows}{details}{refusalReasons}";
+            $"{visible} · {session.KeyExchangeAlgorithm} · {session.CipherAlgorithm} · " +
+            $"{hostKey} {session.HostKeyFingerprint} · {session.TerminalType} · {_columns}×{_rows}{refusalReasons}" +
+            (_log is not null ? $" · logging to {_log.Path}" : string.Empty);
         Brush brush = warnings.Length > 0 || _forwardAgentAsked || _x11Asked is not null || _delegationAsked
             ? WarnBrush
             : DimBrush;
@@ -6897,12 +7112,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             TabForwardsChanged?.Invoke();
         });
     }
-
-    /// <summary>SHA256: plus four fingerprint characters, an ellipsis and the last three.</summary>
-    private static string ShortFingerprint(string fingerprint) =>
-        fingerprint.Length <= 12
-            ? fingerprint
-            : string.Concat(fingerprint.AsSpan(0, 11), "…", fingerprint.AsSpan(fingerprint.Length - 3));
 
     private void ForwardAgent_Changed(object sender, RoutedEventArgs e) => UpdateAgentForwardingState();
 
@@ -7363,12 +7572,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         ApplyProtocolVisibility();
     }
 
-    private bool IsRdp => ProtocolCombo.SelectedIndex == 1;
+    internal bool IsRdp => ProtocolCombo.SelectedIndex == 1;
 
     /// <summary>Which parts of the form a protocol has (PLAN.md 3.13).</summary>
     private void ApplyProtocolVisibility()
     {
-        if (RdpPanel is null || AuthRow is null || TerminalRow is null || FontRow is null || SshOnlyAdvancedPanel is null)
+        if (RdpPanel is null || AuthRow is null || TerminalRow is null || FontRow is null || SshOnlyAdvancedPanel is null || LogCheck is null)
         {
             return;
         }
@@ -7379,6 +7588,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         TerminalHeading.Visibility = rdp ? Visibility.Collapsed : Visibility.Visible;
         TerminalRow.Visibility = rdp ? Visibility.Collapsed : Visibility.Visible;
         FontRow.Visibility = rdp ? Visibility.Collapsed : Visibility.Visible;
+        LogCheck.Visibility = rdp ? Visibility.Collapsed : Visibility.Visible;
         SshOnlyAdvancedPanel.Visibility = rdp ? Visibility.Collapsed : Visibility.Visible;
         ApplyAuthVisibility();
         UpdateHostKeyState();

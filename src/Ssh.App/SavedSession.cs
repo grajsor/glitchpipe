@@ -144,6 +144,9 @@ public sealed record SavedSession
     /// <summary>Delegate the Kerberos ticket to the server, for kerberos auth (PLAN.md 3.12).</summary>
     public bool DelegateKerberos { get; init; }
 
+    /// <summary>Log this session's output (PLAN.md 5); SSH only, off by default.</summary>
+    public bool Log { get; init; }
+
     /// <summary>The X server to forward X11 to (<c>localhost:0</c>); empty is off (PLAN.md 3.11).</summary>
     public string X11 { get; init; } = string.Empty;
 
@@ -645,6 +648,7 @@ public sealed record SavedSession
         User = User.Trim(),
         KeyPath = Auth == SavedSessionAuth.Key || Protocol == SessionProtocol.Rdp ? KeyPath.Trim() : string.Empty,
         Terminal = string.IsNullOrWhiteSpace(Terminal) ? TerminalTypes.Default : Terminal.Trim(),
+        Log = Protocol == SessionProtocol.Ssh && Log,
         Font = Font.Trim(),
         Environment = Environment.Replace("\r\n", "\n", StringComparison.Ordinal).Trim('\n'),
         LoginCommands = LoginCommands.Replace("\r\n", "\n", StringComparison.Ordinal).Trim('\n'),
@@ -1490,6 +1494,7 @@ public sealed class SavedSessionStore
             ForwardAllAgentKeys = json.ForwardAllAgentKeys ?? false,
             X11 = json.X11 ?? string.Empty,
             DelegateKerberos = json.DelegateKerberos ?? false,
+            Log = json.Log ?? false,
         };
         return true;
     }
@@ -1629,6 +1634,7 @@ public sealed class SavedSessionStore
         ForwardAllAgentKeys = session.ForwardAllAgentKeys ? true : null,
         X11 = session.X11,
         DelegateKerberos = session.DelegateKerberos,
+        Log = session.Log ? true : null,
     };
 
     private string FileName => Path.GetFileName(FilePath);
@@ -1692,6 +1698,8 @@ public sealed class SavedSessionStore
         public int? WakeWait { get; init; }
 
         public bool? ForwardAgent { get; init; }
+
+        public bool? Log { get; init; }
 
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public bool? ForwardAllAgentKeys { get; init; }

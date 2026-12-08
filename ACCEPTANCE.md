@@ -17,7 +17,7 @@ type while they run.
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
 .\build.ps1 -Acceptance               # build, publish, then the 57 release acceptance tests
-.\build.ps1 -Acceptance -Full         # all 218, as the nightly's gate runs them
+.\build.ps1 -Acceptance -Full         # all 221, as the nightly's gate runs them
 
 # Against the fixture container:
 $env:SSH_FIXTURE_REMOTE = 'root@<container>'
@@ -31,8 +31,8 @@ never starts (a locked desktop, where posted mouse input does not reach the
 app) is skipped (Inconclusive, with the reason). Once a drag starts, it is
 checked in full. The drags are on the "By hand" list either way.
 
-The whole suite is 1,074 tests (841 unit and live, 218 acceptance, 15 Windows
-RDP); `-Full` runs the 218 acceptance ones.
+The whole suite is 1,079 tests (843 unit and live, 221 acceptance, 15 Windows
+RDP); `-Full` runs the 221 acceptance ones.
 
 Without `SSH_ACCEPTANCE=1` they are skipped, so a plain `dotnet test` never
 opens a window. Each test gets its own `known_hosts`, `sessions.json`,
@@ -42,7 +42,7 @@ clipboard is snapshotted and put back in full around the copy and paste tests.
 Two tests stop and restart the fixture (`down.sh` / `up.sh`). The label in
 the code says which tests a release runs: `[TestCategory("Release")]` marks
 the release set (57), and every other acceptance test is nightly-only (the
-nightly runs all 218). The release set is listed by
+nightly runs all 221). The release set is listed by
 `dotnet test tests\Ssh.Tests\Ssh.Tests.csproj --list-tests --filter "TestCategory=Acceptance&TestCategory=Release"`,
 and everything else by the same command with `TestCategory!=Release`.
 A new test is nightly-only unless the plan says otherwise; see
@@ -168,6 +168,10 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | Every terminal type reaches `$TERM`; `COLORTERM=truecolor` is advertised | `LiveTests` |
 | A new default terminal size reaches a connected tab at once; a session's own size wins; the interface font is applied in place; a size of 99 is refused; `Ctrl`+wheel zooms | `Fonts_follow_the_settings_the_session_and_ctrl_wheel` |
 | The cursor's shape (block, underline, bar) and blink are settings; Apply changes a connected tab at once: a bar is a thin line at the cell's left, an underline a line at its bottom, steady with blink off; the two rows sit inside the card on the value column; a cursor reset from the server (ESC [ 0 q) brings back the setting's cursor | `The_cursor_follows_its_setting`, `TerminalBridgeTests.A_cursor_reset_brings_back_the_settings_cursor` |
+| A session marked `log`, or `Log to File` ticked on a connected SSH tab, writes one plain-text file per connection in the log folder, with the login header and the stop line; escape sequences and controls are gone, a second log is a second file, an unmarked session writes none | `A_session_logs_its_output_to_a_file`, `LogTextTests.Logs_are_plain_text_with_optional_timestamps` |
+| With `reopenTabs` on, the tabs left at close come back after the startup sessions in their order, each session once (a duplicate's second shell is not a tab), the right-most is active and all connect; with it off only the startup tabs open | `The_last_tabs_reopen_when_asked` |
+| With `Send Input to All Tabs` on, typing in one connected SSH tab reaches every other one not left out (pastes through each tab's own filter), a left-out tab gets nothing, mouse/focus reports and the terminal's own answers stay home, the pills show the input mark and the status ` · input to N tabs`; leaving it out and turning sending off stop it | `Typed_input_goes_to_every_tab_not_left_out`, `TerminalBridgeTests.Only_typed_input_is_user_input` |
+| The connected SSH status line leads with the host (and port when not 22) and keeps warnings and details; its HelpText carries the kex, cipher, full fingerprint, terminal type and grid, and trims with `…` at the smallest window | `Host_key_prompt_and_every_key_type`, `Minimum_window_fits_the_connect_row_and_status_line` |
 | `Show Advanced`: a bad environment line is refused; zlib, keepalive, a local forward and X11 reach the server; the status line shows `zlib`, the forward, X11 and the refused variable; a Move to then Edit keeps all of it in the form | `Advanced_options_reach_the_server_and_are_kept` |
 | A forward bound beyond the default is shown with its bind; the form warns `exposed beyond this machine` for a non-loopback bind, and the status lists it; a loopback alias is shown without the warning | `Forwards_beyond_loopback_are_shown_and_warned`, `PortForwardTests` |
 | The session form is on one grid: every value, checkbox and note starts at the value edge, except the inline `if empty` after the user field; fields are one of three widths by what they hold (number 72, choice 200, name 336); the value column is 500, and host with port, font with size, key with `Browse…` and the forwards list end there; `if empty` shares the user field's row, right of it; no form field runs under the form's scroll bar, at 1100 × 900 and at 900 × 520; no label is clipped, also with a wider interface font (Courier New); a 60-character jump host keeps its width; the form fits 900 × 520 without sideways scrolling and with Connect in view | `The_ssh_form_lines_up`, `The_form_fits_the_smallest_window`, `Labels_fit_with_a_wider_interface_font`, `A_long_jump_host_keeps_its_width` |
@@ -427,6 +431,7 @@ keep your own `known_hosts` untouched, start the exe with
 - [ ] **The Cylon busy line's look:** while connecting, the 2 px `Acc` sweep runs back and forth at the card's top edge and stops when the tab connects or fails; it is smooth at 100 % and 150 % DPI and stops with Windows' animation effects off.
 - [ ] **A colour scheme change:** with a connected terminal tab and a file tab's command line open, changing Settings → `colours` and pressing OK repaints both at once, without reconnecting; the 16-swatch strip under the row already shows the chosen palette before Save.
 - [ ] **Settings → Startup with real sessions:** move one up, OK, restart: the tabs open in the new order and the last one is active.
+- [ ] **A reopened typed tab** (reopen on, a typed user@host tab open at close): it comes back as its filled-in form, and Connect asks for what it needs. The fixture has no key for a typed target, so this is checked by hand.
 - [ ] **`printf '\a'` in the active tab:** the tab flashes white over the terminal for about 120 ms, and a background tab that rings shows the bell mark on its pill.
 - [ ] **`beep` (or `flash and beep`) in Settings:** a bell sounds a short generated tone, not a Windows sound; `off` does neither the flash nor the tone.
 - [ ] **A bell while the app is behind another window:** its taskbar button flashes until the window comes forward.

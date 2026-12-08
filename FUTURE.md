@@ -67,6 +67,11 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
 
 ## Done
 
+- **A checkmark on checked tab-menu items** (menu-ticks, `four-more`,
+  2026-12-08). `Send Input to All Tabs` and `Leave This Tab Out` show a
+  checkmark while checked; logging is one ticked `Log to File`; menu items that
+  can't be used now are greyed instead of hidden.
+
 - **Copy files over a tab's own connection** (raised as "SCP support" on
   2026-12-03). The file tab (`Files (SFTP)` in the tab menu) copies both ways
   over the connection the tab already has, without a new login; SFTP is no

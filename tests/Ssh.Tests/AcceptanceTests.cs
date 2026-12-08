@@ -426,8 +426,10 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(
             () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "yes accepts and saves");
         string firstStatus = app.Text("StatusLine");
-        StringAssert.StartsWith(firstStatus, $"connected · mlkem768x25519-sha256 · {AllowList.Cipher[0]} · ssh-ed25519 SHA256:");
-        StringAssert.Matches(firstStatus, new System.Text.RegularExpressions.Regex(@" · \d+×\d+$"));
+        StringAssert.StartsWith(firstStatus, $"connected · {FixtureHost.Address}:2222");
+        string firstHelp = app.Get("StatusLine").Current.HelpText;
+        StringAssert.Contains(firstHelp, $" · mlkem768x25519-sha256 · {AllowList.Cipher[0]} · ssh-ed25519 SHA256:");
+        StringAssert.Matches(firstHelp, new System.Text.RegularExpressions.Regex(@" · \d+×\d+$"));
         Assert.AreEqual($"{FixtureHost.Address} tab", app.Pills()[0].Current.Name);
         Assert.IsFalse(app.IsShown("TargetField"), "a connected tab has no connect row");
         string[] lines = File.ReadAllLines(app.KnownHostsPath);
@@ -442,8 +444,10 @@ public sealed partial class AcceptanceTests
         foreach (string key in new[] { "client_ecdsa384", "client_rsa3072" })
         {
             string status = await app.ConnectAsync(Modern, keyPath: Out(key));
-            StringAssert.StartsWith(status, $"connected · mlkem768x25519-sha256 · {AllowList.Cipher[0]} · ssh-ed25519 SHA256:");
-            StringAssert.Matches(status, new System.Text.RegularExpressions.Regex(@" · \d+×\d+$"));
+            StringAssert.StartsWith(status, $"connected · {FixtureHost.Address}:2222");
+            string help = app.Get("StatusLine").Current.HelpText;
+            StringAssert.Contains(help, $" · mlkem768x25519-sha256 · {AllowList.Cipher[0]} · ssh-ed25519 SHA256:");
+            StringAssert.Matches(help, new System.Text.RegularExpressions.Regex(@" · \d+×\d+$"));
             Assert.AreEqual($"{FixtureHost.Address} tab", app.Pills()[0].Current.Name);
             Assert.IsFalse(app.IsShown("TargetField"), "a connected tab has no connect row");
             await app.ExitAsync();
@@ -1022,13 +1026,13 @@ public sealed partial class AcceptanceTests
             StringAssert.Contains(page.Text(), " col-10", "the emoji and the CJK character take two cells each");
 
             // Resize: the remote sees the new grid.
-            (int beforeColumns, _) = Grid(app);
+            (int beforeColumns, int beforeRows) = Grid(app);
             app.Resize(1000, 640);
-            await AppDriver.WaitAsync(() => Grid(app).Columns != beforeColumns, Short, "the grid to follow the window");
+            await AppDriver.WaitAsync(() => Grid(app) != (beforeColumns, beforeRows), Short, "the grid to follow the window");
             (int cols, int rows) = Grid(app);
             await page.RunAsync("echo size-$(stty size | tr ' ' x)");
             await page.WaitForAsync($"size-{rows}x{cols}");
-            StringAssert.EndsWith(app.Text("StatusLine"), $" · {cols}×{rows}");
+            StringAssert.EndsWith(app.Get("StatusLine").Current.HelpText, $" · {cols}×{rows}");
 
             // exit closes the tab cleanly and keeps the scrollback.
             await page.RunAsync("exit");
@@ -1998,11 +2002,15 @@ public sealed partial class AcceptanceTests
     private static Task<(double X, double Y)> CellAsync(Term page, string needle, int offset) =>
         Task.FromResult(page.CellCenter(needle, offset));
 
-    /// <summary>Columns x rows, from the status line (`... · 120×40`).</summary>
+    /// <summary>Columns x rows, from the status line's HelpText (`... · 120×40`).</summary>
     private static (int Columns, int Rows) Grid(AppDriver app)
     {
-        string[] size = app.Text("StatusLine").Split(" · ")[^1].Split('×');
-        return (int.Parse(size[0], System.Globalization.CultureInfo.InvariantCulture), int.Parse(size[1], System.Globalization.CultureInfo.InvariantCulture));
+        string help = app.Get("StatusLine").Current.HelpText;
+        System.Text.RegularExpressions.Match match = System.Text.RegularExpressions.Regex.Match(help, @" · (\d+)×(\d+)(?: ·|$)");
+        Assert.IsTrue(match.Success, $"the grid is in HelpText: '{help}'");
+        return (
+            int.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture),
+            int.Parse(match.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture));
     }
 
     [TestMethod]
@@ -2350,6 +2358,8 @@ public sealed partial class AcceptanceTests
         await app.OpenSettingsAsync();
         app.Invoke("DefaultsSettingsButton");
         Assert.AreEqual("5", app.Value("ClickDriftField"), "Defaults fills the built-in click drift");
+        Assert.AreEqual(string.Empty, app.Value("LogFolderField"), "Defaults empties the log folder");
+        Assert.AreEqual(ToggleState.Off, ToggleOf(app, "LogTimestampsCheck"), "Defaults unticks timestamps");
         Assert.AreEqual(40, SavedClickDrift(app), "Defaults writes nothing");
         app.Invoke("CancelSettingsButton");
         await AppDriver.WaitAsync(() => !app.IsShown("SettingsCard"), Short, "the card to close after Cancel");
@@ -2456,9 +2466,10 @@ public sealed partial class AcceptanceTests
             string help = app.Get("StatusLine").Current.HelpText;
             Note($"status at 900 px: {status}");
             Assert.IsTrue(status.Length > 80, "the long status line is still the full text (ellipsized on screen)");
-            StringAssert.StartsWith(status, "connected · env not accepted", "the refused variable is visible first");
+            StringAssert.StartsWith(status, "connected · ", "the visible line starts with the host");
+            StringAssert.Contains(status, " · env not accepted", "the refused variable is visible before the details");
             Assert.IsTrue(status.IndexOf("fwd failed", StringComparison.Ordinal) is >= 0 and < 120, "the failed forward is in the first 120 characters");
-            Assert.IsTrue(status.Contains('…'), "the visible fingerprint is shortened");
+            Assert.IsFalse(status.Contains("SHA256:", StringComparison.Ordinal), "the visible line carries no fingerprint");
             StringAssert.Matches(help, new System.Text.RegularExpressions.Regex("SHA256:[A-Za-z0-9+/=]{40,}"), "the whole fingerprint is in HelpText");
             Assert.IsTrue(help.Length > status.Length, "the whole line is in HelpText");
 
@@ -3178,7 +3189,7 @@ public sealed partial class AcceptanceTests
             .Cast<AutomationElement>()
             .Select(item => item.Current.Name)];
         Assert.AreEqual(
-            "Paste|Select All|Find…|Forwards…|Files (SFTP)|Reset Screen and Scrollback|Duplicate Tab|Edit Session…|Close Tab",
+            "Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Log to File|Reset Screen and Scrollback|Duplicate Tab|Edit Session…|Send Input to All Tabs|Leave This Tab Out|Close Tab",
             string.Join('|', items),
             "a pill's menu is the tab menu");
         int separators = root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Separator)).Count;
@@ -3221,7 +3232,14 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
 
         (IntPtr menu, AutomationElement root, string[] items) = await TabMenuAsync(app);
-        Assert.AreEqual("Paste|Select All|Find…|Forwards…|Files (SFTP)|Reset Screen and Scrollback|Duplicate Tab|Edit Session…|Close Tab|Settings|About", string.Join('|', items), "the connected tab's items");
+        Assert.AreEqual("Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Log to File|Reset Screen and Scrollback|Duplicate Tab|Edit Session…|Send Input to All Tabs|Leave This Tab Out|Close Tab|Settings|About", string.Join('|', items), "an SSH tab's items are the same in the same places");
+        Assert.IsFalse((await app.WaitMenuItemAsync("Copy", Short)).Current.IsEnabled, "Copy is greyed without a selection");
+        Assert.IsFalse((await app.WaitMenuItemAsync("Leave This Tab Out", Short)).Current.IsEnabled, "leave-out is greyed while sending is off");
+        string[] greyedBeforeSelection = ["Copy", "Leave This Tab Out"];
+        foreach (string name in items.Except(greyedBeforeSelection))
+        {
+            Assert.IsTrue((await app.WaitMenuItemAsync(name, Short)).Current.IsEnabled, $"{name} is enabled");
+        }
         int separators = root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Separator)).Count;
         Assert.AreEqual(3, separators, "separators around Reset and before Settings");
         await CloseTabMenuAsync(app, menu);
@@ -3232,7 +3250,8 @@ public sealed partial class AcceptanceTests
         (double x, double y) = page.CellCenter("MenuCopyWord", 3);
         await page.DoubleClickAsync(x, y);
         (menu, _, items) = await TabMenuAsync(app);
-        Assert.AreEqual("Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Reset Screen and Scrollback|Duplicate Tab|Edit Session…|Close Tab|Settings|About", string.Join('|', items), "a selection adds Copy");
+        Assert.AreEqual("Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Log to File|Reset Screen and Scrollback|Duplicate Tab|Edit Session…|Send Input to All Tabs|Leave This Tab Out|Close Tab|Settings|About", string.Join('|', items), "a selection adds Copy");
+        Assert.IsTrue((await app.WaitMenuItemAsync("Copy", Short)).Current.IsEnabled, "a selection enables Copy");
         await CloseTabMenuAsync(app, menu);
 
         // No unconnected tab or RDP form exists any more: the form is a
@@ -5996,6 +6015,378 @@ public sealed partial class AcceptanceTests
         await OpenForwardsCardAsync(app);
         await app.ChordAsync(0x09, ctrl: true);
         await AppDriver.WaitAsync(() => !app.IsShown("ForwardAdd"), Short, "the card closes with the keyboard tab switch");
+    }
+
+    [TestMethod]
+    public async Task A_session_logs_its_output_to_a_file()
+    {
+        string logs = Path.Combine(_directory, "logs");
+        File.WriteAllText(Path.Combine(_directory, "settings.json"), JsonSerializer.Serialize(new
+        {
+            logFolder = logs,
+            logTimestamps = false,
+        }));
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 4,
+            folders = Array.Empty<string>(),
+            sessions = new object[]
+            {
+                new { name = "logged", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", log = true },
+                new { name = "plain", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+            },
+        }));
+
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("logged");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the logged tab connects");
+        StringAssert.Contains(app.Text("StatusLine"), " · logging", "the log is on the status line");
+        StringAssert.Contains(app.Get("StatusLine").Current.HelpText, " · logging to ", "the path is in the tooltip");
+
+        string[] files = Directory.GetFiles(logs, "logged-*.log");
+        Assert.AreEqual(1, files.Length, "one log for the tab");
+        string[] first = ReadLog(files[0]).Split('\n');
+        StringAssert.StartsWith(first[0], "== sshtest@", "the header names the login");
+        StringAssert.EndsWith(first[0], " ==", "the header's end");
+
+        Term page = await app.ActiveTerminalAsync();
+        await page.RunAsync("PS1='$ '; clear");
+        await page.RunAsync("printf 'log-%s\\n' $((6*7)); printf '\\033[31mred\\033[0m\\n'");
+        await page.WaitForAsync("log-42");
+
+        await app.OpenContextMenuAsync(app.Pills()[0]);
+        AutomationElement logItem = await app.WaitMenuItemAsync("Log to File", Short);
+        Assert.AreEqual(
+            ToggleState.On,
+            ((TogglePattern)logItem.GetCurrentPattern(TogglePattern.Pattern)).Current.ToggleState,
+            "a running log shows as checked");
+        AppDriver.Click(logItem);
+        await AppDriver.WaitAsync(() => !app.Text("StatusLine").Contains(" · logging", StringComparison.Ordinal), Short, "logging stops");
+
+        string text = ReadLog(files[0]);
+        string[] lines = text.Split('\n');
+        Assert.IsTrue(lines.Any(line => line.TrimEnd() == "log-42"), "the output is in the file");
+        Assert.IsTrue(lines.Any(line => line.TrimEnd() == "red"), "the coloured line is plain text");
+        Assert.IsFalse(text.Contains('\u001b'), "no escape survives into the file");
+        Assert.IsTrue(
+            lines.Last(line => line.Length > 0).StartsWith("== stopped ", StringComparison.Ordinal),
+            $"the stop line ends the file; last line '{lines.Last(line => line.Length > 0)}', {lines.Length} lines");
+
+        await app.OpenContextMenuAsync(app.Pills()[0]);
+        AutomationElement stoppedItem = await app.WaitMenuItemAsync("Log to File", Short);
+        Assert.AreEqual(
+            ToggleState.Off,
+            ((TogglePattern)stoppedItem.GetCurrentPattern(TogglePattern.Pattern)).Current.ToggleState,
+            "a stopped log shows as unchecked");
+        AppDriver.Click(stoppedItem);
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").Contains(" · logging", StringComparison.Ordinal), Short, "logging starts again");
+        await page.RunAsync("echo again-$((2*3))");
+        await page.WaitForAsync("again-6");
+        await app.OpenContextMenuAsync(app.Pills()[0]);
+        AppDriver.Click(await app.WaitMenuItemAsync("Log to File", Short));
+        await AppDriver.WaitAsync(() => !app.Text("StatusLine").Contains(" · logging", StringComparison.Ordinal), Short, "logging stops again");
+
+        string[] all = Directory.GetFiles(logs, "logged-*.log");
+        Assert.AreEqual(2, all.Length, "a second file for the second log");
+        Assert.IsTrue(all.Any(file => ReadLog(file).Contains("again-6", StringComparison.Ordinal)), "the second log has its output");
+
+        await app.OpenSavedInNewTabAsync("plain");
+        await AppDriver.WaitAsync(
+            () => app.Pills().Length == 2 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+            Short,
+            "the plain tab connects");
+        Assert.IsFalse(app.Text("StatusLine").Contains(" · logging", StringComparison.Ordinal), "a session without log does not log");
+        Assert.IsFalse(Directory.GetFiles(logs, "plain-*.log").Length > 0, "no file for the plain session");
+
+        await app.OpenContextMenuAsync(app.Pills()[^1]);
+        AppDriver.Click(await app.WaitMenuItemAsync("Edit Session…", Short));
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null, Short, "the form from Edit Session");
+        Assert.AreEqual(ToggleState.Off, ToggleOf(app, "LogCheck"), "the form's log box is unticked");
+        app.SelectCombo("ProtocolCombo", "rdp");
+        await AppDriver.WaitAsync(() => !app.IsShown("LogCheck"), Short, "no log box for rdp");
+
+        // The app keeps the file open with write access; a reader must share it.
+        static string ReadLog(string path)
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(stream);
+            return reader.ReadToEnd();
+        }
+    }
+
+    [TestMethod]
+    public async Task The_last_tabs_reopen_when_asked()
+    {
+        File.WriteAllText(Path.Combine(_directory, "settings.json"), JsonSerializer.Serialize(new { reopenTabs = true }));
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 4,
+            folders = Array.Empty<string>(),
+            sessions = new object[]
+            {
+                new { name = "a", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+                new { name = "b", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true, startupOrder = 1 },
+                new { name = "c", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+            },
+        }));
+
+        await using (AppDriver app = await StartAsync())
+        {
+            await AppDriver.WaitAsync(
+                () => app.Pills().Length == 1 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+                Short,
+                "the startup tab b");
+            await app.OpenSavedInNewTabAsync("a");
+            await AppDriver.WaitAsync(() => app.Pills().Length == 2 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "a opens");
+            await app.OpenSavedInNewTabAsync("c");
+            await AppDriver.WaitAsync(() => app.Pills().Length == 3 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "c opens");
+
+            // The record is written when a tab knows its session, not only at close.
+            string tabsPath = Path.Combine(_directory, "tabs.json");
+            await AppDriver.WaitAsync(
+                () => File.Exists(tabsPath) && RecordedSessions(tabsPath) == "b|a|c",
+                Short,
+                "tabs.json lists c once it connects");
+
+            // A duplicate's second shell is not a tab of its own for the record.
+            await app.OpenContextMenuAsync(app.Pills()[1]);
+            AppDriver.Click(await app.WaitMenuItemAsync("Duplicate Tab", Short));
+            await AppDriver.WaitAsync(() => app.Pills().Length == 4 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the duplicate connects");
+
+            Assert.AreEqual("b|a|c", RecordedSessions(tabsPath), "the tabs left to right, each once");
+        }
+
+        await using (AppDriver app = await StartAsync())
+        {
+            await AppDriver.WaitAsync(
+                () => app.Pills().Length == 3 && app.Pills()[2].Current.ItemStatus == "on",
+                Short,
+                "the last tabs came back");
+            Assert.AreEqual(3, app.Pills().Length, "the last tabs came back");
+            Assert.AreEqual("b tab", app.Pills()[0].Current.Name, "b first");
+            Assert.AreEqual("a tab", app.Pills()[1].Current.Name, "then a");
+            Assert.AreEqual("c tab", app.Pills()[2].Current.Name, "then c");
+            for (int index = 0; index < 3; index++)
+            {
+                AppDriver.Click(app.Pills()[index]);
+                await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, $"tab {index} connects");
+            }
+        }
+
+        // Opening the recorded tabs again does not shorten the record.
+        await using (AppDriver app = await StartAsync())
+        {
+            await AppDriver.WaitAsync(
+                () => app.Pills().Length == 3 && app.Pills()[2].Current.ItemStatus == "on",
+                Short,
+                "the record survives a start that reopens it");
+            Assert.AreEqual("b|a|c", RecordedSessions(Path.Combine(_directory, "tabs.json")), "a start does not shorten the record");
+        }
+
+        File.WriteAllText(Path.Combine(_directory, "settings.json"), JsonSerializer.Serialize(new { reopenTabs = false }));
+        await using (AppDriver app = await StartAsync())
+        {
+            await AppDriver.WaitAsync(
+                () => app.Pills().Length == 1 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+                Short,
+                "only the startup tab");
+            Assert.AreEqual("b tab", app.Pills()[0].Current.Name, "b alone");
+        }
+
+        // A start with no startup sessions still records and reopens tabs.
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 4,
+            folders = Array.Empty<string>(),
+            sessions = new object[]
+            {
+                new { name = "a", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+                new { name = "b", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+                new { name = "c", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+            },
+        }));
+        File.WriteAllText(Path.Combine(_directory, "settings.json"), JsonSerializer.Serialize(new { reopenTabs = true }));
+        string noStartupTabsPath = Path.Combine(_directory, "tabs.json");
+        File.Delete(noStartupTabsPath);
+        await using (AppDriver app = await StartAsync())
+        {
+            await AppDriver.WaitAsync(
+                () => app.Find("SessionDrawer") is not null || app.Find("ConnectDialog") is not null,
+                Short,
+                "the launcher or the dialog with no startup sessions");
+            await app.OpenSavedAsync("a");
+            await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "a connects without startup");
+            await app.OpenSavedInNewTabAsync("c");
+            await AppDriver.WaitAsync(
+                () => app.Pills().Length == 2 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+                Short,
+                "c connects without startup");
+            await AppDriver.WaitAsync(
+                () => File.Exists(noStartupTabsPath) && RecordedSessions(noStartupTabsPath) == "a|c",
+                Short,
+                "tabs are recorded without startup sessions");
+        }
+
+        await using (AppDriver app = await StartAsync())
+        {
+            await AppDriver.WaitAsync(
+                () => app.Pills().Length == 2 && app.Pills()[1].Current.ItemStatus == "on",
+                Short,
+                "the last tabs came back without startup sessions");
+            Assert.AreEqual("a tab", app.Pills()[0].Current.Name, "a first");
+            Assert.AreEqual("c tab", app.Pills()[1].Current.Name, "then c");
+            for (int index = 0; index < 2; index++)
+            {
+                AppDriver.Click(app.Pills()[index]);
+                await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, $"tab {index} connects");
+            }
+        }
+
+        static string RecordedSessions(string path)
+        {
+            using JsonDocument document = JsonDocument.Parse(File.ReadAllText(path));
+            return string.Join('|', document.RootElement.GetProperty("tabs").EnumerateArray().Select(entry =>
+                entry.TryGetProperty("session", out JsonElement session) ? session.GetString()! : entry.GetProperty("target").GetString()!));
+        }
+    }
+
+    [TestMethod]
+    public async Task Typed_input_goes_to_every_tab_not_left_out()
+    {
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 4,
+            folders = Array.Empty<string>(),
+            sessions = new object[]
+            {
+                new { name = "a", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+                new { name = "b", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+                new { name = "c", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+            },
+        }));
+
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("a");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "a connects");
+        await app.OpenSavedInNewTabAsync("b");
+        await AppDriver.WaitAsync(() => app.Pills().Length == 2 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "b connects");
+        await app.OpenSavedInNewTabAsync("c");
+        await AppDriver.WaitAsync(() => app.Pills().Length == 3 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "c connects");
+
+        for (int index = 0; index < 3; index++)
+        {
+            Term prompt = await ShowTabAsync(app, index);
+            await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, $"tab {index} connects");
+            await prompt.RunAsync("PS1='$ '; clear");
+        }
+
+        Term page = await ShowTabAsync(app, 0);
+
+        await app.OpenContextMenuAsync(app.Pills()[0]);
+        AppDriver.Click(await app.WaitMenuItemAsync("Send Input to All Tabs", Short));
+        await AppDriver.WaitAsync(
+            () => Enumerable.Range(0, 3).All(index => InputMarked(app.Pills()[index])),
+            Short,
+            "all three pills show the input mark");
+        StringAssert.Contains(app.Text("StatusLine"), " · input to 3 tabs", "all three receive");
+
+        await app.OpenContextMenuAsync(app.Pills()[0]);
+        Assert.AreEqual(ToggleState.On, await ToggleOfAsync(app, "Send Input to All Tabs"), "sending shows as checked");
+        await app.EscapeAsync();
+
+        Assert.AreEqual("on", app.Pills()[0].Current.ItemStatus, "a is active before the menu");
+        await app.OpenContextMenuAsync(app.Pills()[2]);
+        AppDriver.Click(await app.WaitMenuItemAsync("Leave This Tab Out", Short));
+        await AppDriver.WaitAsync(
+            () => app.Pills()[0].Current.ItemStatus == "on" && app.Pills()[2].Current.ItemStatus != "on",
+            Short,
+            "leaving a tab out keeps the active tab");
+        await AppDriver.WaitAsync(() => !InputMarked(app.Pills()[2]), Short, "c's mark goes");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").Contains(" · input to 2 tabs", StringComparison.Ordinal), Short, "two receive");
+
+        await app.OpenContextMenuAsync(app.Pills()[2]);
+        Assert.AreEqual(ToggleState.On, await ToggleOfAsync(app, "Leave This Tab Out"), "a left-out tab shows as checked");
+        await app.EscapeAsync();
+        await app.OpenContextMenuAsync(app.Pills()[0]);
+        Assert.AreEqual(ToggleState.Off, await ToggleOfAsync(app, "Leave This Tab Out"), "a tab still in is not checked");
+        await app.EscapeAsync();
+
+        page = await ShowTabAsync(app, 0);
+        await page.RunAsync("echo sent-$((7*6))");
+        await page.WaitForAsync("sent-42");
+        Term pageB = await ShowTabAsync(app, 1);
+        await pageB.WaitForAsync("sent-42");
+        Term pageC = await ShowTabAsync(app, 2);
+        // Negative window: a left-out tab has time to show a relayed line.
+        await AppDriver.PauseAsync(2000);
+        Assert.IsFalse(pageC.Text().Contains("sent-42", StringComparison.Ordinal), "a left-out tab got nothing");
+
+        page = await ShowTabAsync(app, 0);
+        DataObject? clipboard = SnapshotClipboard();
+        try
+        {
+            SetClipboardText("pasted-1");
+            await app.OpenContextMenuAsync(app.Pills()[0]);
+            AppDriver.Click(await app.WaitMenuItemAsync("Paste", Short));
+            pageB = await ShowTabAsync(app, 1);
+            await pageB.WaitForAsync("pasted-1");
+        }
+        finally
+        {
+            RestoreClipboard(clipboard);
+        }
+
+        // A program's cursor-position question: each terminal answers its own
+        // shell once; the answer must not be typed into the other tabs.
+        page = await ShowTabAsync(app, 0);
+        await page.RunAsync("clear");
+        pageB = await ShowTabAsync(app, 1);
+        await pageB.RunAsync("clear");
+        page = await ShowTabAsync(app, 0);
+        await page.RunAsync("(sleep 1; printf '\\033[6n') & cat -v");
+        await page.WaitForAsync("^[[");
+        pageB = await ShowTabAsync(app, 1);
+        await pageB.WaitForAsync("^[[");
+        // Negative window: a relayed answer would arrive after this.
+        await AppDriver.PauseAsync(2000);
+        page = await ShowTabAsync(app, 0);
+        Assert.AreEqual(1, Occurrences(page.Text(), "^[["), "a's terminal answered once");
+        pageB = await ShowTabAsync(app, 1);
+        Assert.AreEqual(1, Occurrences(pageB.Text(), "^[["), "b's terminal answered once");
+        page = await ShowTabAsync(app, 0);
+        await page.CtrlAsync('c');
+
+        await ShowTabAsync(app, 1);
+        await app.OpenContextMenuAsync(app.Pills()[1]);
+        AppDriver.Click(await app.WaitMenuItemAsync("Send Input to All Tabs", Short));
+        await AppDriver.WaitAsync(() => Enumerable.Range(0, 3).All(index => !InputMarked(app.Pills()[index])), Short, "no pill shows the mark");
+        await app.OpenContextMenuAsync(app.Pills()[0]);
+        Assert.AreEqual(ToggleState.Off, await ToggleOfAsync(app, "Send Input to All Tabs"), "off shows as unchecked");
+        Assert.IsFalse((await app.WaitMenuItemAsync("Leave This Tab Out", Short)).Current.IsEnabled, "leave-out is greyed while sending is off");
+        await app.EscapeAsync();
+        page = await ShowTabAsync(app, 0);
+        await page.RunAsync("echo alone");
+        pageB = await ShowTabAsync(app, 1);
+        // Negative window: b has time to show a relayed line.
+        await AppDriver.PauseAsync(2000);
+        Assert.IsFalse(pageB.Text().Contains("alone", StringComparison.Ordinal), "sending is off");
+
+        static async Task<ToggleState> ToggleOfAsync(AppDriver app, string name)
+        {
+            AutomationElement item = await app.WaitMenuItemAsync(name, Short);
+            return ((TogglePattern)item.GetCurrentPattern(TogglePattern.Pattern)).Current.ToggleState;
+        }
+
+        static async Task<Term> ShowTabAsync(AppDriver app, int index)
+        {
+            AppDriver.Click(app.Pills()[index]);
+            await AppDriver.WaitAsync(() => app.Pills()[index].Current.ItemStatus == "on", Short, $"tab {index} is active");
+            return await app.ActiveTerminalAsync();
+        }
+
+        static bool InputMarked(AutomationElement pill) =>
+            pill.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "TabInputMark")) is { } mark &&
+            !mark.Current.IsOffscreen;
     }
 
     [TestMethod]

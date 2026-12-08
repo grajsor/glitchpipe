@@ -64,6 +64,10 @@
             <MenuItem Header="Files (SFTP)"
                       Click="TabMenuFiles_Click"
                       automation:AutomationProperties.AutomationId="TabMenuFiles" />
+            <MenuItem Header="Log to File"
+                      IsCheckable="True"
+                      Click="TabMenuLog_Click"
+                      automation:AutomationProperties.AutomationId="TabMenuLog" />
             <Separator automation:AutomationProperties.AutomationId="TabMenuSeparator1" />
             <MenuItem Header="Reset Screen and Scrollback"
                       Click="TabMenuReset_Click"
@@ -76,6 +80,14 @@
             <MenuItem Header="Edit Session…"
                       Click="EditSessionMenu_Click"
                       automation:AutomationProperties.AutomationId="TabMenuEditSession" />
+            <MenuItem Header="Send Input to All Tabs"
+                      IsCheckable="True"
+                      Click="TabMenuSendInput_Click"
+                      automation:AutomationProperties.AutomationId="TabMenuSendInput" />
+            <MenuItem Header="Leave This Tab Out"
+                      IsCheckable="True"
+                      Click="TabMenuLeaveOut_Click"
+                      automation:AutomationProperties.AutomationId="TabMenuLeaveOut" />
             <MenuItem Header="Close Tab"
                       InputGestureText="Ctrl+Shift+W"
                       Click="CloseTabMenu_Click"
@@ -173,6 +185,9 @@
                                                 <Image Style="{StaticResource TabActivityMark}"
                                                        Visibility="{Binding View.ShowsActivityMarkNow, Converter={StaticResource BoolToVis}}"
                                                        automation:AutomationProperties.AutomationId="TabActivityMark" />
+                                                <Image Style="{StaticResource TabInputMark}"
+                                                       Visibility="{Binding View.ReceivesInput, Converter={StaticResource BoolToVis}}"
+                                                       automation:AutomationProperties.AutomationId="TabInputMark" />
                                                 <Grid x:Name="TabTitleClip"
                                                       MaxWidth="{Binding PillTitleWidth, RelativeSource={RelativeSource AncestorType=Window}}"
                                                       ClipToBounds="True"

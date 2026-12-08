@@ -499,6 +499,18 @@ sessions exist (else the connection dialog over the empty state). **With
 positional targets on the command line, the startup sessions are skipped**
 (3.1).
 
+**Reopen the last tabs:** `reopenTabs` (off by default) brings back the window's tabs after the startup sessions. The window writes `tabs.json`
+beside `settings.json` whenever a tab connects, is linked to a session, closes
+or moves (after the startup tabs have opened, however the app started), and
+when the window closes: each tab is `{ "session": "<name>" }` or, for a typed target,
+`{ "target": "<user@host[:port]>", "protocol": "ssh" | "rdp" }`; a file tab
+and a Duplicate's second shell are not recorded, and each session or target
+appears once. On start with the setting on, the startup sessions open as
+above, then each recorded session that is not already open, in recorded
+order, and each typed target as its prefilled form; a recorded session that
+no longer exists is skipped without a message. The right-most tab is active.
+With the setting off the file is still kept but not read.
+
 Every `ConnectionInfo` the app makes sets SSH.NET's `MaxSessions` to 100: its
 default of 10 makes the 11th channel wait for ever, while the server's own
 refusal should decide (7.1).
@@ -993,6 +1005,7 @@ secret.
 | `terminal` | a value of 3.3; missing is `xterm-256color` |
 | `font`, `fontSize` | empty / 0 is the settings page's; else a family name and 6–36 |
 | `startup` | connect at startup (3.6); false when missing |
+| `log` | log this SSH session's output to the log folder (5); false when missing, written only when true |
 | `startupOrder` | this session's place among the startup tabs, 1, 2, 3 …; 0 or missing is no place, and a bad or negative value reads as 0 while the rest of the file is kept (3.6, 5) |
 | `keepAlive`, `compression` | null is the settings page's; else 0–3600 / true or false |
 | `environment`, `forwards` | lines as in 3.4 and 3.5 |
@@ -1006,6 +1019,19 @@ secret.
 | `delegateKerberos` | as in 3.12; false when missing |
 | `protocol` | `ssh` (default when missing) or `rdp` (3.13) |
 | `rdp` | for `rdp` only: the six settings of 3.13; absent for `ssh` |
+
+**Session logs:** a session with `log`, or `Log to File` ticked in a connected
+SSH tab's menu, writes one file per connection: `<folder>\<name>-<yyyyMMdd-HHmmss>.log`,
+`<name>` being the saved session's name or the host for a typed tab with
+every character Windows cannot use turned into `_`, and a second file in the
+same second getting `-2`, `-3` and so on. Its first line is
+`== <user>@<host>:<port> · started <yyyy-MM-dd HH:mm:ss> ==` and, when it ends
+(Log to File unticked, disconnect, tab close or app exit), its last line is
+`== stopped <yyyy-MM-dd HH:mm:ss> ==`. The text is the output as the user
+reads it: escape sequences and C0 controls except tab and line feed removed,
+CR removed, UTF-8 without a BOM; with `logTimestamps` each line starts with
+the time its first character arrived. Flushes when no text has come for a
+second. RDP and file tabs never log.
 
 **Loading and saving:**
 
@@ -1403,6 +1429,9 @@ to `%APPDATA%\ssh\settings.json`:
 | `cursorBlink` | true | whether the cursor blinks; Windows' animation effects off always means steady |
 | `colorScheme` | xterm | the terminal's palette: `xterm`, `campbell`, `oneHalfDark`, `solarizedDark` or `tango`, shown as display names with a 16-colour strip under the `colours` row; a change repaints every open terminal; an unknown value reads as `xterm` and the rest of the file is kept |
 | `bell` | flash | what a bell from the remote does: `off`, `flash`, `beep` or `flashAndBeep`, shown as `off`, `flash`, `beep`, `flash and beep`; a BEL that ends a title, link or DCS string never rings; an unknown value reads as `flash` and the rest of the file is kept |
+| `logFolder` | (empty) | where session logs are written; empty is `Documents\GlitchPipe logs`, made at the first log; a wrong-typed value reads as empty and the rest of the file is kept; a character Windows cannot use is refused on save |
+| `logTimestamps` | false | whether each log line starts with the time its first character arrived |
+| `reopenTabs` | false | reopen the tabs recorded in `tabs.json` after the startup sessions (3.6); the file is kept either way |
 | `keepAliveSeconds` | 30 | 0–3600, 0 off |
 | `compression` | false | |
 | `wakeProgram` | (empty) | a program that wakes a host (gowake); it gets `-mac`, `-check-host`, `-check-port` and `-skip-check`; empty sends the packet on this network |
@@ -1542,12 +1571,15 @@ defaults.
   can sit over the native terminal.
 - **Mouse** is reported to programs that ask (tmux, vim, htop), SGR or
   legacy encoding.
-- **Status line:** `connected`, then any warnings first (`env not accepted`,
-  `fwd failed`, agent/X11 refused, an exposed forward), then the key exchange,
-  cipher, host-key algorithm with a **short** fingerprint, terminal type and
-  grid size, then `zlib`, active forwards and the `via jump`/`via proxy`
-  wording. The whole line, including the full fingerprint, is the `ToolTip`
-  and UI Automation `HelpText`; the visible line stays one row. `· <n> ms` at
+- **Status line:** `connected · <host>`, or `<host>:<port>` when the port is
+  not 22, then any warnings (`env not accepted`, `fwd failed`, agent/X11
+  refused, an exposed forward), then details (`zlib`, active forwards, the
+  `via jump`/`via proxy` wording, `logging`). The `ToolTip` and UI Automation
+  `HelpText` add the key exchange, cipher, host-key algorithm with the **full**
+  fingerprint, terminal type and grid size, then the refusal reasons; the
+  visible line stays one row. While a log runs the visible line gains
+  ` · logging` and the tooltip ` · logging to <path>`; a log that cannot be
+  written stops and the warning is ` · log not written: <reason>`. `· <n> ms` at
   its right end for a connected SSH tab: the lowest network round trip Windows
   has measured on the connection, which is close to what `ping` says. The
   smoothed round trip, which also counts the time the server holds back its
@@ -1618,17 +1650,32 @@ defaults.
   tab keep the old Duplicate. **The tab menu** is one menu,
   not one per pill (spec 5): `▾` left of the strip opens it for the active tab,
   and a pill's right-click or menu key opens the same menu for that pill's tab
-  (whether or not it is active). It has Copy (a selection), Paste (connected),
-  Select All (a terminal), Find… (a terminal, 6), Forwards… (a connected SSH
-  tab, 3.5), Files (a connected SSH tab, 7.1), a separator, Reset Screen and Scrollback (a terminal), a separator,
-  Duplicate Tab, Edit Session… and Close Tab. It ends with a separator, Settings and About, also on a file
-  tab and with no tab (then it is only Settings and About, without the separator); a pill's own
+  (whether or not it is active). An SSH tab's menu always lists Copy, Paste,
+  Select All, Find…, Forwards…, Files (SFTP), Log to File, Reset Screen and
+  Scrollback, Duplicate Tab, Edit Session…, Send Input to All Tabs, Leave This
+  Tab Out and Close Tab. Each is greyed when it can't be used now: Copy
+  without a selection; Paste, Forwards…, Files, Log to File and Send Input
+  when the tab isn't connected; Leave This Tab Out while sending is off; Edit
+  Session… during the first connect. An RDP tab lists only the tab items. It
+  ends with a separator, Settings and About, also on a file tab and with no
+  tab (then it is only Settings and About, without the separator); a pill's own
   menu has no About. About opens a box with the app's name, who made it, the
-  version, the build's date and time, and facts about the exe. Inapplicable items are collapsed, and separators
-  collapse with the items around them. The items about what a tab shows (Copy,
-  Paste, Select All, Find…, Forwards…, Files, Reset Screen and Scrollback, Edit
-  Session…) make that tab active first; Duplicate Tab and Close Tab act on it
-  without switching.
+  version, the build's date and time, and facts about the exe. Items that never
+  apply to the tab's kind are collapsed, and separators collapse with them.
+  The items about what a tab shows (Copy, Paste, Select All, Find…, Forwards…,
+  Files, Log to File, Reset Screen and Scrollback, Edit Session…) make that tab
+  active first; Duplicate Tab and Close Tab act on it without switching.
+  `Send Input to All Tabs` is checkable, shows a checkmark while on, and turns relay on for the window:
+  while it is on, what the user types or pastes into a connected SSH tab that
+  is not left out also goes to every other connected SSH tab not left out —
+  keys as that tab's terminal encoded them, a paste through each receiving
+  tab's own filter. A left-out tab is neither a source nor a receiver; the
+  menu's tab toggles it with `Leave This Tab Out`, which acts on that tab
+  without switching to it. Every receiving tab's pill
+  shows the input mark and its status line ` · input to N tabs` in `Warn` (N
+  counting itself). Mouse reports, focus reports and the terminal's own
+  answers to a program are never relayed. Sending is off at start, and a tab
+  that disconnects stops receiving until it connects again.
   Escape closes either menu and gives the active terminal the keyboard. `Ctrl+Shift+T/W`,
   `Ctrl+Shift+D` to duplicate the active tab (nothing on a file tab),
   `Ctrl+Tab`, `Ctrl+Shift+Tab`, `Ctrl+Shift+PageUp/PageDown` to move the
@@ -1764,7 +1811,7 @@ it. The drawer's filter waits
 A connected SSH tab's menu has `Files (SFTP)`: it opens a tab named `files · <tab's
 title>` beside it, on the same connection (no second login, jump host or 2FA),
 and choosing `Files (SFTP)` again goes to the tab it already has. Its menu has only
-`Close Tab`. The window is two panes, this PC on the left and the server on the
+`Close Tab`. A connected SSH tab's menu also has `Log to File`, ticked while a log runs (5). The window is two panes, this PC on the left and the server on the
 right, in the app's cards: each has a 31 px heading (`this PC` / the server's
 host beside its path, on the card's top line) and a list with `name`, `size`
 and `changed`. The server's list also shows `permissions`, and in a wide

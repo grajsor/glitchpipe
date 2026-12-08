@@ -282,6 +282,25 @@
                                 <ComboBoxItem Content="flash and beep" />
                             </ComboBox>
                         </DockPanel>
+
+                        <TextBlock Text="LOGS" Style="{StaticResource SectionHeading}" />
+                        <DockPanel Style="{StaticResource FormRow}">
+                            <TextBlock Text="log folder" Style="{StaticResource FormLabel}" VerticalAlignment="Top" Margin="0,5,0,0" />
+                            <StackPanel Width="{StaticResource FormValueWidth}" HorizontalAlignment="Left">
+                                <TextBox x:Name="LogFolderField"
+                                         Width="{StaticResource FormValueWidth}"
+                                         HorizontalAlignment="Left"
+                                         ToolTip="where session logs are written; made at the first log"
+                                         automation:AutomationProperties.Name="Log folder"
+                                         automation:AutomationProperties.AutomationId="LogFolderField" />
+                                <TextBlock Style="{StaticResource FieldNote}"
+                                           Margin="0,4,0,0">empty: Documents\GlitchPipe logs</TextBlock>
+                            </StackPanel>
+                        </DockPanel>
+                        <CheckBox x:Name="LogTimestampsCheck"
+                                  Style="{StaticResource FormCheck}"
+                                  Content="timestamp each line"
+                                  automation:AutomationProperties.AutomationId="LogTimestampsCheck" />
                     </StackPanel>
 
                     <StackPanel x:Name="PageConnections"
@@ -483,6 +502,10 @@
                                         automation:AutomationProperties.AutomationId="StartupAddButton" />
                             </Grid>
                         </DockPanel>
+                        <CheckBox x:Name="ReopenTabsCheck"
+                                  Style="{StaticResource FormCheck}"
+                                  Content="reopen the tabs from last time"
+                                  automation:AutomationProperties.AutomationId="ReopenTabsCheck" />
                     </StackPanel>
                 </Grid>
             </ScrollViewer>

@@ -37,6 +37,8 @@ public partial class MainWindow : Window
     private readonly QuestionLine _questions = new();
     private Question? _shownQuestion;
     private bool _closeConfirmed;
+    private bool _sendToAll;
+    private bool _tabsRecordable;
     private bool _openingOverlay;
     private IInputElement? _focusBeforeAsk;
     private long _confirmShownAt;
@@ -578,6 +580,21 @@ public partial class MainWindow : Window
     /// </summary>
     private async Task OpenStartupTabsAsync()
     {
+        try
+        {
+            await OpenStartupTabsCoreAsync();
+        }
+        finally
+        {
+            // Every way out (and an exception) turns recording on, so a window
+            // with no startup tabs still writes tabs.json.
+            _tabsRecordable = true;
+            RecordTabs();
+        }
+    }
+
+    private async Task OpenStartupTabsCoreAsync()
+    {
         if (_commandTargets.Count > 0)
         {
             await OpenCommandTargetsAsync();
@@ -596,8 +613,10 @@ public partial class MainWindow : Window
             return;
         }
 
-        List<SavedSession> startup = [.. SavedSessionStore.InStartupOrder(new SavedSessionStore().Load().Sessions)];
-        if (startup.Count == 0)
+        SavedSessionLoadResult loadedSessions = new SavedSessionStore().Load();
+        List<SavedSession> startup = [.. SavedSessionStore.InStartupOrder(loadedSessions.Sessions)];
+        IReadOnlyList<LastTab> recorded = AppSettings.Current.ReopenTabs ? LastTabs.Read() : [];
+        if (startup.Count == 0 && recorded.Count == 0)
         {
             OpenLauncherOrDialog();
             return;
@@ -624,9 +643,60 @@ public partial class MainWindow : Window
 
         // The right-most startup tab is active: it has the keyboard, and a tab
         // on its left that is asking waits until it is shown (PLAN.md 3.6, goal 7).
-        SelectTab(Tabs[^1]);
+        if (Tabs.Count > 0)
+        {
+            SelectTab(Tabs[^1]);
+        }
+
         var starts = pending.Select(pair => StartupTabAsync(pair.View, pair.Session)).ToList();
         await Task.WhenAll(starts);
+
+        // The recorded tabs come after the startup ones, each once (PLAN.md 3.6).
+        var reopened = new List<(SessionView View, SavedSession Session)>();
+        foreach (LastTab record in recorded)
+        {
+            if (record.Session.Length > 0)
+            {
+                if (Tabs.OfType<SessionView>().Any(view =>
+                        string.Equals(view.RecordSessionName, record.Session, StringComparison.OrdinalIgnoreCase)))
+                {
+                    continue;
+                }
+
+                SavedSession? session = loadedSessions.Sessions.FirstOrDefault(item =>
+                    string.Equals(item.Name, record.Session, StringComparison.OrdinalIgnoreCase));
+                if (session is null || AddTab() is not { } view)
+                {
+                    continue;
+                }
+
+                try
+                {
+                    await view.PrepareTerminalAsync();
+                    reopened.Add((view, session));
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException or TimeoutException)
+                {
+                    view.ShowStartupError($"terminal could not start: {ex.Message}");
+                }
+            }
+            else if (record.Target.Length > 0 &&
+                !Tabs.OfType<SessionView>().Any(view =>
+                    string.Equals(view.RecordTarget, record.Target, StringComparison.OrdinalIgnoreCase)))
+            {
+                if (AddTab() is { } view)
+                {
+                    view.PrefillTarget(record.Target, record.Protocol == "rdp");
+                }
+            }
+        }
+
+        if (Tabs.Count > 0)
+        {
+            SelectTab(Tabs[^1]);
+        }
+
+        await Task.WhenAll(reopened.Select(pair => StartupTabAsync(pair.View, pair.Session)).ToList());
 
         static async Task StartupTabAsync(SessionView view, SavedSession session)
         {
@@ -788,9 +858,94 @@ public partial class MainWindow : Window
                 RequestStripLayout();
             }
         };
+        view.PropertyChanged += (_, _) => RecomputeInputTargets();
+        if (view is SessionView terminal)
+        {
+            terminal.UserTyped += (text, paste) => RelayUserInput(terminal, text, paste);
+            terminal.RecordChanged += RecordTabs;
+        }
+
         SelectTab(view);
         RequestStripLayout();
         ShowEmptyState();
+        RecordTabs();
+        RecomputeInputTargets();
+    }
+
+    /// <summary>Sets one checkable item's state by the AutomationId its XAML carries.</summary>
+    private static void SetTabItemCheck(ContextMenu menu, string automationId, bool isChecked)
+    {
+        if (menu.Items
+            .OfType<FrameworkElement>()
+            .FirstOrDefault(item => AutomationProperties.GetAutomationId(item) == automationId) is MenuItem item)
+        {
+            item.IsChecked = isChecked;
+        }
+    }
+
+    /// <summary>Relays one tab's typed input to the other connected SSH tabs not left out.</summary>
+    private void RelayUserInput(SessionView source, string text, bool paste)
+    {
+        if (!_sendToAll || source.LeftOut || !source.IsConnected || source.IsRdp)
+        {
+            return;
+        }
+
+        foreach (IAppTab tab in Tabs)
+        {
+            if (tab is SessionView target && !ReferenceEquals(target, source) &&
+                target.IsConnected && !target.IsRdp && !target.LeftOut)
+            {
+                target.ReceiveOtherInput(text, paste);
+            }
+        }
+    }
+
+    /// <summary>Updates each tab's input mark and `input to N tabs` count.</summary>
+    private void RecomputeInputTargets()
+    {
+        List<SessionView> receivers = _sendToAll
+            ? [.. Tabs.OfType<SessionView>().Where(view => view.IsConnected && !view.IsRdp && !view.LeftOut)]
+            : [];
+        foreach (SessionView view in Tabs.OfType<SessionView>())
+        {
+            bool receives = receivers.Contains(view);
+            view.ReceivesInput = receives;
+            view.SetInputToTabs(receives ? receivers.Count : 0);
+        }
+    }
+
+    /// <summary>Writes the window's tabs, left to right, for the next start (PLAN.md 3.6).</summary>
+    private void RecordTabs()
+    {
+        if (!_tabsRecordable)
+        {
+            return;
+        }
+
+        List<LastTab> records = [];
+        foreach (TabInfo info in TabInfos)
+        {
+            if (info.View is not SessionView view)
+            {
+                continue;
+            }
+
+            string name = view.RecordSessionName;
+            if (name.Length > 0)
+            {
+                records.Add(LastTab.OfSession(name));
+                continue;
+            }
+
+            string target = view.RecordTarget;
+            if (target.Length > 0)
+            {
+                records.Add(LastTab.OfTarget(target, view.RecordRdp));
+            }
+        }
+
+        LastTabs.Write(records);
     }
 
     /// <summary>Tabs appear on Connect: the pending form's view becomes a tab, then connects.</summary>
@@ -946,6 +1101,7 @@ public partial class MainWindow : Window
         Tabs.Move(from, to);
         TabInfos.Move(from, to);
         RequestStripLayout();
+        RecordTabs();
     }
 
     /// <summary>
@@ -998,6 +1154,8 @@ public partial class MainWindow : Window
         }
 
         RequestStripLayout();
+        RecordTabs();
+        RecomputeInputTargets();
 
         if (Tabs.Count == 0)
         {
@@ -1946,14 +2104,15 @@ public partial class MainWindow : Window
         bool find = view?.TerminalShowing == true;
         bool forwards = view?.HasForwardsMenu == true;
         bool sharedForwards = view?.IsSharedShell == true;
-        bool forwardsVisible = forwards || sharedForwards;
+        bool ssh = view is { IsRdp: false };
+        bool sendsInput = view is { IsConnected: true, IsRdp: false };
+        bool canLog = sendsInput;
         bool reset = view?.TerminalShowing == true;
         bool files = view is { CanShareShell: true, TerminalShowing: true };
         bool tab = view is not null;
         bool fileTab = info?.View is FileView;
         bool menuButton = ReferenceEquals(menu.PlacementTarget, TabMenuButton);
         bool hasTab = info?.View is not null;
-
         if (fileTab)
         {
             // A file tab's own menu has only what applies to it (PLAN.md 7.1).
@@ -1963,11 +2122,14 @@ public partial class MainWindow : Window
             ShowTabItem(menu, "TabMenuFind", false);
             ShowTabItem(menu, "TabMenuForwards", false);
             ShowTabItem(menu, "TabMenuFiles", false);
+            ShowTabItem(menu, "TabMenuLog", false);
             ShowTabItem(menu, "TabMenuReset", false);
             ShowTabItem(menu, "TabMenuSeparator1", false);
             ShowTabItem(menu, "TabMenuSeparator2", false);
             ShowTabItem(menu, "TabMenuDuplicate", false);
             ShowTabItem(menu, "TabMenuEditSession", false);
+            ShowTabItem(menu, "TabMenuSendInput", false);
+            ShowTabItem(menu, "TabMenuLeaveOut", false);
             ShowTabItem(menu, "TabMenuClose", true);
             ShowTabItem(menu, "TabMenuSeparator3", menuButton && hasTab);
             ShowTabItem(menu, "TabMenuSettings", menuButton);
@@ -1975,18 +2137,31 @@ public partial class MainWindow : Window
             return;
         }
 
-        ShowTabItem(menu, "TabMenuCopy", copy);
-        ShowTabItem(menu, "TabMenuPaste", paste);
-        ShowTabItem(menu, "TabMenuSelectAll", selectAll);
-        ShowTabItem(menu, "TabMenuFind", find);
-        ShowTabItem(menu, "TabMenuForwards", forwardsVisible);
+        ShowTabItem(menu, "TabMenuCopy", ssh);
+        SetTabItem(menu, "TabMenuCopy", copy, null);
+        ShowTabItem(menu, "TabMenuPaste", ssh);
+        SetTabItem(menu, "TabMenuPaste", paste, null);
+        ShowTabItem(menu, "TabMenuSelectAll", ssh && selectAll);
+        ShowTabItem(menu, "TabMenuFind", ssh && find);
+        ShowTabItem(menu, "TabMenuForwards", ssh);
         SetTabItem(menu, "TabMenuForwards", forwards, sharedForwards ? view!.SharedForwardsOwner : null);
-        ShowTabItem(menu, "TabMenuFiles", files);
-        ShowTabItem(menu, "TabMenuReset", reset);
-        ShowTabItem(menu, "TabMenuSeparator1", (copy || paste || selectAll || find || forwardsVisible || files) && reset);
-        ShowTabItem(menu, "TabMenuSeparator2", copy || paste || selectAll || find || forwardsVisible || files || reset);
+        ShowTabItem(menu, "TabMenuFiles", ssh);
+        SetTabItem(menu, "TabMenuFiles", files, null);
+        ShowTabItem(menu, "TabMenuLog", ssh);
+        SetTabItem(menu, "TabMenuLog", canLog, null);
+        SetTabItemCheck(menu, "TabMenuLog", view?.IsLogging == true);
+        ShowTabItem(menu, "TabMenuReset", ssh && reset);
+        ShowTabItem(menu, "TabMenuSeparator1", ssh && reset);
+        ShowTabItem(menu, "TabMenuSeparator2", ssh || reset);
         ShowTabItem(menu, "TabMenuDuplicate", tab);
-        ShowTabItem(menu, "TabMenuEditSession", tab && !(view!.IsConnecting && !view.HasConnected));
+        ShowTabItem(menu, "TabMenuEditSession", tab);
+        SetTabItem(menu, "TabMenuEditSession", view is not null && !(view.IsConnecting && !view.HasConnected), null);
+        ShowTabItem(menu, "TabMenuSendInput", ssh);
+        SetTabItem(menu, "TabMenuSendInput", sendsInput, null);
+        SetTabItemCheck(menu, "TabMenuSendInput", _sendToAll);
+        ShowTabItem(menu, "TabMenuLeaveOut", ssh);
+        SetTabItem(menu, "TabMenuLeaveOut", sendsInput && _sendToAll, null);
+        SetTabItemCheck(menu, "TabMenuLeaveOut", view?.LeftOut == true);
         ShowTabItem(menu, "TabMenuClose", tab);
         ShowTabItem(menu, "TabMenuSeparator3", menuButton && hasTab);
         ShowTabItem(menu, "TabMenuSettings", menuButton);
@@ -2049,6 +2224,23 @@ public partial class MainWindow : Window
     }
 
     private void TabMenuReset_Click(object sender, RoutedEventArgs e) => ActivateFromMenu(sender)?.ResetScreen();
+
+    private void TabMenuLog_Click(object sender, RoutedEventArgs e) => ActivateFromMenu(sender)?.ToggleLog();
+
+    private void TabMenuSendInput_Click(object sender, RoutedEventArgs e)
+    {
+        _sendToAll = !_sendToAll;
+        RecomputeInputTargets();
+    }
+
+    private void TabMenuLeaveOut_Click(object sender, RoutedEventArgs e)
+    {
+        if (ViewFromMenu(sender) is { } view)
+        {
+            view.LeftOut = !view.LeftOut;
+            RecomputeInputTargets();
+        }
+    }
 
     /// <summary>
     /// The menu's tab, made active first: the items about what a tab shows act on
@@ -2402,6 +2594,7 @@ public partial class MainWindow : Window
             return;
         }
 
+        RecordTabs();
         try
         {
             WindowPlacement.Save(WindowPlacement.FromWindow(this) with

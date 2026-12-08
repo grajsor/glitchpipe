@@ -171,6 +171,9 @@ public partial class SettingsPage : UserControl
         ClickDriftField.Text = settings.ClickDriftPixels.ToString(CultureInfo.InvariantCulture);
         RightClickPastesCheck.IsChecked = settings.RightClickPastes;
         EditMultiLinePasteCheck.IsChecked = settings.EditMultiLinePaste;
+        LogFolderField.Text = settings.LogFolder;
+        LogTimestampsCheck.IsChecked = settings.LogTimestamps;
+        ReopenTabsCheck.IsChecked = settings.ReopenTabs;
         ShowMessage(string.Empty, "Dim");
     }
 
@@ -248,6 +251,9 @@ public partial class SettingsPage : UserControl
             ColorScheme = ColorSchemeCombo.SelectedIndex >= 0 ? (ColorScheme)ColorSchemeCombo.SelectedIndex : ColorScheme.Xterm,
             Bell = BellCombo.SelectedIndex >= 0 ? (Bell)BellCombo.SelectedIndex : Bell.Flash,
             CursorBlink = CursorBlinkCheck.IsChecked == true,
+            LogFolder = LogFolderField.Text.Trim(),
+            LogTimestamps = LogTimestampsCheck.IsChecked == true,
+            ReopenTabs = ReopenTabsCheck.IsChecked == true,
         };
         if (!AppSettings.TryValidate(settings, out string error))
         {
@@ -256,6 +262,7 @@ public partial class SettingsPage : UserControl
                 : error.StartsWith("scrollback", StringComparison.Ordinal) ? ScrollbackLinesField
                 : error.StartsWith("word", StringComparison.Ordinal) ? WordDelimitersField
                 : error.StartsWith("click drift", StringComparison.Ordinal) ? ClickDriftField
+                : error.StartsWith("log folder", StringComparison.Ordinal) ? LogFolderField
                 : TerminalFontSizeField;
             ShowPageOf(field);
             field.Focus();

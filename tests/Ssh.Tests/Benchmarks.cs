@@ -913,9 +913,10 @@ public sealed class Benchmarks
         Directory.CreateDirectory(directory);
         await using AppDriver app = await AppDriver.StartAsync(AppExe, directory);
         _ = await app.ConnectAsync("sshtest@127.0.0.1:2222", keyPath: key);
-        TestContext.WriteLine($"app cipher {app.Text("StatusLine").Split(" · ")[2]}");
+        string[] helpParts = app.Get("StatusLine").Current.HelpText.Split(" · ");
+        TestContext.WriteLine($"app cipher {helpParts[3]}");
         Term page = await app.ActiveTerminalAsync();
-        string grid = app.Text("StatusLine").Split(" · ")[^1];
+        string grid = helpParts[^1];
         TestContext.WriteLine($"app grid {grid}");
 
         // One process: SSH, the bridge and the native terminal.
