@@ -993,6 +993,7 @@ secret.
 | `terminal` | a value of 3.3; missing is `xterm-256color` |
 | `font`, `fontSize` | empty / 0 is the settings page's; else a family name and 6–36 |
 | `startup` | connect at startup (3.6); false when missing |
+| `log` | log this SSH session's output to the log folder (5); false when missing, written only when true |
 | `startupOrder` | this session's place among the startup tabs, 1, 2, 3 …; 0 or missing is no place, and a bad or negative value reads as 0 while the rest of the file is kept (3.6, 5) |
 | `keepAlive`, `compression` | null is the settings page's; else 0–3600 / true or false |
 | `environment`, `forwards` | lines as in 3.4 and 3.5 |
@@ -1006,6 +1007,19 @@ secret.
 | `delegateKerberos` | as in 3.12; false when missing |
 | `protocol` | `ssh` (default when missing) or `rdp` (3.13) |
 | `rdp` | for `rdp` only: the six settings of 3.13; absent for `ssh` |
+
+**Session logs:** a session with `log`, or `Start Logging` in a connected SSH
+tab's menu, writes one file per connection: `<folder>\<name>-<yyyyMMdd-HHmmss>.log`,
+`<name>` being the saved session's name or the host for a typed tab with
+every character Windows cannot use turned into `_`, and a second file in the
+same second getting `-2`, `-3` and so on. Its first line is
+`== <user>@<host>:<port> · started <yyyy-MM-dd HH:mm:ss> ==` and, when it ends
+(Stop Logging, disconnect, tab close or app exit), its last line is
+`== stopped <yyyy-MM-dd HH:mm:ss> ==`. The text is the output as the user
+reads it: escape sequences and C0 controls except tab and line feed removed,
+CR removed, UTF-8 without a BOM; with `logTimestamps` each line starts with
+the time its first character arrived. Flushes when no text has come for a
+second. RDP and file tabs never log.
 
 **Loading and saving:**
 
@@ -1403,6 +1417,8 @@ to `%APPDATA%\ssh\settings.json`:
 | `cursorBlink` | true | whether the cursor blinks; Windows' animation effects off always means steady |
 | `colorScheme` | xterm | the terminal's palette: `xterm`, `campbell`, `oneHalfDark`, `solarizedDark` or `tango`, shown as display names with a 16-colour strip under the `colours` row; a change repaints every open terminal; an unknown value reads as `xterm` and the rest of the file is kept |
 | `bell` | flash | what a bell from the remote does: `off`, `flash`, `beep` or `flashAndBeep`, shown as `off`, `flash`, `beep`, `flash and beep`; a BEL that ends a title, link or DCS string never rings; an unknown value reads as `flash` and the rest of the file is kept |
+| `logFolder` | (empty) | where session logs are written; empty is `Documents\GlitchPipe logs`, made at the first log; a wrong-typed value reads as empty and the rest of the file is kept; a character Windows cannot use is refused on save |
+| `logTimestamps` | false | whether each log line starts with the time its first character arrived |
 | `keepAliveSeconds` | 30 | 0–3600, 0 off |
 | `compression` | false | |
 | `wakeProgram` | (empty) | a program that wakes a host (gowake); it gets `-mac`, `-check-host`, `-check-port` and `-skip-check`; empty sends the packet on this network |
@@ -1548,7 +1564,9 @@ defaults.
   `via jump`/`via proxy` wording, `logging`). The `ToolTip` and UI Automation
   `HelpText` add the key exchange, cipher, host-key algorithm with the **full**
   fingerprint, terminal type and grid size, then the refusal reasons; the
-  visible line stays one row. `· <n> ms` at
+  visible line stays one row. While a log runs the visible line gains
+  ` · logging` and the tooltip ` · logging to <path>`; a log that cannot be
+  written stops and the warning is ` · log not written: <reason>`. `· <n> ms` at
   its right end for a connected SSH tab: the lowest network round trip Windows
   has measured on the connection, which is close to what `ping` says. The
   smoothed round trip, which also counts the time the server holds back its
@@ -1765,7 +1783,8 @@ it. The drawer's filter waits
 A connected SSH tab's menu has `Files (SFTP)`: it opens a tab named `files · <tab's
 title>` beside it, on the same connection (no second login, jump host or 2FA),
 and choosing `Files (SFTP)` again goes to the tab it already has. Its menu has only
-`Close Tab`. The window is two panes, this PC on the left and the server on the
+`Close Tab`. A connected SSH tab's menu also has `Start Logging`, which reads
+`Stop Logging` while a log runs (5). The window is two panes, this PC on the left and the server on the
 right, in the app's cards: each has a 31 px heading (`this PC` / the server's
 host beside its path, on the card's top line) and a list with `name`, `size`
 and `changed`. The server's list also shows `permissions`, and in a wide

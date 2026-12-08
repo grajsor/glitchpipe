@@ -122,6 +122,20 @@ public sealed record AppSettings
     [JsonConverter(typeof(BellConverter))]
     public Bell Bell { get; init; } = Bell.Flash;
 
+    /// <summary>The session logs' folder; empty means <see cref="DefaultLogFolder"/> (PLAN.md 5).</summary>
+    [JsonConverter(typeof(LogFolderConverter))]
+    public string LogFolder { get; init; } = string.Empty;
+
+    /// <summary>Whether each log line starts with the time its first character arrived.</summary>
+    public bool LogTimestamps { get; init; }
+
+    /// <summary>Where logs go when the setting is empty.</summary>
+    public static string DefaultLogFolder =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "GlitchPipe logs");
+
+    /// <summary>The folder a log is written in.</summary>
+    public string EffectiveLogFolder => LogFolder.Trim().Length > 0 ? LogFolder.Trim() : DefaultLogFolder;
+
     public static AppSettings Current { get; private set; } = new();
 
     public static string FilePath =>
@@ -273,13 +287,35 @@ public sealed record AppSettings
 }
 
 /// <summary>
+/// Reads any JSON value as the log folder string: a wrong type reads as the
+/// default and the rest of the file still loads.
+/// </summary>
+internal sealed class LogFolderConverter : JsonConverter<string>
+{
+    public override bool HandleNull => true;
+
+    public override string Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType == JsonTokenType.String)
+        {
+            return reader.GetString() ?? string.Empty;
+        }
+
+        reader.Skip();
+        return string.Empty;
+    }
+
+    public override void Write(Utf8JsonWriter writer, string value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(value);
+}
+
+/// <summary>
 /// <see cref="AppSettings.NeverOfferSave"/> writes a string array and reads
 /// only the strings from whatever is there: a number, null, an object or a
 /// mixed array becomes an empty or partial list instead of failing the whole
 /// settings file (the rest still loads).
 /// </summary>
-internal sealed class NeverOfferSaveConverter : JsonConverter<NeverOfferList>
-{
+internal sealed class NeverOfferSaveConverter : JsonConverter<NeverOfferList>{
     public override bool HandleNull => true;
 
     public override NeverOfferList Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)

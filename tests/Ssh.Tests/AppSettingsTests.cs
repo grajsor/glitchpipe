@@ -133,12 +133,27 @@ public sealed class AppSettingsTests
             Assert.AreEqual(new AppSettings(), AppSettings.Load(), "no file: the defaults");
             Assert.AreEqual("Cascadia Mono", AppSettings.Current.TerminalFont);
             Assert.AreEqual(10, AppSettings.Current.TerminalFontSize);
+            Assert.AreEqual(string.Empty, AppSettings.Current.LogFolder, "logs go to Documents\\GlitchPipe logs by default");
+            Assert.IsFalse(AppSettings.Current.LogTimestamps, "no timestamps by default");
 
-            var chosen = new AppSettings { InterfaceFont = "Consolas", TerminalFont = "Consolas", TerminalFontSize = 14, Editor = @"C:\Tools\edit.exe" };
+            var chosen = new AppSettings
+            {
+                InterfaceFont = "Consolas",
+                TerminalFont = "Consolas",
+                TerminalFontSize = 14,
+                Editor = @"C:\Tools\edit.exe",
+                LogFolder = @"C:\Logs",
+                LogTimestamps = true,
+            };
             AppSettings.Save(chosen);
             Assert.AreEqual(chosen, AppSettings.Load());
             StringAssert.Contains(File.ReadAllText(path), "\"terminalFontSize\": 14");
             StringAssert.Contains(File.ReadAllText(path), "\"editor\": \"C:\\\\Tools\\\\edit.exe\"");
+            StringAssert.Contains(File.ReadAllText(path), "\"logFolder\": \"C:\\\\Logs\"");
+            StringAssert.Contains(File.ReadAllText(path), "\"logTimestamps\": true");
+
+            File.WriteAllText(path, """{ "logFolder": 42, "terminalFont": "Consolas" }""");
+            Assert.AreEqual(new AppSettings { TerminalFont = "Consolas" }, AppSettings.Load(), "a wrong-typed log folder reads as the default and the rest stays");
 
             File.WriteAllText(path, """{ "terminalFont": "Consolas", "terminalFontSize": 99 }""");
             Assert.AreEqual(new AppSettings(), AppSettings.Load(), "an out-of-range size: the defaults");

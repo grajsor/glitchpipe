@@ -489,11 +489,14 @@ public sealed class SavedSessionStoreTests
     public void Advanced_options_round_trip_and_default_to_the_settings()
     {
         var store = Store;
-        SavedSession set = Session() with { KeepAlive = 0, Compression = true, Environment = "LANG=C.UTF-8\nTZ=UTC", Forwards = "L 8080:db:5432\nD 1080", Proxy = "socks5://proxy.lan:1080" };
+        SavedSession set = Session() with { KeepAlive = 0, Compression = true, Environment = "LANG=C.UTF-8\nTZ=UTC", Forwards = "L 8080:db:5432\nD 1080", Proxy = "socks5://proxy.lan:1080", Log = true };
         SavedSession unset = Session(name: "plain");
         store.Save([set, unset]);
         SavedSession[] loaded = store.Load().Sessions.ToArray();
         CollectionAssert.AreEqual(new[] { set, unset }, loaded);
+        string saved = File.ReadAllText(_path);
+        StringAssert.Contains(saved, "\"log\": true", "the logged session writes it");
+        StringAssert.Contains(saved, "\"proxy\": \"socks5://proxy.lan:1080\"");
 
         var settings = new AppSettings { KeepAliveSeconds = 45, Compression = false };
         ConnectOptions own = loaded[0].OptionsWith(settings);

@@ -633,9 +633,11 @@ public sealed class LayoutTests
             app,
             "SettingsDialog",
             "BellCombo", "WordDelimitersField", "ClickDriftField", "RightClickPastesCheck",
-            "EditMultiLinePasteCheck", "ScrollbackLinesField", "ScrollToBottomOnInputCheck");
+            "EditMultiLinePasteCheck", "ScrollbackLinesField", "ScrollToBottomOnInputCheck",
+            "LogFolderField", "LogTimestampsCheck");
         AssertSameWidth(app, Choice, "BellCombo");
         AssertSameWidth(app, Number, "ClickDriftField", "ScrollbackLinesField");
+        AssertSameWidth(app, ValueColumn, "LogFolderField");
         Assert.AreEqual(right, Bounds(app, "DefaultDelimitersButton").Right, scale, "DefaultDelimitersButton ends at the value edge");
         Assert.AreEqual(
             CheckRow * scale,
@@ -1048,7 +1050,7 @@ public sealed class LayoutTests
         AssertStartsAtValueEdge(
             app,
             "ProtocolCombo", "TargetField", "UserField", "AuthCombo", "PasswordField",
-            "TerminalCombo", "FontCombo", "FormName", "FormFolder", "StartupCheck", "JumpCombo",
+            "TerminalCombo", "FontCombo", "FormName", "FormFolder", "StartupCheck", "LogCheck", "JumpCombo",
             "WakeMacField", "WakeWaitField",
             "KeepAliveField", "CompressionCombo", "ProxyField", "ProxyPasswordField", "FormForwardsList",
             "EditForwardsButton", "ForwardsExposure", "X11Field", "EnvironmentField", "LoginCommandsField");

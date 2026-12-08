@@ -171,6 +171,8 @@ public partial class SettingsPage : UserControl
         ClickDriftField.Text = settings.ClickDriftPixels.ToString(CultureInfo.InvariantCulture);
         RightClickPastesCheck.IsChecked = settings.RightClickPastes;
         EditMultiLinePasteCheck.IsChecked = settings.EditMultiLinePaste;
+        LogFolderField.Text = settings.LogFolder;
+        LogTimestampsCheck.IsChecked = settings.LogTimestamps;
         ShowMessage(string.Empty, "Dim");
     }
 
@@ -248,7 +250,18 @@ public partial class SettingsPage : UserControl
             ColorScheme = ColorSchemeCombo.SelectedIndex >= 0 ? (ColorScheme)ColorSchemeCombo.SelectedIndex : ColorScheme.Xterm,
             Bell = BellCombo.SelectedIndex >= 0 ? (Bell)BellCombo.SelectedIndex : Bell.Flash,
             CursorBlink = CursorBlinkCheck.IsChecked == true,
+            LogFolder = LogFolderField.Text.Trim(),
+            LogTimestamps = LogTimestampsCheck.IsChecked == true,
         };
+        char[] invalidFolder = [.. Path.GetInvalidPathChars(), '"'];
+        if (settings.LogFolder.Any(invalidFolder.Contains))
+        {
+            ShowMessage("log folder: contains a character Windows cannot use", "Bad");
+            ShowPageOf(LogFolderField);
+            LogFolderField.Focus();
+            return false;
+        }
+
         if (!AppSettings.TryValidate(settings, out string error))
         {
             ShowMessage(error, "Bad");

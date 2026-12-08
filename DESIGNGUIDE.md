@@ -612,7 +612,8 @@ Catalogue: `08-tab-menu.png`, `09-pill-menu.png`, `14-ended-tab.png`.
 
 The `▾` and a pill's right-click open the same tab menu (section 6); `▾` acts
 on the active tab, a pill's menu on that pill's tab. A connected SSH tab's menu
-adds `Files (SFTP)` after `Forwards…` (7.13).
+adds `Files (SFTP)` after `Forwards…` (7.13), then `Start Logging` (or `Stop
+Logging` while one runs).
 
 ### 7.2 The empty state
 
@@ -643,6 +644,7 @@ Catalogue: `01-new-form.png`, `02-new-advanced-a/b.png`, `03-ssh-edit-a/b.png`,
 │ name        [ nas ]                                       │
 │ folder      [ home ▾ ]                                    │
 │ [x] connect at startup                                    │
+│ [ ] log to file                                           │
 │ [Show Advanced]                                           │
 │ [ Connect ] [Save] [Save & Connect] [Cancel]              │
 │ message line                                              │
@@ -758,7 +760,7 @@ The category list is 152 px wide with a 12 px gap, so the dialog is 164 px
 wider than the connection form; the page keeps the form's 144 + 500 grid and
 its styles, so its labels and values line up with the form's. Only the chosen
 page shows: Appearance (the rows above), Terminal (`COPY AND PASTE`,
-`SCROLLBACK`, `BELL`), Connections (`DEFAULTS`, `WAKE`, `AGENT FORWARDING`),
+`SCROLLBACK`, `BELL`, `LOGS`), Connections (`DEFAULTS`, `WAKE`, `AGENT FORWARDING`),
 Files (the editor) and Startup (`CONNECT AT STARTUP`: the `order` list in the
 drawer's row look with Up, Down and Remove under it, then the `add` row). The
 selected item uses the drawer's selected-row look.
@@ -868,9 +870,10 @@ connected · BUILD_VM_HOST · 12 ms
 ```
 
 The visible line leads with the host (and a non-default port): `connected ·
-BUILD_VM_HOST`, then warnings and details. The tooltip and the UI Automation
-`HelpText` carry the algorithms, the full fingerprint, the terminal type and
-the grid: `connected · BUILD_VM_HOST · mlkem768x25519-sha256 · … · ssh-ed25519
+BUILD_VM_HOST`, then warnings and details; a running log adds ` · logging`.
+The tooltip and the UI Automation `HelpText` carry the algorithms, the full
+fingerprint, the terminal type, the grid and ` · logging to <path>`:
+`connected · BUILD_VM_HOST · mlkem768x25519-sha256 · … · ssh-ed25519
 SHA256:… · xterm-256color · 120×40`.
 
 A **20 px** row with a 3 px top margin and a 14 px right margin (the resize

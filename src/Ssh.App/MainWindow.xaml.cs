@@ -1963,6 +1963,7 @@ public partial class MainWindow : Window
             ShowTabItem(menu, "TabMenuFind", false);
             ShowTabItem(menu, "TabMenuForwards", false);
             ShowTabItem(menu, "TabMenuFiles", false);
+            ShowTabItem(menu, "TabMenuLog", false);
             ShowTabItem(menu, "TabMenuReset", false);
             ShowTabItem(menu, "TabMenuSeparator1", false);
             ShowTabItem(menu, "TabMenuSeparator2", false);
@@ -1982,6 +1983,13 @@ public partial class MainWindow : Window
         ShowTabItem(menu, "TabMenuForwards", forwardsVisible);
         SetTabItem(menu, "TabMenuForwards", forwards, sharedForwards ? view!.SharedForwardsOwner : null);
         ShowTabItem(menu, "TabMenuFiles", files);
+        bool canLog = view is { IsConnected: true, IsRdp: false };
+        ShowTabItem(menu, "TabMenuLog", canLog);
+        if (canLog)
+        {
+            SetTabItemHeader(menu, "TabMenuLog", view!.IsLogging ? "Stop Logging" : "Start Logging");
+        }
+
         ShowTabItem(menu, "TabMenuReset", reset);
         ShowTabItem(menu, "TabMenuSeparator1", (copy || paste || selectAll || find || forwardsVisible || files) && reset);
         ShowTabItem(menu, "TabMenuSeparator2", copy || paste || selectAll || find || forwardsVisible || files || reset);
@@ -2001,6 +2009,17 @@ public partial class MainWindow : Window
             .FirstOrDefault(item => AutomationProperties.GetAutomationId(item) == automationId) is { } element)
         {
             element.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        }
+    }
+
+    /// <summary>Sets one item's header by the AutomationId its XAML carries.</summary>
+    private static void SetTabItemHeader(ContextMenu menu, string automationId, string header)
+    {
+        if (menu.Items
+            .OfType<FrameworkElement>()
+            .FirstOrDefault(item => AutomationProperties.GetAutomationId(item) == automationId) is MenuItem item)
+        {
+            item.Header = header;
         }
     }
 
@@ -2049,6 +2068,8 @@ public partial class MainWindow : Window
     }
 
     private void TabMenuReset_Click(object sender, RoutedEventArgs e) => ActivateFromMenu(sender)?.ResetScreen();
+
+    private void TabMenuLog_Click(object sender, RoutedEventArgs e) => ActivateFromMenu(sender)?.ToggleLog();
 
     /// <summary>
     /// The menu's tab, made active first: the items about what a tab shows act on

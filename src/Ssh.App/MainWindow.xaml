@@ -64,6 +64,9 @@
             <MenuItem Header="Files (SFTP)"
                       Click="TabMenuFiles_Click"
                       automation:AutomationProperties.AutomationId="TabMenuFiles" />
+            <MenuItem Header="Start Logging"
+                      Click="TabMenuLog_Click"
+                      automation:AutomationProperties.AutomationId="TabMenuLog" />
             <Separator automation:AutomationProperties.AutomationId="TabMenuSeparator1" />
             <MenuItem Header="Reset Screen and Scrollback"
                       Click="TabMenuReset_Click"
