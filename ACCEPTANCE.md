@@ -31,7 +31,7 @@ never starts (a locked desktop, where posted mouse input does not reach the
 app) is skipped (Inconclusive, with the reason). Once a drag starts, it is
 checked in full. The drags are on the "By hand" list either way.
 
-The whole suite is 1,079 tests (843 unit and live, 221 acceptance, 15 Windows
+The whole suite is 1,080 tests (844 unit and live, 221 acceptance, 15 Windows
 RDP); `-Full` runs the 221 acceptance ones.
 
 Without `SSH_ACCEPTANCE=1` they are skipped, so a plain `dotnet test` never
@@ -433,7 +433,7 @@ keep your own `known_hosts` untouched, start the exe with
 - [ ] **Settings → Startup with real sessions:** move one up, OK, restart: the tabs open in the new order and the last one is active.
 - [ ] **A reopened typed tab** (reopen on, a typed user@host tab open at close): it comes back as its filled-in form, and Connect asks for what it needs. The fixture has no key for a typed target, so this is checked by hand.
 - [ ] **`printf '\a'` in the active tab:** the tab flashes white over the terminal for about 120 ms, and a background tab that rings shows the bell mark on its pill.
-- [ ] **`beep` (or `flash and beep`) in Settings:** a bell sounds a short generated tone, not a Windows sound; `off` does neither the flash nor the tone.
+- [ ] **`beep` (or `flash and beep`) in Settings:** a bell sounds a short generated tone, not a Windows sound; `off` does neither the flash nor the tone. The tone follows `tone` and `length`, and `Play` sounds them before saving.
 - [ ] **A bell while the app is behind another window:** its taskbar button flashes until the window comes forward.
 - [ ] **Paste a password at `Password:`** (a password manager): the whole line is taken, Enter submits it, it logs on, and nothing of it is shown in the terminal.
 - [ ] **F4 with an empty `editor` setting:** on a server `.txt` the copy opens in Windows' app for the type, and a file type Windows has no app for opens in Notepad; a save reaches the server.

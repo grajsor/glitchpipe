@@ -1338,6 +1338,32 @@ public sealed partial class AcceptanceTests
             AppDriver.Click(app.Pills()[0]);
             await WaitActiveAsync(app, first);
             await AppDriver.WaitAsync(() => app.Pills()[0].Current.ItemStatus == "on", Short, "looking clears the bell");
+            await first.CtrlAsync('c'); // end the tput sequence's sleep before typing at the prompt
+
+            // The tone and its length are settings; Play sounds the typed values.
+            await app.OpenSettingsAsync();
+            app.SelectCombo("BellCombo", "beep");
+            app.SetValue("BellToneField", "440");
+            app.SetValue("BellLengthField", "300");
+            app.Invoke("PlayBellToneButton");
+            await AppDriver.WaitAsync(
+                () => File.Exists(bellTrace) && File.ReadAllText(bellTrace).Contains("bell settings · play 440 Hz 300 ms", StringComparison.Ordinal),
+                Short,
+                "Play sounds the typed values");
+            app.Invoke("OkSettingsButton");
+            await AppDriver.WaitAsync(() => !app.IsShown("SettingsCard"), Short, "the settings card closes");
+            using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SettingsPath)))
+            {
+                Assert.AreEqual(440, document.RootElement.GetProperty("bellToneHertz").GetInt32(), "the tone's pitch is saved");
+                Assert.AreEqual(300, document.RootElement.GetProperty("bellToneMilliseconds").GetInt32(), "the tone's length is saved");
+                Assert.AreEqual("beep", document.RootElement.GetProperty("bell").GetString(), "the bell is beep");
+            }
+
+            await first.RunAsync("printf '\\a'");
+            await AppDriver.WaitAsync(
+                () => File.ReadAllText(bellTrace).Contains(" · beep 440 Hz 300 ms", StringComparison.Ordinal),
+                Short,
+                "a bell sounds the saved tone");
 
             // + opens the dialog; no unconnected tab is made.
             app.Invoke("NewTabButton");
@@ -2356,14 +2382,38 @@ public sealed partial class AcceptanceTests
         // Defaults fills the built-in values but writes nothing; Cancel closes
         // without saving, so the saved 40 is untouched.
         await app.OpenSettingsAsync();
+        app.SetValue("BellToneField", "440");
+        app.SetValue("BellLengthField", "300");
         app.Invoke("DefaultsSettingsButton");
         Assert.AreEqual("5", app.Value("ClickDriftField"), "Defaults fills the built-in click drift");
+        Assert.AreEqual("800", app.Value("BellToneField"), "Defaults fills the built-in tone");
+        Assert.AreEqual("120", app.Value("BellLengthField"), "and its length");
         Assert.AreEqual(string.Empty, app.Value("LogFolderField"), "Defaults empties the log folder");
         Assert.AreEqual(ToggleState.Off, ToggleOf(app, "LogTimestampsCheck"), "Defaults unticks timestamps");
         Assert.AreEqual(40, SavedClickDrift(app), "Defaults writes nothing");
         app.Invoke("CancelSettingsButton");
         await AppDriver.WaitAsync(() => !app.IsShown("SettingsCard"), Short, "the card to close after Cancel");
         Assert.AreEqual(40, SavedClickDrift(app), "Cancel writes nothing");
+
+        // A refused tone keeps the card open, switches to Terminal and focuses the field.
+        await app.OpenSettingsAsync();
+        // Play refuses a bad length as Save would: the message and the field.
+        app.SetValue("BellLengthField", "5");
+        app.SetValue("BellToneField", "800");
+        Assert.IsFalse(app.Get("BellLengthField").Current.HasKeyboardFocus, "the length isn't focused before Play");
+        app.Invoke("PlayBellToneButton");
+        await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "bell length must be 20–1000 ms", Short, "Play refuses a bad length");
+        await app.WaitFocusAsync("BellLengthField", "Play's refusal focuses the length");
+        app.SetValue("BellLengthField", "120");
+        app.SetValue("BellToneField", "99");
+        app.Invoke("SettingsPageAppearance");
+        Assert.IsFalse(app.IsShown("BellToneField"), "the tone is on the Terminal page");
+        app.Invoke("OkSettingsButton");
+        await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "bell tone must be 200–4000 Hz", Short, "the tone's refusal");
+        await app.WaitFocusAsync("BellToneField", "a refused tone selects its page and its field");
+        app.SetValue("BellToneField", "800");
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(() => !app.IsShown("SettingsCard"), Short, "the tone's card closes");
 
         // A refused value keeps the card open, with its message and the field.
         await app.OpenSettingsAsync();

@@ -1399,7 +1399,8 @@ list and a 12 px gap, then the form's 144 + 500 grid — with its styles; the
 main window takes no input while it is open. The categories are **Appearance**
 (interface font, terminal font and size, tab title, colours and their swatches,
 tab font and width, cursor shape and blink), **Terminal** (`COPY AND PASTE`,
-`SCROLLBACK`, `BELL`), **Connections** (`DEFAULTS`, `WAKE`, `AGENT FORWARDING`),
+`SCROLLBACK`, `BELL` — the bell, its tone's pitch and length, and `Play`,
+which sounds the typed values without saving them), **Connections** (`DEFAULTS`, `WAKE`, `AGENT FORWARDING`),
 **Files** (the editor) and **Startup** (the sessions that connect at startup,
 in their order); only the chosen page shows. The first open in a run
 shows Appearance; later opens show the page that was showing when Settings last
@@ -1429,6 +1430,8 @@ to `%APPDATA%\ssh\settings.json`:
 | `cursorBlink` | true | whether the cursor blinks; Windows' animation effects off always means steady |
 | `colorScheme` | xterm | the terminal's palette: `xterm`, `campbell`, `oneHalfDark`, `solarizedDark` or `tango`, shown as display names with a 16-colour strip under the `colours` row; a change repaints every open terminal; an unknown value reads as `xterm` and the rest of the file is kept |
 | `bell` | flash | what a bell from the remote does: `off`, `flash`, `beep` or `flashAndBeep`, shown as `off`, `flash`, `beep`, `flash and beep`; a BEL that ends a title, link or DCS string never rings; an unknown value reads as `flash` and the rest of the file is kept |
+| `bellToneHertz` | 800 | the pitch of the bell's tone, 200–4000 Hz |
+| `bellToneMilliseconds` | 120 | its length, 20–1000 ms; a bell rings at most once per 500 ms or once per tone, whichever is longer |
 | `logFolder` | (empty) | where session logs are written; empty is `Documents\GlitchPipe logs`, made at the first log; a wrong-typed value reads as empty and the rest of the file is kept; a character Windows cannot use is refused on save |
 | `logTimestamps` | false | whether each log line starts with the time its first character arrived |
 | `reopenTabs` | false | reopen the tabs recorded in `tabs.json` after the startup sessions (3.6); the file is kept either way |
@@ -1442,6 +1445,11 @@ to `%APPDATA%\ssh\settings.json`:
 | `editMultiLinePaste` | true | a paste with a line break opens the paste box first |
 | `scrollbackLines` | 10,000 | history lines for terminals created after saving; 1,000–32,000 (the control keeps 32,767 rows including the visible ones), open tabs keep theirs; a stored larger value loads as 32,000 |
 | `scrollToBottomOnInput` | true | a typed key or a paste jumps to the bottom; applies to every tab at once |
+
+A number outside its range in `settings.json`, or a file that does not parse,
+means the defaults for every setting (a `scrollbackLines` above the cap is the
+one exception: it loads as the cap). An unknown word in a choice setting reads
+as that setting's default and keeps the rest of the file, as its row says.
 
 The window's normal bounds and maximized state live in
 `%APPDATA%\ssh\window.json`, not in `settings.json`: they are state, not a

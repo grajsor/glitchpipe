@@ -155,6 +155,8 @@ public partial class SettingsPage : UserControl
         TabTitleCombo.SelectedIndex = (int)settings.TabTitle;
         ColorSchemeCombo.SelectedIndex = (int)settings.ColorScheme;
         BellCombo.SelectedIndex = (int)settings.Bell;
+        BellToneField.Text = settings.BellToneHertz.ToString(CultureInfo.InvariantCulture);
+        BellLengthField.Text = settings.BellToneMilliseconds.ToString(CultureInfo.InvariantCulture);
         Fill(TabFontCombo, settings.TabFont, InstalledFonts.All);
         TabFontWidthCombo.SelectedIndex = (int)settings.TabFontWidth;
         CursorShapeCombo.SelectedIndex = (int)settings.CursorShape;
@@ -207,6 +209,30 @@ public partial class SettingsPage : UserControl
 
     private void Cancel_Click(object sender, RoutedEventArgs e) => CloseRequested?.Invoke();
 
+    /// <summary>Sounds the typed tone and length without saving them; a refused value is shown as Save shows it.</summary>
+    private void PlayBellTone_Click(object sender, RoutedEventArgs e)
+    {
+        var typed = AppSettings.Current with
+        {
+            BellToneHertz = int.TryParse(BellToneField.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int hertz)
+                ? hertz
+                : -1,
+            BellToneMilliseconds = int.TryParse(BellLengthField.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int milliseconds)
+                ? milliseconds
+                : -1,
+        };
+        if (!AppSettings.TryValidate(typed, out string error))
+        {
+            ShowMessage(error, "Bad");
+            Control field = error.StartsWith("bell tone", StringComparison.Ordinal) ? BellToneField : BellLengthField;
+            ShowPageOf(field);
+            field.Focus();
+            return;
+        }
+
+        BellSignal.PlayTone(typed.BellToneHertz, typed.BellToneMilliseconds);
+    }
+
     /// <summary>Fills the form with the built-in values; nothing is written until Apply or OK.</summary>
     private void Defaults_Click(object sender, RoutedEventArgs e)
     {
@@ -250,6 +276,12 @@ public partial class SettingsPage : UserControl
             CursorShape = CursorShapeCombo.SelectedIndex >= 0 ? (CursorShape)CursorShapeCombo.SelectedIndex : CursorShape.Block,
             ColorScheme = ColorSchemeCombo.SelectedIndex >= 0 ? (ColorScheme)ColorSchemeCombo.SelectedIndex : ColorScheme.Xterm,
             Bell = BellCombo.SelectedIndex >= 0 ? (Bell)BellCombo.SelectedIndex : Bell.Flash,
+            BellToneHertz = int.TryParse(BellToneField.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int bellHertz)
+                ? bellHertz
+                : -1,
+            BellToneMilliseconds = int.TryParse(BellLengthField.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int bellMilliseconds)
+                ? bellMilliseconds
+                : -1,
             CursorBlink = CursorBlinkCheck.IsChecked == true,
             LogFolder = LogFolderField.Text.Trim(),
             LogTimestamps = LogTimestampsCheck.IsChecked == true,
@@ -262,6 +294,8 @@ public partial class SettingsPage : UserControl
                 : error.StartsWith("scrollback", StringComparison.Ordinal) ? ScrollbackLinesField
                 : error.StartsWith("word", StringComparison.Ordinal) ? WordDelimitersField
                 : error.StartsWith("click drift", StringComparison.Ordinal) ? ClickDriftField
+                : error.StartsWith("bell tone", StringComparison.Ordinal) ? BellToneField
+                : error.StartsWith("bell length", StringComparison.Ordinal) ? BellLengthField
                 : error.StartsWith("log folder", StringComparison.Ordinal) ? LogFolderField
                 : TerminalFontSizeField;
             ShowPageOf(field);

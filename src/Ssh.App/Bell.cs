@@ -25,13 +25,12 @@ public enum Bell
 /// <summary>
 /// The bell's actions: a white flash over the terminal, a short generated tone,
 /// the taskbar button when the app is behind another window, and the test trace
-/// (PLAN.md 6/7). Flash and beep are throttled to one each per 500 ms.
+/// (PLAN.md 6/7). Flash and beep are throttled to one each per 500 ms; the beep
+/// also waits for its tone to finish.
 /// </summary>
 public static class BellSignal
 {
     private const int ThrottleMilliseconds = 500;
-    private const int ToneMilliseconds = 120;
-    private const int ToneHertz = 800;
     private const int SampleRate = 44100;
 
     private static readonly Lock Gate = new();
@@ -39,7 +38,11 @@ public static class BellSignal
     private static long _lastFlash;
     private static long _lastBeep;
     private static byte[]? _tone;
+    private static int _toneHertz;
+    private static int _toneMilliseconds;
     private static SoundPlayer? _player;
+    private static int _playerHertz;
+    private static int _playerMilliseconds;
 
     /// <summary>
     /// Does the setting's actions for one bell: the mark is the tab's own (the
@@ -59,6 +62,8 @@ public static class BellSignal
         }
 
         Bell setting = AppSettings.Current.Bell;
+        int hertz = AppSettings.Current.BellToneHertz;
+        int milliseconds = AppSettings.Current.BellToneMilliseconds;
         if (setting == Bell.Off)
         {
             return;
@@ -66,16 +71,17 @@ public static class BellSignal
 
         long now = Environment.TickCount64;
         if (setting is Bell.Flash or Bell.FlashAndBeep && active &&
-            window.WindowState != WindowState.Minimized && Take(ref _lastFlash, now))
+            window.WindowState != WindowState.Minimized && Take(ref _lastFlash, now, ThrottleMilliseconds))
         {
             Flash(tab);
             Trace(tab, "flash");
         }
 
-        if (setting is Bell.Beep or Bell.FlashAndBeep && Take(ref _lastBeep, now))
+        if (setting is Bell.Beep or Bell.FlashAndBeep &&
+            Take(ref _lastBeep, now, Math.Max(ThrottleMilliseconds, milliseconds)))
         {
-            Play();
-            Trace(tab, "beep");
+            Play(hertz, milliseconds);
+            Trace(tab, $"beep {hertz} Hz {milliseconds} ms");
         }
 
         if (!IsForeground(window))
@@ -85,18 +91,18 @@ public static class BellSignal
         }
     }
 
-    /// <summary>The 800 Hz, 120 ms, 16-bit mono WAV, built once.</summary>
-    internal static byte[] Tone()
+    /// <summary>The 16-bit mono WAV for that pitch and length, built again when the pair changes.</summary>
+    internal static byte[] Tone(int hertz, int milliseconds)
     {
         lock (Gate)
         {
-            if (_tone is { } cached)
+            if (_tone is { } cached && _toneHertz == hertz && _toneMilliseconds == milliseconds)
             {
                 return cached;
             }
 
             const int fade = SampleRate * 5 / 1000;
-            int samples = SampleRate * ToneMilliseconds / 1000;
+            int samples = SampleRate * milliseconds / 1000;
             int dataLength = samples * 2;
             var wav = new byte[44 + dataLength];
             Span<byte> span = wav;
@@ -118,20 +124,22 @@ public static class BellSignal
                 double envelope = i < fade ? (double)i / fade
                     : i >= samples - fade ? (double)(samples - 1 - i) / fade
                     : 1.0;
-                short value = (short)(Math.Sin(2 * Math.PI * ToneHertz * i / SampleRate) * 16383 * envelope);
+                short value = (short)(Math.Sin(2 * Math.PI * hertz * i / SampleRate) * 16383 * envelope);
                 BinaryPrimitives.WriteInt16LittleEndian(span[(44 + (i * 2))..], value);
             }
 
             _tone = wav;
+            _toneHertz = hertz;
+            _toneMilliseconds = milliseconds;
             return wav;
         }
     }
 
-    private static bool Take(ref long last, long now)
+    private static bool Take(ref long last, long now, int throttleMilliseconds)
     {
         lock (Gate)
         {
-            if (now - last < ThrottleMilliseconds)
+            if (now - last < throttleMilliseconds)
             {
                 return false;
             }
@@ -139,6 +147,21 @@ public static class BellSignal
             last = now;
             return true;
         }
+    }
+
+    /// <summary>
+    /// Sounds the settings page's tone (not throttled), or with
+    /// <c>SSH_BELL_TRACE</c> records what would have sounded.
+    /// </summary>
+    public static void PlayTone(int hertz, int milliseconds)
+    {
+        if (TracePath is not null)
+        {
+            AppendTrace($"bell settings · play {hertz} Hz {milliseconds} ms");
+            return;
+        }
+
+        Play(hertz, milliseconds);
     }
 
     /// <summary>A white 25 % popup over the terminal for 120 ms: its own window, over the HWND.</summary>
@@ -175,7 +198,7 @@ public static class BellSignal
         timer.Start();
     }
 
-    private static void Play()
+    private static void Play(int hertz, int milliseconds)
     {
         if (TracePath is not null)
         {
@@ -184,7 +207,13 @@ public static class BellSignal
 
         try
         {
-            _player ??= new SoundPlayer(new MemoryStream(Tone()));
+            if (_player is null || _playerHertz != hertz || _playerMilliseconds != milliseconds)
+            {
+                _player = new SoundPlayer(new MemoryStream(Tone(hertz, milliseconds)));
+                _playerHertz = hertz;
+                _playerMilliseconds = milliseconds;
+            }
+
             _player.Play();
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
@@ -218,7 +247,10 @@ public static class BellSignal
         return hwnd != IntPtr.Zero && GetForegroundWindow() == hwnd;
     }
 
-    private static void Trace(SessionView tab, string action)
+    private static void Trace(SessionView tab, string action) =>
+        AppendTrace($"bell {tab.TabTitle} · {action}");
+
+    private static void AppendTrace(string line)
     {
         if (TracePath is not { Length: > 0 } path)
         {
@@ -227,7 +259,7 @@ public static class BellSignal
 
         try
         {
-            File.AppendAllText(path, $"bell {tab.TabTitle} · {action}{Environment.NewLine}");
+            File.AppendAllText(path, line + Environment.NewLine);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

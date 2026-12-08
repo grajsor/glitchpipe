@@ -282,6 +282,38 @@
                                 <ComboBoxItem Content="flash and beep" />
                             </ComboBox>
                         </DockPanel>
+                        <DockPanel Style="{StaticResource FormRow}">
+                            <TextBlock Text="tone" Style="{StaticResource FormLabel}" />
+                            <StackPanel Orientation="Horizontal">
+                                <TextBox x:Name="BellToneField"
+                                         Width="{StaticResource NumberWidth}"
+                                         ToolTip="the pitch of the bell's tone"
+                                         automation:AutomationProperties.Name="Bell tone hertz"
+                                         automation:AutomationProperties.AutomationId="BellToneField" />
+                                <TextBlock x:Name="BellToneHint"
+                                           Text="Hz"
+                                           Style="{StaticResource FieldHint}"
+                                           automation:AutomationProperties.AutomationId="BellToneHint" />
+                                <Button x:Name="PlayBellToneButton"
+                                        Content="Play"
+                                        Margin="8,0,0,0"
+                                        VerticalAlignment="Center"
+                                        Click="PlayBellTone_Click"
+                                        automation:AutomationProperties.Name="Play bell tone"
+                                        automation:AutomationProperties.AutomationId="PlayBellToneButton" />
+                            </StackPanel>
+                        </DockPanel>
+                        <DockPanel Style="{StaticResource FormRow}">
+                            <TextBlock Text="length" Style="{StaticResource FormLabel}" />
+                            <StackPanel Orientation="Horizontal">
+                                <TextBox x:Name="BellLengthField"
+                                         Width="{StaticResource NumberWidth}"
+                                         ToolTip="how long the bell's tone lasts"
+                                         automation:AutomationProperties.Name="Bell tone milliseconds"
+                                         automation:AutomationProperties.AutomationId="BellLengthField" />
+                                <TextBlock Text="ms" Style="{StaticResource FieldHint}" />
+                            </StackPanel>
+                        </DockPanel>
 
                         <TextBlock Text="LOGS" Style="{StaticResource SectionHeading}" />
                         <DockPanel Style="{StaticResource FormRow}">

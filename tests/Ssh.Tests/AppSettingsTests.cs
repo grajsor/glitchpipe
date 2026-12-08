@@ -225,17 +225,21 @@ public sealed class AppSettingsTests
         Assert.AreEqual(CursorShape.Block, defaults.CursorShape, "today's cursor is a block");
         Assert.IsTrue(defaults.CursorBlink, "and it blinks");
         Assert.AreEqual(Bell.Flash, defaults.Bell, "the bell flashes by default");
+        Assert.AreEqual(800, defaults.BellToneHertz, "the tone is 800 Hz by default");
+        Assert.AreEqual(120, defaults.BellToneMilliseconds, "and 120 ms");
 
         string path = Path.Combine(Path.GetTempPath(), "ssh-settings-" + Guid.NewGuid().ToString("N") + ".json");
         string? before = Environment.GetEnvironmentVariable("SSH_SETTINGS");
         Environment.SetEnvironmentVariable("SSH_SETTINGS", path);
         try
         {
-            var chosen = new AppSettings { CursorShape = CursorShape.Bar, CursorBlink = false, Bell = Bell.FlashAndBeep };
+            var chosen = new AppSettings { CursorShape = CursorShape.Bar, CursorBlink = false, Bell = Bell.FlashAndBeep, BellToneHertz = 440, BellToneMilliseconds = 300 };
             AppSettings.Save(chosen);
             Assert.AreEqual(chosen, AppSettings.Load());
             string json = File.ReadAllText(path);
             StringAssert.Contains(json, @"""bell"": ""flashAndBeep""", "the bell is written as a word");
+            StringAssert.Contains(json, "\"bellToneHertz\": 440", "the tone's pitch is written");
+            StringAssert.Contains(json, "\"bellToneMilliseconds\": 300", "the tone's length is written");
             StringAssert.Contains(json, "\"cursorShape\": \"bar\"", "written as a word");
             StringAssert.Contains(json, "\"cursorBlink\": false");
 
@@ -244,6 +248,17 @@ public sealed class AppSettingsTests
             Assert.AreEqual(CursorShape.Block, loaded.CursorShape, "an unknown shape reads as the default");
             Assert.IsFalse(loaded.CursorBlink, "the rest of the file is kept");
             Assert.AreEqual(Bell.Flash, loaded.Bell, "an unknown bell reads as flash");
+
+            Assert.IsFalse(AppSettings.TryValidate(new AppSettings { BellToneHertz = 199 }, out string lowTone), "199 Hz is refused");
+            Assert.AreEqual("bell tone must be 200–4000 Hz", lowTone, "the tone's refusal");
+            Assert.IsFalse(AppSettings.TryValidate(new AppSettings { BellToneHertz = 4001 }, out string highTone), "4001 Hz is refused");
+            Assert.AreEqual("bell tone must be 200–4000 Hz", highTone, "the tone's refusal");
+            Assert.IsFalse(AppSettings.TryValidate(new AppSettings { BellToneMilliseconds = 19 }, out string shortTone), "19 ms is refused");
+            Assert.AreEqual("bell length must be 20–1000 ms", shortTone, "the length's refusal");
+            Assert.IsFalse(AppSettings.TryValidate(new AppSettings { BellToneMilliseconds = 1001 }, out string longTone), "1001 ms is refused");
+            Assert.AreEqual("bell length must be 20–1000 ms", longTone, "the length's refusal");
+            Assert.IsTrue(AppSettings.TryValidate(new AppSettings { BellToneHertz = 200, BellToneMilliseconds = 20 }, out _), "the low ends are accepted");
+            Assert.IsTrue(AppSettings.TryValidate(new AppSettings { BellToneHertz = 4000, BellToneMilliseconds = 1000 }, out _), "the high ends are accepted");
         }
         finally
         {
