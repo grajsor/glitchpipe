@@ -449,6 +449,81 @@ plain text and 2 % on colour — because the WSL server's pseudo-terminal, SSH
 and the wire are the limit. The new build's median client CPU on plain is
 lower (1.42 s against 2.58 s), with a wide run-to-run spread on both.
 
+## End to end, 8 December 2026
+
+This app only, three fresh runs of `Terminal_this_app` and
+`Terminal_keystroke_echo_latency`. **The other clients were not re-run this
+round**: every comparison row elsewhere in this file is still the November
+one.
+
+The conditions, on the same machine and fixture the 29 Nov run used:
+
+- commit `1c422f8` (`bench-rerun`, master `d53e729` plus the plan);
+- AMD Ryzen 7 9800X3D (8 cores, 16 threads);
+- Windows NT 10.0.26300.0, 26H2, build 26300, display scale 125 %
+  (`AppliedDPI` 120), terminal grid 156×50;
+- WSL's `tests/sshd/up.sh`, sshd on 127.0.0.1:2222, not the container;
+- cipher `aes256-gcm@openssh.com`, the app's default on this CPU;
+- nothing else heavy ran: no gate, no other test run, no build;
+- the published `Ssh.App.exe` from the same commit (SHA-256 `820dc839…`).
+
+The benchmark's connect step was adapted to the post-29-Nov UI: the host-key
+question is now asked in the tab's terminal, not the connect dialog, so the
+test answers `Accept and save? (y/n):` there. What is measured and how it is
+timed are unchanged.
+
+| | Plain 96 MB | MB/s | CPU | Peak | Colour 21 MB | MB/s | CPU | Peak |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Run 1 | 1.79 s | 53.7 | 2.55 s | 280 MB | 0.27 s | 78.7 | 0.55 s | 280 MB |
+| Run 2 | 1.79 s | 53.5 | 1.09 s | 283 MB | 0.26 s | 80.2 | 0.58 s | 259 MB |
+| Run 3 | 1.86 s | 51.7 | 2.31 s | 281 MB | 0.28 s | 75.8 | 0.56 s | 284 MB |
+| **8 Dec median** | **1.79 s** | **53.5** | **2.31 s** | **281 MB** | **0.27 s** | **78.7** | **0.56 s** | **280 MB** |
+| 29 Nov median | 1.91 s | 50.2 | 1.42 s | 271 MB | 0.23 s | 93.3 | 0.34 s | 258 MB |
+| **difference** | **−6.3 %** | **+6.6 %** | ranges overlap | **+3.7 %** | **+17.4 %** | **−15.6 %** | touch at 0.55 s | **+8.5 %** |
+
+Keystroke echo, the app's own clock (key sent → echo parsed by the control):
+
+| | Median | p90 |
+|---|---:|---:|
+| Run 1 | 0.53 ms | 0.68 ms |
+| Run 2 | 0.53 ms | 0.66 ms |
+| Run 3 | 0.56 ms | 0.70 ms |
+| **8 Dec median** | **0.53 ms** | **0.66 ms** |
+| 29 Nov median | 0.61 ms | 0.75 ms |
+| **difference** | **−13.1 %** | **−12.0 %** |
+
+**Throughput.** Plain text moved from 50.2 to 53.5 MB/s (+6.6 %) and the
+96 MB transfer from 1.91 to 1.79 s (−6.3 %). Colour moved the other way:
+93.3 → 78.7 MB/s (−15.6 %), 0.23 → 0.27 s (+17.4 %). The plain gain is most
+likely the paced shell window since 29 Nov (a 1 MiB channel window reopened as
+the terminal reads, instead of pausing SSH.NET's receive thread), which keeps
+more in flight. The colour loss comes with more client CPU (0.55–0.58 s
+against 0.33–0.55 s), so client-side work per colour chunk is the most likely
+cause; the colour run lasts only 0.27 s, so run noise is not excluded. There
+are no `BENCH |   by process:` lines to separate the work: fkshh is one
+process.
+
+**Memory.** The plain peak is 281 MB against 271 (+3.7 %) and colour 280
+against 258 (+8.5 %). The app has grown since 29 Nov (file tab, logging,
+bell), and the peak moved with it. All six transfers run in one app process,
+and the working set the plain runs reached is still there when colour starts,
+so colour's 280 MB is the same floor rather than a colour-specific cost; on
+29 Nov the colour peak happened to be below the plain one.
+
+**CPU.** Plain text used 1.09–2.55 s against 1.22–2.36 s on 29 Nov: the
+ranges overlap, so these three runs cannot rank the two builds, and the
+medians (2.31 against 1.42 s) are not a measured change either way. Colour
+used 0.55–0.58 s against 0.33–0.55 s: today's range touches the old one only
+at 0.55 s. The colour transfer is about a quarter of a second, close to the
+~15 ms CPU-time resolution, so that column is rough.
+
+**Echo.** The in-app median is 0.53 ms against 0.61 (−13.1 %) and p90 0.66
+against 0.75 (−12.0 %). The three runs agree (0.53, 0.53, 0.56 ms), so the
+echo is faster today rather than noisier. The clock covers key sent → echo
+parsed by the control; the paced shell window and the UI redo are the changes
+since 29 Nov. The UI Automation upper bound (2.2 ms median) is not in the
+29 Nov table, so it is not compared here.
+
 ## Caveats
 
 - **One machine, localhost.** The server runs in WSL on the same PC and
