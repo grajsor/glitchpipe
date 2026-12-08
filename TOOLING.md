@@ -1097,6 +1097,97 @@ the run, its log and its timings stay in Forgejo's run list, with the zip
   `(Get-ScheduledTask -TaskName shh-gate).State` before starting anything by
   hand.
 
+## How the app works inside
+
+**The terminal is the Windows Terminal control.** Microsoft.Terminal.Wpf, the
+WPF control from the Windows Terminal codebase, with its native VT parser and
+renderer, built from microsoft/terminal at the stable release `v1.25.3131.0`
+with a small patch (`external/terminal/fkshh.patch`). Both DLLs, the managed
+wrapper and the native control, are committed in `external/terminal/bin` with
+their SHA-256 sums, so a normal build needs no C++ tools and no package;
+`TerminalBridgeTests.Terminal_binaries_are_our_own_build` checks the shipped
+files against the sums and that the patch's exports are there, and
+`check-updates.ps1` says when Microsoft releases a newer version. It is
+Windows Terminal's own parser and renderer in one process
+([documentation/BENCHMARKS.md](documentation/BENCHMARKS.md)).
+
+**What the control does not do, and the app does** (`TerminalBridge.cs`,
+`SessionView.FilterTerminalMessage`):
+- **Modes:** the app tracks the program's terminal modes from the output
+  stream (mouse tracking and encoding, bracketed paste, the alternate screen,
+  a cursor reset) and sees every mouse message for the terminal window before
+  the control does.
+- **Mouse reporting:** programs that enabled it get the events.
+- **Paste:** right-click and `Ctrl+Shift+V` paste through the app, with
+  bracketed-paste markers when the program asked for them. The clipboard is
+  filtered like Windows Terminal (C0/C1 controls and DEL except tab/CR/LF, LF
+  folded to CR), so pasted text cannot carry an escape or a marker.
+- **Copy gestures:** the control has no word-delimiter setting and only hands
+  out its selection, so for a word the app selects the clicked row with posted
+  mouse messages, reads it back and splits it at the delimiters.
+- **Shift with mouse reporting on:** Shift bypasses reporting, so the control
+  selects. It reads the physical Shift key for this, so the tests cannot check
+  it.
+
+**Output path.** The session's reader thread drains SSH.NET's `ShellStream`
+and hands the text straight to the control, which parses it synchronously on
+that thread: that is the backpressure. A shell's channel window is 1 MiB and
+is reopened only as the terminal reads (the SSH.NET patch), so a slow terminal
+slows only its own shell and leaves the connection's other channels running
+(PLAN.md 6). Endless output (`yes`) holds memory flat, and `Ctrl+C` reaches
+the prompt in about 110 ms.
+
+**Cipher order.** Only the order of the allow-list follows the CPU. With AES
+instructions AES-256-GCM goes first: SSH.NET needs 0.55 s instead of ~1.1 s for
+96 MB, and the server saves too. Without them ChaCha20 goes first.
+
+**Terminal colours are not design tokens.** The interface uses the palette in
+`Theme.xaml`. The terminal uses the colour scheme setting (`xterm` by
+default), set in `SessionView.MakeTheme`; the acceptance tests check all 16
+colours, the 256 cube and grey ramp and 24-bit colours pixel by pixel.
+
+**Memory with tabs.** Each tab owns one native terminal. Inactive tabs are
+hidden, not destroyed, so their scrollback and programs survive. Five
+connected tabs running `top` use about 264 MB, all in one process.
+
+**SSH.NET with a patch.** SSH.NET has neither GSS-API nor agent or X11
+forwarding, and keeps what they would need internal.
+`external/sshnet/build.ps1` fetches upstream's 2026.0.1 tag by commit, applies
+`external/sshnet/fkshh.patch` and packs `SSH.NET 2026.0.1-fkshh.16` into
+`external/sshnet/packages` (gitignored), which `nuget.config` makes the only
+source for SSH.NET. The patch's parts are listed under [Build](#build). A
+change to the patch needs a new version there and in `Ssh.App.csproj`, because
+NuGet caches packages by version. On Windows the Kerberos tokens come from
+SSPI through `NegotiateAuthentication` (`Kerberos.cs`).
+
+**Environment variables need SSH.NET's internals.** SSH.NET has no public
+`env` request, and an OpenSSH server only accepts `env` before the shell
+request. `Session.OpenShellWithEnvironment` therefore drives the library's own
+channel through `ShellStream`'s non-public constructor: open, pty, `env`
+(`COLORTERM=truecolor`, then the session's variables), shell. If those
+internals move, it falls back to the public `CreateShellStream`; the shell
+still opens, only the variables are missing.
+
+**Telling an exit from a loss.** SSH.NET raises `ShellStream.Closed` only for
+the server's channel close, never for a broken connection, so that is the
+signal. After an `exit` OpenSSH drops TCP at once and SSH.NET raises `Closed`
+on another thread, so `Session` waits up to 500 ms for it before calling the
+end a loss.
+
+**Reconnect keeps the scrollback in place.** Resetting the scroll region homes
+the cursor, and leaving the alternate screen restores a saved cursor even when
+none was saved; the reset after a disconnect therefore saves and restores the
+cursor around the first and only leaves the alternate screen when the
+terminal is on it (`VtModes.AlternateScreen`).
+
+**tmux TrueColor.** tmux 3.6's stock `terminal-features` for `xterm*` does not
+include the `RGB` flag (`tmux info | grep -i RGB` prints `RGB: [missing]`). To
+have tmux advertise it, add this on the remote side (not in this client):
+
+```
+set -as terminal-features 'xterm*:RGB'
+```
+
 ## Release checklist
 
 1. `dotnet build ssh.slnx -c Release`: 0 warnings, 0 errors.
