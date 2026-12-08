@@ -5,6 +5,7 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using Renci.SshNet.Common;
 
 namespace Ssh.App;
@@ -30,6 +31,11 @@ public partial class FilePane : UserControl
     private FileRow[] _dragSelected = [];
     private string _dragFolder = string.Empty;
 
+    // This PC's folder is watched; a change reads it again at most every 500 ms (PLAN.md 7.1).
+    private readonly DispatcherTimer _changed = new() { Interval = TimeSpan.FromMilliseconds(500) };
+    private FileSystemWatcher? _watcher;
+    private bool _changedWhileHidden;
+
     public FileView? Owner { get; set; }
 
     /// <summary>Rows dragged from another pane of this tab: source, target, entries, folder, move.</summary>
@@ -41,6 +47,7 @@ public partial class FilePane : UserControl
     public FilePane()
     {
         InitializeComponent();
+        _changed.Tick += async (_, _) => await OnChangedAsync().ConfigureAwait(true);
         AddHandler(GridViewColumnHeader.ClickEvent, new RoutedEventHandler(Heading_Click));
     }
 
@@ -113,6 +120,7 @@ public partial class FilePane : UserControl
             Folder = folder;
             PathField.Text = folder;
             Build(entries, same);
+            Watch();
             FolderChanged?.Invoke();
             return null;
         }
@@ -160,6 +168,101 @@ public partial class FilePane : UserControl
     }
 
     public void FocusList() => List.Focus();
+
+    /// <summary>
+    /// Reads this PC's folder again if it changed while the tab was hidden; the
+    /// tab calls it when it is shown (PLAN.md 7.1).
+    /// </summary>
+    public async Task ReloadIfChangedAsync()
+    {
+        if (_changedWhileHidden)
+        {
+            _changedWhileHidden = false;
+            await ReloadAsync().ConfigureAwait(true);
+        }
+    }
+
+    /// <summary>Stops watching this PC's folder: the tab is closing.</summary>
+    public void StopWatching()
+    {
+        _changed.Stop();
+        _watcher?.Dispose();
+        _watcher = null;
+    }
+
+    /// <summary>
+    /// Watches this PC's folder, so a file another program writes, renames or
+    /// deletes shows without Ctrl+R (PLAN.md 7.1). The drives list and a folder
+    /// Windows cannot watch are read again only by Ctrl+R.
+    /// </summary>
+    private void Watch()
+    {
+        if (Side is not LocalFiles ||
+            (_watcher is not null && string.Equals(_watcher.Path, Folder, StringComparison.OrdinalIgnoreCase)))
+        {
+            return;
+        }
+
+        _watcher?.Dispose();
+        _watcher = null;
+        if (Folder.Length == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            var watcher = new FileSystemWatcher(Folder)
+            {
+                NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.Size |
+                               NotifyFilters.LastWrite | NotifyFilters.Attributes,
+                IncludeSubdirectories = false,
+                InternalBufferSize = 64 * 1024,
+            };
+            watcher.Created += (_, _) => Changed();
+            watcher.Deleted += (_, _) => Changed();
+            watcher.Changed += (_, _) => Changed();
+            watcher.Renamed += (_, _) => Changed();
+            watcher.Error += (_, _) => Changed(); // Too many changes at once: read it all again.
+            watcher.EnableRaisingEvents = true;
+            _watcher = watcher;
+        }
+        catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException or PlatformNotSupportedException)
+        {
+            // Ctrl+R still reads it.
+        }
+    }
+
+    /// <summary>On the watcher's thread: the first change of a burst starts the 500 ms timer.</summary>
+    private void Changed() => Dispatcher.InvokeAsync(() =>
+    {
+        if (!_changed.IsEnabled)
+        {
+            _changed.Start();
+        }
+    });
+
+    private async Task OnChangedAsync()
+    {
+        if (Owner is { IsActive: false })
+        {
+            _changed.Stop();
+            _changedWhileHidden = true;
+            return;
+        }
+
+        // Not under the user's hands: a folder on its way, a pressed row or a drag,
+        // the path being typed, a name being typed. The timer tries again.
+        if (_opening || Reloading || _drag is not null ||
+            (_dragStart is not null && Mouse.LeftButton == MouseButtonState.Pressed) ||
+            PathField.IsKeyboardFocusWithin || Owner is { IsNaming: true })
+        {
+            return;
+        }
+
+        _changed.Stop();
+        await ReloadAsync().ConfigureAwait(true);
+    }
 
     /// <summary>Selects this name after the next reload (a rename or a new folder).</summary>
     public void SelectAfterReload(string name) => _selectAfter = name;

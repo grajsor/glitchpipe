@@ -40,6 +40,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     private FilesState _lastState = FilesState.Connected;
     private string _pillQuestion = string.Empty;
     private bool _naming;
+    private bool _shownBefore;
     private NameMode _nameMode;
     private FilePane? _namePane;
     private string _nameFolder = string.Empty;
@@ -127,6 +128,12 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             if (value)
             {
                 _active.TrySetResult();
+                if (_shownBefore && !_disposed)
+                {
+                    _ = ShownAgainAsync();
+                }
+
+                _shownBefore = true;
             }
             else
             {
@@ -139,6 +146,27 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     }
 
     public string PillStatus => IsActive ? "on" : "off";
+
+    /// <summary>True while F2 or F7's name field is open: the panes hold their reads of a change.</summary>
+    public bool IsNaming => _naming;
+
+    /// <summary>
+    /// The tab is shown again: the server's folder is read again (something may
+    /// have changed it meanwhile, the shell in the next tab say), and this PC's
+    /// if its watcher saw a change while the tab was hidden (PLAN.md 7.1).
+    /// </summary>
+    private async Task ShownAgainAsync()
+    {
+        Task local = LocalPane.ReloadIfChangedAsync();
+        if (_lastState == FilesState.Connected && _files.IsConnected)
+        {
+            await Task.WhenAll(local, RemotePane.ReloadAsync()).ConfigureAwait(true);
+        }
+        else
+        {
+            await local.ConfigureAwait(true);
+        }
+    }
 
     public string PillQuestion
     {
@@ -265,6 +293,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
         _disposed = true;
         _watch.Stop();
+        LocalPane.StopWatching();
         Console.Close();
         ServerDrag[] drags = [.. _drags];
         _drags.Clear();

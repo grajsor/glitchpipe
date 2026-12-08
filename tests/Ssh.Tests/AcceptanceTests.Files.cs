@@ -799,10 +799,18 @@ public sealed partial class AcceptanceTests
             await app.KeyAsync(0x74);
             await AppDriver.WaitAsync(() => app.Text("FilesProgress") == "1 copied", TimeSpan.FromSeconds(30), "the copy to the server");
 
+            // The panes notice changes on their own: a file another program makes
+            // here shows without Ctrl+R, and one the shell makes on the server shows
+            // when the file tab is shown again.
+            Assert.IsFalse(HasRow(app, "LocalFiles", "made-here.txt"), "not there before it is made");
+            File.WriteAllText(Path.Combine(local, "made-here.txt"), "here");
+            await WaitRowAsync(app, "LocalFiles", "made-here.txt");
+
             AppDriver.Click(app.Pills()[0]);
-            await page.RunAsync($"cat '{remote}/down.txt'");
+            await page.RunAsync($"cat '{remote}/down.txt' && touch '{remote}/made-there.txt'");
             await page.WaitForAsync("down-copy", TimeSpan.FromSeconds(10));
             AppDriver.Click(app.Pills()[1]);
+            await WaitRowAsync(app, "RemoteFiles", "made-there.txt");
 
             await WaitRowAsync(app, "RemoteFiles", "up.txt");
             SelectRow(app, "RemoteFiles", "up.txt");

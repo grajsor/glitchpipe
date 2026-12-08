@@ -1851,6 +1851,14 @@ A re-read of the same folder keeps the selection (by name) and the scroll;
 the rows are built in one go and the selection put back in one change, so a
 folder of 20,000 entries with every row selected re-reads without the window
 stalling.
+The panes notice changes on their own: this PC's folder is watched, and a
+file another program writes, renames or deletes there shows within about a
+second, read again at most every 500 ms (a copy coming in shows its
+`.shh-part` growing); a change waits while a folder is opening, a row is
+pressed or dragged, the path or a name is being typed, and while the tab is
+hidden (it is read when the tab is shown). The drives list and a folder
+Windows cannot watch are read only by Ctrl+R. The server's folder is read
+again each time the file tab is shown, while it is connected.
 
 **Copying:** F5 (or `F5 Copy`) copies the pane in use's selection to the other
 pane's folder, one file at a time, in the background; the progress row shows
