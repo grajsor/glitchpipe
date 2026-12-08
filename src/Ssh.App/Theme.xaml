@@ -420,6 +420,37 @@
         <Setter Property="Source" Value="{StaticResource TabBell}" />
     </Style>
 
+    <DrawingImage x:Key="TabInput">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Brush="Transparent" Geometry="M0,0 L10,0 L10,10 L0,10 Z" />
+                <GeometryDrawing Brush="Transparent">
+                    <GeometryDrawing.Pen>
+                        <Pen Brush="{StaticResource Acc}"
+                             Thickness="1.5"
+                             StartLineCap="Round"
+                             EndLineCap="Round"
+                             LineJoin="Round" />
+                    </GeometryDrawing.Pen>
+                    <GeometryDrawing.Geometry>
+                        <GeometryGroup>
+                            <PathGeometry Figures="M1,2 L4.5,5 L1,8" />
+                            <PathGeometry Figures="M5,2 L8.5,5 L5,8" />
+                        </GeometryGroup>
+                    </GeometryDrawing.Geometry>
+                </GeometryDrawing>
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
+    <Style x:Key="TabInputMark" TargetType="Image">
+        <Setter Property="Width" Value="10" />
+        <Setter Property="Height" Value="10" />
+        <Setter Property="Margin" Value="0,0,4,0" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="Source" Value="{StaticResource TabInput}" />
+    </Style>
+
     <!-- The x inside a tab pill: closes that tab. 18 px, inside the pill's hit area. -->
     <Style x:Key="TabClose" TargetType="Button">
         <Setter Property="Width" Value="18" />

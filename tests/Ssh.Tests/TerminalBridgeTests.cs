@@ -528,4 +528,36 @@ public sealed class TerminalBridgeTests
         bridge.Output("\u001b[0 q\u001b[6 q"u8);
         Assert.AreEqual("\u001b[0 q\u001b[6 q", string.Join('|', shown), "a program's own cursor after the reset is left alone");
     }
+
+    [TestMethod]
+    public void Only_typed_input_is_user_input()
+    {
+        var bridge = new TerminalBridge();
+        var seen = new List<string>();
+        bridge.UserInput += text => seen.Add(text);
+        ((Microsoft.Terminal.Wpf.ITerminalConnection)bridge).WriteInput("x");
+        Assert.AreEqual("x", string.Join('|', seen), "a key is user input");
+
+        seen.Clear();
+        var during = new List<string>();
+        bridge.TerminalOutput += (_, e) =>
+        {
+            if (e.Data.Contains("prompt", StringComparison.Ordinal))
+            {
+                ((Microsoft.Terminal.Wpf.ITerminalConnection)bridge).WriteInput("\u001b[1;1R");
+            }
+        };
+        bridge.InputWithoutSession += text => during.Add(text);
+        bridge.Output("prompt"u8);
+        Assert.AreEqual(0, seen.Count, "an answer during output is not");
+        Assert.AreEqual("\u001b[1;1R", string.Join('|', during), "the answer still reaches Send");
+
+        seen.Clear();
+        ((Microsoft.Terminal.Wpf.ITerminalConnection)bridge).WriteInput("\u001b[I");
+        ((Microsoft.Terminal.Wpf.ITerminalConnection)bridge).WriteInput("\u001b[O");
+        Assert.AreEqual(0, seen.Count, "focus reports are not");
+
+        bridge.SendUserText("paste");
+        Assert.AreEqual("paste", string.Join('|', seen), "the app's own user text is");
+    }
 }

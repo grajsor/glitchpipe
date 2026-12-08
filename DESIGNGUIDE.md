@@ -446,7 +446,9 @@ disabled opacity 0.45. 2 px apart; 4 px after the last tab. The app's icon is
 A connected SSH tab's 10 px activity mark
 sits 4 px from the left edge and 4 px before the title: an `Ok` checkmark while
 quiet, an `Acc` exclamation point when the tab is not active and new output
-arrived.
+arrived. A tab receiving `Send Input to All Tabs` shows the 10 px `TabInput`
+mark (two `Acc` chevrons, 1.5 px round-cap strokes) after it, 4 px before the
+title; a tab left out shows neither.
 
 **Tab close** (`TabClose`) — 18 × 18, transparent, `Dim` `×`, margin
 `8,0,-6,0`; hover `BtnHover` + `Bright`; pressed `BtnDown`.
@@ -871,7 +873,8 @@ connected · BUILD_VM_HOST · 12 ms
 ```
 
 The visible line leads with the host (and a non-default port): `connected ·
-BUILD_VM_HOST`, then warnings and details; a running log adds ` · logging`.
+BUILD_VM_HOST`, then warnings and details; a running log adds ` · logging`, and
+a tab receiving `Send Input to All Tabs` adds ` · input to N tabs` in `Warn`.
 The tooltip and the UI Automation `HelpText` carry the algorithms, the full
 fingerprint, the terminal type, the grid and ` · logging to <path>`:
 `connected · BUILD_VM_HOST · mlkem768x25519-sha256 · … · ssh-ed25519

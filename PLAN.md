@@ -499,8 +499,7 @@ sessions exist (else the connection dialog over the empty state). **With
 positional targets on the command line, the startup sessions are skipped**
 (3.1).
 
-**Reopen the last tabs:** `reopenTabs` (off by default) brings back the
-window's tabs after the startup sessions. The window writes `tabs.json`
+**Reopen the last tabs:** `reopenTabs` (off by default) brings back thewindow's tabs after the startup sessions. The window writes `tabs.json`
 beside `settings.json` whenever a tab opens, closes or moves, and when the
 window closes: each tab is `{ "session": "<name>" }` or, for a typed target,
 `{ "target": "<user@host[:port]>", "protocol": "ssh" | "rdp" }`; a file tab
@@ -1652,15 +1651,27 @@ defaults.
   and a pill's right-click or menu key opens the same menu for that pill's tab
   (whether or not it is active). It has Copy (a selection), Paste (connected),
   Select All (a terminal), Find… (a terminal, 6), Forwards… (a connected SSH
-  tab, 3.5), Files (a connected SSH tab, 7.1), a separator, Reset Screen and Scrollback (a terminal), a separator,
-  Duplicate Tab, Edit Session… and Close Tab. It ends with a separator, Settings and About, also on a file
+  tab, 3.5), Files (a connected SSH tab, 7.1), Start Logging (a connected SSH
+  tab, 5; `Stop Logging` while one runs), a separator, Reset Screen and Scrollback (a terminal), a separator,
+  Duplicate Tab, Edit Session…, Send Input to All Tabs (a connected SSH tab),
+  Leave This Tab Out (while sending is on) and Close Tab. It ends with a separator, Settings and About, also on a file
   tab and with no tab (then it is only Settings and About, without the separator); a pill's own
   menu has no About. About opens a box with the app's name, who made it, the
   version, the build's date and time, and facts about the exe. Inapplicable items are collapsed, and separators
   collapse with the items around them. The items about what a tab shows (Copy,
-  Paste, Select All, Find…, Forwards…, Files, Reset Screen and Scrollback, Edit
-  Session…) make that tab active first; Duplicate Tab and Close Tab act on it
-  without switching.
+  Paste, Select All, Find…, Forwards…, Files, Start Logging, Reset Screen and
+  Scrollback, Edit Session…) make that tab active first; Duplicate Tab and
+  Close Tab act on it without switching.
+  `Send Input to All Tabs` is checkable and turns relay on for the window:
+  while it is on, what the user types or pastes into a connected SSH tab that
+  is not left out also goes to every other connected SSH tab not left out —
+  keys as that tab's terminal encoded them, a paste through each receiving
+  tab's own filter. A left-out tab is neither a source nor a receiver; the
+  menu's tab toggles it with `Leave This Tab Out`. Every receiving tab's pill
+  shows the input mark and its status line ` · input to N tabs` in `Warn` (N
+  counting itself). Mouse reports, focus reports and the terminal's own
+  answers to a program are never relayed. Sending is off at start, and a tab
+  that disconnects stops receiving until it connects again.
   Escape closes either menu and gives the active terminal the keyboard. `Ctrl+Shift+T/W`,
   `Ctrl+Shift+D` to duplicate the active tab (nothing on a file tab),
   `Ctrl+Tab`, `Ctrl+Shift+Tab`, `Ctrl+Shift+PageUp/PageDown` to move the

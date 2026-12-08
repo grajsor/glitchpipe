@@ -745,6 +745,10 @@ public sealed class TerminalBridge : ITerminalConnection
     private volatile string? _settingsCursor;
     private volatile SessionLog? _log;
 
+    /// <summary>How many <see cref="ShowCore"/> calls are on this thread's stack: answers made there are not user input.</summary>
+    [ThreadStatic]
+    private static int _showing;
+
     public event EventHandler<TerminalOutputEventArgs>? TerminalOutput;
 
     /// <summary>
@@ -787,6 +791,13 @@ public sealed class TerminalBridge : ITerminalConnection
         get => _log;
         set => _log = value;
     }
+
+    /// <summary>
+    /// Input the user typed (a key, a paste or the app's own user text), on the
+    /// thread that sent it: never the terminal's answers to a program, which it
+    /// writes while output is being shown.
+    /// </summary>
+    public event Action<string>? UserInput;
 
     /// <summary>Keys typed while there is no session (the reconnect prompt's <c>r</c>).</summary>
     public event Action<string>? InputWithoutSession;
@@ -874,10 +885,35 @@ public sealed class TerminalBridge : ITerminalConnection
     private void ShowCore(string text)
     {
         Modes.Feed(text);
-        TerminalOutput?.Invoke(this, new TerminalOutputEventArgs(text));
+        _showing++;
+        try
+        {
+            TerminalOutput?.Invoke(this, new TerminalOutputEventArgs(text));
+        }
+        finally
+        {
+            _showing--;
+        }
+
         if (EchoTracePath is not null)
         {
             TraceEcho(text);
+        }
+    }
+
+    /// <summary>Input the app fills in on the user's behalf (a paste's text, the Tab key).</summary>
+    public void SendUserText(string text)
+    {
+        Send(text);
+        UserInput?.Invoke(text);
+    }
+
+    private void WriteInput(string data)
+    {
+        Send(data);
+        if (_showing == 0 && data is not "\u001b[I" and not "\u001b[O")
+        {
+            UserInput?.Invoke(data);
         }
     }
 
@@ -918,7 +954,7 @@ public sealed class TerminalBridge : ITerminalConnection
     {
     }
 
-    void ITerminalConnection.WriteInput(string data) => Send(data);
+    void ITerminalConnection.WriteInput(string data) => WriteInput(data);
 
     void ITerminalConnection.Resize(uint rows, uint columns) => Resized?.Invoke(columns, rows);
 

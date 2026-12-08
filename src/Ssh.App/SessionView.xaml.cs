@@ -232,6 +232,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private SessionLog? _log;
     private string _logFailure = string.Empty;
     private bool _logWanted;
+    private bool _relayingPaste;
+    private bool _leftOut;
+    private bool _receivesInput;
+    private int _inputToTabs;
     private string _terminalType = TerminalTypes.Default;
     private bool _openingSaved;
     private bool _usedSavedPassword;
@@ -322,6 +326,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _bridge.InputWithoutSession += OnInputWithoutSession;
         _bridge.ActivityArrived += OnActivityArrived;
         _bridge.BellRang += OnBellRang;
+        _bridge.UserInput += OnUserInput;
 
         LoadRecent();
         RefreshKeys();
@@ -5508,11 +5513,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 $"paste {mib:0.0} MiB ({lines:N0} lines) into {TabTitle}?");
             if (Window.GetWindow(this) is MainWindow window)
             {
-                window.Ask(question, "Paste", () => SendPasteText(filtered), near: this);
+                window.Ask(question, "Paste", () => SendPasteNow(filtered, text), near: this);
             }
             else
             {
-                SendPasteText(filtered);
+                SendPasteNow(filtered, text);
             }
 
             return;
@@ -5535,14 +5540,23 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// </summary>
     private void SendPaste(string text)
     {
-        ScrollToBottomIfNeeded();
-        _bridge.Send(PasteFilter.ForTerminal(text, _bridge.Modes.BracketedPaste));
+        SendPasteNow(PasteFilter.ForTerminal(text, _bridge.Modes.BracketedPaste), text);
     }
 
-    private void SendPasteText(string text)
+    private void SendPasteNow(string filtered, string raw)
     {
         ScrollToBottomIfNeeded();
-        _bridge.Send(text);
+        _relayingPaste = true;
+        try
+        {
+            _bridge.SendUserText(filtered);
+        }
+        finally
+        {
+            _relayingPaste = false;
+        }
+
+        UserTyped?.Invoke(raw, true);
     }
 
     /// <summary>Pastes bypass the control's own snap, so jump before sending.</summary>
@@ -5864,7 +5878,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 (Keyboard.Modifiers & ~ModifierKeys.Shift) == ModifierKeys.None)
             {
                 handled = true;
-                _bridge.Send(Keyboard.Modifiers == ModifierKeys.Shift ? "\u001b[Z" : "\t");
+                _bridge.SendUserText(Keyboard.Modifiers == ModifierKeys.Shift ? "\u001b[Z" : "\t");
                 TraceTerminalKey("filter", msg, "handled-tab", before, ScrolledBack());
             }
 
@@ -6846,6 +6860,59 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>Whether this tab is writing a log now (PLAN.md 5).</summary>
     public bool IsLogging => _log is not null;
 
+    /// <summary>A typed key or paste (a paste's raw text), for relay to the other tabs.</summary>
+    public event Action<string, bool>? UserTyped;
+
+    /// <summary>Left out of Send Input to All Tabs (PLAN.md 5).</summary>
+    public bool LeftOut
+    {
+        get => _leftOut;
+        set
+        {
+            if (Set(ref _leftOut, value))
+            {
+                UpdateConnectedStatus();
+            }
+        }
+    }
+
+    /// <summary>Whether this tab receives the input sent to all tabs (the pill's mark).</summary>
+    public bool ReceivesInput
+    {
+        get => _receivesInput;
+        set => Set(ref _receivesInput, value);
+    }
+
+    /// <summary>How many tabs receive the typed input, this one included; 0 when sending is off.</summary>
+    public void SetInputToTabs(int count)
+    {
+        if (_inputToTabs != count)
+        {
+            _inputToTabs = count;
+            UpdateConnectedStatus();
+        }
+    }
+
+    /// <summary>Input relayed from another tab; a paste goes through this tab's own filter.</summary>
+    public void ReceiveOtherInput(string text, bool paste)
+    {
+        if (text.Length == 0 || !IsConnected || IsRdp)
+        {
+            return;
+        }
+
+        ScrollToBottomIfNeeded();
+        _bridge.Send(paste ? PasteFilter.ForTerminal(text, _bridge.Modes.BracketedPaste) : text);
+    }
+
+    private void OnUserInput(string text)
+    {
+        if (!_relayingPaste)
+        {
+            UserTyped?.Invoke(text, false);
+        }
+    }
+
     /// <summary>The saved session's name for tabs.json; empty for a typed tab or a shared shell.</summary>
     public string RecordSessionName =>
         !IsSharedShell && _linkedSession is { Name.Length: > 0 } linked ? linked.Name : string.Empty;
@@ -6986,6 +7053,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             (_agentOffInSettings ? " · agent forwarding off in settings" : string.Empty) +
             (_forwardAgentAsked && !session.AgentForwarded ? " · agent forwarding refused" : string.Empty) +
             (_x11Asked is not null && !session.X11Forwarded ? " · X11 forwarding refused" : string.Empty) +
+            (_inputToTabs > 0 ? $" · input to {_inputToTabs} tabs" : string.Empty) +
             (_logFailure.Length > 0 ? $" · log not written: {_logFailure}" : string.Empty);
         string details =
             (session.AgentForwarded && !session.AgentForwardedAllKeys

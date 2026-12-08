@@ -37,6 +37,7 @@ public partial class MainWindow : Window
     private readonly QuestionLine _questions = new();
     private Question? _shownQuestion;
     private bool _closeConfirmed;
+    private bool _sendToAll;
     private bool _openingOverlay;
     private IInputElement? _focusBeforeAsk;
     private long _confirmShownAt;
@@ -841,10 +842,60 @@ public partial class MainWindow : Window
                 RequestStripLayout();
             }
         };
+        view.PropertyChanged += (_, _) => RecomputeInputTargets();
+        if (view is SessionView terminal)
+        {
+            terminal.UserTyped += (text, paste) => RelayUserInput(terminal, text, paste);
+        }
+
         SelectTab(view);
         RequestStripLayout();
         ShowEmptyState();
         RecordTabs();
+        RecomputeInputTargets();
+    }
+
+    /// <summary>Sets one checkable item's state by the AutomationId its XAML carries.</summary>
+    private static void SetTabItemCheck(ContextMenu menu, string automationId, bool isChecked)
+    {
+        if (menu.Items
+            .OfType<FrameworkElement>()
+            .FirstOrDefault(item => AutomationProperties.GetAutomationId(item) == automationId) is MenuItem item)
+        {
+            item.IsChecked = isChecked;
+        }
+    }
+
+    /// <summary>Relays one tab's typed input to the other connected SSH tabs not left out.</summary>
+    private void RelayUserInput(SessionView source, string text, bool paste)
+    {
+        if (!_sendToAll || source.LeftOut || !source.IsConnected || source.IsRdp)
+        {
+            return;
+        }
+
+        foreach (IAppTab tab in Tabs)
+        {
+            if (tab is SessionView target && !ReferenceEquals(target, source) &&
+                target.IsConnected && !target.IsRdp && !target.LeftOut)
+            {
+                target.ReceiveOtherInput(text, paste);
+            }
+        }
+    }
+
+    /// <summary>Updates each tab's input mark and `input to N tabs` count.</summary>
+    private void RecomputeInputTargets()
+    {
+        List<SessionView> receivers = _sendToAll
+            ? [.. Tabs.OfType<SessionView>().Where(view => view.IsConnected && !view.IsRdp && !view.LeftOut)]
+            : [];
+        foreach (SessionView view in Tabs.OfType<SessionView>())
+        {
+            bool receives = receivers.Contains(view);
+            view.ReceivesInput = receives;
+            view.SetInputToTabs(receives ? receivers.Count : 0);
+        }
     }
 
     /// <summary>Writes the window's tabs, left to right, for the next start (PLAN.md 3.6).</summary>
@@ -1082,6 +1133,7 @@ public partial class MainWindow : Window
 
         RequestStripLayout();
         RecordTabs();
+        RecomputeInputTargets();
 
         if (Tabs.Count == 0)
         {
@@ -2053,6 +2105,8 @@ public partial class MainWindow : Window
             ShowTabItem(menu, "TabMenuSeparator2", false);
             ShowTabItem(menu, "TabMenuDuplicate", false);
             ShowTabItem(menu, "TabMenuEditSession", false);
+            ShowTabItem(menu, "TabMenuSendInput", false);
+            ShowTabItem(menu, "TabMenuLeaveOut", false);
             ShowTabItem(menu, "TabMenuClose", true);
             ShowTabItem(menu, "TabMenuSeparator3", menuButton && hasTab);
             ShowTabItem(menu, "TabMenuSettings", menuButton);
@@ -2079,6 +2133,15 @@ public partial class MainWindow : Window
         ShowTabItem(menu, "TabMenuSeparator2", copy || paste || selectAll || find || forwardsVisible || files || reset);
         ShowTabItem(menu, "TabMenuDuplicate", tab);
         ShowTabItem(menu, "TabMenuEditSession", tab && !(view!.IsConnecting && !view.HasConnected));
+        bool sendsInput = view is { IsConnected: true, IsRdp: false };
+        ShowTabItem(menu, "TabMenuSendInput", sendsInput);
+        ShowTabItem(menu, "TabMenuLeaveOut", sendsInput && _sendToAll);
+        if (sendsInput)
+        {
+            SetTabItemCheck(menu, "TabMenuSendInput", _sendToAll);
+            SetTabItemCheck(menu, "TabMenuLeaveOut", view!.LeftOut);
+        }
+
         ShowTabItem(menu, "TabMenuClose", tab);
         ShowTabItem(menu, "TabMenuSeparator3", menuButton && hasTab);
         ShowTabItem(menu, "TabMenuSettings", menuButton);
@@ -2154,6 +2217,21 @@ public partial class MainWindow : Window
     private void TabMenuReset_Click(object sender, RoutedEventArgs e) => ActivateFromMenu(sender)?.ResetScreen();
 
     private void TabMenuLog_Click(object sender, RoutedEventArgs e) => ActivateFromMenu(sender)?.ToggleLog();
+
+    private void TabMenuSendInput_Click(object sender, RoutedEventArgs e)
+    {
+        _sendToAll = !_sendToAll;
+        RecomputeInputTargets();
+    }
+
+    private void TabMenuLeaveOut_Click(object sender, RoutedEventArgs e)
+    {
+        if (ActivateFromMenu(sender) is { } view)
+        {
+            view.LeftOut = !view.LeftOut;
+            RecomputeInputTargets();
+        }
+    }
 
     /// <summary>
     /// The menu's tab, made active first: the items about what a tab shows act on
