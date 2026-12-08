@@ -566,13 +566,10 @@ public partial class SettingsPage : UserControl
     }
 
     /// <summary>
-    /// The form's 144 label column, split: the label, then the changed row's
-    /// 6 px dot 4 px before the key field at the value edge.
+    /// Builds a row per command under its place's eyebrow (PLAN.md 5): a list
+    /// row in the drawer's look, the mark, the label, then at the row's right
+    /// end the key as text and ↺, whose place is kept so the keys line up.
     /// </summary>
-    internal const double KeyLabelWidth = 130;
-    internal const double KeyDotWidth = 14;
-
-    /// <summary>Builds a row per command under its place's eyebrow (PLAN.md 5).</summary>
     private void BuildKeyRows()
     {
         KeyPlace? place = null;
@@ -596,7 +593,6 @@ public partial class SettingsPage : UserControl
                 Background = (Brush)FindResource("Acc"),
                 VerticalAlignment = VerticalAlignment.Center,
                 HorizontalAlignment = HorizontalAlignment.Left,
-                Margin = new Thickness(KeyDotWidth - 10, 0, 0, 0),
                 Visibility = Visibility.Hidden,
                 ToolTip = "changed",
             };
@@ -605,18 +601,24 @@ public partial class SettingsPage : UserControl
             var label = new TextBlock
             {
                 Text = info.Label,
-                Style = (Style)FindResource("FieldLabel"),
-                TextWrapping = TextWrapping.Wrap,
+                Foreground = (Brush)FindResource("Fg"),
+                TextTrimming = TextTrimming.CharacterEllipsis,
                 VerticalAlignment = VerticalAlignment.Center,
+            };
+            var hint = new TextBlock
+            {
+                Text = "press the new key",
+                Foreground = (Brush)FindResource("Dim"),
+                FontSize = 11,
+                Margin = new Thickness(0, 0, 12, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                Visibility = Visibility.Collapsed,
             };
             var field = new TextBox
             {
-                Width = (double)FindResource("ChoiceWidth"),
-                HorizontalAlignment = HorizontalAlignment.Left,
-                IsReadOnly = true,
-                IsReadOnlyCaretVisible = false,
-                IsUndoEnabled = false,
-                ToolTip = "press the new key here",
+                Style = (Style)FindResource("KeyListText"),
+                HorizontalAlignment = HorizontalAlignment.Right,
+                ToolTip = "click, then press the new key",
             };
             AutomationProperties.SetAutomationId(field, $"Key_{info.Name}");
             AutomationProperties.SetName(field, $"{info.Label} key");
@@ -626,7 +628,7 @@ public partial class SettingsPage : UserControl
                 Style = (Style)FindResource("Button.Small"),
                 Margin = new Thickness(8, 0, 0, 0),
                 VerticalAlignment = VerticalAlignment.Center,
-                Visibility = Visibility.Collapsed,
+                Visibility = Visibility.Hidden,
                 ToolTip = $"back to {Text(info.Command, info.Default)}",
             };
             AutomationProperties.SetAutomationId(reset, $"KeyReset_{info.Name}");
@@ -634,6 +636,8 @@ public partial class SettingsPage : UserControl
 
             var row = new KeyRow(info, dot, label, field, reset);
             field.Tag = row;
+            field.GotKeyboardFocus += (_, _) => hint.Visibility = Visibility.Visible;
+            field.LostKeyboardFocus += (_, _) => hint.Visibility = Visibility.Collapsed;
             reset.Click += (_, _) =>
             {
                 row.Chord = info.Default;
@@ -641,24 +645,36 @@ public partial class SettingsPage : UserControl
                 field.Focus();
             };
 
-            // The form grid, as every page: the label in the 144 column (the
-            // dot at its end), the key at the value edge, ↺ 8 px after it.
-            var grid = new Grid { Margin = new Thickness(0, 3, 0, 3) };
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(KeyLabelWidth) });
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(KeyDotWidth) });
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(KeyDotColumn) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            Grid.SetColumn(dot, 1);
-            Grid.SetColumn(field, 2);
-            Grid.SetColumn(reset, 3);
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            Grid.SetColumn(label, 1);
+            Grid.SetColumn(hint, 2);
+            Grid.SetColumn(field, 3);
+            Grid.SetColumn(reset, 4);
             grid.Children.Add(dot);
             grid.Children.Add(label);
+            grid.Children.Add(hint);
             grid.Children.Add(field);
             grid.Children.Add(reset);
-            _ = KeyRows.Children.Add(grid);
+
+            // A click anywhere on the row is a click on its key.
+            var line = new Border { Style = (Style)FindResource("KeyListRow"), Child = grid };
+            line.MouseLeftButtonDown += (_, e) =>
+            {
+                field.Focus();
+                e.Handled = true;
+            };
+            _ = KeyRows.Children.Add(line);
             _keyRows.Add(row);
         }
     }
+
+    /// <summary>The mark's column: the 6 px dot, then 4 before the label.</summary>
+    internal const double KeyDotColumn = 10;
 
     private static string PlaceHeading(KeyPlace place) => place switch
     {
@@ -691,7 +707,7 @@ public partial class SettingsPage : UserControl
             bool changed = row.Chord != row.Info.Default;
             row.Field.Text = Text(row.Info.Command, row.Chord);
             row.Dot.Visibility = changed ? Visibility.Visible : Visibility.Hidden;
-            row.Reset.Visibility = changed ? Visibility.Visible : Visibility.Collapsed;
+            row.Reset.Visibility = changed ? Visibility.Visible : Visibility.Hidden;
             string brush = problem?.Command == row.Info.Command ? "Bad" : changed ? "Acc" : "Fg";
             row.Field.Foreground = (Brush)FindResource(brush);
         }

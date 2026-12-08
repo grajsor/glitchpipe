@@ -709,9 +709,9 @@ public sealed class LayoutTests
         Assert.AreEqual(Bounds(app, "StartupUpButton").Top, Bounds(app, "StartupRemoveButton").Top, scale, "Up and Remove share a top");
         AssertLabelsNotClipped(app, "Cascadia Mono", "SettingsDialog", "StartupList", minLabels: 2);
 
-        // Keyboard: a list as tall as the other pages, scrolling inside it, on
-        // the form grid: top, middle and bottom of the list, every label in
-        // the label column on one line, every key field at the value edge.
+        // Keyboard: a list as tall as the other pages, scrolling inside it, in
+        // full-width rows: top, middle and bottom of the list, every label on
+        // one left edge and whole, every key on one right edge at the row's end.
         app.Invoke("SettingsPageKeyboard");
         await AppDriver.WaitAsync(() => app.IsShown("Key_sessions"), Short, "the Keyboard page");
         AssertSameDialog("Keyboard");
@@ -719,11 +719,12 @@ public sealed class LayoutTests
         AutomationElement keys = app.Get("KeyboardScroll");
         var scroll = (ScrollPattern)keys.GetCurrentPattern(ScrollPattern.Pattern);
         Assert.IsTrue(scroll.Current.VerticallyScrollable, "the key list scrolls");
-        // The form grid, as every page: the key fields and the button start
-        // at the dialog's value edge.
-        double fieldLeft = Bounds(app, "Key_sessions").Left;
-        Assert.AreEqual(DialogValueEdgeX(app, "SettingsDialog"), fieldLeft, scale, "the key fields start at the value edge");
-        Assert.AreEqual(fieldLeft, Bounds(app, "KeysPutBackButton").Left, scale, "Put back every key starts at the value edge");
+        Rect listBox = keys.Current.BoundingRectangle;
+        double keyRight = Bounds(app, "Key_sessions").Right;
+        Assert.IsTrue(keyRight > listBox.Left + (0.8 * listBox.Width), $"the keys sit at the rows' right end: {keyRight} in {listBox}");
+        Assert.AreEqual(listBox.Left, Bounds(app, "KeysPutBackButton").Left, scale, "Put back every key starts at the list's left edge");
+        var typeface = new Typeface(new FontFamily("Cascadia Mono"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
+        double? labelLeft = null;
         var rowsSeen = new HashSet<string>(StringComparer.Ordinal);
         foreach (double percent in new[] { 0.0, 50.0, 100.0 })
         {
@@ -740,17 +741,17 @@ public sealed class LayoutTests
             {
                 Rect box = field.Current.BoundingRectangle;
                 rowsSeen.Add(field.Current.AutomationId);
-                Assert.AreEqual(fieldLeft, box.Left, scale, $"{field.Current.AutomationId} starts on the key fields' edge");
-                Assert.AreEqual(Choice, box.Width / scale, 1, $"{field.Current.AutomationId} is a choice wide");
+                Assert.AreEqual(keyRight, box.Right, scale, $"{field.Current.AutomationId} ends on the keys' right edge");
                 AutomationElement? label = shown.FirstOrDefault(text =>
                     text.Current.ControlType == ControlType.Text && text.Current.AutomationId.Length == 0 &&
                     text.Current.BoundingRectangle.Left < box.Left &&
-                    Math.Abs(((text.Current.BoundingRectangle.Top + text.Current.BoundingRectangle.Bottom) / 2) - ((box.Top + box.Bottom) / 2)) < box.Height / 2);
-                Assert.IsNotNull(label, $"{field.Current.AutomationId} has its label beside it");
+                    Math.Abs(((text.Current.BoundingRectangle.Top + text.Current.BoundingRectangle.Bottom) / 2) - ((box.Top + box.Bottom) / 2)) < box.Height);
+                Assert.IsNotNull(label, $"{field.Current.AutomationId} has its label in its row");
                 Rect words = label.Current.BoundingRectangle;
-                Assert.IsTrue(words.Right <= box.Left, $"{label.Current.Name} ends before its field: {words} vs {box}");
-                Assert.AreEqual(fieldLeft - (144 * scale), words.Left, scale, $"{label.Current.Name} starts where the other pages' labels start");
-                Assert.IsTrue(words.Height < box.Height, $"{label.Current.Name} is one line: {words} vs {box}");
+                labelLeft ??= words.Left;
+                Assert.AreEqual(labelLeft.Value, words.Left, scale, $"{label.Current.Name} starts on the labels' edge");
+                double natural = new FormattedText(label.Current.Name, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, typeface, 13, Brushes.Black, 1).WidthIncludingTrailingWhitespace;
+                Assert.IsTrue(words.Left + ((natural + 8) * scale) <= box.Left, $"{label.Current.Name} is whole, clear of its key: {words} vs {box}");
             }
         }
 
