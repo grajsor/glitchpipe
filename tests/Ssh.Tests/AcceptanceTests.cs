@@ -3157,7 +3157,7 @@ public sealed partial class AcceptanceTests
             .Cast<AutomationElement>()
             .Select(item => item.Current.Name)];
         Assert.AreEqual(
-            "Paste|Select All|Find…|Forwards…|Files (SFTP)|Reset Screen and Scrollback|Duplicate Tab|Close Tab",
+            "Paste|Select All|Find…|Forwards…|Files (SFTP)|Reset Screen and Scrollback|Duplicate Tab|Edit Session…|Close Tab",
             string.Join('|', items),
             "a pill's menu is the tab menu");
         int separators = root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Separator)).Count;
