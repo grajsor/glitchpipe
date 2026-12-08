@@ -53,6 +53,16 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
   attached as `Ssh.App-<tag>.exe`. To settle when picked up: how the download
   is verified, since the exe is unsigned. Raised by the user on 2026-12-03.
 
+## Low priority
+
+- **A checkmark on checked tab-menu items.** `Send Input to All Tabs` should
+  show a checkmark while sending is on and none while it is off; `Leave This
+  Tab Out` likewise for its tab. Both are `IsCheckable` and the app sets
+  `IsChecked` when the menu opens, but the app's `MenuItem` template
+  (`Theme.xaml`, the `{x:Type MenuItem}` style) has no check column, so a
+  checked item looks the same as an unchecked one. Raised by the user on
+  2026-12-08.
+
 ## Questions
 
 ## Done
