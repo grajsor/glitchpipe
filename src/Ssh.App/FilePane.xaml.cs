@@ -1,4 +1,3 @@
-using System.Collections.ObjectModel;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -13,7 +12,9 @@ namespace Ssh.App;
 /// <summary>One side of the file tab (PLAN.md 7.1): a path, a heading row and the folder's rows.</summary>
 public partial class FilePane : UserControl
 {
-    private readonly ObservableCollection<FileRow> _rows = [];
+    // Replaced whole on every read of the folder: one reset for the list, not
+    // a change notice per row (a 50,000-entry folder, PLAN.md 7.1).
+    private List<FileRow> _rows = [];
     private FileSort _sort = FileSort.Name;
     private bool _descending;
     private int _generation;
@@ -40,7 +41,6 @@ public partial class FilePane : UserControl
     public FilePane()
     {
         InitializeComponent();
-        List.ItemsSource = _rows;
         AddHandler(GridViewColumnHeader.ClickEvent, new RoutedEventHandler(Heading_Click));
     }
 
@@ -180,7 +180,7 @@ public partial class FilePane : UserControl
         bool hadFocus = List.IsKeyboardFocusWithin;
         bool navigated = _selectAfter is not null;
         string? cursorName = sameFolder && _cursor is not null ? _cursor.IsUp ? ".." : _cursor.Entry.Name : null;
-        string[] selected = sameFolder ? List.SelectedItems.OfType<FileRow>().Select(row => row.Entry.Name).ToArray() : [];
+        HashSet<string> selected = sameFolder ? SelectedNames() : [];
         ScrollViewer? scroller = sameFolder ? FindScroller(List) : null;
         double offset = scroller?.VerticalOffset ?? 0;
 
@@ -193,24 +193,26 @@ public partial class FilePane : UserControl
         try
         {
             List.SelectedItems.Clear();
-            _rows.Clear();
+            var rows = new List<FileRow>(entries.Count + 1);
             if (Side.Parent(Folder) is not null)
             {
-                _rows.Add(new FileRow(new FileEntry("..", FileKind.Folder, 0, DateTime.MinValue, false), up: true, local: Side is LocalFiles));
+                rows.Add(new FileRow(new FileEntry("..", FileKind.Folder, 0, DateTime.MinValue, false), up: true, local: Side is LocalFiles));
             }
 
             foreach (FileEntry entry in FileEntry.Sorted(entries, _sort, _descending))
             {
-                _rows.Add(new FileRow(entry, up: false, local: Side is LocalFiles));
+                rows.Add(new FileRow(entry, up: false, local: Side is LocalFiles));
             }
 
+            _rows = rows;
+            List.ItemsSource = _rows;
+            FileRow? after = null;
             if (_selectAfter is { } afterName)
             {
                 _selectAfter = null;
-                FileRow? after = _rows.FirstOrDefault(row => !row.IsUp && string.Equals(row.Entry.Name, afterName, NameComparison));
+                after = _rows.FirstOrDefault(row => !row.IsUp && string.Equals(row.Entry.Name, afterName, NameComparison));
                 if (after is not null)
                 {
-                    List.SelectedItems.Add(after);
                     _cursor = after;
                 }
             }
@@ -224,15 +226,13 @@ public partial class FilePane : UserControl
                         : string.Equals(row.Entry.Name, cursorName, NameComparison));
             }
 
-            if (!navigated)
+            if (after is not null)
             {
-                foreach (FileRow row in _rows.Where(row => !row.IsUp && selected.Contains(row.Entry.Name, NameComparer)))
-                {
-                    if (!List.SelectedItems.Contains(row))
-                    {
-                        List.SelectedItems.Add(row);
-                    }
-                }
+                List.SelectRows([after]);
+            }
+            else if (!navigated && selected.Count > 0)
+            {
+                List.SelectRows(_rows.Where(row => !row.IsUp && selected.Contains(row.Entry.Name)));
             }
 
             _cursor ??= _rows.FirstOrDefault();
@@ -276,7 +276,7 @@ public partial class FilePane : UserControl
         }
 
         // Focusing a row selects it and clears the marks; put the marks back.
-        string[] selected = List.SelectedItems.OfType<FileRow>().Select(row => row.Entry.Name).ToArray();
+        HashSet<string> selected = SelectedNames();
         _focusing = true;
         try
         {
@@ -290,17 +290,17 @@ public partial class FilePane : UserControl
         _syncing = true;
         try
         {
-            List.SelectedItems.Clear();
-            foreach (FileRow row in _rows.Where(row => !row.IsUp && selected.Contains(row.Entry.Name, NameComparer)))
-            {
-                List.SelectedItems.Add(row);
-            }
+            List.SelectRows(_rows.Where(row => !row.IsUp && selected.Contains(row.Entry.Name)));
         }
         finally
         {
             _syncing = false;
         }
     }
+
+    /// <summary>The selected rows' names, compared as this side compares names.</summary>
+    private HashSet<string> SelectedNames() =>
+        new(List.SelectedItems.OfType<FileRow>().Where(row => !row.IsUp).Select(row => row.Entry.Name), NameComparer);
 
     private static ScrollViewer? FindScroller(DependencyObject parent)
     {
@@ -444,11 +444,7 @@ public partial class FilePane : UserControl
         {
             // A plain press collapses the selection to the pressed row; the drag
             // takes the rows that were selected when it was pressed.
-            List.SelectedItems.Clear();
-            foreach (FileRow row in _dragSelected)
-            {
-                List.SelectedItems.Add(row);
-            }
+            List.SelectRows(_dragSelected);
         }
         finally
         {

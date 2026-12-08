@@ -434,8 +434,9 @@ public sealed partial class AcceptanceTests
 
     /// <summary>
     /// A folder of 20,000 files, the file tab's outliers (nightly only): a
-    /// reload while a folder opens, a long listing that must not freeze the app,
-    /// and closing the tab while an <c>rm -r</c> runs.
+    /// reload while a folder opens, a reload with every row selected, a long
+    /// listing that must not freeze the app, and closing the tab while an
+    /// <c>rm -r</c> runs.
     /// </summary>
     [TestMethod]
     public async Task A_big_folder_stays_usable()
@@ -484,7 +485,32 @@ public sealed partial class AcceptanceTests
             await AppDriver.WaitAsync(() => app.Value("RemotePath") == $"{remote}/big", TimeSpan.FromSeconds(30), "the typed folder");
             await AppDriver.WaitAsync(() => HasRow(app, "RemoteFiles", "f00001"), TimeSpan.FromSeconds(30), "its first file");
 
-            // 2. A long listing does not freeze the app: every question is answered within a second.
+            // 2. A reload with all 20,000 rows selected keeps them and keeps the app
+            // answering: the rows are built once and the selection is put back in one change.
+            app.Get("RemoteFiles").SetFocus();
+            await app.ChordAsync(0x41, ctrl: true);
+            await AppDriver.WaitAsync(() => app.Text("StatusLine").Contains("20000 selected", StringComparison.Ordinal), TimeSpan.FromSeconds(30), "every file selected");
+            ssh.RunCommand($"touch '{remote}/big/0new'").Execute();
+            await app.ChordAsync(0x52, ctrl: true);
+            var slowestReload = TimeSpan.Zero;
+            await AppDriver.WaitAsync(
+                () =>
+                {
+                    TimeSpan took = Ask(app);
+                    if (took > slowestReload)
+                    {
+                        slowestReload = took;
+                    }
+
+                    return HasRow(app, "RemoteFiles", "0new");
+                },
+                TimeSpan.FromSeconds(60),
+                "the reload's new file");
+            Assert.IsLessThan(TimeSpan.FromSeconds(1), slowestReload, $"no answer during the reload took more than 1 s (slowest {slowestReload.TotalMilliseconds:F0} ms)");
+            StringAssert.Contains(app.Text("StatusLine"), "20000 selected", "the reload kept the selection, and the new file is not in it");
+            ssh.RunCommand($"rm '{remote}/big/0new'").Execute();
+
+            // 3. A long listing does not freeze the app: every question is answered within a second.
             Term console = await app.FilesTerminalAsync();
             console.Element.SetFocus();
             await console.TypeAsync($"cd {remote}\r");
@@ -507,7 +533,7 @@ public sealed partial class AcceptanceTests
                 "the listing's last name");
             Assert.IsLessThan(TimeSpan.FromSeconds(1), slowest, $"no answer took more than 1 s (slowest {slowest.TotalMilliseconds:F0} ms)");
 
-            // 3. Closing the tab stops `rm`: the files stop going.
+            // 4. Closing the tab stops `rm`: the files stop going.
             await console.TypeAsync("rm -r big\r");
             await AppDriver.WaitAsync(() => 20000 - Left(ssh, $"{remote}/big") >= 20, TimeSpan.FromSeconds(30), "the files going");
             AppDriver.Click(app.CloseTabButtons()[^1]);

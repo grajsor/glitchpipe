@@ -1847,6 +1847,10 @@ there and Escape puts the old path back. A folder that cannot be opened says
 `<folder>: <reason>` in `Bad` and the pane stays where it was; a slow listing
 overtaken by a newer one is dropped. One selected link shows where it points.
 The status is `connected · <host>`, then ` · N selected, <size>`.
+A re-read of the same folder keeps the selection (by name) and the scroll;
+the rows are built in one go and the selection put back in one change, so a
+folder of 20,000 entries with every row selected re-reads without the window
+stalling.
 
 **Copying:** F5 (or `F5 Copy`) copies the pane in use's selection to the other
 pane's folder, one file at a time, in the background; the progress row shows

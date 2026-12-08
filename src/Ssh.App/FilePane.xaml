@@ -2,6 +2,7 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:automation="clr-namespace:System.Windows.Automation;assembly=PresentationCore"
+             xmlns:local="clr-namespace:Ssh.App"
              FontFamily="{DynamicResource Mono}"
              FontSize="12">
     <Border x:Name="Frame" Style="{StaticResource Card}" BorderBrush="{StaticResource Line}">
@@ -20,7 +21,7 @@
                 </DockPanel>
             </Border>
 
-            <ListView x:Name="List"
+            <local:FileList x:Name="List"
                       Grid.Row="1"
                       Margin="0,0,0,5"
                       Padding="0"
@@ -105,7 +106,7 @@
                         </GridViewColumn>
                     </GridView>
                 </ListView.View>
-            </ListView>
+            </local:FileList>
         </Grid>
     </Border>
 </UserControl>
