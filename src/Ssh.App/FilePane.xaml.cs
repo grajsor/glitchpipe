@@ -324,9 +324,7 @@ public partial class FilePane : UserControl
             }
 
             _rows = rows;
-            Diag($"before-items within={List.IsKeyboardFocusWithin} win32={DiagFocus()}");
             List.ItemsSource = _rows;
-            Diag($"after-items within={List.IsKeyboardFocusWithin} win32={DiagFocus()}");
             FileRow? after = null;
             if (_selectAfter is { } afterName)
             {
@@ -376,23 +374,7 @@ public partial class FilePane : UserControl
 
         UpdateNameWidth();
         SelectionChanged?.Invoke(this);
-        Diag($"build end cursor={_cursor?.Entry.Name} selected={List.SelectedItems.Count} within={List.IsKeyboardFocusWithin} win32={DiagFocus()}");
-        var later = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
-        later.Tick += (_, _) =>
-        {
-            later.Stop();
-            Diag($"build +300ms within={List.IsKeyboardFocusWithin} win32={DiagFocus()}");
-        };
-        later.Start();
-    }
-
-    [DllImport("user32.dll")]
-    private static extern IntPtr GetFocus();
-
-    private string DiagFocus()
-    {
-        IntPtr main = PresentationSource.FromVisual(this) is System.Windows.Interop.HwndSource source ? source.Handle : IntPtr.Zero;
-        return $"0x{GetFocus():X} main=0x{main:X}";
+        Diag($"build end cursor={_cursor?.Entry.Name} selected={List.SelectedItems.Count}");
     }
 
     /// <summary>True while it reads its own folder again: the selection change is the reload's, not the user's.</summary>
