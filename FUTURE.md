@@ -56,28 +56,10 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
   folder in `%TEMP%` is also reused without checking its DLLs). Raised by the
   user on 2026-12-03.
 
-- **Copy several small files at once, with larger reads.** The copy queue
-  sends one file at a time in 32 KiB reads (`CopyQueue.cs`). Large files keep
-  the line busy, but a folder of thousands of small files waits on round trips,
-  most of all through a jump host. Run 4–8 small files at once and read in
-  bigger blocks. From the 2026-12-06 review.
-
 - **Continue an interrupted copy.** A failed copy deletes its `.shh-part`
   file, so a 20 GB copy that drops at 95 % starts again from zero. Keep the
   part file and continue from its length when the source's size and time are
   unchanged; it fits the reconnect. From the 2026-12-06 review.
-
-- **A big folder shows faster in the file panes.** `FilePane` adds rows to its
-  `ObservableCollection` one at a time (a change notice each), and restoring
-  the selection searches the selected names once per row. A 50,000-entry
-  folder with many rows selected is slow after every Ctrl+R and copy. Build
-  the list once, and keep the selected names in a hash set. From the
-  2026-12-06 review.
-
-- **The file panes notice changes on their own.** A file written by the shell
-  in the next tab, or by another program, shows only after Ctrl+R. Watch the
-  local folder (`FileSystemWatcher`) and re-read the server pane when the tab
-  is shown again. From the 2026-12-06 review.
 
 - **A faster first start for a new build.** Each new build unpacks about
   176 MB into `%TEMP%` on its first start (`IncludeAllContentForSelfExtract`,
@@ -90,10 +72,6 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
   life, so Duplicate needn't ask again; a crash dump would hold them. Keep them
   with `CryptProtectMemory` and forget them after a set time. From the
   2026-12-06 review.
-
-- **The session form says which user forms work.** `user`, `DOMAIN\user` and
-  `user@domain` (RDP; PLAN.md 3.13) are accepted, but the user field has no
-  tooltip saying so. From the 2026-12-06 review.
 
 - **Nested folders and host certificates**, if asked: the drawer has one
   level of folders, and `@cert-authority` lines in `known_hosts` are ignored
@@ -114,6 +92,12 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
   Moved from PLAN.md's "Next".
 
 ## Done
+
+- **Faster file tab** (file-tab-speed, merged 2026-12-08). Small files copy
+  six at a time with 64 KiB reads; a big folder builds its list once and keeps
+  the selection in a set; the local pane watches its folder and the server
+  pane re-reads when the tab shows again; the session form's user field says
+  which forms work.
 
 - **A checkmark on checked tab-menu items** (menu-ticks, `four-more`,
   2026-12-08). `Send Input to All Tabs` and `Leave This Tab Out` show a
