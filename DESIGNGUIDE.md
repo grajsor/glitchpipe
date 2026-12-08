@@ -768,7 +768,8 @@ The category list is 152 px wide with a 12 px gap, so the dialog is 164 px
 wider than the connection form; the page keeps the form's 144 + 500 grid and
 its styles, so its labels and values line up with the form's. Only the chosen
 page shows: Appearance (the rows above), Terminal (`COPY AND PASTE`,
-`SCROLLBACK`, `BELL`, `LOGS`), Connections (`DEFAULTS`, `WAKE`, `AGENT FORWARDING`),
+`SCROLLBACK`, `BELL`, `LOGS`; `BELL` is `bell`, then `tone` (72 px, `Hz`) with
+a `Play` button 8 px after the hint, then `length` (72 px, `ms`)), Connections (`DEFAULTS`, `WAKE`, `AGENT FORWARDING`),
 Files (the editor) and Startup (`CONNECT AT STARTUP`: the `order` list in the
 drawer's row look with Up, Down and Remove under it, then the `add` row, then
 `reopen the tabs from last time` as a `FormCheck`). The

@@ -515,7 +515,7 @@ and forwarded to the server), X11 forwarding (through with the cookie, which
 the X server never sees; a wrong cookie never through; refused), telling
 a lost connection from an `exit`, and output not kept in memory.
 
-The suite is 1,079 tests in all (843 unit and live, 221 acceptance, 15 Windows
+The suite is 1,080 tests in all (844 unit and live, 221 acceptance, 15 Windows
 RDP). The 221 acceptance tests (`TestCategory=Acceptance`, only with
 `SSH_ACCEPTANCE=1`) drive the real exe through UI Automation and messages
 posted to its own windows, never your keyboard or mouse (the few `RealInput`
