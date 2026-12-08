@@ -49,6 +49,8 @@ public partial class SettingsPage : UserControl
         _categoryItems = [.. SettingsCategories.Items.OfType<ListBoxItem>()];
         _pagePanels = [PageAppearance, PageTerminal, PageConnections, PageFiles, PageStartup, PageKeyboard];
         BuildKeyRows();
+        KeyboardScroll.ScrollChanged += (_, _) => AlignPutBack();
+        KeyboardScroll.SizeChanged += (_, _) => AlignPutBack();
         Loaded += (_, _) => FitForm();
         SizeChanged += (_, _) => FitForm();
     }
@@ -740,6 +742,16 @@ public partial class SettingsPage : UserControl
         row.Chord = chord;
         ShowKeys();
         return true;
+    }
+
+    /// <summary>`Put back every key` ends where the key fields end: past the list's viewport is the scroll bar.</summary>
+    private void AlignPutBack()
+    {
+        double right = Math.Max(0, KeyboardScroll.ActualWidth - KeyboardScroll.ViewportWidth) + KeyRows.Margin.Right;
+        if (Math.Abs(KeysPutBackRow.Margin.Right - right) > 0.5)
+        {
+            KeysPutBackRow.Margin = new Thickness(0, 12, right, 12);
+        }
     }
 
     /// <summary>Every key back to its default; nothing is written until Apply or OK.</summary>

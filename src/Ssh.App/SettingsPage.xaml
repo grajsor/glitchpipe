@@ -555,9 +555,9 @@
                                VerticalAlignment="Top"
                                Height="{Binding ActualHeight, ElementName=FormPages}"
                                Visibility="Hidden">
-                        <!-- Right 19: the theme's 11 px scroll bar and the rows' 8, so the
-                             button ends where the key fields end. -->
-                        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,19,12">
+                        <!-- Its right margin is set in code, so the button ends where
+                             the key fields end, whatever the scroll bar's width. -->
+                        <StackPanel x:Name="KeysPutBackRow" DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,12">
                             <Button x:Name="KeysPutBackButton"
                                     Content="Put back every key"
                                     Click="KeysPutBack_Click"

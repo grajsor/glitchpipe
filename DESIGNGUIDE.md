@@ -791,7 +791,7 @@ round `Acc` dot, 4 px before the label, on a changed row only), the label
 taking the rest of the width, then `↺` as `Button.Small` 8 px each side, its
 place kept when hidden (it shows on a changed row only), then the 200 px
 read-only key field (`Ctrl+Alt+Shift+Key`; `Alt+1…9` for go to tab) at the
-list's right edge, 8 px before the 11 px scroll bar; `Put back every key` ends
+list's right edge, 8 px before the scroll bar; `Put back every key` ends
 where the fields end. The key is `Fg`, `Acc` when changed and `Bad` on the row
 whose key breaks a rule; the reason is the footer's message line.
 
