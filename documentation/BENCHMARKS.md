@@ -467,7 +467,9 @@ The conditions, on the same machine and fixture the 29 Nov run used:
 - WSL's `tests/sshd/up.sh`, sshd on 127.0.0.1:2222, not the container;
 - cipher `aes256-gcm@openssh.com`, the app's default on this CPU;
 - nothing else heavy ran: no gate, no other test run, no build;
-- the published `Ssh.App.exe` from the same commit (SHA-256 `820dc839…`).
+- the published `Ssh.App.exe` from the same commit (SHA-256 `820dc839…`);
+- the control still linked with Microsoft's PGO profile, as on 29 Nov (its
+  link record reads `PGU`).
 
 The benchmark's connect step was adapted to the post-29-Nov UI: the host-key
 question is now asked in the tab's terminal, not the connect dialog, so the
