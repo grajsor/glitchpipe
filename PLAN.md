@@ -1446,6 +1446,11 @@ to `%APPDATA%\ssh\settings.json`:
 | `scrollbackLines` | 10,000 | history lines for terminals created after saving; 1,000–32,000 (the control keeps 32,767 rows including the visible ones), open tabs keep theirs; a stored larger value loads as 32,000 |
 | `scrollToBottomOnInput` | true | a typed key or a paste jumps to the bottom; applies to every tab at once |
 
+A number outside its range in `settings.json`, or a file that does not parse,
+means the defaults for every setting (a `scrollbackLines` above the cap is the
+one exception: it loads as the cap). An unknown word in a choice setting reads
+as that setting's default and keeps the rest of the file, as its row says.
+
 The window's normal bounds and maximized state live in
 `%APPDATA%\ssh\window.json`, not in `settings.json`: they are state, not a
 choice. They are written on close through `SafeFile` and read at start; a

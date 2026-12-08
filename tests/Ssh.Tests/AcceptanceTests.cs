@@ -2397,6 +2397,14 @@ public sealed partial class AcceptanceTests
 
         // A refused tone keeps the card open, switches to Terminal and focuses the field.
         await app.OpenSettingsAsync();
+        // Play refuses a bad length as Save would: the message and the field.
+        app.SetValue("BellLengthField", "5");
+        app.SetValue("BellToneField", "800");
+        Assert.IsFalse(app.Get("BellLengthField").Current.HasKeyboardFocus, "the length isn't focused before Play");
+        app.Invoke("PlayBellToneButton");
+        await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "bell length must be 20–1000 ms", Short, "Play refuses a bad length");
+        await app.WaitFocusAsync("BellLengthField", "Play's refusal focuses the length");
+        app.SetValue("BellLengthField", "120");
         app.SetValue("BellToneField", "99");
         app.Invoke("SettingsPageAppearance");
         Assert.IsFalse(app.IsShown("BellToneField"), "the tone is on the Terminal page");

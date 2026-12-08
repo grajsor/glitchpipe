@@ -209,7 +209,7 @@ public partial class SettingsPage : UserControl
 
     private void Cancel_Click(object sender, RoutedEventArgs e) => CloseRequested?.Invoke();
 
-    /// <summary>Fills the form with the built-in values; nothing is written until Apply or OK.</summary>
+    /// <summary>Sounds the typed tone and length without saving them; a refused value is shown as Save shows it.</summary>
     private void PlayBellTone_Click(object sender, RoutedEventArgs e)
     {
         var typed = AppSettings.Current with
@@ -233,6 +233,7 @@ public partial class SettingsPage : UserControl
         BellSignal.PlayTone(typed.BellToneHertz, typed.BellToneMilliseconds);
     }
 
+    /// <summary>Fills the form with the built-in values; nothing is written until Apply or OK.</summary>
     private void Defaults_Click(object sender, RoutedEventArgs e)
     {
         FillForm(new AppSettings());

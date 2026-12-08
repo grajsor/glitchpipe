@@ -297,6 +297,7 @@
                                 <Button x:Name="PlayBellToneButton"
                                         Content="Play"
                                         Margin="8,0,0,0"
+                                        VerticalAlignment="Center"
                                         Click="PlayBellTone_Click"
                                         automation:AutomationProperties.Name="Play bell tone"
                                         automation:AutomationProperties.AutomationId="PlayBellToneButton" />

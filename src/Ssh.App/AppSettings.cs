@@ -28,14 +28,16 @@ public sealed record AppSettings
 
     /// <summary>How far the pointer may move and still be a click, not a drag.</summary>
     public const int DefaultClickDrift = 5;
-
+    public const int MaxClickDrift = 50;
+    /// <summary>The bell tone's pitch in hertz.</summary>
     public const int DefaultBellToneHertz = 800;
     public const int MinBellToneHertz = 200;
     public const int MaxBellToneHertz = 4000;
+
+    /// <summary>The bell tone's length in milliseconds.</summary>
     public const int DefaultBellToneMilliseconds = 120;
     public const int MinBellToneMilliseconds = 20;
     public const int MaxBellToneMilliseconds = 1000;
-    public const int MaxClickDrift = 50;
 
     /// <summary>SecureCRT's: every printable ASCII character but letters, digits and <c>_</c>.</summary>
     public const string DefaultWordDelimiters = " !\"#$%&'()*+,-./:;<=>?@[\\]^`{|}~";

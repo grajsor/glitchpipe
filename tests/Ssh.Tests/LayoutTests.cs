@@ -646,6 +646,12 @@ public sealed class LayoutTests
         Assert.IsTrue(play.Left - toneHint.Right >= 8 * scale, $"Play sits 8 px right of the Hz hint: {play} after {toneHint}");
         Assert.IsTrue(play.Right <= right, $"Play ends inside the value column: {play} in {right}");
         Assert.IsTrue(lengthField.Top >= toneField.Bottom, $"the length sits below the tone: {lengthField} vs {toneField}");
+        Assert.AreEqual((toneField.Top + toneField.Bottom) / 2, (play.Top + play.Bottom) / 2, scale, $"Play is centred on the tone field: {play} on {toneField}");
+        Assert.AreEqual(
+            Bounds(app, "ClickDriftField").Top - Bounds(app, "WordDelimitersField").Top,
+            lengthField.Top - toneField.Top,
+            scale,
+            "the tone row is as tall as the other one-line rows");
         Assert.AreEqual(
             CheckRow * scale,
             Bounds(app, "EditMultiLinePasteCheck").Top - Bounds(app, "RightClickPastesCheck").Top,

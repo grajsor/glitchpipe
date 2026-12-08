@@ -149,7 +149,6 @@ public static class BellSignal
         }
     }
 
-    /// <summary>A white 25 % popup over the terminal for 120 ms: its own window, over the HWND.</summary>
     /// <summary>
     /// Sounds the settings page's tone (not throttled), or with
     /// <c>SSH_BELL_TRACE</c> records what would have sounded.
@@ -165,6 +164,7 @@ public static class BellSignal
         Play(hertz, milliseconds);
     }
 
+    /// <summary>A white 25 % popup over the terminal for 120 ms: its own window, over the HWND.</summary>
     private static void Flash(SessionView tab)
     {
         FrameworkElement area = tab.BellArea;
