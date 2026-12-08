@@ -9,7 +9,7 @@ namespace Ssh.Tests;
 public sealed class SavedSessionStoreTests
 {
     private static readonly string[] SessionProperties =
-        ["name", "folder", "host", "port", "user", "auth", "keyPath", "terminal", "startup", "askUser", "font", "fontSize", "keepAlive", "compression", "environment", "loginCommands", "forwards", "proxy", "jump", "wakeMac", "wakeWait", "forwardAgent", "x11", "delegateKerberos", "protocol"];
+        ["name", "folder", "host", "port", "user", "auth", "keyPath", "terminal", "startup", "askUser", "font", "fontSize", "keepAlive", "compression", "environment", "loginCommands", "forwards", "proxy", "jump", "wakeMac", "wakeWait", "forwardAgent", "x11", "delegateKerberos", "protocol", "log"];
 
     [TestMethod]
     public void Startup_is_saved_and_missing_means_false()
