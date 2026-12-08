@@ -1,7 +1,9 @@
 # Benchmarks
 
-These were measured in November 2026, when the app was still called `fkshh`;
-the tables keep that name. GlitchPipe is the same program.
+Most of these were measured in November 2026, when the app was still called
+`fkshh`; the tables keep that name. GlitchPipe is the same program. The app's
+own figures were re-measured on 8 December 2026 (the last two sections before
+the caveats); the other clients were not.
 
 How this client compares with **Windows Terminal + Windows' own OpenSSH
 (`ssh.exe`)**, and (section [PuTTY and SecureCRT](#putty-and-securecrt-2026-11-20))
@@ -494,14 +496,10 @@ Keystroke echo, the app's own clock (key sent → echo parsed by the control):
 
 **Throughput.** Plain text moved from 50.2 to 53.5 MB/s (+6.6 %) and the
 96 MB transfer from 1.91 to 1.79 s (−6.3 %). Colour moved the other way:
-93.3 → 78.7 MB/s (−15.6 %), 0.23 → 0.27 s (+17.4 %). The plain gain is most
-likely the paced shell window since 29 Nov (a 1 MiB channel window reopened as
-the terminal reads, instead of pausing SSH.NET's receive thread), which keeps
-more in flight. The colour loss comes with more client CPU (0.55–0.58 s
-against 0.33–0.55 s), so client-side work per colour chunk is the most likely
-cause; the colour run lasts only 0.27 s, so run noise is not excluded. There
-are no `BENCH |   by process:` lines to separate the work: fkshh is one
-process.
+93.3 → 78.7 MB/s (−15.6 %), 0.23 → 0.27 s (+17.4 %). The A/B below settles
+both: the colour drop is the paced shell window changing what the server's
+clock sees, not slower drawing, and the plain gain is not a window effect
+(the two builds are level on plain), so it is drift between sittings.
 
 **Memory.** The plain peak is 281 MB against 271 (+3.7 %) and colour 280
 against 258 (+8.5 %). The app has grown since 29 Nov (file tab, logging,
@@ -524,6 +522,45 @@ parsed by the control; the paced shell window and the UI redo are the changes
 since 29 Nov. The UI Automation upper bound (2.2 ms median) is not in the
 29 Nov table, so it is not compared here.
 
+## The paced window and the colour figure (A/B, 8 December 2026)
+
+The benchmark's clock is `time cat file` on the server, so a run ends when the
+last byte has left the server, not when the client has drawn it. Whatever a
+client can hold unread counts as speed. Before `f47fbb9` (fkshh.14) the app
+held up to 1 MiB unread and then paused SSH.NET's receive thread, while
+SSH.NET's own window stayed open, so a few more MB waited in the network
+buffers behind it. Since `f47fbb9` a shell's window is 1 MiB in all, reopened
+only as the terminal reads: a slow terminal holds back only its own shell,
+and Ctrl+C reaches a screen at most 1 MiB behind.
+
+Two exes that differ only in that commit (`1927161` before, `f47fbb9` after),
+four runs, alternating, same machine and fixture as above:
+
+| Run | Plain MB/s | CPU | Colour MB/s | CPU |
+|---|---:|---:|---:|---:|
+| 1 before | 50.7 | 1.38 s | 85.7 | 0.55 s |
+| 2 after | 50.7 | 1.14 s | 80.5 | 0.58 s |
+| 3 before | 51.0 | 2.47 s | 96.3 | 0.28 s |
+| 4 after | 52.1 | 2.80 s | 79.8 | 0.61 s |
+| **before** | **50.85** | 1.38–2.47 s | **91.0** | 0.28–0.55 s |
+| **after** | **51.4** | 1.14–2.80 s | **80.15** | 0.58–0.61 s |
+
+Colour is 11.9 % lower after, and the ranges (85.7–96.3 and 79.8–80.5) don't
+overlap. Before's colour CPU is lower because more of its drawing happens
+after `cat` ends, where the CPU is no longer sampled. Plain text is level:
+there the server's pseudo-terminal is the limit, not the client.
+
+Two checks on the development machine agree that the drawing itself did not
+slow down: the terminal control alone, 29 Nov build against 8 Dec, measured
+42.9 and 46.4 MB/s on colour (within its ±10 % noise), and the app's
+`VtModes` parser, 29 Nov against 8 Dec, ran at 760–850 MB/s both, about 3 %
+of the end-to-end time.
+
+So today's 78.7 MB/s is the closer figure for what this app draws, and the
+earlier ~93 included about 3 MB of buffering. The other clients' November
+figures carry their own buffering (ssh.exe's window and the console host's
+buffers for Windows Terminal), which this method does not separate out.
+
 ## Caveats
 
 - **One machine, localhost.** The server runs in WSL on the same PC and
@@ -535,6 +572,9 @@ since 29 Nov. The UI Automation upper bound (2.2 ms median) is not in the
   other window.
 - **Short runs are coarse.** The colour-heavy file takes about 0.25 s, close
   to the CPU-time resolution (~15 ms), so its CPU figures are rough.
+- **The clock rewards buffering.** A run ends when the server has sent the
+  last byte, so a client that holds more unread looks faster, most on the
+  short colour file (see [the A/B](#the-paced-window-and-the-colour-figure-ab-8-december-2026)).
 - **CPU spread.** Client CPU for the same transfer moves by up to ~15 %
   between sessions, for both clients. Differences smaller than that need a
   separate measurement, like the `VtModes` one above.
