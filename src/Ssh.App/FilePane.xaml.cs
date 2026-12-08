@@ -18,6 +18,8 @@ public partial class FilePane : UserControl
     private List<FileRow> _rows = [];
     private FileSort _sort = FileSort.Name;
     private bool _descending;
+    private FileSort _builtSort = FileSort.Name;
+    private bool _builtDescending;
     private int _generation;
     private string? _selectAfter;
     private FileRow? _cursor;
@@ -119,6 +121,13 @@ public partial class FilePane : UserControl
             bool same = string.Equals(Folder, folder, StringComparison.Ordinal);
             Folder = folder;
             PathField.Text = folder;
+            if (same && _selectAfter is null && _builtSort == _sort && _builtDescending == _descending && SameEntries(entries))
+            {
+                // Read again and found as it was (a watcher's spurious change, a
+                // tab shown again): the rows, selection and keyboard stay put.
+                return null;
+            }
+
             Build(entries, same);
             Watch();
             FolderChanged?.Invoke();
@@ -278,8 +287,26 @@ public partial class FilePane : UserControl
         await GoAsync(parent).ConfigureAwait(true);
     }
 
+    /// <summary>True when a fresh listing of this folder holds exactly the rows shown.</summary>
+    private bool SameEntries(IReadOnlyList<FileEntry> entries)
+    {
+        var shown = new Dictionary<string, FileEntry>(_rows.Count, StringComparer.Ordinal);
+        foreach (FileRow row in _rows)
+        {
+            if (!row.IsUp)
+            {
+                shown[row.Entry.Name] = row.Entry;
+            }
+        }
+
+        return shown.Count == entries.Count &&
+            entries.All(entry => shown.TryGetValue(entry.Name, out FileEntry? old) && old == entry);
+    }
+
     private void Build(IReadOnlyList<FileEntry> entries, bool sameFolder)
     {
+        _builtSort = _sort;
+        _builtDescending = _descending;
         bool hadFocus = List.IsKeyboardFocusWithin;
         bool navigated = _selectAfter is not null;
         string? cursorName = sameFolder && _cursor is not null ? _cursor.IsUp ? ".." : _cursor.Entry.Name : null;

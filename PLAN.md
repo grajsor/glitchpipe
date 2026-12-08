@@ -1850,7 +1850,9 @@ The status is `connected · <host>`, then ` · N selected, <size>`.
 A re-read of the same folder keeps the selection (by name) and the scroll;
 the rows are built in one go and the selection put back in one change, so a
 folder of 20,000 entries with every row selected re-reads without the window
-stalling.
+stalling. A re-read that finds the folder as it was (the same names, sizes,
+times and kinds, the same sort) leaves the rows, selection and keyboard as
+they are.
 The panes notice changes on their own: this PC's folder is watched, and a
 file another program writes, renames or deletes there shows within about a
 second, read again at most every 500 ms (a copy coming in shows its
