@@ -51,7 +51,49 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
 - **Auto-update from Forgejo's releases page.** The app finds a newer release
   there and updates itself. Each release is tagged `YYMMDD.N` and has its exe
   attached as `Ssh.App-<tag>.exe`. To settle when picked up: how the download
-  is verified, since the exe is unsigned. Raised by the user on 2026-12-03.
+  is verified, since the exe is unsigned (signing the releases and checking
+  the signature before anything is replaced is the safe way; the unpacked
+  folder in `%TEMP%` is also reused without checking its DLLs). Raised by the
+  user on 2026-12-03.
+
+- **Copy several small files at once, with larger reads.** The copy queue
+  sends one file at a time in 32 KiB reads (`CopyQueue.cs`). Large files keep
+  the line busy, but a folder of thousands of small files waits on round trips,
+  most of all through a jump host. Run 4–8 small files at once and read in
+  bigger blocks. From the 2026-12-06 review.
+
+- **Continue an interrupted copy.** A failed copy deletes its `.shh-part`
+  file, so a 20 GB copy that drops at 95 % starts again from zero. Keep the
+  part file and continue from its length when the source's size and time are
+  unchanged; it fits the reconnect. From the 2026-12-06 review.
+
+- **A big folder shows faster in the file panes.** `FilePane` adds rows to its
+  `ObservableCollection` one at a time (a change notice each), and restoring
+  the selection searches the selected names once per row. A 50,000-entry
+  folder with many rows selected is slow after every Ctrl+R and copy. Build
+  the list once, and keep the selected names in a hash set. From the
+  2026-12-06 review.
+
+- **The file panes notice changes on their own.** A file written by the shell
+  in the next tab, or by another program, shows only after Ctrl+R. Watch the
+  local folder (`FileSystemWatcher`) and re-read the server pane when the tab
+  is shown again. From the 2026-12-06 review.
+
+- **A faster first start for a new build.** Each new build unpacks about
+  176 MB into `%TEMP%` on its first start (`IncludeAllContentForSelfExtract`,
+  needed for dotnet/wpf#11842; TOOLING.md). If first-start time matters, ship
+  the few affected DLLs beside the exe until that bug is fixed. From the
+  2026-12-06 review.
+
+- **Typed passwords kept encrypted in memory.** A tab keeps the password and
+  passphrase it was given (and its jump host's) as plain strings for its whole
+  life, so Duplicate needn't ask again; a crash dump would hold them. Keep them
+  with `CryptProtectMemory` and forget them after a set time. From the
+  2026-12-06 review.
+
+- **The session form says which user forms work.** `user`, `DOMAIN\user` and
+  `user@domain` (RDP; PLAN.md 3.13) are accepted, but the user field has no
+  tooltip saying so. From the 2026-12-06 review.
 
 ## Questions
 
