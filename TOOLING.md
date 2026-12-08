@@ -27,8 +27,8 @@ and [README.md](README.md) is for people using the app.
   The gate also needs the session to accept **window activation**. If every
   `HasKeyboardFocus` assertion and focus wait fails, `GetForegroundWindow`
   returns 0, and a freshly started app cannot activate either, the remote
-  client has stopped delivering input: reconnect the RDP session (smoke and
-  the unit/live suites still pass; `AttachThreadInput` plus
+  client has stopped delivering input: reconnect the RDP session (the
+  unit/live suites still pass; `AttachThreadInput` plus
   `SetForegroundWindow` did not restore it). Seen on 2026-11-27 after a long
   run of gates.
 - **The fixture container** at `FIXTURE_HOST` is an unprivileged Ubuntu 26.04
@@ -286,7 +286,7 @@ icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
   System.Windows.Forms.Primitives.dll 3.6 (83.8 MiB together). Start to window
   visible: first start median 1,040.7 ms compressed against 720.7 ms plain
   (+320.0 ms, inside the 1.5 s allowance); warm start median 471.8 ms against
-  457.2 ms (+14.6 ms, 3.2 %, inside the 50 ms allowance). `smoke.ps1` passes.
+  457.2 ms (+14.6 ms, 3.2 %, inside the 50 ms allowance).
 - **Medium integrity:** a checkout can carry a Low mandatory label (a
   sandboxed or downloaded workspace). A Low-integrity exe cannot create its
   single-file bundle folder in `%TEMP%` and exits before the window appears;
@@ -344,7 +344,6 @@ self-contained.
 | Acceptance (UI) | `.\build.ps1 -Acceptance [-Full]` | the fixture, a connected desktop (locked is fine: the two posted-drag tests skip) |
 | One UI test | see below | the same |
 | Windows host | see [Windows host tests](#windows-host-tests) | a Windows RDP host |
-| Smoke | `pwsh -File smoke.ps1 -Exe .\Ssh.App.exe` | the published exe |
 | Benchmarks | see [Benchmarks](#benchmarks) | the fixture |
 
 One UI test, against the published exe:
@@ -781,14 +780,6 @@ RDP-through-jump tests use the fixture's own sshd as the jump and its xrdp as
 the target; `127.0.0.1` is resolved on the fixture side, including when the
 fixture is the container.
 
-### Smoke test
-
-`pwsh -File smoke.ps1 -Exe .\Ssh.App.exe` starts the exe, finds the window
-through UI Automation, checks the connect form's controls and their
-accessible names, the `new` tab pill and the `not connected` text, closes the
-window, and exits with the number of failures. Point `SSH_SESSIONS`,
-`SSH_SETTINGS`, `SSH_KNOWN_HOSTS` and `SSH_KEY_DIR` at a scratch folder first.
-
 ### Benchmarks
 
 ```powershell
@@ -799,9 +790,20 @@ dotnet test tests/Ssh.Tests -c Release --filter TestCategory=Benchmark --logger 
 
 `SSH_BENCH_MOBA_FILES` picks the files for the MobaXterm comparison. Results,
 method and explanation are in
-[documentation/BENCHMARKS.md](documentation/BENCHMARKS.md). The README
-screenshots are retaken with `SSH_SCREENSHOTS=1` (`Screenshots.cs`, made-up
-saved sessions and the fixture, written to `documentation/images/`).
+[documentation/BENCHMARKS.md](documentation/BENCHMARKS.md).
+
+**The README's pictures.** `Screenshots.Readme_screenshots` (`TestCategory=Screenshots`)
+starts the exe with made-up saved sessions, three of them connecting to the
+fixture at startup, and takes `hero.png`, `send-to-all.png`, `drawer.png`,
+`settings.png`, `dialog.png`, `forwards.png` and `files.png`. On the build VM,
+`.\ci\focus.ps1 -Ref <branch> -Filter "FullyQualifiedName~Readme_screenshots" -Catalogue`
+returns them in `artifacts\focus-<id>\catalogue\` (with the screen catalogue);
+copy the ones the README uses to `documentation/images/`. On a machine with the
+fixture, `SSH_SCREENSHOTS=1` writes them straight there. The banner
+(`banner.svg`: About's mark and the name in Cascadia Mono Bold as outlines) is
+drawn by hand. The speed chart (`speed.svg`) is drawn by
+`python documentation/speed-chart.py '<rows>' documentation/images/speed.svg`
+from the numbers in BENCHMARKS.md; redraw it when they change.
 
 ## Diagnostics
 
@@ -1209,11 +1211,10 @@ set -as terminal-features 'xterm*:RGB'
 3. A green gate on the build VM for the `YYMMDD.N` tag: push the tag, and its
    CI run is that gate — the release set ([CI](#ci)). The nightly runs the
    rest.
-4. `pwsh -File smoke.ps1 -Exe .\Ssh.App.exe` passes.
-5. When the RDP code changed: the Windows host tests against a real host.
-6. The **By hand** list in ACCEPTANCE.md, for what the change touches.
-7. Update the test counts in README.md, ACCEPTANCE.md and `build.ps1`'s
+4. When the RDP code changed: the Windows host tests against a real host.
+5. The **By hand** list in ACCEPTANCE.md, for what the change touches.
+6. Update the test counts in README.md, ACCEPTANCE.md and `build.ps1`'s
    header, and the exe size under [Publish](#publish). The version comes from
    the tag; `Directory.Build.props` keeps `0.1.0` for untagged builds.
-8. Stage files by name; commit; push. Rebuild after committing.
-9. To publish: Run workflow with the tag and **publish** ticked.
+7. Stage files by name; commit; push. Rebuild after committing.
+8. To publish: Run workflow with the tag and **publish** ticked.
