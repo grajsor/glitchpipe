@@ -344,6 +344,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
+    /// <summary>The tab's saved session or target is now known, or changed: tabs.json should follow.</summary>
+    public event Action? RecordChanged;
+
     public UIElement Element => this;
 
     /// <summary>A connected terminal asks before closing; an ended or pending one does not.</summary>
@@ -560,6 +563,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         _linkedSession = linked with { Forwards = text };
+        RecordChanged?.Invoke();
         _forwardsBaseline = text;
         _forwardsBaselineSet = true;
         _savedStore.Load();
@@ -1233,6 +1237,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             if (settings.Name.Length == 0)
             {
                 _linkedSession = null;
+                RecordChanged?.Invoke();
             }
         }
 
@@ -1356,6 +1361,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         if (session.Name.Length == 0)
         {
             _linkedSession = null;
+            RecordChanged?.Invoke();
         }
 
         if (session.Protocol == SessionProtocol.Rdp)
@@ -1817,6 +1823,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _askedField = null;
         PasswordField.Clear();
         _linkedSession = session;
+        RecordChanged?.Invoke();
         _titleUser = SavedSession.EffectiveUserOf(session.User, session.AskUser);
         _titleHost = session.Host;
         _titleName = session.Name;
@@ -1891,6 +1898,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     {
         ApplySavedSession(new SavedSession());
         _linkedSession = null;
+        RecordChanged?.Invoke();
         _tabForwards = null;
         _forwardsBaseline = string.Empty;
         _forwardsBaselineSet = false;
@@ -2522,6 +2530,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         _linkedSession = session;
+        RecordChanged?.Invoke();
         LoadSavedSessions();
         if (!keepPassword && _savedSessions.FirstOrDefault(item => string.Equals(item.Name, session.Name, StringComparison.OrdinalIgnoreCase)) is { } fresh)
         {
@@ -3670,6 +3679,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _passphraseMode = false;
         ApplyAuthVisibility();
         SetTitleParts(session.User, session.Host);
+        RecordChanged?.Invoke();
         ClearBadge();
         ShowMessage(string.Empty, "Dim");
         AddRecent(target);

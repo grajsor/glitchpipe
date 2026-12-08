@@ -38,6 +38,7 @@ public partial class MainWindow : Window
     private Question? _shownQuestion;
     private bool _closeConfirmed;
     private bool _sendToAll;
+    private bool _tabsRecordable;
     private bool _openingOverlay;
     private IInputElement? _focusBeforeAsk;
     private long _confirmShownAt;
@@ -682,6 +683,10 @@ public partial class MainWindow : Window
 
         await Task.WhenAll(reopened.Select(pair => StartupTabAsync(pair.View, pair.Session)).ToList());
 
+        // Every tab now knows its session: write the full list once.
+        _tabsRecordable = true;
+        RecordTabs();
+
         static async Task StartupTabAsync(SessionView view, SavedSession session)
         {
             try
@@ -846,6 +851,7 @@ public partial class MainWindow : Window
         if (view is SessionView terminal)
         {
             terminal.UserTyped += (text, paste) => RelayUserInput(terminal, text, paste);
+            terminal.RecordChanged += RecordTabs;
         }
 
         SelectTab(view);
@@ -901,6 +907,11 @@ public partial class MainWindow : Window
     /// <summary>Writes the window's tabs, left to right, for the next start (PLAN.md 3.6).</summary>
     private void RecordTabs()
     {
+        if (!_tabsRecordable)
+        {
+            return;
+        }
+
         List<LastTab> records = [];
         foreach (TabInfo info in TabInfos)
         {

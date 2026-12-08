@@ -6123,21 +6123,19 @@ public sealed partial class AcceptanceTests
             await app.OpenSavedInNewTabAsync("c");
             await AppDriver.WaitAsync(() => app.Pills().Length == 3 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "c opens");
 
+            // The record is written when a tab knows its session, not only at close.
+            string tabsPath = Path.Combine(_directory, "tabs.json");
+            await AppDriver.WaitAsync(
+                () => File.Exists(tabsPath) && RecordedSessions(tabsPath) == "b|a|c",
+                Short,
+                "tabs.json lists c once it connects");
+
             // A duplicate's second shell is not a tab of its own for the record.
             await app.OpenContextMenuAsync(app.Pills()[1]);
             AppDriver.Click(await app.WaitMenuItemAsync("Duplicate Tab", Short));
             await AppDriver.WaitAsync(() => app.Pills().Length == 4 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the duplicate connects");
 
-            string tabsPath = Path.Combine(_directory, "tabs.json");
-            await AppDriver.WaitAsync(() => File.Exists(tabsPath), Short, "tabs.json");
-            using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(tabsPath)))
-            {
-                string[] recorded = [.. document.RootElement.GetProperty("tabs").EnumerateArray().Select(entry =>
-                    entry.TryGetProperty("session", out JsonElement session) ? session.GetString()! : entry.GetProperty("target").GetString()!)];
-                Assert.AreEqual("b|a|c", string.Join('|', recorded), "the tabs left to right, each once");
-            }
-
-            await CloseWindowAsync(app);
+            Assert.AreEqual("b|a|c", RecordedSessions(tabsPath), "the tabs left to right, each once");
         }
 
         await using (AppDriver app = await StartAsync())
@@ -6157,6 +6155,16 @@ public sealed partial class AcceptanceTests
             }
         }
 
+        // Opening the recorded tabs again does not shorten the record.
+        await using (AppDriver app = await StartAsync())
+        {
+            await AppDriver.WaitAsync(
+                () => app.Pills().Length == 3 && app.Pills()[2].Current.ItemStatus == "on",
+                Short,
+                "the record survives a start that reopens it");
+            Assert.AreEqual("b|a|c", RecordedSessions(Path.Combine(_directory, "tabs.json")), "a start does not shorten the record");
+        }
+
         File.WriteAllText(Path.Combine(_directory, "settings.json"), JsonSerializer.Serialize(new { reopenTabs = false }));
         await using (AppDriver app = await StartAsync())
         {
@@ -6167,12 +6175,11 @@ public sealed partial class AcceptanceTests
             Assert.AreEqual("b tab", app.Pills()[0].Current.Name, "b alone");
         }
 
-        static async Task CloseWindowAsync(AppDriver app)
+        static string RecordedSessions(string path)
         {
-            ((WindowPattern)app.Window.GetCurrentPattern(WindowPattern.Pattern)).Close();
-            await AppDriver.WaitAsync(() => app.IsShown("ConfirmYesButton"), Short, "the close question");
-            app.ConfirmYes();
-            await AppDriver.WaitAsync(() => app.HasExited, Short, "the window closes");
+            using JsonDocument document = JsonDocument.Parse(File.ReadAllText(path));
+            return string.Join('|', document.RootElement.GetProperty("tabs").EnumerateArray().Select(entry =>
+                entry.TryGetProperty("session", out JsonElement session) ? session.GetString()! : entry.GetProperty("target").GetString()!));
         }
     }
 
