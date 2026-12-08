@@ -34,6 +34,7 @@ public sealed class VtModes
         EscapeIntermediate,
         CsiEntry,
         CsiParam,
+        CsiCursor,
         CsiSkip,
         CsiIntermediate,
         CsiIgnore,
@@ -60,6 +61,8 @@ public sealed class VtModes
     private bool _normal;
     private bool _buttonEvent;
     private bool _anyEvent;
+    private int _cursorValue;
+    private bool _cursorSpace;
 
     public MouseTracking Mouse
     {
@@ -116,6 +119,17 @@ public sealed class VtModes
 
     /// <summary>Starts a new output chunk's bell check.</summary>
     public void ResetRang() => Rang = false;
+
+    /// <summary>
+    /// Whether the last cursor style seen since <see cref="ClearCursorToDefault"/>
+    /// was DECSCUSR 0 (<c>ESC [ 0 q</c>): a program reset the cursor to the
+    /// terminal's default. <see cref="ClearCursorToDefault"/> starts the check
+    /// for a chunk.
+    /// </summary>
+    public bool CursorToDefault { get; private set; }
+
+    /// <summary>Starts a new output chunk's cursor-reset check.</summary>
+    public void ClearCursorToDefault() => CursorToDefault = false;
 
     public void Feed(string text)
     {
@@ -248,6 +262,10 @@ public sealed class VtModes
                 Csi(c);
                 break;
 
+            case State.CsiCursor:
+                CsiCursor(c);
+                break;
+
             case State.CsiSkip:
                 if (c == '\u001b')
                 {
@@ -374,6 +392,15 @@ public sealed class VtModes
                 return;
             }
 
+            if (char.IsAsciiDigit(c) || c == ' ')
+            {
+                // DECSCUSR: ESC [ 0 q, or ESC [ q with no number.
+                _cursorValue = char.IsAsciiDigit(c) ? c - '0' : 0;
+                _cursorSpace = c == ' ';
+                _state = State.CsiCursor;
+                return;
+            }
+
             // Without '?', no CSI can change a mode. Skip it to its final byte;
             // a colour sequence never touches the parameter buffer.
             _state = State.CsiSkip;
@@ -439,6 +466,67 @@ public sealed class VtModes
         }
 
         // C0 and DEL inside a CSI are executed/ignored without ending it.
+    }
+
+    /// <summary>
+    /// DECSCUSR's parameter and its final byte: <c>ESC [ 0 q</c> is a reset to
+    /// the terminal's default, 1–6 are explicit styles, and anything else is not
+    /// a cursor change. A colour sequence leaves here at its first <c>;</c>.
+    /// </summary>
+    private void CsiCursor(char c)
+    {
+        if (char.IsAsciiDigit(c))
+        {
+            if (_cursorSpace)
+            {
+                _state = State.CsiSkip;
+                return;
+            }
+
+            _cursorValue = Math.Min((_cursorValue * 10) + (c - '0'), 99);
+            return;
+        }
+
+        if (c == ' ')
+        {
+            if (_cursorSpace)
+            {
+                _state = State.CsiSkip;
+                return;
+            }
+
+            _cursorSpace = true;
+            return;
+        }
+
+        if (c == 'q' && _cursorSpace)
+        {
+            if (_cursorValue == 0)
+            {
+                CursorToDefault = true;
+            }
+            else if (_cursorValue <= 6)
+            {
+                CursorToDefault = false;
+            }
+
+            _state = State.Ground;
+            return;
+        }
+
+        if (c == '\u001b')
+        {
+            _state = State.Escape;
+            return;
+        }
+
+        if (c >= '@' && c <= '~')
+        {
+            _state = State.Ground;
+            return;
+        }
+
+        _state = State.CsiSkip;
     }
 
     /// <summary>Appends one parameter byte while there is room; false means the sequence is now ignored whole.</summary>
@@ -654,6 +742,7 @@ public sealed class TerminalBridge : ITerminalConnection
     private long _echoSent;
     private char _echoKey;
     private int _activity;
+    private volatile string? _settingsCursor;
 
     public event EventHandler<TerminalOutputEventArgs>? TerminalOutput;
 
@@ -676,6 +765,17 @@ public sealed class TerminalBridge : ITerminalConnection
     public VtModes Modes { get; } = new();
 
     public Session? Session { get; set; }
+
+    /// <summary>
+    /// The DECSCUSR sequence of the cursor chosen in Settings, shown after any
+    /// output whose last cursor change was a reset; null shows nothing. Written
+    /// on the UI thread, read on the session's reader thread.
+    /// </summary>
+    public string? SettingsCursor
+    {
+        get => _settingsCursor;
+        set => _settingsCursor = value;
+    }
 
     /// <summary>Keys typed while there is no session (the reconnect prompt's <c>r</c>).</summary>
     public event Action<string>? InputWithoutSession;
@@ -703,7 +803,13 @@ public sealed class TerminalBridge : ITerminalConnection
         {
             Modes.ResetPrintedOnNormalScreen();
             Modes.ResetRang();
+            Modes.ClearCursorToDefault();
             ShowCore(text);
+            if (Modes.CursorToDefault && SettingsCursor is { } cursor)
+            {
+                ShowCore(cursor);
+            }
+
             rang = Modes.Rang;
             if (Modes.PrintedOnNormalScreen && Interlocked.Exchange(ref _activity, 1) == 0)
             {
