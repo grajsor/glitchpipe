@@ -5871,9 +5871,16 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 ClearHover();
             }
 
+            // The drawer's key is the app's (Shift+Tab by default, PLAN.md 4.2):
+            // left unhandled, WPF gives it to the window's keys, never the shell.
+            if (AppSettings.Current.DrawerChord.Matches((int)(long)msg.wParam, Keyboard.Modifiers))
+            {
+                TraceTerminalKey("filter", msg, "pass-drawer-key", before, ScrolledBack());
+            }
+
             // The native control also handles Shift+Insert and Ctrl+Shift+V;
             // send those through the filtered app paste instead.
-            if (IsConnected && IsPasteShortcut((int)(long)msg.wParam))
+            else if (IsConnected && IsPasteShortcut((int)(long)msg.wParam))
             {
                 handled = true;
                 Paste();

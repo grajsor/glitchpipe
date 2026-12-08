@@ -333,6 +333,31 @@
                                   Style="{StaticResource FormCheck}"
                                   Content="timestamp each line"
                                   automation:AutomationProperties.AutomationId="LogTimestampsCheck" />
+
+                        <!-- PLAN.md 4.2, 5: the drawer's key. The field takes the next key pressed in it. -->
+                        <TextBlock Text="KEYS" Style="{StaticResource SectionHeading}" />
+                        <DockPanel Style="{StaticResource FormRow}">
+                            <TextBlock Text="sessions" Style="{StaticResource FormLabel}" />
+                            <StackPanel Orientation="Horizontal">
+                                <TextBox x:Name="DrawerKeyField"
+                                         Width="{StaticResource ChoiceWidth}"
+                                         IsReadOnly="True"
+                                         IsReadOnlyCaretVisible="False"
+                                         PreviewKeyDown="DrawerKeyField_PreviewKeyDown"
+                                         ToolTip="press the keys that open and close the saved sessions; Tab and Escape do their own work"
+                                         automation:AutomationProperties.Name="Sessions key"
+                                         automation:AutomationProperties.AutomationId="DrawerKeyField" />
+                                <Button x:Name="DrawerKeyDefaultButton"
+                                        Content="default"
+                                        Style="{StaticResource Button.Small}"
+                                        Margin="8,0,0,0"
+                                        VerticalAlignment="Center"
+                                        Click="DrawerKeyDefault_Click"
+                                        ToolTip="Shift+Tab"
+                                        automation:AutomationProperties.Name="Default sessions key"
+                                        automation:AutomationProperties.AutomationId="DrawerKeyDefaultButton" />
+                            </StackPanel>
+                        </DockPanel>
                     </StackPanel>
 
                     <StackPanel x:Name="PageConnections"

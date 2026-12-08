@@ -176,6 +176,38 @@ public partial class SettingsPage : UserControl
         LogFolderField.Text = settings.LogFolder;
         LogTimestampsCheck.IsChecked = settings.LogTimestamps;
         ReopenTabsCheck.IsChecked = settings.ReopenTabs;
+        DrawerKeyField.Text = KeyChord.TryParse(settings.DrawerKey, out KeyChord drawer) ? drawer.ToString() : settings.DrawerKey;
+        ShowMessage(string.Empty, "Dim");
+    }
+
+    /// <summary>
+    /// The sessions key field takes the next key pressed in it, with its
+    /// modifiers (PLAN.md 5); Tab, Escape and Enter alone keep their work in
+    /// the dialog. A key that cannot be the drawer's says why at once.
+    /// </summary>
+    private void DrawerKeyField_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (KeyChord.From(e) is not { } chord ||
+            (chord.Modifiers == ModifierKeys.None && chord.Key is Key.Tab or Key.Escape or Key.Enter))
+        {
+            return;
+        }
+
+        e.Handled = true;
+        DrawerKeyField.Text = chord.ToString();
+        if (KeyChord.Problem(chord) is { } problem)
+        {
+            ShowMessage(problem, "Bad");
+        }
+        else
+        {
+            ShowMessage(string.Empty, "Dim");
+        }
+    }
+
+    private void DrawerKeyDefault_Click(object sender, RoutedEventArgs e)
+    {
+        DrawerKeyField.Text = KeyChord.DefaultDrawer;
         ShowMessage(string.Empty, "Dim");
     }
 
@@ -286,6 +318,7 @@ public partial class SettingsPage : UserControl
             LogFolder = LogFolderField.Text.Trim(),
             LogTimestamps = LogTimestampsCheck.IsChecked == true,
             ReopenTabs = ReopenTabsCheck.IsChecked == true,
+            DrawerKey = DrawerKeyField.Text,
         };
         if (!AppSettings.TryValidate(settings, out string error))
         {
@@ -297,6 +330,7 @@ public partial class SettingsPage : UserControl
                 : error.StartsWith("bell tone", StringComparison.Ordinal) ? BellToneField
                 : error.StartsWith("bell length", StringComparison.Ordinal) ? BellLengthField
                 : error.StartsWith("log folder", StringComparison.Ordinal) ? LogFolderField
+                : error.StartsWith("sessions key", StringComparison.Ordinal) ? DrawerKeyField
                 : TerminalFontSizeField;
             ShowPageOf(field);
             field.Focus();

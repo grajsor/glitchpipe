@@ -1089,7 +1089,11 @@ native terminal and the remote desktop without resizing either. It slides in ove
 the app (a click outside, Escape, the corner, opening a session); it appears
 and goes at once with Windows' animations off, and goes at once when the
 window moves, resizes, minimizes or loses activation. Opening it
-focuses the filter. `Ctrl+Shift+O` toggles it too, from a terminal included; a
+focuses the filter. Its key toggles it too: `Shift+Tab` unless Settings →
+Terminal → `KEYS` says otherwise (5), from a terminal and the file tab
+included, so a shell never gets that key; in a sheet, a card or the question
+card the key stays theirs (Shift+Tab moves back a field). The drawer button's
+tooltip names the key; a
 double-click on the corner does not maximize the window.
 
 It closes with the corner's button, Escape, a click outside it (the window or
@@ -1407,7 +1411,10 @@ main window takes no input while it is open. The categories are **Appearance**
 (interface font, terminal font and size, tab title, colours and their swatches,
 tab font and width, cursor shape and blink), **Terminal** (`COPY AND PASTE`,
 `SCROLLBACK`, `BELL` — the bell, its tone's pitch and length, and `Play`,
-which sounds the typed values without saving them), **Connections** (`DEFAULTS`, `WAKE`, `AGENT FORWARDING`),
+which sounds the typed values without saving them — and `KEYS`: `sessions`,
+a field that takes the next key pressed in it, with its modifiers, as the
+drawer's key, Tab and Escape excepted, and `default`, which puts `Shift+Tab`
+back), **Connections** (`DEFAULTS`, `WAKE`, `AGENT FORWARDING`),
 **Files** (the editor) and **Startup** (the sessions that connect at startup,
 in their order); only the chosen page shows. The first open in a run
 shows Appearance; later opens show the page that was showing when Settings last
@@ -1442,6 +1449,7 @@ to `%APPDATA%\ssh\settings.json`:
 | `logFolder` | (empty) | where session logs are written; empty is `Documents\GlitchPipe logs`, made at the first log; a wrong-typed value reads as empty and the rest of the file is kept; a character Windows cannot use is refused on save |
 | `logTimestamps` | false | whether each log line starts with the time its first character arrived |
 | `reopenTabs` | false | reopen the tabs recorded in `tabs.json` after the startup sessions (3.6); the file is kept either way |
+| `drawerKey` | `Shift+Tab` | the key that opens and closes the sessions drawer (4.2), written `Ctrl+Alt+Shift+Key` in that order (a digit as `1`, else WPF's key name); it needs Ctrl or Alt, except Shift+Tab and the F keys, or it would take typing, and it may not be one of the app's keys (6, 7); a refused key says `sessions key: …` |
 | `keepAliveSeconds` | 30 | 0–3600, 0 off |
 | `compression` | false | |
 | `wakeProgram` | (empty) | a program that wakes a host (gowake); it gets `-mac`, `-check-host`, `-check-port` and `-skip-check`; empty sends the packet on this network |
@@ -1508,8 +1516,9 @@ defaults.
 - **Keys:** every key goes to the remote, `Esc`, `Ctrl+C` and `Alt+…`
   included, except the app's own: copy and paste below, find (`Ctrl+Shift+F`),
   the tab keys (7), zoom
-  and `Ctrl+Shift+O`, which opens and closes the drawer (4.2) from a terminal
-  too.
+  and the drawer's key (`Shift+Tab` by default, 4.2, 5), which opens and
+  closes the drawer from a terminal too; with the default, Shift+Tab never
+  reaches the remote as `CSI Z`.
 - **Find:** `Ctrl+Shift+F` or the tab menu's `Find…` opens a bar in the
   active tab's status row: a field, `↑`/`↓`, a count (`1 of 3` / `no match`)
   and `×`. Typing searches after 150 ms of quiet, case-insensitively,

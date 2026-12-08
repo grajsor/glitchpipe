@@ -127,7 +127,6 @@
                         Height="32"
                         VerticalAlignment="Center"
                         Click="DrawerButton_Click"
-                        ToolTip="saved sessions · Ctrl+Shift+O"
                         automation:AutomationProperties.Name="Saved sessions"
                         automation:AutomationProperties.ItemStatus="off"
                         automation:AutomationProperties.AutomationId="DrawerButton"

@@ -80,6 +80,7 @@ public partial class MainWindow : Window
         StripArea.SizeChanged += (_, _) => { RequestStripLayout(); RequestQuestionCardPlacement(); };
         LocationChanged += (_, _) => RequestQuestionCardPlacement(moved: true);
         SizeChanged += (_, _) => RequestQuestionCardPlacement();
+        ShowDrawerKey();
         _drawerContent = new SessionDrawer();
         _drawer = new Overlay(this, ContentArea, _drawerContent, OverlayKind.Drawer)
         {
@@ -171,7 +172,10 @@ public partial class MainWindow : Window
 
     private void DrawerButton_Click(object sender, RoutedEventArgs e) => ToggleDrawer();
 
-    /// <summary>The drawer's button and <c>Ctrl+Shift+O</c> toggle it (PLAN.md 4.2).</summary>
+    /// <summary>The drawer button's tooltip names its key, as Settings has it (PLAN.md 4.2).</summary>
+    private void ShowDrawerKey() => DrawerButton.ToolTip = $"saved sessions · {AppSettings.Current.DrawerChord}";
+
+    /// <summary>The drawer's button and its key (Settings, Shift+Tab by default) toggle it (PLAN.md 4.2).</summary>
     private void ToggleDrawer()
     {
         if (_drawer.IsOpen)
@@ -1432,7 +1436,7 @@ public partial class MainWindow : Window
     }
 
     /// <summary>The card's own keys: Escape and the app's chords work while it has the keyboard.</summary>
-    private void QuestionCard_PreviewKeyDown(object sender, KeyEventArgs e) => HandleAppKey(e);
+    private void QuestionCard_PreviewKeyDown(object sender, KeyEventArgs e) => HandleFormKey(e);
 
     /// <summary>
     /// Places the card: its top 4 DIP below the header, its left at the asking
@@ -1850,7 +1854,7 @@ public partial class MainWindow : Window
         }
 
         var content = new ImportSheet();
-        var sheet = new Overlay(this, ContentArea, content, OverlayKind.Sheet) { Shortcuts = HandleAppKey };
+        var sheet = new Overlay(this, ContentArea, content, OverlayKind.Sheet) { Shortcuts = HandleFormKey };
         sheet.Closed += OnOverlayClosed;
         sheet.Closed += ShowCurrentQuestion;
         sheet.Closed += () => RememberCloseReason(sheet);
@@ -1867,7 +1871,7 @@ public partial class MainWindow : Window
         }
 
         var content = new ExportSheet();
-        var sheet = new Overlay(this, ContentArea, content, OverlayKind.Sheet) { Shortcuts = HandleAppKey };
+        var sheet = new Overlay(this, ContentArea, content, OverlayKind.Sheet) { Shortcuts = HandleFormKey };
         sheet.Closed += OnOverlayClosed;
         sheet.Closed += ShowCurrentQuestion;
         sheet.Closed += () => RememberCloseReason(sheet);
@@ -1892,6 +1896,7 @@ public partial class MainWindow : Window
         var content = new SettingsPage();
         content.Saved += () =>
         {
+            ShowDrawerKey();
             foreach (IAppTab tab in Tabs)
             {
                 tab.SettingsChanged();
@@ -1975,7 +1980,7 @@ public partial class MainWindow : Window
             {
                 Width = FormMetrics.Width,
             };
-            var card = new Overlay(this, ContentArea, content, OverlayKind.Card) { Shortcuts = HandleAppKey };
+            var card = new Overlay(this, ContentArea, content, OverlayKind.Card) { Shortcuts = HandleFormKey };
             card.Closed += OnOverlayClosed;
             card.Closed += ShowCurrentQuestion;
             card.Closed += () => RememberCloseReason(card);
@@ -2415,7 +2420,15 @@ public partial class MainWindow : Window
     /// has the focus. The drawer's popup calls this too, so the shortcuts keep
     /// working while it holds the keyboard.
     /// </summary>
-    private bool HandleAppKey(KeyEventArgs e)
+    private bool HandleAppKey(KeyEventArgs e) => HandleAppKey(e, inForm: false);
+
+    /// <summary>
+    /// The app's keys in a sheet, a card or the question card: all but the
+    /// drawer's, since Shift+Tab (its default) moves back a field there.
+    /// </summary>
+    private bool HandleFormKey(KeyEventArgs e) => HandleAppKey(e, inForm: true);
+
+    private bool HandleAppKey(KeyEventArgs e, bool inForm)
     {
         if (e.Key == Key.Escape && _questions.Current is not null && QuestionPopup.IsOpen)
         {
@@ -2432,6 +2445,19 @@ public partial class MainWindow : Window
             if (index < Tabs.Count)
             {
                 SelectTab(Tabs[index]);
+            }
+
+            e.Handled = true;
+            return true;
+        }
+
+        // The drawer's key, Shift+Tab unless Settings says otherwise (PLAN.md 4.2);
+        // a held key toggles it once.
+        if (!inForm && AppSettings.Current.DrawerChord.Matches(e))
+        {
+            if (!e.IsRepeat)
+            {
+                ToggleDrawer();
             }
 
             e.Handled = true;
@@ -2474,13 +2500,6 @@ public partial class MainWindow : Window
                 DuplicateTab(view);
             }
 
-            e.Handled = true;
-            return true;
-        }
-
-        if (shift && e.Key == Key.O)
-        {
-            ToggleDrawer();
             e.Handled = true;
             return true;
         }

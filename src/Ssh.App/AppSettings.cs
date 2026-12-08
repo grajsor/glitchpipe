@@ -3,6 +3,7 @@ using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Media;
 
 namespace Ssh.App;
@@ -154,6 +155,32 @@ public sealed record AppSettings
     /// <summary>Reopen the tabs recorded in tabs.json at startup (PLAN.md 3.6); off by default.</summary>
     public bool ReopenTabs { get; init; }
 
+    /// <summary>The key that opens and closes the sessions drawer (PLAN.md 4.2, 5), as <see cref="KeyChord"/> writes it.</summary>
+    public string DrawerKey { get; init; } = KeyChord.DefaultDrawer;
+
+    /// <summary>
+    /// <see cref="DrawerKey"/> read; every key press asks, so the last one read is kept.
+    /// A key that cannot be read is the default (Load refuses such a file anyway).
+    /// </summary>
+    [JsonIgnore]
+    public KeyChord DrawerChord
+    {
+        get
+        {
+            (string Text, KeyChord Chord)? last = _lastDrawerChord;
+            if (last is { } known && string.Equals(known.Text, DrawerKey, StringComparison.Ordinal))
+            {
+                return known.Chord;
+            }
+
+            KeyChord chord = KeyChord.TryParse(DrawerKey, out KeyChord read) ? read : new KeyChord(ModifierKeys.Shift, Key.Tab);
+            _lastDrawerChord = (DrawerKey, chord);
+            return chord;
+        }
+    }
+
+    private static (string Text, KeyChord Chord)? _lastDrawerChord;
+
     public static AppSettings Current { get; private set; } = new();
 
     public static string FilePath =>
@@ -282,6 +309,18 @@ public sealed record AppSettings
         if (!IsLogFolderUsable(settings.LogFolder))
         {
             error = "log folder: contains a character Windows cannot use";
+            return false;
+        }
+
+        if (!KeyChord.TryParse(settings.DrawerKey, out KeyChord drawer))
+        {
+            error = "sessions key: not a key";
+            return false;
+        }
+
+        if (KeyChord.Problem(drawer) is { } keyProblem)
+        {
+            error = keyProblem;
             return false;
         }
 
