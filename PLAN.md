@@ -1428,21 +1428,21 @@ place's own key), `SESSIONS DRAWER`, `FILE TAB`, `FIND BAR` and `PASTE BOX`:
 
 | Place | Commands (setting name, default) |
 |---|---|
-| everywhere | sessions (`sessions`, Shift+Tab), new tab (`newTab`, Ctrl+Shift+T), close tab (`closeTab`, Ctrl+Shift+W), duplicate tab (`duplicateTab`, Ctrl+Shift+D), next tab (`nextTab`, Ctrl+Tab), previous tab (`previousTab`, Ctrl+Shift+Tab), go to tab 1–9 (`goToTab`, Alt), move tab left / right (`moveTabLeft`, `moveTabRight`, Ctrl+Shift+PageUp / PageDown), find (`find`, Ctrl+Shift+F), copy (`copy`, Ctrl+Shift+C), paste (`paste`, Ctrl+Shift+V), paste, second key (`pasteAlso`, Shift+Insert), zoom in (`zoomIn`, Ctrl+Plus; Shift may be added), zoom in, numpad (`zoomInNumpad`, Ctrl+Add), zoom out (`zoomOut`, Ctrl+Minus), zoom out, numpad (`zoomOutNumpad`, Ctrl+Subtract), zoom back (`zoomReset`, Ctrl+0; with Ctrl+0 the numpad's 0 too) |
+| everywhere | sessions (`sessions`, Shift+Tab), new tab (`newTab`, Ctrl+Shift+T), close tab (`closeTab`, Ctrl+Shift+W), duplicate tab (`duplicateTab`, Ctrl+Shift+D), next tab (`nextTab`, Ctrl+Tab), previous tab (`previousTab`, Ctrl+Shift+Tab), go to tab 1–9 (`goToTab`, Alt), move tab left / right (`moveTabLeft`, `moveTabRight`, Ctrl+Shift+PageUp / PageDown), find (`find`, Ctrl+Shift+F), copy (`copy`, Ctrl+Shift+C), paste (`paste`, Ctrl+Shift+V), second paste (`pasteAlso`, Shift+Insert), zoom in (`zoomIn`, Ctrl+Plus; Shift may be added), zoom in, numpad (`zoomInNumpad`, Ctrl+Add), zoom out (`zoomOut`, Ctrl+Minus), zoom out, numpad (`zoomOutNumpad`, Ctrl+Subtract), zoom back (`zoomReset`, Ctrl+0; with Ctrl+0 the numpad's 0 too) |
 | sessions drawer | filter (`drawerFilter`, Ctrl+F), edit or rename (`drawerEdit`, F2), delete (`drawerDelete`, Delete) |
-| file tab | rename (`fileRename`, F2), edit (`fileEdit`, F4), copy (`fileCopy`, F5), move (`fileMove`, F6), new folder (`fileNewFolder`, F7), delete (`fileDelete`, F8), read again (`fileReload`, Ctrl+R), mark a row (`fileMark`, Insert), other pane (`fileOtherPane`, Tab), to the panes (`filePanes`, Ctrl+Up), to the command line (`fileCommandLine`, Ctrl+Down) |
+| file tab | rename (`fileRename`, F2), edit (`fileEdit`, F4), copy (`fileCopy`, F5), move (`fileMove`, F6), new folder (`fileNewFolder`, F7), delete (`fileDelete`, F8), read again (`fileReload`, Ctrl+R), mark a row (`fileMark`, Insert), other pane (`fileOtherPane`, Tab), to the panes (`filePanes`, Ctrl+Up), to command line (`fileCommandLine`, Ctrl+Down) |
 | find bar | find next (`findNext`, Enter), find previous (`findPrevious`, Shift+Enter) |
 | paste box | paste it (`pasteBoxPaste`, Ctrl+Enter) |
 
-Each row is the label (after a 10 px column for the mark), then, at the list's
-right edge, `↺` on a changed row (tooltip `back to <default>`), which puts the
-default back, and a 200 key field. A click or Tab into a field waits for a key: the next press with its
+Each row is on the form grid: the label, a 200 key field at the value edge and,
+on a changed row, `↺` after it (tooltip `back to <default>`), which puts the
+default back. A click or Tab into a field waits for a key: the next press with its
 modifiers is the command's key; Tab, Escape and Enter alone keep their work,
 and a modifier alone waits (so Shift+Tab and Ctrl+Tab are keys there, not a
 move back or to the next page). Go to tab takes the modifiers of a press with a
 digit (Alt+5 sets `Alt`), shown `Alt+1…9`; a press without a digit says
 `go to tab 1–9: press its keys with a digit, as Alt+5`. A changed row has a
-6 px `Acc` dot before its label and its key in `Acc`. `Put back every key`,
+6 px `Acc` dot before its key and its key in `Acc`. `Put back every key`,
 under the list, puts every default back; it and `↺` write nothing until Apply
 or OK, and `Defaults` puts the keys back too. Navigation keys are not on the
 page and keep their meaning: Escape, Enter in forms, the arrows, Backspace,

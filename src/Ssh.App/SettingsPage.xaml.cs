@@ -49,8 +49,6 @@ public partial class SettingsPage : UserControl
         _categoryItems = [.. SettingsCategories.Items.OfType<ListBoxItem>()];
         _pagePanels = [PageAppearance, PageTerminal, PageConnections, PageFiles, PageStartup, PageKeyboard];
         BuildKeyRows();
-        KeyboardScroll.ScrollChanged += (_, _) => AlignPutBack();
-        KeyboardScroll.SizeChanged += (_, _) => AlignPutBack();
         Loaded += (_, _) => FitForm();
         SizeChanged += (_, _) => FitForm();
     }
@@ -567,8 +565,12 @@ public partial class SettingsPage : UserControl
         protected override AutomationPeer OnCreateAutomationPeer() => new FrameworkElementAutomationPeer(this);
     }
 
-    /// <summary>The dot's column: 6 px, and 4 before the label.</summary>
-    internal const double KeyDotColumn = 10;
+    /// <summary>
+    /// The form's 144 label column, split: the label, then the changed row's
+    /// 6 px dot 4 px before the key field at the value edge.
+    /// </summary>
+    internal const double KeyLabelWidth = 130;
+    internal const double KeyDotWidth = 14;
 
     /// <summary>Builds a row per command under its place's eyebrow (PLAN.md 5).</summary>
     private void BuildKeyRows()
@@ -594,6 +596,7 @@ public partial class SettingsPage : UserControl
                 Background = (Brush)FindResource("Acc"),
                 VerticalAlignment = VerticalAlignment.Center,
                 HorizontalAlignment = HorizontalAlignment.Left,
+                Margin = new Thickness(KeyDotWidth - 10, 0, 0, 0),
                 Visibility = Visibility.Hidden,
                 ToolTip = "changed",
             };
@@ -621,9 +624,9 @@ public partial class SettingsPage : UserControl
             {
                 Content = "↺",
                 Style = (Style)FindResource("Button.Small"),
-                Margin = new Thickness(8, 0, 8, 0),
+                Margin = new Thickness(8, 0, 0, 0),
                 VerticalAlignment = VerticalAlignment.Center,
-                Visibility = Visibility.Hidden,
+                Visibility = Visibility.Collapsed,
                 ToolTip = $"back to {Text(info.Command, info.Default)}",
             };
             AutomationProperties.SetAutomationId(reset, $"KeyReset_{info.Name}");
@@ -638,16 +641,16 @@ public partial class SettingsPage : UserControl
                 field.Focus();
             };
 
-            // The mark, the label, then ↺ and the key at the list's right edge;
-            // ↺ keeps its place when hidden, so the keys never move.
-            var grid = new Grid { Margin = new Thickness(0, 4, 0, 4) };
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(KeyDotColumn) });
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            // The form grid, as every page: the label in the 144 column (the
+            // dot at its end), the key at the value edge, ↺ 8 px after it.
+            var grid = new Grid { Margin = new Thickness(0, 3, 0, 3) };
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(KeyLabelWidth) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(KeyDotWidth) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            Grid.SetColumn(label, 1);
-            Grid.SetColumn(reset, 2);
-            Grid.SetColumn(field, 3);
+            Grid.SetColumn(dot, 1);
+            Grid.SetColumn(field, 2);
+            Grid.SetColumn(reset, 3);
             grid.Children.Add(dot);
             grid.Children.Add(label);
             grid.Children.Add(field);
@@ -688,7 +691,7 @@ public partial class SettingsPage : UserControl
             bool changed = row.Chord != row.Info.Default;
             row.Field.Text = Text(row.Info.Command, row.Chord);
             row.Dot.Visibility = changed ? Visibility.Visible : Visibility.Hidden;
-            row.Reset.Visibility = changed ? Visibility.Visible : Visibility.Hidden;
+            row.Reset.Visibility = changed ? Visibility.Visible : Visibility.Collapsed;
             string brush = problem?.Command == row.Info.Command ? "Bad" : changed ? "Acc" : "Fg";
             row.Field.Foreground = (Brush)FindResource(brush);
         }
@@ -742,16 +745,6 @@ public partial class SettingsPage : UserControl
         row.Chord = chord;
         ShowKeys();
         return true;
-    }
-
-    /// <summary>`Put back every key` ends where the key fields end: past the list's viewport is the scroll bar.</summary>
-    private void AlignPutBack()
-    {
-        double right = Math.Max(0, KeyboardScroll.ActualWidth - KeyboardScroll.ViewportWidth) + KeyRows.Margin.Right;
-        if (Math.Abs(KeysPutBackRow.Margin.Right - right) > 0.5)
-        {
-            KeysPutBackRow.Margin = new Thickness(0, 12, right, 12);
-        }
     }
 
     /// <summary>Every key back to its default; nothing is written until Apply or OK.</summary>

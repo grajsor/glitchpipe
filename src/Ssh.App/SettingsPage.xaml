@@ -555,9 +555,8 @@
                                VerticalAlignment="Top"
                                Height="{Binding ActualHeight, ElementName=FormPages}"
                                Visibility="Hidden">
-                        <!-- Its right margin is set in code, so the button ends where
-                             the key fields end, whatever the scroll bar's width. -->
-                        <StackPanel x:Name="KeysPutBackRow" DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,12">
+                        <!-- At the value edge, under the key fields. -->
+                        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Left" Margin="144,12,0,12">
                             <Button x:Name="KeysPutBackButton"
                                     Content="Put back every key"
                                     Click="KeysPutBack_Click"
@@ -571,7 +570,7 @@
                                       FocusVisualStyle="{x:Null}"
                                       automation:AutomationProperties.Name="Keys"
                                       automation:AutomationProperties.AutomationId="KeyboardScroll">
-                            <StackPanel x:Name="KeyRows" Margin="0,0,8,0" />
+                            <StackPanel x:Name="KeyRows" />
                         </ScrollViewer>
                     </DockPanel>
                 </Grid>

@@ -709,9 +709,9 @@ public sealed class LayoutTests
         Assert.AreEqual(Bounds(app, "StartupUpButton").Top, Bounds(app, "StartupRemoveButton").Top, scale, "Up and Remove share a top");
         AssertLabelsNotClipped(app, "Cascadia Mono", "SettingsDialog", "StartupList", minLabels: 2);
 
-        // Keyboard: a list as tall as the other pages, scrolling inside it;
-        // every key field on one edge, every label ending before its field
-        // on one line, top, middle and bottom of the list.
+        // Keyboard: a list as tall as the other pages, scrolling inside it, on
+        // the form grid: top, middle and bottom of the list, every label in
+        // the label column on one line, every key field at the value edge.
         app.Invoke("SettingsPageKeyboard");
         await AppDriver.WaitAsync(() => app.IsShown("Key_sessions"), Short, "the Keyboard page");
         AssertSameDialog("Keyboard");
@@ -719,16 +719,11 @@ public sealed class LayoutTests
         AutomationElement keys = app.Get("KeyboardScroll");
         var scroll = (ScrollPattern)keys.GetCurrentPattern(ScrollPattern.Pattern);
         Assert.IsTrue(scroll.Current.VerticallyScrollable, "the key list scrolls");
+        // The form grid, as every page: the key fields and the button start
+        // at the dialog's value edge.
         double fieldLeft = Bounds(app, "Key_sessions").Left;
-        double fieldRight = Bounds(app, "Key_sessions").Right;
-        Rect listBox = keys.Current.BoundingRectangle;
-        Assert.IsTrue(
-            listBox.Right - fieldRight >= 0 && listBox.Right - fieldRight <= 32 * scale,
-            $"the key fields sit at the list's right edge, by the scroll bar: {fieldRight} in {listBox}");
-        Assert.AreEqual(fieldRight, Bounds(app, "KeysPutBackButton").Right, scale, "Put back every key ends where the key fields end");
-        Assert.IsTrue(
-            Bounds(app, "Key_sessions").Left - Bounds(app, "SettingsCategories").Right >= 300 * scale,
-            "the labels have the room left of the fields");
+        Assert.AreEqual(DialogValueEdgeX(app, "SettingsDialog"), fieldLeft, scale, "the key fields start at the value edge");
+        Assert.AreEqual(fieldLeft, Bounds(app, "KeysPutBackButton").Left, scale, "Put back every key starts at the value edge");
         var rowsSeen = new HashSet<string>(StringComparer.Ordinal);
         foreach (double percent in new[] { 0.0, 50.0, 100.0 })
         {
@@ -754,6 +749,7 @@ public sealed class LayoutTests
                 Assert.IsNotNull(label, $"{field.Current.AutomationId} has its label beside it");
                 Rect words = label.Current.BoundingRectangle;
                 Assert.IsTrue(words.Right <= box.Left, $"{label.Current.Name} ends before its field: {words} vs {box}");
+                Assert.AreEqual(fieldLeft - (144 * scale), words.Left, scale, $"{label.Current.Name} starts where the other pages' labels start");
                 Assert.IsTrue(words.Height < box.Height, $"{label.Current.Name} is one line: {words} vs {box}");
             }
         }

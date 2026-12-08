@@ -782,27 +782,27 @@ drawer's row look with Up, Down and Remove under it, then the `add` row, then
 `reopen the tabs from last time` as a `FormCheck`) and Keyboard. The
 selected item uses the drawer's selected-row look.
 
-The Keyboard page is a list, not the form grid: the form's full 644 px width
-and as tall as the tallest other page, so the dialog keeps its size; its rows
-scroll inside it, with `Put back every key` under the list. Its eyebrows are
-the places (`EVERYWHERE`, `SESSIONS DRAWER`, `FILE TAB`, `FIND BAR`,
-`PASTE BOX`). A row (4 px above and below) is a 10 px mark column (a 6 px
-round `Acc` dot, 4 px before the label, on a changed row only), the label
-taking the rest of the width, then `↺` as `Button.Small` 8 px each side, its
-place kept when hidden (it shows on a changed row only), then the 200 px
+The Keyboard page is on the form grid like every page, but as tall as the
+tallest other page, so the dialog keeps its size: its rows scroll inside it,
+the scroll bar at the page's right edge, with `Put back every key` under the
+list at the value edge. Its eyebrows are the places (`EVERYWHERE`,
+`SESSIONS DRAWER`, `FILE TAB`, `FIND BAR`, `PASTE BOX`). A row is a
+`FormRow`: the label in the 144 label column (130 for the text, one line in
+the interface font, so labels stay short: `second paste`, `to command line`),
+the changed row's 6 px round `Acc` dot 4 px before the value edge, the 200 px
 read-only key field (`Ctrl+Alt+Shift+Key`; `Alt+1…9` for go to tab) at the
-list's right edge, 8 px before the scroll bar; `Put back every key` ends
-where the fields end. The key is `Fg`, `Acc` when changed and `Bad` on the row
-whose key breaks a rule; the reason is the footer's message line.
+value edge, then `↺` as `Button.Small` 8 px after it on a changed row only.
+The key is `Fg`, `Acc` when changed and `Bad` on the row whose key breaks a
+rule; the reason is the footer's message line.
 
 ```
 EVERYWHERE
-  sessions                                 [ Shift+Tab            ] ▐
-• close tab                             ↺  [ Ctrl+Shift+Q         ] ▐
-  …
+sessions        [ Shift+Tab            ]
+close tab     • [ Ctrl+Shift+Q         ] ↺
+…
 FILE TAB
-• copy                                  ↺  [ F3                   ] ▐
-                                               [Put back every key]
+copy          • [ F3                   ] ↺
+                [Put back every key]
 ```
 Notes are `FieldNote`s at the value edge; checkboxes are `FormCheck`s; paired
 fields end at the value edge.
