@@ -708,6 +708,48 @@ public sealed class LayoutTests
         Assert.AreEqual(Bounds(app, "StartupUpButton").Top, Bounds(app, "StartupDownButton").Top, scale, "Up and Down share a top");
         Assert.AreEqual(Bounds(app, "StartupUpButton").Top, Bounds(app, "StartupRemoveButton").Top, scale, "Up and Remove share a top");
         AssertLabelsNotClipped(app, "Cascadia Mono", "SettingsDialog", "StartupList", minLabels: 2);
+
+        // Keyboard: a list as tall as the other pages, scrolling inside it;
+        // every key field on one edge, every label ending before its field
+        // on one line, top, middle and bottom of the list.
+        app.Invoke("SettingsPageKeyboard");
+        await AppDriver.WaitAsync(() => app.IsShown("Key_sessions"), Short, "the Keyboard page");
+        AssertSameDialog("Keyboard");
+        Assert.IsTrue(app.IsShown("KeysPutBackButton"), "Put back every key shows below the list");
+        AutomationElement keys = app.Get("KeyboardScroll");
+        var scroll = (ScrollPattern)keys.GetCurrentPattern(ScrollPattern.Pattern);
+        Assert.IsTrue(scroll.Current.VerticallyScrollable, "the key list scrolls");
+        double fieldLeft = Bounds(app, "Key_sessions").Left;
+        var rowsSeen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (double percent in new[] { 0.0, 50.0, 100.0 })
+        {
+            scroll.SetScrollPercent(ScrollPattern.NoScroll, percent);
+            await Task.Delay(200);
+            Rect list = keys.Current.BoundingRectangle;
+            AutomationElement[] shown =
+            [
+                .. keys.FindAll(TreeScope.Descendants, System.Windows.Automation.Condition.TrueCondition).Cast<AutomationElement>()
+                    .Where(element => !element.Current.BoundingRectangle.IsEmpty && list.Contains(element.Current.BoundingRectangle)),
+            ];
+            AutomationElement[] fields = [.. shown.Where(element => element.Current.AutomationId.StartsWith("Key_", StringComparison.Ordinal))];
+            foreach (AutomationElement field in fields)
+            {
+                Rect box = field.Current.BoundingRectangle;
+                rowsSeen.Add(field.Current.AutomationId);
+                Assert.AreEqual(fieldLeft, box.Left, scale, $"{field.Current.AutomationId} starts on the key fields' edge");
+                Assert.AreEqual(Choice, box.Width / scale, 1, $"{field.Current.AutomationId} is a choice wide");
+                AutomationElement? label = shown.FirstOrDefault(text =>
+                    text.Current.ControlType == ControlType.Text && text.Current.AutomationId.Length == 0 &&
+                    text.Current.BoundingRectangle.Left < box.Left &&
+                    Math.Abs(((text.Current.BoundingRectangle.Top + text.Current.BoundingRectangle.Bottom) / 2) - ((box.Top + box.Bottom) / 2)) < box.Height / 2);
+                Assert.IsNotNull(label, $"{field.Current.AutomationId} has its label beside it");
+                Rect words = label.Current.BoundingRectangle;
+                Assert.IsTrue(words.Right <= box.Left, $"{label.Current.Name} ends before its field: {words} vs {box}");
+                Assert.IsTrue(words.Height < box.Height, $"{label.Current.Name} is one line: {words} vs {box}");
+            }
+        }
+
+        Assert.IsTrue(rowsSeen.Contains("Key_sessions") && rowsSeen.Contains("Key_pasteBoxPaste") && rowsSeen.Count >= 20, $"the rows were measured: {string.Join(", ", rowsSeen)}");
     }
 
     [TestCategory("Release")]

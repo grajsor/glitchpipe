@@ -195,7 +195,11 @@ public sealed class KeyMap
     /// when every key is fine. Checked per changed command, in the page's order:
     /// never-keys, typing, then a clash with any command it would meet.
     /// </summary>
-    public static string? Problem(IReadOnlyDictionary<KeyCommand, KeyChord> changed)
+    public static string? Problem(IReadOnlyDictionary<KeyCommand, KeyChord> changed) =>
+        FirstProblem(changed)?.Message;
+
+    /// <summary><see cref="Problem"/> with the command it is about, for the page to mark its row.</summary>
+    public static (KeyCommand Command, string Message)? FirstProblem(IReadOnlyDictionary<KeyCommand, KeyChord> changed)
     {
         ArgumentNullException.ThrowIfNull(changed);
         var map = new KeyMap(changed);
@@ -209,12 +213,12 @@ public sealed class KeyMap
             KeyChord chord = map[info.Command];
             if (Never(info, chord) is { } never)
             {
-                return $"{info.Label}: {never} is never a command's key";
+                return (info.Command, $"{info.Label}: {never} is never a command's key");
             }
 
             if (TakesTyping(info, chord))
             {
-                return $"{info.Label}: needs Ctrl or Alt, or it would take typing";
+                return (info.Command, $"{info.Label}: needs Ctrl or Alt, or it would take typing");
             }
 
             foreach (KeyCommandInfo other in KeyCommands.All)
@@ -229,7 +233,7 @@ public sealed class KeyMap
                 string where = other.Place != info.Place && other.Place != KeyPlace.Everywhere
                     ? $" in {KeyCommands.PlaceName(other.Place)}"
                     : string.Empty;
-                return $"{info.Label}: {key} is already {other.Label}{where}";
+                return (info.Command, $"{info.Label}: {key} is already {other.Label}{where}");
             }
         }
 

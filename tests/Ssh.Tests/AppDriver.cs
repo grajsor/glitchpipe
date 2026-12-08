@@ -524,8 +524,6 @@ internal sealed class AppDriver : IAsyncDisposable
         ["BellToneHint"] = "SettingsPageTerminal",
         ["BellLengthField"] = "SettingsPageTerminal",
         ["PlayBellToneButton"] = "SettingsPageTerminal",
-        ["DrawerKeyField"] = "SettingsPageTerminal",
-        ["DrawerKeyDefaultButton"] = "SettingsPageTerminal",
         ["KeepAliveDefaultField"] = "SettingsPageConnections",
         ["CompressionDefaultCombo"] = "SettingsPageConnections",
         ["WakeProgramField"] = "SettingsPageConnections",
@@ -540,7 +538,17 @@ internal sealed class AppDriver : IAsyncDisposable
         ["StartupRemoveButton"] = "SettingsPageStartup",
         ["StartupAddCombo"] = "SettingsPageStartup",
         ["StartupAddButton"] = "SettingsPageStartup",
+        ["KeysPutBackButton"] = "SettingsPageKeyboard",
+        ["KeyboardScroll"] = "SettingsPageKeyboard",
     };
+
+    /// <summary>A settings element's page; a key row's field, mark and ↺ are on Keyboard.</summary>
+    private static string? SettingsPageOf(string automationId) =>
+        SettingsElementPages.TryGetValue(automationId, out string? page) ? page
+        : automationId.StartsWith("Key_", StringComparison.Ordinal) ||
+            automationId.StartsWith("KeyReset_", StringComparison.Ordinal) ||
+            automationId.StartsWith("KeyChanged_", StringComparison.Ordinal) ? "SettingsPageKeyboard"
+        : null;
 
     /// <summary>
     /// A settings field's page: while the settings card shows and the field is
@@ -549,7 +557,7 @@ internal sealed class AppDriver : IAsyncDisposable
     /// </summary>
     private void ShowSettingsPage(string automationId)
     {
-        if (!SettingsElementPages.TryGetValue(automationId, out string? page) ||
+        if (SettingsPageOf(automationId) is not { } page ||
             Find("SettingsCard") is null ||
             Find(page) is not { } item ||
             ((SelectionItemPattern)item.GetCurrentPattern(SelectionItemPattern.Pattern)).Current.IsSelected)
