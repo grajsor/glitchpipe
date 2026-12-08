@@ -1089,8 +1089,8 @@ native terminal and the remote desktop without resizing either. It slides in ove
 the app (a click outside, Escape, the corner, opening a session); it appears
 and goes at once with Windows' animations off, and goes at once when the
 window moves, resizes, minimizes or loses activation. Opening it
-focuses the filter. Its key toggles it too: `Shift+Tab` unless Settings →
-Terminal → `KEYS` says otherwise (5), from a terminal and the file tab
+focuses the filter. Its key toggles it too: `Shift+Tab` unless the Keyboard
+page says otherwise (5), from a terminal and the file tab
 included, so a shell never gets that key; in a sheet, a card or the question
 card the key stays theirs (Shift+Tab moves back a field). The drawer button's
 tooltip names the key; a
@@ -1411,17 +1411,64 @@ main window takes no input while it is open. The categories are **Appearance**
 (interface font, terminal font and size, tab title, colours and their swatches,
 tab font and width, cursor shape and blink), **Terminal** (`COPY AND PASTE`,
 `SCROLLBACK`, `BELL` — the bell, its tone's pitch and length, and `Play`,
-which sounds the typed values without saving them — and `KEYS`: `sessions`,
-a field that takes the next key pressed in it, with its modifiers, as the
-drawer's key, Tab and Escape excepted, and `default`, which puts `Shift+Tab`
-back), **Connections** (`DEFAULTS`, `WAKE`, `AGENT FORWARDING`),
-**Files** (the editor) and **Startup** (the sessions that connect at startup,
-in their order); only the chosen page shows. The first open in a run
+which sounds the typed values without saving them), **Connections**
+(`DEFAULTS`, `WAKE`, `AGENT FORWARDING`), **Files** (the editor), **Startup**
+(the sessions that connect at startup, in their order) and **Keyboard** (every
+command's key); only the chosen page shows. The first open in a run
 shows Appearance; later opens show the page that was showing when Settings last
 closed (this run only, never saved). The dialog keeps one size, the tallest
-page's, whichever page shows. `Ctrl+Tab` and `Ctrl+Shift+Tab` move to the
+form page's, whichever page shows; the Keyboard page is a list as tall as
+that, which scrolls. `Ctrl+Tab` and `Ctrl+Shift+Tab` move to the
 next and previous page, wrapping; a Save with a refused value selects that
 value's page, focuses its field and shows the message.
+
+**Keyboard:** every command that has a key, under `EVERYWHERE` (the window's
+keys: they work in a terminal, the file tab and the drawer, and win over a
+place's own key), `SESSIONS DRAWER`, `FILE TAB`, `FIND BAR` and `PASTE BOX`:
+
+| Place | Commands (setting name, default) |
+|---|---|
+| everywhere | sessions (`sessions`, Shift+Tab), new tab (`newTab`, Ctrl+Shift+T), close tab (`closeTab`, Ctrl+Shift+W), duplicate tab (`duplicateTab`, Ctrl+Shift+D), next tab (`nextTab`, Ctrl+Tab), previous tab (`previousTab`, Ctrl+Shift+Tab), go to tab 1–9 (`goToTab`, Alt), move tab left / right (`moveTabLeft`, `moveTabRight`, Ctrl+Shift+PageUp / PageDown), find (`find`, Ctrl+Shift+F), copy (`copy`, Ctrl+Shift+C), paste (`paste`, Ctrl+Shift+V), paste, second key (`pasteAlso`, Shift+Insert), zoom in (`zoomIn`, Ctrl+Plus; Shift may be added), zoom in, numpad (`zoomInNumpad`, Ctrl+Add), zoom out (`zoomOut`, Ctrl+Minus), zoom out, numpad (`zoomOutNumpad`, Ctrl+Subtract), zoom back (`zoomReset`, Ctrl+0; with Ctrl+0 the numpad's 0 too) |
+| sessions drawer | filter (`drawerFilter`, Ctrl+F), edit or rename (`drawerEdit`, F2), delete (`drawerDelete`, Delete) |
+| file tab | rename (`fileRename`, F2), edit (`fileEdit`, F4), copy (`fileCopy`, F5), move (`fileMove`, F6), new folder (`fileNewFolder`, F7), delete (`fileDelete`, F8), read again (`fileReload`, Ctrl+R), mark a row (`fileMark`, Insert), other pane (`fileOtherPane`, Tab), to the panes (`filePanes`, Ctrl+Up), to the command line (`fileCommandLine`, Ctrl+Down) |
+| find bar | find next (`findNext`, Enter), find previous (`findPrevious`, Shift+Enter) |
+| paste box | paste it (`pasteBoxPaste`, Ctrl+Enter) |
+
+Each row is the label (after a 10 px column for the mark), a 200 key field and,
+on a changed row, `↺` (tooltip `back to <default>`), which puts the default
+back. A click or Tab into a field waits for a key: the next press with its
+modifiers is the command's key; Tab, Escape and Enter alone keep their work,
+and a modifier alone waits. Go to tab takes the modifiers of a press with a
+digit (Alt+5 sets `Alt`), shown `Alt+1…9`; a press without a digit says
+`go to tab 1–9: press its keys with a digit, as Alt+5`. A changed row has a
+6 px `Acc` dot before its label and its key in `Acc`. `Put back every key`,
+under the list, puts every default back; it and `↺` write nothing until Apply
+or OK, and `Defaults` puts the keys back too. Navigation keys are not on the
+page and keep their meaning: Escape, Enter in forms, the arrows, Backspace,
+Home/End, the Page keys in the panes, Tab in forms and the command line's Tab,
+typing to jump to a name, Ctrl and Shift selecting rows, Alt+Up/Down moving a
+drawer row; so are the mouse's (Ctrl+wheel, right-click paste).
+
+The rules, checked at each press, first broken rule shown under the page at
+once in `Bad`, its row's key in `Bad`; Apply and OK refuse while one stands
+and select the Keyboard page:
+
+- **never:** Escape, Alt+F4, Alt+Space, a modifier alone —
+  `<label>: <key> is never a command's key`;
+- **typing:** an everywhere key may not be printable without Ctrl or Alt, nor a
+  key without modifiers except an F key; any other place's key may not be
+  printable without Ctrl or Alt; go to tab needs Ctrl or Alt —
+  `<label>: needs Ctrl or Alt, or it would take typing`;
+- **no clash:** two commands of one place may not share a key, and an
+  everywhere key may not be any place's (go to tab's modifiers clash with any
+  key of those modifiers and a digit); the drawer and the file tab may share
+  (F2) — `<label>: <key> is already <other label>`, with ` in the file tab`
+  (or the other's place) when it is another place's.
+
+Every place that names a key names the current one: the drawer button's and
+`+`'s tooltips, the tab menu's shortcut texts, the drawer's row menus, the
+file tab's key row (`<key> Copy`) and its row menu. A key moved away from is
+no longer the app's: from a terminal it reaches the shell again.
 
 **Startup:** `CONNECT AT STARTUP` lists the startup sessions in the order their
 tabs open (left to right; the last is active), each as its name or
@@ -1449,7 +1496,7 @@ to `%APPDATA%\ssh\settings.json`:
 | `logFolder` | (empty) | where session logs are written; empty is `Documents\GlitchPipe logs`, made at the first log; a wrong-typed value reads as empty and the rest of the file is kept; a character Windows cannot use is refused on save |
 | `logTimestamps` | false | whether each log line starts with the time its first character arrived |
 | `reopenTabs` | false | reopen the tabs recorded in `tabs.json` after the startup sessions (3.6); the file is kept either way |
-| `drawerKey` | `Shift+Tab` | the key that opens and closes the sessions drawer (4.2), written `Ctrl+Alt+Shift+Key` in that order (a digit as `1`, else WPF's key name); it needs Ctrl or Alt, except Shift+Tab and the F keys, or it would take typing, and it may not be one of the app's keys (6, 7); a refused key says `sessions key: …` |
+| `keys` | (empty) | the Keyboard page's changed keys only, setting name → key, e.g. `{ "closeTab": "Ctrl+Shift+Q" }`, so a default changed later still reaches everyone who did not change it; a key is written `Ctrl+Alt+Shift+Key` in that order (a digit as `1`, `Plus` and `Minus` for the main row's, `Enter`, `PageUp`/`PageDown`, else WPF's key name; go to tab's is modifiers only, `Alt`); an unknown name or an unreadable key is dropped, keys that still break a rule together are all dropped, and the rest of the file loads; a refused key on save says `keys: <the page's message>` |
 | `keepAliveSeconds` | 30 | 0–3600, 0 off |
 | `compression` | false | |
 | `wakeProgram` | (empty) | a program that wakes a host (gowake); it gets `-mac`, `-check-host`, `-check-port` and `-skip-check`; empty sends the packet on this network |
@@ -1514,11 +1561,12 @@ defaults.
   Colours 16–255 are the xterm cube and grey ramp; 24-bit colour passes
   through exactly.
 - **Keys:** every key goes to the remote, `Esc`, `Ctrl+C` and `Alt+…`
-  included, except the app's own: copy and paste below, find (`Ctrl+Shift+F`),
-  the tab keys (7), zoom
-  and the drawer's key (`Shift+Tab` by default, 4.2, 5), which opens and
+  included, except the app's own, the Keyboard page's everywhere keys (5):
+  copy and paste below, find (`Ctrl+Shift+F`), the tab keys (7), zoom
+  and the drawer's key (`Shift+Tab` by default, 4.2), which opens and
   closes the drawer from a terminal too; with the default, Shift+Tab never
-  reaches the remote as `CSI Z`.
+  reaches the remote as `CSI Z`. A default moved away from reaches the remote
+  again.
 - **Find:** `Ctrl+Shift+F` or the tab menu's `Find…` opens a bar in the
   active tab's status row: a field, `↑`/`↓`, a count (`1 of 3` / `no match`)
   and `×`. Typing searches after 150 ms of quiet, case-insensitively,
@@ -1700,7 +1748,8 @@ defaults.
   counting itself). Mouse reports, focus reports and the terminal's own
   answers to a program are never relayed. Sending is off at start, and a tab
   that disconnects stops receiving until it connects again.
-  Escape closes either menu and gives the active terminal the keyboard. `Ctrl+Shift+T/W`,
+  Escape closes either menu and gives the active terminal the keyboard. These
+  keys are the Keyboard page's defaults (5): `Ctrl+Shift+T/W`,
   `Ctrl+Shift+D` to duplicate the active tab (nothing on a file tab),
   `Ctrl+Tab`, `Ctrl+Shift+Tab`, `Ctrl+Shift+PageUp/PageDown` to move the
   active tab one place, and `Alt+1` … `Alt+9` for the tab at that
@@ -1845,7 +1894,8 @@ a folder ends with `\` here and `/` on the server, a link with ` →`; hidden
 names are dimmed, and a folder's name is in `Acc`. The pane in use has an `Acc` border. The server's pane has the
 keyboard. Enter or a double-click opens a folder (or a link to one), Backspace
 goes up and selects the folder it came from, Tab changes pane, Ctrl+R reads
-both again, Insert marks a row, typing jumps to a name, Ctrl and Shift select
+both again, Insert marks a row (these and the F keys are the Keyboard page's
+defaults, 5), typing jumps to a name, Ctrl and Shift select
 as in Explorer, and a heading sorts (again reverses). A path field's Enter goes
 there and Escape puts the old path back. A folder that cannot be opened says
 `<folder>: <reason>` in `Bad` and the pane stays where it was; a slow listing
@@ -1908,7 +1958,8 @@ connection. The edit's line gives way when a pane's selection changes, and when
 the connection is lost or comes back.
 
 **Renaming, moving and deleting:** the key row is `F2 Rename`, `F4 Edit`,
-`F5 Copy`, `F6 Move`, `F7 New Folder`, `F8 Delete`. F2 and F7 replace it with a name
+`F5 Copy`, `F6 Move`, `F7 New Folder`, `F8 Delete`, each naming its command's
+current key. F2 and F7 replace it with a name
 field (`rename <name> to`, `new folder in <folder>`): Enter does it, Escape or
 losing the keyboard cancels, and the pane reloads with the new name selected.
 A refused name says `<name>: <reason>` in `Bad`.

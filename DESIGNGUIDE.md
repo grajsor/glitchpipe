@@ -219,8 +219,9 @@ There are no 16, 18, 20 or 24 px headings. If something needs emphasis, use
   `Open in browser`, `Save to session`, `Defaults`, `Apply`, `OK`.
 - **Section eyebrows are uppercase:** `CONNECTION`, `AUTHENTICATION`,
   `TERMINAL`, `RDP`, `SAVED SESSION`, `NETWORK`, `FORWARDING`, `ENVIRONMENT`,
-  `AFTER LOGIN`, `COPY AND PASTE`, `SCROLLBACK`, `BELL`, `LOGS`, `KEYS`, `DEFAULTS`,
-  `WAKE`, `AGENT FORWARDING`, `CONNECT AT STARTUP`, `IMPORT`, `EXPORT`, `ADD`.
+  `AFTER LOGIN`, `COPY AND PASTE`, `SCROLLBACK`, `BELL`, `LOGS`, `DEFAULTS`,
+  `WAKE`, `AGENT FORWARDING`, `CONNECT AT STARTUP`, `EVERYWHERE`,
+  `SESSIONS DRAWER`, `FILE TAB`, `FIND BAR`, `PASTE BOX`, `IMPORT`, `EXPORT`, `ADD`.
 - **No exclamation marks and no emoji.** Unicode glyphs are controls: `×`
   close, `▾` menu, `+` new tab, `⚡` connect at startup, `⤒` no folder, `↑`/`↓`
   find, `·` separators, `…` for something that opens or truncates.
@@ -774,14 +775,34 @@ The category list is 152 px wide with a 12 px gap, so the dialog is 164 px
 wider than the connection form; the page keeps the form's 144 + 500 grid and
 its styles, so its labels and values line up with the form's. Only the chosen
 page shows: Appearance (the rows above), Terminal (`COPY AND PASTE`,
-`SCROLLBACK`, `BELL`, `LOGS`, `KEYS`; `BELL` is `bell`, then `tone` (72 px, `Hz`) with
-a `Play` button 8 px after the hint, then `length` (72 px, `ms`); `KEYS` is
-`sessions`, a 200 px read-only field showing the key as `Ctrl+Alt+Shift+Key`,
-then a small `default` button 8 px after it), Connections (`DEFAULTS`, `WAKE`, `AGENT FORWARDING`),
-Files (the editor) and Startup (`CONNECT AT STARTUP`: the `order` list in the
+`SCROLLBACK`, `BELL`, `LOGS`; `BELL` is `bell`, then `tone` (72 px, `Hz`) with
+a `Play` button 8 px after the hint, then `length` (72 px, `ms`)), Connections (`DEFAULTS`, `WAKE`, `AGENT FORWARDING`),
+Files (the editor), Startup (`CONNECT AT STARTUP`: the `order` list in the
 drawer's row look with Up, Down and Remove under it, then the `add` row, then
-`reopen the tabs from last time` as a `FormCheck`). The
+`reopen the tabs from last time` as a `FormCheck`) and Keyboard. The
 selected item uses the drawer's selected-row look.
+
+The Keyboard page is a list, not the form grid: as tall as the tallest other
+page, so the dialog keeps its size, and its rows scroll inside it, with
+`Put back every key` under the list at the right. Its eyebrows are the places
+(`EVERYWHERE`, `SESSIONS DRAWER`, `FILE TAB`, `FIND BAR`, `PASTE BOX`). A row
+is a 10 px mark column (a 6 px round `Acc` dot, 4 px before the label, on a
+changed row only), a 158 px label column (the labels are longer than the
+form's; one line in the interface font), the 200 px read-only key field
+(`Ctrl+Alt+Shift+Key`; `Alt+1…9` for go to tab), then `↺` as `Button.Small`
+8 px after it on a changed row only. The key is `Fg`, `Acc` when changed and
+`Bad` on the row whose key breaks a rule; the reason is the footer's message
+line.
+
+```
+EVERYWHERE
+  sessions           [ Shift+Tab            ]
+• close tab          [ Ctrl+Shift+Q         ]  ↺
+  …
+FILE TAB
+• copy               [ F3                   ]  ↺
+                                   [Put back every key]
+```
 Notes are `FieldNote`s at the value edge; checkboxes are `FormCheck`s; paired
 fields end at the value edge.
 `Apply` saves and stays, `OK` saves and closes, `Cancel`/Escape/`×` close
@@ -1043,16 +1064,19 @@ collapsed until a copy, then `<name> →
 Keyboard is first-class, and inside the terminal every key belongs to the
 remote (including `Esc`, `Ctrl+C`, `/`, `F5` and `Alt+…`). The app's own keys:
 
+These are the defaults; the Settings → Keyboard page changes any command's
+key (PLAN.md 5), and every place that names a key names the current one.
+
 - `Ctrl+Shift+T` new tab (or the dialog); `Ctrl+Shift+W` close tab;
   `Ctrl+Shift+D` duplicate tab; `Ctrl+Tab` / `Ctrl+Shift+Tab` next/previous tab;
   `Alt+1…9` pick that tab;
   `Ctrl+Shift+PageUp/PageDown` move the tab.
-- `Shift+Tab` the drawer (a setting, Settings → Terminal → `KEYS`; in a
-  sheet, card or the question card Shift+Tab moves back a field instead);
+- `Shift+Tab` the drawer (in a sheet, card or the question card Shift+Tab
+  moves back a field instead);
   `Ctrl+Shift+F` find; `Ctrl+Shift+C` copy;
   `Ctrl+Shift+V` paste.
-- `F2` rename a drawer row; `Del` delete it; `Shift+F10` or the menu key opens
-  its menu.
+- `F2` rename a drawer row; `Delete` delete it; `Shift+F10` or the menu key
+  opens its menu (fixed, WPF's own).
 - `Esc` closes the question card, the dialog, a card, or the find bar,
   in that order of what is open.
 - Copy is at once, as SecureCRT: a double-click or `Shift`+click copies a word,

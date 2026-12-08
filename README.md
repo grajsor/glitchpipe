@@ -65,8 +65,8 @@ files drag to and from Explorer. An `sftp`-style command line sits underneath.
 
 ### Saved sessions, one keystroke away
 
-`Shift+Tab` slides out your sessions over whatever you're doing (the key is
-yours to change). Folders,
+`Shift+Tab` slides out your sessions over whatever you're doing (that key,
+like every other, is yours to change on Settings → Keyboard). Folders,
 drag to reorder, a filter that matches name, host and user. Passwords live in
 Windows Credential Manager, never in a file. Import from `~/.ssh/config`,
 PuTTY or SecureCRT; export to share with a colleague, passwords encrypted if
