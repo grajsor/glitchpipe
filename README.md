@@ -20,7 +20,7 @@
 ## Why it's different
 
 - **It keeps up.** Output goes straight from SSH into the Windows Terminal
-  renderer, in one process: about 24× faster than PuTTY and 10× faster than
+  renderer, in one process: about 25× faster than PuTTY and 11× faster than
   SecureCRT, and level with Windows Terminal itself ([How fast](#how-fast)).
 - **One exe.** No installer, no .NET to install, no settings in the registry.
   Copy it anywhere and run it.
@@ -112,18 +112,19 @@ The same 96 MB of plain text and 21 MB of colour-heavy output, streamed from
 the same server through each client's own window, timed on the server.
 
 <p align="center">
-  <img src="documentation/images/speed.svg" width="800" alt="Throughput in MB/s: GlitchPipe 50.2 plain and 93.3 colour; Windows Terminal with ssh.exe 52.5 and 76.1; SecureCRT 4.9 and 8.8; PuTTY 2.1 and 6.3; MobaXterm 1.9 and 5.7">
+  <img src="documentation/images/speed.svg" width="800" alt="Throughput in MB/s: GlitchPipe 53.5 plain and 78.7 colour; Windows Terminal with ssh.exe 52.5 and 76.1; SecureCRT 4.9 and 8.8; PuTTY 2.1 and 6.3; MobaXterm 1.9 and 5.7">
 </p>
 
 - **Level with Windows Terminal + `ssh.exe`** on plain text, where the
-  server's pseudo-terminal is the limit for both, and **23 % faster on colour**.
-- **10–26× faster than SecureCRT, PuTTY and MobaXterm**, with a fraction of
-  their CPU.
-- **0.61 ms** from a keystroke to its echo on screen.
+  server's pseudo-terminal is the limit for both, and a little ahead on colour.
+- **11–28× faster than SecureCRT, PuTTY and MobaXterm** on plain text and
+  9–14× on colour, with a fraction of their CPU.
+- **0.53 ms** from a keystroke to its echo on screen.
 - **Where it loses:** memory. .NET, WPF and the Windows Terminal renderer in one
-  process take about 270 MB, where PuTTY needs 28.
+  process take about 280 MB, where PuTTY needs 28.
 
-Measured in November 2026 on one machine; the method and every number are in
+GlitchPipe measured in December 2026, the other clients in November, all on
+one machine; the method and every number are in
 [BENCHMARKS.md](documentation/BENCHMARKS.md).
 
 ## Security

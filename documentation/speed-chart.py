@@ -1,5 +1,5 @@
 # Draws documentation/images/speed.svg, the README's throughput chart.
-# python documentation/speed-chart.py '[["GlitchPipe",50.2,93.3],["Windows Terminal",52.5,76.1],...]' documentation/images/speed.svg
+# python documentation/speed-chart.py '[["GlitchPipe",53.5,78.7],["Windows Terminal",52.5,76.1],...]' documentation/images/speed.svg
 # Each row is (name, plain MB/s, colour MB/s); the first is drawn in blue.
 import sys, json
 # rows: (name, plain MB/s, colour MB/s); GlitchPipe first and highlighted
