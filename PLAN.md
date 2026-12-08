@@ -1700,6 +1700,13 @@ defaults.
   is a 32 DIP row (was 48) with a 26 DIP caption, and the status line a 20 DIP
   row with a 3 DIP top margin (was a 24 DIP row with 4), its buttons on a
   bar-sized class and its find field 20 DIP high.
+- **The resize grip:** the window's bottom-right corner has a 14 DIP grip of
+  three short diagonal lines in `Dim`, over the right end of the status
+  line, so the window is easy to resize without hitting its thin edge. The
+  grip resizes the window from that corner (it answers the system's hit test
+  as the bottom-right sizing border, so the cursor and the drag are the
+  system's own). The status line keeps 14 DIP free at its right so its
+  buttons never sit under it. A maximized window has no grip.
 - **Questions are asked in the app:** closing a connected tab, closing the
   window with connected tabs, a huge paste, a key on a network share and the
   notices ask in a **question card** (deleting a saved session asks inside the

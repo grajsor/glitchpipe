@@ -512,7 +512,8 @@
     <sys:Double x:Key="HeaderHeight">40</sys:Double>
     <GridLength x:Key="HeaderRowHeight">40</GridLength>
     <sys:Double x:Key="StatusBarHeight">20</sys:Double>
-    <Thickness x:Key="StatusBarMargin">0,3,0,0</Thickness>
+    <!-- 14 right: the window's resize grip sits over the status line's right end. -->
+    <Thickness x:Key="StatusBarMargin">0,3,14,0</Thickness>
 
     <Style x:Key="Button.Bar" TargetType="Button" BasedOn="{StaticResource Button.Small}">
         <Setter Property="MinHeight" Value="{StaticResource StatusBarHeight}" />
