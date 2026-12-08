@@ -1667,7 +1667,8 @@ defaults.
   is not left out also goes to every other connected SSH tab not left out —
   keys as that tab's terminal encoded them, a paste through each receiving
   tab's own filter. A left-out tab is neither a source nor a receiver; the
-  menu's tab toggles it with `Leave This Tab Out`. Every receiving tab's pill
+  menu's tab toggles it with `Leave This Tab Out`, which acts on that tab
+  without switching to it. Every receiving tab's pill
   shows the input mark and its status line ` · input to N tabs` in `Warn` (N
   counting itself). Mouse reports, focus reports and the terminal's own
   answers to a program are never relayed. Sending is off at start, and a tab

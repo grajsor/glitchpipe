@@ -6226,9 +6226,11 @@ public sealed partial class AcceptanceTests
             "all three pills show the input mark");
         StringAssert.Contains(app.Text("StatusLine"), " · input to 3 tabs", "all three receive");
 
+        Assert.AreEqual("on", app.Pills()[0].Current.ItemStatus, "a is active before the menu");
         await app.OpenContextMenuAsync(app.Pills()[2]);
         AppDriver.Click(await app.WaitMenuItemAsync("Leave This Tab Out", Short));
-        AppDriver.Click(app.Pills()[0]);
+        Assert.AreEqual("on", app.Pills()[0].Current.ItemStatus, "the menu's tab did not become active");
+        await AppDriver.WaitAsync(() => app.Pills()[2].Current.ItemStatus != "on", Short, "c stays inactive");
         await AppDriver.WaitAsync(() => !InputMarked(app.Pills()[2]), Short, "c's mark goes");
         await AppDriver.WaitAsync(() => app.Text("StatusLine").Contains(" · input to 2 tabs", StringComparison.Ordinal), Short, "two receive");
 

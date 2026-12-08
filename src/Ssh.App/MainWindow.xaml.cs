@@ -2237,7 +2237,7 @@ public partial class MainWindow : Window
 
     private void TabMenuLeaveOut_Click(object sender, RoutedEventArgs e)
     {
-        if (ActivateFromMenu(sender) is { } view)
+        if (ViewFromMenu(sender) is { } view)
         {
             view.LeftOut = !view.LeftOut;
             RecomputeInputTargets();
