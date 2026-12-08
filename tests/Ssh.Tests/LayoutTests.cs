@@ -708,6 +708,52 @@ public sealed class LayoutTests
         Assert.AreEqual(Bounds(app, "StartupUpButton").Top, Bounds(app, "StartupDownButton").Top, scale, "Up and Down share a top");
         Assert.AreEqual(Bounds(app, "StartupUpButton").Top, Bounds(app, "StartupRemoveButton").Top, scale, "Up and Remove share a top");
         AssertLabelsNotClipped(app, "Cascadia Mono", "SettingsDialog", "StartupList", minLabels: 2);
+
+        // Keyboard: as tall as the other pages, its list scrolling inside it,
+        // on the form grid: top, middle and bottom of the list, every label in
+        // the label column and whole, every key box across the value column.
+        app.Invoke("SettingsPageKeyboard");
+        await AppDriver.WaitAsync(() => app.IsShown("Key_sessions"), Short, "the Keyboard page");
+        AssertSameDialog("Keyboard");
+        Assert.IsTrue(app.IsShown("KeysPutBackButton"), "Put back every key shows below the list");
+        AutomationElement keys = app.Get("KeyboardScroll");
+        var scroll = (ScrollPattern)keys.GetCurrentPattern(ScrollPattern.Pattern);
+        Assert.IsTrue(scroll.Current.VerticallyScrollable, "the key list scrolls");
+        double edge = DialogValueEdgeX(app, "SettingsDialog");
+        AssertStartsAtValueEdgeIn(app, "SettingsDialog", "Key_sessions", "KeysPutBackButton");
+        Assert.AreEqual(right, Bounds(app, "Key_sessions").Right, scale, "a key box ends at the value column's end, as the other pages' values");
+        var typeface = new Typeface(new FontFamily("Cascadia Mono"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
+        var rowsSeen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (double percent in new[] { 0.0, 50.0, 100.0 })
+        {
+            scroll.SetScrollPercent(ScrollPattern.NoScroll, percent);
+            await Task.Delay(200);
+            Rect list = keys.Current.BoundingRectangle;
+            AutomationElement[] shown =
+            [
+                .. keys.FindAll(TreeScope.Descendants, System.Windows.Automation.Condition.TrueCondition).Cast<AutomationElement>()
+                    .Where(element => !element.Current.BoundingRectangle.IsEmpty && list.Contains(element.Current.BoundingRectangle)),
+            ];
+            AutomationElement[] fields = [.. shown.Where(element => element.Current.AutomationId.StartsWith("Key_", StringComparison.Ordinal))];
+            foreach (AutomationElement field in fields)
+            {
+                Rect box = field.Current.BoundingRectangle;
+                rowsSeen.Add(field.Current.AutomationId);
+                Assert.AreEqual(edge, box.Left, scale, $"{field.Current.AutomationId} starts at the value edge");
+                Assert.AreEqual(right, box.Right, scale, $"{field.Current.AutomationId} ends at the value column's end");
+                AutomationElement? label = shown.FirstOrDefault(text =>
+                    text.Current.ControlType == ControlType.Text && text.Current.AutomationId.Length == 0 &&
+                    text.Current.BoundingRectangle.Right <= box.Left &&
+                    Math.Abs(((text.Current.BoundingRectangle.Top + text.Current.BoundingRectangle.Bottom) / 2) - ((box.Top + box.Bottom) / 2)) < box.Height / 2);
+                Assert.IsNotNull(label, $"{field.Current.AutomationId} has its label beside it");
+                Rect words = label.Current.BoundingRectangle;
+                Assert.AreEqual(edge - (144 * scale), words.Left, scale, $"{label.Current.Name} starts where the other pages' labels start");
+                double natural = new FormattedText(label.Current.Name, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, typeface, 13, Brushes.Black, 1).WidthIncludingTrailingWhitespace;
+                Assert.IsTrue(words.Left + ((natural + 4) * scale) <= box.Left - (14 * scale), $"{label.Current.Name} is whole, clear of the mark: {words} vs {box}");
+            }
+        }
+
+        Assert.IsTrue(rowsSeen.Contains("Key_sessions") && rowsSeen.Contains("Key_pasteBoxPaste") && rowsSeen.Count >= 20, $"the rows were measured: {string.Join(", ", rowsSeen)}");
     }
 
     [TestCategory("Release")]

@@ -136,6 +136,7 @@ public sealed class AppSettingsTests
             Assert.AreEqual(string.Empty, AppSettings.Current.LogFolder, "logs go to Documents\\GlitchPipe logs by default");
             Assert.IsFalse(AppSettings.Current.LogTimestamps, "no timestamps by default");
             Assert.IsFalse(AppSettings.Current.ReopenTabs, "the last tabs do not reopen by default");
+            Assert.IsEmpty(AppSettings.Current.Keys, "no key changed by default");
 
             var chosen = new AppSettings
             {
@@ -146,6 +147,7 @@ public sealed class AppSettingsTests
                 LogFolder = @"C:\Logs",
                 LogTimestamps = true,
                 ReopenTabs = true,
+                Keys = new KeyList { ["closeTab"] = "Ctrl+Shift+Q" },
             };
             AppSettings.Save(chosen);
             Assert.AreEqual(chosen, AppSettings.Load());
@@ -153,6 +155,10 @@ public sealed class AppSettingsTests
             StringAssert.Contains(File.ReadAllText(path), "\"editor\": \"C:\\\\Tools\\\\edit.exe\"");
             StringAssert.Contains(File.ReadAllText(path), "\"logFolder\": \"C:\\\\Logs\"");
             StringAssert.Contains(File.ReadAllText(path), "\"logTimestamps\": true");
+            using (var document = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path)))
+            {
+                Assert.AreEqual("Ctrl+Shift+Q", document.RootElement.GetProperty("keys").GetProperty("closeTab").GetString(), "a changed key is written");
+            }
 
             File.WriteAllText(path, """{ "logFolder": 42, "terminalFont": "Consolas" }""");
             Assert.AreEqual(new AppSettings { TerminalFont = "Consolas" }, AppSettings.Load(), "a wrong-typed log folder reads as the default and the rest stays");
@@ -166,6 +172,13 @@ public sealed class AppSettingsTests
                 Assert.IsFalse(AppSettings.TryValidate(new AppSettings { LogFolder = bad }, out string folderError), bad);
                 Assert.AreEqual("log folder: contains a character Windows cannot use", folderError, bad);
             }
+
+            File.WriteAllText(path, """{ "keys": { "closeTab": "Ctrl+Shift+T" }, "terminalFont": "Consolas" }""");
+            AppSettings clash = AppSettings.Load();
+            Assert.AreEqual("Consolas", clash.TerminalFont, "a key clash keeps the rest of the file");
+            Assert.IsFalse(clash.KeyMap.IsChanged(KeyCommand.CloseTab), "and the keys' defaults");
+            File.WriteAllText(path, """{ "keys": 7, "terminalFont": "Consolas" }""");
+            Assert.AreEqual(new AppSettings { TerminalFont = "Consolas" }, AppSettings.Load(), "wrong-typed keys read as none");
 
             File.WriteAllText(path, """{ "terminalFont": "Consolas", "terminalFontSize": 99 }""");
             Assert.AreEqual(new AppSettings(), AppSettings.Load(), "an out-of-range size: the defaults");

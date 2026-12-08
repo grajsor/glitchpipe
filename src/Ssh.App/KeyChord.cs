@@ -1,0 +1,159 @@
+using System.Globalization;
+using System.Windows.Input;
+
+namespace Ssh.App;
+
+/// <summary>
+/// A key with its modifiers, written as Windows Terminal writes one:
+/// <c>Ctrl+Alt+Shift+Key</c> (PLAN.md 5). <see cref="Key.None"/> with
+/// modifiers is the modifiers alone (<c>go to tab 1–9</c>'s key, <c>Alt</c>).
+/// What a command may use is <see cref="KeyMap.Problem"/>'s.
+/// </summary>
+public sealed record KeyChord(ModifierKeys Modifiers, Key Key)
+{
+    /// <summary>The modifiers a chord can have; the Windows key never counts.</summary>
+    public const ModifierKeys Used = ModifierKeys.Control | ModifierKeys.Alt | ModifierKeys.Shift;
+
+    /// <summary>Reads <c>Ctrl+Shift+O</c>, or modifiers alone (<c>Alt</c>); false for anything else.</summary>
+    public static bool TryParse(string? text, out KeyChord chord)
+    {
+        chord = new KeyChord(ModifierKeys.None, Key.None);
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return false;
+        }
+
+        string[] parts = text.Split('+', StringSplitOptions.TrimEntries);
+        ModifierKeys modifiers = ModifierKeys.None;
+        Key key = Key.None;
+        for (int i = 0; i < parts.Length; i++)
+        {
+            ModifierKeys modifier = ModifierOf(parts[i]);
+            if (modifier != ModifierKeys.None)
+            {
+                if ((modifiers & modifier) != 0)
+                {
+                    return false;
+                }
+
+                modifiers |= modifier;
+                continue;
+            }
+
+            if (i != parts.Length - 1 || KeyOf(parts[i]) is not { } named)
+            {
+                return false;
+            }
+
+            key = named;
+        }
+
+        if (key == Key.None && modifiers == ModifierKeys.None)
+        {
+            return false;
+        }
+
+        chord = new KeyChord(modifiers, key);
+        return true;
+    }
+
+    /// <summary>The key WPF reports, with the modifiers held now.</summary>
+    public bool Matches(KeyEventArgs e)
+    {
+        ArgumentNullException.ThrowIfNull(e);
+        Key key = e.Key == Key.System ? e.SystemKey : e.Key;
+        return Key != Key.None && key == Key && (Keyboard.Modifiers & Used) == Modifiers;
+    }
+
+    /// <summary>A WM_KEYDOWN's virtual key with the modifiers held now.</summary>
+    public bool Matches(int virtualKey, ModifierKeys modifiers) =>
+        Key != Key.None && KeyInterop.KeyFromVirtualKey(virtualKey) == Key && (modifiers & Used) == Modifiers;
+
+    /// <summary>The chord a key press makes, for a Settings field; null for a modifier alone.</summary>
+    public static KeyChord? From(KeyEventArgs e)
+    {
+        ArgumentNullException.ThrowIfNull(e);
+        Key key = e.Key == Key.System ? e.SystemKey : e.Key;
+        return IsModifierKey(key) || key is Key.None or Key.ImeProcessed or Key.DeadCharProcessed
+            ? null
+            : new KeyChord(Keyboard.Modifiers & Used, key);
+    }
+
+    /// <summary>Ctrl, Alt, Shift or the Windows key on its own.</summary>
+    public static bool IsModifierKey(Key key) =>
+        key is Key.LeftCtrl or Key.RightCtrl or Key.LeftAlt or Key.RightAlt or Key.LeftShift or Key.RightShift or
+            Key.LWin or Key.RWin or Key.System;
+
+    public override string ToString()
+    {
+        var parts = new List<string>();
+        if ((Modifiers & ModifierKeys.Control) != 0)
+        {
+            parts.Add("Ctrl");
+        }
+
+        if ((Modifiers & ModifierKeys.Alt) != 0)
+        {
+            parts.Add("Alt");
+        }
+
+        if ((Modifiers & ModifierKeys.Shift) != 0)
+        {
+            parts.Add("Shift");
+        }
+
+        if (Key != Key.None)
+        {
+            parts.Add(NameOf(Key));
+        }
+
+        return string.Join('+', parts);
+    }
+
+    private static ModifierKeys ModifierOf(string part) => part.ToUpperInvariant() switch
+    {
+        "CTRL" => ModifierKeys.Control,
+        "ALT" => ModifierKeys.Alt,
+        "SHIFT" => ModifierKeys.Shift,
+        _ => ModifierKeys.None,
+    };
+
+    /// <summary>
+    /// A digit is <c>1</c>, not <c>D1</c>; the main row's plus and minus are
+    /// <c>Plus</c> and <c>Minus</c>; every other key is WPF's own name.
+    /// </summary>
+    private static string NameOf(Key key) => key switch
+    {
+        >= Key.D0 and <= Key.D9 => ((int)(key - Key.D0)).ToString(CultureInfo.InvariantCulture),
+        Key.Return => "Enter",
+        Key.Prior => "PageUp",
+        Key.Next => "PageDown",
+        Key.OemPlus => "Plus",
+        Key.OemMinus => "Minus",
+        _ => key.ToString(),
+    };
+
+    private static Key? KeyOf(string name)
+    {
+        if (name.Length == 1 && char.IsAsciiDigit(name[0]))
+        {
+            return Key.D0 + (name[0] - '0');
+        }
+
+        switch (name.ToUpperInvariant())
+        {
+            case "PLUS":
+                return Key.OemPlus;
+            case "MINUS":
+                return Key.OemMinus;
+        }
+
+        if (name.Length == 0 || char.IsAsciiDigit(name[0]) ||
+            !Enum.TryParse(name, ignoreCase: true, out Key key) || !Enum.IsDefined(key) || key == Key.None)
+        {
+            return null;
+        }
+
+        return key;
+    }
+}

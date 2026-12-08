@@ -192,7 +192,7 @@ public partial class SessionDrawer : UserControl
             return;
         }
 
-        if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
+        if (AppSettings.Current.KeyMap.Matches(KeyCommand.DrawerFilter, e))
         {
             e.Handled = true;
             FocusFilter();
@@ -272,6 +272,31 @@ public partial class SessionDrawer : UserControl
             return;
         }
 
+        // Delete and edit or rename are the Keyboard page's keys (PLAN.md 5).
+        KeyMap keys = AppSettings.Current.KeyMap;
+        if (keys.Matches(KeyCommand.DrawerDelete, e) && !folder && row.Session is { } doomed)
+        {
+            e.Handled = true;
+            AskDelete(doomed);
+            return;
+        }
+
+        if (keys.Matches(KeyCommand.DrawerEdit, e))
+        {
+            if (folder)
+            {
+                e.Handled = true;
+                StartRename(row.Folder);
+            }
+            else if (row.Session is { } toEdit)
+            {
+                e.Handled = true;
+                EditRequested?.Invoke(toEdit);
+            }
+
+            return;
+        }
+
         switch (e.Key)
         {
             case Key.Enter:
@@ -293,18 +318,6 @@ public partial class SessionDrawer : UserControl
             case Key.Left when folder:
                 e.Handled = true;
                 SetCollapsed(row.Folder, true);
-                break;
-            case Key.Delete when !folder && row.Session is { } doomed:
-                e.Handled = true;
-                AskDelete(doomed);
-                break;
-            case Key.F2 when folder:
-                e.Handled = true;
-                StartRename(row.Folder);
-                break;
-            case Key.F2 when row.Session is { } toEdit:
-                e.Handled = true;
-                EditRequested?.Invoke(toEdit);
                 break;
         }
     }
@@ -793,6 +806,7 @@ public partial class SessionDrawer : UserControl
             return;
         }
 
+        ShowMenuKeys(menu);
         MenuItem? moveTo = menu.Items.OfType<MenuItem>().FirstOrDefault(item => (item.Header as string) == "Move to");
         if (moveTo is null)
         {
@@ -804,6 +818,29 @@ public partial class SessionDrawer : UserControl
         foreach (string folder in _store.Folders)
         {
             AddMoveItem(moveTo, folder, session, folder);
+        }
+    }
+
+    private void FolderMenu_Opened(object sender, RoutedEventArgs e)
+    {
+        if (sender is ContextMenu menu)
+        {
+            ShowMenuKeys(menu);
+        }
+    }
+
+    /// <summary>Edit, Rename and Delete name their keys, as the Keyboard page has them.</summary>
+    private static void ShowMenuKeys(ContextMenu menu)
+    {
+        KeyMap keys = AppSettings.Current.KeyMap;
+        foreach (MenuItem item in menu.Items.OfType<MenuItem>())
+        {
+            item.InputGestureText = (item.Header as string) switch
+            {
+                "Edit" or "Rename" => keys.Text(KeyCommand.DrawerEdit),
+                "Delete" => keys.Text(KeyCommand.DrawerDelete),
+                _ => item.InputGestureText,
+            };
         }
     }
 

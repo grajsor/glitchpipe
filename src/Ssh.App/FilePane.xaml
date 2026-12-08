@@ -45,13 +45,13 @@
                       SizeChanged="List_SizeChanged">
                 <ListView.ContextMenu>
                     <ContextMenu x:Name="RowMenu" Opened="RowMenu_Opened">
-                        <MenuItem x:Name="RowMenuEdit" Header="Edit" InputGestureText="F4" Tag="F4" Click="RowMenu_Click" />
-                        <MenuItem x:Name="RowMenuCopy" Header="Copy" InputGestureText="F5" Tag="F5" Click="RowMenu_Click" />
-                        <MenuItem x:Name="RowMenuMove" Header="Move" InputGestureText="F6" Tag="F6" Click="RowMenu_Click" />
-                        <MenuItem x:Name="RowMenuRename" Header="Rename" InputGestureText="F2" Tag="F2" Click="RowMenu_Click" />
-                        <MenuItem x:Name="RowMenuDelete" Header="Delete" InputGestureText="F8" Tag="F8" Click="RowMenu_Click" />
+                        <MenuItem x:Name="RowMenuEdit" Header="Edit" Tag="FileEdit" Click="RowMenu_Click" />
+                        <MenuItem x:Name="RowMenuCopy" Header="Copy" Tag="FileCopy" Click="RowMenu_Click" />
+                        <MenuItem x:Name="RowMenuMove" Header="Move" Tag="FileMove" Click="RowMenu_Click" />
+                        <MenuItem x:Name="RowMenuRename" Header="Rename" Tag="FileRename" Click="RowMenu_Click" />
+                        <MenuItem x:Name="RowMenuDelete" Header="Delete" Tag="FileDelete" Click="RowMenu_Click" />
                         <Separator />
-                        <MenuItem x:Name="RowMenuNewFolder" Header="New Folder" InputGestureText="F7" Tag="F7" Click="RowMenu_Click" />
+                        <MenuItem x:Name="RowMenuNewFolder" Header="New Folder" Tag="FileNewFolder" Click="RowMenu_Click" />
                     </ContextMenu>
                 </ListView.ContextMenu>
                 <ListView.ItemContainerStyle>

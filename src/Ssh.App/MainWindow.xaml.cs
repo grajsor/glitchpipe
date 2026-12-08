@@ -80,6 +80,7 @@ public partial class MainWindow : Window
         StripArea.SizeChanged += (_, _) => { RequestStripLayout(); RequestQuestionCardPlacement(); };
         LocationChanged += (_, _) => RequestQuestionCardPlacement(moved: true);
         SizeChanged += (_, _) => RequestQuestionCardPlacement();
+        ShowKeys();
         _drawerContent = new SessionDrawer();
         _drawer = new Overlay(this, ContentArea, _drawerContent, OverlayKind.Drawer)
         {
@@ -171,7 +172,16 @@ public partial class MainWindow : Window
 
     private void DrawerButton_Click(object sender, RoutedEventArgs e) => ToggleDrawer();
 
-    /// <summary>The drawer's button and <c>Ctrl+Shift+O</c> toggle it (PLAN.md 4.2).</summary>
+    /// <summary>The drawer button's tooltip names its key, as Settings has it (PLAN.md 4.2).</summary>
+    /// <summary>The header buttons' tooltips name their keys, as the Keyboard page has them.</summary>
+    private void ShowKeys()
+    {
+        KeyMap keys = AppSettings.Current.KeyMap;
+        DrawerButton.ToolTip = $"saved sessions · {keys.Text(KeyCommand.Sessions)}";
+        NewTabButton.ToolTip = $"new tab · {keys.Text(KeyCommand.NewTab)}";
+    }
+
+    /// <summary>The drawer's button and its key (Settings, Shift+Tab by default) toggle it (PLAN.md 4.2).</summary>
     private void ToggleDrawer()
     {
         if (_drawer.IsOpen)
@@ -1432,7 +1442,7 @@ public partial class MainWindow : Window
     }
 
     /// <summary>The card's own keys: Escape and the app's chords work while it has the keyboard.</summary>
-    private void QuestionCard_PreviewKeyDown(object sender, KeyEventArgs e) => HandleAppKey(e);
+    private void QuestionCard_PreviewKeyDown(object sender, KeyEventArgs e) => HandleFormKey(e);
 
     /// <summary>
     /// Places the card: its top 4 DIP below the header, its left at the asking
@@ -1850,7 +1860,7 @@ public partial class MainWindow : Window
         }
 
         var content = new ImportSheet();
-        var sheet = new Overlay(this, ContentArea, content, OverlayKind.Sheet) { Shortcuts = HandleAppKey };
+        var sheet = new Overlay(this, ContentArea, content, OverlayKind.Sheet) { Shortcuts = HandleFormKey };
         sheet.Closed += OnOverlayClosed;
         sheet.Closed += ShowCurrentQuestion;
         sheet.Closed += () => RememberCloseReason(sheet);
@@ -1867,7 +1877,7 @@ public partial class MainWindow : Window
         }
 
         var content = new ExportSheet();
-        var sheet = new Overlay(this, ContentArea, content, OverlayKind.Sheet) { Shortcuts = HandleAppKey };
+        var sheet = new Overlay(this, ContentArea, content, OverlayKind.Sheet) { Shortcuts = HandleFormKey };
         sheet.Closed += OnOverlayClosed;
         sheet.Closed += ShowCurrentQuestion;
         sheet.Closed += () => RememberCloseReason(sheet);
@@ -1892,6 +1902,7 @@ public partial class MainWindow : Window
         var content = new SettingsPage();
         content.Saved += () =>
         {
+            ShowKeys();
             foreach (IAppTab tab in Tabs)
             {
                 tab.SettingsChanged();
@@ -1975,7 +1986,7 @@ public partial class MainWindow : Window
             {
                 Width = FormMetrics.Width,
             };
-            var card = new Overlay(this, ContentArea, content, OverlayKind.Card) { Shortcuts = HandleAppKey };
+            var card = new Overlay(this, ContentArea, content, OverlayKind.Card) { Shortcuts = HandleFormKey };
             card.Closed += OnOverlayClosed;
             card.Closed += ShowCurrentQuestion;
             card.Closed += () => RememberCloseReason(card);
@@ -2097,6 +2108,12 @@ public partial class MainWindow : Window
             ? fromPill
             : TabInfos.FirstOrDefault(candidate => ReferenceEquals(candidate.View, _active));
         menu.DataContext = info;
+        KeyMap keys = AppSettings.Current.KeyMap;
+        SetTabItemKey(menu, "TabMenuCopy", keys.Text(KeyCommand.Copy));
+        SetTabItemKey(menu, "TabMenuPaste", keys.Text(KeyCommand.Paste));
+        SetTabItemKey(menu, "TabMenuFind", keys.Text(KeyCommand.Find));
+        SetTabItemKey(menu, "TabMenuDuplicate", keys.Text(KeyCommand.DuplicateTab));
+        SetTabItemKey(menu, "TabMenuClose", keys.Text(KeyCommand.CloseTab));
         SessionView? view = info?.View as SessionView;
         bool copy = view?.TerminalHasSelection == true;
         bool paste = view?.IsConnected == true && view.TerminalShowing;
@@ -2176,6 +2193,17 @@ public partial class MainWindow : Window
             .FirstOrDefault(item => AutomationProperties.GetAutomationId(item) == automationId) is { } element)
         {
             element.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        }
+    }
+
+    /// <summary>One item's key text, from the Keyboard page (PLAN.md 5).</summary>
+    private static void SetTabItemKey(ContextMenu menu, string automationId, string key)
+    {
+        if (menu.Items
+            .OfType<FrameworkElement>()
+            .FirstOrDefault(item => AutomationProperties.GetAutomationId(item) == automationId) is MenuItem item)
+        {
+            item.InputGestureText = key;
         }
     }
 
@@ -2415,7 +2443,15 @@ public partial class MainWindow : Window
     /// has the focus. The drawer's popup calls this too, so the shortcuts keep
     /// working while it holds the keyboard.
     /// </summary>
-    private bool HandleAppKey(KeyEventArgs e)
+    private bool HandleAppKey(KeyEventArgs e) => HandleAppKey(e, inForm: false);
+
+    /// <summary>
+    /// The app's keys in a sheet, a card or the question card: all but the
+    /// drawer's, since Shift+Tab (its default) moves back a field there.
+    /// </summary>
+    private bool HandleFormKey(KeyEventArgs e) => HandleAppKey(e, inForm: true);
+
+    private bool HandleAppKey(KeyEventArgs e, bool inForm)
     {
         if (e.Key == Key.Escape && _questions.Current is not null && QuestionPopup.IsOpen)
         {
@@ -2424,11 +2460,14 @@ public partial class MainWindow : Window
             return true;
         }
 
-        // Alt+1…9 picks that tab, as SecureCRT; the keys are the app's even
-        // without such a tab, so they never reach the remote as Esc+digit.
-        if (Keyboard.Modifiers == ModifierKeys.Alt && e.Key == Key.System && e.SystemKey is >= Key.D1 and <= Key.D9)
+        // Every key below is the Keyboard page's (PLAN.md 5); copy, paste and
+        // zoom are the terminal's to act on (SessionView).
+        KeyMap keys = AppSettings.Current.KeyMap;
+
+        // Go to tab 1–9 (Alt by default), as SecureCRT; the keys are the app's
+        // even without such a tab, so they never reach the remote as Esc+digit.
+        if (keys.GoToTabIndex(e) is int index)
         {
-            int index = e.SystemKey - Key.D1;
             if (index < Tabs.Count)
             {
                 SelectTab(Tabs[index]);
@@ -2438,28 +2477,34 @@ public partial class MainWindow : Window
             return true;
         }
 
-        bool ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
-        bool shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
-        if (!ctrl)
+        // The drawer's key (Shift+Tab by default); a held key toggles it once.
+        // Not in a form, where Shift+Tab moves back a field.
+        if (!inForm && keys.Matches(KeyCommand.Sessions, e))
         {
-            return false;
-        }
+            if (!e.IsRepeat)
+            {
+                ToggleDrawer();
+            }
 
-        if (e.Key == Key.Tab)
-        {
-            CycleTab(shift ? -1 : 1);
             e.Handled = true;
             return true;
         }
 
-        if (shift && e.Key == Key.T)
+        if (keys.Matches(KeyCommand.NextTab, e) || keys.Matches(KeyCommand.PreviousTab, e))
+        {
+            CycleTab(keys.Matches(KeyCommand.NextTab, e) ? 1 : -1);
+            e.Handled = true;
+            return true;
+        }
+
+        if (keys.Matches(KeyCommand.NewTab, e))
         {
             OpenLauncherOrDialog();
             e.Handled = true;
             return true;
         }
 
-        if (shift && e.Key == Key.W && _active is not null)
+        if (_active is not null && keys.Matches(KeyCommand.CloseTab, e))
         {
             CloseTab(_active);
             e.Handled = true;
@@ -2467,7 +2512,7 @@ public partial class MainWindow : Window
         }
 
         // A held key repeats; it still makes one copy. A file tab has no Duplicate.
-        if (shift && e.Key == Key.D)
+        if (keys.Matches(KeyCommand.DuplicateTab, e))
         {
             if (!e.IsRepeat && _active is SessionView view)
             {
@@ -2478,27 +2523,20 @@ public partial class MainWindow : Window
             return true;
         }
 
-        if (shift && e.Key == Key.O)
-        {
-            ToggleDrawer();
-            e.Handled = true;
-            return true;
-        }
-
-        if (shift && e.Key == Key.F && _active is not null)
+        if (_active is not null && keys.Matches(KeyCommand.Find, e))
         {
             (_active as SessionView)?.OpenFind();
             e.Handled = true;
             return true;
         }
 
-        if (shift && e.Key is Key.PageUp or Key.PageDown && _active is not null)
+        if (_active is not null && (keys.Matches(KeyCommand.MoveTabLeft, e) || keys.Matches(KeyCommand.MoveTabRight, e)))
         {
-            int index = Tabs.IndexOf(_active);
-            int target = e.Key == Key.PageUp ? index - 1 : index + 1;
+            int at = Tabs.IndexOf(_active);
+            int target = keys.Matches(KeyCommand.MoveTabLeft, e) ? at - 1 : at + 1;
             if (target >= 0 && target < Tabs.Count)
             {
-                MoveTab(index, target);
+                MoveTab(at, target);
             }
 
             e.Handled = true;

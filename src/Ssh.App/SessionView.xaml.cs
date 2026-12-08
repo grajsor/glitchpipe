@@ -869,10 +869,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return;
         }
 
-        if (e.Key == Key.Enter)
+        // Find next searches back up the scrollback; find previous comes down.
+        KeyMap keys = AppSettings.Current.KeyMap;
+        if (keys.Matches(KeyCommand.FindNext, e) || keys.Matches(KeyCommand.FindPrevious, e))
         {
             e.Handled = true;
-            RunFind(step: true, forward: (Keyboard.Modifiers & ModifierKeys.Shift) == 0 ? false : true);
+            RunFind(step: true, forward: keys.Matches(KeyCommand.FindPrevious, e));
         }
     }
 
@@ -5685,7 +5687,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     private void PasteBoxText_PreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.Control)
+        if (AppSettings.Current.KeyMap.Matches(KeyCommand.PasteBoxPaste, e))
         {
             e.Handled = true;
             PasteBoxPaste_Click(sender, e);
@@ -5871,13 +5873,26 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 ClearHover();
             }
 
+            KeyMap map = AppSettings.Current.KeyMap;
+            int virtualKey = (int)(long)msg.wParam;
+
             // The native control also handles Shift+Insert and Ctrl+Shift+V;
-            // send those through the filtered app paste instead.
-            if (IsConnected && IsPasteShortcut((int)(long)msg.wParam))
+            // send paste's keys (the Keyboard page's) through the filtered app
+            // paste instead.
+            if (IsConnected && (map.Matches(KeyCommand.Paste, virtualKey, Keyboard.Modifiers) ||
+                map.Matches(KeyCommand.PasteAlso, virtualKey, Keyboard.Modifiers)))
             {
                 handled = true;
                 Paste();
                 TraceTerminalKey("filter", msg, "handled-paste", before, ScrolledBack());
+            }
+
+            // The window's keys (the Keyboard page's, PLAN.md 5) are the app's:
+            // left unhandled, WPF gives them to the window, never the shell.
+            // Before Tab and the arrows, which a changed key may use.
+            else if (map.IsEverywhere(virtualKey, Keyboard.Modifiers))
+            {
+                TraceTerminalKey("filter", msg, "pass-app-key", before, ScrolledBack());
             }
 
             // Tab is the shell's (completion). Left to WPF, it is focus
@@ -5900,17 +5915,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             // the focus only while it is shown, and an arrow never moves it.
             else if (msg.message == WmKeyDown && (int)(long)msg.wParam is >= VkPrior and <= VkDown)
             {
-                // Ctrl+Shift+PageUp/PageDown are the tab-move chords; leaving
-                // them unhandled lets WPF see them. Every other navigation
-                // key (and PageUp/PageDown with another modifier) is the shell's.
-                if ((int)(long)msg.wParam is VkPrior or VkNext &&
-                    (Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Shift)) ==
-                    (ModifierKeys.Control | ModifierKeys.Shift))
-                {
-                    TraceTerminalKey("filter", msg, "pass-tab-chord", before, ScrolledBack());
-                    return;
-                }
-
                 handled = true;
                 _ = TranslateMessage(ref msg);
                 _ = DispatchMessage(ref msg);
@@ -6157,13 +6161,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
     }
 
-    private static bool IsPasteShortcut(int virtualKey)
-    {
-        ModifierKeys modifiers = Keyboard.Modifiers;
-        return (virtualKey == VkInsert && modifiers == ModifierKeys.Shift) ||
-            (virtualKey == VkV && modifiers == (ModifierKeys.Control | ModifierKeys.Shift));
-    }
-
     private void StripShift(ref MSG msg, int keys)
     {
         if (_stripShift)
@@ -6327,10 +6324,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private const int MkControl = 0x8;
     private const int VkTab = 0x09;
     private const int VkPrior = 0x21;
-    private const int VkNext = 0x22;
     private const int VkDown = 0x28;
-    private const int VkInsert = 0x2D;
-    private const int VkV = 0x56;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct NativePoint
@@ -7470,6 +7464,33 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         return brush;
     }
 
+    /// <summary>
+    /// The zoom a key press asks for: 1 in, -1 out, 0 back; null for another
+    /// key. Zoom in's key also works with Shift added (a US keyboard's "+"),
+    /// zoom back's 0 also on the numpad.
+    /// </summary>
+    private static int? ZoomStep(KeyMap keys, KeyEventArgs e)
+    {
+        KeyChord zoomIn = keys[KeyCommand.ZoomIn];
+        Key key = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (keys.Matches(KeyCommand.ZoomIn, e) || keys.Matches(KeyCommand.ZoomInNumpad, e) ||
+            (key == zoomIn.Key && (Keyboard.Modifiers & KeyChord.Used) == (zoomIn.Modifiers | ModifierKeys.Shift)))
+        {
+            return 1;
+        }
+
+        if (keys.Matches(KeyCommand.ZoomOut, e) || keys.Matches(KeyCommand.ZoomOutNumpad, e))
+        {
+            return -1;
+        }
+
+        KeyChord reset = keys[KeyCommand.ZoomReset];
+        return keys.Matches(KeyCommand.ZoomReset, e) ||
+            (reset.Key == Key.D0 && key == Key.NumPad0 && (Keyboard.Modifiers & KeyChord.Used) == reset.Modifiers)
+            ? 0
+            : null;
+    }
+
     private bool Set<T>(ref T field, T value, [CallerMemberName] string? name = null)
     {
         if (EqualityComparer<T>.Default.Equals(field, value))
@@ -7493,28 +7514,30 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return;
         }
 
-        // WPF sees keys before the native terminal does; these two are ours.
+        // WPF sees keys before the native terminal does; copy and paste are
+        // ours (their keys are the Keyboard page's, PLAN.md 5).
+        KeyMap keys = AppSettings.Current.KeyMap;
+        bool copy = keys.Matches(KeyCommand.Copy, e);
         if ((IsConnected || _login.IsAsking) &&
-            Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && e.Key is Key.C or Key.V)
+            (copy || keys.Matches(KeyCommand.Paste, e) || keys.Matches(KeyCommand.PasteAlso, e)))
         {
             e.Handled = true;
-            if (e.Key == Key.C)
+            if (copy)
             {
-                CopySelection("ctrl-shift-c");
+                CopySelection("copy-key");
             }
             else
             {
                 Paste();
             }
 
-            TraceWpfKey(e, e.Key == Key.C ? "handled-copy" : "handled-paste", before, ScrolledBack());
+            TraceWpfKey(e, copy ? "handled-copy" : "handled-paste", before, ScrolledBack());
             return;
         }
 
-        // Font zoom, as Windows Terminal: Ctrl with plus, minus (numpad or main
-        // row; Shift allowed for a US "+") or 0 to reset.
-        if (IsConnected && (Keyboard.Modifiers & ~ModifierKeys.Shift) == ModifierKeys.Control &&
-            e.Key switch { Key.Add or Key.OemPlus => 1, Key.Subtract or Key.OemMinus => -1, Key.D0 or Key.NumPad0 => 0, _ => (int?)null } is int step)
+        // Font zoom, as Windows Terminal: plus, minus (numpad or main row) or
+        // 0 to reset, Ctrl by default; zoom in also with Shift, for a US "+".
+        if (IsConnected && ZoomStep(keys, e) is int step)
         {
             e.Handled = true;
             Zoom(step);

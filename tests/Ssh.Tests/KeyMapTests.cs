@@ -1,0 +1,79 @@
+using System.Windows.Input;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Ssh.App;
+
+namespace Ssh.Tests;
+
+/// <summary>Every command's key: the defaults, settings.json's <c>keys</c>, and the rules (PLAN.md 5).</summary>
+[TestClass]
+public sealed class KeyMapTests
+{
+    private static KeyChord Chord(string text) =>
+        KeyChord.TryParse(text, out KeyChord chord) ? chord : throw new AssertFailedException($"{text} does not read");
+
+    private static Dictionary<KeyCommand, KeyChord> Change(params (KeyCommand Command, string Key)[] changes) =>
+        changes.ToDictionary(change => change.Command, change => Chord(change.Key));
+
+    [TestMethod]
+    public void Keys_are_read_written_and_checked()
+    {
+        // The defaults are today's keys; the drawer's is Shift+Tab.
+        KeyMap defaults = KeyMap.Defaults;
+        Assert.AreEqual(Chord("Shift+Tab"), defaults[KeyCommand.Sessions]);
+        Assert.AreEqual(Chord("Ctrl+Shift+T"), defaults[KeyCommand.NewTab]);
+        Assert.AreEqual(Chord("F5"), defaults[KeyCommand.FileCopy]);
+        Assert.AreEqual(new KeyChord(ModifierKeys.Control, Key.OemPlus), defaults[KeyCommand.ZoomIn]);
+        Assert.AreEqual("Alt+1…9", defaults.Text(KeyCommand.GoToTab));
+        Assert.HasCount(35, KeyCommands.All);
+        Assert.HasCount(35, KeyCommands.All.Select(info => info.Name).Distinct(StringComparer.OrdinalIgnoreCase));
+        Assert.HasCount(Enum.GetValues<KeyCommand>().Length, KeyCommands.All, "every command is listed once");
+        Assert.IsTrue(KeyCommands.All.Select((info, at) => (int)info.Command == at).All(inOrder => inOrder), "listed in the enum's order");
+
+        // Plus and Minus are the main row's keys, read and written by those names.
+        Assert.AreEqual(new KeyChord(ModifierKeys.Control, Key.OemPlus), Chord("Ctrl+Plus"));
+        Assert.AreEqual("Ctrl+Plus", Chord("Ctrl+OemPlus").ToString());
+        Assert.AreEqual("Ctrl+Minus", Chord("Ctrl+Minus").ToString());
+
+        // settings.json keeps only the changed keys.
+        KeyMap changed = KeyMap.Read(new Dictionary<string, string> { ["closeTab"] = "Ctrl+Shift+Q" });
+        Assert.AreEqual(Chord("Ctrl+Shift+Q"), changed[KeyCommand.CloseTab]);
+        Assert.IsTrue(changed.IsChanged(KeyCommand.CloseTab));
+        Assert.IsFalse(changed.IsChanged(KeyCommand.NewTab));
+        Assert.AreEqual("closeTab", changed.Write().Keys.Single(), "only the change is written");
+
+        // An unreadable key or an unknown name drops only itself.
+        KeyMap partly = KeyMap.Read(new Dictionary<string, string>
+        {
+            ["closeTab"] = "Ctrl+NoSuchKey",
+            ["nope"] = "F3",
+            ["fileCopy"] = "F3",
+        });
+        Assert.AreEqual(Chord("Ctrl+Shift+W"), partly[KeyCommand.CloseTab], "the unreadable key keeps its default");
+        Assert.AreEqual(Chord("F3"), partly[KeyCommand.FileCopy], "the good one is kept");
+
+        // Keys that break a rule together: every change is dropped.
+        KeyMap clashing = KeyMap.Read(new Dictionary<string, string> { ["closeTab"] = "Ctrl+Shift+T" });
+        Assert.IsFalse(clashing.IsChanged(KeyCommand.CloseTab), "a clash with new tab keeps the defaults");
+
+        // The rules, each with its message.
+        Assert.AreEqual("close tab: needs Ctrl or Alt, or it would take typing", KeyMap.Problem(Change((KeyCommand.CloseTab, "K"))));
+        Assert.AreEqual("close tab: needs Ctrl or Alt, or it would take typing", KeyMap.Problem(Change((KeyCommand.CloseTab, "Shift+K"))));
+        Assert.AreEqual("close tab: Escape is never a command's key", KeyMap.Problem(Change((KeyCommand.CloseTab, "Escape"))));
+        Assert.AreEqual("close tab: Ctrl+Shift+T is already new tab", KeyMap.Problem(Change((KeyCommand.CloseTab, "Ctrl+Shift+T"))));
+        Assert.AreEqual("copy: Ctrl+Shift+T is already new tab", KeyMap.Problem(Change((KeyCommand.FileCopy, "Ctrl+Shift+T"))));
+        Assert.AreEqual("copy: F2 is already rename", KeyMap.Problem(Change((KeyCommand.FileCopy, "F2"))));
+        Assert.AreEqual("close tab: F5 is already copy in the file tab", KeyMap.Problem(Change((KeyCommand.CloseTab, "F5"))));
+        Assert.IsNull(KeyMap.Problem(Change((KeyCommand.DrawerEdit, "F5"))), "the drawer and the file tab may share a key");
+        Assert.IsNull(KeyMap.Problem(Change((KeyCommand.FileReload, "Delete"))), "a plain key that types nothing is fine in the file tab");
+        Assert.AreEqual("read again: needs Ctrl or Alt, or it would take typing", KeyMap.Problem(Change((KeyCommand.FileReload, "A"))));
+        Assert.IsNull(KeyMap.Problem(Change((KeyCommand.Paste, "Shift+Insert"), (KeyCommand.PasteAlso, "Ctrl+Shift+V"))), "a swap");
+        Assert.IsNull(KeyMap.Problem(Change((KeyCommand.Sessions, "Ctrl+Shift+O"))));
+        Assert.IsNull(KeyMap.Problem(Change((KeyCommand.GoToTab, "Ctrl"))), "go to tab with Ctrl and a digit");
+        Assert.IsNotNull(KeyMap.Problem(Change((KeyCommand.GoToTab, "Shift"))), "Shift and a digit types");
+        Assert.AreEqual("Ctrl+1…9", KeyMap.Read(new Dictionary<string, string> { ["goToTab"] = "Ctrl" }).Text(KeyCommand.GoToTab));
+        Assert.AreEqual(
+            "go to tab 1–9: Ctrl+5 is already zoom back",
+            KeyMap.Problem(Change((KeyCommand.ZoomReset, "Ctrl+5"), (KeyCommand.GoToTab, "Ctrl"))),
+            "Ctrl+5 for zoom back and Ctrl with a digit for the tabs clash");
+    }
+}

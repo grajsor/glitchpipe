@@ -76,7 +76,7 @@ public partial class FilePane : UserControl
     public event Action? FolderChanged;
 
     /// <summary>The row menu asked for a key; the tab runs it as if it were pressed.</summary>
-    public event Action<Key>? KeyRequested;
+    public event Action<KeyCommand>? KeyRequested;
 
     /// <summary>Explorer is reading a drag from the server's pane; the tab counts it as copying.</summary>
     public event Action<ServerDrag>? DraggedOut;
@@ -365,6 +365,14 @@ public partial class FilePane : UserControl
             return;
         }
 
+        // Mark a row is the Keyboard page's key (Insert by default, PLAN.md 5).
+        if (AppSettings.Current.KeyMap.Matches(KeyCommand.FileMark, e))
+        {
+            e.Handled = true;
+            ToggleAndDown();
+            return;
+        }
+
         switch (e.Key)
         {
             case Key.Enter:
@@ -379,10 +387,6 @@ public partial class FilePane : UserControl
             case Key.Back:
                 e.Handled = true;
                 await GoUpAsync().ConfigureAwait(true);
-                return;
-            case Key.Insert:
-                e.Handled = true;
-                ToggleAndDown();
                 return;
         }
     }
@@ -677,10 +681,17 @@ public partial class FilePane : UserControl
         bool drives = Side is LocalFiles && Folder.Length == 0;
         bool selected = !drives && Selected.Count > 0;
         bool one = !drives && Selected.Count == 1;
+        KeyMap keys = AppSettings.Current.KeyMap;
         foreach (object entry in menu.Items)
         {
             if (entry is MenuItem item)
             {
+                // Each item names its key, as the Keyboard page has it.
+                if (item.Tag is string tag && Enum.TryParse(tag, out KeyCommand command))
+                {
+                    item.InputGestureText = keys.Text(command);
+                }
+
                 item.IsEnabled = item.Header switch
                 {
                     "Copy" or "Move" or "Delete" => selected,
@@ -695,28 +706,11 @@ public partial class FilePane : UserControl
 
     private void RowMenu_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is not MenuItem { Tag: string tag } ||
-            tag.Length != 2 || tag[0] != 'F' ||
-            !int.TryParse(tag[1..], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int number))
-        {
-            return;
-        }
-
-        Key key = number switch
-        {
-            2 => Key.F2,
-            4 => Key.F4,
-            5 => Key.F5,
-            6 => Key.F6,
-            7 => Key.F7,
-            8 => Key.F8,
-            _ => Key.None,
-        };
-        if (key != Key.None)
+        if (sender is MenuItem { Tag: string tag } && Enum.TryParse(tag, out KeyCommand command))
         {
             // A click on an item closes the menu; UI Automation's Invoke does not.
             RowMenu.IsOpen = false;
-            KeyRequested?.Invoke(key);
+            KeyRequested?.Invoke(command);
         }
     }
 

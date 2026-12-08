@@ -2,6 +2,8 @@ using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Automation;
+using System.Windows.Automation.Peers;
 using System.Windows.Input;
 using System.Windows.Media;
 
@@ -27,6 +29,15 @@ public partial class SettingsPage : UserControl
     private string? _startupError;
     private bool _fillingStartup;
 
+    /// <summary>The Keyboard page's rows, in <see cref="KeyCommands.All"/>'s order.</summary>
+    private readonly List<KeyRow> _keyRows = [];
+
+    /// <summary>The message line shows a key's problem, to clear once it is fixed.</summary>
+    private bool _keyMessage;
+
+    /// <summary>The Keyboard page's index in the category list.</summary>
+    private const int KeyboardPage = 5;
+
     public SettingsPage()
     {
         InitializeComponent();
@@ -36,7 +47,8 @@ public partial class SettingsPage : UserControl
         }
 
         _categoryItems = [.. SettingsCategories.Items.OfType<ListBoxItem>()];
-        _pagePanels = [PageAppearance, PageTerminal, PageConnections, PageFiles, PageStartup];
+        _pagePanels = [PageAppearance, PageTerminal, PageConnections, PageFiles, PageStartup, PageKeyboard];
+        BuildKeyRows();
         Loaded += (_, _) => FitForm();
         SizeChanged += (_, _) => FitForm();
     }
@@ -123,6 +135,7 @@ public partial class SettingsPage : UserControl
         2 => KeepAliveDefaultField,
         3 => EditorField,
         4 => StartupList,
+        KeyboardPage => _keyRows[0].Field,
         _ => InterfaceFontCombo,
     };
 
@@ -176,7 +189,13 @@ public partial class SettingsPage : UserControl
         LogFolderField.Text = settings.LogFolder;
         LogTimestampsCheck.IsChecked = settings.LogTimestamps;
         ReopenTabsCheck.IsChecked = settings.ReopenTabs;
+        foreach (KeyRow row in _keyRows)
+        {
+            row.Chord = settings.KeyMap[row.Info.Command];
+        }
+
         ShowMessage(string.Empty, "Dim");
+        ShowKeys();
     }
 
     private static void Fill(ComboBox combo, string selected) => Fill(combo, selected, MonospaceFonts.All);
@@ -246,6 +265,15 @@ public partial class SettingsPage : UserControl
     /// </summary>
     private bool Apply()
     {
+        // A key's problem is said as the page says it, on the Keyboard page.
+        if (KeyMap.FirstProblem(ChangedKeys()) is { } keyProblem)
+        {
+            ShowKeyProblem(keyProblem.Message);
+            SelectPage(KeyboardPage);
+            RowOf(keyProblem.Command).Field.Focus();
+            return false;
+        }
+
         var settings = AppSettings.Current with
         {
             InterfaceFont = InterfaceFontCombo.SelectedItem as string ?? AppSettings.DefaultFont,
@@ -286,6 +314,7 @@ public partial class SettingsPage : UserControl
             LogFolder = LogFolderField.Text.Trim(),
             LogTimestamps = LogTimestampsCheck.IsChecked == true,
             ReopenTabs = ReopenTabsCheck.IsChecked == true,
+            Keys = new KeyList(new KeyMap(ChangedKeys()).Write()),
         };
         if (!AppSettings.TryValidate(settings, out string error))
         {
@@ -297,6 +326,7 @@ public partial class SettingsPage : UserControl
                 : error.StartsWith("bell tone", StringComparison.Ordinal) ? BellToneField
                 : error.StartsWith("bell length", StringComparison.Ordinal) ? BellLengthField
                 : error.StartsWith("log folder", StringComparison.Ordinal) ? LogFolderField
+                : error.StartsWith("keys", StringComparison.Ordinal) ? _keyRows[0].Field
                 : TerminalFontSizeField;
             ShowPageOf(field);
             field.Focus();
@@ -516,6 +546,245 @@ public partial class SettingsPage : UserControl
         return true;
     }
 
+    // ------------------------------------------------------------------ keyboard
+
+    /// <summary>One command's row on the Keyboard page.</summary>
+    private sealed class KeyRow(KeyCommandInfo info, FrameworkElement dot, TextBlock label, TextBox field, Button reset)
+    {
+        public KeyCommandInfo Info { get; } = info;
+        public FrameworkElement Dot { get; } = dot;
+        public TextBlock Label { get; } = label;
+        public TextBox Field { get; } = field;
+        public Button Reset { get; } = reset;
+        public KeyChord Chord { get; set; } = info.Default;
+    }
+
+    /// <summary>The changed row's dot; a Border with an automation peer, so a test can see it.</summary>
+    private sealed class KeyDot : Border
+    {
+        protected override AutomationPeer OnCreateAutomationPeer() => new FrameworkElementAutomationPeer(this);
+    }
+
+    /// <summary>
+    /// The form's 144 label column, split: the label, then the changed row's
+    /// 6 px dot 4 px before the key box at the value edge.
+    /// </summary>
+    internal const double KeyLabelWidth = 130;
+    internal const double KeyDotWidth = 14;
+
+    /// <summary>
+    /// Builds a row per command under its place's eyebrow (PLAN.md 5), on the
+    /// form grid: the label, the key in a box from the value edge to the
+    /// value column's end, the key left in it; ↺ and the waiting hint sit
+    /// inside the box at its right end.
+    /// </summary>
+    private void BuildKeyRows()
+    {
+        KeyPlace? place = null;
+        foreach (KeyCommandInfo info in KeyCommands.All)
+        {
+            if (info.Place != place)
+            {
+                place = info.Place;
+                _ = KeyRows.Children.Add(new TextBlock
+                {
+                    Text = PlaceHeading(info.Place),
+                    Style = (Style)FindResource("SectionHeading"),
+                });
+            }
+
+            var label = new TextBlock
+            {
+                Text = info.Label,
+                Style = (Style)FindResource("FieldLabel"),
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            var dot = new KeyDot
+            {
+                Width = 6,
+                Height = 6,
+                CornerRadius = new CornerRadius(3),
+                Background = (Brush)FindResource("Acc"),
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                Margin = new Thickness(KeyDotWidth - 10, 0, 0, 0),
+                Visibility = Visibility.Hidden,
+                ToolTip = "changed",
+            };
+            AutomationProperties.SetAutomationId(dot, $"KeyChanged_{info.Name}");
+            AutomationProperties.SetName(dot, $"{info.Label} changed");
+            var field = new TextBox
+            {
+                IsReadOnly = true,
+                IsReadOnlyCaretVisible = false,
+                IsUndoEnabled = false,
+                Cursor = Cursors.Arrow,
+                ToolTip = "click, then press the new key",
+            };
+            AutomationProperties.SetAutomationId(field, $"Key_{info.Name}");
+            AutomationProperties.SetName(field, $"{info.Label} key");
+            var hint = new TextBlock
+            {
+                Text = "press the new key",
+                Foreground = (Brush)FindResource("Dim"),
+                FontSize = 11,
+                Margin = new Thickness(0, 0, 8, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                IsHitTestVisible = false,
+                Visibility = Visibility.Collapsed,
+            };
+            var reset = new Button
+            {
+                Content = "↺",
+                Style = (Style)FindResource("Button.Small"),
+                MinHeight = 0,
+                Height = 20,
+                Padding = new Thickness(6, 0, 6, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                Visibility = Visibility.Collapsed,
+                ToolTip = $"back to {Text(info.Command, info.Default)}",
+            };
+            AutomationProperties.SetAutomationId(reset, $"KeyReset_{info.Name}");
+            AutomationProperties.SetName(reset, $"{info.Label}: back to {Text(info.Command, info.Default)}");
+
+            var row = new KeyRow(info, dot, label, field, reset);
+            field.Tag = row;
+            field.GotKeyboardFocus += (_, _) => hint.Visibility = Visibility.Visible;
+            field.LostKeyboardFocus += (_, _) => hint.Visibility = Visibility.Collapsed;
+            reset.Click += (_, _) =>
+            {
+                row.Chord = info.Default;
+                ShowKeys();
+                field.Focus();
+            };
+
+            // Inside the box's right end: the hint, then ↺.
+            var inside = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                Margin = new Thickness(0, 0, 3, 0),
+            };
+            inside.Children.Add(hint);
+            inside.Children.Add(reset);
+            var value = new Grid();
+            value.Children.Add(field);
+            value.Children.Add(inside);
+
+            var grid = new Grid { Margin = new Thickness(0, 3, 0, 3) };
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(KeyLabelWidth) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(KeyDotWidth) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            Grid.SetColumn(dot, 1);
+            Grid.SetColumn(value, 2);
+            grid.Children.Add(label);
+            grid.Children.Add(dot);
+            grid.Children.Add(value);
+            _ = KeyRows.Children.Add(grid);
+            _keyRows.Add(row);
+        }
+    }
+
+    private static string PlaceHeading(KeyPlace place) => place switch
+    {
+        KeyPlace.Drawer => "SESSIONS DRAWER",
+        KeyPlace.FileTab => "FILE TAB",
+        KeyPlace.FindBar => "FIND BAR",
+        KeyPlace.PasteBox => "PASTE BOX",
+        _ => "EVERYWHERE",
+    };
+
+    /// <summary>A key as the page shows it: <c>Alt+1…9</c> for go to tab.</summary>
+    private static string Text(KeyCommand command, KeyChord chord) =>
+        command == KeyCommand.GoToTab ? $"{chord}+1…9" : chord.ToString();
+
+    private KeyRow RowOf(KeyCommand command) => _keyRows[(int)command];
+
+    /// <summary>The rows' keys that differ from the defaults.</summary>
+    private Dictionary<KeyCommand, KeyChord> ChangedKeys() =>
+        _keyRows.Where(row => row.Chord != row.Info.Default).ToDictionary(row => row.Info.Command, row => row.Chord);
+
+    /// <summary>
+    /// Shows every row's key, marks the changed ones (the dot, the key in
+    /// Acc, ↺) and says the first problem at once, its key in Bad.
+    /// </summary>
+    private void ShowKeys()
+    {
+        (KeyCommand Command, string Message)? problem = KeyMap.FirstProblem(ChangedKeys());
+        foreach (KeyRow row in _keyRows)
+        {
+            bool changed = row.Chord != row.Info.Default;
+            row.Field.Text = Text(row.Info.Command, row.Chord);
+            row.Dot.Visibility = changed ? Visibility.Visible : Visibility.Hidden;
+            row.Reset.Visibility = changed ? Visibility.Visible : Visibility.Collapsed;
+            string brush = problem?.Command == row.Info.Command ? "Bad" : changed ? "Acc" : "Fg";
+            row.Field.Foreground = (Brush)FindResource(brush);
+        }
+
+        if (problem is { } shown)
+        {
+            ShowKeyProblem(shown.Message);
+        }
+        else if (_keyMessage)
+        {
+            ShowMessage(string.Empty, "Dim");
+        }
+    }
+
+    private void ShowKeyProblem(string message)
+    {
+        ShowMessage(message, "Bad");
+        _keyMessage = true;
+    }
+
+    /// <summary>
+    /// A press in a key field: the field's new key. Tab, Escape and Enter alone
+    /// keep their work and a modifier alone waits; false lets the press go on.
+    /// Go to tab takes the modifiers of a press with a digit.
+    /// </summary>
+    private bool CaptureKey(KeyRow row, KeyEventArgs e)
+    {
+        Key key = e.Key == Key.System ? e.SystemKey : e.Key;
+        ModifierKeys modifiers = Keyboard.Modifiers & KeyChord.Used;
+        if (modifiers == ModifierKeys.None && key is Key.Tab or Key.Escape or Key.Enter)
+        {
+            return false;
+        }
+
+        if (KeyChord.From(e) is not { } chord)
+        {
+            return true;
+        }
+
+        if (row.Info.Command == KeyCommand.GoToTab)
+        {
+            if (chord.Key is not (>= Key.D1 and <= Key.D9))
+            {
+                ShowKeyProblem($"{row.Info.Label}: press its keys with a digit, as Alt+5");
+                return true;
+            }
+
+            chord = new KeyChord(chord.Modifiers, Key.None);
+        }
+
+        row.Chord = chord;
+        ShowKeys();
+        return true;
+    }
+
+    /// <summary>Every key back to its default; nothing is written until Apply or OK.</summary>
+    private void KeysPutBack_Click(object sender, RoutedEventArgs e)
+    {
+        foreach (KeyRow row in _keyRows)
+        {
+            row.Chord = row.Info.Default;
+        }
+
+        ShowKeys();
+        ShowMessage("every key put back · Apply or OK saves them", "Dim");
+    }
+
     private void ColorSchemeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e) =>
         ShowSwatches(ColorSchemeCombo.SelectedIndex >= 0 ? (ColorScheme)ColorSchemeCombo.SelectedIndex : ColorScheme.Xterm);
 
@@ -536,6 +805,13 @@ public partial class SettingsPage : UserControl
 
     private void Page_PreviewKeyDown(object sender, KeyEventArgs e)
     {
+        // A key field takes the press as its key first (Ctrl+Tab included).
+        if (Keyboard.FocusedElement is TextBox { Tag: KeyRow row } && CaptureKey(row, e))
+        {
+            e.Handled = true;
+            return;
+        }
+
         if (e.Key == Key.Tab && Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
         {
             int step = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? -1 : 1;
@@ -554,6 +830,7 @@ public partial class SettingsPage : UserControl
 
     private void ShowMessage(string text, string brush)
     {
+        _keyMessage = false;
         SettingsMessage.Text = text;
         SettingsMessage.Foreground = (System.Windows.Media.Brush)FindResource(brush);
         if (!string.Equals(brush, "Dim", StringComparison.Ordinal))

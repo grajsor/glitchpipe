@@ -3,6 +3,7 @@ using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Media;
 
 namespace Ssh.App;
@@ -154,6 +155,34 @@ public sealed record AppSettings
     /// <summary>Reopen the tabs recorded in tabs.json at startup (PLAN.md 3.6); off by default.</summary>
     public bool ReopenTabs { get; init; }
 
+    /// <summary>
+    /// The commands whose key was changed on the Keyboard page, name → key
+    /// (PLAN.md 5); empty means every default. A wrong-typed value reads as
+    /// empty and the rest of the file still loads.
+    /// </summary>
+    [JsonConverter(typeof(KeyListConverter))]
+    public KeyList Keys { get; init; } = new();
+
+    /// <summary>Every command's key, from <see cref="Keys"/>; read once per <see cref="Keys"/>.</summary>
+    [JsonIgnore]
+    public KeyMap KeyMap
+    {
+        get
+        {
+            (KeyList Keys, KeyMap Map)? last = _lastKeyMap;
+            if (last is { } known && ReferenceEquals(known.Keys, Keys))
+            {
+                return known.Map;
+            }
+
+            KeyMap map = KeyMap.Read(Keys);
+            _lastKeyMap = (Keys, map);
+            return map;
+        }
+    }
+
+    private static (KeyList Keys, KeyMap Map)? _lastKeyMap;
+
     public static AppSettings Current { get; private set; } = new();
 
     public static string FilePath =>
@@ -179,6 +208,13 @@ public sealed record AppSettings
                 if (read.ScrollbackLines > MaxScrollbackLines)
                 {
                     read = read with { ScrollbackLines = MaxScrollbackLines };
+                }
+
+                if (KeyProblem(read.Keys) is not null)
+                {
+                    // Keys that cannot be read or break a rule: every key is the
+                    // default again, and the rest of the file stays.
+                    read = read with { Keys = new KeyList() };
                 }
 
                 if (TryValidate(read, out _))
@@ -220,6 +256,28 @@ public sealed record AppSettings
         }
 
         return this with { NeverOfferSave = new NeverOfferList(targets) };
+    }
+
+    /// <summary>What is wrong with <paramref name="keys"/>: a name or key that does not read, or a broken rule.</summary>
+    private static string? KeyProblem(KeyList keys)
+    {
+        var changed = new Dictionary<KeyCommand, KeyChord>();
+        foreach ((string name, string text) in keys)
+        {
+            if (KeyCommands.All.FirstOrDefault(info => string.Equals(info.Name, name, StringComparison.OrdinalIgnoreCase)) is not { } info)
+            {
+                return $"{name} is not a command";
+            }
+
+            if (!KeyChord.TryParse(text, out KeyChord chord))
+            {
+                return $"{info.Label}: {text} is not a key";
+            }
+
+            changed[info.Command] = chord;
+        }
+
+        return KeyMap.Problem(changed);
     }
 
     public static bool TryValidate(AppSettings settings, out string error)
@@ -282,6 +340,12 @@ public sealed record AppSettings
         if (!IsLogFolderUsable(settings.LogFolder))
         {
             error = "log folder: contains a character Windows cannot use";
+            return false;
+        }
+
+        if (KeyProblem(settings.Keys) is { } keyProblem)
+        {
+            error = $"keys: {keyProblem}";
             return false;
         }
 
@@ -419,6 +483,86 @@ internal sealed class NeverOfferSaveConverter : JsonConverter<NeverOfferList>
 /// The "never offer" targets, with value equality so an <see cref="AppSettings"/>
 /// round trip through the file compares equal to the settings that were saved.
 /// </summary>
+/// <summary>settings.json's <c>keys</c>: changed commands, name → key; equal when they hold the same pairs.</summary>
+public sealed class KeyList : Dictionary<string, string>, IEquatable<KeyList>
+{
+    public KeyList()
+        : base(StringComparer.Ordinal)
+    {
+    }
+
+    public KeyList(IEnumerable<KeyValuePair<string, string>> keys)
+        : base(keys, StringComparer.Ordinal)
+    {
+    }
+
+    public bool Equals(KeyList? other) =>
+        other is not null && Count == other.Count &&
+        this.All(entry => other.TryGetValue(entry.Key, out string? value) && string.Equals(value, entry.Value, StringComparison.Ordinal));
+
+    public override bool Equals(object? obj) => obj is KeyList other && Equals(other);
+
+    public override int GetHashCode()
+    {
+        int hash = 0;
+        foreach ((string name, string key) in this)
+        {
+            hash ^= HashCode.Combine(StringComparer.Ordinal.GetHashCode(name), StringComparer.Ordinal.GetHashCode(key));
+        }
+
+        return hash;
+    }
+}
+
+/// <summary>
+/// <see cref="AppSettings.Keys"/> writes an object of strings and reads only the
+/// string pairs from whatever is there: a number, null or an array becomes no
+/// change instead of failing the whole settings file.
+/// </summary>
+internal sealed class KeyListConverter : JsonConverter<KeyList>
+{
+    public override bool HandleNull => true;
+
+    public override KeyList Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        var keys = new KeyList();
+        if (reader.TokenType != JsonTokenType.StartObject)
+        {
+            reader.Skip();
+            return keys;
+        }
+
+        while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
+        {
+            string name = reader.GetString() ?? string.Empty;
+            _ = reader.Read();
+            if (reader.TokenType == JsonTokenType.String)
+            {
+                keys[name] = reader.GetString() ?? string.Empty;
+            }
+            else
+            {
+                reader.Skip();
+            }
+        }
+
+        return keys;
+    }
+
+    public override void Write(Utf8JsonWriter writer, KeyList value, JsonSerializerOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        ArgumentNullException.ThrowIfNull(value);
+        writer.WriteStartObject();
+        foreach ((string name, string key) in value.OrderBy(entry => entry.Key, StringComparer.Ordinal))
+        {
+            writer.WriteString(name, key);
+        }
+
+        writer.WriteEndObject();
+    }
+}
+
 public sealed class NeverOfferList : List<string>, IEquatable<NeverOfferList>
 {
     public static NeverOfferList CreateEmpty() => new();

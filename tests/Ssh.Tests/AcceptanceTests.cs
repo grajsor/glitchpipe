@@ -2095,11 +2095,11 @@ public sealed partial class AcceptanceTests
         app.Invoke("CancelDialogButton");
         await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the dialog closed");
 
-        // Ctrl+Shift+O toggles the drawer: an app key handled through the
-        // attached-thread key state, no OS input.
-        await app.ChordAsync(0x4F, ctrl: true, shift: true);
+        // Shift+Tab, the drawer's key by default, toggles the drawer: an app key
+        // handled through the attached-thread key state, no OS input.
+        await app.ChordAsync(0x09, shift: true);
         await WaitChordAsync(app, () => app.IsShown("SessionDrawer"), "the chord opened the drawer");
-        await app.ChordAsync(0x4F, ctrl: true, shift: true);
+        await app.ChordAsync(0x09, shift: true);
         await WaitChordAsync(app, () => !app.IsShown("SessionDrawer"), "the chord closed the drawer");
 
         // A connected tab: Ctrl+Shift+W asks under its pill, naming it; Cancel keeps it.
@@ -2116,6 +2116,92 @@ public sealed partial class AcceptanceTests
         await app.ChordAsync(0x44, ctrl: true, shift: true);
         await WaitChordAsync(app, () => app.Pills().Length == 2, "the chord duplicated the tab");
         await AppDriver.WaitAsync(() => app.PillTitle(1) == title, Short, "the copy has the tab's title");
+
+        // From a connected terminal Shift+Tab is the drawer's too, not the shell's CSI Z.
+        Term term = await app.ActiveTerminalAsync();
+        await term.ClickAsync(5, 2);
+        await app.ChordAsync(0x09, shift: true);
+        await WaitChordAsync(app, () => app.IsShown("SessionDrawer"), "Shift+Tab from the terminal opened the drawer");
+        await app.ChordAsync(0x09, shift: true);
+        await WaitChordAsync(app, () => !app.IsShown("SessionDrawer"), "Shift+Tab closed it again");
+
+        // Settings → Keyboard: a field takes the next key pressed in it, and a
+        // changed row is marked with its way back.
+        await app.OpenSettingsAsync();
+        Assert.AreEqual("Shift+Tab", app.Value("Key_sessions"), "the sessions key's default");
+        Assert.IsFalse(app.IsShown("KeyChanged_sessions"), "a default row is not marked");
+        app.Get("Key_closeTab").SetFocus();
+        await app.ChordAsync(0x51, ctrl: true, shift: true);
+        await AppDriver.WaitAsync(() => app.Value("Key_closeTab") == "Ctrl+Shift+Q", Short, "the field took Ctrl+Shift+Q");
+        Assert.IsTrue(app.IsShown("KeyChanged_closeTab"), "the changed row is marked");
+        Assert.IsTrue(app.IsShown("KeyReset_closeTab"), "the changed row has its way back");
+
+        // A clash is said at once; OK refuses it and shows the Keyboard page.
+        app.Get("Key_find").SetFocus();
+        await app.ChordAsync(0x54, ctrl: true, shift: true);
+        await AppDriver.WaitAsync(
+            () => app.Text("SettingsMessage") == "find: Ctrl+Shift+T is already new tab", Short, "the clash is named");
+        app.Invoke("SettingsPageAppearance");
+        await AppDriver.WaitAsync(() => !app.IsShown("Key_find"), Short, "another page shows");
+        app.Invoke("OkSettingsButton");
+        await AppDriver.WaitAsync(() => app.IsShown("Key_find"), Short, "OK refused and showed the Keyboard page");
+        Assert.IsTrue(app.IsShown("SettingsCard"), "the dialog stays");
+        app.Invoke("KeyReset_find");
+        await AppDriver.WaitAsync(() => app.Value("Key_find") == "Ctrl+Shift+F", Short, "↺ put find's key back");
+        app.Invoke("OkSettingsButton");
+        await AppDriver.WaitAsync(() => !app.IsShown("SettingsCard"), Short, "the settings card closes");
+        using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SettingsPath)))
+        {
+            JsonElement keys = document.RootElement.GetProperty("keys");
+            Assert.AreEqual(1, keys.EnumerateObject().Count(), $"only the changed key is saved: {keys}");
+            Assert.AreEqual("Ctrl+Shift+Q", keys.GetProperty("closeTab").GetString(), "close tab's key is saved");
+        }
+
+        // The old key is no longer the app's; the new one is, from the terminal too.
+        await term.ClickAsync(5, 2);
+        await app.ChordAsync(0x57, ctrl: true, shift: true);
+        await AppDriver.PauseAsync(500); // A negative window: the old key must not ask.
+        Assert.IsFalse(app.IsShown("ConfirmText"), "Ctrl+Shift+W no longer closes a tab");
+        await app.ChordAsync(0x51, ctrl: true, shift: true);
+        await WaitChordAsync(app, () => app.IsShown("ConfirmText"), "Ctrl+Shift+Q asked to close the tab");
+        Assert.AreEqual($"close {title}?", app.Text("ConfirmText"), "the close question");
+        app.ConfirmCancel();
+        await AppDriver.WaitAsync(() => !app.IsShown("ConfirmText"), Short, "Cancel keeps the tab");
+
+        // Cancel keeps nothing: the next open shows the saved keys.
+        await app.OpenSettingsAsync();
+        Assert.AreEqual("Ctrl+Shift+Q", app.Value("Key_closeTab"), "close tab keeps its saved key");
+        Assert.IsTrue(app.IsShown("KeyChanged_closeTab"), "close tab is still marked");
+        app.Get("Key_sessions").SetFocus();
+        await app.ChordAsync(0x4F, ctrl: true, shift: true);
+        await AppDriver.WaitAsync(() => app.Value("Key_sessions") == "Ctrl+Shift+O", Short, "the field took Ctrl+Shift+O");
+        app.Invoke("CancelSettingsButton");
+        await AppDriver.WaitAsync(() => !app.IsShown("SettingsCard"), Short, "Cancel closes the card");
+        using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SettingsPath)))
+        {
+            Assert.IsFalse(document.RootElement.GetProperty("keys").TryGetProperty("sessions", out _), "Cancel saved nothing");
+        }
+
+        await app.OpenSettingsAsync();
+        Assert.AreEqual("Shift+Tab", app.Value("Key_sessions"), "the sessions key is the saved one");
+        Assert.IsFalse(app.IsShown("KeyChanged_sessions"), "and not marked");
+
+        // Put back every key, then OK: no key is saved and Ctrl+Shift+W asks again.
+        app.Invoke("KeysPutBackButton");
+        await AppDriver.WaitAsync(() => !app.IsShown("KeyChanged_closeTab"), Short, "every mark is gone");
+        app.Invoke("OkSettingsButton");
+        await AppDriver.WaitAsync(() => !app.IsShown("SettingsCard"), Short, "the settings card closes");
+        using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SettingsPath)))
+        {
+            Assert.IsTrue(
+                !document.RootElement.TryGetProperty("keys", out JsonElement keys) || !keys.EnumerateObject().Any(),
+                "no key is saved");
+        }
+
+        await term.ClickAsync(5, 2);
+        await app.ChordAsync(0x57, ctrl: true, shift: true);
+        await WaitChordAsync(app, () => app.IsShown("ConfirmText"), "Ctrl+Shift+W asks again");
+        app.ConfirmCancel();
     }
 
     /// <summary>A chord's wait, with what the chord saw in the timeout.</summary>
@@ -5237,7 +5323,7 @@ public sealed partial class AcceptanceTests
         AutomationElement edit = await app.WaitMenuItemAsync("Edit", Short);
         AutomationElement delete = await app.WaitMenuItemAsync("Delete", Short);
         Assert.AreEqual("F2", edit.Current.AcceleratorKey, "the row menu names Edit's shortcut");
-        Assert.AreEqual("Del", delete.Current.AcceleratorKey, "the row menu names Delete's shortcut");
+        Assert.AreEqual("Delete", delete.Current.AcceleratorKey, "the row menu names Delete's shortcut");
 
         IntPtr menu = await NewWindowAsync(app, before, "the row menu");
         // A new window may not have painted yet: read until its top edge has.
