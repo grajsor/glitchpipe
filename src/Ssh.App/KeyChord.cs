@@ -86,17 +86,17 @@ public sealed record KeyChord(ModifierKeys Modifiers, Key Key)
             return "sessions key: press a key with its modifiers";
         }
 
+        if (Taken.Contains(chord) ||
+            (chord.Modifiers == ModifierKeys.Alt && chord.Key is >= Key.D1 and <= Key.D9))
+        {
+            return $"sessions key: {chord} is already the app's";
+        }
+
         bool function = chord.Key is >= Key.F1 and <= Key.F24;
         bool ctrlOrAlt = (chord.Modifiers & (ModifierKeys.Control | ModifierKeys.Alt)) != 0;
         if (!function && !ctrlOrAlt && !(chord.Modifiers == ModifierKeys.Shift && chord.Key == Key.Tab))
         {
             return "sessions key: needs Ctrl or Alt (Shift+Tab and the F keys need none), or it would take typing";
-        }
-
-        if (Taken.Contains(chord) ||
-            (chord.Modifiers == ModifierKeys.Alt && chord.Key is >= Key.D1 and <= Key.D9))
-        {
-            return $"sessions key: {chord} is already the app's";
         }
 
         return null;

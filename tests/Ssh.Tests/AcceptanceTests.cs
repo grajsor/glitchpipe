@@ -2095,11 +2095,11 @@ public sealed partial class AcceptanceTests
         app.Invoke("CancelDialogButton");
         await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the dialog closed");
 
-        // Ctrl+Shift+O toggles the drawer: an app key handled through the
-        // attached-thread key state, no OS input.
-        await app.ChordAsync(0x4F, ctrl: true, shift: true);
+        // Shift+Tab, the drawer's key by default, toggles the drawer: an app key
+        // handled through the attached-thread key state, no OS input.
+        await app.ChordAsync(0x09, shift: true);
         await WaitChordAsync(app, () => app.IsShown("SessionDrawer"), "the chord opened the drawer");
-        await app.ChordAsync(0x4F, ctrl: true, shift: true);
+        await app.ChordAsync(0x09, shift: true);
         await WaitChordAsync(app, () => !app.IsShown("SessionDrawer"), "the chord closed the drawer");
 
         // A connected tab: Ctrl+Shift+W asks under its pill, naming it; Cancel keeps it.
@@ -2116,6 +2116,34 @@ public sealed partial class AcceptanceTests
         await app.ChordAsync(0x44, ctrl: true, shift: true);
         await WaitChordAsync(app, () => app.Pills().Length == 2, "the chord duplicated the tab");
         await AppDriver.WaitAsync(() => app.PillTitle(1) == title, Short, "the copy has the tab's title");
+
+        // From a connected terminal Shift+Tab is the drawer's too, not the shell's CSI Z.
+        Term term = await app.ActiveTerminalAsync();
+        await term.ClickAsync(5, 2);
+        await app.ChordAsync(0x09, shift: true);
+        await WaitChordAsync(app, () => app.IsShown("SessionDrawer"), "Shift+Tab from the terminal opened the drawer");
+        await app.ChordAsync(0x09, shift: true);
+        await WaitChordAsync(app, () => !app.IsShown("SessionDrawer"), "Shift+Tab closed it again");
+
+        // Settings → Terminal → KEYS: the field takes the next key pressed in it.
+        await app.OpenSettingsAsync();
+        Assert.AreEqual("Shift+Tab", app.Value("DrawerKeyField"), "the default key");
+        app.Get("DrawerKeyField").SetFocus();
+        await app.ChordAsync(0x4F, ctrl: true, shift: true);
+        await AppDriver.WaitAsync(() => app.Value("DrawerKeyField") == "Ctrl+Shift+O", Short, "the field took Ctrl+Shift+O");
+        app.Invoke("OkSettingsButton");
+        await AppDriver.WaitAsync(() => !app.IsShown("SettingsCard"), Short, "the settings card closes");
+        using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SettingsPath)))
+        {
+            Assert.AreEqual("Ctrl+Shift+O", document.RootElement.GetProperty("drawerKey").GetString(), "the key is saved");
+        }
+
+        await term.ClickAsync(5, 2);
+        await app.ChordAsync(0x09, shift: true);
+        await AppDriver.PauseAsync(500); // A negative window: the old key must not open the drawer.
+        Assert.IsFalse(app.IsShown("SessionDrawer"), "Shift+Tab is the shell's again");
+        await app.ChordAsync(0x4F, ctrl: true, shift: true);
+        await WaitChordAsync(app, () => app.IsShown("SessionDrawer"), "the new key opened the drawer");
     }
 
     /// <summary>A chord's wait, with what the chord saw in the timeout.</summary>

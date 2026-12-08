@@ -31,7 +31,7 @@ never starts (a locked desktop, where posted mouse input does not reach the
 app) is skipped (Inconclusive, with the reason). Once a drag starts, it is
 checked in full. The drags are on the "By hand" list either way.
 
-The whole suite is 1,080 tests (844 unit and live, 221 acceptance, 15 Windows
+The whole suite is 1,081 tests (845 unit and live, 221 acceptance, 15 Windows
 RDP); `-Full` runs the 221 acceptance ones.
 
 Without `SSH_ACCEPTANCE=1` they are skipped, so a plain `dotnet test` never
@@ -351,7 +351,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | SecureCRT sessions: every setting, folders, the global key, `.pub` and `${…}` paths, a missing key's fallback, auth order, session firewall as jump host, RDP sessions with their settings/port/notes, refusals and notes | `SecureCrtImportTests`, `Import_from_securecrt` |
 | Export and import through the dialogs: jump note, passphrase rules, a wrong passphrase writes nothing, passwords land in Credential Manager, a second import is all `already saved`; the import `passwords` label sits in the label column; a Save As or Browse dialog opened from a sheet is above it | `Export_and_import_a_file_with_its_passwords` |
 | The import's 100 limit | `Import_limit_refuses_over_100` |
-| `settings.json` round-trips; a bad file means the defaults; font, size and keepalive limits; only monospace families; the tab title, tab font and width default, round-trip as words, and an unknown one means the defaults | `AppSettingsTests` |
+| `settings.json` round-trips; a bad file means the defaults; font, size and keepalive limits; only monospace families; the tab title, tab font and width default, round-trip as words, and an unknown one means the defaults; the drawer's key defaults to `Shift+Tab`, is written `Ctrl+Alt+Shift+Key`, and a key that would take typing or is the app's is refused | `AppSettingsTests` |
 | The settings message after Save is on its own row: it does not overlap the form and sits above the action row | `Settings_card_keeps_its_actions_in_view` |
 
 ## Terminal
@@ -386,7 +386,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | A terminal `ESC[6n` report leaves a scrolled-back view where it was, while a posted typed key snaps | `Input_scrolls_back_to_the_bottom_unless_turned_off` |
 | With mouse reporting on, a plain double-click goes to the program, Shift+double-click selects `gamma` without a report, and the held Shift is released | `Mouse_reporting_double_click_goes_to_the_program_and_shift_selects` |
 | A paste over 1 MiB or 100,000 lines needs confirmation; the size and lines are reported, Cancel sends nothing, and Paste delivers all 2 MiB to the shell's `wc -c` | `A_huge_paste_asks_first`, `PasteFilterTests` |
-| The driver can press modifier chords without OS input, targeting the focused terminal; `Ctrl+Shift+PageDown/PageUp` moves the active tab from the terminal; a chord that does nothing names its attach/state/focus/key evidence | `A_chord_reaches_the_app_without_os_input`, `Tabs_move_with_ctrl_shift_page_keys` |
+| The driver can press modifier chords without OS input, targeting the focused terminal; `Ctrl+Shift+PageDown/PageUp` moves the active tab from the terminal; a chord that does nothing names its attach/state/focus/key evidence; `Shift+Tab` opens and closes the drawer from the window and from a connected terminal; Settings → `KEYS` takes `Ctrl+Shift+O` pressed in its field, saves `drawerKey`, and then Shift+Tab no longer opens the drawer while Ctrl+Shift+O does | `A_chord_reaches_the_app_without_os_input`, `Tabs_move_with_ctrl_shift_page_keys` |
 | Agent forwarding is scoped to the session key by default; `every key in the agent` needs forwarding and is saved; the server sees one key or none; a slow agent never holds up the connection (the proxy answers off SSH.NET's receive thread) | `Agent_options_are_hidden_not_disabled`, `LiveTests.A_scoped_agent_offers_only_the_sessions_key`, `A_key_file_login_scoped_offers_nothing_the_agent_lacks`, `ScopedAgentTests` |
 | Mode tracking (mouse, SGR, bracketed paste, alternate screen), mouse encodings, UTF-8 split across reads, the paste filter; a bounded parameter buffer and a colour fast path | `TerminalBridgeTests` (`A_long_parameter_run_is_bounded`, `A_colour_sequence_is_not_buffered`, `A_long_DECSET_is_dropped_whole`) |
 | Activity is signalled once per transition, for text printed on the normal screen only: a flood raises one event, alternate-screen redraws and the app's own text raise none, a chunk that switches screens counts only its normal-screen text, and a tab being watched raises nothing until it is left | `TerminalBridgeTests` (`Normal_screen_output_signals_activity_once`, `A_tab_being_watched_raises_nothing_until_it_is_left`, `Alternate_screen_output_is_not_activity`, `A_chunk_that_switches_screens_counts_only_text_on_the_normal_one`, `The_apps_own_text_is_not_activity`) |
@@ -476,7 +476,7 @@ keep your own `known_hosts` untouched, start the exe with
 - [ ] **Duplicate a tab on a 2FA server:** no code is asked; the copy is a second shell on the same connection.
 - [ ] **The taskbar jump list:** right-click the taskbar icon: the five latest saved sessions and the two tasks; each opens in the running window; with the app closed, it starts and opens it; remove one from the list and it stays away until connected again.
 - [ ] **The drawer's drag by hand:** exactly one target lights up (the folder header or the no-folder bar), and no row shows a hover colour; a real drag is smooth, and Escape or losing the mouse mid-drag puts everything back.
-- [ ] **The drawer's motion and light dismiss:** a click outside the drawer (the terminal, the form, a tab pill) closes it and the click still acts; moving, resizing, minimizing or Alt+Tab away from the window closes it at once; the slide in and out is smooth, and instant with Windows' animation effects off; renaming a folder from its menu looks like one slim field where the name was, and Enter saves it; `Ctrl+Shift+O` from a connected terminal opens and closes it; a double-click on the app's icon does not maximize the window.
+- [ ] **The drawer's motion and light dismiss:** a click outside the drawer (the terminal, the form, a tab pill) closes it and the click still acts; moving, resizing, minimizing or Alt+Tab away from the window closes it at once; the slide in and out is smooth, and instant with Windows' animation effects off; renaming a folder from its menu looks like one slim field where the name was, and Enter saves it; `Shift+Tab` from a connected terminal opens and closes it; a double-click on the app's icon does not maximize the window.
 - [ ] **A wheel over the tab strip:** with more tabs than fit (their titles at 40 DIP), the wheel scrolls the strip sideways with no scroll bar drawn; selecting a tab (a click, `Ctrl+Tab`, `Alt+1`) scrolls its pill into view; a drag still reorders while the strip is scrolled and does not scroll it by itself.
 - [ ] **The mouse on tabs:** middle-click a pill closes it, and its
       right-click opens the tab menu; a connected tab asks first. A drag reorders the tabs:
@@ -498,7 +498,7 @@ keep your own `known_hosts` untouched, start the exe with
 - [ ] **Keyboard only:** Tab order through the form and the drawer (filter,
       tree, footer buttons), the Settings dialog and both sheets, Enter
       connects, focus goes into the terminal and back to the host field after
-      `exit`; `Ctrl+F` in the drawer focuses its filter, `Ctrl+Shift+O` opens
+      `exit`; `Ctrl+F` in the drawer focuses its filter, `Shift+Tab` opens
       it from a terminal, and a real keystroke typed into the open drawer
       reaches it rather than the shell.
 - [ ] **150 % DPI** and moving between monitors with different scaling: text

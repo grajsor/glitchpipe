@@ -219,7 +219,7 @@ There are no 16, 18, 20 or 24 px headings. If something needs emphasis, use
   `Open in browser`, `Save to session`, `Defaults`, `Apply`, `OK`.
 - **Section eyebrows are uppercase:** `CONNECTION`, `AUTHENTICATION`,
   `TERMINAL`, `RDP`, `SAVED SESSION`, `NETWORK`, `FORWARDING`, `ENVIRONMENT`,
-  `AFTER LOGIN`, `COPY AND PASTE`, `SCROLLBACK`, `BELL`, `LOGS`, `DEFAULTS`,
+  `AFTER LOGIN`, `COPY AND PASTE`, `SCROLLBACK`, `BELL`, `LOGS`, `KEYS`, `DEFAULTS`,
   `WAKE`, `AGENT FORWARDING`, `CONNECT AT STARTUP`, `IMPORT`, `EXPORT`, `ADD`.
 - **No exclamation marks and no emoji.** Unicode glyphs are controls: `×`
   close, `▾` menu, `+` new tab, `⚡` connect at startup, `⤒` no folder, `↑`/`↓`
@@ -774,8 +774,10 @@ The category list is 152 px wide with a 12 px gap, so the dialog is 164 px
 wider than the connection form; the page keeps the form's 144 + 500 grid and
 its styles, so its labels and values line up with the form's. Only the chosen
 page shows: Appearance (the rows above), Terminal (`COPY AND PASTE`,
-`SCROLLBACK`, `BELL`, `LOGS`; `BELL` is `bell`, then `tone` (72 px, `Hz`) with
-a `Play` button 8 px after the hint, then `length` (72 px, `ms`)), Connections (`DEFAULTS`, `WAKE`, `AGENT FORWARDING`),
+`SCROLLBACK`, `BELL`, `LOGS`, `KEYS`; `BELL` is `bell`, then `tone` (72 px, `Hz`) with
+a `Play` button 8 px after the hint, then `length` (72 px, `ms`); `KEYS` is
+`sessions`, a 200 px read-only field showing the key as `Ctrl+Alt+Shift+Key`,
+then a small `default` button 8 px after it), Connections (`DEFAULTS`, `WAKE`, `AGENT FORWARDING`),
 Files (the editor) and Startup (`CONNECT AT STARTUP`: the `order` list in the
 drawer's row look with Up, Down and Remove under it, then the `add` row, then
 `reopen the tabs from last time` as a `FormCheck`). The
@@ -1045,7 +1047,9 @@ remote (including `Esc`, `Ctrl+C`, `/`, `F5` and `Alt+…`). The app's own keys:
   `Ctrl+Shift+D` duplicate tab; `Ctrl+Tab` / `Ctrl+Shift+Tab` next/previous tab;
   `Alt+1…9` pick that tab;
   `Ctrl+Shift+PageUp/PageDown` move the tab.
-- `Ctrl+Shift+O` the drawer; `Ctrl+Shift+F` find; `Ctrl+Shift+C` copy;
+- `Shift+Tab` the drawer (a setting, Settings → Terminal → `KEYS`; in a
+  sheet, card or the question card Shift+Tab moves back a field instead);
+  `Ctrl+Shift+F` find; `Ctrl+Shift+C` copy;
   `Ctrl+Shift+V` paste.
 - `F2` rename a drawer row; `Del` delete it; `Shift+F10` or the menu key opens
   its menu.

@@ -65,7 +65,8 @@ files drag to and from Explorer. An `sftp`-style command line sits underneath.
 
 ### Saved sessions, one keystroke away
 
-`Ctrl+Shift+O` slides out your sessions over whatever you're doing. Folders,
+`Shift+Tab` slides out your sessions over whatever you're doing (the key is
+yours to change). Folders,
 drag to reorder, a filter that matches name, host and user. Passwords live in
 Windows Credential Manager, never in a file. Import from `~/.ssh/config`,
 PuTTY or SecureCRT; export to share with a colleague, passwords encrypted if
@@ -185,5 +186,5 @@ cd shh
 | [FUTURE.md](FUTURE.md) | ideas not planned yet |
 | [BENCHMARKS.md](documentation/BENCHMARKS.md) | the speed measurements |
 
-1,080 tests (844 unit and live, 221 acceptance, 15 against a real Windows
+1,081 tests (845 unit and live, 221 acceptance, 15 against a real Windows
 host) drive the real exe against a test server with SSH, RDP and Kerberos.
