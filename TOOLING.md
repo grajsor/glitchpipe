@@ -799,9 +799,20 @@ dotnet test tests/Ssh.Tests -c Release --filter TestCategory=Benchmark --logger 
 
 `SSH_BENCH_MOBA_FILES` picks the files for the MobaXterm comparison. Results,
 method and explanation are in
-[documentation/BENCHMARKS.md](documentation/BENCHMARKS.md). The README
-screenshots are retaken with `SSH_SCREENSHOTS=1` (`Screenshots.cs`, made-up
-saved sessions and the fixture, written to `documentation/images/`).
+[documentation/BENCHMARKS.md](documentation/BENCHMARKS.md).
+
+**The README's pictures.** `Screenshots.Readme_screenshots` (`TestCategory=Screenshots`)
+starts the exe with made-up saved sessions, three of them connecting to the
+fixture at startup, and takes `hero.png`, `send-to-all.png`, `drawer.png`,
+`settings.png`, `dialog.png`, `forwards.png` and `files.png`. On the build VM,
+`.\ci\focus.ps1 -Ref <branch> -Filter "FullyQualifiedName~Readme_screenshots" -Catalogue`
+returns them in `artifacts\focus-<id>\catalogue\` (with the screen catalogue);
+copy the ones the README uses to `documentation/images/`. On a machine with the
+fixture, `SSH_SCREENSHOTS=1` writes them straight there. The banner
+(`banner.svg`: About's mark and the name in Cascadia Mono Bold as outlines) is
+drawn by hand. The speed chart (`speed.svg`) is drawn by
+`python documentation/speed-chart.py '<rows>' documentation/images/speed.svg`
+from the numbers in BENCHMARKS.md; redraw it when they change.
 
 ## Diagnostics
 
