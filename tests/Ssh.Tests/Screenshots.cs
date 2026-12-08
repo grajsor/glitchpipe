@@ -70,8 +70,10 @@ public sealed class Screenshots
             },
         }));
 
-        // A few files on this PC's side of the file tab.
-        string home = Path.Combine(directory, "files");
+        // A few files on this PC's side of the file tab, at a tidy path. The
+        // folder is the test's own: it is made here and removed only if it was.
+        string home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonDocuments), "glitchpipe-demo-projects");
+        bool madeHome = !Directory.Exists(home);
         Directory.CreateDirectory(Path.Combine(home, "releases"));
         Directory.CreateDirectory(Path.Combine(home, "configs"));
         File.WriteAllText(Path.Combine(home, "deploy.sh"), "#!/bin/sh\necho deploy\n");
@@ -97,31 +99,31 @@ public sealed class Screenshots
             Term term = await app.ActiveTerminalAsync();
             await term.WaitForAsync("sshtest@");
             await term.ClickAsync(5, 2);
-            await term.RunAsync("mkdir -p ~/site/{assets,logs} && cd ~/site && printf 'hello\\n' > index.html && dd if=/dev/zero of=logs/access.log bs=1k count=900 2>/dev/null && cd ~ && clear");
+            await term.RunAsync("mkdir -p ~/site/assets ~/site/logs ~/site/conf && cd ~/site && printf 'hello' > index.html && printf '#!/bin/sh' > deploy.sh && chmod +x deploy.sh && head -c 4200 /dev/zero > conf/nginx.conf && head -c 2300000 /dev/zero > logs/access.log && head -c 840000 /dev/zero > assets/app.js && printf '# site' > README.md && cd ~ && clear");
 
             // 1. The hero: three tabs, htop in the active one.
-            await term.RunAsync("htop");
+            await term.RunAsync("htop -u sshtest");
             await term.WaitForAsync("Tasks");
             await Task.Delay(2500);
             Catalogue.CatalogueShot(app, Path.Combine(images, "hero.png"));
+
+            // The drawer over htop.
+            await app.ShowDrawerAsync();
+            await Task.Delay(600);
+            Catalogue.CatalogueShot(app, Path.Combine(images, "drawer.png"));
+            await app.HideDrawerAsync();
             await term.TypeAsync("q");
             await term.RunAsync("clear");
 
             // 2. Input sent to every tab: the pills' marks and the status line.
             await MenuAsync(app, "Send Input to All Tabs");
             await AppDriver.WaitAsync(() => app.Text("StatusLine").Contains("input to 3 tabs", StringComparison.Ordinal), Wait, "input to 3 tabs");
-            await term.RunAsync("uname -srm && uptime");
+            await term.RunAsync("uname -srm && uptime && df -h / | tail -1");
             await term.WaitForAsync("load average");
             await Task.Delay(500);
             Catalogue.CatalogueShot(app, Path.Combine(images, "send-to-all.png"));
             await MenuAsync(app, "Send Input to All Tabs");
             await AppDriver.WaitAsync(() => !app.Text("StatusLine").Contains("input to", StringComparison.Ordinal), Wait, "sending off");
-
-            // 3. The drawer over the terminal.
-            await app.ShowDrawerAsync();
-            await Task.Delay(600);
-            Catalogue.CatalogueShot(app, Path.Combine(images, "drawer.png"));
-            await app.HideDrawerAsync();
 
             // 4. The Settings dialog over the terminal, Appearance with the colour swatches.
             await app.OpenSettingsAsync();
@@ -156,12 +158,25 @@ public sealed class Screenshots
             await MenuAsync(app, "Files (SFTP)");
             await AppDriver.WaitAsync(() => app.Pills().Length == 4, Wait, "the file tab");
             await AppDriver.WaitAsync(() => app.Find("RemoteFiles") is not null && app.Find("LocalFiles") is not null, Wait, "both panes");
+            app.SetValue("LocalPath", home);
+            app.Get("LocalPath").SetFocus();
+            await app.KeyAsync(0x0D);
+            await AppDriver.WaitAsync(() => app.Value("LocalPath") == home, Wait, "the local demo folder");
+            app.SetValue("RemotePath", "/home/sshtest/site");
+            app.Get("RemotePath").SetFocus();
+            await app.KeyAsync(0x0D);
+            await AppDriver.WaitAsync(() => app.Value("RemotePath") == "/home/sshtest/site", Wait, "the server's site folder");
+            app.Get("RemoteFiles").SetFocus();
             await Task.Delay(1500);
             Catalogue.CatalogueShot(app, Path.Combine(images, "files.png"));
         }
         finally
         {
             Directory.Delete(directory, recursive: true);
+            if (madeHome && Directory.Exists(home))
+            {
+                Directory.Delete(home, recursive: true);
+            }
         }
     }
 
