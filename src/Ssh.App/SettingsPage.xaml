@@ -8,47 +8,6 @@
              PreviewKeyDown="Page_PreviewKeyDown"
              automation:AutomationProperties.Name="Settings"
              automation:AutomationProperties.AutomationId="SettingsCard">
-    <UserControl.Resources>
-        <!-- The Keyboard page's rows (PLAN.md 5): the drawer's row look, the
-             selected look while the row waits for a key. -->
-        <Style x:Key="KeyListRow" TargetType="Border">
-            <Setter Property="Height" Value="30" />
-            <Setter Property="Margin" Value="0,1" />
-            <Setter Property="Padding" Value="8,0" />
-            <Setter Property="CornerRadius" Value="4" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="BorderBrush" Value="Transparent" />
-            <Setter Property="Background" Value="Transparent" />
-            <Style.Triggers>
-                <Trigger Property="IsMouseOver" Value="True">
-                    <Setter Property="Background" Value="{StaticResource RowHover}" />
-                </Trigger>
-                <Trigger Property="IsKeyboardFocusWithin" Value="True">
-                    <Setter Property="Background" Value="{StaticResource RowSel}" />
-                    <Setter Property="BorderBrush" Value="{StaticResource Acc}" />
-                </Trigger>
-            </Style.Triggers>
-        </Style>
-        <!-- A row's key: plain text, no box; it takes the key pressed while it has the keyboard. -->
-        <Style x:Key="KeyListText" TargetType="TextBox">
-            <Setter Property="IsReadOnly" Value="True" />
-            <Setter Property="IsReadOnlyCaretVisible" Value="False" />
-            <Setter Property="IsUndoEnabled" Value="False" />
-            <Setter Property="Cursor" Value="Arrow" />
-            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-            <Setter Property="VerticalAlignment" Value="Center" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="TextBox">
-                        <ScrollViewer x:Name="PART_ContentHost"
-                                      Focusable="False"
-                                      HorizontalScrollBarVisibility="Hidden"
-                                      VerticalScrollBarVisibility="Hidden" />
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-    </UserControl.Resources>
     <!-- PLAN.md 5: app-wide settings; every session that says "default" uses them.
          The page is the body of the Settings dialog (spec 6, 10): the dialog has
          the title and the frame, the category list sits 152 wide on the left and
@@ -590,14 +549,15 @@
                     <!-- PLAN.md 5: every command's key. A list, not the form grid:
                          as tall as the tallest other page, so the dialog keeps
                          its size, and its rows scroll. Rows are built in code. -->
+                    <!-- The form's width and the scroll bar's gutter: the list's
+                         own bar sits in the gutter, so its boxes end where every
+                         page's values end. -->
                     <DockPanel x:Name="PageKeyboard"
-                               Width="{StaticResource FormGridWidth}"
-                               HorizontalAlignment="Left"
                                VerticalAlignment="Top"
                                Height="{Binding ActualHeight, ElementName=FormPages}"
                                Visibility="Hidden">
-                        <!-- Under the list, at its left edge. -->
-                        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Left" Margin="0,12,0,12">
+                        <!-- Under the list, at the value edge. -->
+                        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Left" Margin="144,12,0,12">
                             <Button x:Name="KeysPutBackButton"
                                     Content="Put back every key"
                                     Click="KeysPutBack_Click"
@@ -611,7 +571,7 @@
                                       FocusVisualStyle="{x:Null}"
                                       automation:AutomationProperties.Name="Keys"
                                       automation:AutomationProperties.AutomationId="KeyboardScroll">
-                            <StackPanel x:Name="KeyRows" Margin="0,0,8,0" />
+                            <StackPanel x:Name="KeyRows" />
                         </ScrollViewer>
                     </DockPanel>
                 </Grid>

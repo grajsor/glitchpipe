@@ -1434,16 +1434,16 @@ place's own key), `SESSIONS DRAWER`, `FILE TAB`, `FIND BAR` and `PASTE BOX`:
 | find bar | find next (`findNext`, Enter), find previous (`findPrevious`, Shift+Enter) |
 | paste box | paste it (`pasteBoxPaste`, Ctrl+Enter) |
 
-Each row is a list row across the page: the label, then at the row's end the
-key as text and, on a changed row, `↺` (tooltip `back to <default>`), which
-puts the default back. A click on a row or Tab to it waits for a key, saying
-`press the new key`: the next press with its
+Each row is on the form grid: the label, then the key in a box across the
+value column and, inside the box on a changed row, `↺` (tooltip
+`back to <default>`), which puts the default back. A click or Tab into a box
+waits for a key, saying `press the new key` in it: the next press with its
 modifiers is the command's key; Tab, Escape and Enter alone keep their work,
 and a modifier alone waits (so Shift+Tab and Ctrl+Tab are keys there, not a
 move back or to the next page). Go to tab takes the modifiers of a press with a
 digit (Alt+5 sets `Alt`), shown `Alt+1…9`; a press without a digit says
 `go to tab 1–9: press its keys with a digit, as Alt+5`. A changed row has a
-6 px `Acc` dot before its label and its key in `Acc`. `Put back every key`,
+6 px `Acc` dot before its box and its key in `Acc`. `Put back every key`,
 under the list, puts every default back; it and `↺` write nothing until Apply
 or OK, and `Defaults` puts the keys back too. Navigation keys are not on the
 page and keep their meaning: Escape, Enter in forms, the arrows, Backspace,

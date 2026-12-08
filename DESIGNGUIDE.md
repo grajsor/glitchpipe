@@ -782,32 +782,28 @@ drawer's row look with Up, Down and Remove under it, then the `add` row, then
 `reopen the tabs from last time` as a `FormCheck`) and Keyboard. The
 selected item uses the drawer's selected-row look.
 
-The Keyboard page is a list, as Windows Terminal's and VS Code's key lists:
-the form's full 644 px width and as tall as the tallest other page, so the
-dialog keeps its size; its rows scroll inside it, 8 px clear of the scroll
-bar, with `Put back every key` under the list at its left edge. Its eyebrows
-are the places (`EVERYWHERE`, `SESSIONS DRAWER`, `FILE TAB`, `FIND BAR`,
-`PASTE BOX`). A row is the drawer's row look across the list's width (30 px,
-1 px apart, 4 px radius, 8 px padding; `RowHover` under the pointer, `RowSel`
-with an `Acc` edge while it has the keyboard): a 10 px mark column (the
-changed row's 6 px round `Acc` dot), the label in `Fg`, then at the row's
-right end the key as plain text, no box (`Ctrl+Alt+Shift+Key`; `Alt+1…9` for
-go to tab), and `↺` as `Button.Small` 8 px after it, its place kept on an
-unchanged row so every key ends on one edge. While a row has the keyboard,
-`press the new key` (11 px, `Dim`) sits 12 px before its key. A click anywhere
-on a row gives its key the keyboard. The key is `Fg`, `Acc` when changed and
-`Bad` on the row whose key breaks a rule; the reason is the footer's message
-line. Labels stay short enough for one line (`second paste`,
-`to command line`).
+The Keyboard page is on the form grid like every page, but as tall as the
+tallest other page, so the dialog keeps its size: its list scrolls inside it,
+its scroll bar in the dialog's gutter so the boxes end where every page's
+values end, with `Put back every key` under the list at the value edge. Its
+eyebrows are the places (`EVERYWHERE`, `SESSIONS DRAWER`, `FILE TAB`,
+`FIND BAR`, `PASTE BOX`). A row is a form row: the label in the 144 label
+column (130 for the text, one line in the interface font, so labels stay
+short: `second paste`, `to command line`), the changed row's 6 px round `Acc`
+dot 4 px before the value edge, then the key in a read-only box across the
+whole value column, the key left in it (`Ctrl+Alt+Shift+Key`; `Alt+1…9` for
+go to tab). Inside the box at its right end: `press the new key` (11 px,
+`Dim`) while the box has the keyboard, and `↺` (`Button.Small`, 20 high) on a
+changed row. The key is `Fg`, `Acc` when changed and `Bad` on the row whose
+key breaks a rule; the reason is the footer's message line.
 
 ```
 EVERYWHERE
-┌──────────────────────────────────────────────────────────┐
-│  sessions                                  Shift+Tab      │
-│• close tab                                 Ctrl+Shift+Q ↺ │
-│▓ find             press the new key       Ctrl+Shift+F   ▓│
-└──────────────────────────────────────────────────────────┘
-[Put back every key]
+sessions        [ Shift+Tab                                        ]
+close tab     • [ Alt+W                                          ↺ ]
+find            [ Ctrl+Shift+F               press the new key     ]
+…
+                [Put back every key]
 ```
 Notes are `FieldNote`s at the value edge; checkboxes are `FormCheck`s; paired
 fields end at the value edge.

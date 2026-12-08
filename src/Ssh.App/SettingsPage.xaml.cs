@@ -566,9 +566,17 @@ public partial class SettingsPage : UserControl
     }
 
     /// <summary>
-    /// Builds a row per command under its place's eyebrow (PLAN.md 5): a list
-    /// row in the drawer's look, the mark, the label, then at the row's right
-    /// end the key as text and ↺, whose place is kept so the keys line up.
+    /// The form's 144 label column, split: the label, then the changed row's
+    /// 6 px dot 4 px before the key box at the value edge.
+    /// </summary>
+    internal const double KeyLabelWidth = 130;
+    internal const double KeyDotWidth = 14;
+
+    /// <summary>
+    /// Builds a row per command under its place's eyebrow (PLAN.md 5), on the
+    /// form grid: the label, the key in a box from the value edge to the
+    /// value column's end, the key left in it; ↺ and the waiting hint sit
+    /// inside the box at its right end.
     /// </summary>
     private void BuildKeyRows()
     {
@@ -585,6 +593,13 @@ public partial class SettingsPage : UserControl
                 });
             }
 
+            var label = new TextBlock
+            {
+                Text = info.Label,
+                Style = (Style)FindResource("FieldLabel"),
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
             var dot = new KeyDot
             {
                 Width = 6,
@@ -593,42 +608,41 @@ public partial class SettingsPage : UserControl
                 Background = (Brush)FindResource("Acc"),
                 VerticalAlignment = VerticalAlignment.Center,
                 HorizontalAlignment = HorizontalAlignment.Left,
+                Margin = new Thickness(KeyDotWidth - 10, 0, 0, 0),
                 Visibility = Visibility.Hidden,
                 ToolTip = "changed",
             };
             AutomationProperties.SetAutomationId(dot, $"KeyChanged_{info.Name}");
             AutomationProperties.SetName(dot, $"{info.Label} changed");
-            var label = new TextBlock
+            var field = new TextBox
             {
-                Text = info.Label,
-                Foreground = (Brush)FindResource("Fg"),
-                TextTrimming = TextTrimming.CharacterEllipsis,
-                VerticalAlignment = VerticalAlignment.Center,
+                IsReadOnly = true,
+                IsReadOnlyCaretVisible = false,
+                IsUndoEnabled = false,
+                Cursor = Cursors.Arrow,
+                ToolTip = "click, then press the new key",
             };
+            AutomationProperties.SetAutomationId(field, $"Key_{info.Name}");
+            AutomationProperties.SetName(field, $"{info.Label} key");
             var hint = new TextBlock
             {
                 Text = "press the new key",
                 Foreground = (Brush)FindResource("Dim"),
                 FontSize = 11,
-                Margin = new Thickness(0, 0, 12, 0),
+                Margin = new Thickness(0, 0, 8, 0),
                 VerticalAlignment = VerticalAlignment.Center,
+                IsHitTestVisible = false,
                 Visibility = Visibility.Collapsed,
             };
-            var field = new TextBox
-            {
-                Style = (Style)FindResource("KeyListText"),
-                HorizontalAlignment = HorizontalAlignment.Right,
-                ToolTip = "click, then press the new key",
-            };
-            AutomationProperties.SetAutomationId(field, $"Key_{info.Name}");
-            AutomationProperties.SetName(field, $"{info.Label} key");
             var reset = new Button
             {
                 Content = "↺",
                 Style = (Style)FindResource("Button.Small"),
-                Margin = new Thickness(8, 0, 0, 0),
+                MinHeight = 0,
+                Height = 20,
+                Padding = new Thickness(6, 0, 6, 0),
                 VerticalAlignment = VerticalAlignment.Center,
-                Visibility = Visibility.Hidden,
+                Visibility = Visibility.Collapsed,
                 ToolTip = $"back to {Text(info.Command, info.Default)}",
             };
             AutomationProperties.SetAutomationId(reset, $"KeyReset_{info.Name}");
@@ -645,36 +659,32 @@ public partial class SettingsPage : UserControl
                 field.Focus();
             };
 
-            var grid = new Grid();
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(KeyDotColumn) });
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            Grid.SetColumn(label, 1);
-            Grid.SetColumn(hint, 2);
-            Grid.SetColumn(field, 3);
-            Grid.SetColumn(reset, 4);
-            grid.Children.Add(dot);
-            grid.Children.Add(label);
-            grid.Children.Add(hint);
-            grid.Children.Add(field);
-            grid.Children.Add(reset);
-
-            // A click anywhere on the row is a click on its key.
-            var line = new Border { Style = (Style)FindResource("KeyListRow"), Child = grid };
-            line.MouseLeftButtonDown += (_, e) =>
+            // Inside the box's right end: the hint, then ↺.
+            var inside = new StackPanel
             {
-                field.Focus();
-                e.Handled = true;
+                Orientation = Orientation.Horizontal,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                Margin = new Thickness(0, 0, 3, 0),
             };
-            _ = KeyRows.Children.Add(line);
+            inside.Children.Add(hint);
+            inside.Children.Add(reset);
+            var value = new Grid();
+            value.Children.Add(field);
+            value.Children.Add(inside);
+
+            var grid = new Grid { Margin = new Thickness(0, 3, 0, 3) };
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(KeyLabelWidth) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(KeyDotWidth) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            Grid.SetColumn(dot, 1);
+            Grid.SetColumn(value, 2);
+            grid.Children.Add(label);
+            grid.Children.Add(dot);
+            grid.Children.Add(value);
+            _ = KeyRows.Children.Add(grid);
             _keyRows.Add(row);
         }
     }
-
-    /// <summary>The mark's column: the 6 px dot, then 4 before the label.</summary>
-    internal const double KeyDotColumn = 10;
 
     private static string PlaceHeading(KeyPlace place) => place switch
     {
@@ -707,7 +717,7 @@ public partial class SettingsPage : UserControl
             bool changed = row.Chord != row.Info.Default;
             row.Field.Text = Text(row.Info.Command, row.Chord);
             row.Dot.Visibility = changed ? Visibility.Visible : Visibility.Hidden;
-            row.Reset.Visibility = changed ? Visibility.Visible : Visibility.Hidden;
+            row.Reset.Visibility = changed ? Visibility.Visible : Visibility.Collapsed;
             string brush = problem?.Command == row.Info.Command ? "Bad" : changed ? "Acc" : "Fg";
             row.Field.Foreground = (Brush)FindResource(brush);
         }
