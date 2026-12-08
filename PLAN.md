@@ -1866,9 +1866,11 @@ again each time the file tab is shown, while it is connected.
 pane's folder in the background, one file at a time except small ones: files
 of 1 MiB or less go six at a time on the copy channel, since their time is
 round trips, not bytes, while a folder, a link or a bigger file waits for them
-and keeps its place. Reads from the server are 64 KiB each. Existing-file
-questions come one at a time, and an `… All` answer settles the small files
-waiting behind it; the other small files go on while a question waits. The progress row shows
+and keeps its place. Reads from the server are 64 KiB each. A small file
+that meets one already there steps aside: when the small files in flight are
+done, those are asked about one at a time, in the order of the files, as
+before, and an `… All` answer settles the rest; so a new small file after a
+question answered `Cancel` may already be copied. The progress row shows
 `<name> → <folder> · 61 % · 11 MB/s · 4 s left` with a × (Escape in a list also
 stops it), and when done `CopyReport.Summary`, with every skipped and failed
 name in its tooltip. A batch of files counts the whole batch:

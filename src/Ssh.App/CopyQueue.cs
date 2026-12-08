@@ -386,8 +386,9 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
     /// </summary>
     private async Task<bool> CopyAllAsync(IEnumerable<CopyItem> items, Batch batch, CancellationToken askToken)
     {
-        var running = new List<Task<bool>>();
+        var lanes = new LaneSet();
         bool alive = true;
+        int index = 0;
         foreach (CopyItem item in items)
         {
             if (_stopped || !alive)
@@ -395,54 +396,73 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
                 break;
             }
 
+            int at = index++;
             if (IsSmall(item))
             {
-                if (running.Count >= Lanes)
+                if (lanes.Running.Count >= Lanes)
                 {
-                    Task<bool> done = await Task.WhenAny(running).ConfigureAwait(false);
-                    running.Remove(done);
-                    alive = await done.ConfigureAwait(false);
+                    Task<LaneEnd> done = await Task.WhenAny(lanes.Running).ConfigureAwait(false);
+                    lanes.Running.Remove(done);
+                    alive = lanes.Took(await done.ConfigureAwait(false));
                     if (!alive)
                     {
                         break;
                     }
                 }
 
-                running.Add(Task.Run(() => CopyInLaneAsync(item, batch, askToken)));
+                lanes.Running.Add(Task.Run(() => CopyInLaneAsync(at, item, batch, askToken)));
                 continue;
             }
 
-            alive = await SettleAsync(running).ConfigureAwait(false);
+            alive = await SettleAsync(lanes, batch, askToken).ConfigureAwait(false);
             if (alive && !_stopped)
             {
                 alive = await CopyEntryAsync(item, batch, askToken).ConfigureAwait(false);
             }
         }
 
-        bool settled = await SettleAsync(running).ConfigureAwait(false);
+        bool settled = await SettleAsync(lanes, batch, askToken).ConfigureAwait(false);
         return alive && settled;
     }
 
-    /// <summary>Waits for the small files in flight; a failed one's channel is dropped now that none uses it.</summary>
-    private async Task<bool> SettleAsync(List<Task<bool>> running)
+    /// <summary>
+    /// Waits for the small files in flight; a failed one's channel is dropped
+    /// now that none uses it. Then the files that met one already there are
+    /// copied one at a time, in their order, each asking as a lone file would.
+    /// </summary>
+    private async Task<bool> SettleAsync(LaneSet lanes, Batch batch, CancellationToken askToken)
     {
-        if (running.Count == 0)
+        bool alive = true;
+        if (lanes.Running.Count > 0)
         {
-            return true;
+            foreach (LaneEnd end in await Task.WhenAll(lanes.Running).ConfigureAwait(false))
+            {
+                alive &= lanes.Took(end);
+            }
+
+            lanes.Running.Clear();
         }
 
-        bool[] results = await Task.WhenAll(running).ConfigureAwait(false);
-        running.Clear();
         if (_laneFailed)
         {
             _laneFailed = false;
             DropChannel();
         }
 
-        return results.All(alive => alive);
+        foreach ((int _, CopyItem item) in lanes.TakeAsideInOrder())
+        {
+            if (!alive || _stopped)
+            {
+                break;
+            }
+
+            alive = await CopyEntryAsync(item, batch, askToken).ConfigureAwait(false);
+        }
+
+        return alive;
     }
 
-    private async Task<bool> CopyInLaneAsync(CopyItem item, Batch batch, CancellationToken askToken)
+    private async Task<LaneEnd> CopyInLaneAsync(int at, CopyItem item, Batch batch, CancellationToken askToken)
     {
         InLane.Value = true;
         int now = Interlocked.Increment(ref _atOnce);
@@ -453,13 +473,49 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
 
         try
         {
-            return await CopyEntryAsync(item, batch, askToken).ConfigureAwait(false);
+            return new LaneEnd(at, item, await CopyEntryAsync(item, batch, askToken).ConfigureAwait(false), Aside: false);
+        }
+        catch (AskInOrderException)
+        {
+            return new LaneEnd(at, item, Alive: true, Aside: true);
         }
         finally
         {
             Interlocked.Decrement(ref _atOnce);
         }
     }
+
+    /// <summary>How a small file's lane ended: alive or the connection gone, or stepped aside to be asked about in order.</summary>
+    private sealed record LaneEnd(int At, CopyItem Item, bool Alive, bool Aside);
+
+    /// <summary>The small files of one <see cref="CopyAllAsync"/>: in flight, and stepped aside.</summary>
+    private sealed class LaneSet
+    {
+        private readonly List<(int At, CopyItem Item)> _aside = [];
+
+        public List<Task<LaneEnd>> Running { get; } = [];
+
+        /// <summary>Notes a lane's end; false when the connection is gone.</summary>
+        public bool Took(LaneEnd end)
+        {
+            if (end.Aside)
+            {
+                _aside.Add((end.At, end.Item));
+            }
+
+            return end.Alive;
+        }
+
+        public List<(int At, CopyItem Item)> TakeAsideInOrder()
+        {
+            List<(int At, CopyItem Item)> aside = [.. _aside.OrderBy(entry => entry.At)];
+            _aside.Clear();
+            return aside;
+        }
+    }
+
+    /// <summary>A small file in a lane met a file that is there: it is asked about in order instead.</summary>
+    private sealed class AskInOrderException() : Exception("asked in order");
 
     private static bool IsSmall(CopyItem item) =>
         item.Work is FileWork.Copy or FileWork.Move && item.Entry.Kind == FileKind.File && item.Entry.Size <= SmallFile;
@@ -504,6 +560,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
             batch.NextFile();
         }
 
+        bool stepsAside = false;
         try
         {
             if (item.Direction == CopyDirection.ToServer && FileNames.WindowsProblem(item.Entry.Name) is { } problem)
@@ -535,6 +592,18 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
 
             return true;
         }
+        catch (AskInOrderException)
+        {
+            // Nothing was written: the file is copied again, in order, after the
+            // small files in flight, and counted then (CopyAllAsync).
+            stepsAside = true;
+            if (file)
+            {
+                batch.PreviousFile();
+            }
+
+            throw;
+        }
         catch (Exception ex)
         {
             batch.Failed.Add(new CopyProblem(item.Entry.Name, OneLine(ex.Message)));
@@ -552,7 +621,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
         }
         finally
         {
-            if (file)
+            if (file && !stepsAside)
             {
                 batch.AddDone(item.Entry.Size);
             }
@@ -718,9 +787,9 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
     }
 
     /// <summary>
-    /// Puts one question at a time: small files copying at once may meet files
-    /// that are there together, and an "All" answer given meanwhile answers the
-    /// ones waiting (PLAN.md 7.1).
+    /// Puts one question at a time, and an "All" answer settles the ones after
+    /// it (PLAN.md 7.1). A small file in a lane never asks: it steps aside and
+    /// is asked about in order (CopyAllAsync).
     /// </summary>
     private async Task<ExistingAnswer> AskAsync(ExistingFile existing, Batch batch, CancellationToken askToken)
     {
@@ -756,7 +825,19 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
                 return ExistingAnswer.Stop;
             }
 
-            return await ask(existing, askToken).WaitAsync(askToken).ConfigureAwait(false);
+            ExistingAnswer answer = await ask(existing, askToken).WaitAsync(askToken).ConfigureAwait(false);
+
+            // Before the next question may start: it reads these first.
+            if (answer == ExistingAnswer.OverwriteAll)
+            {
+                batch.OverwriteAll = true;
+            }
+            else if (answer == ExistingAnswer.SkipAll)
+            {
+                batch.SkipAll = true;
+            }
+
+            return answer;
         }
         catch (OperationCanceledException)
         {
@@ -858,6 +939,11 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
             }
             else if (ask && AskExisting is not null)
             {
+                if (InLane.Value)
+                {
+                    throw new AskInOrderException();
+                }
+
                 var existing = new ExistingFile(entry.Name, toFolder, new FileInfo(destination).Length, File.GetLastWriteTimeUtc(destination), entry.Size, entry.Changed);
                 ExistingAnswer answer = await AskAsync(existing, batch, askToken).ConfigureAwait(false);
                 switch (answer)
@@ -1088,6 +1174,11 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
                 }
                 else if (ask && AskExisting is not null)
                 {
+                    if (InLane.Value)
+                    {
+                        throw new AskInOrderException();
+                    }
+
                     var existing = new ExistingFile(entry.Name, toFolder, (long)found.Size, found.LastWriteTimeUtc, entry.Size, entry.Changed);
                     ExistingAnswer answer = await AskAsync(existing, batch, askToken).ConfigureAwait(false);
                     switch (answer)
@@ -1664,6 +1755,8 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
         public void AddDeleted() => Interlocked.Increment(ref _deleted);
 
         public void NextFile() => Interlocked.Increment(ref _fileNumber);
+
+        public void PreviousFile() => Interlocked.Decrement(ref _fileNumber);
 
         public void AddDone(long bytes) => Interlocked.Add(ref _doneBefore, bytes);
 
