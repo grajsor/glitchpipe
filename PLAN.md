@@ -156,9 +156,10 @@ The form's authentication `method` is one of:
 4. if the server refuses them all, the message names every key offered.
 
 **A refused key falls back to the password,** like ssh(1): when the server
-still lists `password` or `keyboard-interactive`, the tab switches to password
-auth, says `authentication failed: the server refused the key … · enter the
-password` and focuses the password box.
+still lists `password` or `keyboard-interactive` and the connection dialog is
+open, the form switches to password auth, says `authentication failed: the
+server refused the key … · enter the password` and focuses the password box.
+Without the dialog the tab ends with that reason on its status line.
 
 **Kerberos messages** say what to fix: `kerberos: the domain does not know
 host/x · use the host's full name`, `kerberos: this Windows logon has no
@@ -193,7 +194,8 @@ takes leaves it.
 - A saved session's password may be saved: only in Windows Credential
   Manager, one generic credential per target named `ssh:user@host[:port]`,
   for this Windows user (DPAPI). A proxy's password likewise, as
-  `ssh:proxy:user@host:port`. Never in `sessions.json`, `recent.json`, a
+  `ssh:proxy:user@host:port`, and an RDP session's as `rdp:user@host:port`
+  (3.13). Never in `sessions.json`, `recent.json`, a
   log, a message, an accessible name or the clipboard.
 - Password boxes are cleared after use. A typed password or passphrase is not
   kept for a reconnect (3.7). A hidden terminal question never echoes, logs,
@@ -236,9 +238,11 @@ state: `no connections`, **New Connection** and **Saved Sessions**.
   `CONNECTION` (host with its port, user with `if empty` on the same row),
   `AUTHENTICATION` (method,
   password with `save password`, key with `Browse…`), `TERMINAL` (type, font
-  and size), `SAVED SESSION` (name, folder, `connect at startup`); then `Show
-  Advanced` (3.4, 3.5: `NETWORK`; `FORWARDING`, the session's forwards as a
-  list under `ports` with `Edit forwards…`; `ENVIRONMENT`), `Connect`,
+  and size; an SSH session), `RDP` (its six settings, 3.13; an RDP session),
+  `SAVED SESSION` (name, folder, `connect at startup`, `log to file`); then
+  `Show Advanced` (3.4, 3.5: `NETWORK` with the jump host and the wake rows;
+  `FORWARDING`, the session's forwards as a list under `ports` with `Edit
+  forwards…`; `ENVIRONMENT`; `AFTER LOGIN`), `Connect`,
   `Save`, `Save & Connect`, and the message line. Rows that do not apply to
   the method are hidden.
 - **The key field:** `default`, the `~/.ssh/id_*` files, every key a saved
@@ -320,13 +324,11 @@ state: `no connections`, **New Connection** and **Saved Sessions**.
   the server (completion; HT and `ESC [ Z`), never to the window's focus
   navigation. So do the arrow keys, Home, End, Page Up and Page Down, plain
   or with `Ctrl` and `Shift`, dispatched to the terminal itself so its
-  encoding is kept (`ESC O A` in application cursor mode); WPF's arrow-key
-  focus navigation moved the focus to the header's `Settings` (fixed
-  2026-11-26). `exit` or logout keeps the terminal and scrollback and shows
-  the ended tab's `Reconnect` and `Edit Session…`; × on the tab closes it. (The
-  status line's `Save` and `Disconnect` were removed on 2026-11-25: both
-  repeated what the form, `exit` and × already do, and they took Tab from the
-  shell.)
+  encoding is kept (`ESC O A` in application cursor mode), and WPF's own
+  arrow-key focus navigation never runs. `exit` or logout keeps the terminal
+  and scrollback and shows the ended tab's `Reconnect` and `Edit Session…`; ×
+  on the tab closes it. The status line has no `Save` or `Disconnect`: the
+  form, `exit` and × do those, and Tab stays the shell's.
 ### 3.2 The user
 
 Left empty, `if empty` decides, as PuTTY's "when username is not specified":
@@ -355,7 +357,7 @@ server is told (`TERM`):
 24-bit colour whatever `TERM` says. Nothing else is accepted (no `vt100`,
 `linux`, `screen`). The shell gets `IUTF8` and `ERASE=0x7F`.
 
-**Font:** `default` (the settings page's, 5) or an installed monospace family,
+**Font:** `default` (Settings', 5) or an installed monospace family,
 and a size of 6–36 pt or empty (the default). A new default reaches every
 connected tab without a font of its own at once. A connected tab can be
 zoomed on top of that (6).
@@ -363,7 +365,7 @@ zoomed on top of that (6).
 ### 3.4 Advanced options
 
 `Show Advanced` in the form opens these; a session that uses one opens with
-them shown. Empty or `default` means the settings page's value.
+them shown. Empty or `default` means Settings' value (5).
 
 | Option | Values |
 |---|---|
@@ -374,6 +376,7 @@ them shown. Empty or `default` means the settings page's value.
 | forwards | section 3.5 |
 | proxy | section 3.8 |
 | jump host | section 3.9 |
+| wake MAC, wake wait | section 3.14 |
 | forward agent | section 3.10 |
 | X11 display | section 3.11 |
 | delegate kerberos ticket | section 3.12 |
@@ -1007,11 +1010,11 @@ secret.
 | `auth` | `key`, `password`, `kerberos` or `agent` |
 | `keyPath` | for `key`: empty is `default`, else a path of at most 1024 characters as typed (`~` expanded at connect time). Empty for the others |
 | `terminal` | a value of 3.3; missing is `xterm-256color` |
-| `font`, `fontSize` | empty / 0 is the settings page's; else a family name and 6–36 |
+| `font`, `fontSize` | empty / 0 is Settings'; else a family name and 6–36 |
 | `startup` | connect at startup (3.6); false when missing |
 | `log` | log this SSH session's output to the log folder (5); false when missing, written only when true |
 | `startupOrder` | this session's place among the startup tabs, 1, 2, 3 …; 0 or missing is no place, and a bad or negative value reads as 0 while the rest of the file is kept (3.6, 5) |
-| `keepAlive`, `compression` | null is the settings page's; else 0–3600 / true or false |
+| `keepAlive`, `compression` | null is Settings'; else 0–3600 / true or false |
 | `environment`, `forwards` | lines as in 3.4 and 3.5 |
 | `loginCommands` | the AFTER LOGIN lines as in 3.4, joined with `\n`; empty is none |
 | `proxy` | as in 3.8; empty is none |
@@ -1221,7 +1224,7 @@ HelpText, where a test's timeout names it.
   first` and its action off. Nothing is written and no session is offered.
 
 The drawer is the one place for saved sessions; there is no Sessions page, and
-the header's right cluster holds only the caption buttons. The settings page
+the header's right cluster holds only the caption buttons. The Settings dialog
 and the import/export sheets are 4.2's siblings: 5, 4.3 and 4.4.
 
 ### 4.3 Import
@@ -1754,10 +1757,9 @@ defaults.
   regions (`AutomationProperties.LiveSetting`); one helper raises
   `LiveRegionChanged` when a tab enters `asks`, `failed`, `closed` or
   `retrying`, and when a question appears, only for a changed announcement.
-  Never per output chunk; there is no setting to turn it off this round.
-- **The bars** are slim: the header
-  is a 32 DIP row (was 48) with a 26 DIP caption, and the status line a 20 DIP
-  row with a 3 DIP top margin (was a 24 DIP row with 4), its buttons on a
+  Never per output chunk; there is no setting to turn it off.
+- **The bars** are slim: the header is a 32 DIP row with a 26 DIP caption,
+  and the status line a 20 DIP row with a 3 DIP top margin, its buttons on a
   bar-sized class and its find field 20 DIP high.
 - **The resize grip:** the window's bottom-right corner has a 14 DIP grip of
   three short diagonal lines in `Dim`, over the right end of the status
@@ -1976,7 +1978,7 @@ pane and gives it back to the part that had it; marks survive the arrows, a clic
 folder clears them, and a new folder starts fresh; a copy added as the queue ends is not lost, a
 part is removed on a late failure, and `put` over a file you may not write keeps its reason.
 
-**Round 2's fixes:** a copy's folder names from the server are checked before
+**Details:** a copy's folder names from the server are checked before
 they are joined to a path here, a refused write ends its copy, a failure does
 not end the rest of its folder, `Stop` empties the queue, an F5 during a copy
 joins it, and closing the tab closes the channel off the UI thread. A selected
