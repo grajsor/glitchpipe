@@ -550,12 +550,14 @@
                          as tall as the tallest other page, so the dialog keeps
                          its size, and its rows scroll. Rows are built in code. -->
                     <DockPanel x:Name="PageKeyboard"
-                               MaxWidth="{StaticResource FormGridWidth}"
+                               Width="{StaticResource FormGridWidth}"
                                HorizontalAlignment="Left"
                                VerticalAlignment="Top"
                                Height="{Binding ActualHeight, ElementName=FormPages}"
                                Visibility="Hidden">
-                        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,12">
+                        <!-- Right 19: the theme's 11 px scroll bar and the rows' 8, so the
+                             button ends where the key fields end. -->
+                        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,19,12">
                             <Button x:Name="KeysPutBackButton"
                                     Content="Put back every key"
                                     Click="KeysPutBack_Click"
@@ -569,7 +571,7 @@
                                       FocusVisualStyle="{x:Null}"
                                       automation:AutomationProperties.Name="Keys"
                                       automation:AutomationProperties.AutomationId="KeyboardScroll">
-                            <StackPanel x:Name="KeyRows" />
+                            <StackPanel x:Name="KeyRows" Margin="0,0,8,0" />
                         </ScrollViewer>
                     </DockPanel>
                 </Grid>

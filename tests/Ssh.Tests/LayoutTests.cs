@@ -720,6 +720,15 @@ public sealed class LayoutTests
         var scroll = (ScrollPattern)keys.GetCurrentPattern(ScrollPattern.Pattern);
         Assert.IsTrue(scroll.Current.VerticallyScrollable, "the key list scrolls");
         double fieldLeft = Bounds(app, "Key_sessions").Left;
+        double fieldRight = Bounds(app, "Key_sessions").Right;
+        Rect listBox = keys.Current.BoundingRectangle;
+        Assert.IsTrue(
+            listBox.Right - fieldRight >= 0 && listBox.Right - fieldRight <= 24 * scale,
+            $"the key fields sit at the list's right edge, by the scroll bar: {fieldRight} in {listBox}");
+        Assert.AreEqual(fieldRight, Bounds(app, "KeysPutBackButton").Right, scale, "Put back every key ends where the key fields end");
+        Assert.IsTrue(
+            Bounds(app, "Key_sessions").Left - Bounds(app, "SettingsCategories").Right >= 300 * scale,
+            "the labels have the room left of the fields");
         var rowsSeen = new HashSet<string>(StringComparer.Ordinal);
         foreach (double percent in new[] { 0.0, 50.0, 100.0 })
         {

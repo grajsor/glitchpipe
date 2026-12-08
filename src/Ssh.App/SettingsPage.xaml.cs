@@ -565,9 +565,8 @@ public partial class SettingsPage : UserControl
         protected override AutomationPeer OnCreateAutomationPeer() => new FrameworkElementAutomationPeer(this);
     }
 
-    /// <summary>The dot's column (6 px and 4 before the label) and the label's, before the key field.</summary>
+    /// <summary>The dot's column: 6 px, and 4 before the label.</summary>
     internal const double KeyDotColumn = 10;
-    internal const double KeyLabelColumn = 158;
 
     /// <summary>Builds a row per command under its place's eyebrow (PLAN.md 5).</summary>
     private void BuildKeyRows()
@@ -620,9 +619,9 @@ public partial class SettingsPage : UserControl
             {
                 Content = "↺",
                 Style = (Style)FindResource("Button.Small"),
-                Margin = new Thickness(8, 0, 0, 0),
+                Margin = new Thickness(8, 0, 8, 0),
                 VerticalAlignment = VerticalAlignment.Center,
-                Visibility = Visibility.Collapsed,
+                Visibility = Visibility.Hidden,
                 ToolTip = $"back to {Text(info.Command, info.Default)}",
             };
             AutomationProperties.SetAutomationId(reset, $"KeyReset_{info.Name}");
@@ -637,14 +636,16 @@ public partial class SettingsPage : UserControl
                 field.Focus();
             };
 
-            var grid = new Grid { Margin = new Thickness(0, 3, 0, 3) };
+            // The mark, the label, then ↺ and the key at the list's right edge;
+            // ↺ keeps its place when hidden, so the keys never move.
+            var grid = new Grid { Margin = new Thickness(0, 4, 0, 4) };
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(KeyDotColumn) });
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(KeyLabelColumn) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             Grid.SetColumn(label, 1);
-            Grid.SetColumn(field, 2);
-            Grid.SetColumn(reset, 3);
+            Grid.SetColumn(reset, 2);
+            Grid.SetColumn(field, 3);
             grid.Children.Add(dot);
             grid.Children.Add(label);
             grid.Children.Add(field);
@@ -685,7 +686,7 @@ public partial class SettingsPage : UserControl
             bool changed = row.Chord != row.Info.Default;
             row.Field.Text = Text(row.Info.Command, row.Chord);
             row.Dot.Visibility = changed ? Visibility.Visible : Visibility.Hidden;
-            row.Reset.Visibility = changed ? Visibility.Visible : Visibility.Collapsed;
+            row.Reset.Visibility = changed ? Visibility.Visible : Visibility.Hidden;
             string brush = problem?.Command == row.Info.Command ? "Bad" : changed ? "Acc" : "Fg";
             row.Field.Foreground = (Brush)FindResource(brush);
         }

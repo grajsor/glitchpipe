@@ -1434,9 +1434,9 @@ place's own key), `SESSIONS DRAWER`, `FILE TAB`, `FIND BAR` and `PASTE BOX`:
 | find bar | find next (`findNext`, Enter), find previous (`findPrevious`, Shift+Enter) |
 | paste box | paste it (`pasteBoxPaste`, Ctrl+Enter) |
 
-Each row is the label (after a 10 px column for the mark), a 200 key field and,
-on a changed row, `↺` (tooltip `back to <default>`), which puts the default
-back. A click or Tab into a field waits for a key: the next press with its
+Each row is the label (after a 10 px column for the mark), then, at the list's
+right edge, `↺` on a changed row (tooltip `back to <default>`), which puts the
+default back, and a 200 key field. A click or Tab into a field waits for a key: the next press with its
 modifiers is the command's key; Tab, Escape and Enter alone keep their work,
 and a modifier alone waits (so Shift+Tab and Ctrl+Tab are keys there, not a
 move back or to the next page). Go to tab takes the modifiers of a press with a
