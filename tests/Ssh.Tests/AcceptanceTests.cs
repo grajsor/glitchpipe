@@ -748,11 +748,12 @@ public sealed partial class AcceptanceTests
 
             // The server resets the cursor (a shell's prompt, vim's exit): the setting's
             // bar comes back, not the terminal's built-in default (the user, 2026-12-08).
-            await page.RunAsync("printf '\\033[0 q'; clear");
-            await AppDriver.WaitAsync(() => page.Text().Trim() == "PROMPT>", Short, "the prompt after the reset");
+            // Its own prompt: the wait is false until the reset has run.
+            await page.RunAsync("PS1='RESETS> '; printf '\\033[0 q'; clear");
+            await AppDriver.WaitAsync(() => page.Text().Trim() == "RESETS>", Short, "the reset prompt");
             TerminalPixels? previousReset = null;
             TerminalPixels afterReset = await PixelsAsync(
-                () => page.CaptureAsync("PROMPT>", 0, 0).GetAwaiter().GetResult(),
+                () => page.CaptureAsync("RESETS>", 0, 0).GetAwaiter().GetResult(),
                 shot =>
                 {
                     (string[] pixels, int width) = CursorCell(shot, 8);
@@ -763,6 +764,8 @@ public sealed partial class AcceptanceTests
                 "the bar cursor after a reset");
             (string[] resetPixels, int resetWidth) = CursorCell(afterReset, 8);
             AssertBarCursor(resetPixels, resetWidth, $"after a reset: {afterReset}; line '{page.Text().Trim()}'");
+            await page.RunAsync("PS1='PROMPT> '; clear");
+            await AppDriver.WaitAsync(() => page.Text().Trim() == "PROMPT>", Short, "the prompt back after the reset");
 
             await app.OpenSettingsAsync();
             await AppDriver.WaitAsync(() => app.IsShown("SettingsCard"), Short, "the settings card again");
