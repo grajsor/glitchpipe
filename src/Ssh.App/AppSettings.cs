@@ -28,6 +28,13 @@ public sealed record AppSettings
 
     /// <summary>How far the pointer may move and still be a click, not a drag.</summary>
     public const int DefaultClickDrift = 5;
+
+    public const int DefaultBellToneHertz = 800;
+    public const int MinBellToneHertz = 200;
+    public const int MaxBellToneHertz = 4000;
+    public const int DefaultBellToneMilliseconds = 120;
+    public const int MinBellToneMilliseconds = 20;
+    public const int MaxBellToneMilliseconds = 1000;
     public const int MaxClickDrift = 50;
 
     /// <summary>SecureCRT's: every printable ASCII character but letters, digits and <c>_</c>.</summary>
@@ -121,6 +128,12 @@ public sealed record AppSettings
     /// <summary>What a bell from the remote does; a bad value reads as flash (PLAN.md 5).</summary>
     [JsonConverter(typeof(BellConverter))]
     public Bell Bell { get; init; } = Bell.Flash;
+
+    /// <summary>The bell tone's pitch in hertz.</summary>
+    public int BellToneHertz { get; init; } = DefaultBellToneHertz;
+
+    /// <summary>The bell tone's length in milliseconds.</summary>
+    public int BellToneMilliseconds { get; init; } = DefaultBellToneMilliseconds;
 
     /// <summary>The session logs' folder; empty means <see cref="DefaultLogFolder"/> (PLAN.md 5).</summary>
     [JsonConverter(typeof(LogFolderConverter))]
@@ -243,6 +256,18 @@ public sealed record AppSettings
         if (settings.ClickDriftPixels is < 0 or > MaxClickDrift)
         {
             error = $"click drift must be 0–{MaxClickDrift} pixels";
+            return false;
+        }
+
+        if (settings.BellToneHertz is < MinBellToneHertz or > MaxBellToneHertz)
+        {
+            error = $"bell tone must be {MinBellToneHertz}–{MaxBellToneHertz} Hz";
+            return false;
+        }
+
+        if (settings.BellToneMilliseconds is < MinBellToneMilliseconds or > MaxBellToneMilliseconds)
+        {
+            error = $"bell length must be {MinBellToneMilliseconds}–{MaxBellToneMilliseconds} ms";
             return false;
         }
 

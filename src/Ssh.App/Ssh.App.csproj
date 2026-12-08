@@ -33,6 +33,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The bell's WAV is checked by BellTests (PLAN.md 5). -->
+    <InternalsVisibleTo Include="Ssh.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- The publish's UTC time; About shows it as local time (AppVersion.BuildTime). -->
     <AssemblyMetadata Include="BuildTime" Value="$(BuildTime)" Condition="'$(BuildTime)' != ''" />
   </ItemGroup>
