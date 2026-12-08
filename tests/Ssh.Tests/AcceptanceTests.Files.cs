@@ -425,6 +425,13 @@ public sealed partial class AcceptanceTests
     private static bool HasRow(AppDriver app, string listId, string name) =>
         app.Get(listId).FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.NameProperty, name)) is not null;
 
+    /// <summary>Waits until the list shows the row: a tab shown again builds its rows a layout pass later.</summary>
+    private static Task WaitRowAsync(AppDriver app, string listId, string name) =>
+        AppDriver.WaitAsync(
+            () => app.Find(listId)?.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.NameProperty, name)) is not null,
+            Short,
+            $"{listId} shows {name}");
+
     /// <summary>
     /// A folder of 20,000 files, the file tab's outliers (nightly only): a
     /// reload while a folder opens, a long listing that must not freeze the app,
@@ -771,6 +778,7 @@ public sealed partial class AcceptanceTests
             await page.WaitForAsync("down-copy", TimeSpan.FromSeconds(10));
             AppDriver.Click(app.Pills()[1]);
 
+            await WaitRowAsync(app, "RemoteFiles", "up.txt");
             SelectRow(app, "RemoteFiles", "up.txt");
             await app.KeyAsync(0x74);
             string question = await app.WaitConfirmAsync();
@@ -970,6 +978,7 @@ public sealed partial class AcceptanceTests
             await page.WaitForAsync("nowhere", TimeSpan.FromSeconds(10));
             AppDriver.Click(app.Pills()[1]);
 
+            await WaitRowAsync(app, "RemoteFiles", "new/");
             SelectRow(app, "RemoteFiles", "new/");
             await app.OpenContextMenuAsync(Row(app, "RemoteFiles", "new/"));
             AppDriver.Click(await app.WaitMenuItemAsync("New Folder", Short));
@@ -1023,6 +1032,7 @@ public sealed partial class AcceptanceTests
             await page.WaitForAsync("replaced", TimeSpan.FromSeconds(10));
             AppDriver.Click(app.Pills()[1]);
 
+            await WaitRowAsync(app, "RemoteFiles", "keep.txt");
             SelectRow(app, "RemoteFiles", "keep.txt");
             await app.KeyAsync(0x73);
             await AppDriver.WaitAsync(() => File.ReadAllLines(opened).Length == 2, Short, "F4 again opens the editor again");
