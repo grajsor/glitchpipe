@@ -89,6 +89,11 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         NewFolderButton.Click += (_, _) => RunKey(KeyCommand.FileNewFolder);
         DeleteButton.Click += (_, _) => RunKey(KeyCommand.FileDelete);
         ShowKeys();
+
+        // The key row wraps at the tab's width. Not bound to the bar's width:
+        // a bar wider than the tab is laid out at its own width, so the row
+        // would never wrap once its keys made it wide.
+        SizeChanged += (_, e) => KeyRow.MaxWidth = Math.Max(0, e.NewSize.Width - KeyBar.Margin.Left - KeyBar.Margin.Right);
         NameField.KeyDown += NameField_KeyDown;
         NameField.LostKeyboardFocus += NameField_LostKeyboardFocus;
         StopButton.Click += (_, _) => StopOrClear();

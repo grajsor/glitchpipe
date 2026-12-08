@@ -601,6 +601,11 @@ public sealed partial class AcceptanceTests
         Assert.IsTrue(
             app.Get("FilesDelete").Current.BoundingRectangle.Top > app.Get("FilesRename").Current.BoundingRectangle.Top,
             "the long keys wrap the row");
+        Assert.AreEqual(
+            app.Get("FilesRename").Current.BoundingRectangle.Height,
+            app.Get("FilesDelete").Current.BoundingRectangle.Height,
+            1,
+            "the wrapped line is whole, not cut off by the bar");
 
         SelectRow(app, "LocalFiles", new string('n', 60) + ".txt");
         await app.KeyAsync(0x71);
