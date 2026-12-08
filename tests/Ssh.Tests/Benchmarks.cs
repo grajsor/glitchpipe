@@ -837,6 +837,36 @@ public sealed class Benchmarks
         ? published
         : Path.Combine(RepoRoot, "src", "Ssh.App", "bin", "Release", "net11.0-windows", "win-x64", "Ssh.App.exe");
 
+    /// <summary>
+    /// Connects to the fixture and answers the host-key question where the app
+    /// now asks it: in the tab's terminal. The question moved there from the
+    /// connect dialog in the UI redo after 29 Nov; the 29 Nov benchmark answered
+    /// that dialog's Yes, so this is the same user action through the control the
+    /// app now uses. Only the lookup/wait changed — what is measured and how it
+    /// is timed are untouched.
+    /// </summary>
+    private static async Task<Term> ConnectAppAsync(AppDriver app)
+    {
+        app.SetValue("TargetField", "sshtest@127.0.0.1:2222");
+        app.SelectAuth("key");
+        await app.PickKeyAsync(key);
+        app.Invoke("ConnectButton");
+        Term page = await app.ActiveTerminalAsync();
+        await AppDriver.WaitAsync(
+            () => app.Pills() is { Length: > 0 } pills &&
+                  pills[0].Current.ItemStatus.Contains("asks", StringComparison.Ordinal) &&
+                  page.Text().Contains("Accept and save? (y/n):", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(15),
+            "the host-key question in the terminal");
+        await page.TypeAsync("yes");
+        await page.EnterAsync();
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(15),
+            "the session to connect");
+        return page;
+    }
+
     [TestMethod]
     public async Task Terminal_keystroke_echo_latency()
     {
@@ -852,8 +882,7 @@ public sealed class Benchmarks
         await using AppDriver app = await AppDriver.StartAsync(AppExe, directory, new Dictionary<string, string> { ["SSH_ECHO_TRACE"] = trace });
         app.BringToFront();
         await Task.Delay(250);
-        _ = await app.ConnectAsync("sshtest@127.0.0.1:2222", keyPath: key);
-        Term page = await app.ActiveTerminalAsync();
+        Term page = await ConnectAppAsync(app);
         await page.RunAsync("PS1='$ '; echo lat-$((1+1))");
         await page.WaitForAsync("lat-2");
         await Task.Delay(500);
@@ -912,10 +941,9 @@ public sealed class Benchmarks
         string directory = Path.Combine(work, "app-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         await using AppDriver app = await AppDriver.StartAsync(AppExe, directory);
-        _ = await app.ConnectAsync("sshtest@127.0.0.1:2222", keyPath: key);
+        Term page = await ConnectAppAsync(app);
         string[] helpParts = app.Get("StatusLine").Current.HelpText.Split(" · ");
         TestContext.WriteLine($"app cipher {helpParts[3]}");
-        Term page = await app.ActiveTerminalAsync();
         string grid = helpParts[^1];
         TestContext.WriteLine($"app grid {grid}");
 
