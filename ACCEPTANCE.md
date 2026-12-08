@@ -17,7 +17,7 @@ type while they run.
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
 .\build.ps1 -Acceptance               # build, publish, then the 57 release acceptance tests
-.\build.ps1 -Acceptance -Full         # all 218, as the nightly's gate runs them
+.\build.ps1 -Acceptance -Full         # all 221, as the nightly's gate runs them
 
 # Against the fixture container:
 $env:SSH_FIXTURE_REMOTE = 'root@<container>'
@@ -31,8 +31,8 @@ never starts (a locked desktop, where posted mouse input does not reach the
 app) is skipped (Inconclusive, with the reason). Once a drag starts, it is
 checked in full. The drags are on the "By hand" list either way.
 
-The whole suite is 1,074 tests (841 unit and live, 218 acceptance, 15 Windows
-RDP); `-Full` runs the 218 acceptance ones.
+The whole suite is 1,079 tests (843 unit and live, 221 acceptance, 15 Windows
+RDP); `-Full` runs the 221 acceptance ones.
 
 Without `SSH_ACCEPTANCE=1` they are skipped, so a plain `dotnet test` never
 opens a window. Each test gets its own `known_hosts`, `sessions.json`,
@@ -42,7 +42,7 @@ clipboard is snapshotted and put back in full around the copy and paste tests.
 Two tests stop and restart the fixture (`down.sh` / `up.sh`). The label in
 the code says which tests a release runs: `[TestCategory("Release")]` marks
 the release set (57), and every other acceptance test is nightly-only (the
-nightly runs all 218). The release set is listed by
+nightly runs all 221). The release set is listed by
 `dotnet test tests\Ssh.Tests\Ssh.Tests.csproj --list-tests --filter "TestCategory=Acceptance&TestCategory=Release"`,
 and everything else by the same command with `TestCategory!=Release`.
 A new test is nightly-only unless the plan says otherwise; see
@@ -171,6 +171,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | A session marked `log`, or `Start Logging` on a connected SSH tab, writes one plain-text file per connection in the log folder, with the login header and the stop line; escape sequences and controls are gone, a second log is a second file, an unmarked session writes none | `A_session_logs_its_output_to_a_file`, `LogTextTests.Logs_are_plain_text_with_optional_timestamps` |
 | With `reopenTabs` on, the tabs left at close come back after the startup sessions in their order, each session once (a duplicate's second shell is not a tab), the right-most is active and all connect; with it off only the startup tabs open | `The_last_tabs_reopen_when_asked` |
 | With `Send Input to All Tabs` on, typing in one connected SSH tab reaches every other one not left out (pastes through each tab's own filter), a left-out tab gets nothing, mouse/focus reports and the terminal's own answers stay home, the pills show the input mark and the status ` · input to N tabs`; leaving it out and turning sending off stop it | `Typed_input_goes_to_every_tab_not_left_out`, `TerminalBridgeTests.Only_typed_input_is_user_input` |
+| The connected SSH status line leads with the host (and port when not 22) and keeps warnings and details; its HelpText carries the kex, cipher, full fingerprint, terminal type and grid, and trims with `…` at the smallest window | `Host_key_prompt_and_every_key_type`, `Minimum_window_fits_the_connect_row_and_status_line` |
 | `Show Advanced`: a bad environment line is refused; zlib, keepalive, a local forward and X11 reach the server; the status line shows `zlib`, the forward, X11 and the refused variable; a Move to then Edit keeps all of it in the form | `Advanced_options_reach_the_server_and_are_kept` |
 | A forward bound beyond the default is shown with its bind; the form warns `exposed beyond this machine` for a non-loopback bind, and the status lists it; a loopback alias is shown without the warning | `Forwards_beyond_loopback_are_shown_and_warned`, `PortForwardTests` |
 | The session form is on one grid: every value, checkbox and note starts at the value edge, except the inline `if empty` after the user field; fields are one of three widths by what they hold (number 72, choice 200, name 336); the value column is 500, and host with port, font with size, key with `Browse…` and the forwards list end there; `if empty` shares the user field's row, right of it; no form field runs under the form's scroll bar, at 1100 × 900 and at 900 × 520; no label is clipped, also with a wider interface font (Courier New); a 60-character jump host keeps its width; the form fits 900 × 520 without sideways scrolling and with Connect in view | `The_ssh_form_lines_up`, `The_form_fits_the_smallest_window`, `Labels_fit_with_a_wider_interface_font`, `A_long_jump_host_keeps_its_width` |
