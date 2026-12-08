@@ -104,7 +104,8 @@ public sealed record CopyReport(int Copied, IReadOnlyList<CopyProblem> Skipped, 
 }
 
 /// <summary>
-/// One queue per file tab: one file at a time on a copy channel of its own
+/// One queue per file tab, on a copy channel of its own: one file at a time,
+/// except small files, which go several at once
 /// (PLAN.md 7.1). A new file is written as <c>&lt;name&gt;.shh-part</c> and
 /// renamed when whole; what exists is skipped and reported. F5 and typed copies
 /// join the same queue; <see cref="Add"/>'s task is done when its own items are.
@@ -130,7 +131,33 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
     /// (one, however many packets), set time, rename, create folder, chmod, chown.
     /// A test seam (<c>LiveTests.Files.A_typed_copy_replaces</c> counts a new file's).
     /// </summary>
-    public int ServerRequests { get; private set; }
+    public int ServerRequests => Volatile.Read(ref _serverRequests);
+
+    /// <summary>
+    /// The most files that were copying at the same time in this queue's life: a
+    /// test seam (<c>LiveTests.Files.A_folder_copies_both_ways</c>), PLAN.md 7.1.
+    /// </summary>
+    public int MostAtOnce => Volatile.Read(ref _mostAtOnce);
+
+    /// <summary>A file this size or smaller copies beside others: its time is round trips, not bytes.</summary>
+    public const long SmallFile = 1024 * 1024;
+
+    /// <summary>How many small files copy at once (PLAN.md 7.1).</summary>
+    public const int Lanes = 6;
+
+    /// <summary>The size of one read from the server: 64 KiB, half the requests of SSH.NET's 32.</summary>
+    public const int ReadBlock = 64 * 1024;
+
+    // True on the tasks of a small file copying beside others: it skips the
+    // byte pacing and the per-file clock, which assume one upload at a time.
+    private static readonly AsyncLocal<bool> InLane = new();
+
+    private readonly Lock _channelGate = new();
+    private readonly SemaphoreSlim _askOne = new(1, 1);
+    private int _serverRequests;
+    private int _mostAtOnce;
+    private int _atOnce;
+    private volatile bool _laneFailed;
 
     private readonly object _gate = new();
     private readonly Queue<Batch> _queue = new();
@@ -323,19 +350,10 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
             batch.FileCount = allFiles ? batch.Items.Count : 0;
             batch.FileTotal = allFiles ? batch.Items.Sum(item => item.Entry.Size) : 0;
             _batch = batch;
-            foreach (CopyItem item in batch.Items)
+            if (!await CopyAllAsync(batch.Items, batch, asking.Token).ConfigureAwait(false))
             {
-                if (_stopped)
-                {
-                    batch.Stopped = true;
-                    break;
-                }
-
-                if (!await CopyEntryAsync(item, batch, asking.Token).ConfigureAwait(false))
-                {
-                    Complete(batch);
-                    return false;
-                }
+                Complete(batch);
+                return false;
             }
 
             if (_stopped)
@@ -356,6 +374,164 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
                     _asking = null;
                 }
             }
+        }
+    }
+
+    /// <summary>
+    /// Copies the items in order. A small file (<see cref="SmallFile"/>) goes on
+    /// beside up to <see cref="Lanes"/> others on the copy channel, where a
+    /// folder of small files spends its time on round trips; anything else
+    /// waits for them first, so a folder, a link or a big file keeps its place
+    /// (PLAN.md 7.1). False when the connection is gone.
+    /// </summary>
+    private async Task<bool> CopyAllAsync(IEnumerable<CopyItem> items, Batch batch, CancellationToken askToken)
+    {
+        var lanes = new LaneSet();
+        bool alive = true;
+        int index = 0;
+        foreach (CopyItem item in items)
+        {
+            if (_stopped || !alive)
+            {
+                break;
+            }
+
+            int at = index++;
+            if (IsSmall(item))
+            {
+                if (lanes.Running.Count >= Lanes)
+                {
+                    Task<LaneEnd> done = await Task.WhenAny(lanes.Running).ConfigureAwait(false);
+                    lanes.Running.Remove(done);
+                    alive = lanes.Took(await done.ConfigureAwait(false));
+                    if (!alive)
+                    {
+                        break;
+                    }
+                }
+
+                lanes.Running.Add(Task.Run(() => CopyInLaneAsync(at, item, batch, askToken)));
+                continue;
+            }
+
+            alive = await SettleAsync(lanes, batch, askToken).ConfigureAwait(false);
+            if (alive && !_stopped)
+            {
+                alive = await CopyEntryAsync(item, batch, askToken).ConfigureAwait(false);
+            }
+        }
+
+        bool settled = await SettleAsync(lanes, batch, askToken).ConfigureAwait(false);
+        return alive && settled;
+    }
+
+    /// <summary>
+    /// Waits for the small files in flight; a failed one's channel is dropped
+    /// now that none uses it. Then the files that met one already there are
+    /// copied one at a time, in their order, each asking as a lone file would.
+    /// </summary>
+    private async Task<bool> SettleAsync(LaneSet lanes, Batch batch, CancellationToken askToken)
+    {
+        bool alive = true;
+        if (lanes.Running.Count > 0)
+        {
+            foreach (LaneEnd end in await Task.WhenAll(lanes.Running).ConfigureAwait(false))
+            {
+                alive &= lanes.Took(end);
+            }
+
+            lanes.Running.Clear();
+        }
+
+        if (_laneFailed)
+        {
+            _laneFailed = false;
+            DropChannel();
+        }
+
+        foreach ((int _, CopyItem item) in lanes.TakeAsideInOrder())
+        {
+            if (!alive || _stopped)
+            {
+                break;
+            }
+
+            alive = await CopyEntryAsync(item, batch, askToken).ConfigureAwait(false);
+        }
+
+        return alive;
+    }
+
+    private async Task<LaneEnd> CopyInLaneAsync(int at, CopyItem item, Batch batch, CancellationToken askToken)
+    {
+        InLane.Value = true;
+        int now = Interlocked.Increment(ref _atOnce);
+        int most;
+        while ((most = Volatile.Read(ref _mostAtOnce)) < now && Interlocked.CompareExchange(ref _mostAtOnce, now, most) != most)
+        {
+        }
+
+        try
+        {
+            return new LaneEnd(at, item, await CopyEntryAsync(item, batch, askToken).ConfigureAwait(false), Aside: false);
+        }
+        catch (AskInOrderException)
+        {
+            return new LaneEnd(at, item, Alive: true, Aside: true);
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _atOnce);
+        }
+    }
+
+    /// <summary>How a small file's lane ended: alive or the connection gone, or stepped aside to be asked about in order.</summary>
+    private sealed record LaneEnd(int At, CopyItem Item, bool Alive, bool Aside);
+
+    /// <summary>The small files of one <see cref="CopyAllAsync"/>: in flight, and stepped aside.</summary>
+    private sealed class LaneSet
+    {
+        private readonly List<(int At, CopyItem Item)> _aside = [];
+
+        public List<Task<LaneEnd>> Running { get; } = [];
+
+        /// <summary>Notes a lane's end; false when the connection is gone.</summary>
+        public bool Took(LaneEnd end)
+        {
+            if (end.Aside)
+            {
+                _aside.Add((end.At, end.Item));
+            }
+
+            return end.Alive;
+        }
+
+        public List<(int At, CopyItem Item)> TakeAsideInOrder()
+        {
+            List<(int At, CopyItem Item)> aside = [.. _aside.OrderBy(entry => entry.At)];
+            _aside.Clear();
+            return aside;
+        }
+    }
+
+    /// <summary>A small file in a lane met a file that is there: it is asked about in order instead.</summary>
+    private sealed class AskInOrderException() : Exception("asked in order");
+
+    private static bool IsSmall(CopyItem item) =>
+        item.Work is FileWork.Copy or FileWork.Move && item.Entry.Kind == FileKind.File && item.Entry.Size <= SmallFile;
+
+    /// <summary>A folder's entries as items, in order; a link inside a copied folder is skipped.</summary>
+    private static IEnumerable<CopyItem> ChildItems(IReadOnlyList<FileEntry> children, Batch batch, Func<FileEntry, CopyItem> item)
+    {
+        foreach (FileEntry child in children)
+        {
+            if (child.Kind == FileKind.Link)
+            {
+                batch.Skipped.Add(new CopyProblem(child.Name, "a link"));
+                continue;
+            }
+
+            yield return item(child);
         }
     }
 
@@ -381,9 +557,10 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
         bool file = item.Work != FileWork.Delete && item.Entry.Kind != FileKind.Folder;
         if (file)
         {
-            batch.FileNumber++;
+            batch.NextFile();
         }
 
+        bool stepsAside = false;
         try
         {
             if (item.Direction == CopyDirection.ToServer && FileNames.WindowsProblem(item.Entry.Name) is { } problem)
@@ -415,17 +592,38 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
 
             return true;
         }
+        catch (AskInOrderException)
+        {
+            // Nothing was written: the file is copied again, in order, after the
+            // small files in flight, and counted then (CopyAllAsync).
+            stepsAside = true;
+            if (file)
+            {
+                batch.PreviousFile();
+            }
+
+            throw;
+        }
         catch (Exception ex)
         {
             batch.Failed.Add(new CopyProblem(item.Entry.Name, OneLine(ex.Message)));
-            DropChannel();
+            if (InLane.Value)
+            {
+                // The other lanes are using the channel: it is dropped when they are done.
+                _laneFailed = true;
+            }
+            else
+            {
+                DropChannel();
+            }
+
             return !IsGone(ex);
         }
         finally
         {
-            if (file)
+            if (file && !stepsAside)
             {
-                batch.DoneBefore += item.Entry.Size;
+                batch.AddDone(item.Entry.Size);
             }
         }
     }
@@ -496,7 +694,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
             }
             catch (SftpPathNotFoundException)
             {
-                batch.Deleted++;
+                batch.AddDeleted();
                 return;
             }
 
@@ -521,7 +719,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
                     File.Delete(path);
                 }
 
-                batch.Deleted++;
+                batch.AddDeleted();
             }
             catch (Exception ex)
             {
@@ -534,7 +732,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
         string? reason = await RecycleBin.SendAsync(path, Owner).ConfigureAwait(false);
         if (reason is null)
         {
-            batch.Deleted++;
+            batch.AddDeleted();
         }
         else
         {
@@ -588,7 +786,12 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
         await CopyLocalAsync(localPath, entry, item.ToFolder, item.ToName, item.Overwrite, work, ask, batch, askToken).ConfigureAwait(false);
     }
 
-    private async Task<ExistingAnswer> AskAsync(ExistingFile existing, CancellationToken askToken)
+    /// <summary>
+    /// Puts one question at a time, and an "All" answer settles the ones after
+    /// it (PLAN.md 7.1). A small file in a lane never asks: it steps aside and
+    /// is asked about in order (CopyAllAsync).
+    /// </summary>
+    private async Task<ExistingAnswer> AskAsync(ExistingFile existing, Batch batch, CancellationToken askToken)
     {
         Func<ExistingFile, CancellationToken, Task<ExistingAnswer>>? ask = AskExisting;
         if (ask is null)
@@ -596,18 +799,53 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
             return ExistingAnswer.Skip;
         }
 
-        if (askToken.IsCancellationRequested)
+        try
+        {
+            await _askOne.WaitAsync(askToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
         {
             return ExistingAnswer.Stop;
         }
 
         try
         {
-            return await ask(existing, askToken).WaitAsync(askToken).ConfigureAwait(false);
+            if (batch.SkipAll)
+            {
+                return ExistingAnswer.SkipAll;
+            }
+
+            if (batch.OverwriteAll)
+            {
+                return ExistingAnswer.OverwriteAll;
+            }
+
+            if (askToken.IsCancellationRequested || _stopped)
+            {
+                return ExistingAnswer.Stop;
+            }
+
+            ExistingAnswer answer = await ask(existing, askToken).WaitAsync(askToken).ConfigureAwait(false);
+
+            // Before the next question may start: it reads these first.
+            if (answer == ExistingAnswer.OverwriteAll)
+            {
+                batch.OverwriteAll = true;
+            }
+            else if (answer == ExistingAnswer.SkipAll)
+            {
+                batch.SkipAll = true;
+            }
+
+            return answer;
         }
         catch (OperationCanceledException)
         {
             return ExistingAnswer.Stop;
+        }
+        finally
+        {
+            _askOne.Release();
         }
     }
 
@@ -638,23 +876,13 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
             }
 
             Directory.CreateDirectory(target);
-            foreach (FileEntry child in await server.ListAsync(remotePath).ConfigureAwait(false))
+            IReadOnlyList<FileEntry> children = await server.ListAsync(remotePath).ConfigureAwait(false);
+            if (!await CopyAllAsync(
+                ChildItems(children, batch, child => new CopyItem(CopyDirection.ToHere, remotePath, child, target, null, overwrite, work, ask)),
+                batch,
+                askToken).ConfigureAwait(false) || _stopped)
             {
-                if (_stopped)
-                {
-                    return;
-                }
-
-                if (child.Kind == FileKind.Link)
-                {
-                    batch.Skipped.Add(new CopyProblem(child.Name, "a link"));
-                    continue;
-                }
-
-                if (!await CopyEntryAsync(new CopyItem(CopyDirection.ToHere, remotePath, child, target, null, overwrite, work, ask), batch, askToken).ConfigureAwait(false))
-                {
-                    return;
-                }
+                return;
             }
 
             if (work == FileWork.Move)
@@ -711,8 +939,13 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
             }
             else if (ask && AskExisting is not null)
             {
+                if (InLane.Value)
+                {
+                    throw new AskInOrderException();
+                }
+
                 var existing = new ExistingFile(entry.Name, toFolder, new FileInfo(destination).Length, File.GetLastWriteTimeUtc(destination), entry.Size, entry.Changed);
-                ExistingAnswer answer = await AskAsync(existing, askToken).ConfigureAwait(false);
+                ExistingAnswer answer = await AskAsync(existing, batch, askToken).ConfigureAwait(false);
                 switch (answer)
                 {
                     case ExistingAnswer.Overwrite:
@@ -752,14 +985,14 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
             using (SftpFileStream source = Channel().Open(remotePath, FileMode.Open, FileAccess.Read))
             using (var target = new FileStream(part, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
-                byte[] buffer = new byte[32 * 1024];
+                byte[] buffer = new byte[ReadBlock];
                 int read;
                 while (!_stopped && (read = await source.ReadAsync(buffer, CancellationToken.None).ConfigureAwait(false)) > 0)
                 {
                     await target.WriteAsync(buffer.AsMemory(0, read), CancellationToken.None).ConfigureAwait(false);
                     done += read;
                     Report(entry.Name, toFolder, done, total, work);
-                    source.MaxReadAhead = Math.Max(2, _pace.Limit / (32 * 1024));
+                    source.MaxReadAhead = Math.Max(2, _pace.Limit / ReadBlock);
                 }
             }
         }
@@ -789,11 +1022,11 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
             batch.Written.Add(destination);
             if (work == FileWork.Move && await MoveRemoteSourceAsync(remotePath, entry, before, destination, batch).ConfigureAwait(false))
             {
-                batch.Moved++;
+                batch.AddMoved();
             }
             else
             {
-                batch.Copied++;
+                batch.AddCopied();
             }
         }
         catch
@@ -887,23 +1120,13 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
                 Channel().CreateDirectory(target);
             }
 
-            foreach (FileEntry child in await here.ListAsync(localPath).ConfigureAwait(false))
+            IReadOnlyList<FileEntry> children = await here.ListAsync(localPath).ConfigureAwait(false);
+            if (!await CopyAllAsync(
+                ChildItems(children, batch, child => new CopyItem(CopyDirection.ToServer, localPath, child, target, null, overwrite, work, ask)),
+                batch,
+                askToken).ConfigureAwait(false) || _stopped)
             {
-                if (_stopped)
-                {
-                    return;
-                }
-
-                if (child.Kind == FileKind.Link)
-                {
-                    batch.Skipped.Add(new CopyProblem(child.Name, "a link"));
-                    continue;
-                }
-
-                if (!await CopyEntryAsync(new CopyItem(CopyDirection.ToServer, localPath, child, target, null, overwrite, work, ask), batch, askToken).ConfigureAwait(false))
-                {
-                    return;
-                }
+                return;
             }
 
             if (work == FileWork.Move)
@@ -951,8 +1174,13 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
                 }
                 else if (ask && AskExisting is not null)
                 {
+                    if (InLane.Value)
+                    {
+                        throw new AskInOrderException();
+                    }
+
                     var existing = new ExistingFile(entry.Name, toFolder, (long)found.Size, found.LastWriteTimeUtc, entry.Size, entry.Changed);
-                    ExistingAnswer answer = await AskAsync(existing, askToken).ConfigureAwait(false);
+                    ExistingAnswer answer = await AskAsync(existing, batch, askToken).ConfigureAwait(false);
                     switch (answer)
                     {
                         case ExistingAnswer.Overwrite:
@@ -990,11 +1218,11 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
             batch.Written.Add(destination);
             if (work == FileWork.Move && await MoveLocalSourceAsync(localPath, entry, beforeUpload, destination, batch).ConfigureAwait(false))
             {
-                batch.Moved++;
+                batch.AddMoved();
             }
             else
             {
-                batch.Copied++;
+                batch.AddCopied();
             }
 
             return;
@@ -1048,11 +1276,11 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
             batch.Written.Add(destination);
             if (work == FileWork.Move && await MoveLocalSourceAsync(localPath, entry, before, destination, batch).ConfigureAwait(false))
             {
-                batch.Moved++;
+                batch.AddMoved();
             }
             else
             {
-                batch.Copied++;
+                batch.AddCopied();
             }
         }
         catch
@@ -1291,14 +1519,21 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
         }
     }
 
-    private PacedStream Paced(Stream source) =>
-        new(source, () => _pace.Limit, () => Interlocked.Read(ref _confirmed), () => _stopped, _confirmedSignal);
+    private PacedStream Paced(Stream source) => InLane.Value
+        ? new(source, () => int.MaxValue, () => 0, () => _stopped, _confirmedSignal)
+        : new(source, () => _pace.Limit, () => Interlocked.Read(ref _confirmed), () => _stopped, _confirmedSignal);
 
     private Task UploadPacedAsync(PacedStream paced, string destination, bool canOverride, IProgress<UploadFileProgressReport> progress) =>
         Channel().UploadFileAsync(paced, destination, canOverride, progress, CancellationToken.None);
 
     private ConfirmingProgress ProgressFor(string name, string toFolder, long total, FileWork work)
     {
+        if (InLane.Value)
+        {
+            // A small file beside others: its bytes move the line, never the pace.
+            return new ConfirmingProgress(report => Report(name, toFolder, (long)report.TotalBytesUploaded, total, work));
+        }
+
         _confirmed = 0;
         _fileWatch = Stopwatch.StartNew();
         return new ConfirmingProgress(report =>
@@ -1318,8 +1553,17 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
 
     private SftpClient Channel()
     {
-        ServerRequests++;
-        return _copy ??= server.OpenCopyChannel();
+        Interlocked.Increment(ref _serverRequests);
+        lock (_channelGate)
+        {
+            if (_copy is null)
+            {
+                _copy = server.OpenCopyChannel();
+                _copy.BufferSize = ReadBlock;
+            }
+
+            return _copy;
+        }
     }
 
     private async Task PingAsync()
@@ -1336,8 +1580,13 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
 
     private void DropChannel()
     {
-        SftpClient? copy = _copy;
-        _copy = null;
+        SftpClient? copy;
+        lock (_channelGate)
+        {
+            copy = _copy;
+            _copy = null;
+        }
+
         try
         {
             copy?.Dispose();
@@ -1467,20 +1716,28 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
 
         public TaskCompletionSource<CopyReport> Done { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public int Copied { get; set; }
+        // Small files copy beside each other (CopyAllAsync): every count and list
+        // here is changed from several tasks at once.
+        private int _copied;
+        private int _moved;
+        private int _deleted;
+        private int _fileNumber;
+        private long _doneBefore;
 
-        public int Moved { get; set; }
+        public int Copied => Volatile.Read(ref _copied);
 
-        public int Deleted { get; set; }
+        public int Moved => Volatile.Read(ref _moved);
 
-        public bool OverwriteAll { get; set; }
+        public int Deleted => Volatile.Read(ref _deleted);
 
-        public bool SkipAll { get; set; }
+        public volatile bool OverwriteAll;
 
-        public bool Stopped { get; set; }
+        public volatile bool SkipAll;
 
-        /// <summary>The file being copied, 1-based, files only (PLAN.md 7.1).</summary>
-        public int FileNumber { get; set; }
+        public volatile bool Stopped;
+
+        /// <summary>The file being copied, 1-based, files only (PLAN.md 7.1); with small files at once, the last one started.</summary>
+        public int FileNumber => Volatile.Read(ref _fileNumber);
 
         /// <summary>The batch's file count when every item is a file; 0 when a folder is in it.</summary>
         public int FileCount { get; set; }
@@ -1489,18 +1746,76 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
         public long FileTotal { get; set; }
 
         /// <summary>The bytes of this batch's files finished before the current one.</summary>
-        public long DoneBefore { get; set; }
+        public long DoneBefore => Interlocked.Read(ref _doneBefore);
+
+        public void AddCopied() => Interlocked.Increment(ref _copied);
+
+        public void AddMoved() => Interlocked.Increment(ref _moved);
+
+        public void AddDeleted() => Interlocked.Increment(ref _deleted);
+
+        public void NextFile() => Interlocked.Increment(ref _fileNumber);
+
+        public void PreviousFile() => Interlocked.Decrement(ref _fileNumber);
+
+        public void AddDone(long bytes) => Interlocked.Add(ref _doneBefore, bytes);
 
         /// <summary>The batch's clock, for the progress line's speed and time left.</summary>
         public Stopwatch BatchWatch { get; } = Stopwatch.StartNew();
 
-        public List<CopyProblem> Skipped { get; } = [];
+        public Problems Skipped { get; } = new();
 
-        public List<CopyProblem> Failed { get; } = [];
+        public Problems Failed { get; } = new();
 
-        public HashSet<string> Written { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public Names Written { get; } = new();
 
-        public CopyReport Report() => new(Copied, Skipped, Failed, Stopped) { Moved = Moved, Deleted = Deleted };
+        public CopyReport Report() => new(Copied, Skipped.ToList(), Failed.ToList(), Stopped) { Moved = Moved, Deleted = Deleted };
+    }
+
+    /// <summary>A batch's skipped or failed names, added to from several tasks at once.</summary>
+    private sealed class Problems : IEnumerable<CopyProblem>
+    {
+        private readonly List<CopyProblem> _items = [];
+
+        public void Add(CopyProblem problem)
+        {
+            lock (_items)
+            {
+                _items.Add(problem);
+            }
+        }
+
+        public IEnumerator<CopyProblem> GetEnumerator()
+        {
+            lock (_items)
+            {
+                return _items.ToList().GetEnumerator();
+            }
+        }
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    /// <summary>The paths a batch has written, from several tasks at once.</summary>
+    private sealed class Names
+    {
+        private readonly HashSet<string> _items = new(StringComparer.OrdinalIgnoreCase);
+
+        public void Add(string path)
+        {
+            lock (_items)
+            {
+                _items.Add(path);
+            }
+        }
+
+        public bool Contains(string path)
+        {
+            lock (_items)
+            {
+                return _items.Contains(path);
+            }
+        }
     }
 
     private sealed class RunTotals

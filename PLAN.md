@@ -331,6 +331,11 @@ state: `no connections`, **New Connection** and **Saved Sessions**.
   form, `exit` and × do those, and Tab stays the shell's.
 ### 3.2 The user
 
+The user field's tooltip names the forms it takes: for SSH
+`the user on the server: user or DOMAIN\user; empty: as "if empty" says`, for
+RDP `user, DOMAIN\user or user@domain; empty: asked when connecting` (3.13).
+It changes with the protocol.
+
 Left empty, `if empty` decides, as PuTTY's "when username is not specified":
 
 | `if empty` | Connect with an empty user |
@@ -1903,9 +1908,30 @@ there and Escape puts the old path back. A folder that cannot be opened says
 `<folder>: <reason>` in `Bad` and the pane stays where it was; a slow listing
 overtaken by a newer one is dropped. One selected link shows where it points.
 The status is `connected · <host>`, then ` · N selected, <size>`.
+A re-read of the same folder keeps the selection (by name) and the scroll;
+the rows are built in one go and the selection put back in one change, so a
+folder of 20,000 entries with every row selected re-reads without the window
+stalling. A re-read that finds the folder as it was (the same names, sizes,
+times and kinds, the same sort) leaves the rows, selection and keyboard as
+they are.
+The panes notice changes on their own: this PC's folder is watched, and a
+file another program writes, renames or deletes there shows within about a
+second, read again at most every 500 ms (a copy coming in shows its
+`.shh-part` growing); a change waits while a folder is opening, a row is
+pressed or dragged, the path or a name is being typed, and while the tab is
+hidden (it is read when the tab is shown). The drives list and a folder
+Windows cannot watch are read only by Ctrl+R. The server's folder is read
+again each time the file tab is shown, while it is connected.
 
 **Copying:** F5 (or `F5 Copy`) copies the pane in use's selection to the other
-pane's folder, one file at a time, in the background; the progress row shows
+pane's folder in the background, one file at a time except small ones: files
+of 1 MiB or less go six at a time on the copy channel, since their time is
+round trips, not bytes, while a folder, a link or a bigger file waits for them
+and keeps its place. Reads from the server are 64 KiB each. A small file
+that meets one already there steps aside: when the small files in flight are
+done, those are asked about one at a time, in the order of the files, as
+before, and an `… All` answer settles the rest; so a new small file after a
+question answered `Cancel` may already be copied. The progress row shows
 `<name> → <folder> · 61 % · 11 MB/s · 4 s left` with a × (Escape in a list also
 stops it), and when done `CopyReport.Summary`, with every skipped and failed
 name in its tooltip. A batch of files counts the whole batch:

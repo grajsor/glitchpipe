@@ -11082,11 +11082,14 @@ public sealed partial class AcceptanceTests
         await app.ShowDrawerAsync();
         app.Invoke("DrawerNewSession");
         await AppDriver.WaitAsync(() => !app.IsShown("SessionDrawer"), Short, "New Session closes the drawer");
+        Assert.AreEqual(SessionView.SshUserHint, app.Get("UserField").Current.HelpText, "an ssh user's forms in the tooltip");
         app.SelectCombo("ProtocolCombo", "rdp");
         Assert.AreEqual("3389", app.Value("PortField"));
+        Assert.AreEqual(SessionView.RdpUserHint, app.Get("UserField").Current.HelpText, "an rdp user's forms in the tooltip");
         app.SetValue("PortField", "3390");
         app.SelectCombo("ProtocolCombo", "ssh");
         Assert.AreEqual("3390", app.Value("PortField"), "a typed port is not a default");
+        Assert.AreEqual(SessionView.SshUserHint, app.Get("UserField").Current.HelpText, "back to the ssh tooltip");
         app.SelectAuth("key");
         Assert.IsTrue(app.IsShown("KeyPathField"), "ssh has its key row back");
         Assert.IsTrue(app.IsShown("TerminalCombo"), "and its terminal row");

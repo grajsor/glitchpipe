@@ -1,4 +1,3 @@
-using System.Collections.ObjectModel;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -6,6 +5,7 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using Renci.SshNet.Common;
 
 namespace Ssh.App;
@@ -13,9 +13,13 @@ namespace Ssh.App;
 /// <summary>One side of the file tab (PLAN.md 7.1): a path, a heading row and the folder's rows.</summary>
 public partial class FilePane : UserControl
 {
-    private readonly ObservableCollection<FileRow> _rows = [];
+    // Replaced whole on every read of the folder: one reset for the list, not
+    // a change notice per row (a 50,000-entry folder, PLAN.md 7.1).
+    private List<FileRow> _rows = [];
     private FileSort _sort = FileSort.Name;
     private bool _descending;
+    private FileSort _builtSort = FileSort.Name;
+    private bool _builtDescending;
     private int _generation;
     private string? _selectAfter;
     private FileRow? _cursor;
@@ -29,6 +33,11 @@ public partial class FilePane : UserControl
     private FileRow[] _dragSelected = [];
     private string _dragFolder = string.Empty;
 
+    // This PC's folder is watched; a change reads it again at most every 500 ms (PLAN.md 7.1).
+    private readonly DispatcherTimer _changed = new() { Interval = TimeSpan.FromMilliseconds(500) };
+    private FileSystemWatcher? _watcher;
+    private bool _changedWhileHidden;
+
     public FileView? Owner { get; set; }
 
     /// <summary>Rows dragged from another pane of this tab: source, target, entries, folder, move.</summary>
@@ -40,7 +49,7 @@ public partial class FilePane : UserControl
     public FilePane()
     {
         InitializeComponent();
-        List.ItemsSource = _rows;
+        _changed.Tick += async (_, _) => await OnChangedAsync().ConfigureAwait(true);
         AddHandler(GridViewColumnHeader.ClickEvent, new RoutedEventHandler(Heading_Click));
     }
 
@@ -112,7 +121,15 @@ public partial class FilePane : UserControl
             bool same = string.Equals(Folder, folder, StringComparison.Ordinal);
             Folder = folder;
             PathField.Text = folder;
+            if (same && _selectAfter is null && _builtSort == _sort && _builtDescending == _descending && SameEntries(entries))
+            {
+                // Read again and found as it was (a watcher's spurious change, a
+                // tab shown again): the rows, selection and keyboard stay put.
+                return null;
+            }
+
             Build(entries, same);
+            Watch();
             FolderChanged?.Invoke();
             return null;
         }
@@ -161,6 +178,101 @@ public partial class FilePane : UserControl
 
     public void FocusList() => List.Focus();
 
+    /// <summary>
+    /// Reads this PC's folder again if it changed while the tab was hidden; the
+    /// tab calls it when it is shown (PLAN.md 7.1).
+    /// </summary>
+    public async Task ReloadIfChangedAsync()
+    {
+        if (_changedWhileHidden)
+        {
+            _changedWhileHidden = false;
+            await ReloadAsync().ConfigureAwait(true);
+        }
+    }
+
+    /// <summary>Stops watching this PC's folder: the tab is closing.</summary>
+    public void StopWatching()
+    {
+        _changed.Stop();
+        _watcher?.Dispose();
+        _watcher = null;
+    }
+
+    /// <summary>
+    /// Watches this PC's folder, so a file another program writes, renames or
+    /// deletes shows without Ctrl+R (PLAN.md 7.1). The drives list and a folder
+    /// Windows cannot watch are read again only by Ctrl+R.
+    /// </summary>
+    private void Watch()
+    {
+        if (Side is not LocalFiles ||
+            (_watcher is not null && string.Equals(_watcher.Path, Folder, StringComparison.OrdinalIgnoreCase)))
+        {
+            return;
+        }
+
+        _watcher?.Dispose();
+        _watcher = null;
+        if (Folder.Length == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            var watcher = new FileSystemWatcher(Folder)
+            {
+                NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.Size |
+                               NotifyFilters.LastWrite | NotifyFilters.Attributes,
+                IncludeSubdirectories = false,
+                InternalBufferSize = 64 * 1024,
+            };
+            watcher.Created += (_, _) => Changed();
+            watcher.Deleted += (_, _) => Changed();
+            watcher.Changed += (_, _) => Changed();
+            watcher.Renamed += (_, _) => Changed();
+            watcher.Error += (_, _) => Changed(); // Too many changes at once: read it all again.
+            watcher.EnableRaisingEvents = true;
+            _watcher = watcher;
+        }
+        catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException or PlatformNotSupportedException)
+        {
+            // Ctrl+R still reads it.
+        }
+    }
+
+    /// <summary>On the watcher's thread: the first change of a burst starts the 500 ms timer.</summary>
+    private void Changed() => Dispatcher.InvokeAsync(() =>
+    {
+        if (!_changed.IsEnabled)
+        {
+            _changed.Start();
+        }
+    });
+
+    private async Task OnChangedAsync()
+    {
+        if (Owner is { IsActive: false })
+        {
+            _changed.Stop();
+            _changedWhileHidden = true;
+            return;
+        }
+
+        // Not under the user's hands: a folder on its way, a pressed row or a drag,
+        // the path being typed, a name being typed. The timer tries again.
+        if (_opening || Reloading || _drag is not null ||
+            (_dragStart is not null && Mouse.LeftButton == MouseButtonState.Pressed) ||
+            PathField.IsKeyboardFocusWithin || Owner is { IsNaming: true })
+        {
+            return;
+        }
+
+        _changed.Stop();
+        await ReloadAsync().ConfigureAwait(true);
+    }
+
     /// <summary>Selects this name after the next reload (a rename or a new folder).</summary>
     public void SelectAfterReload(string name) => _selectAfter = name;
 
@@ -175,12 +287,30 @@ public partial class FilePane : UserControl
         await GoAsync(parent).ConfigureAwait(true);
     }
 
+    /// <summary>True when a fresh listing of this folder holds exactly the rows shown.</summary>
+    private bool SameEntries(IReadOnlyList<FileEntry> entries)
+    {
+        var shown = new Dictionary<string, FileEntry>(_rows.Count, StringComparer.Ordinal);
+        foreach (FileRow row in _rows)
+        {
+            if (!row.IsUp)
+            {
+                shown[row.Entry.Name] = row.Entry;
+            }
+        }
+
+        return shown.Count == entries.Count &&
+            entries.All(entry => shown.TryGetValue(entry.Name, out FileEntry? old) && old == entry);
+    }
+
     private void Build(IReadOnlyList<FileEntry> entries, bool sameFolder)
     {
+        _builtSort = _sort;
+        _builtDescending = _descending;
         bool hadFocus = List.IsKeyboardFocusWithin;
         bool navigated = _selectAfter is not null;
         string? cursorName = sameFolder && _cursor is not null ? _cursor.IsUp ? ".." : _cursor.Entry.Name : null;
-        string[] selected = sameFolder ? List.SelectedItems.OfType<FileRow>().Select(row => row.Entry.Name).ToArray() : [];
+        HashSet<string> selected = sameFolder ? SelectedNames() : [];
         ScrollViewer? scroller = sameFolder ? FindScroller(List) : null;
         double offset = scroller?.VerticalOffset ?? 0;
 
@@ -193,24 +323,26 @@ public partial class FilePane : UserControl
         try
         {
             List.SelectedItems.Clear();
-            _rows.Clear();
+            var rows = new List<FileRow>(entries.Count + 1);
             if (Side.Parent(Folder) is not null)
             {
-                _rows.Add(new FileRow(new FileEntry("..", FileKind.Folder, 0, DateTime.MinValue, false), up: true, local: Side is LocalFiles));
+                rows.Add(new FileRow(new FileEntry("..", FileKind.Folder, 0, DateTime.MinValue, false), up: true, local: Side is LocalFiles));
             }
 
             foreach (FileEntry entry in FileEntry.Sorted(entries, _sort, _descending))
             {
-                _rows.Add(new FileRow(entry, up: false, local: Side is LocalFiles));
+                rows.Add(new FileRow(entry, up: false, local: Side is LocalFiles));
             }
 
+            _rows = rows;
+            List.ItemsSource = _rows;
+            FileRow? after = null;
             if (_selectAfter is { } afterName)
             {
                 _selectAfter = null;
-                FileRow? after = _rows.FirstOrDefault(row => !row.IsUp && string.Equals(row.Entry.Name, afterName, NameComparison));
+                after = _rows.FirstOrDefault(row => !row.IsUp && string.Equals(row.Entry.Name, afterName, NameComparison));
                 if (after is not null)
                 {
-                    List.SelectedItems.Add(after);
                     _cursor = after;
                 }
             }
@@ -224,15 +356,13 @@ public partial class FilePane : UserControl
                         : string.Equals(row.Entry.Name, cursorName, NameComparison));
             }
 
-            if (!navigated)
+            if (after is not null)
             {
-                foreach (FileRow row in _rows.Where(row => !row.IsUp && selected.Contains(row.Entry.Name, NameComparer)))
-                {
-                    if (!List.SelectedItems.Contains(row))
-                    {
-                        List.SelectedItems.Add(row);
-                    }
-                }
+                List.SelectRows([after]);
+            }
+            else if (!navigated && selected.Count > 0)
+            {
+                List.SelectRows(_rows.Where(row => !row.IsUp && selected.Contains(row.Entry.Name)));
             }
 
             _cursor ??= _rows.FirstOrDefault();
@@ -276,7 +406,7 @@ public partial class FilePane : UserControl
         }
 
         // Focusing a row selects it and clears the marks; put the marks back.
-        string[] selected = List.SelectedItems.OfType<FileRow>().Select(row => row.Entry.Name).ToArray();
+        HashSet<string> selected = SelectedNames();
         _focusing = true;
         try
         {
@@ -290,17 +420,17 @@ public partial class FilePane : UserControl
         _syncing = true;
         try
         {
-            List.SelectedItems.Clear();
-            foreach (FileRow row in _rows.Where(row => !row.IsUp && selected.Contains(row.Entry.Name, NameComparer)))
-            {
-                List.SelectedItems.Add(row);
-            }
+            List.SelectRows(_rows.Where(row => !row.IsUp && selected.Contains(row.Entry.Name)));
         }
         finally
         {
             _syncing = false;
         }
     }
+
+    /// <summary>The selected rows' names, compared as this side compares names.</summary>
+    private HashSet<string> SelectedNames() =>
+        new(List.SelectedItems.OfType<FileRow>().Where(row => !row.IsUp).Select(row => row.Entry.Name), NameComparer);
 
     private static ScrollViewer? FindScroller(DependencyObject parent)
     {
@@ -448,11 +578,7 @@ public partial class FilePane : UserControl
         {
             // A plain press collapses the selection to the pressed row; the drag
             // takes the rows that were selected when it was pressed.
-            List.SelectedItems.Clear();
-            foreach (FileRow row in _dragSelected)
-            {
-                List.SelectedItems.Add(row);
-            }
+            List.SelectRows(_dragSelected);
         }
         finally
         {

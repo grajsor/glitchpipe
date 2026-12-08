@@ -186,6 +186,17 @@ public sealed partial class LiveTests
         Random.Shared.NextBytes(big);
         File.WriteAllBytes(Path.Combine(source, "big.bin"), big);
         File.WriteAllText(Path.Combine(source, "sub", "note.txt"), "note");
+
+        // A folder of small files: they copy several at once (CopyQueue.Lanes), each whole.
+        Directory.CreateDirectory(Path.Combine(source, "many"));
+        long manyBytes = 0;
+        for (int i = 0; i < 60; i++)
+        {
+            string text = string.Concat(Enumerable.Repeat($"small {i} ", (i * 100) + 1));
+            File.WriteAllText(Path.Combine(source, "many", $"m{i:00}.txt"), text);
+            manyBytes += text.Length;
+        }
+
         var changed = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc);
         foreach (string file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
         {
@@ -215,12 +226,13 @@ public sealed partial class LiveTests
                         toServer,
                         [new CopyItem(CopyDirection.ToServer, _directory, new FileEntry("source", FileKind.Folder, 0, changed, false), remote)],
                         TimeSpan.FromSeconds(60));
-                    Assert.AreEqual(3, there.Copied, there.Summary);
+                    Assert.AreEqual(63, there.Copied, there.Summary);
                     Assert.AreEqual(0, there.Failed.Count, there.Summary);
+                    Assert.IsGreaterThan(1, toServer.MostAtOnce, "small files went up several at once");
                     lock (upReports)
                     {
                         Assert.IsTrue(upReports.All(p => p.FileNumber >= 1 && p.FileCount is null), $"a folder batch counts its files: {string.Join(", ", upReports.Select(p => p.FileNumber))}");
-                        Assert.AreEqual(3 * 1024 * 1024 + 4L, upReports.Max(p => p.BatchDone), "the batch's bytes, the nested file's included");
+                        Assert.AreEqual(3 * 1024 * 1024 + 4L + manyBytes, upReports.Max(p => p.BatchDone), "the batch's bytes, the nested files' included");
                     }
 
                     Assert.AreEqual(string.Empty, RemoteRun($"find '{remote}/source' -name '*.shh-part'"), "no part on the server");
@@ -238,17 +250,24 @@ public sealed partial class LiveTests
                         toHere,
                         [new CopyItem(CopyDirection.ToHere, remote, new FileEntry("source", FileKind.Folder, 0, changed, false), backup)],
                         TimeSpan.FromSeconds(60));
-                    Assert.AreEqual(3, here.Copied, here.Summary);
+                    Assert.AreEqual(63, here.Copied, here.Summary);
                     Assert.AreEqual(0, here.Failed.Count, here.Summary);
+                    Assert.IsGreaterThan(1, toHere.MostAtOnce, "small files came back several at once");
                     lock (downReports)
                     {
                         Assert.IsTrue(downReports.All(p => p.FileNumber >= 1 && p.FileCount is null), $"a folder batch counts its files coming back: {string.Join(", ", downReports.Select(p => p.FileNumber))}");
-                        Assert.AreEqual(3 * 1024 * 1024 + 4L, downReports.Max(p => p.BatchDone), "the batch's bytes coming back, the nested file's included");
+                        Assert.AreEqual(3 * 1024 * 1024 + 4L + manyBytes, downReports.Max(p => p.BatchDone), "the batch's bytes coming back, the nested files' included");
                     }
 
                     Assert.AreEqual(Sha(Path.Combine(source, "big.bin")), Sha(Path.Combine(backup, "source", "big.bin")), "the bytes");
                     Assert.AreEqual(0, new FileInfo(Path.Combine(backup, "source", "empty.bin")).Length);
                     Assert.AreEqual("note", File.ReadAllText(Path.Combine(backup, "source", "sub", "note.txt")));
+                    for (int i = 0; i < 60; i++)
+                    {
+                        string name = $"m{i:00}.txt";
+                        Assert.AreEqual(File.ReadAllText(Path.Combine(source, "many", name)), File.ReadAllText(Path.Combine(backup, "source", "many", name)), $"{name} went up and came back whole");
+                    }
+
                     Assert.AreEqual(0, Directory.GetFiles(backup, "*.shh-part", SearchOption.AllDirectories).Length, "no part here");
                     TimeSpan localGap = (File.GetLastWriteTimeUtc(Path.Combine(backup, "source", "big.bin")) - changed).Duration();
                     Assert.IsTrue(localGap <= TimeSpan.FromSeconds(2), $"the local changed time: {localGap}");
