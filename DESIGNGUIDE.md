@@ -61,10 +61,13 @@ else is a thin frame around it.
 10. **Custom skin, native behaviour.** The title bar is drawn by the app, but
     resizing, snapping, the system menu, keyboard navigation and native dialogs
     remain the platform's.
-11. **Hidden, not disabled.** What does not apply is hidden, not shown greyed
-    out: the password row for key auth, the key row for password and Kerberos,
-    `every key in the agent` until `forward agent` is on, and both agent boxes
-    while Settings forbids agent forwarding (one `Dim` note says why).
+11. **Hidden when it never applies, greyed when it can't act now.** A form row
+    that does not apply is hidden: the password row for key auth, the key row
+    for password and Kerberos, `every key in the agent` until `forward agent`
+    is on, and both agent boxes while Settings forbids agent forwarding (one
+    `Dim` note says why). A menu keeps its items in place: one that applies to
+    the tab's kind but can't be used right now (Paste on an ended tab) is shown
+    greyed, so the menu never changes shape (section 6, Menus).
 
 ### Implementation discipline
 
@@ -111,7 +114,7 @@ palette below.)
 | Token | Hex | What uses it |
 |---|---|---|
 | `Ok` | `#4CC38A` | success text, the quiet activity checkmark |
-| `Warn` | `#E3B341` | warnings, the header bar's questions, a forward target that refused |
+| `Warn` | `#E3B341` | warnings, the question card's questions, a forward target that refused |
 | `Bad` | `#EF6B73` | errors, a failed pill, a failed forward, a refused saved password |
 | `CloseHover` | `#C42B1C` | the close caption button under the pointer |
 | `CloseDown` | `#9F2318` | the close caption button pressed |
@@ -163,8 +166,9 @@ Re-check any new pair before shipping.
 ### Terminal content
 
 The terminal is the Windows Terminal control: its own surface, painted black,
-never a design token and never a light theme. Its colours are the real xterm
-ANSI palette (`SessionView.MakeTheme`); 256-colour and 24-bit escapes pass
+never a design token and never a light theme. Its colours are the
+ANSI palette of the colour scheme setting, xterm by default
+(`SessionView.MakeTheme`); 256-colour and 24-bit escapes pass
 through exactly. Messages the app writes into it (`[connection lost: …]`) are
 plain bracketed text, not styled.
 
@@ -184,7 +188,7 @@ monospace family; the terminal font is chosen separately, per connection or as
 a default.
 
 The one deliberate exception: a tab's title uses `TabFont` (Segoe UI at 12 px
-by default, Windows Terminal's tab font, so shh and a PowerShell window side by
+by default, Windows Terminal's tab font, so GlitchPipe and a PowerShell window side by
 side look alike); any installed family can be chosen, a narrow one fitting
 more of a shrinking title. The rest of the pill (badge, close)
 stays in the interface font.
@@ -215,8 +219,8 @@ There are no 16, 18, 20 or 24 px headings. If something needs emphasis, use
   `Open in browser`, `Save to session`, `Defaults`, `Apply`, `OK`.
 - **Section eyebrows are uppercase:** `CONNECTION`, `AUTHENTICATION`,
   `TERMINAL`, `RDP`, `SAVED SESSION`, `NETWORK`, `FORWARDING`, `ENVIRONMENT`,
-  `FONTS AND TABS`, `COPY AND PASTE`, `SCROLLBACK`, `AGENT FORWARDING`,
-  `IMPORT`, `EXPORT`, `ADD`, `SAVED SESSIONS`.
+  `AFTER LOGIN`, `COPY AND PASTE`, `SCROLLBACK`, `BELL`, `LOGS`, `DEFAULTS`,
+  `WAKE`, `AGENT FORWARDING`, `CONNECT AT STARTUP`, `IMPORT`, `EXPORT`, `ADD`.
 - **No exclamation marks and no emoji.** Unicode glyphs are controls: `×`
   close, `▾` menu, `+` new tab, `⚡` connect at startup, `⤒` no folder, `↑`/`↓`
   find, `·` separators, `…` for something that opens or truncates.
@@ -371,8 +375,7 @@ size, tab font and width) end at the value edge; the second label sits 12 px
 after the first field.
 
 The one exception to "everything starts at the value edge" is the inline
-`if empty` label and its choice, which follow the user field on its row (design
-2, revised 2026-12-01).
+`if empty` label and its choice, which follow the user field on its row.
 
 ### Row rhythm
 
@@ -412,8 +415,8 @@ Only what this application uses. States are the templates' own.
 - Actions are neutral: there is no filled accent button.
 
 **`Button.Small`** — 11 px, padding `8,2`, `MinHeight` 24. Used for
-`Edit forwards…`, the drawer's footer, the dialog's `×`, and the header bar's
-answers.
+`Edit forwards…`, the drawer's footer, the dialog's `×`, and the question
+card's answers.
 
 **`Button.Bar`** — based on `Button.Small`, `MinHeight` 20, padding `8,0`,
 11 px. Everything that shares the 20 px status line: `FindPrev`, `FindNext`,
@@ -446,7 +449,8 @@ disabled opacity 0.45. 2 px apart; 4 px after the last tab. The app's icon is
 A connected SSH tab's 10 px activity mark
 sits 4 px from the left edge and 4 px before the title: an `Ok` checkmark while
 quiet, an `Acc` exclamation point when the tab is not active and new output
-arrived. A tab receiving `Send Input to All Tabs` shows the 10 px `TabInput`
+arrived, or a bell in `Acc` in the same slot when it rang. A tab receiving
+`Send Input to All Tabs` shows the 10 px `TabInput`
 mark (two `Acc` chevrons, 1.5 px round-cap strokes) after it, 4 px before the
 title; a tab left out shows neither.
 
@@ -510,11 +514,12 @@ close it; the main window takes no input while it shows. Import and Export are
 ### Menus
 
 The tab menu is one `ContextMenu` (`TabMenu`, `x:Shared="False"`) opened by
-`▾` and by a pill's right-click or menu key. Its items, with the automation ids
-the tests use: `Copy` (`Ctrl+Shift+C`), `Paste` (`Ctrl+Shift+V`), `Select All`,
-`Find…` (`Ctrl+Shift+F`), `Forwards…`, a separator, `Reset Screen and
-Scrollback`, a separator, `Duplicate Tab` (`Ctrl+Shift+D`), `Close Tab` (`Ctrl+Shift+W`), a
-separator and `About`. An SSH tab's menu always lists the same items; one that
+`▾` and by a pill's right-click or menu key. An SSH tab's items: `Copy`
+(`Ctrl+Shift+C`), `Paste` (`Ctrl+Shift+V`), `Select All`, `Find…`
+(`Ctrl+Shift+F`), `Forwards…`, `Files (SFTP)`, `Log to File`, a separator,
+`Reset Screen and Scrollback`, a separator, `Duplicate Tab` (`Ctrl+Shift+D`),
+`Edit Session…`, `Send Input to All Tabs`, `Leave This Tab Out`, `Close Tab`
+(`Ctrl+Shift+W`), then a separator, `Settings` and `About` (PLAN.md 7). An SSH tab's menu always lists the same items; one that
 can't be used now is shown greyed, and only items that never apply to the
 tab's kind are hidden. A checked item shows a 14 px `Acc` checkmark (the
 checkbox's glyph) right of its text, 16 px after it; unchecked items reserve no
@@ -667,7 +672,7 @@ Catalogue: `01-new-form.png`, `02-new-advanced-a/b.png`, `03-ssh-edit-a/b.png`,
   bottom above a 1 px `Line`.
 - Sections are `SectionHeading` eyebrows: `CONNECTION`, `AUTHENTICATION`,
   `TERMINAL`, `RDP` (rdp only), `SAVED SESSION`, then `Show Advanced` and
-  `NETWORK`, `FORWARDING`, `ENVIRONMENT`.
+  `NETWORK`, `FORWARDING`, `ENVIRONMENT`, `AFTER LOGIN`.
 - Every row is a `FormRow`: a `FormLabel` in the 144 column, then its value at
   the value edge in a 72 / 200 / 336 / 500 field. Host + port, font + size and
   the user row's inline `if empty` end at the value edge.
@@ -678,7 +683,8 @@ Catalogue: `01-new-form.png`, `02-new-advanced-a/b.png`, `03-ssh-edit-a/b.png`,
   when a password is saved and its target is also marked never. The row is
   also shown for a key session whose target has a never mark. A small
   button, not a link: the app has no link style.
-- `Show Advanced` reveals the network, forwarding and environment sections; the
+- `Show Advanced` reveals the network, forwarding, environment and after-login
+  sections; the
   button then reads `Hide Advanced`.
 - RDP shows the `RDP` section instead of `TERMINAL`: four `FormCheck` boxes 26
   apart, then `audio` and `keys` as choice fields.
@@ -755,7 +761,7 @@ Catalogue: `06-settings-appearance.png`, `06-settings-terminal.png`,
 │ Terminal     │ terminal font   [ Cascadia Mono ▾ ]  size [ 13 ]         │
 │ Connections  │ tab title       [ user@host ▾ ]                          │
 │ Files        │ colours         [ xterm ▾ ]                              │
-│              │                 ▮▮▮▮▮▮▮▮▮▮▮▮▮▮▮▮                           │
+│ Startup      │                 ▮▮▮▮▮▮▮▮▮▮▮▮▮▮▮▮                         │
 │              │ tab font        [ Segoe UI ▾ ]     width [ normal ▾ ]    │
 │              │ cursor          [ block ▾ ]                              │
 │              │ blink           [x] blink the cursor                     │
@@ -924,7 +930,7 @@ Its other states share the row:
 
 Catalogue: the header shots (`08-tab-menu.png`, `14-ended-tab.png`); the
 login question in a tab's terminal is `17-terminal-question.png`; the
-question state itself is not captured this round (it needs a connected tab).
+question state itself is not in the catalogue (it needs a connected tab).
 
 A question hangs in a card, its own `Popup` window 4 px below the header: the
 question in `Warn`, the action (`Close`, `Close All`, `Paste`, `OK`) and
@@ -947,7 +953,7 @@ on screen, the next waiting its turn. Behind a modal dialog (the connection
 form, Settings, an RDP tab's login or host-key page) the card hides and questions wait
 until it closes; an app's question waits while an overlay is being typed in,
 and the card sits above the overlays, but never above another app in front of
-shh. For the system double-click time after
+GlitchPipe. For the system double-click time after
 the card appears it ignores mouse presses (its buttons see nothing; the
 keyboard is never blocked). Never over the terminal: WPF cannot draw on the
 native window, but the card is a `Popup`; the terminal never resizes for a
@@ -955,7 +961,7 @@ question.
 
 ### 7.11 The paste box
 
-Catalogue: not captured this round (it needs a connected tab); the paste box is
+Catalogue: not in it (it needs a connected tab); the paste box is
 its own popup over the terminal.
 
 A paste with a line break opens a 560 px card at the pointer (top left for a
@@ -1000,12 +1006,11 @@ the scroll bar, `size` 68 right-aligned in `Dim`, `permissions` 92, `owner` 76,
 time); nothing scrolls
 sideways. A folder ends with `\` here and `/` on the server, a link with ` →`;
 the first row is `..` except at the top. The pane in use has its card's border
-in `Acc`. The key row holds `Button.FileKey`s (`F2 Rename`, `F5 Copy`,
-`F6 Move`, `F7 New Folder`, `F8 Delete`, 8 px apart); F2/F7 replace it with the
+in `Acc`. The key row holds `Button.FileKey`s (`F2 Rename`, `F4 Edit`, `F5 Copy`, `F6 Move`, `F7 New Folder`, `F8 Delete`, 8 px apart); F2/F7 replace it with the
 24 px name row: a `Status` label (`rename <name> to`, at most 300 with an
 ellipsis, or `new folder in
 <folder>`) and a `BarField` at most 400 (`FilesName`). A right press (or the
-menu key) opens `Copy`, `Move`, `Rename`, `Delete`, a separator and
+menu key) opens `Edit`, `Copy`, `Move`, `Rename`, `Delete`, a separator and
 `New Folder`. The progress row shares the key row's first 40 px, right-aligned,
 collapsed until a copy, then `<name> →
 <folder> · 61 % · 11 MB/s · 4 s left` with a `×` 8 px after it;
@@ -1025,7 +1030,7 @@ collapsed until a copy, then `<name> →
 | Selection | `RowSel`; no animation |
 | Ctrl+click a link | opens it in the default browser, even in a program tracking the mouse; a Ctrl+click anywhere else goes to the program |
 | Hover a link | the link is underlined and the pointer is a hand; an OSC 8 link also shows its address tip after 0.5 s |
-| Busy | a 2 px `Acc` line: a 180 px segment sweeping the terminal card's top every 1.1 s; no spinner |
+| Busy | a 2 px `Acc` line: a 160 px glow sweeping the terminal card's top back and forth, about 0.9 s per 600 DIP each way; no spinner |
 | Hover delay for a truncated tab title | 0.7 s before it scrolls |
 | Title scroll | 60 px/s; a 1 s pause at each end; reverse; stop when the pointer leaves or the pill is pressed |
 | Drawer and pill reorder | 150 ms; none with reduced motion |
@@ -1044,7 +1049,7 @@ remote (including `Esc`, `Ctrl+C`, `/`, `F5` and `Alt+…`). The app's own keys:
   `Ctrl+Shift+V` paste.
 - `F2` rename a drawer row; `Del` delete it; `Shift+F10` or the menu key opens
   its menu.
-- `Esc` closes the header bar's question, the dialog, a card, or the find bar,
+- `Esc` closes the question card, the dialog, a card, or the find bar,
   in that order of what is open.
 - Copy is at once, as SecureCRT: a double-click or `Shift`+click copies a word,
   a drag what it selected, `Ctrl+Shift+C` the selection; a right press with the
@@ -1052,8 +1057,8 @@ remote (including `Esc`, `Ctrl+C`, `/`, `F5` and `Alt+…`). The app's own keys:
   press pastes. Paste is a plain right-click (by default), `Shift`+right-click,
   `Ctrl+Shift+V` or `Shift+Insert`, bracketed when the remote asked for it, and
   a multi-line paste opens the paste box (7.11).
-- Questions are asked in the app, never in a system dialog: the header bar
-  (`MainWindow.Ask`, Cancel the default), a login question in its tab's
+- Questions are asked in the app, never in a system dialog: the question card
+  (7.10, Cancel the default), a login question in its tab's
   terminal, an RDP tab's questions in its own dialog, and the drawer's own
   questions in its message line. An unknown jump-host key is asked in the RDP
   tab's dialog with Cancel as the default, as a security decision.
@@ -1105,8 +1110,8 @@ remote (including `Esc`, `Ctrl+C`, `/`, `F5` and `Alt+…`). The app's own keys:
   rows, 26 px table headers.
 - Use text + colour for every state.
 - Keep buttons neutral; make the action obvious by position and label.
-- Hide what does not apply; never show a greyed stand-in.
-- Ask questions in the header bar, the RDP dialog (login and host key), or the
+- Hide what never applies; grey a menu item that can't act now (rule 11).
+- Ask questions in the question card, the RDP dialog (login and host key), or the
   drawer's message line, with Cancel the default.
 - Test at 900 × 520 and at 100/125/150 % DPI.
 
@@ -1163,25 +1168,22 @@ bounding rectangles (they need the published exe, not the fixture):
 
 - **`The_ssh_form_lines_up`** — every value starts at the dialog's value edge;
   the choice, name and number classes have one width; host + port, font + size
-  and the forwards list end at the value column; no label is clipped.
+  and the forwards list end at the value column; the user field, the inline
+  `if empty` label and its choice share one row; no label is clipped.
 - **`The_rdp_form_lines_up`** — the four RDP boxes start at the value edge and
   are 26 px apart; audio and keys are choice fields.
 - **`Protocol_switch_keeps_the_grid`** — switching ssh → rdp → ssh keeps every
   row at the edge and no row closer than a checkbox row.
-- **`The_ssh_form_lines_up`** — the user field, the inline `if empty`
-  label and the choice share one row and end at the value edge.
 - **`The_settings_form_lines_up`** — Settings uses the same value edge and the
-  same classes; its two copy checkboxes are a checkbox row apart; its nine
-  labels fit.
+  same classes on every page; its two copy checkboxes are a checkbox row
+  apart; the bell's Play sits beside its field; its labels fit.
 - **`Labels_fit_with_a_wider_interface_font`** — the labels still fit with
   Courier New.
 - **`A_long_jump_host_keeps_its_width`** — a 60-character jump host keeps the
   336 name width.
 - **`The_form_fits_the_smallest_window`** — at 900 × 520 the form does not
-  scroll sideways, `Connect` is in the dialog, and the widest field ends inside
-  the form.
-- **`The_form_fits_the_smallest_window`** — no field runs under the
-  scroll bar.
+  scroll sideways, `Connect` is in the dialog, the widest field ends inside
+  the form, and no field runs under the scroll bar.
 - **`The_form_is_a_dialog_over_the_window`**, **`A_new_tab_opens_the_drawer_as_a_launcher`**,
   **`The_form_lists_its_forwards`** — the dialog is the form's only home and behaves as one.
 - **`Agent_options_are_hidden_not_disabled`** — the agent boxes appear only when
