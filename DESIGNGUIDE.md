@@ -286,7 +286,14 @@ Use these values, or sums of them: `2, 3, 4, 6, 8, 10, 12, 14, 16, 18, 24`.
 - The content area sits below the header with a 2 px margin: a thin border
   around every tab, while the window's outer 6 px stays free for resizing
   (the RDP card adds 3 px inside it for the same reason).
-- The status line is a **20 px** row with a **3 px** top margin, inside each
+- The **resize grip** is a 14 × 14 square in the window's bottom-right corner,
+  over the content area: three parallel diagonal 1 px lines in `Dim`, 1 px in
+  from the window's right and bottom edges, spanning 10, 6 and 2 px (Path
+  `M13,3 L3,13 M13,7 L7,13 M13,11 L11,13`). It is the bottom-right sizing border to the system
+  (`WindowChrome.ResizeGripDirection`), with no tooltip. Hidden while
+  maximized.
+- The status line is a **20 px** row with a **3 px** top margin and a **14 px**
+  right margin for the resize grip, inside each
   tab's surface. A shared tab's status adds ` · shared with <first tab's
   title>`; the first tab's adds ` · shared with N more`.
 
@@ -860,7 +867,8 @@ Catalogue: `14-ended-tab.png`, `12-smallest-window-a/b.png`.
 connected · BUILD_VM_HOST · 12 ms
 ```
 
-A **20 px** row with a 3 px top margin at the bottom of every tab, 11 px `Dim`.
+A **20 px** row with a 3 px top margin and a 14 px right margin (the resize
+grip's corner) at the bottom of every tab, 11 px `Dim`.
 A normal close is `Dim`; a failure is `Bad`; a warning is `Warn`. The line
 stays one row with `…` on screen; its full text is the tooltip and the UI
 Automation `HelpText`.

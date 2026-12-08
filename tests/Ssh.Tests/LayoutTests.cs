@@ -936,6 +936,30 @@ public sealed class LayoutTests
                 scale,
                 "the status line and Reconnect are centred together");
 
+            // The resize grip: 14 square in the window's bottom-right corner, right
+            // of the status line's last button, and the system's bottom-right
+            // sizing border wherever a pointer lands on it.
+            Rect grip = Bounds(app, "ResizeGrip");
+            Assert.AreEqual(14, grip.Width / scale, 1, $"the grip is 14 wide: {grip.Width / scale:0.#}");
+            Assert.AreEqual(14, grip.Height / scale, 1, $"the grip is 14 high: {grip.Height / scale:0.#}");
+            Assert.AreEqual(window.Right, grip.Right, scale, $"the grip is at the window's right edge: {grip} in {window}");
+            Assert.AreEqual(window.Bottom, grip.Bottom, scale, $"the grip is at the window's bottom edge: {grip} in {window}");
+            Rect edit = Bounds(app, "StatusEditSession");
+            Assert.IsTrue(edit.Right <= grip.Left, $"the status line's last button ends before the grip: {edit} then {grip}");
+            foreach ((double x, double y) in new[] { (grip.Left + 1, grip.Top + 1), (grip.Left + (grip.Width / 2), grip.Top + (grip.Height / 2)), (grip.Right - 1, grip.Bottom - 1) })
+            {
+                Assert.AreEqual(17, app.HitTest(x, y), $"the grip at ({x:0},{y:0}) sizes from the bottom-right corner");
+            }
+
+            Assert.AreEqual(1, app.HitTest(grip.Left - (20 * scale), grip.Top + (2 * scale)), "left of the grip, the status line is the window's own");
+
+            // A maximized window has no grip; restored, it is back.
+            var visual = (WindowPattern)app.Window.GetCurrentPattern(WindowPattern.Pattern);
+            visual.SetWindowVisualState(WindowVisualState.Maximized);
+            await AppDriver.WaitAsync(() => !app.IsShown("ResizeGrip"), Short, "no grip while maximized");
+            visual.SetWindowVisualState(WindowVisualState.Normal);
+            await AppDriver.WaitAsync(() => app.IsShown("ResizeGrip"), Short, "the grip back after a restore");
+
             // The tab menu opens below the header, never over the first tab's title.
             app.Invoke("TabMenuButton");
             AutomationElement selectAll = await app.WaitMenuItemAsync("Select All", Short); // an ended tab has no Copy/Paste

@@ -680,6 +680,21 @@ internal sealed class AppDriver : IAsyncDisposable
 
     public bool IsShown(string automationId) => Find(automationId) is { } element && !element.Current.IsOffscreen;
 
+    /// <summary>
+    /// The main window's answer to the system's hit test (WM_NCHITTEST) at a
+    /// screen point in device pixels: what a real pointer there would grab
+    /// (17 is HTBOTTOMRIGHT, 1 HTCLIENT). It moves nothing.
+    /// </summary>
+    public int HitTest(double x, double y)
+    {
+        var hwnd = new IntPtr(Window.Current.NativeWindowHandle);
+        nint point = (nint)(((int)Math.Round(y) << 16) | ((int)Math.Round(x) & 0xFFFF));
+        _ = SendMessageTimeout(hwnd, WmNcHitTest, 0, point, SmtoBlock | SmtoAbortIfHung, 5_000, out nint result);
+        return (int)result;
+    }
+
+    private const uint WmNcHitTest = 0x0084;
+
     public string AllText() => string.Join('\n', Window
         .FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text))
         .Cast<AutomationElement>()

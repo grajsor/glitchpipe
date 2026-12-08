@@ -2360,6 +2360,7 @@ public partial class MainWindow : Window
         bool maximized = WindowState == WindowState.Maximized;
         double border = System.Windows.Shell.WindowChrome.GetWindowChrome(this)?.ResizeBorderThickness.Left ?? 6;
         Root.Margin = maximized ? new Thickness(border) : new Thickness(0);
+        ResizeGrip.Visibility = maximized ? Visibility.Collapsed : Visibility.Visible;
         MaximizeGlyph.Data = Geometry.Parse(maximized ? RestoreGlyphData : MaximizeGlyphData);
         string name = maximized ? "Restore" : "Maximize";
         AutomationProperties.SetName(MaximizeButton, name);
