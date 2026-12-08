@@ -393,9 +393,6 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | A truncated title's scroll (with Windows' animation effects on or off), in a real window laid out like the pill: it survives its own layout change, lays the title out at its full drawn width, travels exactly the hidden part (Display text), and stops when the slot width changes | `TitleScrollerTests` |
 | Delivered output is not retained | `LiveTests.Delivered_output_is_not_retained_by_the_session` |
 
-`smoke.ps1` checks the published exe's window, accessible names and empty
-state.
-
 ## Against a real Windows host
 
 `WindowsRdpTests` (`TestCategory=WindowsRdp`) check what only a real Windows
