@@ -431,6 +431,7 @@ keep your own `known_hosts` untouched, start the exe with
 - [ ] **The Cylon busy line's look:** while connecting, the 2 px `Acc` sweep runs back and forth at the card's top edge and stops when the tab connects or fails; it is smooth at 100 % and 150 % DPI and stops with Windows' animation effects off.
 - [ ] **A colour scheme change:** with a connected terminal tab and a file tab's command line open, changing Settings → `colours` and pressing OK repaints both at once, without reconnecting; the 16-swatch strip under the row already shows the chosen palette before Save.
 - [ ] **Settings → Startup with real sessions:** move one up, OK, restart: the tabs open in the new order and the last one is active.
+- [ ] **A reopened typed tab** (reopen on, a typed user@host tab open at close): it comes back as its filled-in form, and Connect asks for what it needs. The fixture has no key for a typed target, so this is checked by hand.
 - [ ] **`printf '\a'` in the active tab:** the tab flashes white over the terminal for about 120 ms, and a background tab that rings shows the bell mark on its pill.
 - [ ] **`beep` (or `flash and beep`) in Settings:** a bell sounds a short generated tone, not a Windows sound; `off` does neither the flash nor the tone.
 - [ ] **A bell while the app is behind another window:** its taskbar button flashes until the window comes forward.

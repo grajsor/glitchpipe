@@ -157,6 +157,16 @@ public sealed class AppSettingsTests
             File.WriteAllText(path, """{ "logFolder": 42, "terminalFont": "Consolas" }""");
             Assert.AreEqual(new AppSettings { TerminalFont = "Consolas" }, AppSettings.Load(), "a wrong-typed log folder reads as the default and the rest stays");
 
+            Assert.IsTrue(AppSettings.TryValidate(new AppSettings { LogFolder = @"C:\Logs" }, out _), "a drive path is a folder");
+            Assert.IsTrue(AppSettings.TryValidate(new AppSettings { LogFolder = @"\\server\share\logs" }, out _), "a UNC path is a folder");
+            Assert.IsTrue(AppSettings.TryValidate(new AppSettings(), out _), "empty is the default folder");
+            string[] badFolders = [@"C:\Lo?gs", @"C:\a:b", @"C:\a<b", @"C:\a*"];
+            foreach (string bad in badFolders)
+            {
+                Assert.IsFalse(AppSettings.TryValidate(new AppSettings { LogFolder = bad }, out string folderError), bad);
+                Assert.AreEqual("log folder: contains a character Windows cannot use", folderError, bad);
+            }
+
             File.WriteAllText(path, """{ "terminalFont": "Consolas", "terminalFontSize": 99 }""");
             Assert.AreEqual(new AppSettings(), AppSettings.Load(), "an out-of-range size: the defaults");
             File.WriteAllText(path, "not json");

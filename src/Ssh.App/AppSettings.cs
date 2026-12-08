@@ -252,8 +252,35 @@ public sealed record AppSettings
             return false;
         }
 
+        if (!IsLogFolderUsable(settings.LogFolder))
+        {
+            error = "log folder: contains a character Windows cannot use";
+            return false;
+        }
+
         error = string.Empty;
         return true;
+    }
+
+    /// <summary>
+    /// True for a folder a Windows path can take: an optional drive prefix
+    /// (<c>X:\</c> or <c>X:/</c>) or UNC prefix (<c>\\</c>), then no
+    /// <c>&lt; &gt; " | ? * :</c> and no control character.
+    /// </summary>
+    public static bool IsLogFolderUsable(string folder)
+    {
+        ArgumentNullException.ThrowIfNull(folder);
+        string rest = folder;
+        if (rest.Length >= 3 && char.IsAsciiLetter(rest[0]) && rest[1] == ':' && rest[2] is '\\' or '/')
+        {
+            rest = rest[3..];
+        }
+        else if (rest.StartsWith(@"\\", StringComparison.Ordinal))
+        {
+            rest = rest[2..];
+        }
+
+        return rest.All(character => !char.IsControl(character) && "<>\"|?*:".IndexOf(character) < 0);
     }
 
     public static bool IsFontName(string name) =>
@@ -318,7 +345,8 @@ internal sealed class LogFolderConverter : JsonConverter<string>
 /// mixed array becomes an empty or partial list instead of failing the whole
 /// settings file (the rest still loads).
 /// </summary>
-internal sealed class NeverOfferSaveConverter : JsonConverter<NeverOfferList>{
+internal sealed class NeverOfferSaveConverter : JsonConverter<NeverOfferList>
+{
     public override bool HandleNull => true;
 
     public override NeverOfferList Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)

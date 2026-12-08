@@ -255,15 +255,6 @@ public partial class SettingsPage : UserControl
             LogTimestamps = LogTimestampsCheck.IsChecked == true,
             ReopenTabs = ReopenTabsCheck.IsChecked == true,
         };
-        char[] invalidFolder = [.. Path.GetInvalidPathChars(), '"'];
-        if (settings.LogFolder.Any(invalidFolder.Contains))
-        {
-            ShowMessage("log folder: contains a character Windows cannot use", "Bad");
-            ShowPageOf(LogFolderField);
-            LogFolderField.Focus();
-            return false;
-        }
-
         if (!AppSettings.TryValidate(settings, out string error))
         {
             ShowMessage(error, "Bad");
@@ -271,6 +262,7 @@ public partial class SettingsPage : UserControl
                 : error.StartsWith("scrollback", StringComparison.Ordinal) ? ScrollbackLinesField
                 : error.StartsWith("word", StringComparison.Ordinal) ? WordDelimitersField
                 : error.StartsWith("click drift", StringComparison.Ordinal) ? ClickDriftField
+                : error.StartsWith("log folder", StringComparison.Ordinal) ? LogFolderField
                 : TerminalFontSizeField;
             ShowPageOf(field);
             field.Focus();

@@ -6208,15 +6208,12 @@ public sealed partial class AcceptanceTests
 
         for (int index = 0; index < 3; index++)
         {
-            AppDriver.Click(app.Pills()[index]);
-            await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, $"tab {index} is active");
-            Term prompt = await app.ActiveTerminalAsync();
+            Term prompt = await ShowTabAsync(app, index);
+            await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, $"tab {index} connects");
             await prompt.RunAsync("PS1='$ '; clear");
         }
 
-        AppDriver.Click(app.Pills()[0]);
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "a is active");
-        Term page = await app.ActiveTerminalAsync();
+        Term page = await ShowTabAsync(app, 0);
 
         await app.OpenContextMenuAsync(app.Pills()[0]);
         AppDriver.Click(await app.WaitMenuItemAsync("Send Input to All Tabs", Short));
@@ -6229,35 +6226,31 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual("on", app.Pills()[0].Current.ItemStatus, "a is active before the menu");
         await app.OpenContextMenuAsync(app.Pills()[2]);
         AppDriver.Click(await app.WaitMenuItemAsync("Leave This Tab Out", Short));
-        Assert.AreEqual("on", app.Pills()[0].Current.ItemStatus, "the menu's tab did not become active");
-        await AppDriver.WaitAsync(() => app.Pills()[2].Current.ItemStatus != "on", Short, "c stays inactive");
+        await AppDriver.WaitAsync(
+            () => app.Pills()[0].Current.ItemStatus == "on" && app.Pills()[2].Current.ItemStatus != "on",
+            Short,
+            "leaving a tab out keeps the active tab");
         await AppDriver.WaitAsync(() => !InputMarked(app.Pills()[2]), Short, "c's mark goes");
         await AppDriver.WaitAsync(() => app.Text("StatusLine").Contains(" · input to 2 tabs", StringComparison.Ordinal), Short, "two receive");
 
-        page = await app.ActiveTerminalAsync();
+        page = await ShowTabAsync(app, 0);
         await page.RunAsync("echo sent-$((7*6))");
         await page.WaitForAsync("sent-42");
-        AppDriver.Click(app.Pills()[1]);
-        await AppDriver.WaitAsync(() => app.Pills()[1].Current.ItemStatus == "on", Short, "b is active");
-        Term pageB = await app.ActiveTerminalAsync();
+        Term pageB = await ShowTabAsync(app, 1);
         await pageB.WaitForAsync("sent-42");
-        AppDriver.Click(app.Pills()[2]);
-        await AppDriver.WaitAsync(() => app.Pills()[2].Current.ItemStatus == "on", Short, "c is active");
-        Term pageC = await app.ActiveTerminalAsync();
+        Term pageC = await ShowTabAsync(app, 2);
         // Negative window: a left-out tab has time to show a relayed line.
         await AppDriver.PauseAsync(2000);
         Assert.IsFalse(pageC.Text().Contains("sent-42", StringComparison.Ordinal), "a left-out tab got nothing");
 
-        AppDriver.Click(app.Pills()[0]);
-        page = await app.ActiveTerminalAsync();
+        page = await ShowTabAsync(app, 0);
         DataObject? clipboard = SnapshotClipboard();
         try
         {
             SetClipboardText("pasted-1");
             await app.OpenContextMenuAsync(app.Pills()[0]);
             AppDriver.Click(await app.WaitMenuItemAsync("Paste", Short));
-            AppDriver.Click(app.Pills()[1]);
-            pageB = await app.ActiveTerminalAsync();
+            pageB = await ShowTabAsync(app, 1);
             await pageB.WaitForAsync("pasted-1");
         }
         finally
@@ -6267,45 +6260,41 @@ public sealed partial class AcceptanceTests
 
         // A program's cursor-position question: each terminal answers its own
         // shell once; the answer must not be typed into the other tabs.
-        AppDriver.Click(app.Pills()[0]);
-        page = await app.ActiveTerminalAsync();
+        page = await ShowTabAsync(app, 0);
         await page.RunAsync("clear");
-        AppDriver.Click(app.Pills()[1]);
-        pageB = await app.ActiveTerminalAsync();
+        pageB = await ShowTabAsync(app, 1);
         await pageB.RunAsync("clear");
-        AppDriver.Click(app.Pills()[0]);
-        page = await app.ActiveTerminalAsync();
+        page = await ShowTabAsync(app, 0);
         await page.RunAsync("(sleep 1; printf '\\033[6n') & cat -v");
         await page.WaitForAsync("^[[");
-        AppDriver.Click(app.Pills()[1]);
-        pageB = await app.ActiveTerminalAsync();
+        pageB = await ShowTabAsync(app, 1);
         await pageB.WaitForAsync("^[[");
         // Negative window: a relayed answer would arrive after this.
         await AppDriver.PauseAsync(2000);
-        AppDriver.Click(app.Pills()[0]);
-        page = await app.ActiveTerminalAsync();
+        page = await ShowTabAsync(app, 0);
         Assert.AreEqual(1, Occurrences(page.Text(), "^[["), "a's terminal answered once");
-        AppDriver.Click(app.Pills()[1]);
-        pageB = await app.ActiveTerminalAsync();
+        pageB = await ShowTabAsync(app, 1);
         Assert.AreEqual(1, Occurrences(pageB.Text(), "^[["), "b's terminal answered once");
-        AppDriver.Click(app.Pills()[0]);
-        page = await app.ActiveTerminalAsync();
+        page = await ShowTabAsync(app, 0);
         await page.CtrlAsync('c');
 
-        AppDriver.Click(app.Pills()[1]);
+        await ShowTabAsync(app, 1);
         await app.OpenContextMenuAsync(app.Pills()[1]);
         AppDriver.Click(await app.WaitMenuItemAsync("Send Input to All Tabs", Short));
         await AppDriver.WaitAsync(() => Enumerable.Range(0, 3).All(index => !InputMarked(app.Pills()[index])), Short, "no pill shows the mark");
-        AppDriver.Click(app.Pills()[0]);
-        await AppDriver.WaitAsync(() => app.Pills()[0].Current.ItemStatus == "on", Short, "a is the active pill");
-        page = await app.ActiveTerminalAsync();
+        page = await ShowTabAsync(app, 0);
         await page.RunAsync("echo alone");
-        AppDriver.Click(app.Pills()[1]);
-        await AppDriver.WaitAsync(() => app.Pills()[1].Current.ItemStatus == "on", Short, "b is the active pill");
-        pageB = await app.ActiveTerminalAsync();
+        pageB = await ShowTabAsync(app, 1);
         // Negative window: b has time to show a relayed line.
         await AppDriver.PauseAsync(2000);
         Assert.IsFalse(pageB.Text().Contains("alone", StringComparison.Ordinal), "sending is off");
+
+        static async Task<Term> ShowTabAsync(AppDriver app, int index)
+        {
+            AppDriver.Click(app.Pills()[index]);
+            await AppDriver.WaitAsync(() => app.Pills()[index].Current.ItemStatus == "on", Short, $"tab {index} is active");
+            return await app.ActiveTerminalAsync();
+        }
 
         static bool InputMarked(AutomationElement pill) =>
             pill.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "TabInputMark")) is { } mark &&
