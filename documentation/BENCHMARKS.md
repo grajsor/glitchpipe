@@ -1,5 +1,8 @@
 # Benchmarks
 
+These were measured in November 2026, when the app was still called `fkshh`;
+the tables keep that name. GlitchPipe is the same program.
+
 How this client compares with **Windows Terminal + Windows' own OpenSSH
 (`ssh.exe`)**, and (section [PuTTY and SecureCRT](#putty-and-securecrt-2026-11-20))
 with **PuTTY** and **SecureCRT**, on the same server: how fast output reaches the screen, what it

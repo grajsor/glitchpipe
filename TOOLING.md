@@ -1,6 +1,6 @@
 # TOOLING.md
 
-How to work on fkshh: the machines, shells and toolchain, building and
+How to work on GlitchPipe: the machines, shells and toolchain, building and
 publishing, running each kind of test, the diagnostics the app and the tests
 offer, and the release checklist. This file is the workshop, not the product:
 behaviour lives in [PLAN.md](PLAN.md), every behaviour's test in
@@ -176,7 +176,7 @@ first run a plain `dotnet build ssh.slnx -c Release` works too.
   framework is named once (`SshTfm`, `net11.0-windows`), `TreatWarningsAsErrors`
   with `AnalysisMode` Recommended (so an analyzer finding fails the build; a
   suppression needs a one-line reason beside it), no Release symbols, and the
-  version (`Version`, shown as `v0.1` in the header).
+  version (`Version`, shown in About; a tagged build takes the tag).
 - **Packages:** `SSH.NET` comes only from `external/sshnet/packages`
   (`nuget.config` maps it there): upstream 2026.0.1, fetched by commit, with
   `external/sshnet/fkshh.patch` (Kerberos, agent and X11 forwarding; fkshh.2
@@ -376,8 +376,8 @@ so keep hands off while they run, and run them on a connected desktop that can
 activate windows. A locked one can be fine — the two posted-drag tests skip
 (ACCEPTANCE.md) — but if no window can take the foreground, the focus
 assertions fail; see [Machines](#machines). A disconnected one fails the
-native-dialog tests. Tests only see public types: there is no
-`InternalsVisibleTo`, so a type a test needs is public.
+native-dialog tests. The app gives `Ssh.Tests` its internals
+(`InternalsVisibleTo`), so a member only a test needs can stay `internal`.
 
 A posted hover only holds while the real pointer is off the app window: opening
 the tip's popup makes Windows post a `WM_MOUSEMOVE` at the real pointer, which
@@ -673,7 +673,7 @@ code can already read or replace those files.
 | `SSH_FIXTURE_REMOTE=user@host` | run the fixture in the container over ssh instead of WSL |
 | `SSH_TRX` | `1` (or a directory) makes `build.ps1` write TRX for each test phase under `artifacts\faster-suite\trx` (or that directory); the phase table is printed after every run |
 | `SSH_RECONNECT_INTERVAL`, `SSH_RECONNECT_GIVEUP` | the SSH reconnect timing in seconds (15 and 300 otherwise) |
-| `SSH_RECENT` | the path of `recent.json`, the connect screen's recent targets (`%APPDATA%\ssh\recent.json` otherwise) |
+| `SSH_RECENT` | the path of `recent.json`, the connection dialog's recent targets (`%APPDATA%\ssh\recent.json` otherwise) |
 | `SSH_RECENT_SESSIONS` | the path of `recent-sessions.json`, the jump list's five latest saved sessions (`%APPDATA%\ssh\recent-sessions.json` otherwise) |
 | `SSH_INSTANCE_NAME` | the single-instance name (otherwise a hash of the exe's path, so each exe file is its own instance): the mutex is `Local\shh-<name>` and the handoff pipe `shh-<session>-<name>` |
 | `SSH_MAX_SHARED_SHELLS` | the most shells one connection may carry in the test seam (unlimited otherwise); `1` forces Duplicate's fallback |
