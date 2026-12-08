@@ -1438,7 +1438,8 @@ Each row is the label (after a 10 px column for the mark), a 200 key field and,
 on a changed row, `↺` (tooltip `back to <default>`), which puts the default
 back. A click or Tab into a field waits for a key: the next press with its
 modifiers is the command's key; Tab, Escape and Enter alone keep their work,
-and a modifier alone waits. Go to tab takes the modifiers of a press with a
+and a modifier alone waits (so Shift+Tab and Ctrl+Tab are keys there, not a
+move back or to the next page). Go to tab takes the modifiers of a press with a
 digit (Alt+5 sets `Alt`), shown `Alt+1…9`; a press without a digit says
 `go to tab 1–9: press its keys with a digit, as Alt+5`. A changed row has a
 6 px `Acc` dot before its label and its key in `Acc`. `Put back every key`,
