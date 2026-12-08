@@ -24,14 +24,18 @@
             <local:FilePane x:Name="RemotePane" Grid.Column="2" />
         </Grid>
 
-        <Grid Grid.Row="1" Margin="6,0">
+        <Grid x:Name="KeyBar" Grid.Row="1" Margin="6,0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
             <Grid x:Name="KeysArea" Grid.Column="0" VerticalAlignment="Center">
-                <StackPanel x:Name="KeyRow" Orientation="Horizontal">
+                <!-- The buttons name their keys (the Keyboard page's, PLAN.md 5);
+                     long keys wrap the row inside the bar rather than leave the window. -->
+                <WrapPanel x:Name="KeyRow"
+                           Orientation="Horizontal"
+                           MaxWidth="{Binding ActualWidth, ElementName=KeyBar}">
                     <Button x:Name="RenameButton"
                             Content="F2 Rename"
                             Style="{StaticResource Button.FileKey}"
@@ -61,7 +65,7 @@
                             Content="F8 Delete"
                             Style="{StaticResource Button.FileKey}"
                             automation:AutomationProperties.AutomationId="FilesDelete" />
-                </StackPanel>
+                </WrapPanel>
                 <StackPanel x:Name="NameRow" Orientation="Horizontal" Visibility="Collapsed">
                     <TextBlock x:Name="NameLabel"
                                Style="{StaticResource Status}"

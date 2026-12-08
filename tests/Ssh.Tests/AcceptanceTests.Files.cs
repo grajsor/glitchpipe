@@ -566,6 +566,10 @@ public sealed partial class AcceptanceTests
                 },
             },
         }));
+        // Three long keys (the Keyboard page's): the key row wraps inside the window.
+        File.WriteAllText(Path.Combine(_directory, "settings.json"), """
+            { "keys": { "fileCopy": "Ctrl+Alt+Shift+PageUp", "fileMove": "Ctrl+Alt+Shift+PageDown", "fileDelete": "Ctrl+Alt+Shift+Insert" } }
+            """);
         await using AppDriver app = await StartAsync();
         await app.OpenSavedAsync("modern");
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
@@ -592,6 +596,11 @@ public sealed partial class AcceptanceTests
         {
             Inside(id);
         }
+
+        Assert.AreEqual("Ctrl+Alt+Shift+PageUp Copy", app.Text("FilesCopy"), "the key row names copy's key");
+        Assert.IsTrue(
+            app.Get("FilesDelete").Current.BoundingRectangle.Top > app.Get("FilesRename").Current.BoundingRectangle.Top,
+            "the long keys wrap the row");
 
         SelectRow(app, "LocalFiles", new string('n', 60) + ".txt");
         await app.KeyAsync(0x71);
