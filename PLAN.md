@@ -500,8 +500,9 @@ positional targets on the command line, the startup sessions are skipped**
 (3.1).
 
 **Reopen the last tabs:** `reopenTabs` (off by default) brings back the window's tabs after the startup sessions. The window writes `tabs.json`
-beside `settings.json` whenever a tab opens, closes or moves, and when the
-window closes: each tab is `{ "session": "<name>" }` or, for a typed target,
+beside `settings.json` whenever a tab connects, is linked to a session, closes
+or moves (after the startup tabs have opened, however the app started), and
+when the window closes: each tab is `{ "session": "<name>" }` or, for a typed target,
 `{ "target": "<user@host[:port]>", "protocol": "ssh" | "rdp" }`; a file tab
 and a Duplicate's second shell are not recorded, and each session or target
 appears once. On start with the setting on, the startup sessions open as

@@ -6175,6 +6175,55 @@ public sealed partial class AcceptanceTests
             Assert.AreEqual("b tab", app.Pills()[0].Current.Name, "b alone");
         }
 
+        // A start with no startup sessions still records and reopens tabs.
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 4,
+            folders = Array.Empty<string>(),
+            sessions = new object[]
+            {
+                new { name = "a", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+                new { name = "b", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+                new { name = "c", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+            },
+        }));
+        File.WriteAllText(Path.Combine(_directory, "settings.json"), JsonSerializer.Serialize(new { reopenTabs = true }));
+        string noStartupTabsPath = Path.Combine(_directory, "tabs.json");
+        File.Delete(noStartupTabsPath);
+        await using (AppDriver app = await StartAsync())
+        {
+            await AppDriver.WaitAsync(
+                () => app.Find("SessionDrawer") is not null || app.Find("ConnectDialog") is not null,
+                Short,
+                "the launcher or the dialog with no startup sessions");
+            await app.OpenSavedAsync("a");
+            await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "a connects without startup");
+            await app.OpenSavedInNewTabAsync("c");
+            await AppDriver.WaitAsync(
+                () => app.Pills().Length == 2 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+                Short,
+                "c connects without startup");
+            await AppDriver.WaitAsync(
+                () => File.Exists(noStartupTabsPath) && RecordedSessions(noStartupTabsPath) == "a|c",
+                Short,
+                "tabs are recorded without startup sessions");
+        }
+
+        await using (AppDriver app = await StartAsync())
+        {
+            await AppDriver.WaitAsync(
+                () => app.Pills().Length == 2 && app.Pills()[1].Current.ItemStatus == "on",
+                Short,
+                "the last tabs came back without startup sessions");
+            Assert.AreEqual("a tab", app.Pills()[0].Current.Name, "a first");
+            Assert.AreEqual("c tab", app.Pills()[1].Current.Name, "then c");
+            for (int index = 0; index < 2; index++)
+            {
+                AppDriver.Click(app.Pills()[index]);
+                await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, $"tab {index} connects");
+            }
+        }
+
         static string RecordedSessions(string path)
         {
             using JsonDocument document = JsonDocument.Parse(File.ReadAllText(path));

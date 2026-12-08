@@ -580,6 +580,21 @@ public partial class MainWindow : Window
     /// </summary>
     private async Task OpenStartupTabsAsync()
     {
+        try
+        {
+            await OpenStartupTabsCoreAsync();
+        }
+        finally
+        {
+            // Every way out (and an exception) turns recording on, so a window
+            // with no startup tabs still writes tabs.json.
+            _tabsRecordable = true;
+            RecordTabs();
+        }
+    }
+
+    private async Task OpenStartupTabsCoreAsync()
+    {
         if (_commandTargets.Count > 0)
         {
             await OpenCommandTargetsAsync();
@@ -682,10 +697,6 @@ public partial class MainWindow : Window
         }
 
         await Task.WhenAll(reopened.Select(pair => StartupTabAsync(pair.View, pair.Session)).ToList());
-
-        // Every tab now knows its session: write the full list once.
-        _tabsRecordable = true;
-        RecordTabs();
 
         static async Task StartupTabAsync(SessionView view, SavedSession session)
         {
