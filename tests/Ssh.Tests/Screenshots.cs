@@ -107,12 +107,16 @@ public sealed class Screenshots
             await Task.Delay(2500);
             Catalogue.CatalogueShot(app, Path.Combine(images, "hero.png"));
 
-            // The drawer over htop.
+            await term.TypeAsync("q");
+            await term.RunAsync("clear");
+
+            // The drawer over a still screen (htop redraws under a capture).
+            await term.RunAsync("ls -l --color=always ~/site ~/site/*/");
+            await term.WaitForAsync("access.log");
             await app.ShowDrawerAsync();
             await Task.Delay(600);
             Catalogue.CatalogueShot(app, Path.Combine(images, "drawer.png"));
             await app.HideDrawerAsync();
-            await term.TypeAsync("q");
             await term.RunAsync("clear");
 
             // 2. Input sent to every tab: the pills' marks and the status line.
