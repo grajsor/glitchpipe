@@ -19,20 +19,61 @@ public enum ConsoleAction
 /// <summary>The command line's keys, in one table that a test can read.</summary>
 public static class ConsoleKeys
 {
-    public static ConsoleAction For(int virtualKey, ModifierKeys modifiers) => (virtualKey, modifiers) switch
+    /// <summary>The file commands the command line hands to the panes.</summary>
+    private static readonly KeyCommand[] PaneCommands =
+    [
+        KeyCommand.FileRename,
+        KeyCommand.FileCopy,
+        KeyCommand.FileMove,
+        KeyCommand.FileNewFolder,
+        KeyCommand.FileDelete,
+    ];
+
+    /// <summary>
+    /// The action for a key, with the file command for <see cref="ConsoleAction.PaneKey"/>.
+    /// Paste and the moves between panes and line come first, as the Keyboard
+    /// page has them (PLAN.md 5); then the line's own fixed keys (Tab
+    /// completes, Enter, the edit keys); then the file commands.
+    /// </summary>
+    public static (ConsoleAction Action, KeyCommand? Command) For(int virtualKey, ModifierKeys modifiers, KeyMap keys)
     {
-        (0x09, ModifierKeys.None) => ConsoleAction.Complete,
-        (0x0D, ModifierKeys.None or ModifierKeys.Shift) => ConsoleAction.Enter,
-        (0x26, ModifierKeys.Control) => ConsoleAction.Panes,
-        (0x28, ModifierKeys.Control) => ConsoleAction.Console,
-        (0x71, ModifierKeys.None) => ConsoleAction.PaneKey,
-        (0x74, ModifierKeys.None) => ConsoleAction.PaneKey,
-        (0x75, ModifierKeys.None) => ConsoleAction.PaneKey,
-        (0x76, ModifierKeys.None) => ConsoleAction.PaneKey,
-        (0x77, ModifierKeys.None) => ConsoleAction.PaneKey,
-        (0x56, ModifierKeys.Control | ModifierKeys.Shift) => ConsoleAction.Paste,
-        (0x2D, ModifierKeys.Shift) => ConsoleAction.Paste,
-        (0x25 or 0x26 or 0x27 or 0x28 or 0x23 or 0x24 or 0x2E, ModifierKeys.None) => ConsoleAction.Edit,
-        _ => ConsoleAction.None,
-    };
+        ArgumentNullException.ThrowIfNull(keys);
+        modifiers &= KeyChord.Used;
+        if (keys.Matches(KeyCommand.Paste, virtualKey, modifiers) || keys.Matches(KeyCommand.PasteAlso, virtualKey, modifiers))
+        {
+            return (ConsoleAction.Paste, null);
+        }
+
+        if (keys.Matches(KeyCommand.FilePanes, virtualKey, modifiers))
+        {
+            return (ConsoleAction.Panes, null);
+        }
+
+        if (keys.Matches(KeyCommand.FileCommandLine, virtualKey, modifiers))
+        {
+            return (ConsoleAction.Console, null);
+        }
+
+        ConsoleAction own = (virtualKey, modifiers) switch
+        {
+            (0x09, ModifierKeys.None) => ConsoleAction.Complete,
+            (0x0D, ModifierKeys.None or ModifierKeys.Shift) => ConsoleAction.Enter,
+            (0x25 or 0x26 or 0x27 or 0x28 or 0x23 or 0x24 or 0x2E, ModifierKeys.None) => ConsoleAction.Edit,
+            _ => ConsoleAction.None,
+        };
+        if (own != ConsoleAction.None)
+        {
+            return (own, null);
+        }
+
+        foreach (KeyCommand command in PaneCommands)
+        {
+            if (keys.Matches(command, virtualKey, modifiers))
+            {
+                return (ConsoleAction.PaneKey, command);
+            }
+        }
+
+        return (ConsoleAction.None, null);
+    }
 }

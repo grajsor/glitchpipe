@@ -14,23 +14,23 @@
         <local:SessionRowAutomationNameConverter x:Key="RowAutomationName" />
         <local:SessionRowIndentConverter x:Key="RowIndent" />
 
-        <!-- A session row's menu (PLAN.md 4.2); Move to is filled as it opens. -->
+        <!-- A session row's menu (PLAN.md 4.2); Move to and the keys are filled as it opens. -->
         <ContextMenu x:Key="DrawerRowMenu" x:Shared="False" Opened="RowMenu_Opened">
             <MenuItem Header="Open" Click="RowOpen_Click" />
             <MenuItem Header="Open in New Tab" Click="RowOpenInNewTab_Click" />
             <Separator />
-            <MenuItem Header="Edit" InputGestureText="F2" Click="RowEdit_Click" />
+            <MenuItem Header="Edit" Click="RowEdit_Click" />
             <MenuItem Header="Duplicate" Click="RowDuplicate_Click" />
             <MenuItem Header="Move to" />
             <MenuItem Header="Sort A–Z" Click="RowSortAZ_Click" />
             <MenuItem Header="Sort Z–A" Click="RowSortZA_Click" />
             <Separator />
-            <MenuItem Header="Delete" InputGestureText="Del" Click="RowDelete_Click" />
+            <MenuItem Header="Delete" Click="RowDelete_Click" />
         </ContextMenu>
 
         <!-- A folder row's menu (PLAN.md 4.2). -->
-        <ContextMenu x:Key="DrawerFolderMenu" x:Shared="False">
-            <MenuItem Header="Rename" InputGestureText="F2" Click="FolderRename_Click" />
+        <ContextMenu x:Key="DrawerFolderMenu" x:Shared="False" Opened="FolderMenu_Opened">
+            <MenuItem Header="Rename" Click="FolderRename_Click" />
             <MenuItem Header="Sort A–Z" Click="FolderSortAZ_Click" />
             <MenuItem Header="Sort Z–A" Click="FolderSortZA_Click" />
             <MenuItem Header="Sort Folders A–Z" Click="FolderSortFolders_Click" />

@@ -54,7 +54,7 @@ public partial class FileConsole : UserControl
     public event Action? PaneRequested;
 
     /// <summary>F2, F5, F6, F7 and F8 from the command line.</summary>
-    public event Action<Key>? PaneKey;
+    public event Action<KeyCommand>? PaneKey;
 
     public string Prompt
     {
@@ -289,7 +289,7 @@ public partial class FileConsole : UserControl
         }
 
         int key = (int)(long)msg.wParam;
-        ConsoleAction action = ConsoleKeys.For(key, Keyboard.Modifiers);
+        (ConsoleAction action, KeyCommand? command) = ConsoleKeys.For(key, Keyboard.Modifiers, AppSettings.Current.KeyMap);
         if (action == ConsoleAction.None)
         {
             return;
@@ -311,7 +311,7 @@ public partial class FileConsole : UserControl
                 FocusConsole();
                 return;
             case ConsoleAction.PaneKey:
-                PaneKey?.Invoke(KeyInterop.KeyFromVirtualKey(key));
+                PaneKey?.Invoke(command!.Value);
                 return;
             case ConsoleAction.Paste:
                 Paste();

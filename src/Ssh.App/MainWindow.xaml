@@ -44,18 +44,15 @@
                      Opened="TabMenu_Opened"
                      PreviewKeyDown="TabMenu_PreviewKeyDown">
             <MenuItem Header="Copy"
-                      InputGestureText="Ctrl+Shift+C"
                       Click="TabMenuCopy_Click"
                       automation:AutomationProperties.AutomationId="TabMenuCopy" />
             <MenuItem Header="Paste"
-                      InputGestureText="Ctrl+Shift+V"
                       Click="TabMenuPaste_Click"
                       automation:AutomationProperties.AutomationId="TabMenuPaste" />
             <MenuItem Header="Select All"
                       Click="TabMenuSelectAll_Click"
                       automation:AutomationProperties.AutomationId="TabMenuSelectAll" />
             <MenuItem Header="Find…"
-                      InputGestureText="Ctrl+Shift+F"
                       Click="TabMenuFind_Click"
                       automation:AutomationProperties.AutomationId="TabMenuFind" />
             <MenuItem Header="Forwards…"
@@ -74,7 +71,6 @@
                       automation:AutomationProperties.AutomationId="TabMenuReset" />
             <Separator automation:AutomationProperties.AutomationId="TabMenuSeparator2" />
             <MenuItem Header="Duplicate Tab"
-                      InputGestureText="Ctrl+Shift+D"
                       Click="DuplicateTabMenu_Click"
                       automation:AutomationProperties.AutomationId="TabMenuDuplicate" />
             <MenuItem Header="Edit Session…"
@@ -89,7 +85,6 @@
                       Click="TabMenuLeaveOut_Click"
                       automation:AutomationProperties.AutomationId="TabMenuLeaveOut" />
             <MenuItem Header="Close Tab"
-                      InputGestureText="Ctrl+Shift+W"
                       Click="CloseTabMenu_Click"
                       automation:AutomationProperties.AutomationId="TabMenuClose" />
             <Separator automation:AutomationProperties.AutomationId="TabMenuSeparator3" />
@@ -262,7 +257,6 @@
                                     Style="{StaticResource HeaderButton}"
                                     shell:WindowChrome.IsHitTestVisibleInChrome="True"
                                     Content="+"
-                                    ToolTip="new tab · Ctrl+Shift+T"
                                     Click="NewTab_Click"
                                     automation:AutomationProperties.Name="New tab"
                                     automation:AutomationProperties.AutomationId="NewTabButton" />

@@ -5265,7 +5265,7 @@ public sealed partial class AcceptanceTests
         AutomationElement edit = await app.WaitMenuItemAsync("Edit", Short);
         AutomationElement delete = await app.WaitMenuItemAsync("Delete", Short);
         Assert.AreEqual("F2", edit.Current.AcceleratorKey, "the row menu names Edit's shortcut");
-        Assert.AreEqual("Del", delete.Current.AcceleratorKey, "the row menu names Delete's shortcut");
+        Assert.AreEqual("Delete", delete.Current.AcceleratorKey, "the row menu names Delete's shortcut");
 
         IntPtr menu = await NewWindowAsync(app, before, "the row menu");
         // A new window may not have painted yet: read until its top edge has.

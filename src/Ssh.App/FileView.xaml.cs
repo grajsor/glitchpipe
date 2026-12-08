@@ -82,12 +82,13 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         LocalPane.Failed += message => ShowStatus(message, "Bad");
         RemotePane.Failed += message => ShowStatus(message, "Bad");
         PreviewKeyDown += OnPreviewKeyDown;
-        RenameButton.Click += (_, _) => RunKey(Key.F2);
-        EditButton.Click += (_, _) => RunKey(Key.F4);
-        CopyButton.Click += (_, _) => RunKey(Key.F5);
-        MoveButton.Click += (_, _) => RunKey(Key.F6);
-        NewFolderButton.Click += (_, _) => RunKey(Key.F7);
-        DeleteButton.Click += (_, _) => RunKey(Key.F8);
+        RenameButton.Click += (_, _) => RunKey(KeyCommand.FileRename);
+        EditButton.Click += (_, _) => RunKey(KeyCommand.FileEdit);
+        CopyButton.Click += (_, _) => RunKey(KeyCommand.FileCopy);
+        MoveButton.Click += (_, _) => RunKey(KeyCommand.FileMove);
+        NewFolderButton.Click += (_, _) => RunKey(KeyCommand.FileNewFolder);
+        DeleteButton.Click += (_, _) => RunKey(KeyCommand.FileDelete);
+        ShowKeys();
         NameField.KeyDown += NameField_KeyDown;
         NameField.LostKeyboardFocus += NameField_LostKeyboardFocus;
         StopButton.Click += (_, _) => StopOrClear();
@@ -254,6 +255,19 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     public void SettingsChanged()
     {
         Console.SettingsChanged();
+        ShowKeys();
+    }
+
+    /// <summary>The key row names each command's key, as the Keyboard page has it (PLAN.md 5).</summary>
+    private void ShowKeys()
+    {
+        KeyMap keys = AppSettings.Current.KeyMap;
+        RenameButton.Content = $"{keys.Text(KeyCommand.FileRename)} Rename";
+        EditButton.Content = $"{keys.Text(KeyCommand.FileEdit)} Edit";
+        CopyButton.Content = $"{keys.Text(KeyCommand.FileCopy)} Copy";
+        MoveButton.Content = $"{keys.Text(KeyCommand.FileMove)} Move";
+        NewFolderButton.Content = $"{keys.Text(KeyCommand.FileNewFolder)} New Folder";
+        DeleteButton.Content = $"{keys.Text(KeyCommand.FileDelete)} Delete";
     }
 
     public void DisposeSession()
@@ -957,35 +971,46 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     }
 
     /// <summary>The one place the key row, the keyboard, the command line and (Task 5) the menu call.</summary>
-    public void RunKey(Key key)
+    public void RunKey(KeyCommand command)
     {
         if (_naming)
         {
             return;
         }
 
-        switch (key)
+        switch (command)
         {
-            case Key.F2:
+            case KeyCommand.FileRename:
                 BeginName(NameMode.Rename);
                 return;
-            case Key.F4:
+            case KeyCommand.FileEdit:
                 EditSelection();
                 return;
-            case Key.F5:
+            case KeyCommand.FileCopy:
                 CopySelection(FileWork.Copy);
                 return;
-            case Key.F6:
+            case KeyCommand.FileMove:
                 CopySelection(FileWork.Move);
                 return;
-            case Key.F7:
+            case KeyCommand.FileNewFolder:
                 BeginName(NameMode.NewFolder);
                 return;
-            case Key.F8:
+            case KeyCommand.FileDelete:
                 BeginDelete();
                 return;
         }
     }
+
+    /// <summary>The commands the key row shows, in its order.</summary>
+    private static readonly KeyCommand[] RowCommands =
+    [
+        KeyCommand.FileRename,
+        KeyCommand.FileEdit,
+        KeyCommand.FileCopy,
+        KeyCommand.FileMove,
+        KeyCommand.FileNewFolder,
+        KeyCommand.FileDelete,
+    ];
 
     private void BeginName(NameMode mode)
     {
@@ -1133,26 +1158,32 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             return;
         }
 
+        // The file tab's keys are the Keyboard page's (PLAN.md 5); Escape and
+        // the command line's Tab stay fixed.
+        KeyMap keys = AppSettings.Current.KeyMap;
         bool inConsole = Console.IsKeyboardFocusWithin;
-        if (e.Key == Key.Up && Keyboard.Modifiers == ModifierKeys.Control)
+        if (keys.Matches(KeyCommand.FilePanes, e))
         {
             e.Handled = true;
             _activePane.FocusList();
             return;
         }
 
-        if (e.Key == Key.Down && Keyboard.Modifiers == ModifierKeys.Control)
+        if (keys.Matches(KeyCommand.FileCommandLine, e))
         {
             e.Handled = true;
             Console.FocusConsole();
             return;
         }
 
-        if (e.Key is Key.F2 or Key.F4 or Key.F5 or Key.F6 or Key.F7 or Key.F8)
+        foreach (KeyCommand command in RowCommands)
         {
-            e.Handled = true;
-            RunKey(e.Key);
-            return;
+            if (keys.Matches(command, e))
+            {
+                e.Handled = true;
+                RunKey(command);
+                return;
+            }
         }
 
         if (e.Key == Key.Escape && inConsole)
@@ -1168,13 +1199,13 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             return;
         }
 
-        if (e.Key == Key.Tab && inConsole)
+        if (e.Key == Key.Tab && Keyboard.Modifiers == ModifierKeys.None && inConsole)
         {
             // Tab completes in the command line.
             return;
         }
 
-        if (e.Key == Key.Tab)
+        if (keys.Matches(KeyCommand.FileOtherPane, e))
         {
             e.Handled = true;
             ActivatePane(ReferenceEquals(_activePane, LocalPane) ? RemotePane : LocalPane);
@@ -1182,7 +1213,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             return;
         }
 
-        if (e.Key == Key.R && Keyboard.Modifiers == ModifierKeys.Control)
+        if (keys.Matches(KeyCommand.FileReload, e))
         {
             e.Handled = true;
             _ = Task.WhenAll(LocalPane.ReloadAsync(), RemotePane.ReloadAsync());
