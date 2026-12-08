@@ -102,6 +102,7 @@
                                         </Grid.ColumnDefinitions>
                                         <TextBox x:Name="UserField"
                                                  Width="{StaticResource ChoiceWidth}"
+                                                 ToolTip="{x:Static local:SessionView.SshUserHint}"
                                                  automation:AutomationProperties.Name="User"
                                                  automation:AutomationProperties.AutomationId="UserField" />
                                         <TextBlock Grid.Column="2"
@@ -312,7 +313,7 @@
                                 <CheckBox x:Name="StartupCheck"
                                           Style="{StaticResource FormCheck}"
                                           Content="connect at startup"
-                                          ToolTip="opens in its own tab and connects when fkshh starts"
+                                          ToolTip="opens in its own tab and connects when GlitchPipe starts"
                                           automation:AutomationProperties.AutomationId="StartupCheck" />
                                 <CheckBox x:Name="LogCheck"
                                           Style="{StaticResource FormCheck}"

@@ -7574,6 +7574,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     internal bool IsRdp => ProtocolCombo.SelectedIndex == 1;
 
+    /// <summary>The user field's tooltip for an SSH session (PLAN.md 3.2).</summary>
+    public const string SshUserHint = "the user on the server: user or DOMAIN\\user; empty: as \"if empty\" says";
+
+    /// <summary>The user field's tooltip for an RDP session (PLAN.md 3.2, 3.13).</summary>
+    public const string RdpUserHint = "user, DOMAIN\\user or user@domain; empty: asked when connecting";
+
     /// <summary>Which parts of the form a protocol has (PLAN.md 3.13).</summary>
     private void ApplyProtocolVisibility()
     {
@@ -7583,6 +7589,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         bool rdp = IsRdp;
+        UserField.ToolTip = rdp ? RdpUserHint : SshUserHint;
         RdpPanel.Visibility = rdp ? Visibility.Visible : Visibility.Collapsed;
         AuthRow.Visibility = rdp ? Visibility.Collapsed : Visibility.Visible;
         TerminalHeading.Visibility = rdp ? Visibility.Collapsed : Visibility.Visible;

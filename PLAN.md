@@ -331,6 +331,11 @@ state: `no connections`, **New Connection** and **Saved Sessions**.
   form, `exit` and × do those, and Tab stays the shell's.
 ### 3.2 The user
 
+The user field's tooltip names the forms it takes: for SSH
+`the user on the server: user or DOMAIN\user; empty: as "if empty" says`, for
+RDP `user, DOMAIN\user or user@domain; empty: asked when connecting` (3.13).
+It changes with the protocol.
+
 Left empty, `if empty` decides, as PuTTY's "when username is not specified":
 
 | `if empty` | Connect with an empty user |
