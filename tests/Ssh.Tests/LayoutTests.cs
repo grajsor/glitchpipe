@@ -632,19 +632,26 @@ public sealed class LayoutTests
         AssertStartsAtValueEdgeIn(
             app,
             "SettingsDialog",
-            "BellCombo", "WordDelimitersField", "ClickDriftField", "RightClickPastesCheck",
+            "BellCombo", "BellToneField", "BellLengthField", "WordDelimitersField", "ClickDriftField", "RightClickPastesCheck",
             "EditMultiLinePasteCheck", "ScrollbackLinesField", "ScrollToBottomOnInputCheck",
             "LogFolderField", "LogTimestampsCheck");
         AssertSameWidth(app, Choice, "BellCombo");
-        AssertSameWidth(app, Number, "ClickDriftField", "ScrollbackLinesField");
+        AssertSameWidth(app, Number, "ClickDriftField", "ScrollbackLinesField", "BellToneField", "BellLengthField");
         AssertSameWidth(app, ValueColumn, "LogFolderField");
         Assert.AreEqual(right, Bounds(app, "DefaultDelimitersButton").Right, scale, "DefaultDelimitersButton ends at the value edge");
+        Rect toneField = Bounds(app, "BellToneField");
+        Rect lengthField = Bounds(app, "BellLengthField");
+        Rect toneHint = Bounds(app, "BellToneHint");
+        Rect play = Bounds(app, "PlayBellToneButton");
+        Assert.IsTrue(play.Left - toneHint.Right >= 8 * scale, $"Play sits 8 px right of the Hz hint: {play} after {toneHint}");
+        Assert.IsTrue(play.Right <= right, $"Play ends inside the value column: {play} in {right}");
+        Assert.IsTrue(lengthField.Top >= toneField.Bottom, $"the length sits below the tone: {lengthField} vs {toneField}");
         Assert.AreEqual(
             CheckRow * scale,
             Bounds(app, "EditMultiLinePasteCheck").Top - Bounds(app, "RightClickPastesCheck").Top,
             scale,
             "the two copy checkboxes are a checkbox row apart");
-        AssertLabelsNotClipped(app, "Cascadia Mono", "SettingsDialog", "WordDelimitersField", minLabels: 4);
+        AssertLabelsNotClipped(app, "Cascadia Mono", "SettingsDialog", "WordDelimitersField", minLabels: 6);
 
         // Connections
         app.Invoke("SettingsPageConnections");

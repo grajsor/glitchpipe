@@ -150,6 +150,21 @@ public static class BellSignal
     }
 
     /// <summary>A white 25 % popup over the terminal for 120 ms: its own window, over the HWND.</summary>
+    /// <summary>
+    /// Sounds the settings page's tone (not throttled), or with
+    /// <c>SSH_BELL_TRACE</c> records what would have sounded.
+    /// </summary>
+    public static void PlayTone(int hertz, int milliseconds)
+    {
+        if (TracePath is not null)
+        {
+            AppendTrace($"bell settings · play {hertz} Hz {milliseconds} ms");
+            return;
+        }
+
+        Play(hertz, milliseconds);
+    }
+
     private static void Flash(SessionView tab)
     {
         FrameworkElement area = tab.BellArea;
@@ -232,7 +247,10 @@ public static class BellSignal
         return hwnd != IntPtr.Zero && GetForegroundWindow() == hwnd;
     }
 
-    private static void Trace(SessionView tab, string action)
+    private static void Trace(SessionView tab, string action) =>
+        AppendTrace($"bell {tab.TabTitle} · {action}");
+
+    private static void AppendTrace(string line)
     {
         if (TracePath is not { Length: > 0 } path)
         {
@@ -241,7 +259,7 @@ public static class BellSignal
 
         try
         {
-            File.AppendAllText(path, $"bell {tab.TabTitle} · {action}{Environment.NewLine}");
+            File.AppendAllText(path, line + Environment.NewLine);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
