@@ -7266,7 +7266,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     internal event Action? StatusTextChanged;
 
     /// <summary>Full screen has no status line: the strip carries it instead.</summary>
-    internal void SetFullScreen(bool on) => StatusBar.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
+    internal void SetFullScreen(bool on)
+    {
+        StatusBar.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
+        if (IsConnected)
+        {
+            _rdpView?.SetFullScreen(on);
+        }
+    }
 
     internal event Action<bool>? FullScreenRequested;
 

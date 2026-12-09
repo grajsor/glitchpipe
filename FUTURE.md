@@ -86,8 +86,8 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
 
 - **A full-screen mode for RDP tabs — Done (2026-12-09).** The window covers
   the monitor with a 520 × 28 strip; Ctrl+Alt+Break raises the control's
-  `OnRequestGoFullScreen`; `keys = fullScreen` keeps today's meaning because
-  the `FullScreen` property was not safe to use (PLAN.md 3.13).
+  `OnRequestGoFullScreen`, the app tells the control when it is in full
+  screen, and `keys = fullScreen` applies while it is (PLAN.md 3.13).
 
 ## Questions
 

@@ -221,6 +221,7 @@ public partial class MainWindow : Window
         }
 
         _drawerContent.Reload();
+        LeaveFullScreen();
         _drawer.Open();
         SetDrawerOpen(true);
         _drawerContent.FocusFilter();
@@ -241,6 +242,7 @@ public partial class MainWindow : Window
             return;
         }
 
+        LeaveFullScreen();
         _drawer.Open();
         SetDrawerOpen(true);
         _drawerContent.FocusFilter();
@@ -273,6 +275,7 @@ public partial class MainWindow : Window
     /// <summary>Edit fills the pending dialog, filled in; it does not connect.</summary>
     private void EditSaved(SavedSession session)
     {
+        LeaveFullScreen();
         CloseDrawer();
         OpenNewConnection(session);
     }
@@ -1073,7 +1076,8 @@ public partial class MainWindow : Window
         _drawerContent.Reload();
         if (_drawerContent.HasSessions)
         {
-            _drawer.Open();
+            LeaveFullScreen();
+        _drawer.Open();
             SetDrawerOpen(true);
             _drawerContent.FocusFilter();
             return;
@@ -1096,6 +1100,7 @@ public partial class MainWindow : Window
     /// <summary>The pending form's dialog: a new empty one, or the drawer's filled-in Edit.</summary>
     internal void OpenNewConnection(SavedSession? fill)
     {
+        LeaveFullScreen();
         ShowEmptyState();
         _pendingView ??= NewPendingView();
         if (fill is null)
@@ -1155,6 +1160,7 @@ public partial class MainWindow : Window
     private void EmptySavedSessions_Click(object sender, RoutedEventArgs e)
     {
         _drawerContent.Reload();
+        LeaveFullScreen();
         _drawer.Open();
         SetDrawerOpen(true);
         _drawerContent.FocusFilter();
@@ -1194,7 +1200,19 @@ public partial class MainWindow : Window
         }
     }
 
-    private void TabMenuFullScreen_Click(object sender, RoutedEventArgs e) => EnterFullScreen();
+    private void TabMenuFullScreen_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem item &&
+            ItemsControl.ItemsControlFromItemContainer(item) is ContextMenu { DataContext: TabInfo info })
+        {
+            if (!ReferenceEquals(info.View, _active))
+            {
+                SelectTab(info.View);
+            }
+        }
+
+        EnterFullScreen();
+    }
 
     private void RdpExitFullScreen_Click(object sender, RoutedEventArgs e) => LeaveFullScreen();
 
@@ -1247,7 +1265,6 @@ public partial class MainWindow : Window
             _fullScreenChrome.CaptionHeight = 0;
         }
         ResizeGrip.Visibility = Visibility.Collapsed;
-        view.SetFullScreen(true);
         view.StatusTextChanged += OnFullScreenStatus;
         var hwnd = new WindowInteropHelper(this).Handle;
         _fullScreenMonitor = MonitorPixels(hwnd);
@@ -2468,7 +2485,8 @@ public partial class MainWindow : Window
                 _drawerContent.ShowStatus(result);
             }
 
-            _drawer.Open();
+            LeaveFullScreen();
+        _drawer.Open();
             SetDrawerOpen(true);
             _drawerContent.FocusFilter();
         }
@@ -2532,6 +2550,7 @@ public partial class MainWindow : Window
         SetTabItemKey(menu, "TabMenuEditSession", keys.Text(KeyCommand.EditSession));
         SetTabItemKey(menu, "TabMenuSendInput", keys.Text(KeyCommand.InputToAllTabs));
         SetTabItemKey(menu, "TabMenuSettings", keys.Text(KeyCommand.Settings));
+        SetTabItemKey(menu, "TabMenuFullScreen", keys.Text(KeyCommand.FullScreen));
         SessionView? view = info?.View as SessionView;
         bool copy = view?.TerminalHasSelection == true;
         bool paste = view?.IsConnected == true && view.TerminalShowing;
@@ -2563,6 +2582,7 @@ public partial class MainWindow : Window
             ShowTabItem(menu, "TabMenuSeparator2", false);
             ShowTabItem(menu, "TabMenuDuplicate", false);
             ShowTabItem(menu, "TabMenuEditSession", false);
+            ShowTabItem(menu, "TabMenuFullScreen", false);
             ShowTabItem(menu, "TabMenuSendInput", false);
             ShowTabItem(menu, "TabMenuLeaveOut", false);
             ShowTabItem(menu, "TabMenuClose", true);
@@ -2590,6 +2610,7 @@ public partial class MainWindow : Window
         ShowTabItem(menu, "TabMenuSeparator2", ssh || reset);
         ShowTabItem(menu, "TabMenuDuplicate", tab);
         ShowTabItem(menu, "TabMenuEditSession", tab);
+        ShowTabItem(menu, "TabMenuFullScreen", view is { IsRdp: true, IsConnected: true });
         SetTabItem(menu, "TabMenuEditSession", view is not null && !(view.IsConnecting && !view.HasConnected), null);
         ShowTabItem(menu, "TabMenuSendInput", ssh);
         SetTabItem(menu, "TabMenuSendInput", sendsInput, null);

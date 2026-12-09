@@ -116,7 +116,7 @@
                     Height="28"
                     Background="{StaticResource Panel}"
                     BorderBrush="{StaticResource Line}"
-                    BorderThickness="0,0,1,1"
+                    BorderThickness="1,0,1,1"
                     automation:AutomationProperties.AutomationId="RdpStrip">
                 <Grid>
                     <Grid.ColumnDefinitions>

@@ -202,6 +202,19 @@ public sealed class RdpControl : AxHost
 
     public void Disconnect() => Ocx().Disconnect();
 
+    /// <summary>Tells the control it is in the window's full screen (PLAN.md 3.13).</summary>
+    public void SetFullScreen(bool on)
+    {
+        try
+        {
+            Ocx().FullScreen = on;
+        }
+        catch (COMException ex)
+        {
+            RdpTrace.Write($"full-screen set failed 0x{ex.HResult:X}");
+        }
+    }
+
     /// <summary>
     /// Whether the control's own auto-reconnect works for this session; false
     /// when the control is not created or cannot answer.

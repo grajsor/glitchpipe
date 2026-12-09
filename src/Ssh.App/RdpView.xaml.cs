@@ -518,6 +518,9 @@ public sealed partial class RdpView : UserControl, IDisposable
         }
     }
 
+    /// <summary>Passes the window's full screen to the control.</summary>
+    public void SetFullScreen(bool on) => _control.SetFullScreen(on);
+
     /// <summary>The control asks for the window's full screen (PLAN.md 3.13).</summary>
     public event Action<bool>? FullScreenRequested;
 

@@ -946,9 +946,11 @@ leaving, the window is where it was, maximised if it was. Never remembered. Ctrl
 remote desktop has the keyboard: the control is set to
 `ContainerHandledFullScreen` (173) with no connection bar, so the key raises
 `OnRequestGoFullScreen` (DISPID 8) and the app covers the monitor (measured on
-the fixture, 2026-12-09). `keys = fullScreen` keeps today's sentence: setting
-`FullScreen` (104) raised only `OnRequestLeaveFullScreen` (9), not 5/6, so it is
-not safe.
+the fixture, 2026-12-09). The app also tells the control when it enters and
+leaves full screen, so Ctrl+Alt+Break asks to leave while in it; and because
+setting `FullScreen` (104) made no new window, changed no size and threw
+nothing (case C), `keys = fullScreen` sends Windows' key combinations to the
+remote desktop only while the tab is in full screen.
 
 - **Identity:** `AuthenticationLevel` is 2, and 0 only for an RDP connection
   through a jump host whose certificate the app read itself through the tunnel
