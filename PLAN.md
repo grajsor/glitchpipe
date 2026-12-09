@@ -901,7 +901,8 @@ reconnecting the jump); cancelling the target's login closes it.
   lines for the control's events (`connected`, `login-complete`,
   `disconnected reason=n`, `extended-reason n`, `fatal-error code=n`,
   `auto-reconnecting reason=n attempt=k`, `auto-reconnected`,
-  `can-auto-reconnect true|false`), the size a connect starts at (`connect
+  `can-auto-reconnect true|false`, `request-go-full-screen`,
+  `request-leave-full-screen`, `enter-full-screen`, `leave-full-screen`), the size a connect starts at (`connect
   {W}x{H}`), every fit with the control's reported desktop and the visual
   layout chain (`fit {W}x{H} … control={W}x{H} …`), size changes (`size-changed
   {W}x{H} …`), the logon wait (`logon assumed`) and the resize attempts
@@ -909,6 +910,13 @@ reconnecting the jump); cancelling the target's login closes it.
   waits-for-logon {W}x{H}`, `resize reconnect-started {W}x{H}`, `resize
   reconnect-blocked {W}x{H}`). It is off
   unless set and never writes a password, user or target.
+- **Measured against the fixture (2026-12-09):** the full-screen event
+  measurement (Task 9) is **OPEN**: no case A/B/C was run on this round (no
+  `SSH_WINRDP_HOST`; the fixture's xrdp was up but the throwaway key-posting
+  harness was not built). HOTKEY and FULLSCREEN-PROPERTY are therefore
+  unmeasured, and Tasks 10 and 11 are skipped by the stop rule.
+- **Measured against Windows 11:** not measured (no Windows host on this
+  machine).
   The append is synchronous on the thread that raises the event; this is the
   one intentional exception to the no-blocking-I/O rule, for an opt-in
   diagnostic path only.

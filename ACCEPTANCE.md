@@ -31,7 +31,7 @@ never starts (a locked desktop, where posted mouse input does not reach the
 app) is skipped (Inconclusive, with the reason). Once a drag starts, it is
 checked in full. The drags are on the "By hand" list either way.
 
-The whole suite is 1,102 tests (859 unit and live, 228 acceptance, 15 Windows
+The whole suite is 1,103 tests (860 unit and live, 228 acceptance, 15 Windows
 RDP); `-Full` runs the 228 acceptance ones.
 
 Without `SSH_ACCEPTANCE=1` they are skipped, so a plain `dotnet test` never
@@ -212,6 +212,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | The import sheet opens before scanning; an oversized SecureCRT file is skipped with one note | `SecureCRT_skips_an_oversized_file`; sheet-first timing manual/next round |
 | A fatal crash writes one report and exits 3; the next start shows the notice once; no password is in the report; a settings file with a bad value shows the settings notice at the start, is kept as `settings.json.bad`, and the rest of it is in use | `A_crash_writes_a_report_and_the_next_start_says_so`, `CrashReportTests` |
 | A session or a folder delete offers `Undo` in the message line; Undo restores the session in its folder and place, or the folder with its sessions; the saved password stays until the offer ends (then it is removed), and hiding the drawer ends it; a file changed since the delete says `saved sessions changed · nothing to undo` | `A_deleted_session_can_be_brought_back` |
+| The control's full-screen requests (DISPID 8/9) raise their events once and DISPIDs 5/6/8/9 write `enter-full-screen`/`leave-full-screen`/`request-go-full-screen`/`request-leave-full-screen` | `RdpEventsTests.Full_screen_requests_are_delivered` |
 | With `viewer` set to `C:\Tools\look.exe`, F3 on a server file copies `note.txt` to a folder under `SSH_VIEW_DIR` and starts the program with that copy as its one argument (the seam line), reads `view-me`, says `viewing note.txt in look.exe`, and opens no internal viewer; F3 on this PC's `run.bat` passes its own path, never runs it | `The_viewer_setting_opens_a_program` |
 | F3 on a server file opens it in the same viewer over the tab's own SFTP channel: the 17 B cp437 art shows as `██▓▒░ ──`/`scene`, E cycles 1252/utf-8/cp437, Escape leaves the row selected, a 300-line file's End shows `line-300` and 100 %, Home returns, Q closes, and a 40 MB file with no line break opens at once and reaches 100 % with End | `F3_views_a_file_in_the_file_tab` |
 | F3 on a file in this PC's pane opens the viewer over the panes and the command line; the cp437 art is `██▓▒░ ──`/`scene`, the status names the file, 17 B, 100 %, cp437 and wrap off; its area, its 24 px key row and `Esc Close`/`W Wrap`/`E Encoding` line up; Esc restores the panes, the selection and the pane's keyboard; `local-ok` shows and Q closes; a folder says `only a file can be viewed`; the row menu's View opens it and F3 closes it | `The_viewer_lines_up` |
