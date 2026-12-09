@@ -2946,6 +2946,11 @@ public sealed partial class AcceptanceTests
             TimeSpan.FromSeconds(15),
             "leaving full screen keeps the maximised window");
 
+        ((WindowPattern)app.Window.GetCurrentPattern(WindowPattern.Pattern)).SetWindowVisualState(WindowVisualState.Normal);
+        await AppDriver.WaitAsync(
+            () => ((WindowPattern)app.Window.GetCurrentPattern(WindowPattern.Pattern)).Current.WindowVisualState == WindowVisualState.Normal,
+            Short,
+            "the window is normal before the SSH tab");
         await app.OpenSavedInNewTabAsync("ssh");
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the SSH tab connects");
         (menu, _, _) = await TabMenuAsync(app);
