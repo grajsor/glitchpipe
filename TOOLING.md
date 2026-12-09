@@ -315,8 +315,13 @@ icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
 .NET SDK, a newer WindowsDesktop (WPF) runtime pack on nuget.org, outdated NuGet
 packages, vulnerable ones (transitive included), a newer stable SSH.NET release
 than the base in `external/sshnet/build.ps1`, a newer stable
-microsoft/terminal release than the one `external/terminal/build.ps1` pins, and
-the state of dotnet/wpf#11842. It reads `SshTfm` and the installed SDK,
+microsoft/terminal release than the one `external/terminal/build.ps1` pins, a
+newer stable release of a package the app ships without naming it
+(`BouncyCastle.Cryptography`, which SSH.NET brings along at the lowest version
+it accepts), a newer Forgejo runner than `ci/runner/install.sh` pins (the
+newest by version: an older line still gets releases), and
+the state of dotnet/wpf#11842. The workflow actions' pinned majors are a note
+only: `@v3` follows its own fixes, and another major is a decision. It reads `SshTfm` and the installed SDK,
 restores into `obj/`, and changes nothing else. A vulnerable package is an
 `[update]` line naming its version, advisory severity and URL; a clean graph is
 `[ok] no vulnerable packages (transitive included)`. A failed query is
@@ -324,9 +329,7 @@ restores into `obj/`, and changes nothing else. A vulnerable package is an
 line. SSH.NET is left out of the
 package list on purpose: the local
 `fkshh` build always sorts below upstream's plain `x.y.z`, so it would look
-outdated on every run. (It also
-looks for a BenchmarkDotNet pin, which this repository does not have; that
-part only prints a note.)
+outdated on every run.
 
 An `[update]` is information, not a failure. `.\build.ps1` runs the report
 quietly at the end, printing the `[update]` lines or `dependencies: no

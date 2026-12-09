@@ -220,7 +220,7 @@ Invoke-Phase 'publish' {
 }
 
 # What has moved since the pins were chosen: a newer SDK, a newer WindowsDesktop
-# (WPF) runtime pack, outdated packages, a stable BenchmarkDotNet, or a change in
+# (WPF) runtime pack, outdated packages, a newer Forgejo runner, or a change in
 # dotnet/wpf#11842. Information only: a report never fails the build. It runs
 # while the tests do, so its network probes are off the critical path.
 if (-not $NoUpdateCheck) {
@@ -407,7 +407,7 @@ if ($Acceptance) {
 }
 
 # What has moved since the pins were chosen: a newer SDK, a newer WindowsDesktop
-# (WPF) runtime pack, outdated packages, a stable BenchmarkDotNet, or a change in
+# (WPF) runtime pack, outdated packages, a newer Forgejo runner, or a change in
 # dotnet/wpf#11842. Information only: a report never fails the build.
 if ($script:updateJob) {
     Invoke-Phase 'update check' {

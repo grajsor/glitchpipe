@@ -5,9 +5,11 @@
 # writes nothing else. Reports a newer .NET SDK, a newer WindowsDesktop (WPF)
 # runtime pack, outdated NuGet packages, a newer stable SSH.NET release than
 # the base in external/sshnet/build.ps1, a newer stable microsoft/terminal
-# release than the one external/terminal is built from, a stable
-# BenchmarkDotNet, and the state of dotnet/wpf#11842 (why
-# IncludeAllContentForSelfExtract is needed).
+# release than the one external/terminal is built from, a newer release of a
+# package the app ships without naming it (BouncyCastle.Cryptography, through
+# SSH.NET), a newer Forgejo runner than ci/runner/install.sh pins, and the
+# state of dotnet/wpf#11842 (why IncludeAllContentForSelfExtract is needed).
+# It also notes which major of each workflow action is pinned.
 #
 #   .\check-updates.ps1
 #   .\check-updates.ps1 -Quiet   # only updates, or one line saying there are none
@@ -249,57 +251,87 @@ catch {
     Unknown "could not check the terminal control: $($_.Exception.Message)"
 }
 
-# --- BenchmarkDotNet --------------------------------------------------------
-Heading 'BenchmarkDotNet'
+# --- Packages the app ships without naming them -----------------------------
+# 'dotnet list --outdated' above shows only the packages a project names. The
+# exe also carries what those bring along (SSH.NET's BouncyCastle.Cryptography),
+# resolved at the lowest version SSH.NET accepts, so a newer one is never picked
+# up on its own.
+Heading 'Shipped transitive packages (Ssh.App)'
 try {
-    $pinned = ''
-    $where = ''
-    $refs = Get-ChildItem $root -Recurse -Filter *.csproj -File |
-        Select-String -Pattern 'PackageReference Include="BenchmarkDotNet"\s+Version="([^"]+)"'
-    if ($refs) {
-        $pinned = $refs[0].Matches[0].Groups[1].Value
-        $where = 'csproj'
-    } else {
-        # No project references it here; TOOLING.md still names the pin it would use.
-        $tooling = Join-Path $root 'TOOLING.md'
-        if (Test-Path $tooling) {
-            $m = [regex]::Match((Get-Content $tooling -Raw), 'BenchmarkDotNet\s+([0-9][0-9A-Za-z.\-]*)')
-            if ($m.Success) {
-                $pinned = $m.Groups[1].Value
-                $where = 'TOOLING.md; no project references it here'
-            }
-        }
+    $app = Join-Path $root 'src\Ssh.App\Ssh.App.csproj'
+    $raw = (& dotnet list $app package --include-transitive 2>&1) -join "`n"
+    if ($LASTEXITCODE -ne 0) { throw "dotnet list exit $LASTEXITCODE" }
+    $after = ($raw -split 'Transitive Package', 2)
+    $shipped = @()
+    if ($after.Count -eq 2) {
+        $shipped = @(($after[1] -split "`r?`n") | ForEach-Object {
+            if ($_ -match '^\s*>\s+(\S+)\s+(\S+)') { [pscustomobject]@{ Id = $Matches[1]; Version = $Matches[2] } }
+        })
     }
-
-    $versions = (Get-Json 'https://api.nuget.org/v3-flatcontainer/benchmarkdotnet/index.json').versions
-    $stable = @(Get-StableVersions $versions)
-    $latestStable = if ($stable.Count) { $stable[-1] } else { 'none' }
-    $latestAny = $versions[-1]
-    Note "latest stable: $latestStable; latest overall: $latestAny"
-
-    if (-not $pinned) {
-        Note 'no pin found (no PackageReference and nothing in TOOLING.md)'
-    } else {
-        Note "pinned $pinned ($where)"
-        if ($pinned -notmatch '-') {
-            if ($latestStable -ne 'none' -and [version]$latestStable -gt [version]$pinned) {
-                Want "BenchmarkDotNet $latestStable is stable and newer than the $pinned pin"
-            } else {
-                Ok "the $pinned pin is current"
-            }
+    if (-not $shipped.Count) {
+        Ok 'the app ships no transitive packages'
+    }
+    foreach ($package in $shipped) {
+        $versions = (Get-Json "https://api.nuget.org/v3-flatcontainer/$($package.Id.ToLowerInvariant())/index.json").versions
+        $stable = @(Get-StableVersions $versions)
+        if (-not $stable.Count -or $package.Version -notmatch '^\d+\.\d+\.\d+$') {
+            Unknown "$($package.Id) $($package.Version): no stable version to compare"
+        } elseif ([version]$stable[-1] -gt [version]$package.Version) {
+            Want "$($package.Id) $($stable[-1]) is out and the app ships $($package.Version): pin it with a PackageReference in Ssh.App.csproj, then run the suite"
         } else {
-            $baseText = ($pinned -split '-')[0]
-            $stables = @($stable | Where-Object { [version]$_ -ge [version]$baseText })
-            if ($stables.Count) {
-                Want "BenchmarkDotNet $($stables[-1]) is stable: drop the $pinned preview"
-            } else {
-                Ok "still preview-only (no stable at or above $baseText)"
-            }
+            Ok "$($package.Id) $($package.Version) is the latest stable release"
         }
     }
 }
 catch {
-    Unknown "could not check BenchmarkDotNet: $($_.Exception.Message)"
+    Unknown "could not check the shipped transitive packages: $($_.Exception.Message)"
+}
+
+# --- The Forgejo runner (ci/runner/install.sh) ------------------------------
+# The newest release by version, not by date: an older line still gets
+# releases, so the API's "latest" can be a lower version than the pin.
+Heading 'Forgejo runner (CI)'
+try {
+    $script = Join-Path $root 'ci\runner\install.sh'
+    $m = [regex]::Match((Get-Content $script -Raw), '(?m)^VERSION=([0-9.]+)\s*$')
+    if (-not $m.Success) { throw "no VERSION in $script" }
+    $pinned = [version]$m.Groups[1].Value
+    Note "pinned $pinned (ci/runner/install.sh)"
+    $releases = Get-Json 'https://code.forgejo.org/api/v1/repos/forgejo/runner/releases?limit=50'
+    $stable = @(Get-StableVersions @($releases | Where-Object { -not $_.prerelease -and -not $_.draft } |
+        ForEach-Object { $_.tag_name -replace '^v', '' }))
+    if (-not $stable.Count) { throw 'code.forgejo.org lists no stable runner release' }
+    $latest = [version]$stable[-1]
+    Note "newest stable $latest"
+    if ($latest -gt $pinned) {
+        Want "Forgejo runner $latest is out (pinned $pinned): set VERSION in ci\runner\install.sh and run it on the CI container (TOOLING.md, CI)"
+    } else {
+        Ok "$pinned is the newest stable release"
+    }
+}
+catch {
+    Unknown "could not check the Forgejo runner: $($_.Exception.Message)"
+}
+
+# --- Workflow actions (.forgejo/workflows) -----------------------------------
+# A note, never an [update]: a pin like @v3 follows that major's fixes by
+# itself, and moving to another major is a decision (it has to work on Forgejo).
+Heading 'Workflow actions'
+try {
+    $uses = @(Get-ChildItem (Join-Path $root '.forgejo\workflows') -Filter *.yml -File |
+        Select-String -Pattern 'uses:\s*https://code\.forgejo\.org/([^@\s]+)@(\S+)' |
+        ForEach-Object { "$($_.Matches[0].Groups[1].Value)@$($_.Matches[0].Groups[2].Value)" } | Sort-Object -Unique)
+    if (-not $uses.Count) { Note 'no actions from code.forgejo.org' }
+    foreach ($use in $uses) {
+        $name, $pin = $use -split '@', 2
+        $tags = @((Get-Json "https://code.forgejo.org/api/v1/repos/$name/tags?limit=50").name)
+        $majors = @($tags | ForEach-Object { if ($_ -match '^v(\d+)') { [int]$Matches[1] } } | Sort-Object -Unique)
+        $newest = if ($majors.Count) { "v$($majors[-1])" } else { 'unknown' }
+        Note "$name pinned @$pin; newest major $newest"
+    }
+}
+catch {
+    Unknown "could not list the workflow actions: $($_.Exception.Message)"
 }
 
 # --- WPF single-file bug ----------------------------------------------------
