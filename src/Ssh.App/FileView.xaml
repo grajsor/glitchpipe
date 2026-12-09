@@ -125,18 +125,22 @@
             </Grid.RowDefinitions>
             <local:FileViewer x:Name="Viewer"
                               RightInset="12"
+                              Margin="6,0,6,0"
                               automation:AutomationProperties.AutomationId="ViewerText" />
             <ScrollBar x:Name="ViewerScroll"
                        Orientation="Vertical"
                        HorizontalAlignment="Right"
+                       Margin="0,0,6,0"
                        Focusable="False"
                        Minimum="0"
                        SmallChange="1"
                        ValueChanged="ViewerScroll_ValueChanged"
+                       SizeChanged="ViewerScroll_SizeChanged"
                        automation:AutomationProperties.Name="Viewer scroll bar"
                        automation:AutomationProperties.AutomationId="ViewerScroll" />
             <ContentControl x:Name="ViewerKeys"
                             Grid.Row="1"
+                            Margin="6,0,6,0"
                             HorizontalContentAlignment="Left"
                             VerticalContentAlignment="Center"
                             automation:AutomationProperties.AutomationId="ViewerKeys">

@@ -2703,6 +2703,10 @@ public sealed partial class AcceptanceTests
             Assert.IsTrue(app.IsShown("ViewerScroll"), "a long file has a scroll bar");
             var bar = (RangeValuePattern)app.Get("ViewerScroll").GetCurrentPattern(RangeValuePattern.Pattern);
             Assert.AreEqual(0, bar.Current.Value, "the bar is at the top");
+            AutomationElement thumb = app.Get("ViewerScroll").FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Thumb))
+                ?? throw new AssertFailedException("the viewer's scroll bar has no thumb");
+            double viewerScale = GetDpiForWindow(new IntPtr(app.Window.Current.NativeWindowHandle)) / 96.0;
+            Assert.IsTrue(thumb.Current.BoundingRectangle.Height >= (56 * viewerScale) - 1, $"the thumb is at least 56 px in a long file: {thumb.Current.BoundingRectangle}");
             bar.SetValue(Math.Floor(bar.Current.Maximum / 2));
             await AppDriver.WaitAsync(
                 () => app.Value("ViewerText").Length >= 9 && int.TryParse(app.Value("ViewerText")[5..9], out int middle) && middle is > 900 and < 1100,

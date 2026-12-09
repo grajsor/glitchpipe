@@ -1093,7 +1093,12 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             double most = Math.Max(0, Viewer.Length - shown);
             _viewerScrollSync = true;
             ViewerScroll.Maximum = most;
-            ViewerScroll.ViewportSize = shown;
+            // The thumb's length is the viewport's share of the range; in a big
+            // file that is a pixel or two, so the viewport is made large enough
+            // for the 56 px thumb the other scroll bars have.
+            double track = ViewerScroll.ActualHeight;
+            double least = track > 2 * 56 ? 56 * most / (track - 56) : 0;
+            ViewerScroll.ViewportSize = Math.Max(shown, least);
             ViewerScroll.LargeChange = shown;
             ViewerScroll.Value = Math.Min(most, Viewer.Top);
             ViewerScroll.Visibility = most > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -1102,6 +1107,9 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     }
 
     private bool _viewerScrollSync;
+
+    /// <summary>The thumb's least length depends on the bar's height.</summary>
+    private void ViewerScroll_SizeChanged(object sender, SizeChangedEventArgs e) => OnViewerStatus();
 
     private void ViewerScroll_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
@@ -1253,9 +1261,11 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         Point screen = PointToScreen(new Point(0, 0));
         ViewerPopup.PlacementTarget = this;
         ViewerPopup.Placement = System.Windows.Controls.Primitives.PlacementMode.Absolute;
-        ViewerPopup.HorizontalOffset = (screen.X / scale) + 6;
+        // The tab's whole width: the 6 px at each side are inside the popup, on
+        // its own background, so the command line's black never shows beside it.
+        ViewerPopup.HorizontalOffset = screen.X / scale;
         ViewerPopup.VerticalOffset = (screen.Y / scale) + 4;
-        ViewerPopup.Width = Math.Max(0, ActualWidth - 12);
+        ViewerPopup.Width = Math.Max(0, ActualWidth);
         ViewerPopup.Height = Math.Max(0, status.Y - 4);
         ViewerPopup.IsOpen = true;
     }
