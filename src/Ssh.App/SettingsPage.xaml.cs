@@ -179,6 +179,7 @@ public partial class SettingsPage : UserControl
         CompressionDefaultCombo.SelectedIndex = settings.Compression ? 1 : 0;
         WakeProgramField.Text = settings.WakeProgram;
         EditorField.Text = settings.Editor;
+        ViewerField.Text = settings.Viewer;
         ScrollbackLinesField.Text = settings.ScrollbackLines.ToString(CultureInfo.InvariantCulture);
         ScrollToBottomOnInputCheck.IsChecked = settings.ScrollToBottomOnInput;
         AgentForwardingCheck.IsChecked = settings.AgentForwarding;
@@ -289,6 +290,7 @@ public partial class SettingsPage : UserControl
             Compression = CompressionDefaultCombo.SelectedIndex == 1,
             WakeProgram = WakeProgramField.Text.Trim(),
             Editor = EditorField.Text.Trim(),
+            Viewer = ViewerField.Text.Trim(),
             ScrollbackLines = int.TryParse(ScrollbackLinesField.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int scrollback)
                 ? scrollback
                 : -1,
@@ -876,6 +878,28 @@ public partial class SettingsPage : UserControl
         if ((owner is null ? dialog.ShowDialog() : dialog.ShowDialog(owner)) == true)
         {
             WakeProgramField.Text = dialog.FileName;
+        }
+    }
+
+    /// <summary>Picks the viewer a file opens in with F3; the editor's picker with its own field.</summary>
+    private void BrowseViewer_Click(object sender, RoutedEventArgs e)
+    {
+        string current = ViewerField.Text.Trim();
+        string? folder = current.Length > 0 ? Path.GetDirectoryName(current) : null;
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            CheckFileExists = true,
+            Filter = "Programs (*.exe)|*.exe|All files|*.*",
+        };
+        if (folder is { Length: > 0 } && Directory.Exists(folder))
+        {
+            dialog.InitialDirectory = folder;
+        }
+
+        Window? owner = Window.GetWindow(this);
+        if ((owner is null ? dialog.ShowDialog() : dialog.ShowDialog(owner)) == true)
+        {
+            ViewerField.Text = dialog.FileName;
         }
     }
 

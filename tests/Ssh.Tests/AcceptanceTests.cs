@@ -2637,6 +2637,73 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task The_viewer_setting_opens_a_program()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 5,
+            folders = Array.Empty<string>(),
+            sessions = new object[]
+            {
+                new { name = "modern", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+            },
+        }));
+        File.WriteAllText(Path.Combine(_directory, "settings.json"), """{ "viewer": "C:\\Tools\\look.exe" }""");
+        string local = Path.Combine(_directory, "files", "target");
+        Directory.CreateDirectory(local);
+        File.WriteAllText(Path.Combine(local, "run.bat"), "echo view");
+        string seam = Path.Combine(_directory, "viewer-seam.txt");
+        string view = Path.Combine(_directory, "view");
+        await using AppDriver app = await StartAsync(new Dictionary<string, string>
+        {
+            ["SSH_OPEN_EDITOR"] = seam,
+            ["SSH_VIEW_DIR"] = view,
+        });
+        await app.OpenSavedAsync("modern");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        Term page = await app.ActiveTerminalAsync();
+        string remote = $"/tmp/acc-vset-{Guid.NewGuid():N}";
+        await page.RunAsync($"mkdir -p '{remote}' && printf view-me > '{remote}/note.txt'");
+        try
+        {
+            await OpenFilesTabAsync(app);
+            app.SetValue("RemotePath", remote);
+            app.Get("RemotePath").SetFocus();
+            await app.KeyAsync(0x0D);
+            await AppDriver.WaitAsync(() => app.Value("RemotePath") == remote, Short, "the server's folder");
+            await WaitRowAsync(app, "RemoteFiles", "note.txt");
+            SelectRow(app, "RemoteFiles", "note.txt");
+            await app.KeyAsync(0x72);
+            await AppDriver.WaitAsync(() => File.Exists(seam) && File.ReadAllLines(seam).Length == 1, TimeSpan.FromSeconds(10), "the seam's one line");
+            string[] line = File.ReadAllLines(seam)[0].Split('\t');
+            Assert.AreEqual(@"C:\Tools\look.exe", line[0], "the program from Settings");
+            StringAssert.StartsWith(line[1], view, "the copy lives under the view folder");
+            StringAssert.EndsWith(line[1], "\\note.txt", "and is named for the file");
+            Assert.AreEqual("view-me", File.ReadAllText(line[1]), "the bytes that were viewed");
+            Assert.AreEqual("viewing note.txt in look.exe", app.Text("StatusLine"), "the viewer's line");
+            Assert.IsFalse(app.IsShown("ViewerText"), "the app's own viewer is not opened");
+
+            app.SetValue("LocalPath", local);
+            app.Get("LocalPath").SetFocus();
+            await app.KeyAsync(0x0D);
+            await AppDriver.WaitAsync(() => app.Value("LocalPath") == local, Short, "this PC's folder");
+            await WaitRowAsync(app, "LocalFiles", "run.bat");
+            SelectRow(app, "LocalFiles", "run.bat");
+            await app.KeyAsync(0x72);
+            await AppDriver.WaitAsync(() => File.ReadAllLines(seam).Length == 2, TimeSpan.FromSeconds(10), "the seam's second line");
+            string[] second = File.ReadAllLines(seam)[1].Split('\t');
+            Assert.AreEqual(@"C:\Tools\look.exe", second[0], "the same program");
+            Assert.AreEqual(Path.Combine(local, "run.bat"), second[1], "a file here is handed over where it is, never run");
+            Assert.IsFalse(app.IsShown("ViewerText"), "still no internal viewer");
+        }
+        finally
+        {
+            await page.RunAsync($"rm -rf '{remote}'");
+        }
+    }
+
+    [TestMethod]
     public async Task A_deleted_session_can_be_brought_back()
     {
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());

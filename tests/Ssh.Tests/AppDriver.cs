@@ -534,6 +534,8 @@ internal sealed class AppDriver : IAsyncDisposable
         ["AgentForwardingCheck"] = "SettingsPageConnections",
         ["EditorField"] = "SettingsPageFiles",
         ["BrowseEditorButton"] = "SettingsPageFiles",
+        ["ViewerField"] = "SettingsPageFiles",
+        ["BrowseViewerButton"] = "SettingsPageFiles",
         ["StartupList"] = "SettingsPageStartup",
         ["StartupEmpty"] = "SettingsPageStartup",
         ["StartupUpButton"] = "SettingsPageStartup",

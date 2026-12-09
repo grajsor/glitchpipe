@@ -1541,6 +1541,7 @@ to `%APPDATA%\ssh\settings.json`:
 | `compression` | false | |
 | `wakeProgram` | (empty) | a program that wakes a host (gowake); it gets `-mac`, `-check-host`, `-check-port` and `-skip-check`; empty sends the packet on this network |
 | `editor` | (empty) | the program a server file opens in with `F4 Edit`; empty opens it in Windows' app for its type, and in Notepad when there is none; a type Windows would run is edited (its `edit` action, else Notepad), never run (7.1) |
+| `viewer` | (empty) | the program a file opens in with `F3 View`; empty shows it in the app's own viewer (7.1) |
 | `wordDelimiters` | SecureCRT's: every printable ASCII character but letters, digits and `_` | at most 100 printable characters; whitespace always ends a word |
 | `clickDriftPixels` | 5 | pixels the pointer may move between a press and its release, or a double-click's two presses, and still count as a click; 0–50 |
 | `rightClickPastes` | true | a plain right-click pastes (`Shift`+right-click always does) when nothing is selected; off means only `Shift`+right-click does; a press on a marked selection clears it first |
@@ -2065,8 +2066,16 @@ mark decides, else valid UTF-8 is UTF-8, else `.nfo` and `.diz` are 437 and
 everything else Windows-1252. The status line reads
 `<name> · <size> · 37 % · cp437 · wrap off`. Text is drawn in the terminal's
 font on a grid of whole device pixels; the block and box-drawing characters
-are drawn by the app so they reach their cell's edges and NFO art joins. The
-viewer reads 64 KiB pieces around what is shown, a server file over the tab's
+are drawn by the app so they reach their cell's edges and NFO art joins. With
+`viewer` set, a file on this PC is handed to it where it is; a server file is
+first copied to `<root>\<8 hex>\<name>` under `SSH_VIEW_DIR`, else
+`%LOCALAPPDATA%\ssh\view` (64 MB or more says
+`<name>: 64 MB or more · too big to view in a program` in `Bad`), then handed
+over, and the line says `viewing <name> in <program's file name>`; nothing is
+watched and nothing goes back. The file is always an argument to that program
+and never opened through Windows. A program that did not start says
+`the viewer did not start: <reason>` in `Bad`. View copies older than a week
+are deleted at start. The viewer reads 64 KiB pieces around what is shown, a server file over the tab's
 own connection, never the whole file; there is no size limit; a line longer
 than 4,096 characters is broken there, and a line with no end in the 64 KiB
 before a position is taken to start there (End in a file without line breaks

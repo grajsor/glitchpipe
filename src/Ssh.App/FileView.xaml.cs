@@ -1014,6 +1014,12 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             return;
         }
 
+        if (AppSettings.Current.Viewer.Trim() is { Length: > 0 } viewer)
+        {
+            _ = OpenWithViewerAsync(pane, selected[0], viewer);
+            return;
+        }
+
         IViewSource source = pane.Side is LocalFiles
             ? new LocalViewSource(Path.Combine(pane.Folder, selected[0].Name))
             : new RemoteViewSource(_files, _files.Join(pane.Folder, selected[0].Name));
@@ -1095,6 +1101,51 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
         ViewerPopup.Closed += RestoreFocus;
         UpdateStatus();
+    }
+
+    /// <summary>Where a server file's view copy goes: SSH_VIEW_DIR, else %LOCALAPPDATA%\ssh\view.</summary>
+    public static string ViewRoot =>
+        Environment.GetEnvironmentVariable("SSH_VIEW_DIR") is { Length: > 0 } given
+            ? given
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ssh", "view");
+
+    /// <summary>F3 with a viewer set: hand the file to that program (PLAN.md 5, 7.1).</summary>
+    private async Task OpenWithViewerAsync(FilePane pane, FileEntry entry, string viewer)
+    {
+        string program = Path.GetFileName(viewer);
+        if (pane.Side is LocalFiles)
+        {
+            EditorLauncher.OpenViewer(viewer, Path.Combine(pane.Folder, entry.Name), OnViewerFailed);
+            ShowStatus($"viewing {entry.Name} in {program}", "Dim");
+            return;
+        }
+
+        if (entry.Size >= 64L * 1024 * 1024)
+        {
+            ShowStatus($"{entry.Name}: 64 MB or more · too big to view in a program", "Bad");
+            return;
+        }
+
+        string folder = Path.Combine(ViewRoot, Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(folder);
+        string target = Path.Combine(folder, entry.Name);
+        try
+        {
+            using Renci.SshNet.SftpClient channel = _files.OpenCopyChannel();
+            await Task.Run(() =>
+            {
+                using FileStream stream = File.Create(target);
+                channel.DownloadFile(_files.Join(pane.Folder, entry.Name), stream);
+            }).ConfigureAwait(true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Renci.SshNet.Common.SshException)
+        {
+            ShowStatus($"{entry.Name}: {ex.Message}", "Bad");
+            return;
+        }
+
+        EditorLauncher.OpenViewer(viewer, target, OnViewerFailed);
+        ShowStatus($"viewing {entry.Name} in {program}", "Dim");
     }
 
     private void ShowViewerPopup()

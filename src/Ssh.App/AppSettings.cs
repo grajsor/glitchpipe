@@ -75,6 +75,9 @@ public sealed record AppSettings
     /// <summary>The program a server file opens in with F4; empty is Windows' app for its type (PLAN.md 5, 7.1).</summary>
     public string Editor { get; init; } = string.Empty;
 
+    /// <summary>The program a file opens in with F3 View; empty is the app’s own viewer.</summary>
+    public string Viewer { get; init; } = string.Empty;
+
     /// <summary>History lines for terminals created after a change; open tabs keep theirs.</summary>
     public int ScrollbackLines { get; init; } = DefaultScrollbackLines;
 
@@ -348,6 +351,7 @@ public sealed record AppSettings
         read = Fix(read.Keys is null || KeyProblem(read.Keys) is not null, "keys", s => s with { Keys = new KeyList() });
         read = Fix(read.WakeProgram is null, "wakeProgram", s => s with { WakeProgram = defaults.WakeProgram });
         read = Fix(read.Editor is null, "editor", s => s with { Editor = defaults.Editor });
+        read = Fix(read.Viewer is null, "viewer", s => s with { Viewer = defaults.Viewer });
 
         // Every rule above is TryValidate's own; a rule added there and not
         // here still never lets a bad value through.

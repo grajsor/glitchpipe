@@ -446,6 +446,26 @@
                                             automation:AutomationProperties.AutomationId="BrowseEditorButton" />
                                 </Grid>
                             </DockPanel>
+                            <DockPanel Style="{StaticResource FormRow}">
+                                <TextBlock Text="viewer" Style="{StaticResource FormLabel}" />
+                                <Grid Width="{StaticResource FormValueWidth}" HorizontalAlignment="Left">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="ViewerField"
+                                             ToolTip="the program a file opens in with F3; empty shows it in the app's own viewer"
+                                             automation:AutomationProperties.Name="Viewer"
+                                             automation:AutomationProperties.AutomationId="ViewerField" />
+                                    <Button Grid.Column="1"
+                                            Content="Browse…"
+                                            Margin="8,0,0,0"
+                                            VerticalAlignment="Center"
+                                            Click="BrowseViewer_Click"
+                                            automation:AutomationProperties.Name="Browse for the viewer"
+                                            automation:AutomationProperties.AutomationId="BrowseViewerButton" />
+                                </Grid>
+                            </DockPanel>
                         </StackPanel>
 
                         <StackPanel x:Name="PageStartup"

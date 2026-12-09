@@ -779,7 +779,7 @@ page shows: Appearance (the rows above), Terminal (`COPY AND PASTE`,
 a `Play` button 8 px after the hint, then `length` (72 px, `ms`); `LOGS` is
 the log folder with its note, `timestamp each line`, then `keep logs` (60 px,
 `days · 0 keeps them all` 8 px after it)), Connections (`DEFAULTS`, `WAKE`, `AGENT FORWARDING`),
-Files (the editor), Startup (`CONNECT AT STARTUP`: the `order` list in the
+Files (the editor, then the viewer), Startup (`CONNECT AT STARTUP`: the `order` list in the
 drawer's row look with Up, Down and Remove under it, then the `add` row, then
 `reopen the tabs from last time` as a `FormCheck`) and Keyboard. The
 selected item uses the drawer's selected-row look.

@@ -148,6 +148,7 @@ public sealed class AppSettingsTests
                 TerminalFont = "Consolas",
                 TerminalFontSize = 14,
                 Editor = @"C:\Tools\edit.exe",
+                Viewer = @"C:\Tools\look.exe",
                 LogFolder = @"C:\Logs",
                 LogTimestamps = true,
                 ReopenTabs = true,
@@ -159,6 +160,7 @@ public sealed class AppSettingsTests
             Assert.IsNull(AppSettings.LoadNotice, "a saved file is read whole");
             StringAssert.Contains(File.ReadAllText(path), "\"terminalFontSize\": 14");
             StringAssert.Contains(File.ReadAllText(path), "\"editor\": \"C:\\\\Tools\\\\edit.exe\"");
+            StringAssert.Contains(File.ReadAllText(path), "\"viewer\": \"C:\\\\Tools\\\\look.exe\"");
             StringAssert.Contains(File.ReadAllText(path), "\"logFolder\": \"C:\\\\Logs\"");
             StringAssert.Contains(File.ReadAllText(path), "\"logTimestamps\": true");
             StringAssert.Contains(File.ReadAllText(path), "\"logKeepDays\": 30");
