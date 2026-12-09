@@ -1065,6 +1065,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         Viewer.StatusChanged += OnViewerStatus;
         Viewer.Failed += OnViewerFailed;
         _ = Viewer.Focus();
+        _viewerScrollShown = 0;
         try
         {
             await Viewer.OpenAsync(source).ConfigureAwait(true);
@@ -1089,7 +1090,14 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
             // The bar is in bytes: where the screen starts, and how much of
             // the file it shows. A file that fits has nothing to scroll.
-            long shown = Math.Max(1, Viewer.ShownBytes);
+            // The bar's scale is fixed while a file is open: taken from the
+            // first screen, so the thumb keeps its length while it moves.
+            if (_viewerScrollShown <= 0 && Viewer.ShownBytes > 0)
+            {
+                _viewerScrollShown = Viewer.ShownBytes;
+            }
+
+            long shown = Math.Max(1, _viewerScrollShown);
             double most = Math.Max(0, Viewer.Length - shown);
             _viewerScrollSync = true;
             ViewerScroll.Maximum = most;
@@ -1100,16 +1108,25 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             double least = track > 2 * 56 ? 56 * most / (track - 56) : 0;
             ViewerScroll.ViewportSize = Math.Max(shown, least);
             ViewerScroll.LargeChange = shown;
-            ViewerScroll.Value = Math.Min(most, Viewer.Top);
+            if (!ViewerScroll.IsMouseCaptureWithin)
+            {
+                // Not under a drag: the thumb is the hand's then.
+                ViewerScroll.Value = Math.Min(most, Viewer.Top);
+            }
             ViewerScroll.Visibility = most > 0 ? Visibility.Visible : Visibility.Collapsed;
             _viewerScrollSync = false;
         }
     }
 
     private bool _viewerScrollSync;
+    private long _viewerScrollShown;
 
     /// <summary>The thumb's least length depends on the bar's height.</summary>
-    private void ViewerScroll_SizeChanged(object sender, SizeChangedEventArgs e) => OnViewerStatus();
+    private void ViewerScroll_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        _viewerScrollShown = 0; // another height shows another share of the file
+        OnViewerStatus();
+    }
 
     private void ViewerScroll_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {

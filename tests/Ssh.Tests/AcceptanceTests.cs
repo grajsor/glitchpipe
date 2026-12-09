@@ -2707,11 +2707,24 @@ public sealed partial class AcceptanceTests
                 ?? throw new AssertFailedException("the viewer's scroll bar has no thumb");
             double viewerScale = GetDpiForWindow(new IntPtr(app.Window.Current.NativeWindowHandle)) / 96.0;
             Assert.IsTrue(thumb.Current.BoundingRectangle.Height >= (56 * viewerScale) - 1, $"the thumb is at least 56 px in a long file: {thumb.Current.BoundingRectangle}");
+            double thumbFirst = thumb.Current.BoundingRectangle.Height;
             bar.SetValue(Math.Floor(bar.Current.Maximum / 2));
             await AppDriver.WaitAsync(
                 () => app.Value("ViewerText").Length >= 9 && int.TryParse(app.Value("ViewerText")[5..9], out int middle) && middle is > 900 and < 1100,
                 TimeSpan.FromSeconds(10),
                 "the bar at its middle shows the file's middle");
+            double thumbAtTop = thumbFirst;
+            Assert.AreEqual(thumbAtTop, thumb.Current.BoundingRectangle.Height, 1, "the thumb keeps its length in the middle");
+            bar.SetValue(bar.Current.Maximum);
+            await AppDriver.WaitAsync(
+                () =>
+                {
+                    string[] shown = app.Value("ViewerText").Split('\n');
+                    return shown.Length > 5 && shown[^1].StartsWith("line-2000", StringComparison.Ordinal);
+                },
+                TimeSpan.FromSeconds(10),
+                "the bar at its end shows the last line at the bottom, not alone at the top");
+            Assert.AreEqual(thumbAtTop, thumb.Current.BoundingRectangle.Height, 1, "the thumb keeps its length at the end");
             await app.KeyAsync(0x24);
             await AppDriver.WaitAsync(
                 () => app.Value("ViewerText").StartsWith("line-0001", StringComparison.Ordinal) &&

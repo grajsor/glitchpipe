@@ -123,7 +123,33 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         {
             while (true)
             {
-                await LoadWindowAsync(offset).ConfigureAwait(true);
+                // Inside the loaded part, with room below, nothing is read: a
+                // drag within it follows the pointer at once.
+                bool loaded = _count > 0 && offset >= _start &&
+                    (offset < _start + _count - (16 * 1024) || _start + _count >= _length) &&
+                    (offset - _start >= 16 * 1024 || _start == 0);
+                if (!loaded)
+                {
+                    await LoadWindowAsync(offset).ConfigureAwait(true);
+                }
+
+                // Shown after every step, not only when the drag rests.
+                _top = offset;
+                Rebuild();
+                if (_lines.Count > 0)
+                {
+                    int index = IndexAtTop();
+                    if (_start + _count >= _length)
+                    {
+                        // Never past the place End goes to: the last line at the bottom.
+                        index = Math.Min(index, Math.Max(0, _lines.Count - Rows()));
+                    }
+
+                    _top = _lines[index].Offset;
+                    InvalidateVisual();
+                    RaiseStatus();
+                }
+
                 if (_pendingGoTo is { } next)
                 {
                     _pendingGoTo = null;
@@ -132,15 +158,6 @@ public sealed class FileViewer : FrameworkElement, IDisposable
                 }
 
                 break;
-            }
-
-            _top = offset;
-            Rebuild();
-            if (_lines.Count > 0)
-            {
-                _top = _lines[IndexAtTop()].Offset;
-                InvalidateVisual();
-                RaiseStatus();
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ObjectDisposedException or Renci.SshNet.Common.SshException or InvalidOperationException)
