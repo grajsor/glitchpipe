@@ -111,8 +111,7 @@
                StaysOpen="True"
                AllowsTransparency="False"
                IsOpen="False">
-            <Border x:Name="RdpStrip"
-                    Width="520"
+            <Border Width="520"
                     Height="28"
                     Background="{StaticResource Panel}"
                     BorderBrush="{StaticResource Line}"
