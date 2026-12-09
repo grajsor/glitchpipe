@@ -2566,7 +2566,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         if (index < 0 && sessions.Count >= SavedSessionStore.MaxSessions)
         {
-            ShowMessage("100 saved sessions is the limit", "Bad");
+            ShowMessage("2,000 saved sessions is the limit", "Bad");
             return false;
         }
 

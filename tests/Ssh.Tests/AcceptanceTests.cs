@@ -6452,7 +6452,7 @@ public sealed partial class AcceptanceTests
         string many = JsonSerializer.Serialize(new
         {
             version = 3,
-            sessions = Enumerable.Range(0, 100).Select(i => new
+            sessions = Enumerable.Range(0, 2000).Select(i => new
             {
                 name = $"s{i}",
                 folder = "",
@@ -6468,9 +6468,79 @@ public sealed partial class AcceptanceTests
         app.Invoke("DrawerButton"); // close and reopen: a fresh read of the file
         await AppDriver.WaitAsync(() => !app.IsShown("SessionDrawer"), Short, "the drawer to close");
         app.Invoke("DrawerButton");
-        await AppDriver.WaitAsync(() => app.DrawerSessionRow("s0") is not null, Short, "the hundred rows");
+        await AppDriver.WaitAsync(() => app.DrawerSessionRow("s0") is not null, Short, "the two thousand rows");
         await app.DrawerMenuAsync("s0", "Duplicate");
-        await AppDriver.WaitAsync(() => app.Text("DrawerMessage") == "100 saved sessions is the limit", Short, "the limit");
+        await AppDriver.WaitAsync(() => app.Text("DrawerMessage") == "2,000 saved sessions is the limit", Short, "the limit");
+    }
+
+    [TestCategory("Release")]
+    [TestMethod]
+    public async Task Two_thousand_saved_sessions_open_and_filter()
+    {
+        string[] folders = [.. Enumerable.Range(1, 40).Select(f => $"f{f:00}")];
+        string many = JsonSerializer.Serialize(new
+        {
+            version = 5,
+            folders,
+            sessions = Enumerable.Range(1, 2000).Select(i => new
+            {
+                name = $"s{i:0000}",
+                folder = $"f{((i - 1) / 50) + 1:00}",
+                host = $"h{i:0000}.example",
+                port = 22,
+                user = "bmr",
+                auth = "key",
+                keyPath = "",
+                terminal = "xterm-256color",
+            }),
+        });
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), many);
+        await using AppDriver app = await StartAsync();
+
+        int SavedCount()
+        {
+            using JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath));
+            return document.RootElement.GetProperty("sessions").GetArrayLength();
+        }
+
+        await app.ShowDrawerAsync();
+        await AppDriver.WaitAsync(() => app.IsShown("DrawerTree"), TimeSpan.FromSeconds(5), "the drawer tree");
+        await AppDriver.WaitAsync(() => app.DrawerFolderRow("f01") is not null, TimeSpan.FromSeconds(5), "the first folder");
+        AutomationElement[] rows = app.DrawerRows();
+        Assert.IsTrue(rows.Length <= 300, $"the list keeps only what is on screen ({rows.Length} rows)");
+        Assert.AreEqual(2000, SavedCount(), "the file loads whole");
+
+        app.SetValue("DrawerFilter", "s1999");
+        await AppDriver.WaitAsync(() => app.DrawerSessionRow("s1999") is not null, TimeSpan.FromSeconds(5), "the filtered session");
+        Assert.AreEqual(
+            1,
+            app.DrawerRows().Count(row => row.Current.AutomationId == "DrawerSession"),
+            "exactly one session row is shown");
+
+        // Clear the filter; at 2,000 a duplicate says so and writes nothing.
+        app.SetValue("DrawerFilter", string.Empty);
+        await AppDriver.WaitAsync(() => app.DrawerSessionRow("s0001") is not null, TimeSpan.FromSeconds(5), "the rows again");
+        await app.DrawerMenuAsync("s0001", "Duplicate");
+        await AppDriver.WaitAsync(
+            () => app.Text("DrawerMessage") == "2,000 saved sessions is the limit",
+            TimeSpan.FromSeconds(5),
+            "the limit");
+        Assert.AreEqual(2000, SavedCount(), "a refused duplicate writes nothing");
+
+        // Delete one; a duplicate then works and the file is back at 2,000.
+        app.SetValue("DrawerFilter", "s2000");
+        await AppDriver.WaitAsync(() => app.DrawerSessionRow("s2000") is not null, TimeSpan.FromSeconds(5), "the last row");
+        await app.DrawerMenuAsync("s2000", "Delete");
+        await AppDriver.WaitAsync(() => app.IsShown("DrawerQuestionYes"), TimeSpan.FromSeconds(5), "the delete question");
+        app.Invoke("DrawerQuestionYes");
+        await app.WaitSavedAsync("s2000", present: false);
+        Assert.AreEqual(1999, SavedCount(), "the delete wrote");
+
+        app.SetValue("DrawerFilter", string.Empty);
+        await AppDriver.WaitAsync(() => app.DrawerSessionRow("s0001") is not null, TimeSpan.FromSeconds(5), "the rows after the delete");
+        await app.DrawerMenuAsync("s0001", "Duplicate");
+        await app.WaitSavedAsync("s0001 (2)");
+        Assert.AreEqual(2000, SavedCount(), "the duplicate now writes");
     }
 
     [TestCategory("Release")]
@@ -11514,7 +11584,7 @@ public sealed partial class AcceptanceTests
         string many = JsonSerializer.Serialize(new
         {
             version = 2,
-            sessions = Enumerable.Range(0, 98).Select(i => new
+            sessions = Enumerable.Range(0, 1995).Select(i => new
             {
                 name = $"s{i}",
                 folder = "",
@@ -11533,14 +11603,28 @@ public sealed partial class AcceptanceTests
                 HostName b.lan
             Host c
                 HostName c.lan
+            Host d
+                HostName d.lan
+            Host e
+                HostName e.lan
+            Host f
+                HostName f.lan
+            Host g
+                HostName g.lan
+            Host h
+                HostName h.lan
+            Host i
+                HostName i.lan
+            Host j
+                HostName j.lan
             """;
         await using AppDriver app = await StartAsync();
         File.WriteAllText(app.SessionsPath, many);
         File.WriteAllText(app.ConfigPath, config);
         await app.OpenImportAsync();
-        await AppDriver.WaitAsync(() => app.FindButton("Import 3 sessions") is not null, Short, "three selected");
+        await AppDriver.WaitAsync(() => app.FindButton("Import 10 sessions") is not null, Short, "ten selected");
         Assert.IsFalse(app.Get("ImportSessionsButton").Current.IsEnabled);
-        StringAssert.Contains(app.Text("ImportMessage"), "100 saved sessions is the limit");
+        StringAssert.Contains(app.Text("ImportMessage"), "2,000 saved sessions is the limit");
     }
 
 

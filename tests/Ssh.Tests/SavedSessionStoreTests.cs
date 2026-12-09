@@ -993,6 +993,14 @@ public sealed class SavedSessionStoreTests
         Assert.AreEqual("colour must be one of red, amber, green, blue, violet", colourError);
         Assert.IsFalse(SavedSession.TryValidate(Session(terminal: ""), out _));
         Assert.IsTrue(SavedSession.TryValidate(Session(terminal: TerminalTypes.Xterm), out _));
+
+        // The saved-session limit: 2,000 save, 2,001 are refused with the message (F5).
+        SavedSession[] twoThousand = [.. Enumerable.Range(0, 2000).Select(i => Session(name: $"limit{i:0000}"))];
+        Store.Save(twoThousand);
+        Assert.AreEqual(2000, new SavedSessionStore(_path).Load().Sessions.Count, "2,000 sessions save");
+        InvalidOperationException tooMany = Assert.ThrowsExactly<InvalidOperationException>(
+            () => Store.Save([.. twoThousand, Session(name: "limit-over")]));
+        Assert.AreEqual("at most 2,000 saved sessions are supported", tooMany.Message);
     }
 
     [TestMethod]

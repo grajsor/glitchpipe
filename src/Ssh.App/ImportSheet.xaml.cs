@@ -322,7 +322,7 @@ public partial class ImportSheet : UserControl
             : _readOnly
                 ? "saved sessions could not be read · fix sessions.json first"
                 : limit
-                    ? "100 saved sessions is the limit"
+                    ? "2,000 saved sessions is the limit"
                     : folderValid
                         ? string.Empty
                         : "folder must be 0–40 characters and contain no control characters";

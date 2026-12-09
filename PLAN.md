@@ -1145,11 +1145,11 @@ starts, named as a new log is, whose second line is
   serializes two app instances; every write then checks that the file is
   unchanged since it was loaded, and the loser says
   `sessions.json changed outside this window · reload to see it`.
-- A file larger than 1 MiB is refused before it is read
-  (`sessions.json is too large (over 1 MiB)`), and a `null` entry in
+- A file larger than 8 MiB is refused before it is read
+  (`sessions.json is too large (over 8 MiB)`), and a `null` entry in
   `sessions` is refused with one line (`sessions.json: session N is not a
   session`); neither is a crash and neither allows a save over the file.
-- At most 100 sessions. A folder exists once it is created and stays when its
+- At most 2,000 sessions. A folder exists once it is created and stays when its
   last session leaves it, so empty folders persist. Each of these is one
   write: creating a folder, renaming a folder (merging into an existing one
   and rewriting its sessions), moving a session to a folder or to no folder,
@@ -1432,7 +1432,7 @@ stops at 16 levels, and skips files over 1 MiB with one
   `IdentityFile` `default`.
 - **Preview,** in place of the table and editor: one row per alias with a
   checkbox, the resolved values and notes. A folder field (default `ssh config`), then
-  `Import N sessions` (off at 0 or past 100) and `Cancel`. The import is one
+  `Import N sessions` (off at 0 or past 2,000) and `Cancel`. The import is one
   write.
 
 #### shh export file
@@ -1443,7 +1443,7 @@ What `Export…` writes, picked with `Browse…`; sessions keep their folders
 - **Format:** `{"format":"shh-sessions","version":2,"exported":…,"sessions":[…],"secrets":{…}}`.
   `sessions` are the objects of `sessions.json` version 3 (`protocol` and
   `rdp` included). Version 1 files are still read; another format or version,
-  a file over 4 MB or over 100 sessions is refused whole; an invalid session
+  a file over 4 MB or over 2,000 sessions is refused whole; an invalid session
   is a refused row.
 - **Passwords** leave Credential Manager only inside `secrets`, and only when
   the user ticks `include saved passwords` and gives a passphrase (8 or more
