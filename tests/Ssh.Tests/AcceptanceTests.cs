@@ -2891,7 +2891,8 @@ public sealed partial class AcceptanceTests
 
         Assert.IsFalse(app.IsShown("DrawerButton"), "the header is gone");
         Assert.IsFalse(app.IsShown("StatusLine"), "the status line is gone");
-        Assert.IsTrue(SameRect(app.Get("RdpSurface").Current.BoundingRectangle, monitor, 1), "the remote desktop covers the monitor");
+        Rect surfaceRect = app.Get("RdpSurface").Current.BoundingRectangle;
+        Assert.IsTrue(SameRect(surfaceRect, monitor, 1), $"the remote desktop covers the monitor; surface={surfaceRect} monitor={monitor} window={app.Window.Current.BoundingRectangle}");
         (int FitWidth, int FitHeight, string Remote) = await WaitForRdpSizeAsync(app, (Width, Height), TimeSpan.FromSeconds(15));
         int expectedWidth = (int)Math.Floor(monitor.Width / 4) * 4;
         int expectedHeight = (int)Math.Floor(monitor.Height / 4) * 4;
