@@ -819,7 +819,7 @@ public sealed class LayoutTests
             new PropertyCondition(AutomationElement.AutomationIdProperty, "DrawerRowColour"))!;
         Assert.IsNotNull(stripe, "the coloured row has a stripe");
         Rect stripeBounds = stripe.Current.BoundingRectangle;
-        Assert.AreEqual(4 * scale, stripeBounds.Width, 1, "the stripe is 4 wide");
+        Assert.AreEqual(2 * scale, stripeBounds.Width, 1, "the stripe is 2 wide");
         Assert.AreEqual(14 * scale, stripeBounds.Height, 1, "the stripe is 14 high");
         Assert.IsTrue(colouredRow.Current.BoundingRectangle.Contains(stripeBounds), "the stripe is inside its row");
         Assert.IsTrue(stripeBounds.Left > NameBounds("pi5.local").Left, "the stripe is right of the name");
@@ -830,7 +830,7 @@ public sealed class LayoutTests
             new PropertyCondition(AutomationElement.AutomationIdProperty, "DrawerFolderColour"))!;
         Assert.IsNotNull(folderStripe, "the folder row has its colour");
         Rect folderStripeBounds = folderStripe.Current.BoundingRectangle;
-        Assert.AreEqual(4 * scale, folderStripeBounds.Width, 1, "the folder stripe is 4 wide");
+        Assert.AreEqual(2 * scale, folderStripeBounds.Width, 1, "the folder stripe is 2 wide");
         Assert.AreEqual(14 * scale, folderStripeBounds.Height, 1, "the folder stripe is 14 high");
         Assert.IsTrue(folderRow.Current.BoundingRectangle.Contains(folderStripeBounds), "the folder stripe is inside its row");
         Assert.AreEqual("blue", folderStripe.Current.Name, "the folder stripe is blue");

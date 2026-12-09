@@ -13523,9 +13523,11 @@ public sealed partial class AcceptanceTests
         double scale = GetDpiForWindow(new IntPtr(app.Window.Current.NativeWindowHandle)) / 96.0;
         Rect pill = app.Pills()[0].Current.BoundingRectangle;
         Rect strip = app.Get("TabColour").Current.BoundingRectangle;
-        Assert.AreEqual(3 * scale, strip.Height, 1, "the strip is 3 high");
-        Assert.AreEqual(pill.Bottom, strip.Bottom, 1, "the strip is the pill's bottom");
-        Assert.IsTrue(strip.Width >= pill.Width - (4 * scale), "the strip spans the pill");
+        Assert.AreEqual(2 * scale, strip.Width, 1, "the mark is 2 wide");
+        Assert.AreEqual(14 * scale, strip.Height, 1, "the mark is 14 high");
+        Assert.IsTrue(pill.Contains(strip), $"the mark is inside its pill: {strip} in {pill}");
+        Rect pillTitle = app.Pills()[0].FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "TabTitleText")).Current.BoundingRectangle;
+        Assert.IsTrue(strip.Right <= pillTitle.Left, $"the mark is before the name: {strip} then {pillTitle}");
 
         await app.OpenSavedInNewTabAsync("other");
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the other tab");
@@ -13567,19 +13569,33 @@ public sealed partial class AcceptanceTests
         await app.OpenContextMenuAsync(app.DrawerFolderRow("home")!);
         ((ExpandCollapsePattern)(await app.WaitMenuItemAsync("Colour", Short)).GetCurrentPattern(ExpandCollapsePattern.Pattern)).Expand();
         AppDriver.Click(await app.WaitMenuItemAsync("none", Short));
-        await app.HideDrawerAsync();
-        AppDriver.Click(app.Pills()[1]);
-        (editMenu, _, _) = await TabMenuAsync(app);
-        AppDriver.Click(await app.WaitMenuItemAsync("Edit Session…", Short));
-        await AppDriver.WaitAsync(() => app.IsShown("FormColour"), Short, "the edit form again");
-        app.SelectCombo("FormColour", "none");
-        app.Invoke("SaveSessionButton");
+        await AppDriver.WaitAsync(
+            () => app.DrawerFolderRow("home")!.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "DrawerFolderColour")) is null,
+            Short,
+            "the folder has no colour again");
+
+        // A session's own menu sets its colour too: violet, then none.
+        await app.OpenContextMenuAsync(app.DrawerSessionRow("other")!);
+        ((ExpandCollapsePattern)(await app.WaitMenuItemAsync("Colour", Short)).GetCurrentPattern(ExpandCollapsePattern.Pattern)).Expand();
+        AppDriver.Click(await app.WaitMenuItemAsync("violet", Short));
+        await AppDriver.WaitAsync(
+            () => app.Pills()[1].FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "TabColour")) is { } mark && mark.Current.Name == "violet",
+            Short,
+            "the row menu's colour reaches the open tab");
+        using (JsonDocument coloured = JsonDocument.Parse(File.ReadAllText(app.SessionsPath)))
+        {
+            JsonElement otherRowJson = coloured.RootElement.GetProperty("sessions").EnumerateArray().Single(row => row.GetProperty("name").GetString() == "other");
+            Assert.AreEqual("violet", otherRowJson.GetProperty("colour").GetString(), "the row menu saves the colour");
+        }
+
+        await app.OpenContextMenuAsync(app.DrawerSessionRow("other")!);
+        ((ExpandCollapsePattern)(await app.WaitMenuItemAsync("Colour", Short)).GetCurrentPattern(ExpandCollapsePattern.Pattern)).Expand();
+        AppDriver.Click(await app.WaitMenuItemAsync("none", Short));
         await AppDriver.WaitAsync(
             () => app.Pills()[1].FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "TabColour")) is null,
             Short,
-            "no colour leaves no strip");
-        app.Invoke("CancelDialogButton");
-        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the second edit form closed");
+            "no colour leaves no mark");
+        await app.HideDrawerAsync();
 
         AppDriver.Click(app.Pills()[0]);
         AppDriver.Click(app.CloseTabButtons()[0]);

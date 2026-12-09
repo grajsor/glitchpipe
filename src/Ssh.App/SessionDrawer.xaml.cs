@@ -861,6 +861,16 @@ public partial class SessionDrawer : UserControl
         }
 
         ShowMenuKeys(menu);
+        if (menu.Items.OfType<MenuItem>().FirstOrDefault(item => (item.Header as string) == "Colour") is { } colour)
+        {
+            // The session's own colour is ticked, not the folder's it may show.
+            foreach (MenuItem choice in colour.Items.OfType<MenuItem>())
+            {
+                choice.IsCheckable = true;
+                choice.IsChecked = string.Equals(choice.Tag as string, session.Colour.Length == 0 ? "none" : session.Colour, StringComparison.Ordinal);
+            }
+        }
+
         MenuItem? moveTo = menu.Items.OfType<MenuItem>().FirstOrDefault(item => (item.Header as string) == "Move to");
         if (moveTo is null)
         {
@@ -1030,6 +1040,31 @@ public partial class SessionDrawer : UserControl
         {
             Duplicate(session);
         }
+    }
+
+    /// <summary>A session's own colour from its row menu; `none` leaves it to its folder.</summary>
+    private void RowColour_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuItem { Tag: string chosen } || RowOf(sender) is not { Session: { } session })
+        {
+            return;
+        }
+
+        string colour = chosen == "none" ? string.Empty : chosen;
+        if (session.Colour == colour)
+        {
+            return;
+        }
+
+        if (!Write([.. _sessions.Select(item => ReferenceEquals(item, session) || string.Equals(item.Name, session.Name, StringComparison.OrdinalIgnoreCase)
+                ? item with { Colour = colour }
+                : item)]))
+        {
+            return;
+        }
+
+        Reload();
+        SelectSession(session.Name);
     }
 
     private void RowDelete_Click(object sender, RoutedEventArgs e)

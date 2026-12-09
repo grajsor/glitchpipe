@@ -262,7 +262,6 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
-                    <Grid>
                     <Border x:Name="Bd"
                             Background="{TemplateBinding Background}"
                             BorderBrush="{TemplateBinding BorderBrush}"
@@ -273,29 +272,6 @@
                                           HorizontalAlignment="Center"
                                           VerticalAlignment="Center" />
                     </Border>
-                    <TextBox Height="3"
-                             VerticalAlignment="Bottom"
-                             HorizontalAlignment="Stretch"
-                             Margin="1,0,1,0"
-                             IsReadOnly="True"
-                             IsHitTestVisible="False"
-                             Focusable="False"
-                             BorderThickness="0"
-                             Background="{Binding View.ColourBrush}"
-                             automation:AutomationProperties.Name="{Binding View.ColourName}"
-                             automation:AutomationProperties.AutomationId="TabColour">
-                        <TextBox.Style>
-                            <Style TargetType="TextBox">
-                                <Setter Property="Visibility" Value="Visible" />
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding View.HasColour}" Value="False">
-                                        <Setter Property="Visibility" Value="Collapsed" />
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </TextBox.Style>
-                    </TextBox>
-                    </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="Bd" Property="Background" Value="{StaticResource RowHover}" />

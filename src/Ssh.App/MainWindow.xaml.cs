@@ -965,7 +965,8 @@ public partial class MainWindow : Window
         TabHostsGrid.Children.Add(view.Element);
         view.PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName == nameof(IAppTab.TabTitle))
+            // The colour mark takes 8 px of the pill, so it lays the strip out again too.
+            if (e.PropertyName is nameof(IAppTab.TabTitle) or nameof(IAppTab.HasColour))
             {
                 RequestStripLayout();
             }

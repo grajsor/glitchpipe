@@ -23,6 +23,14 @@
             <Separator />
             <MenuItem Header="Edit" Click="RowEdit_Click" />
             <MenuItem Header="Duplicate" Click="RowDuplicate_Click" />
+            <MenuItem Header="Colour">
+                <MenuItem Header="none" Tag="none" Click="RowColour_Click" />
+                <MenuItem Header="red" Tag="red" Click="RowColour_Click" />
+                <MenuItem Header="amber" Tag="amber" Click="RowColour_Click" />
+                <MenuItem Header="green" Tag="green" Click="RowColour_Click" />
+                <MenuItem Header="blue" Tag="blue" Click="RowColour_Click" />
+                <MenuItem Header="violet" Tag="violet" Click="RowColour_Click" />
+            </MenuItem>
             <MenuItem Header="Move to" />
             <MenuItem Header="Sort A–Z" Click="RowSortAZ_Click" />
             <MenuItem Header="Sort Z–A" Click="RowSortZA_Click" />
@@ -175,7 +183,7 @@
                                                VerticalAlignment="Center"
                                                ToolTip="{Binding Session.Target}" />
                                     <TextBlock Grid.Column="1"
-                                               Width="4"
+                                               Width="2"
                                                Height="14"
                                                Margin="6,0,0,0"
                                                VerticalAlignment="Center"
@@ -226,7 +234,7 @@
                                                  automation:AutomationProperties.AutomationId="DrawerFolderRenameField" />
                                     </Grid>
                                     <TextBlock Grid.Column="2"
-                                               Width="4"
+                                               Width="2"
                                                Height="14"
                                                Margin="6,0,0,0"
                                                VerticalAlignment="Center"
