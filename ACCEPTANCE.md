@@ -32,7 +32,7 @@ app) is skipped (Inconclusive, with the reason). Once a drag starts, it is
 checked in full. The drags are on the "By hand" list either way.
 
 The whole suite is 1,109 tests (861 unit and live, 233 acceptance, 15 Windows
-RDP); `-Full` runs the 230 acceptance ones.
+RDP); `-Full` runs the 233 acceptance ones.
 
 Without `SSH_ACCEPTANCE=1` they are skipped, so a plain `dotnet test` never
 opens a window. Each test gets its own `known_hosts`, `sessions.json`,
