@@ -606,16 +606,18 @@ main window is made), `xaml-done` (right after the window's
 `InitializeComponent`), `window-built` (just after `new MainWindow`),
 `show-called` (just before `window.Show()`), `loaded` (the window's first
 `Loaded`), `show-returned` (right after `window.Show()`; `loaded` can precede it,
-because `Show()` raises `Loaded`), `crash-notice-done` (right after
-`ShowCrashNotice()` in that `Loaded`), `questions-waited` (after
+because `Show()` raises `Loaded`), `window-shown` (the window's first
+`ContentRendered`; the start's own work begins only here, so the window is
+drawn before its first tab is built), `crash-notice-done` (right after
+`ShowCrashNotice()` in that `ContentRendered`), `questions-waited` (after
 `await WaitForQuestionsAsync()`), `startup-tabs-done` (after
-`await OpenStartupTabsAsync()`), `window-shown` (the window's first
-`ContentRendered`), `first-terminal` (the first terminal control's own window,
-in `SessionView`), `first-idle` (an operation queued at `ApplicationIdle` from
-that `ContentRendered`) and `jumplist-done` (right after
-`JumpListBuilder.Refresh()`), where `ms` counts from the process's own start, so
+`await OpenStartupTabsAsync()`), `first-terminal` (the first terminal control's
+own window, in `SessionView`), `jumplist-done` (right after
+`JumpListBuilder.Refresh()`, at `ApplicationIdle` once the startup tabs have
+begun) and `first-idle` (right after it, in the same idle operation), where
+`ms` counts from the process's own start, so
 a test's first waits can be read against its app starting up. The ones after
-`loaded` can come after `show-returned`, because the handler awaits; with
+`window-shown` can come in another order, because the handler awaits; with
 `SSH_KEY_TRACE` unset not one is written and nothing is measured. It also carries `ui-load`, once a second while the
 trace is on: `ui-load uia-calls=<n> uia-ms=<ms> ui-ms=<ms>` is the UI Automation
 calls answered on the UI thread in that second (how many and how long), and the
@@ -690,7 +692,7 @@ code can already read or replace those files.
 | `SSH_CREDENTIAL_TRACE=<file>` | appends one line per Credential Manager call, naming only the target and the result, never a secret |
 | `SSH_EDIT_DIR=<dir>` | where F4's copies of server files go (`%LOCALAPPDATA%\ssh\edit` otherwise) |
 | `SSH_HOVER_TRACE=<file>` | appends one line per `WM_SETCURSOR` decision over the terminal (the link hover tests) |
-| `SSH_OPEN_EDITOR=<file>` | F4 writes the editor (or `(default)`) and the path to the file instead of starting an editor |
+| `SSH_OPEN_EDITOR=<file>` | F4 writes the editor and the path to the file instead of starting an editor; with no editor set the first word is `(default)`, or `(edit)` / `(notepad)` for a type Windows would run |
 | `SSH_OPEN_FOLDER=<file>` | `Open Folder` appends the path to the file instead of opening Explorer |
 | `SSH_RDP_KNOWN_HOSTS=<file>` | the pinned RDP certificates' file (`rdp_known_hosts` beside `sessions.json` otherwise) |
 | `SSH_WAKE_BROADCAST=<host:port>` | where the wake packet goes (`255.255.255.255:9` otherwise) |

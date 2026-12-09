@@ -123,14 +123,17 @@ public sealed class AppSettingsTests
     }
 
     [TestMethod]
-    public void Settings_round_trip_and_a_bad_file_means_the_defaults()
+    public void Settings_round_trip_and_a_bad_value_keeps_the_rest()
     {
         string path = Path.Combine(Path.GetTempPath(), "ssh-settings-" + Guid.NewGuid().ToString("N") + ".json");
+        string name = Path.GetFileName(path);
+        string badName = name + ".bad";
         string? before = Environment.GetEnvironmentVariable("SSH_SETTINGS");
         Environment.SetEnvironmentVariable("SSH_SETTINGS", path);
         try
         {
             Assert.AreEqual(new AppSettings(), AppSettings.Load(), "no file: the defaults");
+            Assert.IsNull(AppSettings.LoadNotice, "no file: nothing to say");
             Assert.AreEqual("Cascadia Mono", AppSettings.Current.TerminalFont);
             Assert.AreEqual(10, AppSettings.Current.TerminalFontSize);
             Assert.AreEqual(string.Empty, AppSettings.Current.LogFolder, "logs go to Documents\\GlitchPipe logs by default");
@@ -151,6 +154,7 @@ public sealed class AppSettingsTests
             };
             AppSettings.Save(chosen);
             Assert.AreEqual(chosen, AppSettings.Load());
+            Assert.IsNull(AppSettings.LoadNotice, "a saved file is read whole");
             StringAssert.Contains(File.ReadAllText(path), "\"terminalFontSize\": 14");
             StringAssert.Contains(File.ReadAllText(path), "\"editor\": \"C:\\\\Tools\\\\edit.exe\"");
             StringAssert.Contains(File.ReadAllText(path), "\"logFolder\": \"C:\\\\Logs\"");
@@ -162,6 +166,7 @@ public sealed class AppSettingsTests
 
             File.WriteAllText(path, """{ "logFolder": 42, "terminalFont": "Consolas" }""");
             Assert.AreEqual(new AppSettings { TerminalFont = "Consolas" }, AppSettings.Load(), "a wrong-typed log folder reads as the default and the rest stays");
+            Assert.IsNull(AppSettings.LoadNotice, "the log folder's converter reads any value: nothing to say");
 
             Assert.IsTrue(AppSettings.TryValidate(new AppSettings { LogFolder = @"C:\Logs" }, out _), "a drive path is a folder");
             Assert.IsTrue(AppSettings.TryValidate(new AppSettings { LogFolder = @"\\server\share\logs" }, out _), "a UNC path is a folder");
@@ -177,18 +182,42 @@ public sealed class AppSettingsTests
             AppSettings clash = AppSettings.Load();
             Assert.AreEqual("Consolas", clash.TerminalFont, "a key clash keeps the rest of the file");
             Assert.IsFalse(clash.KeyMap.IsChanged(KeyCommand.CloseTab), "and the keys' defaults");
+            Assert.AreEqual(
+                $"{name}: keys not read · its default is in use · the file is kept as {badName}",
+                AppSettings.LoadNotice,
+                "the start names the clashing keys");
             File.WriteAllText(path, """{ "keys": 7, "terminalFont": "Consolas" }""");
             Assert.AreEqual(new AppSettings { TerminalFont = "Consolas" }, AppSettings.Load(), "wrong-typed keys read as none");
+            Assert.IsNull(AppSettings.LoadNotice, "the keys' converter reads any value: nothing to say");
 
-            File.WriteAllText(path, """{ "terminalFont": "Consolas", "terminalFontSize": 99 }""");
-            Assert.AreEqual(new AppSettings(), AppSettings.Load(), "an out-of-range size: the defaults");
+            string outOfRange = """{ "terminalFont": "Consolas", "terminalFontSize": 99 }""";
+            File.WriteAllText(path, outOfRange);
+            Assert.AreEqual(new AppSettings { TerminalFont = "Consolas" }, AppSettings.Load(), "an out-of-range size is the default and the rest stays");
+            Assert.AreEqual(
+                $"{name}: terminalFontSize not read · its default is in use · the file is kept as {badName}",
+                AppSettings.LoadNotice,
+                "the start names the one value");
+            Assert.AreEqual(outOfRange, File.ReadAllText(path + ".bad"), "the file is kept as it was");
+
+            File.WriteAllText(path, """{ "terminalFontSize": "big", "keepAliveSeconds": 4000, "terminalFont": "Consolas" }""");
+            Assert.AreEqual(new AppSettings { TerminalFont = "Consolas" }, AppSettings.Load(), "a wrong-typed and an out-of-range value are defaults and the rest stays");
+            Assert.AreEqual(
+                $"{name}: terminalFontSize, keepAliveSeconds not read · their defaults are in use · the file is kept as {badName}",
+                AppSettings.LoadNotice,
+                "the start names both, the unreadable one first");
+
             File.WriteAllText(path, "not json");
             Assert.AreEqual(new AppSettings(), AppSettings.Load(), "unreadable: the defaults");
+            Assert.AreEqual(
+                $"{name} could not be read · the defaults are in use · the file is kept as {badName}",
+                AppSettings.LoadNotice,
+                "the start says the file was not read");
         }
         finally
         {
             Environment.SetEnvironmentVariable("SSH_SETTINGS", before);
             File.Delete(path);
+            File.Delete(path + ".bad");
             _ = AppSettings.Load();
         }
     }
@@ -227,6 +256,7 @@ public sealed class AppSettingsTests
         {
             Environment.SetEnvironmentVariable("SSH_SETTINGS", before);
             File.Delete(path);
+            File.Delete(path + ".bad");
             _ = AppSettings.Load();
         }
     }

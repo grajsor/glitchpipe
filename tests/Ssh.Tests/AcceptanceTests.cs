@@ -1018,6 +1018,42 @@ public sealed partial class AcceptanceTests
             await page.WaitForAsync("q-18");
             Assert.IsTrue(await page.ContainsAsync("p-16"));
 
+            // The server may set the clipboard (OSC 52) by default, as in Windows
+            // Terminal; with the setting off it is blocked and the status says so.
+            DataObject? beforeOsc = SnapshotClipboard();
+            try
+            {
+                SetClipboardText("before-osc");
+                await page.RunAsync("printf '\\033]52;c;b3NjNTItcHJvYmUtb2s=\\a'; echo sent-$((20+3))");
+                await page.WaitForAsync("sent-23");
+                await AppDriver.WaitAsync(() => ClipboardText() == "osc52-probe-ok", Short, "by default the server's OSC 52 sets the clipboard");
+                Assert.IsFalse(
+                    app.Text("StatusLine").Contains("clipboard write blocked", StringComparison.Ordinal),
+                    "nothing is blocked by default");
+
+                await app.OpenSettingsAsync();
+                Toggle(app, "ServerSetsClipboardCheck");
+                app.Invoke("OkSettingsButton");
+                await AppDriver.WaitAsync(() => !app.IsShown("SettingsCard"), Short, "the settings card closes");
+                await page.ClickAsync(5, 2);
+                SetClipboardText("before-osc");
+                await page.RunAsync("printf '\\033]52;c;b3NjNTItcHJvYmUtb2s=\\a'; echo sent-$((30+3))");
+                await page.WaitForAsync("sent-33");
+                await AppDriver.PauseAsync(700); // A negative window: the clipboard must not change.
+                Assert.AreEqual("before-osc", ClipboardText(), "with the setting off the server's OSC 52 does not reach the clipboard");
+                Assert.IsTrue(
+                    page.Text().Split('\n').Any(line => line.Trim() == "sent-33"),
+                    "the cancelled sequence leaves nothing on the screen before the next output");
+                await AppDriver.WaitAsync(
+                    () => app.Text("StatusLine").Contains("clipboard write blocked", StringComparison.Ordinal),
+                    Short,
+                    "the status line says the clipboard write was blocked");
+            }
+            finally
+            {
+                RestoreClipboard(beforeOsc);
+            }
+
             // Wide characters take two cells. Ask the terminal where the cursor
             // ended up (DSR 6): after W, :, A, two cells for the emoji, B, two
             // for the CJK character and C, it must be on column 10.
@@ -2202,6 +2238,52 @@ public sealed partial class AcceptanceTests
         await app.ChordAsync(0x57, ctrl: true, shift: true);
         await WaitChordAsync(app, () => app.IsShown("ConfirmText"), "Ctrl+Shift+W asks again");
         app.ConfirmCancel();
+        await AppDriver.WaitAsync(() => !app.IsShown("ConfirmText"), Short, "Cancel keeps the tab");
+
+        // Backspace in a key box is no key; a command that had none takes one.
+        await app.OpenSettingsAsync();
+        app.Get("Key_sessions").SetFocus();
+        await app.ChordAsync(0x08);
+        await AppDriver.WaitAsync(() => app.Value("Key_sessions") == "none", Short, "Backspace set the sessions key to none");
+        Assert.IsTrue(app.IsShown("KeyChanged_sessions"), "no key is a change from Shift+Tab");
+        AutomationElement keyList = app.Get("KeyboardScroll");
+        var keyScroll = (ScrollPattern)keyList.GetCurrentPattern(ScrollPattern.Pattern);
+        foreach (double percent in new[] { 0.0, 25.0, 50.0, 75.0, 100.0 })
+        {
+            // Key_settings is far down the list: scroll it into view first.
+            keyScroll.SetScrollPercent(ScrollPattern.NoScroll, percent);
+            await AppDriver.PauseAsync(200);
+            Rect settingsBox = app.Get("Key_settings").Current.BoundingRectangle;
+            if (!settingsBox.IsEmpty && keyList.Current.BoundingRectangle.Contains(settingsBox))
+            {
+                break;
+            }
+        }
+
+        app.Get("Key_settings").SetFocus();
+        await app.ChordAsync(0x53, ctrl: true, shift: true);
+        await AppDriver.WaitAsync(() => app.Value("Key_settings") == "Ctrl+Shift+S", Short, "the field took Ctrl+Shift+S");
+        app.Invoke("OkSettingsButton");
+        await AppDriver.WaitAsync(() => !app.IsShown("SettingsCard"), Short, "the settings card closes");
+        using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SettingsPath)))
+        {
+            JsonElement keys = document.RootElement.GetProperty("keys");
+            Assert.AreEqual(2, keys.EnumerateObject().Count(), $"only the two changed keys are saved: {keys}");
+            Assert.AreEqual("none", keys.GetProperty("sessions").GetString(), "the sessions key is saved as none");
+            Assert.AreEqual("Ctrl+Shift+S", keys.GetProperty("settings").GetString(), "the settings key is saved");
+        }
+
+        await term.ClickAsync(5, 2);
+        await app.ChordAsync(0x09, shift: true);
+        await AppDriver.PauseAsync(500); // A negative window: the drawer must not open.
+        Assert.IsFalse(app.IsShown("SessionDrawer"), "Shift+Tab is the shell's again");
+        await app.ChordAsync(0x53, ctrl: true, shift: true);
+        await WaitChordAsync(app, () => app.IsShown("SettingsCard"), "Ctrl+Shift+S opened Settings");
+        app.Invoke("CancelSettingsButton");
+        await AppDriver.WaitAsync(() => !app.IsShown("SettingsCard"), Short, "Cancel closes the card");
+        (IntPtr menu, _, _) = await TabMenuAsync(app);
+        Assert.AreEqual("Ctrl+Shift+S", (await app.WaitMenuItemAsync("Settings", Short)).Current.AcceleratorKey, "the tab menu names the new key");
+        await CloseTabMenuAsync(app, menu);
     }
 
     /// <summary>A chord's wait, with what the chord saw in the timeout.</summary>
@@ -2401,6 +2483,24 @@ public sealed partial class AcceptanceTests
         {
             await AppDriver.PauseAsync(1000);
             Assert.IsFalse(app.IsShown("ConfirmText"), "the same report is noticed only once");
+        }
+
+        // A settings file with one bad value: the start says what was not
+        // read, keeps the file aside, and the rest of it is in use.
+        File.WriteAllText(Path.Combine(_directory, "settings.json"), """{ "terminalFontSize": 99, "terminalFont": "Consolas" }""");
+        await using (AppDriver app = await StartAsync(noticeEnv))
+        {
+            await AppDriver.WaitAsync(() => app.IsShown("ConfirmText"), Short, "the settings notice");
+            Assert.AreEqual(
+                "settings.json: terminalFontSize not read · its default is in use · the file is kept as settings.json.bad",
+                app.Text("ConfirmText"),
+                "the notice names the value that was not read");
+            Assert.IsFalse(app.IsShown("ConfirmCancelButton"), "a notice has one action");
+            await app.EscapeAsync();
+            await AppDriver.WaitAsync(() => !app.IsShown("ConfirmText"), Short, "Escape dismisses the settings notice");
+            Assert.IsTrue(File.Exists(Path.Combine(_directory, "settings.json.bad")), "the file is kept beside it");
+            await app.OpenSettingsAsync();
+            Assert.AreEqual("Consolas", app.ComboSelection("TerminalFontCombo"), "the rest of the file is kept");
         }
     }
 

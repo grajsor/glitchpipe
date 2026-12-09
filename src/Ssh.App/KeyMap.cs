@@ -2,7 +2,7 @@ using System.Windows.Input;
 
 namespace Ssh.App;
 
-/// <summary>Every command that has a key (PLAN.md 5, the Keyboard page).</summary>
+/// <summary>Every command on the Keyboard page, with a key or none (PLAN.md 5).</summary>
 public enum KeyCommand
 {
     Sessions,
@@ -23,6 +23,14 @@ public enum KeyCommand
     ZoomOut,
     ZoomOutNumpad,
     ZoomReset,
+    SelectAll,
+    Forwards,
+    Files,
+    LogToFile,
+    ResetTerminal,
+    EditSession,
+    InputToAllTabs,
+    Settings,
     DrawerFilter,
     DrawerEdit,
     DrawerDelete,
@@ -78,6 +86,14 @@ public static class KeyCommands
         new(KeyCommand.ZoomOut, KeyPlace.Everywhere, "zoomOut", "zoom out", new(ModifierKeys.Control, Key.OemMinus)),
         new(KeyCommand.ZoomOutNumpad, KeyPlace.Everywhere, "zoomOutNumpad", "zoom out, numpad", new(ModifierKeys.Control, Key.Subtract)),
         new(KeyCommand.ZoomReset, KeyPlace.Everywhere, "zoomReset", "zoom back", new(ModifierKeys.Control, Key.D0)),
+        new(KeyCommand.SelectAll, KeyPlace.Everywhere, "selectAll", "select all", KeyChord.None),
+        new(KeyCommand.Forwards, KeyPlace.Everywhere, "forwards", "forwards", KeyChord.None),
+        new(KeyCommand.Files, KeyPlace.Everywhere, "files", "files (sftp)", KeyChord.None),
+        new(KeyCommand.LogToFile, KeyPlace.Everywhere, "logToFile", "log to file", KeyChord.None),
+        new(KeyCommand.ResetTerminal, KeyPlace.Everywhere, "resetTerminal", "reset screen", KeyChord.None),
+        new(KeyCommand.EditSession, KeyPlace.Everywhere, "editSession", "edit session", KeyChord.None),
+        new(KeyCommand.InputToAllTabs, KeyPlace.Everywhere, "inputToAllTabs", "send to all tabs", KeyChord.None),
+        new(KeyCommand.Settings, KeyPlace.Everywhere, "settings", "settings", KeyChord.None),
         new(KeyCommand.DrawerFilter, KeyPlace.Drawer, "drawerFilter", "filter", new(ModifierKeys.Control, Key.F)),
         new(KeyCommand.DrawerEdit, KeyPlace.Drawer, "drawerEdit", "edit or rename", new(ModifierKeys.None, Key.F2)),
         new(KeyCommand.DrawerDelete, KeyPlace.Drawer, "drawerDelete", "delete", new(ModifierKeys.None, Key.Delete)),
@@ -138,9 +154,11 @@ public sealed class KeyMap
 
     public bool IsChanged(KeyCommand command) => _changed.ContainsKey(command);
 
-    /// <summary>The key as the page and the menus show it; <c>Alt+1…9</c> for go to tab.</summary>
+    /// <summary>The key as the menus show it; <c>Alt+1…9</c> for go to tab; empty for a command with no key.</summary>
     public string Text(KeyCommand command) =>
-        command == KeyCommand.GoToTab ? $"{this[command]}+1…9" : this[command].ToString();
+        this[command].IsNone ? string.Empty
+        : command == KeyCommand.GoToTab ? $"{this[command]}+1…9"
+        : this[command].ToString();
 
     /// <summary>A WPF key press is this command's (go to tab: its modifiers with a digit).</summary>
     public bool Matches(KeyCommand command, KeyEventArgs e)
@@ -211,6 +229,12 @@ public sealed class KeyMap
             }
 
             KeyChord chord = map[info.Command];
+            if (chord.IsNone)
+            {
+                // No key is always allowed, and it clashes with nothing.
+                continue;
+            }
+
             if (Never(info, chord) is { } never)
             {
                 return (info.Command, $"{info.Label}: {never} is never a command's key");
@@ -240,7 +264,9 @@ public sealed class KeyMap
         return null;
     }
 
+    /// <summary>Go to tab's modifiers with 1–9; never when it has no key, or plain digits would switch tabs.</summary>
     private bool IsGoToTab(Key key, ModifierKeys modifiers) =>
+        !this[KeyCommand.GoToTab].IsNone &&
         key is >= Key.D1 and <= Key.D9 && (modifiers & KeyChord.Used) == this[KeyCommand.GoToTab].Modifiers;
 
     /// <summary>The key two commands share, as the message names it; null when they share none.</summary>
@@ -248,6 +274,11 @@ public sealed class KeyMap
     {
         KeyChord a = map[one];
         KeyChord b = map[two];
+        if (a.IsNone || b.IsNone)
+        {
+            return null;
+        }
+
         if (one == KeyCommand.GoToTab || two == KeyCommand.GoToTab)
         {
             (KeyChord goTo, KeyChord other) = one == KeyCommand.GoToTab ? (a, b) : (b, a);
@@ -265,7 +296,8 @@ public sealed class KeyMap
         }
 
         return chord.Key == Key.None || KeyChord.IsModifierKey(chord.Key) || chord.Key == Key.Escape ||
-            (chord.Modifiers == ModifierKeys.Alt && chord.Key is Key.F4 or Key.Space)
+            (chord.Modifiers == ModifierKeys.Alt && chord.Key is Key.F4 or Key.Space) ||
+            (chord.Modifiers == ModifierKeys.None && chord.Key == Key.Back)
             ? chord.ToString()
             : null;
     }

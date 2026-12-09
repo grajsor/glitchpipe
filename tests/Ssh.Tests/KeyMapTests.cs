@@ -24,8 +24,8 @@ public sealed class KeyMapTests
         Assert.AreEqual(Chord("F5"), defaults[KeyCommand.FileCopy]);
         Assert.AreEqual(new KeyChord(ModifierKeys.Control, Key.OemPlus), defaults[KeyCommand.ZoomIn]);
         Assert.AreEqual("Alt+1…9", defaults.Text(KeyCommand.GoToTab));
-        Assert.HasCount(35, KeyCommands.All);
-        Assert.HasCount(35, KeyCommands.All.Select(info => info.Name).Distinct(StringComparer.OrdinalIgnoreCase));
+        Assert.HasCount(43, KeyCommands.All);
+        Assert.HasCount(43, KeyCommands.All.Select(info => info.Name).Distinct(StringComparer.OrdinalIgnoreCase));
         Assert.HasCount(Enum.GetValues<KeyCommand>().Length, KeyCommands.All, "every command is listed once");
         Assert.IsTrue(KeyCommands.All.Select((info, at) => (int)info.Command == at).All(inOrder => inOrder), "listed in the enum's order");
 
@@ -33,6 +33,26 @@ public sealed class KeyMapTests
         Assert.AreEqual(new KeyChord(ModifierKeys.Control, Key.OemPlus), Chord("Ctrl+Plus"));
         Assert.AreEqual("Ctrl+Plus", Chord("Ctrl+OemPlus").ToString());
         Assert.AreEqual("Ctrl+Minus", Chord("Ctrl+Minus").ToString());
+
+        // A command may have no key: none, read in any case and written back.
+        Assert.IsTrue(KeyMap.Defaults[KeyCommand.Settings].IsNone, "settings has no key by default");
+        Assert.AreEqual(string.Empty, KeyMap.Defaults.Text(KeyCommand.Settings), "a command without a key shows nothing");
+        Assert.AreEqual(KeyChord.None, Chord("none"), "none reads as no key");
+        Assert.AreEqual(KeyChord.None, Chord("None"), "in any case");
+        Assert.AreEqual("none", KeyChord.None.ToString(), "and is written none");
+        Assert.AreEqual(new KeyChord(ModifierKeys.Control, Key.Back), Chord("Ctrl+Backspace"), "Backspace is read by that name");
+        Assert.AreEqual("Ctrl+Backspace", new KeyChord(ModifierKeys.Control, Key.Back).ToString(), "and written by it");
+
+        KeyMap noSessions = KeyMap.Read(new Dictionary<string, string> { ["sessions"] = "none" });
+        Assert.IsTrue(noSessions.IsChanged(KeyCommand.Sessions), "none is a change from Shift+Tab");
+        Assert.AreEqual("none", noSessions.Write()["sessions"], "and is written as none");
+        Assert.IsFalse(noSessions.Matches(KeyCommand.Sessions, 0x09, ModifierKeys.Shift), "Shift+Tab is no longer the drawer's");
+        Assert.IsFalse(noSessions.IsEverywhere(0x09, ModifierKeys.Shift), "so a terminal keeps it");
+        Assert.AreEqual(string.Empty, noSessions.Text(KeyCommand.Sessions), "the drawer's key shows nothing");
+        KeyMap noGoTo = KeyMap.Read(new Dictionary<string, string> { ["goToTab"] = "none" });
+        Assert.IsFalse(noGoTo.Matches(KeyCommand.GoToTab, 0x31, ModifierKeys.None), "a plain digit never switches tabs");
+        Assert.IsFalse(noGoTo.Matches(KeyCommand.GoToTab, 0x31, ModifierKeys.Alt), "nor Alt with one, once go to tab has no key");
+        Assert.AreEqual(string.Empty, noGoTo.Text(KeyCommand.GoToTab), "go to tab without a key shows nothing");
 
         // settings.json keeps only the changed keys.
         KeyMap changed = KeyMap.Read(new Dictionary<string, string> { ["closeTab"] = "Ctrl+Shift+Q" });
@@ -75,5 +95,16 @@ public sealed class KeyMapTests
             "go to tab 1–9: Ctrl+5 is already zoom back",
             KeyMap.Problem(Change((KeyCommand.ZoomReset, "Ctrl+5"), (KeyCommand.GoToTab, "Ctrl"))),
             "Ctrl+5 for zoom back and Ctrl with a digit for the tabs clash");
+
+        // No key is always allowed and clashes with nothing; Backspace alone is never a key.
+        Assert.IsNull(KeyMap.Problem(new Dictionary<KeyCommand, KeyChord> { [KeyCommand.Sessions] = KeyChord.None }), "the drawer without a key");
+        Assert.IsNull(
+            KeyMap.Problem(new Dictionary<KeyCommand, KeyChord> { [KeyCommand.Sessions] = KeyChord.None, [KeyCommand.CloseTab] = KeyChord.None }),
+            "two commands without a key do not clash");
+        Assert.IsNull(KeyMap.Problem(new Dictionary<KeyCommand, KeyChord> { [KeyCommand.GoToTab] = KeyChord.None }), "go to tab without a key");
+        Assert.AreEqual("copy: Backspace is never a command's key", KeyMap.Problem(Change((KeyCommand.FileCopy, "Backspace"))));
+        Assert.IsNull(KeyMap.Problem(Change((KeyCommand.Settings, "Ctrl+Shift+S"))), "a key for a command that had none");
+        Assert.AreEqual("settings: Ctrl+Shift+T is already new tab", KeyMap.Problem(Change((KeyCommand.Settings, "Ctrl+Shift+T"))));
+        Assert.AreEqual("settings: needs Ctrl or Alt, or it would take typing", KeyMap.Problem(Change((KeyCommand.Settings, "S"))));
     }
 }

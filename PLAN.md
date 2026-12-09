@@ -1427,13 +1427,14 @@ that, which scrolls. `Ctrl+Tab` and `Ctrl+Shift+Tab` move to the
 next and previous page, wrapping; a Save with a refused value selects that
 value's page, focuses its field and shows the message.
 
-**Keyboard:** every command that has a key, under `EVERYWHERE` (the window's
+**Keyboard:** every command that has a key, and the tab menu's commands that
+have none by default, under `EVERYWHERE` (the window's
 keys: they work in a terminal, the file tab and the drawer, and win over a
 place's own key), `SESSIONS DRAWER`, `FILE TAB`, `FIND BAR` and `PASTE BOX`:
 
 | Place | Commands (setting name, default) |
 |---|---|
-| everywhere | sessions (`sessions`, Shift+Tab), new tab (`newTab`, Ctrl+Shift+T), close tab (`closeTab`, Ctrl+Shift+W), duplicate tab (`duplicateTab`, Ctrl+Shift+D), next tab (`nextTab`, Ctrl+Tab), previous tab (`previousTab`, Ctrl+Shift+Tab), go to tab 1–9 (`goToTab`, Alt), move tab left / right (`moveTabLeft`, `moveTabRight`, Ctrl+Shift+PageUp / PageDown), find (`find`, Ctrl+Shift+F), copy (`copy`, Ctrl+Shift+C), paste (`paste`, Ctrl+Shift+V), second paste (`pasteAlso`, Shift+Insert), zoom in (`zoomIn`, Ctrl+Plus; Shift may be added), zoom in, numpad (`zoomInNumpad`, Ctrl+Add), zoom out (`zoomOut`, Ctrl+Minus), zoom out, numpad (`zoomOutNumpad`, Ctrl+Subtract), zoom back (`zoomReset`, Ctrl+0; with Ctrl+0 the numpad's 0 too) |
+| everywhere | sessions (`sessions`, Shift+Tab), new tab (`newTab`, Ctrl+Shift+T), close tab (`closeTab`, Ctrl+Shift+W), duplicate tab (`duplicateTab`, Ctrl+Shift+D), next tab (`nextTab`, Ctrl+Tab), previous tab (`previousTab`, Ctrl+Shift+Tab), go to tab 1–9 (`goToTab`, Alt), move tab left / right (`moveTabLeft`, `moveTabRight`, Ctrl+Shift+PageUp / PageDown), find (`find`, Ctrl+Shift+F), copy (`copy`, Ctrl+Shift+C), paste (`paste`, Ctrl+Shift+V), second paste (`pasteAlso`, Shift+Insert), zoom in (`zoomIn`, Ctrl+Plus; Shift may be added), zoom in, numpad (`zoomInNumpad`, Ctrl+Add), zoom out (`zoomOut`, Ctrl+Minus), zoom out, numpad (`zoomOutNumpad`, Ctrl+Subtract), zoom back (`zoomReset`, Ctrl+0; with Ctrl+0 the numpad's 0 too), select all (`selectAll`, no key), forwards (`forwards`, no key), files (sftp) (`files`, no key), log to file (`logToFile`, no key), reset screen (`resetTerminal`, no key), edit session (`editSession`, no key), send to all tabs (`inputToAllTabs`, no key), settings (`settings`, no key) |
 | sessions drawer | filter (`drawerFilter`, Ctrl+F), edit or rename (`drawerEdit`, F2), delete (`drawerDelete`, Delete) |
 | file tab | rename (`fileRename`, F2), edit (`fileEdit`, F4), copy (`fileCopy`, F5), move (`fileMove`, F6), new folder (`fileNewFolder`, F7), delete (`fileDelete`, F8), read again (`fileReload`, Ctrl+R), mark a row (`fileMark`, Insert), other pane (`fileOtherPane`, Tab), to the panes (`filePanes`, Ctrl+Up), to command line (`fileCommandLine`, Ctrl+Down) |
 | find bar | find next (`findNext`, Enter), find previous (`findPrevious`, Shift+Enter) |
@@ -1447,21 +1448,28 @@ modifiers is the command's key; Tab, Escape and Enter alone keep their work,
 and a modifier alone waits (so Shift+Tab and Ctrl+Tab are keys there, not a
 move back or to the next page). Go to tab takes the modifiers of a press with a
 digit (Alt+5 sets `Alt`), shown `Alt+1…9`; a press without a digit says
-`go to tab 1–9: press its keys with a digit, as Alt+5`. A changed row has a
+`go to tab 1–9: press its keys with a digit, as Alt+5`. Backspace alone sets
+no key, shown `none` (`Dim` when it is the default); any command may have
+none, go to tab too, and a command without a key is never the app's: its key
+reaches the shell. A changed row has a
 6 px `Acc` dot before its box and its key in `Acc`. `Put back every key`,
 under the list, puts every default back; it and `↺` write nothing until Apply
 or OK, and `Defaults` puts the keys back too. Navigation keys are not on the
 page and keep their meaning: Escape, Enter in forms, the arrows, Backspace,
 Home/End, the Page keys in the panes, Tab in forms and the command line's Tab,
 typing to jump to a name, Ctrl and Shift selecting rows, Alt+Up/Down moving a
-drawer row; so are the mouse's (Ctrl+wheel, right-click paste).
+drawer row; so are the mouse's (Ctrl+wheel, right-click paste). The eight tab
+menu commands act on the active tab as its menu item does, and only when that
+item would be enabled; outside a form, and once per press. Their key is the
+app's even when the item would be greyed, so it never reaches the shell.
 
 The rules, checked at each press, first broken rule shown under the page at
 once in `Bad`, its row's key in `Bad`; Apply and OK refuse while one stands
 and select the Keyboard page:
 
-- **never:** Escape, Alt+F4, Alt+Space, a modifier alone —
-  `<label>: <key> is never a command's key`;
+- **never:** Escape, Alt+F4, Alt+Space, Backspace alone, a modifier alone —
+  `<label>: <key> is never a command's key`; `none` is always allowed and
+  clashes with nothing;
 - **typing:** an everywhere key may not be printable without Ctrl or Alt, nor a
   key without modifiers except an F key; any other place's key may not be
   printable without Ctrl or Alt; go to tab needs Ctrl or Alt —
@@ -1474,8 +1482,10 @@ and select the Keyboard page:
 
 Every place that names a key names the current one: the drawer button's and
 `+`'s tooltips, the tab menu's shortcut texts, the drawer's row menus, the
-file tab's key row (`<key> Copy`) and its row menu. A key moved away from is
-no longer the app's: from a terminal it reaches the shell again.
+file tab's key row (`<key> Copy`) and its row menu. A command with no key shows
+nothing there: `saved sessions`, `Copy`, a menu item without shortcut text. A
+key moved away from is no longer the app's: from a terminal it reaches the
+shell again.
 
 **Startup:** `CONNECT AT STARTUP` lists the startup sessions in the order their
 tabs open (left to right; the last is active), each as its name or
@@ -1503,22 +1513,34 @@ to `%APPDATA%\ssh\settings.json`:
 | `logFolder` | (empty) | where session logs are written; empty is `Documents\GlitchPipe logs`, made at the first log; a wrong-typed value reads as empty and the rest of the file is kept; a character Windows cannot use is refused on save |
 | `logTimestamps` | false | whether each log line starts with the time its first character arrived |
 | `reopenTabs` | false | reopen the tabs recorded in `tabs.json` after the startup sessions (3.6); the file is kept either way |
-| `keys` | (empty) | the Keyboard page's changed keys only, setting name → key, e.g. `{ "closeTab": "Ctrl+Shift+Q" }`, so a default changed later still reaches everyone who did not change it; a key is written `Ctrl+Alt+Shift+Key` in that order (a digit as `1`, `Plus` and `Minus` for the main row's, `Enter`, `PageUp`/`PageDown`, else WPF's key name; go to tab's is modifiers only, `Alt`); an unknown name or an unreadable key is dropped, keys that still break a rule together are all dropped, and the rest of the file loads; a refused key on save says `keys: <the page's message>` |
+| `keys` | (empty) | the Keyboard page's changed keys only, setting name → key, e.g. `{ "closeTab": "Ctrl+Shift+Q" }`, so a default changed later still reaches everyone who did not change it; a key is written `Ctrl+Alt+Shift+Key` in that order (a digit as `1`, `Plus` and `Minus` for the main row's, `Enter`, `PageUp`/`PageDown`, `Backspace`, else WPF's key name; go to tab's is modifiers only, `Alt`; `none` is no key); an unknown name or an unreadable key is dropped, keys that still break a rule together are all dropped, and the rest of the file loads; a refused key on save says `keys: <the page's message>` |
 | `keepAliveSeconds` | 30 | 0–3600, 0 off |
 | `compression` | false | |
 | `wakeProgram` | (empty) | a program that wakes a host (gowake); it gets `-mac`, `-check-host`, `-check-port` and `-skip-check`; empty sends the packet on this network |
-| `editor` | (empty) | the program a server file opens in with `F4 Edit`; empty opens it in Windows' app for its type, and in Notepad when there is none (7.1) |
+| `editor` | (empty) | the program a server file opens in with `F4 Edit`; empty opens it in Windows' app for its type, and in Notepad when there is none; a type Windows would run is edited (its `edit` action, else Notepad), never run (7.1) |
 | `wordDelimiters` | SecureCRT's: every printable ASCII character but letters, digits and `_` | at most 100 printable characters; whitespace always ends a word |
 | `clickDriftPixels` | 5 | pixels the pointer may move between a press and its release, or a double-click's two presses, and still count as a click; 0–50 |
 | `rightClickPastes` | true | a plain right-click pastes (`Shift`+right-click always does) when nothing is selected; off means only `Shift`+right-click does; a press on a marked selection clears it first |
 | `editMultiLinePaste` | true | a paste with a line break opens the paste box first |
+| `serverSetsClipboard` | true | a program on the server may set the clipboard with OSC 52, as in Windows Terminal (how tmux and vim copy to this PC); off cancels the sequence and the status line says ` · clipboard write blocked` (6) |
 | `scrollbackLines` | 10,000 | history lines for terminals created after saving; 1,000–32,000 (the control keeps 32,767 rows including the visible ones), open tabs keep theirs; a stored larger value loads as 32,000 |
 | `scrollToBottomOnInput` | true | a typed key or a paste jumps to the bottom; applies to every tab at once |
 
-A number outside its range in `settings.json`, or a file that does not parse,
-means the defaults for every setting (a `scrollbackLines` above the cap is the
-one exception: it loads as the cap). An unknown word in a choice setting reads
-as that setting's default and keeps the rest of the file, as its row says.
+A value in `settings.json` that cannot be read (a wrong type) or breaks its
+rule (a number outside its range) is that setting's default, and the rest of
+the file is kept (a `scrollbackLines` above the cap is the one exception: it
+loads as the cap, and nothing is said). A file that is not a JSON object, is
+over 256 KiB or cannot be opened means the defaults for every setting. Either
+way the start shows one notice with `Open Folder`, at every start until a save
+from Settings rewrites the file, and copies the file to `settings.json.bad`
+beside it (replacing an older one): `settings.json: terminalFontSize not read ·
+its default is in use · the file is kept as settings.json.bad`; with several,
+`settings.json: terminalFontSize, keepAliveSeconds not read · their defaults
+are in use · …` (the unreadable ones first, in the file's order); for the whole
+file, `settings.json could not be read · the defaults are in use · …`; without
+the ` · the file is kept as …` clause when the copy fails. An unknown word in a
+choice setting reads as that setting's default and keeps the rest of the file,
+as its row says, with no notice.
 
 The window's normal bounds and maximized state live in
 `%APPDATA%\ssh\window.json`, not in `settings.json`: they are state, not a
@@ -1543,9 +1565,8 @@ next connection. `Apply` stays open; `OK` does the same and closes the dialog.
 saves them. `Cancel`, Escape and the dialog's × close it without saving, as does
 closing the main window; a click in the main window cannot, since the modal
 disables it. The keyboard starts on the first field of the page that shows and
-goes back to the active terminal when the dialog closes. A missing or invalid
-file means the
-defaults.
+goes back to the active terminal when the dialog closes. A missing file means
+the defaults; a bad one, as above.
 
 ## 6. Terminal
 
@@ -1648,11 +1669,21 @@ defaults.
   text Enter adds a line and `Ctrl+Enter` pastes. A click in the terminal,
   another tab or the window losing focus cancels it too. It is a popup, so it
   can sit over the native terminal.
+- **The server may set the clipboard** (OSC 52), as in Windows Terminal: it
+  is how tmux and vim copy to this PC. With Settings' `let the server set the
+  clipboard` (`serverSetsClipboard`) off it may not: the app follows the
+  server's output as the control's parser does (`ClipboardGuard`) and puts CAN
+  in place of the `;` that makes a sequence an OSC 52, so the control cancels
+  it; the rest of that sequence is dropped and every other byte reaches the
+  control as it came. The status line then warns ` · clipboard write blocked`
+  until the next connection or until the setting is turned on again. A new
+  connection starts the guard over, so one that broke in the middle of such a
+  sequence does not swallow the next one's first lines.
 - **Mouse** is reported to programs that ask (tmux, vim, htop), SGR or
   legacy encoding.
 - **Status line:** `connected · <host>`, or `<host>:<port>` when the port is
   not 22, then any warnings (`env not accepted`, `fwd failed`, agent/X11
-  refused, an exposed forward), then details (`zlib`, active forwards, the
+  refused, an exposed forward, `clipboard write blocked`), then details (`zlib`, active forwards, the
   `via jump`/`via proxy` wording, `logging`). The `ToolTip` and UI Automation
   `HelpText` add the key exchange, cipher, host-key algorithm with the **full**
   fingerprint, terminal type and grid size, then the refusal reasons; the
@@ -1884,6 +1915,11 @@ it. The drawer's filter waits
   (`--drawer`), `Quick Connect` (`--new`) and the five latest connected saved
   sessions, newest first, each with its quoted name as the argument; a
   session the user removes stays out until it is connected again.
+- **The window comes first:** at start the window is drawn before anything is
+  put in it. The crash notice, the startup tabs (or the drawer or the
+  connection dialog) and the jump list's refresh begin after its first
+  drawing; what a second start hands over in that moment waits for the startup
+  tabs.
 
 ### 7.1 The file tab
 
@@ -1962,7 +1998,11 @@ throughout.
 **Editing:** `F4 Edit` (or `Edit` in the row menu) on a server file copies it
 to `<root>\<8 hex>\<name>` (`SSH_EDIT_DIR`, else `%LOCALAPPDATA%\ssh\edit`), one
 folder per file, opens it in the editor from Settings (5, `editor`) — Windows'
-app for the type when that is empty, Notepad when Windows has none — and says
+app for the type when that is empty, Notepad when Windows has none; a type
+Windows would run instead (a program, a script, a shortcut, an installer: the
+types in `PATHEXT` and the ones Windows lists as dangerous to open) is never
+opened that way, here or in the local pane: its `edit` action is used, or
+Notepad when it has none — and says
 `editing <name> · each save goes back to <host>`. Every save is uploaded back
 through the tab's copy queue, with V6's safe replace, half a second after the
 copy goes quiet; one upload at a time, and a save during one starts one more, so

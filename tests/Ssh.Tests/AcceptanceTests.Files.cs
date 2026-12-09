@@ -340,7 +340,18 @@ public sealed partial class AcceptanceTests
             await console.WaitForAsync("put down.txt: 1 copied", TimeSpan.FromSeconds(30));
 
             await console.TypeAsync("rm down.txt\r");
-            await AppDriver.WaitAsync(() => !HasRow(app, "RemoteFiles", "down.txt"), TimeSpan.FromSeconds(30), "rm removes the row");
+            try
+            {
+                await AppDriver.WaitAsync(() => !HasRow(app, "RemoteFiles", "down.txt"), TimeSpan.FromSeconds(30), "rm removes the row");
+            }
+            catch (TimeoutException ex)
+            {
+                // What the command line shows says whether rm ran, was refused or is still waiting (2026-12-09).
+                string[] lines = console.Text().Split('\n');
+                throw new TimeoutException(
+                    $"{ex.Message}; the command line's last lines: {string.Join(" | ", lines.Where(line => line.Length > 0).TakeLast(8))}; status: {VisibleStatus(app)}",
+                    ex);
+            }
 
             await console.TypeAsync("exit\r");
             await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "exit closes the tab");
@@ -727,7 +738,7 @@ public sealed partial class AcceptanceTests
         string folder = $"/tmp/acc-edit-{Guid.NewGuid():N}";
         string name = $"acc-edit-{Guid.NewGuid():N}.txt";
         string opened = Path.Combine(_directory, "opened.txt");
-        await page.RunAsync($"mkdir -p '{folder}' && printf before > '{folder}/{name}' && printf 'cre%s\n' ated");
+        await page.RunAsync($"mkdir -p '{folder}' && printf before > '{folder}/{name}' && printf 'echo hi' > '{folder}/run.bat' && printf 'cre%s\n' ated");
         await page.WaitForAsync("created", TimeSpan.FromSeconds(10));
         await OpenFilesTabAsync(app);
         app.SetValue("RemotePath", folder);
@@ -739,6 +750,15 @@ public sealed partial class AcceptanceTests
         await app.KeyAsync(0x73); // F4
         await AppDriver.WaitAsync(() => File.Exists(opened) && File.ReadAllText(opened).Length > 0, Short, "the editor opens");
         string copy = File.ReadAllLines(opened)[0].Split('\t')[1];
+        Assert.AreEqual("(default)", File.ReadAllLines(opened)[0].Split('\t')[0], "a text file opens as Windows has it");
+
+        // A type Windows would run is edited, never opened (PLAN.md 7.1).
+        await AppDriver.WaitAsync(() => HasRow(app, "RemoteFiles", "run.bat"), Short, "the script in the pane");
+        SelectRow(app, "RemoteFiles", "run.bat");
+        await app.KeyAsync(0x73); // F4
+        await AppDriver.WaitAsync(() => File.ReadAllLines(opened).Length >= 2, Short, "the script opens too");
+        string how = File.ReadAllLines(opened)[1].Split('\t')[0];
+        Assert.IsTrue(how is "(edit)" or "(notepad)", $"a script from the server is edited, never run: {how}");
 
         relay.Drop();
         await AppDriver.WaitAsync(

@@ -792,10 +792,12 @@ column (130 for the text, one line in the interface font, so labels stay
 short: `second paste`, `to command line`), the changed row's 6 px round `Acc`
 dot 4 px before the value edge, then the key in a read-only box across the
 whole value column, the key left in it (`Ctrl+Alt+Shift+Key`; `Alt+1…9` for
-go to tab). Inside the box at its right end: `press the new key` (11 px,
-`Dim`) while the box has the keyboard, and `↺` (`Button.Small`, 20 high) on a
-changed row. The key is `Fg`, `Acc` when changed and `Bad` on the row whose
-key breaks a rule; the reason is the footer's message line.
+go to tab; `none` for a command with no key). Inside the box at its right end:
+`press the new key` (11 px, `Dim`) while the box has the keyboard, and `↺`
+(`Button.Small`, 20 high) on a changed row; Backspace alone in the box sets
+`none` (its tooltip says so). The key is `Fg`, `Dim` for an unchanged `none`,
+`Acc` when changed and `Bad` on the row whose key breaks a rule; the reason is
+the footer's message line.
 
 ```
 EVERYWHERE

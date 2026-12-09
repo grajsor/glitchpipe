@@ -1,19 +1,39 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows;
 
 namespace Ssh.App;
 
+/// <summary>How a file is opened when Settings names no editor (PLAN.md 7.1).</summary>
+public enum EditorAction
+{
+    /// <summary>Windows' app for the type; Notepad when it has none.</summary>
+    Default,
+
+    /// <summary>The type's own <c>edit</c> action: a type Windows would otherwise run.</summary>
+    Edit,
+
+    /// <summary>Notepad: a type Windows would run, with no <c>edit</c> action.</summary>
+    Notepad,
+}
+
 /// <summary>
 /// Starts the editor a server file opens in (PLAN.md 5, 7.1): the program from
 /// Settings, else Windows' app for the type, and Notepad when Windows has none.
-/// With <c>SSH_OPEN_EDITOR</c> set the call is written to that file instead and
+/// A type Windows would run (a script, a program, a shortcut) is never opened
+/// that way: its <c>edit</c> action is used, or Notepad. With
+/// <c>SSH_OPEN_EDITOR</c> set the call is written to that file instead and
 /// nothing starts, so a test sees exactly what the app asked for.
 /// </summary>
 public static class EditorLauncher
 {
-    /// <summary>The test seam: <c>&lt;editor or (default)&gt;\t&lt;path&gt;</c> per call, one per line.</summary>
+    /// <summary>
+    /// The test seam: <c>&lt;editor&gt;\t&lt;path&gt;</c> per call, one per line;
+    /// without an editor the first word is <c>(default)</c>, <c>(edit)</c> or
+    /// <c>(notepad)</c>.
+    /// </summary>
     public const string SeamVariable = "SSH_OPEN_EDITOR";
 
     /// <summary>Windows' "no association" for a shell execute of a file.</summary>
@@ -27,11 +47,65 @@ public static class EditorLauncher
         if (Environment.GetEnvironmentVariable(SeamVariable) is { Length: > 0 } seam)
         {
             string editor = AppSettings.Current.Editor.Trim();
-            File.AppendAllText(seam, $"{(editor.Length > 0 ? editor : "(default)")}\t{path}\n");
+            string word = editor.Length > 0
+                ? editor
+                : ActionFor(path) switch
+                {
+                    EditorAction.Edit => "(edit)",
+                    EditorAction.Notepad => "(notepad)",
+                    _ => "(default)",
+                };
+            File.AppendAllText(seam, $"{word}\t{path}\n");
             return;
         }
 
         _ = Task.Run(() => Start(path, failed));
+    }
+
+    /// <summary>How <paramref name="path"/> opens with no editor set, on this PC.</summary>
+    public static EditorAction ActionFor(string path) => ActionFor(path, Runs, HasEditVerb);
+
+    /// <summary>
+    /// The rule itself: a type Windows runs is edited, never opened; every
+    /// other type opens as Windows has it.
+    /// </summary>
+    public static EditorAction ActionFor(string path, Func<string, bool> runs, Func<string, bool> hasEditVerb)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(runs);
+        ArgumentNullException.ThrowIfNull(hasEditVerb);
+        string extension = Path.GetExtension(path);
+        if (extension.Length == 0 || !runs(extension))
+        {
+            return EditorAction.Default;
+        }
+
+        return hasEditVerb(path) ? EditorAction.Edit : EditorAction.Notepad;
+    }
+
+    /// <summary>
+    /// Whether opening a file of this type runs it: a type in <c>PATHEXT</c>,
+    /// or one Windows itself lists as dangerous to open (programs, scripts,
+    /// shortcuts, installers).
+    /// </summary>
+    public static bool Runs(string extension)
+    {
+        ArgumentNullException.ThrowIfNull(extension);
+        string[] pathExt = (Environment.GetEnvironmentVariable("PATHEXT") ?? string.Empty)
+            .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return pathExt.Contains(extension, StringComparer.OrdinalIgnoreCase) || AssocIsDangerous(extension);
+    }
+
+    private static bool HasEditVerb(string path)
+    {
+        try
+        {
+            return new ProcessStartInfo(path).Verbs.Contains("edit", StringComparer.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     /// <summary>Starts it off the UI thread; a failure is reported back on the UI thread.</summary>
@@ -47,15 +121,7 @@ public static class EditorLauncher
             }
             else
             {
-                try
-                {
-                    _ = Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
-                }
-                catch (Win32Exception ex) when (ex.NativeErrorCode == NoAssociation)
-                {
-                    // Windows says it has no app for the type: Notepad opens anything.
-                    _ = Process.Start(new ProcessStartInfo("notepad.exe", $"\"{path}\"") { UseShellExecute = true });
-                }
+                StartDefault(path);
             }
         }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or FileNotFoundException)
@@ -68,4 +134,43 @@ public static class EditorLauncher
             app.Dispatcher.BeginInvoke(() => failed(failure));
         }
     }
+
+    private static void StartDefault(string path)
+    {
+        switch (ActionFor(path))
+        {
+            case EditorAction.Edit:
+                try
+                {
+                    _ = Process.Start(new ProcessStartInfo(path) { UseShellExecute = true, Verb = "edit" });
+                }
+                catch (Win32Exception)
+                {
+                    // The edit action is listed but does not start: Notepad, never "open".
+                    StartNotepad(path);
+                }
+
+                return;
+            case EditorAction.Notepad:
+                StartNotepad(path);
+                return;
+        }
+
+        try
+        {
+            _ = Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+        }
+        catch (Win32Exception ex) when (ex.NativeErrorCode == NoAssociation)
+        {
+            // Windows says it has no app for the type: Notepad opens anything.
+            StartNotepad(path);
+        }
+    }
+
+    private static void StartNotepad(string path) =>
+        _ = Process.Start(new ProcessStartInfo("notepad.exe", $"\"{path}\"") { UseShellExecute = true });
+
+    [DllImport("shlwapi.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool AssocIsDangerous(string association);
 }

@@ -744,6 +744,9 @@ public sealed class TerminalBridge : ITerminalConnection
     private int _activity;
     private volatile string? _settingsCursor;
     private volatile SessionLog? _log;
+    private volatile bool _serverSetsClipboard = true;
+    private volatile Session? _session;
+    private readonly ClipboardGuard _clipboardGuard = new();
 
     /// <summary>How many <see cref="ShowCore"/> calls are on this thread's stack: answers made there are not user input.</summary>
     [ThreadStatic]
@@ -764,12 +767,39 @@ public sealed class TerminalBridge : ITerminalConnection
     /// </summary>
     public event Action? BellRang;
 
+    /// <summary>
+    /// A chunk carried an OSC 52 that was cancelled (PLAN.md 6): the server
+    /// tried to set the clipboard. Raised on the session's reader thread.
+    /// </summary>
+    public event Action? ClipboardBlocked;
+
     /// <summary>The control's grid changed: columns, rows.</summary>
     public event Action<uint, uint>? Resized;
 
     public VtModes Modes { get; } = new();
 
-    public Session? Session { get; set; }
+    /// <summary>
+    /// The connection whose output this shows. Another one starts the
+    /// <see cref="ClipboardGuard"/> over: a connection that broke in the middle
+    /// of a cancelled OSC 52 must not swallow the next one's first lines.
+    /// </summary>
+    public Session? Session
+    {
+        get => _session;
+        set
+        {
+            if (ReferenceEquals(_session, value))
+            {
+                return;
+            }
+
+            lock (_showGate)
+            {
+                _session = value;
+                _clipboardGuard.Reset();
+            }
+        }
+    }
 
     /// <summary>
     /// The DECSCUSR sequence of the cursor chosen in Settings, shown after any
@@ -790,6 +820,30 @@ public sealed class TerminalBridge : ITerminalConnection
     {
         get => _log;
         set => _log = value;
+    }
+
+    /// <summary>
+    /// Settings' <c>serverSetsClipboard</c>, true by default: when false the
+    /// server's output goes through the <see cref="ClipboardGuard"/>. Written
+    /// on the UI thread, read on the reader thread; a change starts the guard
+    /// over.
+    /// </summary>
+    public bool ServerSetsClipboard
+    {
+        get => _serverSetsClipboard;
+        set
+        {
+            if (_serverSetsClipboard == value)
+            {
+                return;
+            }
+
+            lock (_showGate)
+            {
+                _serverSetsClipboard = value;
+                _clipboardGuard.Reset();
+            }
+        }
     }
 
     /// <summary>
@@ -821,13 +875,23 @@ public sealed class TerminalBridge : ITerminalConnection
         }
 
         bool rang;
+        bool blocked = false;
         lock (_showGate)
         {
+            if (!ServerSetsClipboard)
+            {
+                text = _clipboardGuard.Filter(text, out blocked);
+            }
+
             Modes.ResetPrintedOnNormalScreen();
             Modes.ResetRang();
             Modes.ClearCursorToDefault();
-            ShowCore(text);
-            Log?.Write(text);
+            if (text.Length > 0)
+            {
+                ShowCore(text);
+                Log?.Write(text);
+            }
+
             if (Modes.CursorToDefault && SettingsCursor is { } cursor)
             {
                 ShowCore(cursor);
@@ -843,6 +907,11 @@ public sealed class TerminalBridge : ITerminalConnection
         if (rang)
         {
             BellRang?.Invoke();
+        }
+
+        if (blocked)
+        {
+            ClipboardBlocked?.Invoke();
         }
     }
 

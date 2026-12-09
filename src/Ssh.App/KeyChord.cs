@@ -6,7 +6,8 @@ namespace Ssh.App;
 /// <summary>
 /// A key with its modifiers, written as Windows Terminal writes one:
 /// <c>Ctrl+Alt+Shift+Key</c> (PLAN.md 5). <see cref="Key.None"/> with
-/// modifiers is the modifiers alone (<c>go to tab 1–9</c>'s key, <c>Alt</c>).
+/// modifiers is the modifiers alone (<c>go to tab 1–9</c>'s key, <c>Alt</c>);
+/// without them it is <see cref="None"/>, a command with no key (<c>none</c>).
 /// What a command may use is <see cref="KeyMap.Problem"/>'s.
 /// </summary>
 public sealed record KeyChord(ModifierKeys Modifiers, Key Key)
@@ -14,13 +15,24 @@ public sealed record KeyChord(ModifierKeys Modifiers, Key Key)
     /// <summary>The modifiers a chord can have; the Windows key never counts.</summary>
     public const ModifierKeys Used = ModifierKeys.Control | ModifierKeys.Alt | ModifierKeys.Shift;
 
-    /// <summary>Reads <c>Ctrl+Shift+O</c>, or modifiers alone (<c>Alt</c>); false for anything else.</summary>
+    /// <summary>No key: the command is not on the keyboard (written <c>none</c>).</summary>
+    public static KeyChord None { get; } = new(ModifierKeys.None, Key.None);
+
+    /// <summary>True for <see cref="None"/>.</summary>
+    public bool IsNone => Key == Key.None && Modifiers == ModifierKeys.None;
+
+    /// <summary>Reads <c>Ctrl+Shift+O</c>, modifiers alone (<c>Alt</c>) or <c>none</c>; false for anything else.</summary>
     public static bool TryParse(string? text, out KeyChord chord)
     {
-        chord = new KeyChord(ModifierKeys.None, Key.None);
+        chord = None;
         if (string.IsNullOrWhiteSpace(text))
         {
             return false;
+        }
+
+        if (string.Equals(text.Trim(), "none", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
         }
 
         string[] parts = text.Split('+', StringSplitOptions.TrimEntries);
@@ -86,6 +98,11 @@ public sealed record KeyChord(ModifierKeys Modifiers, Key Key)
 
     public override string ToString()
     {
+        if (IsNone)
+        {
+            return "none";
+        }
+
         var parts = new List<string>();
         if ((Modifiers & ModifierKeys.Control) != 0)
         {
@@ -120,11 +137,13 @@ public sealed record KeyChord(ModifierKeys Modifiers, Key Key)
 
     /// <summary>
     /// A digit is <c>1</c>, not <c>D1</c>; the main row's plus and minus are
-    /// <c>Plus</c> and <c>Minus</c>; every other key is WPF's own name.
+    /// <c>Plus</c> and <c>Minus</c>; Backspace is <c>Backspace</c>; every other
+    /// key is WPF's own name.
     /// </summary>
     private static string NameOf(Key key) => key switch
     {
         >= Key.D0 and <= Key.D9 => ((int)(key - Key.D0)).ToString(CultureInfo.InvariantCulture),
+        Key.Back => "Backspace",
         Key.Return => "Enter",
         Key.Prior => "PageUp",
         Key.Next => "PageDown",
@@ -146,6 +165,8 @@ public sealed record KeyChord(ModifierKeys Modifiers, Key Key)
                 return Key.OemPlus;
             case "MINUS":
                 return Key.OemMinus;
+            case "BACKSPACE":
+                return Key.Back;
         }
 
         if (name.Length == 0 || char.IsAsciiDigit(name[0]) ||

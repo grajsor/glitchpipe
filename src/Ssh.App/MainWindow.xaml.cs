@@ -99,30 +99,41 @@ public partial class MainWindow : Window
         _drawerContent.ImportRequested += OpenImport;
         _drawerContent.ExportRequested += OpenExport;
 
-        Loaded += async (_, _) =>
-        {
-            StartupTrace.Mark("loaded");
-            ShowCrashNotice();
-            StartupTrace.Mark("crash-notice-done");
-            await WaitForQuestionsAsync();
-            StartupTrace.Mark("questions-waited");
-            await OpenStartupTabsAsync();
-            StartupTrace.Mark("startup-tabs-done");
-        };
+        Loaded += (_, _) => StartupTrace.Mark("loaded");
     }
 
+    /// <summary>Done once the startup tabs have begun; a handoff before that waits for it.</summary>
+    private readonly TaskCompletionSource _startupBegun = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
     /// <summary>
-    /// The key trace's <c>window-shown</c> phase, once, then its
-    /// <c>first-idle</c> one queued at the idle priority: the earliest moment
-    /// the app is on screen and has no queued work left (nightly 259).
+    /// The window's first drawing: the key trace's <c>window-shown</c> phase.
+    /// Only then the start's own work begins (PLAN.md 7): the crash notice,
+    /// the settings notice, the startup tabs, and at idle the jump list, so the window is on screen
+    /// before its first tab is built. <c>first-idle</c> is queued at the idle
+    /// priority after it: the earliest moment the app is on screen and has no
+    /// queued work left (nightly 259).
     /// </summary>
-    private void OnFirstContentRendered(object? sender, EventArgs e)
+    private async void OnFirstContentRendered(object? sender, EventArgs e)
     {
         ContentRendered -= OnFirstContentRendered;
         StartupTrace.Mark("window-shown");
-        Dispatcher.BeginInvoke(
+        ShowCrashNotice();
+        ShowSettingsNotice();
+        StartupTrace.Mark("crash-notice-done");
+        await WaitForQuestionsAsync();
+        StartupTrace.Mark("questions-waited");
+        Task tabs = OpenStartupTabsAsync();
+        _startupBegun.TrySetResult();
+        _ = Dispatcher.BeginInvoke(
             DispatcherPriority.ApplicationIdle,
-            () => StartupTrace.Mark("first-idle"));
+            () =>
+            {
+                JumpListBuilder.Refresh();
+                StartupTrace.Mark("jumplist-done");
+                StartupTrace.Mark("first-idle");
+            });
+        await tabs;
+        StartupTrace.Mark("startup-tabs-done");
     }
 
     /// <summary>
@@ -173,13 +184,16 @@ public partial class MainWindow : Window
     private void DrawerButton_Click(object sender, RoutedEventArgs e) => ToggleDrawer();
 
     /// <summary>The drawer button's tooltip names its key, as Settings has it (PLAN.md 4.2).</summary>
-    /// <summary>The header buttons' tooltips name their keys, as the Keyboard page has them.</summary>
+    /// <summary>The header buttons' tooltips name their keys, as the Keyboard page has them; a command with no key names none.</summary>
     private void ShowKeys()
     {
         KeyMap keys = AppSettings.Current.KeyMap;
-        DrawerButton.ToolTip = $"saved sessions · {keys.Text(KeyCommand.Sessions)}";
-        NewTabButton.ToolTip = $"new tab · {keys.Text(KeyCommand.NewTab)}";
+        DrawerButton.ToolTip = WithKey("saved sessions", keys.Text(KeyCommand.Sessions));
+        NewTabButton.ToolTip = WithKey("new tab", keys.Text(KeyCommand.NewTab));
     }
+
+    /// <summary><c>what · key</c>, or just <c>what</c> when the key is none.</summary>
+    private static string WithKey(string what, string key) => key.Length > 0 ? $"{what} · {key}" : what;
 
     /// <summary>The drawer's button and its key (Settings, Shift+Tab by default) toggle it (PLAN.md 4.2).</summary>
     private void ToggleDrawer()
@@ -728,6 +742,16 @@ public partial class MainWindow : Window
     /// <summary>A second start handed its arguments over: open them in this window (PLAN.md 7).</summary>
     internal void Handoff(IReadOnlyList<string> args)
     {
+        if (!_startupBegun.Task.IsCompleted)
+        {
+            // The window is drawn before its own tabs are made: what a second
+            // start hands over comes after them, as it always did.
+            _ = _startupBegun.Task.ContinueWith(
+                _ => Dispatcher.BeginInvoke(() => Handoff(args)),
+                TaskScheduler.Default);
+            return;
+        }
+
         BringForward();
         ParsedCommandLine command = CommandLine.Parse(args, FindSavedSession);
         if (command.NewConnection)
@@ -1828,6 +1852,23 @@ public partial class MainWindow : Window
             () => ExplorerOpener.SelectFile(report));
     }
 
+    /// <summary>
+    /// settings.json was not read whole (PLAN.md 5): one notice at every start
+    /// until a save from Settings rewrites the file.
+    /// </summary>
+    private void ShowSettingsNotice()
+    {
+        if (AppSettings.LoadNotice is not { } notice)
+        {
+            return;
+        }
+
+        AskNotice(
+            notice,
+            "Open Folder",
+            () => ExplorerOpener.SelectFile(File.Exists(AppSettings.BadFilePath) ? AppSettings.BadFilePath : AppSettings.FilePath));
+    }
+
     /// <summary>The crash notice owns the question line first; the connection dialog opens after it is answered.</summary>
     private Task WaitForQuestionsAsync()
     {
@@ -2114,6 +2155,14 @@ public partial class MainWindow : Window
         SetTabItemKey(menu, "TabMenuFind", keys.Text(KeyCommand.Find));
         SetTabItemKey(menu, "TabMenuDuplicate", keys.Text(KeyCommand.DuplicateTab));
         SetTabItemKey(menu, "TabMenuClose", keys.Text(KeyCommand.CloseTab));
+        SetTabItemKey(menu, "TabMenuSelectAll", keys.Text(KeyCommand.SelectAll));
+        SetTabItemKey(menu, "TabMenuForwards", keys.Text(KeyCommand.Forwards));
+        SetTabItemKey(menu, "TabMenuFiles", keys.Text(KeyCommand.Files));
+        SetTabItemKey(menu, "TabMenuLog", keys.Text(KeyCommand.LogToFile));
+        SetTabItemKey(menu, "TabMenuReset", keys.Text(KeyCommand.ResetTerminal));
+        SetTabItemKey(menu, "TabMenuEditSession", keys.Text(KeyCommand.EditSession));
+        SetTabItemKey(menu, "TabMenuSendInput", keys.Text(KeyCommand.InputToAllTabs));
+        SetTabItemKey(menu, "TabMenuSettings", keys.Text(KeyCommand.Settings));
         SessionView? view = info?.View as SessionView;
         bool copy = view?.TerminalHasSelection == true;
         bool paste = view?.IsConnected == true && view.TerminalShowing;
@@ -2304,13 +2353,16 @@ public partial class MainWindow : Window
 
     private static SessionView? ViewFromMenu(object sender) => TabFromMenu(sender) as SessionView;
 
-    private async void TabMenuFiles_Click(object sender, RoutedEventArgs e)
+    private void TabMenuFiles_Click(object sender, RoutedEventArgs e)
     {
         if (ActivateFromMenu(sender) is { } terminal)
         {
-            await OpenFilesAsync(terminal);
+            OpenFiles(terminal);
         }
     }
+
+    /// <summary>Files for a terminal: its tab menu's item and its key (PLAN.md 5).</summary>
+    private async void OpenFiles(SessionView terminal) => await OpenFilesAsync(terminal);
 
     /// <summary>
     /// Opens the file tab beside a connected terminal (PLAN.md 7.1): the
@@ -2543,7 +2595,81 @@ public partial class MainWindow : Window
             return true;
         }
 
+        // The tab menu's commands, no key by default (PLAN.md 5); not in a
+        // form. Each acts once per press on the active tab, when its menu item
+        // would; a matched key is the app's either way, so it never reaches
+        // the shell.
+        if (!inForm && MenuCommandOf(keys, e) is { } command)
+        {
+            if (!e.IsRepeat)
+            {
+                RunMenuCommand(command);
+            }
+
+            e.Handled = true;
+            return true;
+        }
+
         return false;
+    }
+
+    private static readonly KeyCommand[] MenuCommands =
+    [
+        KeyCommand.SelectAll,
+        KeyCommand.Forwards,
+        KeyCommand.Files,
+        KeyCommand.LogToFile,
+        KeyCommand.ResetTerminal,
+        KeyCommand.EditSession,
+        KeyCommand.InputToAllTabs,
+        KeyCommand.Settings,
+    ];
+
+    /// <summary>The tab menu command whose key this press is; null for none.</summary>
+    private static KeyCommand? MenuCommandOf(KeyMap keys, KeyEventArgs e)
+    {
+        foreach (KeyCommand command in MenuCommands)
+        {
+            if (keys.Matches(command, e))
+            {
+                return command;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>What the tab menu's item does for the active tab, under the condition that enables it there.</summary>
+    private void RunMenuCommand(KeyCommand command)
+    {
+        switch (command)
+        {
+            case KeyCommand.SelectAll when _active is SessionView { IsRdp: false, TerminalShowing: true } view:
+                view.SelectAllFromMenu();
+                break;
+            case KeyCommand.Forwards when _active is SessionView { IsRdp: false, HasForwardsMenu: true } view:
+                OpenForwards(view);
+                break;
+            case KeyCommand.Files when _active is SessionView { IsRdp: false, CanShareShell: true, TerminalShowing: true } view:
+                OpenFiles(view);
+                break;
+            case KeyCommand.LogToFile when _active is SessionView { IsRdp: false, IsConnected: true } view:
+                view.ToggleLog();
+                break;
+            case KeyCommand.ResetTerminal when _active is SessionView { IsRdp: false, TerminalShowing: true } view:
+                view.ResetScreen();
+                break;
+            case KeyCommand.EditSession when _active is SessionView view && !(view.IsConnecting && !view.HasConnected):
+                view.ShowForm();
+                break;
+            case KeyCommand.InputToAllTabs when _active is SessionView { IsRdp: false, IsConnected: true }:
+                _sendToAll = !_sendToAll;
+                RecomputeInputTargets();
+                break;
+            case KeyCommand.Settings:
+                OpenSettings();
+                break;
+        }
     }
 
     // -------------------------------------------------------------- caption
