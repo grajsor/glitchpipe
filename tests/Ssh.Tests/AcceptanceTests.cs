@@ -2843,13 +2843,15 @@ public sealed partial class AcceptanceTests
     [TestMethod]
     public async Task Rdp_full_screen_covers_the_monitor_and_the_strip_leaves_it()
     {
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
-            { "version": 3, "sessions": [
-              { "name": "xrdp", "folder": "", "host": "{{FixtureHost.Address}}", "port": 3390, "user": "sshtest",
-                "auth": "password", "protocol": "rdp", "rdp": {} },
-              { "name": "ssh", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
-                "auth": "key", "keyPath": "{{Out("client_ed25519").Replace("\\", "\\\\")}}", "terminal": "xterm-256color" } ] }
-            """);
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 3,
+            sessions = new object[]
+            {
+                new { name = "xrdp", folder = string.Empty, host = FixtureHost.Address, port = 3390, user = "sshtest", auth = "password", protocol = "rdp", rdp = new { } },
+                new { name = "ssh", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+            },
+        }));
         AppDriver.SavePasswordFor(_directory, $"rdp:sshtest@{FixtureHost.Address}:3390", Password);
         string windowPath = Path.Combine(_directory, "window.json");
         WindowPlacement.Save(new WindowPlacement(100, 100, 1280, 840, false) { RdpStripPinned = true }, windowPath);
