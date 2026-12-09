@@ -563,6 +563,43 @@ earlier ~93 included about 3 MB of buffering. The other clients' November
 figures carry their own buffering (ssh.exe's window and the console host's
 buffers for Windows Terminal), which this method does not separate out.
 
+## Read size, 64 against 32 KiB (10 December 2026)
+
+The shell read loop's buffer and SSH.NET's shell window were both 64 KiB, so
+each read became a string of up to 131 KB — over the 85,000-byte large-object
+heap threshold. Two exes differing only in those two numbers (64 KiB against
+32 KiB) were benchmarked with `Terminal_this_app`: same machine and WSL
+fixture as above, three runs of each file per exe, one exe after the other.
+
+| | A, 64 KiB | B, 32 KiB |
+|---|---|---|
+| plain runs | 1.85 / 1.78 / 1.81 s | 1.83 / 1.72 / 1.91 s |
+| plain MB/s per run | 51.9 / 53.9 / 53.0 | 52.5 / 55.8 / 50.3 |
+| **plain median** | **53.0 MB/s** | **52.5 MB/s** (−0.9 %) |
+| colour runs | 0.27 / 0.26 / 0.25 s | 0.27 / 0.27 / 0.27 s |
+| colour MB/s per run | 77.8 / 80.8 / 84.0 | 77.8 / 77.8 / 77.8 |
+| **colour median** | **80.2 MB/s** | **78.1 MB/s** (−2.6 %) |
+| peak working set, plain | 296 MB | 296 MB |
+| peak working set, colour | 277 MB | 291 MB |
+| gen 2 collections, whole benchmark | 34 | 1 |
+| client CPU, plain / colour | 1.19 s / 0.52 s | 2.53 s / 0.52 s |
+
+Peak working set is the benchmark's own per-file median; the external
+100 ms sampler saw 296 MB for both exes. Gen 2 collections come from
+`dotnet-counters collect --counters System.Runtime --refresh-interval 1`,
+summed over the whole benchmark (the counter is a per-second increment; the
+samples with a collection are 2, 1, 1, 2, 1, 1, 1, 8, 9, 5, 3 for A and
+one sample of 1 for B). The benchmark's own `Runs` is 3, not the four the
+plan asked for, and the two exes ran back-to-back rather than strictly
+alternating; both are noted in the round report.
+
+**Decision: kept at 32 KiB.** Both medians are within 3 % of 64 KiB's
+(−0.9 % plain, −2.6 % colour), and gen 2 collections fall from 34 to 1: with
+32 KiB reads the strings stay below the large-object heap threshold, so the
+LOH no longer forces gen 2 collections during a transfer. The memory
+condition is met by the collection count, not the peak working set (colour's
+peak was 14 MB higher, inside this benchmark's spread).
+
 ## Caveats
 
 - **One machine, localhost.** The server runs in WSL on the same PC and

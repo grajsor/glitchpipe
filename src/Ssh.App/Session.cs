@@ -198,7 +198,7 @@ public delegate void SessionDataHandler(ReadOnlySpan<byte> data);
 /// </summary>
 public sealed partial class Session : IAsyncDisposable
 {
-    private const int ShellBufferSize = 64 * 1024;
+    private const int ShellBufferSize = 32 * 1024;
 
     /// <summary>The key trace, read once: null when SSH_KEY_TRACE is unset or empty, as StartupTrace.</summary>
     private static readonly string? KeyTrace =
@@ -1300,7 +1300,7 @@ public sealed partial class Session : IAsyncDisposable
     /// </summary>
     private void ReadLoop(ShellStream shell)
     {
-        byte[] buffer = new byte[64 * 1024];
+        byte[] buffer = new byte[32 * 1024];
         try
         {
             int count;
