@@ -910,13 +910,19 @@ reconnecting the jump); cancelling the target's login closes it.
   waits-for-logon {W}x{H}`, `resize reconnect-started {W}x{H}`, `resize
   reconnect-blocked {W}x{H}`). It is off
   unless set and never writes a password, user or target.
-- **Measured against the fixture (2026-12-09):** the full-screen event
-  measurement (Task 9) is **OPEN**: no case A/B/C was run on this round (no
-  `SSH_WINRDP_HOST`; the fixture's xrdp was up but the throwaway key-posting
-  harness was not built). HOTKEY and FULLSCREEN-PROPERTY are therefore
-  unmeasured, and Tasks 10 and 11 are skipped by the stop rule.
+- **Measured against the fixture (2026-12-09, xrdp 0.10.1):** with Ctrl+Alt
+  held, a posted Ctrl+Alt+Break (VK_CANCEL, scan 0x46, extended) to
+  `IHWindowClass`: **A** the defaults entered the control's own full screen
+  (`enter-full-screen`, new `BBarWindowClass` and `UIMainClass`); **B**
+  `ContainerHandledFullScreen=1`, `DisplayConnectionBar=false` raised
+  `request-go-full-screen` (the key is reachable, so **HOTKEY = works**), with
+  a `BBarWindowClass` still made; **C** in B, `FullScreen=true` for two
+  seconds then false raised `request-leave-full-screen` and a `fit` line but
+  **not** `enter-full-screen`/`leave-full-screen`, made no new window class,
+  changed no size and threw nothing (**FULLSCREEN-PROPERTY = no 5/6, no
+  disturbance**).
 - **Measured against Windows 11:** not measured (no Windows host on this
-  machine).
+  machine); HOTKEY's Windows-host leg is OPEN.
   The append is synchronous on the thread that raises the event; this is the
   one intentional exception to the no-blocking-I/O rule, for an opt-in
   diagnostic path only.
