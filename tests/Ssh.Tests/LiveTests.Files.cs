@@ -197,6 +197,20 @@ public sealed partial class LiveTests
             manyBytes += text.Length;
         }
 
+        // A tree big enough for the listing to overlap the copy: 200 more small
+        // files in four folders, so the folder's total arrives mid-copy.
+        long treeBytes = manyBytes + (3 * 1024 * 1024) + 4;
+        for (int folder = 0; folder < 4; folder++)
+        {
+            string sub = Path.Combine(source, "many", $"n{folder}");
+            Directory.CreateDirectory(sub);
+            for (int i = 0; i < 50; i++)
+            {
+                File.WriteAllText(Path.Combine(sub, $"x{i:00}.txt"), new string('x', 1024));
+                treeBytes += 1024;
+            }
+        }
+
         var changed = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc);
         foreach (string file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
         {
@@ -226,13 +240,24 @@ public sealed partial class LiveTests
                         toServer,
                         [new CopyItem(CopyDirection.ToServer, _directory, new FileEntry("source", FileKind.Folder, 0, changed, false), remote)],
                         TimeSpan.FromSeconds(60));
-                    Assert.AreEqual(63, there.Copied, there.Summary);
+                    Assert.AreEqual(263, there.Copied, there.Summary);
                     Assert.AreEqual(0, there.Failed.Count, there.Summary);
                     Assert.IsGreaterThan(1, toServer.MostAtOnce, "small files went up several at once");
                     lock (upReports)
                     {
-                        Assert.IsTrue(upReports.All(p => p.FileNumber >= 1 && p.FileCount is null), $"a folder batch counts its files: {string.Join(", ", upReports.Select(p => p.FileNumber))}");
-                        Assert.AreEqual(3 * 1024 * 1024 + 4L + manyBytes, upReports.Max(p => p.BatchDone), "the batch's bytes, the nested files' included");
+                        Assert.IsTrue(upReports.All(p => p.FileNumber >= 1), "a folder batch counts its files");
+                        int counted = upReports.FindIndex(p => p.FileCount is not null && p.BatchTotal is not null);
+                        Assert.IsTrue(counted >= 0, "the folder's total arrives");
+                        for (int i = counted; i < upReports.Count; i++)
+                        {
+                            Assert.AreEqual(263, upReports[i].FileCount, "the folder's file count, from then on");
+                            Assert.AreEqual(treeBytes, upReports[i].BatchTotal, "the folder's total, from then on");
+                        }
+
+                        Assert.IsTrue(
+                            upReports.All(p => p.BatchTotal is not { } total || p.BatchDone <= total),
+                            "never more copied than the total");
+                        Assert.AreEqual(treeBytes, upReports.Max(p => p.BatchDone), "the batch's bytes, the nested files' included");
                     }
 
                     Assert.AreEqual(string.Empty, RemoteRun($"find '{remote}/source' -name '*.shh-part'"), "no part on the server");
@@ -250,13 +275,24 @@ public sealed partial class LiveTests
                         toHere,
                         [new CopyItem(CopyDirection.ToHere, remote, new FileEntry("source", FileKind.Folder, 0, changed, false), backup)],
                         TimeSpan.FromSeconds(60));
-                    Assert.AreEqual(63, here.Copied, here.Summary);
+                    Assert.AreEqual(263, here.Copied, here.Summary);
                     Assert.AreEqual(0, here.Failed.Count, here.Summary);
                     Assert.IsGreaterThan(1, toHere.MostAtOnce, "small files came back several at once");
                     lock (downReports)
                     {
-                        Assert.IsTrue(downReports.All(p => p.FileNumber >= 1 && p.FileCount is null), $"a folder batch counts its files coming back: {string.Join(", ", downReports.Select(p => p.FileNumber))}");
-                        Assert.AreEqual(3 * 1024 * 1024 + 4L + manyBytes, downReports.Max(p => p.BatchDone), "the batch's bytes coming back, the nested files' included");
+                        Assert.IsTrue(downReports.All(p => p.FileNumber >= 1), "a folder batch counts its files coming back");
+                        int counted = downReports.FindIndex(p => p.FileCount is not null && p.BatchTotal is not null);
+                        Assert.IsTrue(counted >= 0, "the folder's total arrives");
+                        for (int i = counted; i < downReports.Count; i++)
+                        {
+                            Assert.AreEqual(263, downReports[i].FileCount, "the folder's file count coming back, from then on");
+                            Assert.AreEqual(treeBytes, downReports[i].BatchTotal, "the folder's total coming back, from then on");
+                        }
+
+                        Assert.IsTrue(
+                            downReports.All(p => p.BatchTotal is not { } total || p.BatchDone <= total),
+                            "never more copied than the total");
+                        Assert.AreEqual(treeBytes, downReports.Max(p => p.BatchDone), "the batch's bytes coming back, the nested files' included");
                     }
 
                     Assert.AreEqual(Sha(Path.Combine(source, "big.bin")), Sha(Path.Combine(backup, "source", "big.bin")), "the bytes");

@@ -2102,10 +2102,16 @@ question answered `Cancel` may already be copied. The progress row shows
 `<name> → <folder> · 61 % · 11 MB/s · 4 s left` with a × (Escape in a list also
 stops it), and when done `CopyReport.Summary`, with every skipped and failed
 name in its tooltip. A batch of files counts the whole batch:
-`<name> → <folder> · file 12 of 340 · 1.2 of 4 GB · 3 min left`; when the
-batch has a folder in it the total is not known up front, so it says
-`<name> → <folder> · file 12 · 1.2 GB so far · 11.0 MB/s` instead of inventing
-one. A one-file copy keeps the line above. A new file is `<name>.shh-part` until it is whole, then
+`<name> → <folder> · file 12 of 340 · 1.2 of 4 GB · 3 min left`. A batch with
+a folder in it walks the whole tree alongside the copy (the copy starts at
+once) and, once the listing ends, counts from then on as a batch of files:
+`<name> → <folder> · file 37 of 412 · 1.2 GB of 3.4 GB · 2 min left`; until
+then it says `<name> → <folder> · file 12 · 1.2 GB so far · 11.0 MB/s` rather
+than inventing a total. A folder that cannot be listed is left out of the
+count, as the copy will report it; the listing stops at 200,000 files and
+leaves the so-far line. If the count is smaller than what is already copied,
+the total is shown as what is already copied and no time left is shown. A
+one-file copy keeps the line above. A new file is `<name>.shh-part` until it is whole, then
 renamed into place; a replaced server file is written to the part file too,
 with the old file's permissions (and owner and group, where the server allows),
 and renamed over the old one, so a failed or stopped copy leaves the old file

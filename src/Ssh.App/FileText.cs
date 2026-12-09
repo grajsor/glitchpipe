@@ -113,11 +113,20 @@ public static class FileText
         string head = $"{progress.Name} → {progress.ToFolder}";
         if (progress.FileCount is > 1)
         {
-            string sizes = BatchSize(progress.BatchDone, progress.BatchTotal ?? progress.BatchDone);
-            string left = progress.BatchBytesPerSecond > 0 && progress.BatchTotal > progress.BatchDone
-                ? TimeLeft(TimeSpan.FromSeconds((progress.BatchTotal.Value - progress.BatchDone) / progress.BatchBytesPerSecond))
+            int fileCount = progress.FileCount.Value;
+            int fileNumber = Math.Min(progress.FileNumber, fileCount);
+            long done = progress.BatchDone;
+            long total = progress.BatchTotal ?? done;
+            if (total < done)
+            {
+                total = done;
+            }
+
+            string sizes = BatchSize(done, total);
+            string left = progress.BatchBytesPerSecond > 0 && total > done
+                ? TimeLeft(TimeSpan.FromSeconds((total - done) / progress.BatchBytesPerSecond))
                 : string.Empty;
-            return Drop($"{head} · file {progress.FileNumber} of {progress.FileCount} · {sizes} · {left}");
+            return Drop($"{head} · file {fileNumber} of {fileCount} · {sizes} · {left}");
         }
 
         if (progress.FileCount is null && progress.BatchDone > 0)
