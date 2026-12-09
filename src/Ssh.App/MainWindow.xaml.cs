@@ -38,6 +38,7 @@ public partial class MainWindow : Window
     private Question? _shownQuestion;
     private bool _closeConfirmed;
     private bool _sendToAll;
+    private IReadOnlyList<LastTab>? _reopenAfterCrash;
     private bool _tabsRecordable;
     private bool _openingOverlay;
     private IInputElement? _focusBeforeAsk;
@@ -622,24 +623,40 @@ public partial class MainWindow : Window
         if (_commandTargets.Count > 0)
         {
             await OpenCommandTargetsAsync();
+            if (_reopenAfterCrash is { Count: > 0 } crashTabs)
+            {
+                await OpenRecordedTabsAsync(crashTabs, new SavedSessionStore().Load().Sessions);
+            }
+
             return;
         }
 
         if (StartupCommand is { NewConnection: true })
         {
             OpenNewConnection(null);
+            if (_reopenAfterCrash is { Count: > 0 } crashTabs)
+            {
+                await OpenRecordedTabsAsync(crashTabs, new SavedSessionStore().Load().Sessions);
+            }
+
             return;
         }
 
         if (StartupCommand is { OpenDrawer: true })
         {
             OpenLauncherOrDialog();
+            if (_reopenAfterCrash is { Count: > 0 } crashTabs)
+            {
+                await OpenRecordedTabsAsync(crashTabs, new SavedSessionStore().Load().Sessions);
+            }
+
             return;
         }
 
         SavedSessionLoadResult loadedSessions = new SavedSessionStore().Load();
         List<SavedSession> startup = [.. SavedSessionStore.InStartupOrder(loadedSessions.Sessions)];
-        IReadOnlyList<LastTab> recorded = AppSettings.Current.ReopenTabs ? LastTabs.Read() : [];
+        IReadOnlyList<LastTab> recorded = _reopenAfterCrash ??
+            (AppSettings.Current.ReopenTabs ? LastTabs.Read() : []);
         if (startup.Count == 0 && recorded.Count == 0)
         {
             OpenLauncherOrDialog();
@@ -675,7 +692,26 @@ public partial class MainWindow : Window
         var starts = pending.Select(pair => StartupTabAsync(pair.View, pair.Session)).ToList();
         await Task.WhenAll(starts);
 
-        // The recorded tabs come after the startup ones, each once (PLAN.md 3.6).
+        await OpenRecordedTabsAsync(recorded, loadedSessions.Sessions);
+    }
+
+    /// <summary>Connects one prepared startup tab; a failure is reported by the tab itself.</summary>
+    private static async Task StartupTabAsync(SessionView view, SavedSession session)
+    {
+        try
+        {
+            await view.OpenSavedSessionAsync(session);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
+        {
+            // The tab's own connect path reports the failure; one bad startup
+            // session must not become an observed task.
+        }
+    }
+
+    /// <summary>Opens the recorded tabs to the right of the startup ones, each once (PLAN.md 3.6).</summary>
+    private async Task OpenRecordedTabsAsync(IReadOnlyList<LastTab> recorded, IReadOnlyList<SavedSession> sessions)
+    {
         var reopened = new List<(SessionView View, SavedSession Session)>();
         foreach (LastTab record in recorded)
         {
@@ -687,7 +723,7 @@ public partial class MainWindow : Window
                     continue;
                 }
 
-                SavedSession? session = loadedSessions.Sessions.FirstOrDefault(item =>
+                SavedSession? session = sessions.FirstOrDefault(item =>
                     string.Equals(item.Name, record.Session, StringComparison.OrdinalIgnoreCase));
                 if (session is null || AddTab() is not { } view)
                 {
@@ -1846,10 +1882,29 @@ public partial class MainWindow : Window
             // A notice is not worth failing the start for.
         }
 
-        AskNotice(
-            $"the last session ended with an error · report in {report}",
-            "Open Folder",
-            () => ExplorerOpener.SelectFile(report));
+        IReadOnlyList<LastTab> recorded = AppSettings.Current.ReopenTabs ? [] : LastTabs.Read();
+        SavedSessionLoadResult loaded = new SavedSessionStore().Load();
+        LastTab[] openable = [.. recorded.Where(tab => tab.Session.Length > 0
+            ? loaded.Sessions.Any(session => string.Equals(session.Name, tab.Session, StringComparison.OrdinalIgnoreCase))
+            : tab.Target.Length > 0)];
+        if (openable.Length == 0)
+        {
+            AskNotice(
+                $"the last session ended with an error · report in {report}",
+                "Open Folder",
+                () => ExplorerOpener.SelectFile(report));
+            return;
+        }
+
+        Ask(new Question
+        {
+            Text = CrashNotice.Text(report, openable.Length),
+            Action = CrashNotice.ReopenLabel(openable.Length),
+            ShowCancel = false,
+            Source = QuestionSource.App,
+            More = [new QuestionChoice("Open Folder", () => ExplorerOpener.SelectFile(report))],
+            OnYes = () => _reopenAfterCrash = openable,
+        });
     }
 
     /// <summary>

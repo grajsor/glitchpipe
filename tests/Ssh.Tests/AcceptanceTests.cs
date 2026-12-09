@@ -2447,6 +2447,55 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task A_crash_offers_to_reopen_its_tabs()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 5,
+            folders = Array.Empty<string>(),
+            sessions = new object[]
+            {
+                new { name = "one", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+                new { name = "two", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+            },
+        }));
+        File.WriteAllText(Path.Combine(_directory, "tabs.json"), """{"version":1,"tabs":[{"session":"one"},{"session":"two"}]}""");
+        string crashDirectory = Path.Combine(_directory, "crash");
+        Directory.CreateDirectory(crashDirectory);
+        string report = Path.Combine(crashDirectory, "crash-20261209-101500.txt");
+        File.WriteAllText(report, "any text");
+        var env = new Dictionary<string, string> { ["SSH_CRASH_DIR"] = crashDirectory };
+        await using (AppDriver app = await StartAsync(env))
+        {
+            await AppDriver.WaitAsync(() => app.IsShown("ConfirmText"), Short, "the crash notice");
+            string notice = app.Text("ConfirmText");
+            Assert.AreEqual(
+                $"the last session ended with an error · 2 tabs were open · report in {report}",
+                notice,
+                "the notice counts the recorded tabs");
+            Assert.AreEqual("Reopen 2 Tabs", app.Get("ConfirmYesButton").Current.Name, "the action reopens them");
+            Assert.AreEqual("Open Folder", app.Get("ConfirmMore1").Current.Name, "and the report can be opened");
+            Assert.IsFalse(app.IsShown("ConfirmCancelButton"), "the offer has no Cancel");
+            app.ConfirmYes();
+            await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the two tabs reopen");
+            for (int index = 0; index < 2; index++)
+            {
+                AppDriver.Click(app.Pills()[index]);
+                await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, $"tab {index} connects");
+            }
+
+            Assert.IsNull(app.Find("ConnectDialog"), "the start opens no empty form");
+        }
+
+        await using (AppDriver app = await StartAsync(env))
+        {
+            await AppDriver.PauseAsync(1000);
+            Assert.IsFalse(app.IsShown("ConfirmText"), "the same report is offered once");
+        }
+    }
+
+    [TestMethod]
     public async Task A_crash_writes_a_report_and_the_next_start_says_so()
     {
         string crashDirectory = Path.Combine(_directory, "crash");

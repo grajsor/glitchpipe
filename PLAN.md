@@ -2194,7 +2194,14 @@ unobserved task is reported but does not end the app.
 The next start shows once, in the header bar,
 `the last session ended with an error · report in <path>` with action
 `Open Folder`; the report name is remembered in `window.json` as
-`crashNoticed`. Escape dismisses it. `SSH_TEST_CRASH=ui|task|thread` is a test
+`crashNoticed`. With `reopenTabs` off and tabs recorded in `tabs.json` (read
+before the window records its own), the notice says
+`the last session ended with an error · 6 tabs were open · report in <path>`
+(`1 tab was open` for one) and offers `Reopen 6 Tabs` (`Reopen 1 Tab`) and
+`Open Folder`, with no Cancel; Reopen opens those tabs as the setting would,
+to the right of what the start opens itself, each once, and only tabs that can
+open (a saved session that still exists, or a typed target) are counted.
+Escape dismisses it and reopens nothing. `SSH_TEST_CRASH=ui|task|thread` is a test
 seam that fails on purpose one second after the window appears.
 
 The `SSH_*` test variables (`SSH_KNOWN_HOSTS`, `SSH_SESSIONS`, `SSH_SETTINGS`,

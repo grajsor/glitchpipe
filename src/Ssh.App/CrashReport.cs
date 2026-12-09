@@ -4,6 +4,16 @@ using System.Runtime.InteropServices;
 
 namespace Ssh.App;
 
+/// <summary>The crash notice's words, with how many tabs were open (PLAN.md 7).</summary>
+public static class CrashNotice
+{
+    public static string Text(string report, int tabs) => tabs <= 0
+        ? $"the last session ended with an error · report in {report}"
+        : $"the last session ended with an error · {tabs} {(tabs == 1 ? "tab was" : "tabs were")} open · report in {report}";
+
+    public static string ReopenLabel(int tabs) => $"Reopen {tabs} {(tabs == 1 ? "Tab" : "Tabs")}";
+}
+
 /// <summary>A crash report with the exception only: no session, environment or window data.</summary>
 public static class CrashReport
 {
