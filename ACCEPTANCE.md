@@ -16,8 +16,8 @@ type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # build, publish, then the 57 release acceptance tests
-.\build.ps1 -Acceptance -Full         # all 221, as the nightly's gate runs them
+.\build.ps1 -Acceptance               # build, publish, then the 58 release acceptance tests
+.\build.ps1 -Acceptance -Full         # all 233, as the nightly's gate runs them
 
 # Against the fixture container:
 $env:SSH_FIXTURE_REMOTE = 'root@<container>'
@@ -41,8 +41,8 @@ Manager prefix and SSH agent pipe (none, or a `TestAgent`), never yours; the
 clipboard is snapshotted and put back in full around the copy and paste tests.
 Two tests stop and restart the fixture (`down.sh` / `up.sh`). The label in
 the code says which tests a release runs: `[TestCategory("Release")]` marks
-the release set (57), and every other acceptance test is nightly-only (the
-nightly runs all 221). The release set is listed by
+the release set (58), and every other acceptance test is nightly-only (the
+nightly runs all 233). The release set is listed by
 `dotnet test tests\Ssh.Tests\Ssh.Tests.csproj --list-tests --filter "TestCategory=Acceptance&TestCategory=Release"`,
 and everything else by the same command with `TestCategory!=Release`.
 A new test is nightly-only unless the plan says otherwise; see
