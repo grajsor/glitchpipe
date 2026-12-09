@@ -17,9 +17,12 @@ public sealed class WindowPlacementTests
         string path = Path.Combine(Path.GetTempPath(), "ssh-window-" + Guid.NewGuid().ToString("N") + ".json");
         try
         {
-            var placement = new WindowPlacement(120, 80, 1000, 600, false);
+            var placement = new WindowPlacement(120, 80, 1000, 600, false) { RdpStripPinned = true };
             WindowPlacement.Save(placement, path);
             Assert.AreEqual(placement, WindowPlacement.Load(path));
+            string without = File.ReadAllText(path).Replace(",\"RdpStripPinned\":true", string.Empty, StringComparison.Ordinal);
+            File.WriteAllText(path, without);
+            Assert.IsFalse(WindowPlacement.Load(path)!.RdpStripPinned, "a file without the property loads unpinned");
         }
         finally
         {

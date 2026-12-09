@@ -7256,6 +7256,23 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         string help = full ?? text;
         StatusText.ToolTip = help;
         AutomationProperties.SetHelpText(StatusText, help);
+        StatusTextChanged?.Invoke();
+    }
+
+    /// <summary>The full-screen strip's second line (PLAN.md 3.13).</summary>
+    internal string FullScreenStatus => StatusText.Text;
+
+    internal event Action? StatusTextChanged;
+
+    /// <summary>Full screen has no status line: the strip carries it instead.</summary>
+    internal void SetFullScreen(bool on) => StatusBar.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
+
+    internal void FocusFullScreenDesktop()
+    {
+        if (_rdpView is not null)
+        {
+            _rdpView.FocusDesktop();
+        }
     }
 
     private void ShowMessage(string text, string color)

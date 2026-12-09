@@ -9,6 +9,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Shell;
 using System.Windows.Media;
 using System.Windows.Media.Media3D;
 using System.Windows.Threading;
@@ -32,6 +33,20 @@ public partial class MainWindow : Window
     private Overlay? _exportSheet;
     private ExportSheet? _exportContent;
     private IAppTab? _active;
+    private bool _fullScreen;
+    private SessionView? _fullScreenView;
+    private WindowPlacement? _fullScreenRestore;
+    private GridLength _fullScreenHeaderHeight;
+    private Thickness _fullScreenResizeBorder;
+    private double _fullScreenCaptionHeight;
+    private DispatcherTimer? _fullScreenTimer;
+    private Rect _fullScreenMonitor;
+    private DateTime _fullScreenEnteredAt;
+    private DateTime? _stripOnSince;
+    private DateTime? _stripAwaySince;
+    private bool _stripWasShown;
+    private bool _rdpStripPinned;
+    private WindowChrome? _fullScreenChrome;
     private SessionView? _pendingView;
     private bool _filesOpening;
     private readonly QuestionLine _questions = new();
@@ -1131,6 +1146,11 @@ public partial class MainWindow : Window
 
     private void SelectTab(IAppTab view)
     {
+        if (_fullScreen)
+        {
+            LeaveFullScreen();
+        }
+
         CloseDrawer();
         _forwardsCard?.Close();
         foreach (IAppTab tab in Tabs)
@@ -1143,6 +1163,253 @@ public partial class MainWindow : Window
         view.RefreshFocus();
         BringPillIntoView(view);
     }
+
+    internal bool IsFullScreen => _fullScreen;
+
+    private void ToggleFullScreen()
+    {
+        if (_fullScreen)
+        {
+            LeaveFullScreen();
+        }
+        else
+        {
+            EnterFullScreen();
+        }
+    }
+
+    private void TabMenuFullScreen_Click(object sender, RoutedEventArgs e) => EnterFullScreen();
+
+    private void RdpExitFullScreen_Click(object sender, RoutedEventArgs e) => LeaveFullScreen();
+
+    private void RdpStripPin_Click(object sender, RoutedEventArgs e)
+    {
+        _rdpStripPinned = !_rdpStripPinned;
+        UpdatePinLook();
+        try
+        {
+            WindowPlacement placement = WindowPlacement.Load() ?? WindowPlacement.FromWindow(this);
+            WindowPlacement.Save(placement with { RdpStripPinned = _rdpStripPinned });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
+    private void UpdatePinLook()
+    {
+        RdpStripPin.Content = _rdpStripPinned ? "unpin" : "pin";
+        AutomationProperties.SetName(RdpStripPin, _rdpStripPinned ? "Unpin the bar" : "Pin the bar");
+    }
+
+    internal void EnterFullScreen()
+    {
+        if (_fullScreen || _active is not SessionView { IsRdp: true, IsConnected: true } view)
+        {
+            return;
+        }
+
+        if (_questions.Current is not null || _drawer.IsOpen || _settingsDialog is not null || _forwardsCard?.IsOpen == true)
+        {
+            return;
+        }
+
+        _fullScreen = true;
+        _fullScreenView = view;
+        _fullScreenRestore = WindowPlacement.FromWindow(this);
+        _rdpStripPinned = WindowPlacement.Load()?.RdpStripPinned ?? false;
+        UpdatePinLook();
+        _fullScreenHeaderHeight = Root.RowDefinitions[0].Height;
+        _fullScreenChrome = WindowChrome.GetWindowChrome(this);
+        _fullScreenResizeBorder = _fullScreenChrome?.ResizeBorderThickness ?? new Thickness(0);
+        _fullScreenCaptionHeight = _fullScreenChrome?.CaptionHeight ?? 0;
+        WindowState = WindowState.Normal;
+        Root.RowDefinitions[0].Height = new GridLength(0);
+        if (_fullScreenChrome is not null)
+        {
+            _fullScreenChrome.ResizeBorderThickness = new Thickness(0);
+            _fullScreenChrome.CaptionHeight = 0;
+        }
+        ResizeGrip.Visibility = Visibility.Collapsed;
+        view.SetFullScreen(true);
+        view.StatusTextChanged += OnFullScreenStatus;
+        var hwnd = new WindowInteropHelper(this).Handle;
+        _fullScreenMonitor = MonitorPixels(hwnd);
+        _ = SetWindowPos(
+            hwnd,
+            IntPtr.Zero,
+            (int)Math.Round(_fullScreenMonitor.Left),
+            (int)Math.Round(_fullScreenMonitor.Top),
+            (int)Math.Round(_fullScreenMonitor.Width),
+            (int)Math.Round(_fullScreenMonitor.Height),
+            SwpNoZOrder | SwpFrameChanged);
+        RdpStripTitle.Text = view.TabTitle;
+        RdpStripStatus.Text = view.FullScreenStatus;
+        _fullScreenEnteredAt = DateTime.UtcNow;
+        _stripWasShown = false;
+        _stripOnSince = null;
+        _stripAwaySince = null;
+        _fullScreenTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+        _fullScreenTimer.Tick += (_, _) => FullScreenTick();
+        _fullScreenTimer.Start();
+        view.FocusFullScreenDesktop();
+    }
+
+    internal void LeaveFullScreen()
+    {
+        if (!_fullScreen)
+        {
+            return;
+        }
+
+        _fullScreen = false;
+        _fullScreenTimer?.Stop();
+        _fullScreenTimer = null;
+        RdpStripPopup.IsOpen = false;
+        if (_fullScreenView is { } view)
+        {
+            view.StatusTextChanged -= OnFullScreenStatus;
+            view.SetFullScreen(false);
+        }
+
+        _fullScreenView = null;
+        if (_fullScreenChrome is not null)
+        {
+            _fullScreenChrome.ResizeBorderThickness = _fullScreenResizeBorder;
+            _fullScreenChrome.CaptionHeight = _fullScreenCaptionHeight;
+        }
+        Root.RowDefinitions[0].Height = _fullScreenHeaderHeight;
+        ResizeGrip.Visibility = WindowState == WindowState.Maximized ? Visibility.Collapsed : Visibility.Visible;
+        if (_fullScreenRestore is { } restore)
+        {
+            WindowState = WindowState.Normal;
+            Left = restore.Left;
+            Top = restore.Top;
+            Width = restore.Width;
+            Height = restore.Height;
+            if (restore.Maximized)
+            {
+                WindowState = WindowState.Maximized;
+            }
+        }
+
+        _fullScreenRestore = null;
+    }
+
+    private void OnFullScreenStatus()
+    {
+        if (_fullScreen && _fullScreenView is { } view)
+        {
+            RdpStripStatus.Text = view.FullScreenStatus;
+        }
+    }
+
+    private void FullScreenTick()
+    {
+        if (!_fullScreen)
+        {
+            return;
+        }
+
+        if (_active is not SessionView { IsRdp: true, IsConnected: true } || WindowState == WindowState.Minimized)
+        {
+            LeaveFullScreen();
+            return;
+        }
+
+        if (!IsActive)
+        {
+            RdpStripPopup.IsOpen = false;
+            _stripWasShown = false;
+            _stripOnSince = null;
+            _stripAwaySince = null;
+            return;
+        }
+
+        _ = GetCursorPos(out NativePoint cursor);
+        var pointer = new Point(cursor.X, cursor.Y);
+        double scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        Rect strip = RdpStripPopup.IsOpen
+            ? new Rect(
+                RdpStripPopup.HorizontalOffset * scale,
+                RdpStripPopup.VerticalOffset * scale,
+                FullScreenStrip.Width * scale,
+                FullScreenStrip.Height * scale)
+            : Rect.Empty;
+        DateTime now = DateTime.UtcNow;
+        bool onBar = FullScreenStrip.InZone(pointer, _fullScreenMonitor) || (!strip.IsEmpty && strip.Contains(pointer));
+        if (onBar)
+        {
+            _stripOnSince ??= now;
+            _stripAwaySince = null;
+        }
+        else
+        {
+            _stripOnSince = null;
+            if (_stripWasShown)
+            {
+                _stripAwaySince ??= now;
+            }
+        }
+
+        bool shown = FullScreenStrip.Shown(
+            _stripWasShown,
+            _rdpStripPinned,
+            now - _fullScreenEnteredAt,
+            _stripOnSince is { } on ? now - on : null,
+            _stripAwaySince is { } away ? now - away : null);
+        if (shown)
+        {
+            if (!RdpStripPopup.IsOpen)
+            {
+                double width = FullScreenStrip.Width;
+                RdpStripPopup.HorizontalOffset = (_fullScreenMonitor.Left / scale) + ((_fullScreenMonitor.Width / scale) - width) / 2;
+                RdpStripPopup.VerticalOffset = _fullScreenMonitor.Top / scale;
+                RdpStripPopup.Width = width;
+                RdpStripPopup.Height = FullScreenStrip.Height;
+                RdpStripPopup.IsOpen = true;
+                RdpStripStatus.Text = _fullScreenView?.FullScreenStatus ?? string.Empty;
+            }
+        }
+        else if (RdpStripPopup.IsOpen)
+        {
+            RdpStripPopup.IsOpen = false;
+        }
+
+        _stripWasShown = shown;
+        if (!shown)
+        {
+            _stripAwaySince = null;
+        }
+    }
+
+    private Rect MonitorPixels(IntPtr hwnd)
+    {
+        IntPtr monitor = MonitorFromWindow(hwnd, MonitorDefaultToNearest);
+        if (monitor != IntPtr.Zero)
+        {
+            var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+            if (GetMonitorInfo(monitor, ref info))
+            {
+                return new Rect(
+                    info.Monitor.Left,
+                    info.Monitor.Top,
+                    info.Monitor.Right - info.Monitor.Left,
+                    info.Monitor.Bottom - info.Monitor.Top);
+            }
+        }
+
+        return new Rect(Left, Top, ActualWidth, ActualHeight);
+    }
+
+    private const uint SwpNoZOrder = 0x0004;
+    private const uint SwpFrameChanged = 0x0020;
+
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int width, int height, uint flags);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetCursorPos(out NativePoint point);
 
     private void CycleTab(int delta)
     {
@@ -1303,6 +1570,7 @@ public partial class MainWindow : Window
     /// </summary>
     private void ShowCurrentQuestion()
     {
+        LeaveFullScreen();
         UpdatePillQuestions();
         Question? current = _questions.Current;
         if (current is null)
@@ -2012,6 +2280,7 @@ public partial class MainWindow : Window
     /// </summary>
     private void OpenSettings()
     {
+        LeaveFullScreen();
         if (_settingsDialog is { } already)
         {
             already.Activate();
@@ -2702,6 +2971,7 @@ public partial class MainWindow : Window
         KeyCommand.EditSession,
         KeyCommand.InputToAllTabs,
         KeyCommand.Settings,
+        KeyCommand.FullScreen,
     ];
 
     /// <summary>The tab menu command whose key this press is; null for none.</summary>
@@ -2747,6 +3017,9 @@ public partial class MainWindow : Window
                 break;
             case KeyCommand.Settings:
                 OpenSettings();
+                break;
+            case KeyCommand.FullScreen:
+                ToggleFullScreen();
                 break;
         }
     }
@@ -2803,6 +3076,7 @@ public partial class MainWindow : Window
         if (WindowState == WindowState.Minimized)
         {
             QuestionPopup.IsOpen = false;
+            LeaveFullScreen();
         }
         else if (_questions.Current is not null)
         {
@@ -2837,6 +3111,7 @@ public partial class MainWindow : Window
             return;
         }
 
+        LeaveFullScreen();
         RecordTabs();
         try
         {

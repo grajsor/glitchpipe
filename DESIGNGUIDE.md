@@ -629,6 +629,16 @@ on the active tab, a pill's menu on that pill's tab. A connected SSH tab's menu
 adds `Files (SFTP)` after `Forwards…` (7.13), then `Log to File` (ticked while
 a log runs).
 
+### 7.1a The full-screen strip
+
+A `Popup` at the monitor's top centre, 520 × 28 DIPs on `Panel` with a 1 px
+`Line` border on its left, right and bottom: the tab's title (`Fg`, trimmed)
+in the `*` column, its status (`Dim`, at most 220 wide), `pin`/`unpin` as a
+`Button.Bar` and `Exit Full Screen` as a `Button.Small`, 8–12 px apart, all
+vertically centred. It shows 3 s after entering, after 300 ms on the middle
+third of the top edge, and for 1 s after the pointer leaves; pinned it stays;
+it hides when the window is not active.
+
 ### 7.2 The empty state
 
 Catalogue: `13-empty-state.png`.

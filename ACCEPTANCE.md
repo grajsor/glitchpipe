@@ -31,7 +31,7 @@ never starts (a locked desktop, where posted mouse input does not reach the
 app) is skipped (Inconclusive, with the reason). Once a drag starts, it is
 checked in full. The drags are on the "By hand" list either way.
 
-The whole suite is 1,103 tests (860 unit and live, 228 acceptance, 15 Windows
+The whole suite is 1,104 tests (861 unit and live, 228 acceptance, 15 Windows
 RDP); `-Full` runs the 228 acceptance ones.
 
 Without `SSH_ACCEPTANCE=1` they are skipped, so a plain `dotnet test` never
@@ -454,6 +454,7 @@ keep your own `known_hosts` untouched, start the exe with
 - [ ] **A colour scheme change:** with a connected terminal tab and a file tab's command line open, changing Settings → `colours` and pressing OK repaints both at once, without reconnecting; the 16-swatch strip under the row already shows the chosen palette before Save.
 - [ ] **Settings → Startup with real sessions:** move one up, OK, restart: the tabs open in the new order and the last one is active.
 - [ ] **A reopened typed tab** (reopen on, a typed user@host tab open at close): it comes back as its filled-in form, and Connect asks for what it needs. The fixture has no key for a typed target, so this is checked by hand.
+- [ ] **The full-screen strip:** the strip appears from the top edge's middle on entering and hides again; full screen covers the taskbar; on a second monitor with another scale the strip is centred on that monitor.
 - [ ] **A scene `.nfo` in the viewer:** its block art shows with no gaps at 100 %, 125 % and 150 %, and the block and box characters reach their cells' edges (the tests cover the geometry, the drawing needs the eye).
 - [ ] **`printf '\a'` in the active tab:** the tab flashes white over the terminal for about 120 ms, and a background tab that rings shows the bell mark on its pill.
 - [ ] **`beep` (or `flash and beep`) in Settings:** a bell sounds a short generated tone, not a Windows sound; `off` does neither the flash nor the tone. The tone follows `tone` and `length`, and `Play` sounds them before saving.
