@@ -242,14 +242,33 @@
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <TextBlock x:Name="DrawerMessage"
                            TextWrapping="Wrap"
                            VerticalAlignment="Center"
                            Foreground="{StaticResource Dim}"
                            automation:AutomationProperties.AutomationId="DrawerMessage" automation:AutomationProperties.LiveSetting="Polite" />
+                <StackPanel Grid.Column="1"
+                            Orientation="Horizontal"
+                            Margin="8,0,0,0"
+                            VerticalAlignment="Center">
+                    <Button x:Name="DrawerUndo"
+                            Content="Undo"
+                            Style="{StaticResource Button.Small}"
+                            Margin="0,0,8,0"
+                            Visibility="Collapsed"
+                            Click="DrawerUndo_Click"
+                            automation:AutomationProperties.AutomationId="DrawerUndo" />
+                    <Button x:Name="DrawerUseBackup"
+                            Content="Use Backup"
+                            Style="{StaticResource Button.Small}"
+                            Visibility="Collapsed"
+                            Click="DrawerUseBackup_Click"
+                            automation:AutomationProperties.AutomationId="DrawerUseBackup" />
+                </StackPanel>
                 <StackPanel x:Name="DrawerQuestion"
-                            Grid.Column="1"
+                            Grid.Column="2"
                             Orientation="Horizontal"
                             Margin="8,0,0,0"
                             Visibility="Collapsed">

@@ -31,8 +31,8 @@ never starts (a locked desktop, where posted mouse input does not reach the
 app) is skipped (Inconclusive, with the reason). Once a drag starts, it is
 checked in full. The drags are on the "By hand" list either way.
 
-The whole suite is 1,090 tests (852 unit and live, 223 acceptance, 15 Windows
-RDP); `-Full` runs the 223 acceptance ones.
+The whole suite is 1,094 tests (854 unit and live, 225 acceptance, 15 Windows
+RDP); `-Full` runs the 225 acceptance ones.
 
 Without `SSH_ACCEPTANCE=1` they are skipped, so a plain `dotnet test` never
 opens a window. Each test gets its own `known_hosts`, `sessions.json`,
@@ -211,6 +211,9 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | A local and a remote forward may use the same port number: L listens here, R on the server, so neither refuses the other | `LiveTests.A_local_and_a_remote_forward_may_use_the_same_port_number` |
 | The import sheet opens before scanning; an oversized SecureCRT file is skipped with one note | `SecureCRT_skips_an_oversized_file`; sheet-first timing manual/next round |
 | A fatal crash writes one report and exits 3; the next start shows the notice once; no password is in the report; a settings file with a bad value shows the settings notice at the start, is kept as `settings.json.bad`, and the rest of it is in use | `A_crash_writes_a_report_and_the_next_start_says_so`, `CrashReportTests` |
+| A session or a folder delete offers `Undo` in the message line; Undo restores the session in its folder and place, or the folder with its sessions; the saved password stays until the offer ends (then it is removed), and hiding the drawer ends it; a file changed since the delete says `saved sessions changed · nothing to undo` | `A_deleted_session_can_be_brought_back` |
+| A sessions file that does not load offers `Use Backup` when the backup loads; it keeps the bad file as `sessions.json.bad`, the backup becomes the file, and the message says so | `A_bad_sessions_file_offers_its_backup` |
+| Every save keeps the file before it as `sessions.json.bak`, and a file that did not load is never kept as the backup | `SavedSessionStoreTests.Every_save_keeps_the_file_before_it`, `SavedSessionStoreTests.A_backup_replaces_a_file_that_does_not_load` |
 | With `reopenTabs` off and tabs in `tabs.json`, the crash notice says `N tabs were open` (`1 tab was open`) with `Reopen N Tabs` (`Reopen 1 Tab`) and `Open Folder`, no Cancel; Reopen opens each recorded tab once, to the right of the start's own, and no empty form; the same report is offered once | `A_crash_offers_to_reopen_its_tabs`, `CrashReportTests.The_notice_counts_the_tabs_that_were_open` |
 | An export with more than 1,000,000 PBKDF2 iterations is refused before deriving; exactly 1,000,000 still decrypts | `An_iteration_count_over_the_ceiling_is_refused_before_deriving`, `The_ceiling_itself_still_decrypts` |
 | Scrollback defaults to 10,000, refuses 999 and 32,001 with the exact message, accepts 1,000/32,000, a stored 50,000 or 100,000 loads as 32,000 with the other settings kept, and a new tab keeps only its 2,000-line tail while an old tab keeps 10,000 | `Scrollback_defaults_to_ten_thousand_and_has_bounds`, `A_stored_scrollback_above_the_cap_loads_as_the_cap`, `Scrollback_round_trips_and_absent_means_ten_thousand`, `The_scrollback_follows_the_setting` |

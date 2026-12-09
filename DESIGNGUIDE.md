@@ -846,6 +846,9 @@ Catalogue: `07-drawer.png`.
   one height: `New Session` and `New Folder` on the first; `Import…` and
   `Export…` on the second, with `⚙` (Settings) at its right end. The second row
   is 6 px below the first.
+- The message line above the footer carries `Undo` and `Use Backup`
+  (`Button.Small`, 8 px apart, one at a time, never beside a question), right
+  of its text.
 - Rename is in place (a field in the row); the row menus are section 6's.
 - A dragged row shows a `RowSel` ghost; the drop target is lit `RowSel`. A
   `Between` drop shows a 2 px `Acc` line on the edge it means: 10 px inside

@@ -2944,6 +2944,10 @@ internal sealed class AppDriver : IAsyncDisposable
     public static void SavePasswordFor(string directory, string target, string password) =>
         WithPrefix(PrefixFor(directory), () => { Ssh.App.SavedPasswords.Write(target, password); return (string?)null; });
 
+    /// <summary>Whether a password is stored for the app in <paramref name="directory"/>.</summary>
+    public static bool HasPasswordFor(string directory, string target) =>
+        WithPrefix(PrefixFor(directory), () => Ssh.App.SavedPasswords.Read(target) is not null);
+
     private static T WithPrefix<T>(string prefix, Func<T> action)
     {
         string? previous = Environment.GetEnvironmentVariable("SSH_CREDENTIAL_PREFIX");

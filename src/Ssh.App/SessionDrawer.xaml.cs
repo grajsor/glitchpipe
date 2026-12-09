@@ -23,6 +23,12 @@ public partial class SessionDrawer : UserControl
     private IReadOnlyList<SavedSession> _sessions = [];
     private IReadOnlyList<SessionTreeRow> _rows = [];
     private string? _error;
+    private IReadOnlyList<SavedSession>? _undoSessions;
+    private IReadOnlyList<string>? _undoFolders;
+    private SavedSession? _undoPassword;
+    private string? _undoName;
+    private bool _undoOffered;
+    private bool _keepingUndoMessage;
     private bool _loading;
     private Action? _confirmed;
     private string _renamingFolder = string.Empty;
@@ -45,6 +51,13 @@ public partial class SessionDrawer : UserControl
         {
             _filterTimer.Stop();
             ShowRows(selectFirst: true);
+        };
+        IsVisibleChanged += (_, _) =>
+        {
+            if (!IsVisible)
+            {
+                EndUndo();
+            }
         };
     }
 
@@ -92,6 +105,7 @@ public partial class SessionDrawer : UserControl
         DrawerExport.Visibility = Visibility.Visible;
         DrawerSettings.Visibility = Visibility.Visible;
         DrawerExport.IsEnabled = _error is not null || _sessions.Count > 0;
+        DrawerUseBackup.Visibility = _error is not null && _store.HasUsableBackup() ? Visibility.Visible : Visibility.Collapsed;
         if (_error is not null)
         {
             SetMessage($"saved sessions could not be read · {_error}", "Bad");
@@ -568,7 +582,10 @@ public partial class SessionDrawer : UserControl
     /// <summary>Delete Folder: its sessions move to the top level, in one write; no question is asked.</summary>
     private void RemoveFolder(string folder)
     {
+        IReadOnlyList<SavedSession> before = [.. _sessions];
+        IReadOnlyList<string> foldersBefore = _store.Folders;
         int moved = _sessions.Count(session => string.Equals(session.Folder, folder, StringComparison.OrdinalIgnoreCase));
+        EndUndo();
         try
         {
             _ = _store.DeleteFolder(_sessions, folder);
@@ -586,7 +603,7 @@ public partial class SessionDrawer : UserControl
 
         Reload();
         string sessions = moved switch { 0 => "no sessions", 1 => "1 session", _ => $"{moved} sessions" };
-        SetMessage($"{folder} removed · {sessions} moved to the top level", "Dim");
+        BeginUndo(before, foldersBefore, null, folder, $"{folder} removed · {sessions} moved to the top level");
     }
 
     private void SelectFolder(string folder)
@@ -909,6 +926,7 @@ public partial class SessionDrawer : UserControl
             return;
         }
 
+        EndUndo();
         CancelQuestion();
         _filterTimer.Stop();
         _filterTimer.Start();
@@ -1017,6 +1035,8 @@ public partial class SessionDrawer : UserControl
 
     private void Delete(SavedSession session)
     {
+        IReadOnlyList<SavedSession> before = [.. _sessions];
+        IReadOnlyList<string> foldersBefore = _store.Folders;
         List<SavedSession> remaining =
             [.. _sessions.Where(item => !string.Equals(item.Name, session.Name, StringComparison.OrdinalIgnoreCase))];
         if (!Write(remaining))
@@ -1024,25 +1044,9 @@ public partial class SessionDrawer : UserControl
             return;
         }
 
-        try
-        {
-            if (session.Auth == SavedSessionAuth.Password)
-            {
-                SavedPasswords.ForgetUnused(SavedPasswords.CredentialTargetOf(session), remaining);
-            }
-
-            SavedPasswords.ForgetUnusedProxy(session, remaining);
-        }
-        catch (Win32Exception ex)
-        {
-            Reload();
-            SetMessage(ex.Message, "Warn");
-            return;
-        }
-
         Reload();
         FocusTree();
-        SetMessage($"deleted {session.Name}", "Dim");
+        BeginUndo(before, foldersBefore, session, session.Name, $"deleted {session.Name}");
     }
 
     /// <summary>The tree or its selected row takes the keyboard back after a question.</summary>
@@ -1087,11 +1091,151 @@ public partial class SessionDrawer : UserControl
 
     // ------------------------------------------------- message and questions
 
+
+    private void BeginUndo(IReadOnlyList<SavedSession> sessions, IReadOnlyList<string> folders, SavedSession? password, string? select, string message)
+    {
+        EndUndo();
+        _undoSessions = sessions;
+        _undoFolders = folders;
+        _undoPassword = password;
+        _undoName = select;
+        _undoOffered = true;
+        RememberForget(password is null ? null : SavedSessionStore.ToJson(password));
+        DrawerUndo.Visibility = Visibility.Visible;
+        DrawerUseBackup.Visibility = Visibility.Collapsed;
+        _keepingUndoMessage = true;
+        SetMessage(message, "Dim");
+        _keepingUndoMessage = false;
+    }
+
+    private void EndUndo(bool forget = true)
+    {
+        if (!_undoOffered)
+        {
+            return;
+        }
+
+        SavedSession? password = _undoPassword;
+        _undoOffered = false;
+        DrawerUndo.Visibility = Visibility.Collapsed;
+        _undoSessions = null;
+        _undoFolders = null;
+        _undoPassword = null;
+        _undoName = null;
+        RememberForget(null);
+        if (!forget)
+        {
+            return;
+        }
+
+        ForgetPassword(password);
+    }
+
+    private void ForgetPassword(SavedSession? session)
+    {
+        if (session is null)
+        {
+            return;
+        }
+
+        try
+        {
+            SavedPasswords.ForgetUnused(SavedPasswords.CredentialTargetOf(session), _sessions);
+            SavedPasswords.ForgetUnusedProxy(session, _sessions);
+        }
+        catch (Win32Exception ex)
+        {
+            DrawerMessage.Text = ex.Message;
+            DrawerMessage.Foreground = (Brush)FindResource("Warn");
+        }
+    }
+
+    private void RememberForget(string? json)
+    {
+        if (Window.GetWindow(this) is not Window window)
+        {
+            return;
+        }
+
+        try
+        {
+            WindowPlacement.Save((WindowPlacement.Load() ?? WindowPlacement.FromWindow(window)) with { ForgetAtStart = json });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
+    private void DrawerUndo_Click(object sender, RoutedEventArgs e)
+    {
+        IReadOnlyList<SavedSession>? sessions = _undoSessions;
+        IReadOnlyList<string>? folders = _undoFolders;
+        SavedSession? password = _undoPassword;
+        string? name = _undoName;
+        EndUndo(forget: false);
+        if (sessions is null || folders is null)
+        {
+            return;
+        }
+
+        try
+        {
+            _store.Restore(sessions, folders);
+        }
+        catch (InvalidOperationException)
+        {
+            ForgetPassword(password);
+            SetMessage("saved sessions changed · nothing to undo", "Warn");
+            return;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            SetMessage($"saved sessions could not be written · {ex.Message}", "Bad");
+            return;
+        }
+
+        RememberForget(null);
+        Reload();
+        if (name is not null)
+        {
+            if (password is null)
+            {
+                SelectFolder(name);
+            }
+            else
+            {
+                SelectSession(name);
+            }
+        }
+
+        FocusTree();
+        SetMessage($"{name} is back", "Dim");
+    }
+
+    private void DrawerUseBackup_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            _store.UseBackup();
+            Reload();
+            SetMessage("backup in use · the unreadable file is kept as sessions.json.bad", "Dim");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            SetMessage($"saved sessions could not be written · {ex.Message}", "Bad");
+        }
+    }
+
     private void SetMessage(string text, string tone)
     {
         if (DrawerQuestion.Visibility == Visibility.Visible)
         {
             return; // a question keeps the line until it is answered or cancelled
+        }
+
+        if (!_keepingUndoMessage)
+        {
+            EndUndo();
         }
 
         DrawerMessage.Text = text;

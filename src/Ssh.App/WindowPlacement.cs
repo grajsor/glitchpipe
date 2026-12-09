@@ -15,7 +15,8 @@ public sealed record WindowPlacement(
     double Height,
     bool Maximized,
     string? CrashNoticed = null,
-    bool RdpClipboardNoticed = false)
+    bool RdpClipboardNoticed = false,
+    string? ForgetAtStart = null)
 {
     public const double DefaultWidth = 1280;
     public const double DefaultHeight = 840;

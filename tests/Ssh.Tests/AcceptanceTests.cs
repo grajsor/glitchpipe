@@ -2447,6 +2447,89 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task A_deleted_session_can_be_brought_back()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 5,
+            folders = new List<string> { "lab" },
+            sessions = new object[]
+            {
+                new { name = "box", folder = "lab", host = "127.0.0.1", port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+                new { name = "nas", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password", keyPath = string.Empty, terminal = "xterm-256color" },
+            },
+        }));
+        string target = $"sshtest@{FixtureHost.Address}:2222";
+        AppDriver.SavePasswordFor(_directory, target, Password);
+        await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_CRASH_DIR"] = Path.Combine(Path.GetTempPath(), "seven-crash") });
+        await app.ShowDrawerAsync();
+
+        await app.DrawerFolderMenuAsync("lab", "Delete Folder");
+        await AppDriver.WaitAsync(
+            () => app.Text("DrawerMessage") == "lab removed · 1 session moved to the top level",
+            Short,
+            "the folder's ungroup message");
+        Assert.IsTrue(app.IsShown("DrawerUndo"), "the folder delete offers Undo");
+        app.Invoke("DrawerUndo");
+        await AppDriver.WaitAsync(() => app.Text("DrawerMessage") == "lab is back", Short, "the folder is back");
+        CollectionAssert.Contains(FileFolders(app), "lab");
+        Assert.AreEqual("lab", SessionFolder(app, "box"), "the session is back in its folder");
+        Assert.IsFalse(app.IsShown("DrawerUndo"), "the offer is over");
+
+        await app.DrawerMenuAsync("nas", "Delete");
+        app.Invoke("DrawerQuestionYes");
+        await AppDriver.WaitAsync(() => app.Text("DrawerMessage") == "deleted nas", Short, "the session is deleted");
+        Assert.IsTrue(app.IsShown("DrawerUndo"), "the session delete offers Undo");
+        Rect message = app.Get("DrawerMessage").Current.BoundingRectangle;
+        Rect undo = app.Get("DrawerUndo").Current.BoundingRectangle;
+        Rect drawer = app.Get("SessionDrawer").Current.BoundingRectangle;
+        Assert.IsTrue(
+            Math.Abs(((undo.Top + undo.Bottom) / 2) - ((message.Top + message.Bottom) / 2)) <= 1,
+            $"Undo is centred on the message row: {undo} vs {message}");
+        Assert.IsTrue(undo.Left >= message.Right - 1, $"Undo is right of the message: {undo} after {message}");
+        Assert.IsTrue(undo.Right <= drawer.Right, $"Undo is inside the drawer: {undo} in {drawer}");
+        Assert.IsTrue(AppDriver.HasPasswordFor(_directory, target), "the password is not forgotten while Undo is offered");
+        app.Invoke("DrawerUndo");
+        await app.WaitSavedAsync("nas");
+        await AppDriver.WaitAsync(() => app.Text("DrawerMessage") == "nas is back", Short, "the session is back");
+        Assert.IsTrue(AppDriver.HasPasswordFor(_directory, target), "the password came back with it");
+
+        await app.DrawerMenuAsync("nas", "Delete");
+        app.Invoke("DrawerQuestionYes");
+        await AppDriver.WaitAsync(() => app.Text("DrawerMessage") == "deleted nas", Short, "deleted again");
+        app.Invoke("DrawerButton");
+        await AppDriver.WaitAsync(() => !app.IsShown("SessionDrawer"), Short, "the drawer closes by its button");
+        Assert.IsFalse(app.HasExited, "the app is alive after hiding the drawer");
+        await AppDriver.WaitAsync(() => app.Find("DrawerButton") is not null, Short, "the window is reachable after the drawer closes");
+        await AppDriver.WaitAsync(() => !AppDriver.HasPasswordFor(_directory, target), Short, "the offer's end forgets the password");
+        await app.ShowDrawerAsync();
+        Assert.IsFalse(app.IsShown("DrawerUndo"), "no Undo after the offer ended");
+        Assert.IsNull(app.DrawerSessionRow("nas"), "and no nas row");
+    }
+
+    [TestMethod]
+    public async Task A_bad_sessions_file_offers_its_backup()
+    {
+        string sessionsPath = Path.Combine(_directory, "sessions.json");
+        var seed = new SavedSessionStore(sessionsPath);
+        SavedSession nas = new() { Name = "nas", Host = FixtureHost.Address, Port = 2222, User = "sshtest", KeyPath = Out("client_ed25519"), Terminal = "xterm-256color" };
+        SavedSession kbd = nas with { Name = "kbd" };
+        seed.Save([nas]);
+        seed.Save([nas, kbd]);
+        File.WriteAllText(sessionsPath, "not json");
+        await using AppDriver app = await StartAsync();
+        await app.ShowDrawerAsync();
+        await AppDriver.WaitAsync(() => app.Text("DrawerMessage").StartsWith("saved sessions could not be read", StringComparison.Ordinal), Short, "the read error");
+        Assert.IsTrue(app.IsShown("DrawerUseBackup"), "the backup is offered");
+        app.Invoke("DrawerUseBackup");
+        await app.WaitSavedAsync("nas");
+        Assert.AreEqual("backup in use · the unreadable file is kept as sessions.json.bad", app.Text("DrawerMessage"), "the backup's message");
+        Assert.AreEqual("not json", File.ReadAllText(Path.Combine(_directory, "sessions.json.bad")), "the bad file is kept");
+        Assert.IsFalse(app.IsShown("DrawerUseBackup"), "the offer is over");
+    }
+
+    [TestMethod]
     public async Task A_crash_offers_to_reopen_its_tabs()
     {
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());

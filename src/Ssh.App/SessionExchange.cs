@@ -142,7 +142,7 @@ public static class SessionExchange
             Format = Format,
             Version = Version,
             Exported = exported,
-            Sessions = sessions.Select(session => SavedSessionStore.ToJson(session.Normalized())).ToList(),
+            Sessions = sessions.Select(session => SavedSessionStore.ToSessionJson(session.Normalized())).ToList(),
             Secrets = secrets,
         };
         return JsonSerializer.Serialize(file, SavedSessionStore.JsonOptions);

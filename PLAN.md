@@ -983,6 +983,12 @@ no IPv4 ARP entry.
 `%APPDATA%\ssh\sessions.json`, version 5. It holds what was typed, never a
 secret.
 
+Before every save the file as it was is copied to `sessions.json.bak`,
+inside the save's lock and only if that file loaded, so the previous sessions
+are one step away. A file that does not load offers `Use Backup` in the
+drawer when the backup loads: the bad file is kept as `sessions.json.bad` and
+the backup becomes the file.
+
 ```json
 {
   "version": 5,
@@ -1107,6 +1113,15 @@ included, so a shell never gets that key; in a sheet, a card or the question
 card the key stays theirs (Shift+Tab moves back a field). The drawer button's
 tooltip names the key; a
 double-click on the corner does not maximize the window.
+
+After a session or a folder is deleted the message line has `Undo`, which puts
+back exactly what the delete removed (the session in its folder and place, or
+the folder with its sessions). The offer ends at the next message, when the
+drawer closes, when the filter changes, and at any other change to the
+sessions; the deleted session's saved password is removed then, not at the
+delete, and `window.json` remembers the pending removal as `ForgetAtStart` so
+a crash in between is cleaned up at the next start. If the file changed since
+the delete, Undo says `saved sessions changed · nothing to undo`.
 
 It closes with the corner's button, Escape, a click outside it (the window or
 the terminal), opening a session or starting an edit or New Session, a tab

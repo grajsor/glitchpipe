@@ -1860,6 +1860,30 @@ public partial class MainWindow : Window
         WindowPlacement? placement = WindowPlacement.Load();
         _crashNoticed = placement?.CrashNoticed ?? string.Empty;
         _rdpClipboardNoticed = placement?.RdpClipboardNoticed ?? false;
+        if (placement?.ForgetAtStart is { Length: > 0 } forget &&
+            SavedSessionStore.FromJson(forget) is { } pendingDelete)
+        {
+            SavedSessionLoadResult stored = new SavedSessionStore().Load();
+            if (!stored.Sessions.Any(session => string.Equals(session.Name, pendingDelete.Name, StringComparison.OrdinalIgnoreCase)))
+            {
+                try
+                {
+                    SavedPasswords.ForgetUnused(SavedPasswords.CredentialTargetOf(pendingDelete), stored.Sessions);
+                    SavedPasswords.ForgetUnusedProxy(pendingDelete, stored.Sessions);
+                }
+                catch (System.ComponentModel.Win32Exception)
+                {
+                }
+            }
+
+            try
+            {
+                WindowPlacement.Save((placement ?? WindowPlacement.FromWindow(this)) with { ForgetAtStart = null });
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
         string? report = CrashReport.Newest();
         if (report is null)
         {
