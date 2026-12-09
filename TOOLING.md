@@ -958,9 +958,9 @@ at a time) is on the container `FIXTURE_HOST`. Each step calls its installed
    starts `shh-gate`.
 
    **No job hangs.** The longest a job can take is the 20-minute busy wait,
-   1 minute to start, the 45-minute gate wait, and collecting. The workflow's
-   `timeout-minutes: 75` ends anything longer, and the runner's own limit
-   (80 minutes, `ci/runner/config.yml`) sits above it. A run still queued
+   1 minute to start, the 60-minute gate wait, and collecting. The workflow's
+   `timeout-minutes: 90` ends anything longer, and the runner's own limit
+   (95 minutes, `ci/runner/config.yml`) sits above it. A run still queued
    because the runner is offline is Forgejo's to time out (its abandoned-job
    timeout, 24 hours by default).
 3. On the VM, `gate.ps1` (`ci\vm-bootstrap.ps1`):
@@ -984,7 +984,7 @@ at a time) is on the container `FIXTURE_HOST`. Each step calls its installed
    - So Forgejo shows each phase as a step with its own time, and a red step
      where it broke.
    - `wait` (Finish) prints the rest until the verdict.
-   - The whole run has at most 45 minutes, counted from the first step that
+   - The whole run has at most 60 minutes, counted from the first step that
      follows it; then the task is stopped.
    - A ref whose `build.ps1` writes no phase lines prints its whole log in the
      first step.

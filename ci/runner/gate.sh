@@ -5,7 +5,7 @@
 #   gate.sh resolve   what to run: ref, version, mode, release, skip, id
 #   gate.sh start     fail fast if the VM is away or busy; write the request; start shh-gate
 #   gate.sh stage P   print the log until phase P of build.ps1 ends; fail if it fails
-#   gate.sh wait      print the log until "<id> gate done"; the whole run has at most 45 minutes
+#   gate.sh wait      print the log until "<id> gate done"; the whole run has at most 60 minutes
 #   gate.sh collect   copy the zip back and print the summary; fail unless green
 #   gate.sh publish   copy the exe back and make the release (RELEASE_TOKEN)
 #   gate.sh nightly-done   remember the commit a green nightly ran
@@ -23,7 +23,7 @@ KIND=gate
 SERVER=https://scm.safehex.se
 REPO=bmr/shh
 NIGHTLY_FILE="$HOME/last-green-nightly"
-WAIT_MINUTES=45   # a gate takes about 15 minutes on the VM
+WAIT_MINUTES=60   # a nightly takes about 37 minutes on the VM (2026-12-09), a release gate about 9
 BUSY_MINUTES=20   # longest wait for a hand-started gate or probe to finish
 
 out() { echo "$1=$2" >> "${GITHUB_OUTPUT:-/dev/stdout}"; }
