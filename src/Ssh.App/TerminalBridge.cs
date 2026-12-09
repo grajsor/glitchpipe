@@ -745,6 +745,7 @@ public sealed class TerminalBridge : ITerminalConnection
     private volatile string? _settingsCursor;
     private volatile SessionLog? _log;
     private volatile bool _serverSetsClipboard;
+    private volatile Session? _session;
     private readonly ClipboardGuard _clipboardGuard = new();
 
     /// <summary>How many <see cref="ShowCore"/> calls are on this thread's stack: answers made there are not user input.</summary>
@@ -777,7 +778,28 @@ public sealed class TerminalBridge : ITerminalConnection
 
     public VtModes Modes { get; } = new();
 
-    public Session? Session { get; set; }
+    /// <summary>
+    /// The connection whose output this shows. Another one starts the
+    /// <see cref="ClipboardGuard"/> over: a connection that broke in the middle
+    /// of a cancelled OSC 52 must not swallow the next one's first lines.
+    /// </summary>
+    public Session? Session
+    {
+        get => _session;
+        set
+        {
+            if (ReferenceEquals(_session, value))
+            {
+                return;
+            }
+
+            lock (_showGate)
+            {
+                _session = value;
+                _clipboardGuard.Reset();
+            }
+        }
+    }
 
     /// <summary>
     /// The DECSCUSR sequence of the cursor chosen in Settings, shown after any

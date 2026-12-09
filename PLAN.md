@@ -1675,7 +1675,9 @@ the defaults; a bad one, as above.
   in place of the `;` that makes a sequence an OSC 52, so the control cancels
   it; the rest of that sequence is dropped and every other byte reaches the
   control as it came. The status line then warns ` · clipboard write blocked`
-  until the next connection or until the setting is turned on.
+  until the next connection or until the setting is turned on. A new
+  connection starts the guard over, so one that broke in the middle of such a
+  sequence does not swallow the next one's first lines.
 - **Mouse** is reported to programs that ask (tmux, vim, htop), SGR or
   legacy encoding.
 - **Status line:** `connected · <host>`, or `<host>:<port>` when the port is

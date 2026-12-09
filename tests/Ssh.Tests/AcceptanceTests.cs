@@ -1027,6 +1027,9 @@ public sealed partial class AcceptanceTests
                 await page.WaitForAsync("sent-23");
                 await AppDriver.PauseAsync(700); // A negative window: the clipboard must not change.
                 Assert.AreEqual("before-osc", ClipboardText(), "the server's OSC 52 does not reach the clipboard");
+                Assert.IsTrue(
+                    page.Text().Split('\n').Any(line => line.Trim() == "sent-23"),
+                    "the cancelled sequence leaves nothing on the screen before the next output");
                 await AppDriver.WaitAsync(
                     () => app.Text("StatusLine").Contains("clipboard write blocked", StringComparison.Ordinal),
                     Short,
