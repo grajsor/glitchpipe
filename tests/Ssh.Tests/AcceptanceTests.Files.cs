@@ -340,7 +340,18 @@ public sealed partial class AcceptanceTests
             await console.WaitForAsync("put down.txt: 1 copied", TimeSpan.FromSeconds(30));
 
             await console.TypeAsync("rm down.txt\r");
-            await AppDriver.WaitAsync(() => !HasRow(app, "RemoteFiles", "down.txt"), TimeSpan.FromSeconds(30), "rm removes the row");
+            try
+            {
+                await AppDriver.WaitAsync(() => !HasRow(app, "RemoteFiles", "down.txt"), TimeSpan.FromSeconds(30), "rm removes the row");
+            }
+            catch (TimeoutException ex)
+            {
+                // What the command line shows says whether rm ran, was refused or is still waiting (2026-12-09).
+                string[] lines = console.Text().Split('\n');
+                throw new TimeoutException(
+                    $"{ex.Message}; the command line's last lines: {string.Join(" | ", lines.Where(line => line.Length > 0).TakeLast(8))}; status: {VisibleStatus(app)}",
+                    ex);
+            }
 
             await console.TypeAsync("exit\r");
             await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "exit closes the tab");
