@@ -22,10 +22,12 @@ public sealed class KeyMapTests
         Assert.AreEqual(Chord("Shift+Tab"), defaults[KeyCommand.Sessions]);
         Assert.AreEqual(Chord("Ctrl+Shift+T"), defaults[KeyCommand.NewTab]);
         Assert.AreEqual(Chord("F5"), defaults[KeyCommand.FileCopy]);
+        Assert.AreEqual("F3", defaults.Text(KeyCommand.FileView));
+        Assert.IsTrue(defaults[KeyCommand.FullScreen].IsNone, "full screen has no key by default");
         Assert.AreEqual(new KeyChord(ModifierKeys.Control, Key.OemPlus), defaults[KeyCommand.ZoomIn]);
         Assert.AreEqual("Alt+1…9", defaults.Text(KeyCommand.GoToTab));
-        Assert.HasCount(43, KeyCommands.All);
-        Assert.HasCount(43, KeyCommands.All.Select(info => info.Name).Distinct(StringComparer.OrdinalIgnoreCase));
+        Assert.HasCount(45, KeyCommands.All);
+        Assert.HasCount(45, KeyCommands.All.Select(info => info.Name).Distinct(StringComparer.OrdinalIgnoreCase));
         Assert.HasCount(Enum.GetValues<KeyCommand>().Length, KeyCommands.All, "every command is listed once");
         Assert.IsTrue(KeyCommands.All.Select((info, at) => (int)info.Command == at).All(inOrder => inOrder), "listed in the enum's order");
 
@@ -66,10 +68,10 @@ public sealed class KeyMapTests
         {
             ["closeTab"] = "Ctrl+NoSuchKey",
             ["nope"] = "F3",
-            ["fileCopy"] = "F3",
+            ["fileCopy"] = "F9",
         });
         Assert.AreEqual(Chord("Ctrl+Shift+W"), partly[KeyCommand.CloseTab], "the unreadable key keeps its default");
-        Assert.AreEqual(Chord("F3"), partly[KeyCommand.FileCopy], "the good one is kept");
+        Assert.AreEqual(Chord("F9"), partly[KeyCommand.FileCopy], "the good one is kept");
 
         // Keys that break a rule together: every change is dropped.
         KeyMap clashing = KeyMap.Read(new Dictionary<string, string> { ["closeTab"] = "Ctrl+Shift+T" });

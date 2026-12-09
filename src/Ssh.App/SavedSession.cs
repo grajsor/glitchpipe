@@ -842,6 +842,59 @@ public sealed class SavedSessionStore
     /// <summary>Where the one backup of a file loaded at <paramref name="version"/> goes.</summary>
     public string BackupPathFor(int version) => Path.Combine(Path.GetDirectoryName(FilePath)!, $"sessions.v{version}.json");
 
+    /// <summary>The previous file, kept before every save (PLAN.md 4.1).</summary>
+    public string BackupFilePath => FilePath + ".bak";
+
+    /// <summary>Where a file that did not load is kept when the backup replaces it.</summary>
+    public string BadFilePath => FilePath + ".bad";
+
+    /// <summary>True when the backup loads with no error.</summary>
+    public bool HasUsableBackup()
+    {
+        if (!File.Exists(BackupFilePath))
+        {
+            return false;
+        }
+
+        return new SavedSessionStore(BackupFilePath).Load().Error is null;
+    }
+
+    /// <summary>Keeps the unreadable file as .bad and makes the backup the file (PLAN.md 4.1).</summary>
+    public void UseBackup()
+    {
+        using (SafeFile.Lock(FilePath))
+        {
+            if (File.Exists(FilePath))
+            {
+                File.Move(FilePath, BadFilePath, overwrite: true);
+            }
+
+            File.Copy(BackupFilePath, FilePath, overwrite: true);
+        }
+
+        Load();
+    }
+
+    /// <summary>Puts sessions and folders back, with the same changed-file check as a save.</summary>
+    public void Restore(IReadOnlyList<SavedSession> sessions, IReadOnlyList<string> folders) => Commit(sessions, folders);
+
+    /// <summary>One saved session as JSON, for window.json's pending password removal.</summary>
+    public static string ToJson(SavedSession session) => JsonSerializer.Serialize(ToSessionJson(session), JsonOptions);
+
+    /// <summary>The session from <see cref="ToJson"/>, or null when it does not parse.</summary>
+    public static SavedSession? FromJson(string json)
+    {
+        try
+        {
+            SessionJson? parsed = JsonSerializer.Deserialize<SessionJson>(json, JsonOptions);
+            return parsed is not null && TryFromJson(parsed, CurrentVersion, out SavedSession? session, out _) ? session : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>The cached result while the file's stamp is unchanged; a load otherwise.</summary>
     public SavedSessionLoadResult LoadIfChanged()
     {
@@ -1167,6 +1220,13 @@ public sealed class SavedSessionStore
         using (SafeFile.Lock(FilePath))
         {
             EnsureUnchanged();
+            if (File.Exists(FilePath) &&
+                _loadError is null &&
+                new SavedSessionStore(FilePath).Load().Error is null)
+            {
+                File.Copy(FilePath, BackupFilePath, overwrite: true);
+            }
+
             BackupOnce();
             Write(sessions, folders);
             _folders = folders;
@@ -1389,7 +1449,7 @@ public sealed class SavedSessionStore
             {
                 Version = CurrentVersion,
                 Folders = [.. folders],
-                Sessions = [.. sessions.Select(session => (SessionJson?)ToJson(session))],
+                Sessions = [.. sessions.Select(session => ToSessionJson(session))],
             },
             JsonOptions);
         SafeFile.WriteAllText(FilePath, json);
@@ -1594,7 +1654,7 @@ public sealed class SavedSessionStore
         return true;
     }
 
-    internal static SessionJson ToJson(SavedSession session) => new()
+    internal static SessionJson ToSessionJson(SavedSession session) => new()
     {
         Name = session.Name,
         Folder = session.Folder,

@@ -62,6 +62,40 @@ public static class EditorLauncher
         _ = Task.Run(() => Start(path, failed));
     }
 
+    /// <summary>Opens <paramref name="path"/> in the viewer program, as its one argument (PLAN.md 5, 7.1).</summary>
+    public static void OpenViewer(string program, string path, Action<string>? failed = null)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(program);
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        if (Environment.GetEnvironmentVariable(SeamVariable) is { Length: > 0 } seam)
+        {
+            File.AppendAllText(seam, $"{program}\t{path}\n");
+            return;
+        }
+
+        _ = Task.Run(() => StartViewer(program, path, failed));
+    }
+
+    private static void StartViewer(string program, string path, Action<string>? failed)
+    {
+        string? failure = null;
+        try
+        {
+            var start = new ProcessStartInfo(program) { UseShellExecute = false };
+            start.ArgumentList.Add(path);
+            _ = Process.Start(start);
+        }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or FileNotFoundException or System.ComponentModel.Win32Exception)
+        {
+            failure = $"the viewer did not start: {ex.Message}";
+        }
+
+        if (failure is not null && failed is not null && Application.Current is { } app)
+        {
+            app.Dispatcher.BeginInvoke(() => failed(failure));
+        }
+    }
+
     /// <summary>How <paramref name="path"/> opens with no editor set, on this PC.</summary>
     public static EditorAction ActionFor(string path) => ActionFor(path, Runs, HasEditVerb);
 

@@ -84,12 +84,13 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
   level of folders, and `@cert-authority` lines in `known_hosts` are ignored
   (PLAN.md 1). Moved from PLAN.md's "Next".
 
-- **A full-screen mode for RDP tabs**, if asked. Left out of the first RDP
-  design on purpose, so it needs its own round through PLAN.md first: how to
-  enter and leave it while the remote desktop has the keyboard, the tab bar,
-  which monitor, and the control's own full screen and connection bar. It
-  would also give `keys = fullScreen` its meaning (PLAN.md 3.13). Moved from
-  PLAN.md's "Next".
+- **A full-screen mode for RDP tabs — Done (2026-12-09).** The window covers
+  the monitor with a 520 × 28 strip; Ctrl+Alt+Break raises the control's
+  `OnRequestGoFullScreen` and, pressed again, `OnRequestLeaveFullScreen`.
+  The control's own `FullScreen` stays off: it brings the control's
+  connection bar, whose "connection information" ends the process in this
+  host. So `keys = fullScreen` still behaves as `here` (PLAN.md 3.13); giving
+  it a meaning needs another way to tell the control.
 
 ## Questions
 

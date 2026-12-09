@@ -40,6 +40,11 @@
                             Style="{StaticResource Button.FileKey}"
                             Margin="0,0,8,0"
                             automation:AutomationProperties.AutomationId="FilesRename" />
+                    <Button x:Name="ViewButton"
+                            Content="F3 View"
+                            Style="{StaticResource Button.FileKey}"
+                            Margin="0,0,8,0"
+                            automation:AutomationProperties.AutomationId="FilesView" />
                     <Button x:Name="EditButton"
                             Content="F4 Edit"
                             Style="{StaticResource Button.FileKey}"
@@ -105,6 +110,65 @@
         <local:FileConsole x:Name="Console"
                            Grid.Row="2"
                            automation:AutomationProperties.AutomationId="FilesConsole" />
+
+        <Popup x:Name="ViewerPopup"
+               StaysOpen="True"
+               AllowsTransparency="False"
+               PopupAnimation="None"
+               IsOpen="False">
+        <Grid x:Name="ViewerArea"
+              Background="{StaticResource Bg}"
+              PreviewKeyDown="Viewer_PreviewKeyDown">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="*" />
+                <RowDefinition Height="24" />
+            </Grid.RowDefinitions>
+            <local:FileViewer x:Name="Viewer"
+                              RightInset="12"
+                              Margin="6,0,6,0"
+                              automation:AutomationProperties.AutomationId="ViewerText" />
+            <ScrollBar x:Name="ViewerScroll"
+                       Orientation="Vertical"
+                       HorizontalAlignment="Right"
+                       Margin="0,0,6,0"
+                       Focusable="False"
+                       Minimum="0"
+                       SmallChange="1"
+                       ValueChanged="ViewerScroll_ValueChanged"
+                       SizeChanged="ViewerScroll_SizeChanged"
+                       automation:AutomationProperties.Name="Viewer scroll bar"
+                       automation:AutomationProperties.AutomationId="ViewerScroll" />
+            <ContentControl x:Name="ViewerKeys"
+                            Grid.Row="1"
+                            Margin="6,0,6,0"
+                            HorizontalContentAlignment="Left"
+                            VerticalContentAlignment="Center"
+                            automation:AutomationProperties.AutomationId="ViewerKeys">
+                <StackPanel Orientation="Horizontal">
+                <Button x:Name="ViewerClose"
+                        Content="Esc Close"
+                        Style="{StaticResource Button.FileKey}"
+                        Margin="0,0,8,0"
+                        Click="ViewerClose_Click"
+                        automation:AutomationProperties.Name="Esc Close"
+                        automation:AutomationProperties.AutomationId="ViewerClose" />
+                <Button x:Name="ViewerWrap"
+                        Content="W Wrap"
+                        Style="{StaticResource Button.FileKey}"
+                        Margin="0,0,8,0"
+                        Click="ViewerWrap_Click"
+                        automation:AutomationProperties.Name="W Wrap"
+                        automation:AutomationProperties.AutomationId="ViewerWrap" />
+                <Button x:Name="ViewerEncoding"
+                        Content="E Encoding"
+                        Style="{StaticResource Button.FileKey}"
+                        Click="ViewerEncoding_Click"
+                        automation:AutomationProperties.Name="E Encoding"
+                        automation:AutomationProperties.AutomationId="ViewerEncoding" />
+                </StackPanel>
+            </ContentControl>
+        </Grid>
+        </Popup>
 
         <TextBlock x:Name="StatusLine"
                    Grid.Row="3"

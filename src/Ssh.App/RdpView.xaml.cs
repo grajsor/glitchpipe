@@ -51,6 +51,8 @@ public sealed partial class RdpView : UserControl, IDisposable
         _control.Events.Disconnected += OnDisconnected;
         _control.Events.AutoReconnecting += OnAutoReconnecting;
         _control.Events.AutoReconnected += OnAutoReconnected;
+        _control.Events.RequestGoFullScreen += OnRequestGoFullScreen;
+        _control.Events.RequestLeaveFullScreen += OnRequestLeaveFullScreen;
         _control.Events.FatalError += OnFatalError;
         _life.PhaseChanged += OnPhaseChanged;
         _life.Ended += OnEnded;
@@ -179,6 +181,8 @@ public sealed partial class RdpView : UserControl, IDisposable
         _control.Events.Disconnected -= OnDisconnected;
         _control.Events.AutoReconnecting -= OnAutoReconnecting;
         _control.Events.AutoReconnected -= OnAutoReconnected;
+        _control.Events.RequestGoFullScreen -= OnRequestGoFullScreen;
+        _control.Events.RequestLeaveFullScreen -= OnRequestLeaveFullScreen;
         _control.Events.FatalError -= OnFatalError;
         _life.PhaseChanged -= OnPhaseChanged;
         _life.Ended -= OnEnded;
@@ -513,6 +517,14 @@ public sealed partial class RdpView : UserControl, IDisposable
             _life.AutoReconnecting(attempt);
         }
     }
+
+
+    /// <summary>The control asks for the window's full screen (PLAN.md 3.13).</summary>
+    public event Action<bool>? FullScreenRequested;
+
+    private void OnRequestGoFullScreen() => FullScreenRequested?.Invoke(true);
+
+    private void OnRequestLeaveFullScreen() => FullScreenRequested?.Invoke(false);
 
     private void OnAutoReconnected()
     {

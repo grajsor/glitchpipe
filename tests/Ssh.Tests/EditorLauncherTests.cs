@@ -1,3 +1,4 @@
+using System.IO;
 using Ssh.App;
 
 namespace Ssh.Tests;
@@ -26,6 +27,27 @@ public sealed class EditorLauncherTests
         foreach (string text in new[] { ".txt", ".log", ".conf", ".json", ".sh" })
         {
             Assert.IsFalse(EditorLauncher.Runs(text), $"{text} does not run");
+        }
+    }
+
+    [TestMethod]
+    public void A_viewer_is_started_with_the_file_as_its_argument()
+    {
+        string seam = Path.Combine(Path.GetTempPath(), "ssh-view-seam-" + Guid.NewGuid().ToString("N") + ".txt");
+        string? previous = Environment.GetEnvironmentVariable(EditorLauncher.SeamVariable);
+        try
+        {
+            Environment.SetEnvironmentVariable(EditorLauncher.SeamVariable, seam);
+            EditorLauncher.OpenViewer(@"C:\v.exe", @"C:\a b.txt");
+            Assert.AreEqual("C:\\v.exe\tC:\\a b.txt\n", File.ReadAllText(seam), "one line, program and path");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(EditorLauncher.SeamVariable, previous);
+            if (File.Exists(seam))
+            {
+                File.Delete(seam);
+            }
         }
     }
 }

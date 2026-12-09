@@ -45,4 +45,14 @@ public sealed class CrashReportTests
             }
         }
     }
+
+    [TestMethod]
+    public void The_notice_counts_the_tabs_that_were_open()
+    {
+        Assert.AreEqual("the last session ended with an error · report in C:\\r.txt", CrashNotice.Text("C:\\r.txt", 0));
+        Assert.AreEqual("the last session ended with an error · 1 tab was open · report in C:\\r.txt", CrashNotice.Text("C:\\r.txt", 1));
+        Assert.AreEqual("the last session ended with an error · 6 tabs were open · report in C:\\r.txt", CrashNotice.Text("C:\\r.txt", 6));
+        Assert.AreEqual("Reopen 1 Tab", CrashNotice.ReopenLabel(1));
+        Assert.AreEqual("Reopen 6 Tabs", CrashNotice.ReopenLabel(6));
+    }
 }

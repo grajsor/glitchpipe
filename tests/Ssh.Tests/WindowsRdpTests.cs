@@ -6,6 +6,7 @@ using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using System.Windows;
 using System.Windows.Automation;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Ssh.App;
@@ -806,4 +807,134 @@ public sealed class WindowsRdpTests
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool PostMessage(IntPtr hwnd, uint message, nint wParam, nint lParam);
+
+    [TestMethod]
+    public async Task Full_screen_resizes_the_remote_desktop_to_the_monitor()
+    {
+        await using AppDriver app = await StartAsync(Host, RdpPort, User, Password);
+        await ConnectedAsync(app);
+        await LoggedOnAsync(app);
+        (int firstWidth, int firstHeight) = StatusSize(app);
+        Rect monitor = FullScreenMonitorPixels(app);
+        int expectedWidth = (int)Math.Floor(monitor.Width / 4) * 4;
+        int expectedHeight = (int)Math.Floor(monitor.Height / 4) * 4;
+        int at = TraceText().Length;
+
+        app.Invoke("TabMenuButton");
+        await Task.Delay(300);
+        AppDriver.Click(await app.WaitMenuItemAsync("Full Screen", TimeSpan.FromSeconds(10)));
+        await AppDriver.WaitAsync(
+            () => FullScreenSameRect(app.Window.Current.BoundingRectangle, monitor, 1),
+            TimeSpan.FromSeconds(15),
+            "the window covers the monitor");
+        await AppDriver.WaitAsync(
+            () => TraceText()[at..].Contains($"resize in-place {expectedWidth}x{expectedHeight}", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(20),
+            "the remote desktop takes the monitor's size");
+        Assert.IsFalse(TraceText()[at..].Contains("resize reconnect-started", StringComparison.Ordinal), "it resized in place");
+        Assert.IsFalse(ShowsConnectionBar(app), "the control's own connection bar is not shown: the strip is the only bar");
+
+        app.Invoke("RdpExitFullScreen");
+        await AppDriver.WaitAsync(
+            () => TraceText()[at..].Contains($"resize in-place {firstWidth}x{firstHeight}", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(20),
+            "the remote desktop goes back to the first size");
+        await CloseTabAsync(app);
+    }
+
+    [TestMethod]
+    public async Task The_full_screen_hotkey_asks_the_app()
+    {
+        await using AppDriver app = await StartAsync(Host, RdpPort, User, Password);
+        await ConnectedAsync(app);
+        await LoggedOnAsync(app);
+        await AppDriver.WaitAsync(() => FocusedClass(app) == InputWindowClass, TimeSpan.FromSeconds(10), "the remote desktop has the keyboard");
+        Rect before = app.Window.Current.BoundingRectangle;
+        Rect monitor = FullScreenMonitorPixels(app);
+        IntPtr input = FindChild(new IntPtr(app.Window.Current.NativeWindowHandle), "IHWindowClass");
+        Assert.AreNotEqual(IntPtr.Zero, input, "the Remote Desktop control's input window");
+
+        await SendCtrlAltBreakAsync(app, input);
+        await AppDriver.WaitAsync(
+            () => FullScreenSameRect(app.Window.Current.BoundingRectangle, monitor, 1),
+            TimeSpan.FromSeconds(15),
+            "Ctrl+Alt+Break enters full screen");
+        StringAssert.Contains(TraceText(), "request-go-full-screen", "the key reaches the app as a go request");
+        // A negative window: the control's own bar would slide in after the
+        // window is placed, and it must NOT.
+        await AppDriver.PauseAsync(1500);
+        Assert.IsFalse(ShowsConnectionBar(app), "the control's own connection bar is not shown after the hotkey");
+        await SendCtrlAltBreakAsync(app, input);
+        await AppDriver.WaitAsync(
+            () => FullScreenSameRect(app.Window.Current.BoundingRectangle, before, 1),
+            TimeSpan.FromSeconds(15),
+            "Ctrl+Alt+Break leaves full screen");
+        StringAssert.Contains(TraceText(), "request-leave-full-screen", "the second key is a leave request");
+        await CloseTabAsync(app);
+    }
+
+    private static Task SendCtrlAltBreakAsync(AppDriver app, IntPtr input) =>
+        app.HoldModifiersAsync(
+            () =>
+            {
+                Key(input, 0x03, down: true, extended: true);
+                Key(input, 0x03, down: false, extended: true);
+            },
+            ctrl: true,
+            alt: true,
+            timeout: TimeSpan.FromSeconds(2));
+
+    private static Rect FullScreenMonitorPixels(AppDriver app)
+    {
+        IntPtr monitor = MonitorFromWindow(new IntPtr(app.Window.Current.NativeWindowHandle), 2);
+        var info = new FullScreenNativeMonitor { Size = Marshal.SizeOf<FullScreenNativeMonitor>() };
+        if (monitor != IntPtr.Zero && GetMonitorInfo(monitor, ref info))
+        {
+            return new Rect(
+                info.Monitor.Left,
+                info.Monitor.Top,
+                info.Monitor.Right - info.Monitor.Left,
+                info.Monitor.Bottom - info.Monitor.Top);
+        }
+
+        throw new AssertFailedException("cannot read the window's monitor");
+    }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsWindowVisible(IntPtr hwnd);
+
+    /// <summary>Whether the control's own connection bar (a top-level <c>BBarWindowClass</c> window) is on screen.</summary>
+    private static bool ShowsConnectionBar(AppDriver app) =>
+        app.TopLevelWindows().Any(hwnd =>
+            IsWindowVisible(hwnd) &&
+            string.Equals(AutomationElement.FromHandle(hwnd).Current.ClassName, "BBarWindowClass", StringComparison.Ordinal));
+
+    private static bool FullScreenSameRect(Rect first, Rect second, double tolerance) =>
+        Math.Abs(first.Left - second.Left) <= tolerance &&
+        Math.Abs(first.Top - second.Top) <= tolerance &&
+        Math.Abs(first.Width - second.Width) <= tolerance &&
+        Math.Abs(first.Height - second.Height) <= tolerance;
+
+    private struct FullScreenNativeRect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    private struct FullScreenNativeMonitor
+    {
+        public int Size;
+        public FullScreenNativeRect Monitor;
+        public FullScreenNativeRect Work;
+        public uint Flags;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetMonitorInfo(IntPtr monitor, ref FullScreenNativeMonitor info);
 }

@@ -1,8 +1,11 @@
+using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Net;
+using System.Net.NetworkInformation;
 using System.Net.Sockets;
+using System.Numerics;
 using System.Runtime.InteropServices;
 
 namespace Ssh.App;
@@ -97,11 +100,124 @@ public static class Wake
         }
 
         byte[] packet = MagicPacket(mac);
-        (string broadcastHost, int broadcastPort) = BroadcastTarget();
+        string? seam = Environment.GetEnvironmentVariable("SSH_WAKE_BROADCAST");
+        if (seam is { Length: > 0 })
+        {
+            (string seamHost, int seamPort) = ParseTarget(seam);
+            return await SendToAsync(packet, seamHost, seamPort, cancellationToken).ConfigureAwait(false);
+        }
+
+        IReadOnlyList<(IPAddress Local, IPAddress Broadcast)> targets = BroadcastTargets(ConnectedAdapters());
+        if (targets.Count == 0)
+        {
+            return await SendToAsync(packet, "255.255.255.255", 9, cancellationToken).ConfigureAwait(false);
+        }
+
+        string? firstFailure = null;
+        int sent = 0;
+        foreach ((IPAddress local, IPAddress broadcast) in targets)
+        {
+            string? failure = await SendToAsync(packet, local, broadcast, cancellationToken).ConfigureAwait(false);
+            if (failure is null)
+            {
+                sent++;
+            }
+            else
+            {
+                firstFailure ??= failure;
+            }
+        }
+
+        return sent > 0 ? null : firstFailure;
+    }
+
+    /// <summary>
+    /// One target per connected IPv4 network: its own address and its broadcast
+    /// address. Loopback, single-address and /31 networks are skipped, and an
+    /// address used twice keeps its first place.
+    /// </summary>
+    public static IReadOnlyList<(IPAddress Local, IPAddress Broadcast)> BroadcastTargets(
+        IEnumerable<(IPAddress Address, IPAddress Mask)> adapters)
+    {
+        ArgumentNullException.ThrowIfNull(adapters);
+        List<(IPAddress Local, IPAddress Broadcast)> targets = [];
+        var seen = new HashSet<IPAddress>();
+        foreach ((IPAddress address, IPAddress mask) in adapters)
+        {
+            if (address.AddressFamily != AddressFamily.InterNetwork ||
+                mask.AddressFamily != AddressFamily.InterNetwork ||
+                IPAddress.IsLoopback(address) ||
+                !seen.Add(address))
+            {
+                continue;
+            }
+
+            byte[] local = address.GetAddressBytes();
+            byte[] bits = mask.GetAddressBytes();
+            int ones = bits.Sum(value => BitOperations.PopCount(value));
+            if (ones >= 31)
+            {
+                continue; // /31 and /32 have no broadcast address
+            }
+
+            byte[] broadcast = new byte[4];
+            for (int i = 0; i < broadcast.Length; i++)
+            {
+                broadcast[i] = (byte)(local[i] | ~bits[i]);
+            }
+
+            targets.Add((address, new IPAddress(broadcast)));
+        }
+
+        return targets;
+    }
+
+    /// <summary>The connected, non-loopback IPv4 adapters' addresses and masks.</summary>
+    private static IEnumerable<(IPAddress Address, IPAddress Mask)> ConnectedAdapters()
+    {
+        foreach (NetworkInterface adapter in NetworkInterface.GetAllNetworkInterfaces())
+        {
+            if (adapter.OperationalStatus != OperationalStatus.Up ||
+                adapter.NetworkInterfaceType == NetworkInterfaceType.Loopback)
+            {
+                continue;
+            }
+
+            foreach (UnicastIPAddressInformation unicast in adapter.GetIPProperties().UnicastAddresses)
+            {
+                if (unicast.Address.AddressFamily == AddressFamily.InterNetwork && unicast.IPv4Mask is { } mask)
+                {
+                    yield return (unicast.Address, mask);
+                }
+            }
+        }
+    }
+
+    private static async Task<string?> SendToAsync(byte[] packet, string host, int port, CancellationToken cancellationToken)
+    {
         using var client = new UdpClient { EnableBroadcast = true };
         try
         {
-            await client.SendAsync(packet, broadcastHost, broadcastPort, cancellationToken).ConfigureAwait(false);
+            await client.SendAsync(packet, host, port, cancellationToken).ConfigureAwait(false);
+        }
+        catch (SocketException ex)
+        {
+            return $"wake packet not sent: {ex.SocketErrorCode}";
+        }
+
+        return null;
+    }
+
+    private static async Task<string?> SendToAsync(
+        byte[] packet,
+        IPAddress local,
+        IPAddress broadcast,
+        CancellationToken cancellationToken)
+    {
+        using var client = new UdpClient(new IPEndPoint(local, 0)) { EnableBroadcast = true };
+        try
+        {
+            await client.SendAsync(packet, new IPEndPoint(broadcast, 9), cancellationToken).ConfigureAwait(false);
         }
         catch (SocketException ex)
         {
@@ -166,12 +282,9 @@ public static class Wake
         return string.Join(':', mac.Select(b => b.ToString("x2", CultureInfo.InvariantCulture)));
     }
 
-    /// <summary>The broadcast address to send to: <c>SSH_WAKE_BROADCAST</c> for tests, else 255.255.255.255:9.</summary>
-    private static (string Host, int Port) BroadcastTarget()
+    /// <summary>The test seam's target, else the fallback broadcast; parsed from <c>host:port</c>.</summary>
+    private static (string Host, int Port) ParseTarget(string given)
     {
-        string given = Environment.GetEnvironmentVariable("SSH_WAKE_BROADCAST") is { Length: > 0 } value
-            ? value
-            : "255.255.255.255:9";
         int colon = given.LastIndexOf(':');
         return colon > 0 && int.TryParse(given[(colon + 1)..], NumberStyles.None, CultureInfo.InvariantCulture, out int port)
             ? (given[..colon], port)

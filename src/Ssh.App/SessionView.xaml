@@ -733,7 +733,7 @@
         </local:ExposedBorder>
 
         <!-- ======= status line ======= -->
-        <Grid Grid.Row="1" Margin="{StaticResource StatusBarMargin}" MinHeight="{StaticResource StatusBarHeight}">
+        <Grid x:Name="StatusBar" Grid.Row="1" Margin="{StaticResource StatusBarMargin}" MinHeight="{StaticResource StatusBarHeight}">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />

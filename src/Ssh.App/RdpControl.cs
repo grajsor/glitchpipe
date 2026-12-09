@@ -35,7 +35,12 @@ public sealed record RdpConnection(
  - IMsTscAxEvents DIID {336D5562-EFA8-482E-8CB3-C5C0FC7A7DB6}: OnConnected = 2,
    OnLoginComplete = 3, OnDisconnected = 4, OnWarning = 11 (deliberately not
    declared), OnFatalError = 10, OnAutoReconnecting = 17 (reason, attemptCount,
-   in/out continue), OnAutoReconnected = 33. OnAutoReconnecting2 = 34 is unused.
+   in/out continue), OnAutoReconnected = 33. OnAutoReconnecting2 = 34 is unused. Full screen,
+   re-read 2026-12-09 (mstscax.dll 10.0.26100.8875): OnEnterFullScreenMode = 5,
+   OnLeaveFullScreenMode = 6, OnRequestGoFullScreen = 8,
+   OnRequestLeaveFullScreen = 9; IMsRdpClient::FullScreen = 104,
+   ContainerHandledFullScreen = 173, HotKeyFullScreen = 114,
+   DisplayConnectionBar = 187, PinConnectionBar = 188.
  - The in/out continue argument is AutoReconnectContinueState, an int enum:
    autoReconnectContinueAutomatic = 0, autoReconnectContinueStop = 1,
    autoReconnectContinueManual = 2.
@@ -153,6 +158,9 @@ public sealed class RdpControl : AxHost
         dynamic ocx = Ocx();
         dynamic advanced = ocx.AdvancedSettings9;
         dynamic secured = ocx.SecuredSettings3;
+        advanced.ContainerHandledFullScreen = 1;
+        advanced.DisplayConnectionBar = false;
+        RdpConnectionBar.Watch();
 
         ocx.Server = connection.Server;
         advanced.RDPPort = connection.Port;
@@ -194,6 +202,7 @@ public sealed class RdpControl : AxHost
     public void Connect() => Ocx().Connect();
 
     public void Disconnect() => Ocx().Disconnect();
+
 
     /// <summary>
     /// Whether the control's own auto-reconnect works for this session; false
@@ -345,6 +354,8 @@ public sealed class RdpControl : AxHost
             ["RedirectSmartCards"] = (bool)advanced.RedirectSmartCards,
             ["AudioRedirectionMode"] = ToInt(advanced.AudioRedirectionMode),
             ["KeyboardHookMode"] = ToInt(secured.KeyboardHookMode),
+            ["ContainerHandledFullScreen"] = ToInt(advanced.ContainerHandledFullScreen),
+            ["DisplayConnectionBar"] = (bool)advanced.DisplayConnectionBar,
             ["EnableCredSspSupport"] = (bool)advanced.EnableCredSspSupport,
             ["AuthenticationLevel"] = ToInt(advanced.AuthenticationLevel),
             ["EnableAutoReconnect"] = (bool)advanced.EnableAutoReconnect,

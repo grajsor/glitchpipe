@@ -901,7 +901,8 @@ reconnecting the jump); cancelling the target's login closes it.
   lines for the control's events (`connected`, `login-complete`,
   `disconnected reason=n`, `extended-reason n`, `fatal-error code=n`,
   `auto-reconnecting reason=n attempt=k`, `auto-reconnected`,
-  `can-auto-reconnect true|false`), the size a connect starts at (`connect
+  `can-auto-reconnect true|false`, `request-go-full-screen`,
+  `request-leave-full-screen`, `enter-full-screen`, `leave-full-screen`), the size a connect starts at (`connect
   {W}x{H}`), every fit with the control's reported desktop and the visual
   layout chain (`fit {W}x{H} … control={W}x{H} …`), size changes (`size-changed
   {W}x{H} …`), the logon wait (`logon assumed`) and the resize attempts
@@ -915,6 +916,52 @@ reconnecting the jump); cancelling the target's login closes it.
   `SSH_RDP_RESIZE=reconnect` is a test hook: it makes every resize take the
   reconnect path, as a server with no display-control channel would; it is not
   for normal use.
+
+- **Measured against the fixture (2026-12-09, xrdp 0.10.1):** with Ctrl+Alt
+  held, a posted Ctrl+Alt+Break (VK_CANCEL, scan 0x46, extended) to
+  `IHWindowClass`: **A** the defaults entered the control's own full screen
+  (`enter-full-screen`, new `BBarWindowClass` and `UIMainClass`); **B**
+  `ContainerHandledFullScreen=1`, `DisplayConnectionBar=false` raised
+  `request-go-full-screen` (the key is reachable, so **HOTKEY = works**), with
+  a `BBarWindowClass` still made; **C** in B, `FullScreen=true` for two
+  seconds then false raised `request-leave-full-screen` and a `fit` line but
+  **not** `enter-full-screen`/`leave-full-screen`, made no new window class,
+  changed no size and threw nothing (**FULLSCREEN-PROPERTY = no 5/6, no
+  disturbance**).
+- **Measured against Windows 11 (2026-12-09):** the trace shows
+  `request-go-full-screen` on the first Ctrl+Alt+Break and
+  `request-leave-full-screen` on the second, with the window covering the
+  monitor and the remote desktop resized in place to the monitor's size
+  (rounded to 4) and back; HOTKEY = works on the Windows host, and
+  `ContainerHandledFullScreen` carries the request.
+
+**Full screen:** entered from the tab menu's `Full Screen` on a connected RDP
+tab or the `fullScreen` key (no default); the window covers the whole monitor
+it is mostly on, taskbar included, without the header, the pills, the status
+line or the resize grip; the remote size follows through the fit; not topmost.
+The strip is 28 px high and 520 wide at the top centre, with the tab's title,
+its status text, a pin and `Exit Full Screen`; it shows 3 s on entering, again
+after the pointer rests 300 ms on the middle third of the top edge, hides 1 s
+after it leaves, stays while pinned (`rdpStripPinned` in `window.json`) and
+hides while the window is not the active one. Full screen ends by itself when
+the tab ends, another tab is selected, a question or a dialog needs the user,
+or the window is minimised; it stays while the control reconnects. After
+leaving, the window is where it was, maximised if it was. Never remembered. Ctrl+Alt+Break enters and leaves full screen while the
+remote desktop has the keyboard: the control is set to
+`ContainerHandledFullScreen` (173) with no connection bar, so the key raises
+`OnRequestGoFullScreen` (DISPID 8) and the app covers the monitor (measured on
+the fixture, 2026-12-09), and a second press raises
+`OnRequestLeaveFullScreen` (9). The control itself is **not** told: its
+`FullScreen` (104) stays off. Set, it shows its own connection bar whatever
+`DisplayConnectionBar` says, and that bar's "connection information" ends the
+process in this host (exception `c06d007f`, a delay-load failure inside the
+control, with no crash report; seen 2026-12-09). Ctrl+Alt+Break brings that
+bar too (measured on Windows 11, 2026-12-09), so the app also hides any
+`BBarWindowClass` window of its own process the moment it is shown
+(`RdpConnectionBar`, a `SetWinEventHook` for `EVENT_OBJECT_SHOW`). The strip is the only bar. So
+the app has no state the control calls full screen, and `keys = fullScreen`
+behaves as `here`.
+
 - **Identity:** `AuthenticationLevel` is 2, and 0 only for an RDP connection
   through a jump host whose certificate the app read itself through the tunnel
   and whose stored pin matches: the app does the check before the control
@@ -962,8 +1009,11 @@ proxy) whose port does not answer wakes the host: the tab shows
 `waking <host>…`, sends the magic packet, then shows
 `waking <host> · waiting up to <n> s` while it waits for the port. With a wake
 program set in Settings (typed, or picked with **Browse…**) it runs that program (it gets `-mac`,
-`-check-host`, `-check-port` and `-skip-check`); without one the packet goes
-out on this network as a broadcast. When the port answers the tab connects as
+`-check-host`, `-check-port` and `-skip-check`); without one a packet goes out
+on every connected IPv4 network, from that network's own address to its
+broadcast address, port 9; loopback and single-address networks are skipped;
+with no such network it goes to `255.255.255.255:9` as before. The wake counts
+as sent when one packet left. When the port answers the tab connects as
 usual; when it does not, the tab ends
 `no answer from <host:port> after waking (<n> s)` (the RDP card shows it). A
 wake program that is missing, fails or runs longer than 15 s ends the same way
@@ -979,6 +1029,12 @@ no IPv4 ARP entry.
 
 `%APPDATA%\ssh\sessions.json`, version 5. It holds what was typed, never a
 secret.
+
+Before every save the file as it was is copied to `sessions.json.bak`,
+inside the save's lock and only if that file loaded, so the previous sessions
+are one step away. A file that does not load offers `Use Backup` in the
+drawer when the backup loads: the bad file is kept as `sessions.json.bad` and
+the backup becomes the file.
 
 ```json
 {
@@ -1043,7 +1099,9 @@ same second getting `-2`, `-3` and so on. Its first line is
 reads it: escape sequences and C0 controls except tab and line feed removed,
 CR removed, UTF-8 without a BOM; with `logTimestamps` each line starts with
 the time its first character arrived. Flushes when no text has come for a
-second. RDP and file tabs never log.
+second. At 100 MB a log ends with `== continued in <file> ==` and a new file
+starts, named as a new log is, whose second line is
+`== continued from <file> ==` before the output. RDP and file tabs never log.
 
 **Loading and saving:**
 
@@ -1102,6 +1160,15 @@ included, so a shell never gets that key; in a sheet, a card or the question
 card the key stays theirs (Shift+Tab moves back a field). The drawer button's
 tooltip names the key; a
 double-click on the corner does not maximize the window.
+
+After a session or a folder is deleted the message line has `Undo`, which puts
+back exactly what the delete removed (the session in its folder and place, or
+the folder with its sessions). The offer ends at the next message, when the
+drawer closes, when the filter changes, and at any other change to the
+sessions; the deleted session's saved password is removed then, not at the
+delete, and `window.json` remembers the pending removal as `ForgetAtStart` so
+a crash in between is cleaned up at the next start. If the file changed since
+the delete, Undo says `saved sessions changed · nothing to undo`.
 
 It closes with the corner's button, Escape, a click outside it (the window or
 the terminal), opening a session or starting an edit or New Session, a tab
@@ -1436,9 +1503,9 @@ place's own key), `SESSIONS DRAWER`, `FILE TAB`, `FIND BAR` and `PASTE BOX`:
 
 | Place | Commands (setting name, default) |
 |---|---|
-| everywhere | sessions (`sessions`, Shift+Tab), new tab (`newTab`, Ctrl+Shift+T), close tab (`closeTab`, Ctrl+Shift+W), duplicate tab (`duplicateTab`, Ctrl+Shift+D), next tab (`nextTab`, Ctrl+Tab), previous tab (`previousTab`, Ctrl+Shift+Tab), go to tab 1–9 (`goToTab`, Alt), move tab left / right (`moveTabLeft`, `moveTabRight`, Ctrl+Shift+PageUp / PageDown), find (`find`, Ctrl+Shift+F), copy (`copy`, Ctrl+Shift+C), paste (`paste`, Ctrl+Shift+V), second paste (`pasteAlso`, Shift+Insert), zoom in (`zoomIn`, Ctrl+Plus; Shift may be added), zoom in, numpad (`zoomInNumpad`, Ctrl+Add), zoom out (`zoomOut`, Ctrl+Minus), zoom out, numpad (`zoomOutNumpad`, Ctrl+Subtract), zoom back (`zoomReset`, Ctrl+0; with Ctrl+0 the numpad's 0 too), select all (`selectAll`, no key), forwards (`forwards`, no key), files (sftp) (`files`, no key), log to file (`logToFile`, no key), reset screen (`resetTerminal`, no key), edit session (`editSession`, no key), send to all tabs (`inputToAllTabs`, no key), settings (`settings`, no key) |
+| everywhere | sessions (`sessions`, Shift+Tab), new tab (`newTab`, Ctrl+Shift+T), close tab (`closeTab`, Ctrl+Shift+W), duplicate tab (`duplicateTab`, Ctrl+Shift+D), next tab (`nextTab`, Ctrl+Tab), previous tab (`previousTab`, Ctrl+Shift+Tab), go to tab 1–9 (`goToTab`, Alt), move tab left / right (`moveTabLeft`, `moveTabRight`, Ctrl+Shift+PageUp / PageDown), find (`find`, Ctrl+Shift+F), copy (`copy`, Ctrl+Shift+C), paste (`paste`, Ctrl+Shift+V), second paste (`pasteAlso`, Shift+Insert), zoom in (`zoomIn`, Ctrl+Plus; Shift may be added), zoom in, numpad (`zoomInNumpad`, Ctrl+Add), zoom out (`zoomOut`, Ctrl+Minus), zoom out, numpad (`zoomOutNumpad`, Ctrl+Subtract), zoom back (`zoomReset`, Ctrl+0; with Ctrl+0 the numpad's 0 too), select all (`selectAll`, no key), forwards (`forwards`, no key), files (sftp) (`files`, no key), log to file (`logToFile`, no key), reset screen (`resetTerminal`, no key), edit session (`editSession`, no key), send to all tabs (`inputToAllTabs`, no key), full screen (`fullScreen`, no key), settings (`settings`, no key) |
 | sessions drawer | filter (`drawerFilter`, Ctrl+F), edit or rename (`drawerEdit`, F2), delete (`drawerDelete`, Delete) |
-| file tab | rename (`fileRename`, F2), edit (`fileEdit`, F4), copy (`fileCopy`, F5), move (`fileMove`, F6), new folder (`fileNewFolder`, F7), delete (`fileDelete`, F8), read again (`fileReload`, Ctrl+R), mark a row (`fileMark`, Insert), other pane (`fileOtherPane`, Tab), to the panes (`filePanes`, Ctrl+Up), to command line (`fileCommandLine`, Ctrl+Down) |
+| file tab | rename (`fileRename`, F2), view (`fileView`, F3), edit (`fileEdit`, F4), copy (`fileCopy`, F5), move (`fileMove`, F6), new folder (`fileNewFolder`, F7), delete (`fileDelete`, F8), read again (`fileReload`, Ctrl+R), mark a row (`fileMark`, Insert), other pane (`fileOtherPane`, Tab), to the panes (`filePanes`, Ctrl+Up), to command line (`fileCommandLine`, Ctrl+Down) |
 | find bar | find next (`findNext`, Enter), find previous (`findPrevious`, Shift+Enter) |
 | paste box | paste it (`pasteBoxPaste`, Ctrl+Enter) |
 
@@ -1514,12 +1581,14 @@ to `%APPDATA%\ssh\settings.json`:
 | `bellToneMilliseconds` | 120 | its length, 20–1000 ms; a bell rings at most once per 500 ms or once per tone, whichever is longer |
 | `logFolder` | (empty) | where session logs are written; empty is `Documents\GlitchPipe logs`, made at the first log; a wrong-typed value reads as empty and the rest of the file is kept; a character Windows cannot use is refused on save |
 | `logTimestamps` | false | whether each log line starts with the time its first character arrived |
+| `logKeepDays` | 0 | logs older than this many days are moved to the Recycle Bin when the app starts and when a log starts; 0 keeps them all; only `.log` files whose first line is the app's own log header, and only in a folder on a local fixed disk: elsewhere (a network share, a removable disk) there is no Recycle Bin, so nothing is removed |
 | `reopenTabs` | false | reopen the tabs recorded in `tabs.json` after the startup sessions (3.6); the file is kept either way |
 | `keys` | (empty) | the Keyboard page's changed keys only, setting name → key, e.g. `{ "closeTab": "Ctrl+Shift+Q" }`, so a default changed later still reaches everyone who did not change it; a key is written `Ctrl+Alt+Shift+Key` in that order (a digit as `1`, `Plus` and `Minus` for the main row's, `Enter`, `PageUp`/`PageDown`, `Backspace`, else WPF's key name; go to tab's is modifiers only, `Alt`; `none` is no key); an unknown name or an unreadable key is dropped, keys that still break a rule together are all dropped, and the rest of the file loads; a refused key on save says `keys: <the page's message>` |
 | `keepAliveSeconds` | 30 | 0–3600, 0 off |
 | `compression` | false | |
 | `wakeProgram` | (empty) | a program that wakes a host (gowake); it gets `-mac`, `-check-host`, `-check-port` and `-skip-check`; empty sends the packet on this network |
 | `editor` | (empty) | the program a server file opens in with `F4 Edit`; empty opens it in Windows' app for its type, and in Notepad when there is none; a type Windows would run is edited (its `edit` action, else Notepad), never run (7.1) |
+| `viewer` | (empty) | the program a file opens in with `F3 View`; empty shows it in the app's own viewer (7.1) |
 | `wordDelimiters` | SecureCRT's: every printable ASCII character but letters, digits and `_` | at most 100 printable characters; whitespace always ends a word |
 | `clickDriftPixels` | 5 | pixels the pointer may move between a press and its release, or a double-click's two presses, and still count as a click; 0–50 |
 | `rightClickPastes` | true | a plain right-click pastes (`Shift`+right-click always does) when nothing is selected; off means only `Shift`+right-click does; a press on a marked selection clears it first |
@@ -1988,8 +2057,12 @@ set, or a rename the server refuses is written in place instead (decided
 before the upload, except the rename), and a failure there says `incomplete on
 the server`; an existing file asks first (F5, F6 and drags;
 typed copies
-overwrite) with `Overwrite`, `Skip`, `Overwrite All`, `Skip All` and `Cancel`,
-and an existing folder is continued into. A name Windows cannot hold is skipped with its
+overwrite) with `Overwrite`, `Skip`, `Overwrite All`, `Skip All`,
+`Overwrite Older` and `Cancel`. `Overwrite Older` holds for the rest of the
+copy: a file there is replaced only when the one being copied is more than 2 s
+newer, else skipped as `not newer`; the file the question was about is decided
+the same way; the same time with another size is skipped. An existing folder is
+continued into. A name Windows cannot hold is skipped with its
 reason, for a copy, a move and a delete alike; a selected link is followed to a file (a link to a folder is skipped
 `a link to a folder`), links inside a copied folder are skipped `a link`, and a
 device or pipe is `not a file`. The changed time is kept. After each queue both
@@ -2028,6 +2101,43 @@ edit goes on after the tab reconnects: its next save goes to the new
 connection. The edit's line gives way when a pane's selection changes, and when
 the connection is lost or comes back.
 
+**Viewing:** `F3 View` (or `View` in the row menu) shows a file, from either
+pane; a folder, a link or `..` says `only a file can be viewed` in `Warn`.
+With `viewer` empty in Settings (5) the file opens in the app's own viewer,
+which covers the panes and the console: `Esc`, `q` or F3 closes it and the
+panes are as they were; the arrows, PgUp/PgDn, Home/End and the wheel scroll,
+left and right too when wrap is off; PgUp and PgDn move a screen less a row,
+End puts the last line at the bottom, and the viewer stays with its window:
+another app brought to the front is in front of both, and the viewer is
+never above another app. A scroll bar at its right edge shows where in
+the file the screen is and can be dragged or clicked. Dragging over the text
+selects it and Shift+click extends the selection; Ctrl+C, Ctrl+Insert, the
+`copy` key or `Copy` in the right-click menu copies it, lines joined with
+CR LF and a wrapped line as one line. A selection lasts while its text is in
+the part of the file that is loaded (about 64 KiB either side of the screen)
+and goes when wrap or the encoding changes; `w` turns wrap on and off (off at first
+for `.nfo` and `.diz`, on otherwise); `e` goes round UTF-8, code page 437 and
+Windows-1252. The encoding at open comes from the first 64 KiB: a byte-order
+mark decides, else valid UTF-8 is UTF-8, else `.nfo` and `.diz` are 437 and
+everything else Windows-1252. The status line reads
+`<name> · <size> · 37 % · cp437 · wrap off`. Text is drawn in the terminal's
+font on a grid of whole device pixels; the block and box-drawing characters
+are drawn by the app so they reach their cell's edges and NFO art joins. With
+`viewer` set, a file on this PC is handed to it where it is; a server file is
+first copied to `<root>\<8 hex>\<name>` under `SSH_VIEW_DIR`, else
+`%LOCALAPPDATA%\ssh\view` (64 MB or more says
+`<name>: 64 MB or more · too big to view in a program` in `Bad`), then handed
+over, and the line says `viewing <name> in <program's file name>`; nothing is
+watched and nothing goes back. The file is always an argument to that program
+and never opened through Windows. A program that did not start says
+`the viewer did not start: <reason>` in `Bad`. View copies older than a week
+are deleted at start. The viewer reads 64 KiB pieces around what is shown, a server file over the tab's
+own connection, never the whole file; there is no size limit; a line longer
+than 4,096 characters is broken there, and a line with no end in the 64 KiB
+before a position is taken to start there (End in a file without line breaks
+reads only its last piece). A lost connection keeps what was read and says
+`<name>: <reason>` in `Bad`. Nothing is run, written, uploaded or kept.
+
 **Renaming, moving and deleting:** the key row is `F2 Rename`, `F4 Edit`,
 `F5 Copy`, `F6 Move`, `F7 New Folder`, `F8 Delete`, each naming its command's
 current key. F2 and F7 replace it with a name
@@ -2042,7 +2152,8 @@ about, and a changed selection says `the selection changed · nothing deleted`.
 A name that is a link by now is skipped `a link` by a move and removed as the
 link by a delete, at any depth; its target stays.
 A file already there is skipped `already there` when the move or copy would
-replace it unless the question answered `Overwrite`/`Overwrite All`. A
+replace it unless the question answered `Overwrite`/`Overwrite All` (or
+`Overwrite Older`, which replaces only a file more than 2 s older). A
 right-click in a list opens `Edit`, `Copy`, `Move`, `Rename`, `Delete` and
 `New Folder` with its key; dragging between the panes copies, with Shift
 moves, and a drop from Explorer onto the server's pane copies. While moving or
@@ -2183,7 +2294,14 @@ unobserved task is reported but does not end the app.
 The next start shows once, in the header bar,
 `the last session ended with an error · report in <path>` with action
 `Open Folder`; the report name is remembered in `window.json` as
-`crashNoticed`. Escape dismisses it. `SSH_TEST_CRASH=ui|task|thread` is a test
+`crashNoticed`. With `reopenTabs` off and tabs recorded in `tabs.json` (read
+before the window records its own), the notice says
+`the last session ended with an error · 6 tabs were open · report in <path>`
+(`1 tab was open` for one) and offers `Reopen 6 Tabs` (`Reopen 1 Tab`) and
+`Open Folder`, with no Cancel; Reopen opens those tabs as the setting would,
+to the right of what the start opens itself, each once, and only tabs that can
+open (a saved session that still exists, or a typed target) are counted.
+Escape dismisses it and reopens nothing. `SSH_TEST_CRASH=ui|task|thread` is a test
 seam that fails on purpose one second after the window appears.
 
 The `SSH_*` test variables (`SSH_KNOWN_HOSTS`, `SSH_SESSIONS`, `SSH_SETTINGS`,

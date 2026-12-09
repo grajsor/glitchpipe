@@ -4360,6 +4360,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         view.LogonAssumed += OnRdpLogonAssumed;
         RdpView? previous = _rdpView;
         _rdpView = view;
+        view.FullScreenRequested += on => FullScreenRequested?.Invoke(on);
         ShowRdpSurface(view);
         previous?.Dispose();
         PasswordField.Clear();
@@ -5876,6 +5877,23 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return;
         }
 
+        // WPF's focus is in a popup of the app (the drawer, a card, a menu)
+        // while Windows' keyboard is still with the terminal: Shift+Tab opened
+        // the drawer from here, and WPF moves only its own focus. The keys are
+        // that popup's, so they go to the popup's own window, where WPF gives
+        // them to what is focused in it (sent to the main window, WPF hands
+        // them to the terminal's element; run 382). Escape closes the drawer,
+        // its filter takes the text, and the shell gets neither.
+        if (keyMessage && Keyboard.FocusedElement is DependencyObject focused &&
+            PresentationSource.FromVisual(this) is HwndSource own &&
+            PresentationSource.FromDependencyObject(focused) is HwndSource other && !ReferenceEquals(other, own))
+        {
+            handled = true;
+            _ = PostMessage(other.Handle, msg.message, msg.wParam, msg.lParam);
+            TraceTerminalKey("filter", msg, "to-popup", before, before);
+            return;
+        }
+
         // The pointer left the terminal: the underline and the OSC 8 tip go
         // with it. A leave message is outside the mouse range below.
         if (msg.message == WmMouseLeave)
@@ -7047,6 +7065,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             $"== {session.User}@{session.Host}:{session.Port} · started {DateTime.Now:yyyy-MM-dd HH:mm:ss} ==");
         try
         {
+            _ = LogSweep.SweepAsync(AppSettings.Current.EffectiveLogFolder, AppSettings.Current.LogKeepDays);
             SessionLog log = SessionLog.Start(
                 AppSettings.Current.EffectiveLogFolder, name, header, AppSettings.Current.LogTimestamps);
             log.Failed += reason => Dispatcher.BeginInvoke(DispatcherPriority.Normal, () =>
@@ -7255,6 +7274,64 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         string help = full ?? text;
         StatusText.ToolTip = help;
         AutomationProperties.SetHelpText(StatusText, help);
+        StatusTextChanged?.Invoke();
+    }
+
+    /// <summary>The full-screen strip's second line (PLAN.md 3.13).</summary>
+    internal string FullScreenStatus => StatusText.Text;
+
+    internal event Action? StatusTextChanged;
+
+    /// <summary>Full screen has no status line: the strip carries it instead.</summary>
+    private Thickness _rdpCardPadding;
+    private Thickness _rdpCardBorder;
+    private Thickness _rdpCardMargin;
+    private GridLength _statusRowHeight;
+
+    internal void SetFullScreen(bool on)
+    {
+        if (on)
+        {
+            _statusRowHeight = Surface.RowDefinitions[1].Height;
+            Surface.RowDefinitions[1].Height = new GridLength(0);
+            StatusBar.Visibility = Visibility.Hidden;
+        }
+        else
+        {
+            Surface.RowDefinitions[1].Height = _statusRowHeight;
+            StatusBar.Visibility = Visibility.Visible;
+        }
+
+        if (on)
+        {
+            _rdpCardPadding = RdpCard.Padding;
+            _rdpCardBorder = RdpCard.BorderThickness;
+            _rdpCardMargin = RdpCard.Margin;
+            RdpCard.Padding = new Thickness(0);
+            RdpCard.BorderThickness = new Thickness(0);
+            RdpCard.Margin = new Thickness(-2);
+        }
+        else
+        {
+            RdpCard.Padding = _rdpCardPadding;
+            RdpCard.BorderThickness = _rdpCardBorder;
+            RdpCard.Margin = _rdpCardMargin;
+        }
+
+        // The control is not told (its FullScreen property stays off): told, it
+        // shows its own connection bar whatever DisplayConnectionBar says, and
+        // that bar's "connection information" ends the process in this host
+        // (PLAN.md 3.13). Ctrl+Alt+Break asks to enter and to leave without it.
+    }
+
+    internal event Action<bool>? FullScreenRequested;
+
+    internal void FocusFullScreenDesktop()
+    {
+        if (_rdpView is not null)
+        {
+            _rdpView.FocusDesktop();
+        }
     }
 
     private void ShowMessage(string text, string color)

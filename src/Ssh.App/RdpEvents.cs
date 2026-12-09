@@ -12,6 +12,9 @@ namespace Ssh.App;
    OnLoginComplete = 3, OnDisconnected = 4, OnWarning = 11 (deliberately not
    declared), OnFatalError = 10, OnAutoReconnecting = 17 (reason, attemptCount,
    in/out continue), OnAutoReconnected = 33. OnAutoReconnecting2 = 34 is unused.
+ - Full screen (checked 2026-12-09, mstscax.dll 10.0.26100.8875):
+   OnEnterFullScreenMode = 5, OnLeaveFullScreenMode = 6,
+   OnRequestGoFullScreen = 8, OnRequestLeaveFullScreen = 9.
  - The in/out continue argument is AutoReconnectContinueState, an int enum:
    autoReconnectContinueAutomatic = 0, autoReconnectContinueStop = 1,
    autoReconnectContinueManual = 2. It must not be marshalled as a BOOL:
@@ -75,6 +78,12 @@ public sealed class RdpEvents : IMsTscAxEvents
     /// <summary>The control reconnected; DISPID 33.</summary>
     public event Action? AutoReconnected;
 
+    /// <summary>The control asks to go full screen; DISPID 8.</summary>
+    public event Action? RequestGoFullScreen;
+
+    /// <summary>The control asks to leave full screen; DISPID 9.</summary>
+    public event Action? RequestLeaveFullScreen;
+
     void IMsTscAxEvents.OnConnected()
     {
         RdpTrace.Write("connected");
@@ -115,6 +124,28 @@ public sealed class RdpEvents : IMsTscAxEvents
         AutoReconnected?.Invoke();
     }
 
+    void IMsTscAxEvents.OnEnterFullScreenMode()
+    {
+        RdpTrace.Write("enter-full-screen");
+    }
+
+    void IMsTscAxEvents.OnLeaveFullScreenMode()
+    {
+        RdpTrace.Write("leave-full-screen");
+    }
+
+    void IMsTscAxEvents.OnRequestGoFullScreen()
+    {
+        RdpTrace.Write("request-go-full-screen");
+        RequestGoFullScreen?.Invoke();
+    }
+
+    void IMsTscAxEvents.OnRequestLeaveFullScreen()
+    {
+        RdpTrace.Write("request-leave-full-screen");
+        RequestLeaveFullScreen?.Invoke();
+    }
+
     void IMsTscAxEvents.OnNetworkStatusChanged(uint qualityLevel, int bandwidth, int rtt)
     {
         RdpTrace.Write($"rdp-network quality={qualityLevel} bandwidth={bandwidth} rtt={rtt}");
@@ -147,4 +178,16 @@ internal interface IMsTscAxEvents
 
     [DispId(33)]
     void OnAutoReconnected();
+
+    [DispId(5)]
+    void OnEnterFullScreenMode();
+
+    [DispId(6)]
+    void OnLeaveFullScreenMode();
+
+    [DispId(8)]
+    void OnRequestGoFullScreen();
+
+    [DispId(9)]
+    void OnRequestLeaveFullScreen();
 }

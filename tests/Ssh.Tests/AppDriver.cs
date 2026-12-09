@@ -525,6 +525,8 @@ internal sealed class AppDriver : IAsyncDisposable
         ["BellToneHint"] = "SettingsPageTerminal",
         ["BellLengthField"] = "SettingsPageTerminal",
         ["PlayBellToneButton"] = "SettingsPageTerminal",
+        ["LogFolderField"] = "SettingsPageTerminal",
+        ["LogKeepDaysField"] = "SettingsPageTerminal",
         ["KeepAliveDefaultField"] = "SettingsPageConnections",
         ["CompressionDefaultCombo"] = "SettingsPageConnections",
         ["WakeProgramField"] = "SettingsPageConnections",
@@ -532,6 +534,8 @@ internal sealed class AppDriver : IAsyncDisposable
         ["AgentForwardingCheck"] = "SettingsPageConnections",
         ["EditorField"] = "SettingsPageFiles",
         ["BrowseEditorButton"] = "SettingsPageFiles",
+        ["ViewerField"] = "SettingsPageFiles",
+        ["BrowseViewerButton"] = "SettingsPageFiles",
         ["StartupList"] = "SettingsPageStartup",
         ["StartupEmpty"] = "SettingsPageStartup",
         ["StartupUpButton"] = "SettingsPageStartup",
@@ -2941,6 +2945,10 @@ internal sealed class AppDriver : IAsyncDisposable
     /// <summary>Saves a password for an app not started yet in <paramref name="directory"/> (deleted on its dispose).</summary>
     public static void SavePasswordFor(string directory, string target, string password) =>
         WithPrefix(PrefixFor(directory), () => { Ssh.App.SavedPasswords.Write(target, password); return (string?)null; });
+
+    /// <summary>Whether a password is stored for the app in <paramref name="directory"/>.</summary>
+    public static bool HasPasswordFor(string directory, string target) =>
+        WithPrefix(PrefixFor(directory), () => Ssh.App.SavedPasswords.Read(target) is not null);
 
     private static T WithPrefix<T>(string prefix, Func<T> action)
     {

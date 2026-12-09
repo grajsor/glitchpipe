@@ -1064,4 +1064,45 @@ public sealed class SavedSessionStoreTests
             File.Delete(path);
         }
     }
+
+    [TestMethod]
+    public void Every_save_keeps_the_file_before_it()
+    {
+        var store = new SavedSessionStore(_path);
+        SavedSession a = Session();
+        SavedSession b = Session("b", host: "b.lan");
+        store.Save([a]);
+        Assert.IsFalse(File.Exists(store.BackupFilePath), "no backup before the first save");
+        string first = File.ReadAllText(_path);
+        store.Save([a, b]);
+        Assert.AreEqual(first, File.ReadAllText(store.BackupFilePath), "the backup is the file before the save");
+        string second = File.ReadAllText(_path);
+        store.Save([b]);
+        Assert.AreEqual(second, File.ReadAllText(store.BackupFilePath), "each save replaces it");
+        File.WriteAllText(_path, "not json");
+        new SavedSessionStore(_path).Save([b]);
+        Assert.AreEqual(second, File.ReadAllText(store.BackupFilePath), "a file that did not load is not kept as the backup");
+    }
+
+    [TestMethod]
+    public void A_backup_replaces_a_file_that_does_not_load()
+    {
+        var store = new SavedSessionStore(_path);
+        SavedSession a = Session();
+        store.Save([a]);
+        store.Save([a, Session("b", host: "b.lan")]);
+        File.WriteAllText(_path, "not json");
+        var fresh = new SavedSessionStore(_path);
+        Assert.IsNotNull(fresh.Load().Error, "the bad file does not load");
+        Assert.IsTrue(fresh.HasUsableBackup(), "the backup does");
+        fresh.UseBackup();
+        SavedSessionLoadResult back = fresh.Load();
+        Assert.IsNull(back.Error, "the backup is the file now");
+        Assert.AreEqual("nas", back.Sessions.Single().Name, "the backup's session");
+        Assert.AreEqual("not json", File.ReadAllText(fresh.BadFilePath), "the bad file is kept");
+        File.Delete(fresh.BackupFilePath);
+        Assert.IsFalse(fresh.HasUsableBackup(), "no backup, none usable");
+        File.WriteAllText(fresh.BackupFilePath, "not json");
+        Assert.IsFalse(fresh.HasUsableBackup(), "a bad backup is not usable");
+    }
 }

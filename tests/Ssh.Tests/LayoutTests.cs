@@ -634,7 +634,7 @@ public sealed class LayoutTests
             "SettingsDialog",
             "BellCombo", "BellToneField", "BellLengthField", "WordDelimitersField", "ClickDriftField", "RightClickPastesCheck",
             "EditMultiLinePasteCheck", "ServerSetsClipboardCheck", "ScrollbackLinesField", "ScrollToBottomOnInputCheck",
-            "LogFolderField", "LogTimestampsCheck");
+            "LogFolderField", "LogKeepDaysField", "LogTimestampsCheck");
         AssertSameWidth(app, Choice, "BellCombo");
         AssertSameWidth(app, Number, "ClickDriftField", "ScrollbackLinesField", "BellToneField", "BellLengthField");
         AssertSameWidth(app, ValueColumn, "LogFolderField");
@@ -662,6 +662,11 @@ public sealed class LayoutTests
             Bounds(app, "ServerSetsClipboardCheck").Top - Bounds(app, "EditMultiLinePasteCheck").Top,
             scale,
             "the clipboard checkbox is a checkbox row below the paste one");
+        Assert.AreEqual(
+            CheckRow * scale,
+            Bounds(app, "LogKeepDaysField").Top - Bounds(app, "LogTimestampsCheck").Top,
+            scale,
+            "keep logs is a row below the timestamps checkbox");
         AssertLabelsNotClipped(app, "Cascadia Mono", "SettingsDialog", "WordDelimitersField", minLabels: 6);
 
         // Connections
@@ -680,8 +685,11 @@ public sealed class LayoutTests
         app.Invoke("SettingsPageFiles");
         await AppDriver.WaitAsync(() => app.IsShown("EditorField"), Short, "the Files page");
         AssertSameDialog("Files");
-        AssertStartsAtValueEdgeIn(app, "SettingsDialog", "EditorField");
+        AssertStartsAtValueEdgeIn(app, "SettingsDialog", "EditorField", "ViewerField");
         Assert.AreEqual(right, Bounds(app, "BrowseEditorButton").Right, scale, "BrowseEditorButton ends at the value edge");
+        Assert.AreEqual(right, Bounds(app, "BrowseViewerButton").Right, scale, "BrowseViewerButton ends at the value edge");
+        Assert.AreEqual(Bounds(app, "BrowseEditorButton").Left, Bounds(app, "BrowseViewerButton").Left, scale, "the two Browse buttons line up");
+        Assert.IsTrue(Bounds(app, "ViewerField").Top > Bounds(app, "EditorField").Bottom, "viewer is the row below editor");
         AssertLabelsNotClipped(app, "Cascadia Mono", "SettingsDialog", "EditorField", minLabels: 1);
 
         // The keyboard skips a page that is not shown: Tab from the last field
@@ -689,6 +697,10 @@ public sealed class LayoutTests
         app.Get("EditorField").SetFocus();
         await app.ChordAsync(0x09);
         await app.WaitFocusAsync("BrowseEditorButton", "Tab from the editor goes to its Browse button");
+        await app.ChordAsync(0x09);
+        await app.WaitFocusAsync("ViewerField", "Tab from the editor's Browse goes to the viewer");
+        await app.ChordAsync(0x09);
+        await app.WaitFocusAsync("BrowseViewerButton", "Tab from the viewer goes to its Browse button");
         await app.ChordAsync(0x09);
         await AppDriver.WaitAsync(
             () => app.Find("DefaultsSettingsButton")?.Current.HasKeyboardFocus == true ||

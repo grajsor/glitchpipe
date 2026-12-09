@@ -1,0 +1,371 @@
+using System.Buffers;
+using System.IO;
+using System.Text;
+
+namespace Ssh.App;
+
+public enum ViewerEncoding
+{
+    Utf8,
+    Cp437,
+    Windows1252,
+    Utf16Le,
+    Utf16Be,
+}
+
+/// <param name="EndsLine">The row ends with the file's line end; false for a row that only wrapped or was cut.</param>
+public readonly record struct ViewerLine(long Offset, int Bytes, string Text, bool EndsLine = false);
+
+/// <summary>How a file is read as text in the viewer (PLAN.md 7.1).</summary>
+public static class ViewerText
+{
+    public const int MaxLine = 4096;
+    public const int TabWidth = 8;
+    public const int LookBack = 64 * 1024;
+
+    private static readonly Encoding StrictUtf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+    private static readonly Encoding Utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+    private static readonly Encoding Cp437;
+    private static readonly Encoding Windows1252;
+    private static readonly char[] Cp437Table = new char[256];
+    private static readonly string Controls = " ☺☻♥♦♣♠•◘○◙♂♀♪♫☼►◄↕‼¶§▬↨↑↓→←∟↔▲▼";
+
+    static ViewerText()
+    {
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+        Cp437 = Encoding.GetEncoding(437);
+        Windows1252 = Encoding.GetEncoding(1252);
+        for (int value = 0; value < 256; value++)
+        {
+            Cp437Table[value] = value switch
+            {
+                0x7F => '⌂',
+                0x09 or 0x0A or 0x0D => (char)value,
+                >= 0x01 and <= 0x1F => Controls[value],
+                _ => Cp437.GetString([(byte)value])[0],
+            };
+        }
+    }
+
+    public static ViewerEncoding Detect(ReadOnlySpan<byte> head, string name)
+    {
+        if (HasPrefix(head, 0xEF, 0xBB, 0xBF))
+        {
+            return ViewerEncoding.Utf8;
+        }
+
+        if (HasPrefix(head, 0xFF, 0xFE))
+        {
+            return ViewerEncoding.Utf16Le;
+        }
+
+        if (HasPrefix(head, 0xFE, 0xFF))
+        {
+            return ViewerEncoding.Utf16Be;
+        }
+
+        if (IsUtf8(head))
+        {
+            return ViewerEncoding.Utf8;
+        }
+
+        string extension = Path.GetExtension(name);
+        return extension.Equals(".nfo", StringComparison.OrdinalIgnoreCase) ||
+            extension.Equals(".diz", StringComparison.OrdinalIgnoreCase)
+            ? ViewerEncoding.Cp437
+            : ViewerEncoding.Windows1252;
+    }
+
+    public static bool WrapByDefault(string name)
+    {
+        string extension = Path.GetExtension(name);
+        return !extension.Equals(".nfo", StringComparison.OrdinalIgnoreCase) &&
+            !extension.Equals(".diz", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static ViewerEncoding Next(ViewerEncoding current) => current switch
+    {
+        ViewerEncoding.Utf8 => ViewerEncoding.Cp437,
+        ViewerEncoding.Cp437 => ViewerEncoding.Windows1252,
+        ViewerEncoding.Windows1252 => ViewerEncoding.Utf8,
+        _ => ViewerEncoding.Utf8,
+    };
+
+    public static string Label(ViewerEncoding encoding) => encoding switch
+    {
+        ViewerEncoding.Utf8 => "utf-8",
+        ViewerEncoding.Cp437 => "cp437",
+        ViewerEncoding.Windows1252 => "windows-1252",
+        ViewerEncoding.Utf16Le => "utf-16le",
+        _ => "utf-16be",
+    };
+
+    public static string Decode(ReadOnlySpan<byte> bytes, ViewerEncoding encoding)
+    {
+        switch (encoding)
+        {
+            case ViewerEncoding.Cp437:
+                return new string([.. bytes.ToArray().Select(value => Cp437Table[value])]);
+            case ViewerEncoding.Windows1252:
+                return Windows1252.GetString(bytes);
+            case ViewerEncoding.Utf16Le:
+                ReadOnlySpan<byte> le = HasPrefix(bytes, 0xFF, 0xFE) ? bytes[2..] : bytes;
+                return Encoding.Unicode.GetString(le);
+            case ViewerEncoding.Utf16Be:
+                ReadOnlySpan<byte> be = HasPrefix(bytes, 0xFE, 0xFF) ? bytes[2..] : bytes;
+                return Encoding.BigEndianUnicode.GetString(be);
+            default:
+                ReadOnlySpan<byte> utf8 = HasPrefix(bytes, 0xEF, 0xBB, 0xBF) ? bytes[3..] : bytes;
+                return Utf8.GetString(utf8);
+        }
+    }
+
+    public static IReadOnlyList<ViewerLine> Lines(
+        ReadOnlySpan<byte> bytes,
+        long offset,
+        ViewerEncoding encoding,
+        int wrapColumns,
+        bool atEnd)
+    {
+        int skip = encoding switch
+        {
+            ViewerEncoding.Utf8 when HasPrefix(bytes, 0xEF, 0xBB, 0xBF) => 3,
+            ViewerEncoding.Utf16Le when HasPrefix(bytes, 0xFF, 0xFE) => 2,
+            ViewerEncoding.Utf16Be when HasPrefix(bytes, 0xFE, 0xFF) => 2,
+            _ => 0,
+        };
+        string text;
+        int[] byteAt;
+        if (encoding == ViewerEncoding.Utf8)
+        {
+            (text, byteAt) = Utf8WithOffsets(bytes, skip);
+        }
+        else
+        {
+            text = Decode(bytes, encoding);
+            byteAt = new int[text.Length + 1];
+            byteAt[0] = skip;
+            for (int i = 0; i < text.Length; i++)
+            {
+                int size = encoding == ViewerEncoding.Utf16Le || encoding == ViewerEncoding.Utf16Be
+                    ? char.IsHighSurrogate(text[i]) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]) ? 4 : 2
+                    : 1;
+                byteAt[i + 1] = byteAt[i] + size;
+            }
+        }
+
+        List<ViewerLine> lines = [];
+        var lineText = new StringBuilder();
+        int lineStart = 0;
+        int columns = 0;
+
+        void Emit(int endChar, int terminator)
+        {
+            if (endChar > lineStart || terminator > 0)
+            {
+                lines.Add(new ViewerLine(
+                    offset + byteAt[lineStart],
+                    byteAt[endChar] - byteAt[lineStart],
+                    lineText.ToString(),
+                    terminator > 0));
+            }
+
+            lineStart = endChar;
+            lineText.Clear();
+            columns = 0;
+        }
+
+        for (int i = 0; i < text.Length;)
+        {
+            char character = text[i];
+            if (character is '\r' or '\n')
+            {
+                int chars = character == '\r' && i + 1 < text.Length && text[i + 1] == '\n' ? 2 : 1;
+                int terminator = byteAt[i + chars] - byteAt[i];
+                i += chars;
+                Emit(i, terminator);
+                continue;
+            }
+
+            string piece;
+            int added;
+            if (character == '\t')
+            {
+                added = TabWidth - (columns % TabWidth);
+                piece = new string(' ', added);
+            }
+            else
+            {
+                added = 1;
+                piece = character.ToString();
+            }
+
+            i++;
+            for (int at = 0; at < piece.Length; at++)
+            {
+                lineText.Append(piece[at]);
+                columns++;
+                if ((wrapColumns > 0 && columns >= wrapColumns) || lineText.Length >= MaxLine)
+                {
+                    Emit(i, 0);
+                }
+            }
+        }
+
+        if (atEnd && lineStart < text.Length)
+        {
+            Emit(text.Length, 0);
+        }
+
+        return lines;
+    }
+
+    /// <summary>
+    /// The offset of the piece to read around <paramref name="top"/>: a piece
+    /// of 64 KiB behind and 64 KiB ahead (PLAN.md 7.1).
+    /// </summary>
+    public static (long Start, int Count) Window(long top, long length)
+    {
+        long start = Math.Max(0, top - LookBack);
+        long count = Math.Min(2L * LookBack, Math.Max(0, length - start));
+        return (start, (int)Math.Min(int.MaxValue, count));
+    }
+
+    private static (string Text, int[] ByteAt) Utf8WithOffsets(ReadOnlySpan<byte> bytes, int skip)
+    {
+        var chars = new System.Text.StringBuilder(bytes.Length - skip);
+        var starts = new List<int>(bytes.Length - skip + 1) { skip };
+        int at = skip;
+        while (at < bytes.Length)
+        {
+            OperationStatus status = Rune.DecodeFromUtf8(bytes[at..], out Rune rune, out int consumed);
+            if (status != OperationStatus.Done || consumed <= 0)
+            {
+                rune = Rune.ReplacementChar;
+                consumed = 1;
+            }
+
+            string piece = rune.ToString();
+            at += consumed;
+            if (piece.Length == 2)
+            {
+                starts.Add(at - 2);
+            }
+
+            chars.Append(piece);
+            starts.Add(at);
+        }
+
+        if (starts.Count != chars.Length + 1)
+        {
+            // Keep the invariant even for an unusual decode.
+            starts.Clear();
+            starts.Add(skip);
+            for (int i = 0; i < chars.Length; i++)
+            {
+                starts.Add(skip + i + 1);
+            }
+        }
+
+        return (chars.ToString(), [.. starts]);
+    }
+
+    /// <summary>
+    /// The text between two places in <paramref name="rows"/>, each a row (by
+    /// its offset) and a column in it: lines are joined with CR LF, and rows
+    /// that only wrapped are joined with nothing.
+    /// </summary>
+    public static string Selected(IReadOnlyList<ViewerLine> rows, (long Row, int Column) from, (long Row, int Column) to)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        if (from.Row > to.Row || (from.Row == to.Row && from.Column > to.Column))
+        {
+            (from, to) = (to, from);
+        }
+
+        var text = new StringBuilder();
+        foreach (ViewerLine row in rows)
+        {
+            if (row.Offset < from.Row || row.Offset > to.Row)
+            {
+                continue;
+            }
+
+            int start = row.Offset == from.Row ? Math.Clamp(from.Column, 0, row.Text.Length) : 0;
+            int end = row.Offset == to.Row ? Math.Clamp(to.Column, 0, row.Text.Length) : row.Text.Length;
+            if (end > start)
+            {
+                text.Append(row.Text, start, end - start);
+            }
+
+            if (row.Offset != to.Row && row.EndsLine)
+            {
+                text.Append("\r\n");
+            }
+        }
+
+        return text.ToString();
+    }
+
+    public static long LineStart(ReadOnlySpan<byte> before, long offset, ViewerEncoding encoding)
+    {
+        int perChar = encoding is ViewerEncoding.Utf16Le or ViewerEncoding.Utf16Be ? 2 : 1;
+        ReadOnlySpan<byte> tail = before.Length > LookBack ? before[^LookBack..] : before;
+        long baseOffset = offset - tail.Length;
+        for (int i = tail.Length - perChar; i >= 0; i -= perChar)
+        {
+            char character = perChar == 2
+                ? (char)(encoding == ViewerEncoding.Utf16Le ? tail[i] | (tail[i + 1] << 8) : (tail[i] << 8) | tail[i + 1])
+                : (char)tail[i];
+            if (character is '\n' or '\r')
+            {
+                return baseOffset + i + perChar;
+            }
+        }
+
+        return baseOffset == 0 ? 0 : baseOffset;
+    }
+
+    public static string Status(string name, long size, long shownEnd, ViewerEncoding encoding, bool wrap)
+    {
+        long percent = size <= 0 ? 100 : Math.Min(100, (shownEnd * 100) / size);
+        return $"{name} · {FileText.Size(size)} · {percent} % · {Label(encoding)} · {(wrap ? "wrap on" : "wrap off")}";
+    }
+
+
+    private static bool HasPrefix(ReadOnlySpan<byte> bytes, byte first, byte second, byte third = 0)
+    {
+        int count = third == 0 ? 2 : 3;
+        if (bytes.Length < count || bytes[0] != first || bytes[1] != second)
+        {
+            return false;
+        }
+
+        return count == 2 || bytes[2] == third;
+    }
+
+    private static bool IsUtf8(ReadOnlySpan<byte> bytes)
+    {
+        try
+        {
+            _ = StrictUtf8.GetString(bytes);
+            return true;
+        }
+        catch (DecoderFallbackException)
+        {
+            for (int trim = 1; trim <= 3 && trim < bytes.Length; trim++)
+            {
+                try
+                {
+                    _ = StrictUtf8.GetString(bytes[..^trim]);
+                    return true;
+                }
+                catch (DecoderFallbackException)
+                {
+                }
+            }
+
+            return false;
+        }
+    }
+}

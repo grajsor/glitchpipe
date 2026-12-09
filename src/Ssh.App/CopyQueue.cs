@@ -25,6 +25,7 @@ public enum ExistingAnswer
     Skip,
     OverwriteAll,
     SkipAll,
+    OverwriteOlder,
     Stop,
 }
 
@@ -125,6 +126,10 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
 
     /// <summary>Asks before a file that is there is replaced; null skips it as before.</summary>
     public Func<ExistingFile, CancellationToken, Task<ExistingAnswer>>? AskExisting { get; set; }
+
+    /// <summary>True when <paramref name="changed"/> is more than 2 s newer than <paramref name="changedThere"/> (both compared in UTC).</summary>
+    public static bool IsNewer(DateTime changed, DateTime changedThere) =>
+        changed.ToUniversalTime() - changedThere.ToUniversalTime() > TimeSpan.FromSeconds(2);
 
     /// <summary>
     /// Each request the queue makes on its copy channel: lstat, delete, an upload
@@ -820,6 +825,11 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
                 return ExistingAnswer.OverwriteAll;
             }
 
+            if (batch.OverwriteOlder)
+            {
+                return ExistingAnswer.OverwriteOlder;
+            }
+
             if (askToken.IsCancellationRequested || _stopped)
             {
                 return ExistingAnswer.Stop;
@@ -835,6 +845,10 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
             else if (answer == ExistingAnswer.SkipAll)
             {
                 batch.SkipAll = true;
+            }
+            else if (answer == ExistingAnswer.OverwriteOlder)
+            {
+                batch.OverwriteOlder = true;
             }
 
             return answer;
@@ -937,6 +951,16 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
             {
                 overwriteThis = true;
             }
+            else if (batch.OverwriteOlder)
+            {
+                if (!IsNewer(entry.Changed, File.GetLastWriteTimeUtc(destination)))
+                {
+                    batch.Skipped.Add(new CopyProblem(entry.Name, "not newer"));
+                    return;
+                }
+
+                overwriteThis = true;
+            }
             else if (ask && AskExisting is not null)
             {
                 if (InLane.Value)
@@ -953,6 +977,16 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
                         break;
                     case ExistingAnswer.OverwriteAll:
                         batch.OverwriteAll = true;
+                        overwriteThis = true;
+                        break;
+                    case ExistingAnswer.OverwriteOlder:
+                        batch.OverwriteOlder = true;
+                        if (!IsNewer(entry.Changed, File.GetLastWriteTimeUtc(destination)))
+                        {
+                            batch.Skipped.Add(new CopyProblem(entry.Name, "not newer"));
+                            return;
+                        }
+
                         overwriteThis = true;
                         break;
                     case ExistingAnswer.SkipAll:
@@ -1172,6 +1206,16 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
                 {
                     overwriteThis = true;
                 }
+                else if (batch.OverwriteOlder)
+                {
+                    if (!IsNewer(entry.Changed, found.LastWriteTimeUtc))
+                    {
+                        batch.Skipped.Add(new CopyProblem(entry.Name, "not newer"));
+                        return;
+                    }
+
+                    overwriteThis = true;
+                }
                 else if (ask && AskExisting is not null)
                 {
                     if (InLane.Value)
@@ -1188,6 +1232,16 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
                             break;
                         case ExistingAnswer.OverwriteAll:
                             batch.OverwriteAll = true;
+                            overwriteThis = true;
+                            break;
+                        case ExistingAnswer.OverwriteOlder:
+                            batch.OverwriteOlder = true;
+                            if (!IsNewer(entry.Changed, found.LastWriteTimeUtc))
+                            {
+                                batch.Skipped.Add(new CopyProblem(entry.Name, "not newer"));
+                                return;
+                            }
+
                             overwriteThis = true;
                             break;
                         case ExistingAnswer.SkipAll:
@@ -1731,6 +1785,9 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
         public int Deleted => Volatile.Read(ref _deleted);
 
         public volatile bool OverwriteAll;
+
+        /// <summary>Replace only files there that are more than 2 s older (PLAN.md 7.1).</summary>
+        public volatile bool OverwriteOlder;
 
         public volatile bool SkipAll;
 

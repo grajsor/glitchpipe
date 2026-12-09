@@ -74,6 +74,42 @@ public sealed class RdpEventsTests
     }
 
     [TestMethod]
+    public void Full_screen_requests_are_delivered()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"rdp-full-{Guid.NewGuid():N}.txt");
+        try
+        {
+            RdpTrace.Path = path;
+            var events = new RdpEvents();
+            int go = 0;
+            int leave = 0;
+            events.RequestGoFullScreen += () => go++;
+            events.RequestLeaveFullScreen += () => leave++;
+
+            Assert.AreEqual(0, DispatchCall.Invoke(events, RdpEvents.EventsIid, 8, NoArgs, null, out _));
+            Assert.AreEqual(1, go, "raises its event once");
+            Assert.AreEqual(0, DispatchCall.Invoke(events, RdpEvents.EventsIid, 9, NoArgs, null, out _));
+            Assert.AreEqual(1, leave, "raises its event once");
+            Assert.AreEqual(0, DispatchCall.Invoke(events, RdpEvents.EventsIid, 5, NoArgs, null, out _));
+            Assert.AreEqual(0, DispatchCall.Invoke(events, RdpEvents.EventsIid, 6, NoArgs, null, out _));
+
+            string[] lines = File.ReadAllLines(path);
+            Assert.AreEqual(
+                "request-go-full-screen|request-leave-full-screen|enter-full-screen|leave-full-screen",
+                string.Join('|', lines.Select(line => line[(line.IndexOf(' ') + 1)..])),
+                "the four trace lines");
+        }
+        finally
+        {
+            RdpTrace.Path = null;
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+    }
+
+    [TestMethod]
     public void The_trace_records_events()
     {
         string path = Path.Combine(Path.GetTempPath(), $"rdp-events-{Guid.NewGuid():N}.txt");

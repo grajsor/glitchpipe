@@ -9,6 +9,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Shell;
 using System.Windows.Media;
 using System.Windows.Media.Media3D;
 using System.Windows.Threading;
@@ -32,12 +33,27 @@ public partial class MainWindow : Window
     private Overlay? _exportSheet;
     private ExportSheet? _exportContent;
     private IAppTab? _active;
+    private bool _fullScreen;
+    private SessionView? _fullScreenView;
+    private WindowPlacement? _fullScreenRestore;
+    private GridLength _fullScreenHeaderHeight;
+    private Thickness _fullScreenResizeBorder;
+    private double _fullScreenCaptionHeight;
+    private DispatcherTimer? _fullScreenTimer;
+    private Rect _fullScreenMonitor;
+    private DateTime _fullScreenEnteredAt;
+    private DateTime? _stripOnSince;
+    private DateTime? _stripAwaySince;
+    private bool _stripWasShown;
+    private bool _rdpStripPinned;
+    private WindowChrome? _fullScreenChrome;
     private SessionView? _pendingView;
     private bool _filesOpening;
     private readonly QuestionLine _questions = new();
     private Question? _shownQuestion;
     private bool _closeConfirmed;
     private bool _sendToAll;
+    private IReadOnlyList<LastTab>? _reopenAfterCrash;
     private bool _tabsRecordable;
     private bool _openingOverlay;
     private IInputElement? _focusBeforeAsk;
@@ -205,6 +221,7 @@ public partial class MainWindow : Window
         }
 
         _drawerContent.Reload();
+        LeaveFullScreen();
         _drawer.Open();
         SetDrawerOpen(true);
         _drawerContent.FocusFilter();
@@ -225,6 +242,7 @@ public partial class MainWindow : Window
             return;
         }
 
+        LeaveFullScreen();
         _drawer.Open();
         SetDrawerOpen(true);
         _drawerContent.FocusFilter();
@@ -257,6 +275,7 @@ public partial class MainWindow : Window
     /// <summary>Edit fills the pending dialog, filled in; it does not connect.</summary>
     private void EditSaved(SavedSession session)
     {
+        LeaveFullScreen();
         CloseDrawer();
         OpenNewConnection(session);
     }
@@ -622,24 +641,40 @@ public partial class MainWindow : Window
         if (_commandTargets.Count > 0)
         {
             await OpenCommandTargetsAsync();
+            if (_reopenAfterCrash is { Count: > 0 } crashTabs)
+            {
+                await OpenRecordedTabsAsync(crashTabs, new SavedSessionStore().Load().Sessions);
+            }
+
             return;
         }
 
         if (StartupCommand is { NewConnection: true })
         {
             OpenNewConnection(null);
+            if (_reopenAfterCrash is { Count: > 0 } crashTabs)
+            {
+                await OpenRecordedTabsAsync(crashTabs, new SavedSessionStore().Load().Sessions);
+            }
+
             return;
         }
 
         if (StartupCommand is { OpenDrawer: true })
         {
             OpenLauncherOrDialog();
+            if (_reopenAfterCrash is { Count: > 0 } crashTabs)
+            {
+                await OpenRecordedTabsAsync(crashTabs, new SavedSessionStore().Load().Sessions);
+            }
+
             return;
         }
 
         SavedSessionLoadResult loadedSessions = new SavedSessionStore().Load();
         List<SavedSession> startup = [.. SavedSessionStore.InStartupOrder(loadedSessions.Sessions)];
-        IReadOnlyList<LastTab> recorded = AppSettings.Current.ReopenTabs ? LastTabs.Read() : [];
+        IReadOnlyList<LastTab> recorded = _reopenAfterCrash ??
+            (AppSettings.Current.ReopenTabs ? LastTabs.Read() : []);
         if (startup.Count == 0 && recorded.Count == 0)
         {
             OpenLauncherOrDialog();
@@ -675,7 +710,26 @@ public partial class MainWindow : Window
         var starts = pending.Select(pair => StartupTabAsync(pair.View, pair.Session)).ToList();
         await Task.WhenAll(starts);
 
-        // The recorded tabs come after the startup ones, each once (PLAN.md 3.6).
+        await OpenRecordedTabsAsync(recorded, loadedSessions.Sessions);
+    }
+
+    /// <summary>Connects one prepared startup tab; a failure is reported by the tab itself.</summary>
+    private static async Task StartupTabAsync(SessionView view, SavedSession session)
+    {
+        try
+        {
+            await view.OpenSavedSessionAsync(session);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
+        {
+            // The tab's own connect path reports the failure; one bad startup
+            // session must not become an observed task.
+        }
+    }
+
+    /// <summary>Opens the recorded tabs to the right of the startup ones, each once (PLAN.md 3.6).</summary>
+    private async Task OpenRecordedTabsAsync(IReadOnlyList<LastTab> recorded, IReadOnlyList<SavedSession> sessions)
+    {
         var reopened = new List<(SessionView View, SavedSession Session)>();
         foreach (LastTab record in recorded)
         {
@@ -687,7 +741,7 @@ public partial class MainWindow : Window
                     continue;
                 }
 
-                SavedSession? session = loadedSessions.Sessions.FirstOrDefault(item =>
+                SavedSession? session = sessions.FirstOrDefault(item =>
                     string.Equals(item.Name, record.Session, StringComparison.OrdinalIgnoreCase));
                 if (session is null || AddTab() is not { } view)
                 {
@@ -861,6 +915,22 @@ public partial class MainWindow : Window
     {
         CloseDrawer();
         var view = new SessionView { OwnerWindow = this };
+        view.FullScreenRequested += on =>
+        {
+            if (!ReferenceEquals(view, _active))
+            {
+                return;
+            }
+
+            if (on)
+            {
+                EnterFullScreen();
+            }
+            else
+            {
+                LeaveFullScreen();
+            }
+        };
         RegisterTab(view);
 
         if (launcher)
@@ -1006,6 +1076,7 @@ public partial class MainWindow : Window
         _drawerContent.Reload();
         if (_drawerContent.HasSessions)
         {
+            LeaveFullScreen();
             _drawer.Open();
             SetDrawerOpen(true);
             _drawerContent.FocusFilter();
@@ -1029,6 +1100,7 @@ public partial class MainWindow : Window
     /// <summary>The pending form's dialog: a new empty one, or the drawer's filled-in Edit.</summary>
     internal void OpenNewConnection(SavedSession? fill)
     {
+        LeaveFullScreen();
         ShowEmptyState();
         _pendingView ??= NewPendingView();
         if (fill is null)
@@ -1088,6 +1160,7 @@ public partial class MainWindow : Window
     private void EmptySavedSessions_Click(object sender, RoutedEventArgs e)
     {
         _drawerContent.Reload();
+        LeaveFullScreen();
         _drawer.Open();
         SetDrawerOpen(true);
         _drawerContent.FocusFilter();
@@ -1095,6 +1168,11 @@ public partial class MainWindow : Window
 
     private void SelectTab(IAppTab view)
     {
+        if (_fullScreen)
+        {
+            LeaveFullScreen();
+        }
+
         CloseDrawer();
         _forwardsCard?.Close();
         foreach (IAppTab tab in Tabs)
@@ -1107,6 +1185,268 @@ public partial class MainWindow : Window
         view.RefreshFocus();
         BringPillIntoView(view);
     }
+
+    internal bool IsFullScreen => _fullScreen;
+
+    private void ToggleFullScreen()
+    {
+        if (_fullScreen)
+        {
+            LeaveFullScreen();
+        }
+        else
+        {
+            EnterFullScreen();
+        }
+    }
+
+    private void TabMenuFullScreen_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem item &&
+            ItemsControl.ItemsControlFromItemContainer(item) is ContextMenu { DataContext: TabInfo info })
+        {
+            if (!ReferenceEquals(info.View, _active))
+            {
+                SelectTab(info.View);
+            }
+        }
+
+        EnterFullScreen();
+    }
+
+    private void RdpExitFullScreen_Click(object sender, RoutedEventArgs e) => LeaveFullScreen();
+
+    private void RdpStripPin_Click(object sender, RoutedEventArgs e)
+    {
+        _rdpStripPinned = !_rdpStripPinned;
+        UpdatePinLook();
+        try
+        {
+            WindowPlacement placement = WindowPlacement.Load() ?? WindowPlacement.FromWindow(this);
+            WindowPlacement.Save(placement with { RdpStripPinned = _rdpStripPinned });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
+    private void UpdatePinLook()
+    {
+        RdpStripPin.Content = _rdpStripPinned ? "unpin" : "pin";
+        AutomationProperties.SetName(RdpStripPin, _rdpStripPinned ? "Unpin the bar" : "Pin the bar");
+    }
+
+    internal void EnterFullScreen()
+    {
+        if (_fullScreen || _active is not SessionView { IsRdp: true, IsConnected: true } view)
+        {
+            return;
+        }
+
+        if (_questions.Current is not null || _drawer.IsOpen || _settingsDialog is not null || _forwardsCard?.IsOpen == true)
+        {
+            return;
+        }
+
+        _fullScreen = true;
+        Activate();
+        _fullScreenView = view;
+        _fullScreenRestore = WindowPlacement.FromWindow(this);
+        _rdpStripPinned = WindowPlacement.Load()?.RdpStripPinned ?? false;
+        UpdatePinLook();
+        _fullScreenHeaderHeight = Root.RowDefinitions[0].Height;
+        _fullScreenChrome = WindowChrome.GetWindowChrome(this);
+        _fullScreenResizeBorder = _fullScreenChrome?.ResizeBorderThickness ?? new Thickness(0);
+        _fullScreenCaptionHeight = _fullScreenChrome?.CaptionHeight ?? 0;
+        WindowState = WindowState.Normal;
+        Root.RowDefinitions[0].Height = new GridLength(0);
+        HeaderBar.Visibility = Visibility.Collapsed;
+        if (_fullScreenChrome is not null)
+        {
+            _fullScreenChrome.ResizeBorderThickness = new Thickness(0);
+            _fullScreenChrome.CaptionHeight = 0;
+        }
+        ResizeGrip.Visibility = Visibility.Collapsed;
+        view.StatusTextChanged += OnFullScreenStatus;
+        var hwnd = new WindowInteropHelper(this).Handle;
+        _fullScreenMonitor = MonitorPixels(hwnd);
+        _ = SetWindowPos(
+            hwnd,
+            IntPtr.Zero,
+            (int)Math.Round(_fullScreenMonitor.Left),
+            (int)Math.Round(_fullScreenMonitor.Top),
+            (int)Math.Round(_fullScreenMonitor.Width),
+            (int)Math.Round(_fullScreenMonitor.Height),
+            SwpNoZOrder | SwpFrameChanged);
+        view.SetFullScreen(true);
+        RdpStripTitle.Text = view.TabTitle;
+        RdpStripStatus.Text = view.FullScreenStatus;
+        _fullScreenEnteredAt = DateTime.UtcNow;
+        _stripWasShown = false;
+        _stripOnSince = null;
+        _stripAwaySince = null;
+        _fullScreenTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+        _fullScreenTimer.Tick += (_, _) => FullScreenTick();
+        _fullScreenTimer.Start();
+        view.FocusFullScreenDesktop();
+    }
+
+    internal void LeaveFullScreen()
+    {
+        if (!_fullScreen)
+        {
+            return;
+        }
+
+        _fullScreen = false;
+        _fullScreenTimer?.Stop();
+        _fullScreenTimer = null;
+        RdpStripPopup.IsOpen = false;
+        if (_fullScreenView is { } view)
+        {
+            view.StatusTextChanged -= OnFullScreenStatus;
+            view.SetFullScreen(false);
+        }
+
+        _fullScreenView = null;
+        if (_fullScreenChrome is not null)
+        {
+            _fullScreenChrome.ResizeBorderThickness = _fullScreenResizeBorder;
+            _fullScreenChrome.CaptionHeight = _fullScreenCaptionHeight;
+        }
+        Root.RowDefinitions[0].Height = _fullScreenHeaderHeight;
+        HeaderBar.Visibility = Visibility.Visible;
+        ResizeGrip.Visibility = WindowState == WindowState.Maximized ? Visibility.Collapsed : Visibility.Visible;
+        if (_fullScreenRestore is { } restore)
+        {
+            WindowState = WindowState.Normal;
+            Left = restore.Left;
+            Top = restore.Top;
+            Width = restore.Width;
+            Height = restore.Height;
+            if (restore.Maximized)
+            {
+                WindowState = WindowState.Maximized;
+            }
+        }
+
+        _fullScreenRestore = null;
+    }
+
+    private void OnFullScreenStatus()
+    {
+        if (_fullScreen && _fullScreenView is { } view)
+        {
+            RdpStripStatus.Text = view.FullScreenStatus;
+        }
+    }
+
+    private void FullScreenTick()
+    {
+        if (!_fullScreen)
+        {
+            return;
+        }
+
+        if (_active is not SessionView { IsRdp: true, IsConnected: true } || WindowState == WindowState.Minimized)
+        {
+            LeaveFullScreen();
+            return;
+        }
+
+        if (!IsActive)
+        {
+            RdpStripPopup.IsOpen = false;
+            _stripWasShown = false;
+            _stripOnSince = null;
+            _stripAwaySince = null;
+            return;
+        }
+
+        _ = GetCursorPos(out NativePoint cursor);
+        var pointer = new Point(cursor.X, cursor.Y);
+        double scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        Rect strip = RdpStripPopup.IsOpen
+            ? new Rect(
+                RdpStripPopup.HorizontalOffset * scale,
+                RdpStripPopup.VerticalOffset * scale,
+                FullScreenStrip.Width * scale,
+                FullScreenStrip.Height * scale)
+            : Rect.Empty;
+        DateTime now = DateTime.UtcNow;
+        bool onBar = FullScreenStrip.InZone(pointer, _fullScreenMonitor) || (!strip.IsEmpty && strip.Contains(pointer));
+        if (onBar)
+        {
+            _stripOnSince ??= now;
+            _stripAwaySince = null;
+        }
+        else
+        {
+            _stripOnSince = null;
+            if (_stripWasShown)
+            {
+                _stripAwaySince ??= now;
+            }
+        }
+
+        bool shown = FullScreenStrip.Shown(
+            _stripWasShown,
+            _rdpStripPinned,
+            now - _fullScreenEnteredAt,
+            _stripOnSince is { } on ? now - on : null,
+            _stripAwaySince is { } away ? now - away : null);
+        if (shown)
+        {
+            if (!RdpStripPopup.IsOpen)
+            {
+                double width = FullScreenStrip.Width;
+                RdpStripPopup.HorizontalOffset = (_fullScreenMonitor.Left / scale) + ((_fullScreenMonitor.Width / scale) - width) / 2;
+                RdpStripPopup.VerticalOffset = _fullScreenMonitor.Top / scale;
+                RdpStripPopup.Width = width;
+                RdpStripPopup.Height = FullScreenStrip.Height;
+                RdpStripPopup.IsOpen = true;
+                RdpStripStatus.Text = _fullScreenView?.FullScreenStatus ?? string.Empty;
+            }
+        }
+        else if (RdpStripPopup.IsOpen)
+        {
+            RdpStripPopup.IsOpen = false;
+        }
+
+        _stripWasShown = shown;
+        if (!shown)
+        {
+            _stripAwaySince = null;
+        }
+    }
+
+    private Rect MonitorPixels(IntPtr hwnd)
+    {
+        IntPtr monitor = MonitorFromWindow(hwnd, MonitorDefaultToNearest);
+        if (monitor != IntPtr.Zero)
+        {
+            var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+            if (GetMonitorInfo(monitor, ref info))
+            {
+                return new Rect(
+                    info.Monitor.Left,
+                    info.Monitor.Top,
+                    info.Monitor.Right - info.Monitor.Left,
+                    info.Monitor.Bottom - info.Monitor.Top);
+            }
+        }
+
+        return new Rect(Left, Top, ActualWidth, ActualHeight);
+    }
+
+    private const uint SwpNoZOrder = 0x0004;
+    private const uint SwpFrameChanged = 0x0020;
+
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int width, int height, uint flags);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetCursorPos(out NativePoint point);
 
     private void CycleTab(int delta)
     {
@@ -1267,6 +1607,7 @@ public partial class MainWindow : Window
     /// </summary>
     private void ShowCurrentQuestion()
     {
+        LeaveFullScreen();
         UpdatePillQuestions();
         Question? current = _questions.Current;
         if (current is null)
@@ -1824,6 +2165,34 @@ public partial class MainWindow : Window
         WindowPlacement? placement = WindowPlacement.Load();
         _crashNoticed = placement?.CrashNoticed ?? string.Empty;
         _rdpClipboardNoticed = placement?.RdpClipboardNoticed ?? false;
+        if (placement?.ForgetAtStart is { Length: > 0 } forget &&
+            SavedSessionStore.FromJson(forget) is { } pendingDelete)
+        {
+            SavedSessionLoadResult stored = new SavedSessionStore().Load();
+            if (!stored.Sessions.Any(session => string.Equals(session.Name, pendingDelete.Name, StringComparison.OrdinalIgnoreCase)))
+            {
+                try
+                {
+                    if (pendingDelete.Auth == SavedSessionAuth.Password)
+                    {
+                        SavedPasswords.ForgetUnused(SavedPasswords.CredentialTargetOf(pendingDelete), stored.Sessions);
+                    }
+
+                    SavedPasswords.ForgetUnusedProxy(pendingDelete, stored.Sessions);
+                }
+                catch (System.ComponentModel.Win32Exception)
+                {
+                }
+            }
+
+            try
+            {
+                WindowPlacement.Save((placement ?? WindowPlacement.FromWindow(this)) with { ForgetAtStart = null });
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
         string? report = CrashReport.Newest();
         if (report is null)
         {
@@ -1839,17 +2208,37 @@ public partial class MainWindow : Window
         _crashNoticed = name;
         try
         {
-            WindowPlacement.Save((placement ?? WindowPlacement.FromWindow(this)) with { CrashNoticed = name });
+            WindowPlacement current = WindowPlacement.Load() ?? placement ?? WindowPlacement.FromWindow(this);
+            WindowPlacement.Save(current with { CrashNoticed = name });
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // A notice is not worth failing the start for.
         }
 
-        AskNotice(
-            $"the last session ended with an error · report in {report}",
-            "Open Folder",
-            () => ExplorerOpener.SelectFile(report));
+        IReadOnlyList<LastTab> recorded = AppSettings.Current.ReopenTabs ? [] : LastTabs.Read();
+        SavedSessionLoadResult loaded = new SavedSessionStore().Load();
+        LastTab[] openable = [.. recorded.Where(tab => tab.Session.Length > 0
+            ? loaded.Sessions.Any(session => string.Equals(session.Name, tab.Session, StringComparison.OrdinalIgnoreCase))
+            : tab.Target.Length > 0)];
+        if (openable.Length == 0)
+        {
+            AskNotice(
+                $"the last session ended with an error · report in {report}",
+                "Open Folder",
+                () => ExplorerOpener.SelectFile(report));
+            return;
+        }
+
+        Ask(new Question
+        {
+            Text = CrashNotice.Text(report, openable.Length),
+            Action = CrashNotice.ReopenLabel(openable.Length),
+            ShowCancel = false,
+            Source = QuestionSource.App,
+            More = [new QuestionChoice("Open Folder", () => ExplorerOpener.SelectFile(report))],
+            OnYes = () => _reopenAfterCrash = openable,
+        });
     }
 
     /// <summary>
@@ -1933,6 +2322,7 @@ public partial class MainWindow : Window
     /// </summary>
     private void OpenSettings()
     {
+        LeaveFullScreen();
         if (_settingsDialog is { } already)
         {
             already.Activate();
@@ -2099,6 +2489,7 @@ public partial class MainWindow : Window
                 _drawerContent.ShowStatus(result);
             }
 
+            LeaveFullScreen();
             _drawer.Open();
             SetDrawerOpen(true);
             _drawerContent.FocusFilter();
@@ -2163,6 +2554,7 @@ public partial class MainWindow : Window
         SetTabItemKey(menu, "TabMenuEditSession", keys.Text(KeyCommand.EditSession));
         SetTabItemKey(menu, "TabMenuSendInput", keys.Text(KeyCommand.InputToAllTabs));
         SetTabItemKey(menu, "TabMenuSettings", keys.Text(KeyCommand.Settings));
+        SetTabItemKey(menu, "TabMenuFullScreen", keys.Text(KeyCommand.FullScreen));
         SessionView? view = info?.View as SessionView;
         bool copy = view?.TerminalHasSelection == true;
         bool paste = view?.IsConnected == true && view.TerminalShowing;
@@ -2194,6 +2586,7 @@ public partial class MainWindow : Window
             ShowTabItem(menu, "TabMenuSeparator2", false);
             ShowTabItem(menu, "TabMenuDuplicate", false);
             ShowTabItem(menu, "TabMenuEditSession", false);
+            ShowTabItem(menu, "TabMenuFullScreen", false);
             ShowTabItem(menu, "TabMenuSendInput", false);
             ShowTabItem(menu, "TabMenuLeaveOut", false);
             ShowTabItem(menu, "TabMenuClose", true);
@@ -2221,6 +2614,7 @@ public partial class MainWindow : Window
         ShowTabItem(menu, "TabMenuSeparator2", ssh || reset);
         ShowTabItem(menu, "TabMenuDuplicate", tab);
         ShowTabItem(menu, "TabMenuEditSession", tab);
+        ShowTabItem(menu, "TabMenuFullScreen", view is { IsRdp: true, IsConnected: true });
         SetTabItem(menu, "TabMenuEditSession", view is not null && !(view.IsConnecting && !view.HasConnected), null);
         ShowTabItem(menu, "TabMenuSendInput", ssh);
         SetTabItem(menu, "TabMenuSendInput", sendsInput, null);
@@ -2623,6 +3017,7 @@ public partial class MainWindow : Window
         KeyCommand.EditSession,
         KeyCommand.InputToAllTabs,
         KeyCommand.Settings,
+        KeyCommand.FullScreen,
     ];
 
     /// <summary>The tab menu command whose key this press is; null for none.</summary>
@@ -2668,6 +3063,9 @@ public partial class MainWindow : Window
                 break;
             case KeyCommand.Settings:
                 OpenSettings();
+                break;
+            case KeyCommand.FullScreen:
+                ToggleFullScreen();
                 break;
         }
     }
@@ -2724,6 +3122,7 @@ public partial class MainWindow : Window
         if (WindowState == WindowState.Minimized)
         {
             QuestionPopup.IsOpen = false;
+            LeaveFullScreen();
         }
         else if (_questions.Current is not null)
         {
@@ -2758,14 +3157,18 @@ public partial class MainWindow : Window
             return;
         }
 
+        LeaveFullScreen();
         RecordTabs();
         try
         {
+            WindowPlacement current = WindowPlacement.Load() ?? WindowPlacement.FromWindow(this);
             WindowPlacement.Save(WindowPlacement.FromWindow(this) with
             {
                 CrashNoticed = _crashNoticed,
                 // Another build's window may have shown it meanwhile.
-                RdpClipboardNoticed = _rdpClipboardNoticed || WindowPlacement.Load()?.RdpClipboardNoticed == true,
+                RdpClipboardNoticed = _rdpClipboardNoticed || current.RdpClipboardNoticed,
+                ForgetAtStart = current.ForgetAtStart,
+                RdpStripPinned = current.RdpStripPinned,
             });
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

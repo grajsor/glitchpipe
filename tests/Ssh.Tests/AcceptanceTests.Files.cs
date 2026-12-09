@@ -803,12 +803,19 @@ public sealed partial class AcceptanceTests
         string local = Path.Combine(_directory, "files", "target");
         Directory.CreateDirectory(local);
         File.WriteAllText(Path.Combine(local, "down.txt"), "down-copy");
+        string syncHere = Path.Combine(local, "sync");
+        Directory.CreateDirectory(syncHere);
+        File.WriteAllText(Path.Combine(syncHere, "old.txt"), "here");
+        File.WriteAllText(Path.Combine(syncHere, "new.txt"), "here");
+        var hereTime = new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        File.SetLastWriteTimeUtc(Path.Combine(syncHere, "old.txt"), hereTime);
+        File.SetLastWriteTimeUtc(Path.Combine(syncHere, "new.txt"), hereTime);
         await using AppDriver app = await StartAsync();
         await app.OpenSavedAsync("modern");
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
         Term page = await app.ActiveTerminalAsync();
         string remote = $"/tmp/acc-f5-{Guid.NewGuid():N}";
-        await page.RunAsync($"mkdir -p '{remote}' && printf up-copy > '{remote}/up.txt'");
+        await page.RunAsync($"mkdir -p '{remote}' && printf up-copy > '{remote}/up.txt' && mkdir -p '{remote}/sync' && printf old > '{remote}/sync/old.txt' && printf new > '{remote}/sync/new.txt' && touch -d '2020-01-01' '{remote}/sync/old.txt' && touch -d '2030-01-01' '{remote}/sync/new.txt'");
         try
         {
             await OpenFilesTabAsync(app);
@@ -851,8 +858,8 @@ public sealed partial class AcceptanceTests
             await app.KeyAsync(0x74);
             string question = await app.WaitConfirmAsync();
             StringAssert.StartsWith(question, $"up.txt is already in {local}", question);
-            string[] ids = ["ConfirmYesButton", "ConfirmMore1", "ConfirmMore2", "ConfirmMore3", "ConfirmCancelButton"];
-            string[] labels = ["Overwrite", "Skip", "Overwrite All", "Skip All", "Cancel"];
+            string[] ids = ["ConfirmYesButton", "ConfirmMore1", "ConfirmMore2", "ConfirmMore3", "ConfirmMore4", "ConfirmCancelButton"];
+            string[] labels = ["Overwrite", "Skip", "Overwrite All", "Skip All", "Overwrite Older", "Cancel"];
             Rect text = app.Get("ConfirmText").Current.BoundingRectangle;
             Rect[] rects = [.. ids.Select(id => app.Get(id).Current.BoundingRectangle)];
             for (int i = 0; i < ids.Length; i++)
@@ -867,7 +874,7 @@ public sealed partial class AcceptanceTests
             }
 
             Rect window = app.Window.Current.BoundingRectangle;
-            foreach (string id in new[] { "ConfirmYesButton", "ConfirmMore1", "ConfirmMore2", "ConfirmMore3", "ConfirmCancelButton" })
+            foreach (string id in new[] { "ConfirmYesButton", "ConfirmMore1", "ConfirmMore2", "ConfirmMore3", "ConfirmMore4", "ConfirmCancelButton" })
             {
                 Rect rect = app.Get(id).Current.BoundingRectangle;
                 Assert.IsTrue(
@@ -889,6 +896,21 @@ public sealed partial class AcceptanceTests
             app.ConfirmYes();
             await AppDriver.WaitAsync(() => app.Text("FilesProgress") == "1 copied", TimeSpan.FromSeconds(30), "the overwrite copies");
             Assert.AreEqual("newer", File.ReadAllText(Path.Combine(local, "up.txt")), "the bytes copied are the ones there now");
+
+            // Overwrite Older replaces only a newer file: the server's new.txt is
+            // 2030 and its old.txt 2020; both copies here are 2025 (made before the
+            // panes first listed them).
+            await WaitRowAsync(app, "RemoteFiles", "sync/");
+            SelectRow(app, "RemoteFiles", "sync/");
+            await app.KeyAsync(0x74);
+            await app.WaitConfirmAsync();
+            AppDriver.Click(app.Get("ConfirmMore4"));
+            await AppDriver.WaitAsync(
+                () => app.Text("FilesProgress") == "1 copied · 1 skipped (not newer)",
+                TimeSpan.FromSeconds(30),
+                "Overwrite Older copies only the newer file");
+            Assert.AreEqual("new", File.ReadAllText(Path.Combine(syncHere, "new.txt")), "the newer server file replaced the old copy");
+            Assert.AreEqual("here", File.ReadAllText(Path.Combine(syncHere, "old.txt")), "the older server file did not");
         }
         finally
         {

@@ -84,6 +84,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         RemotePane.Failed += message => ShowStatus(message, "Bad");
         PreviewKeyDown += OnPreviewKeyDown;
         RenameButton.Click += (_, _) => RunKey(KeyCommand.FileRename);
+        ViewButton.Click += (_, _) => RunKey(KeyCommand.FileView);
         EditButton.Click += (_, _) => RunKey(KeyCommand.FileEdit);
         CopyButton.Click += (_, _) => RunKey(KeyCommand.FileCopy);
         MoveButton.Click += (_, _) => RunKey(KeyCommand.FileMove);
@@ -94,7 +95,14 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         // The key row wraps at the tab's width. Not bound to the bar's width:
         // a bar wider than the tab is laid out at its own width, so the row
         // would never wrap once its keys made it wide.
-        SizeChanged += (_, e) => KeyRow.MaxWidth = Math.Max(0, e.NewSize.Width - KeyBar.Margin.Left - KeyBar.Margin.Right);
+        SizeChanged += (_, e) =>
+        {
+            KeyRow.MaxWidth = Math.Max(0, e.NewSize.Width - KeyBar.Margin.Left - KeyBar.Margin.Right);
+            if (_viewerOpen)
+            {
+                ShowOrHideViewerPopup();
+            }
+        };
         NameField.KeyDown += NameField_KeyDown;
         NameField.LostKeyboardFocus += NameField_LostKeyboardFocus;
         StopButton.Click += (_, _) => StopOrClear();
@@ -296,6 +304,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     {
         KeyMap keys = AppSettings.Current.KeyMap;
         RenameButton.Content = KeyButtonText(keys, KeyCommand.FileRename, "Rename");
+        ViewButton.Content = KeyButtonText(keys, KeyCommand.FileView, "View");
         EditButton.Content = KeyButtonText(keys, KeyCommand.FileEdit, "Edit");
         CopyButton.Content = KeyButtonText(keys, KeyCommand.FileCopy, "Copy");
         MoveButton.Content = KeyButtonText(keys, KeyCommand.FileMove, "Move");
@@ -309,6 +318,17 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     public void DisposeSession()
     {
+        ViewerPopup.IsOpen = false;
+        DetachViewerWindow();
+        if (_viewerOpen)
+        {
+            // The tab closes with a file viewed: its file or SFTP channel goes too.
+            _viewerOpen = false;
+            Viewer.StatusChanged -= OnViewerStatus;
+            Viewer.Failed -= OnViewerFailed;
+            Viewer.Close();
+        }
+
         if (_disposed)
         {
             return;
@@ -662,6 +682,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
                 new QuestionChoice("Skip", () => answer.TrySetResult(ExistingAnswer.Skip)),
                 new QuestionChoice("Overwrite All", () => answer.TrySetResult(ExistingAnswer.OverwriteAll)),
                 new QuestionChoice("Skip All", () => answer.TrySetResult(ExistingAnswer.SkipAll)),
+                new QuestionChoice("Overwrite Older", () => answer.TrySetResult(ExistingAnswer.OverwriteOlder)),
             ],
         };
         MainWindow? window = null;
@@ -973,6 +994,328 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         UpdateStatus();
     }
 
+    private bool _viewerOpen;
+    private FilePane? _viewerPane;
+
+    /// <summary>F3 View: the selected file, in this PC's pane for now (PLAN.md 7.1).</summary>
+    private void ViewSelection()
+    {
+        if (_viewerOpen)
+        {
+            return;
+        }
+
+        FilePane pane = LocalPane.IsKeyboardFocusWithin ? LocalPane
+            : RemotePane.IsKeyboardFocusWithin ? RemotePane
+            : _activePane;
+        IReadOnlyList<FileEntry> selected = pane.Selected;
+        if (selected.Count != 1 || selected[0].Kind != FileKind.File)
+        {
+            ShowStatus("only a file can be viewed", "Warn");
+            return;
+        }
+
+        if (AppSettings.Current.Viewer.Trim() is { Length: > 0 } viewer)
+        {
+            _ = OpenWithViewerAsync(pane, selected[0], viewer);
+            return;
+        }
+
+        _ = OpenSourceAsync(pane, selected[0]);
+    }
+
+    private async Task OpenSourceAsync(FilePane pane, FileEntry entry)
+    {
+        IViewSource source;
+        try
+        {
+            source = pane.Side is LocalFiles
+                ? await LocalViewSource.OpenAsync(Path.Combine(pane.Folder, entry.Name)).ConfigureAwait(true)
+                : await RemoteViewSource.OpenAsync(_files, _files.Join(pane.Folder, entry.Name)).ConfigureAwait(true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Renci.SshNet.Common.SshException)
+        {
+            ShowStatus($"{entry.Name}: {ex.Message}", "Bad");
+            return;
+        }
+
+        await OpenViewerAsync(pane, source).ConfigureAwait(true);
+    }
+
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Design",
+        "CA1859:Use concrete types when possible",
+        Justification = "Task 7b passes a server source through the same method.")]
+    private async Task OpenViewerAsync(FilePane pane, IViewSource source)
+    {
+        _viewerOpen = true;
+        _viewerPane = pane;
+        _viewerWindow = Window.GetWindow(this);
+        if (_viewerWindow is { } window)
+        {
+            window.LocationChanged += ViewerWindowChanged;
+            window.SizeChanged += ViewerWindowChanged;
+            window.Activated += ViewerWindowChanged;
+            window.Deactivated += ViewerWindowChanged;
+            window.StateChanged += ViewerWindowChanged;
+        }
+
+        IsVisibleChanged += ViewerVisibleChanged;
+        ShowOrHideViewerPopup();
+        Viewer.StatusChanged += OnViewerStatus;
+        Viewer.Failed += OnViewerFailed;
+        _ = Viewer.Focus();
+        _viewerScrollShown = 0;
+        try
+        {
+            await Viewer.OpenAsync(source).ConfigureAwait(true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            OnViewerFailed($"{source.Name}: {ex.Message}");
+            return;
+        }
+
+        OnViewerStatus();
+        _ = Viewer.Focus();
+    }
+
+    private void OnViewerStatus()
+    {
+        if (_viewerOpen)
+        {
+            ShowStatus(Viewer.StatusText, "Dim");
+            ViewerWrap.Content = Viewer.Wrap ? "W Unwrap" : "W Wrap";
+            ViewerEncoding.Content = $"E {Viewer.Encoding.ToString().ToLowerInvariant()}";
+
+            // The bar is in bytes: where the screen starts, and how much of
+            // the file it shows. A file that fits has nothing to scroll.
+            // The bar's scale is fixed while a file is open: taken from the
+            // first screen, so the thumb keeps its length while it moves.
+            if (_viewerScrollShown <= 0 && Viewer.ShownBytes > 0)
+            {
+                _viewerScrollShown = Viewer.ShownBytes;
+            }
+
+            long shown = Math.Max(1, _viewerScrollShown);
+            double most = Math.Max(0, Viewer.Length - shown);
+            _viewerScrollSync = true;
+            ViewerScroll.Maximum = most;
+            // The thumb's length is the viewport's share of the range; in a big
+            // file that is a pixel or two, so the viewport is made large enough
+            // for the 56 px thumb the other scroll bars have.
+            double track = ViewerScroll.ActualHeight;
+            double least = track > 2 * 56 ? 56 * most / (track - 56) : 0;
+            ViewerScroll.ViewportSize = Math.Max(shown, least);
+            ViewerScroll.LargeChange = shown;
+            if (!ViewerScroll.IsMouseCaptureWithin)
+            {
+                // Not under a drag: the thumb is the hand's then.
+                ViewerScroll.Value = Math.Min(most, Viewer.Top);
+            }
+            ViewerScroll.Visibility = most > 0 ? Visibility.Visible : Visibility.Collapsed;
+            _viewerScrollSync = false;
+        }
+    }
+
+    private bool _viewerScrollSync;
+    private long _viewerScrollShown;
+
+    /// <summary>The thumb's least length depends on the bar's height.</summary>
+    private void ViewerScroll_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        _viewerScrollShown = 0; // another height shows another share of the file
+        OnViewerStatus();
+    }
+
+    private void ViewerScroll_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (!_viewerScrollSync && _viewerOpen)
+        {
+            Viewer.GoTo((long)e.NewValue);
+        }
+    }
+
+    private void OnViewerFailed(string message)
+    {
+        ShowStatus(message, "Bad");
+    }
+
+    private void CloseViewer()
+    {
+        if (!_viewerOpen)
+        {
+            return;
+        }
+
+
+        _viewerOpen = false;
+        Viewer.StatusChanged -= OnViewerStatus;
+        Viewer.Failed -= OnViewerFailed;
+        Viewer.Close();
+        ViewerPopup.IsOpen = false;
+        ViewerArea.Visibility = Visibility.Visible;
+        DetachViewerWindow();
+        FilePane? pane = _viewerPane;
+        _viewerPane = null;
+        void RestoreFocus(object? sender, EventArgs args)
+        {
+            ViewerPopup.Closed -= RestoreFocus;
+            var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(80) };
+            timer.Tick += (_, _) =>
+            {
+                timer.Stop();
+                Window.GetWindow(this)?.Activate();
+                pane?.FocusList();
+            };
+            timer.Start();
+        }
+
+        ViewerPopup.Closed += RestoreFocus;
+        UpdateStatus();
+    }
+
+    /// <summary>Where a server file's view copy goes: SSH_VIEW_DIR, else %LOCALAPPDATA%\ssh\view.</summary>
+    public static string ViewRoot =>
+        Environment.GetEnvironmentVariable("SSH_VIEW_DIR") is { Length: > 0 } given
+            ? given
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ssh", "view");
+
+    /// <summary>F3 with a viewer set: hand the file to that program (PLAN.md 5, 7.1).</summary>
+    private async Task OpenWithViewerAsync(FilePane pane, FileEntry entry, string viewer)
+    {
+        string program = Path.GetFileName(viewer);
+        if (pane.Side is not LocalFiles && FileNames.WindowsProblem(entry.Name) is { } problem)
+        {
+            ShowStatus($"{entry.Name}: {problem}", "Bad");
+            return;
+        }
+
+        if (pane.Side is LocalFiles)
+        {
+            EditorLauncher.OpenViewer(viewer, Path.Combine(pane.Folder, entry.Name), OnViewerFailed);
+            ShowStatus($"viewing {entry.Name} in {program}", "Dim");
+            return;
+        }
+
+        if (entry.Size >= 64L * 1024 * 1024)
+        {
+            ShowStatus($"{entry.Name}: 64 MB or more · too big to view in a program", "Bad");
+            return;
+        }
+
+        string folder = Path.Combine(ViewRoot, Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(folder);
+        string target = Path.Combine(folder, entry.Name);
+        try
+        {
+            using Renci.SshNet.SftpClient channel = _files.OpenCopyChannel();
+            await Task.Run(() =>
+            {
+                using FileStream stream = File.Create(target);
+                channel.DownloadFile(_files.Join(pane.Folder, entry.Name), stream);
+            }).ConfigureAwait(true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Renci.SshNet.Common.SshException)
+        {
+            ShowStatus($"{entry.Name}: {ex.Message}", "Bad");
+            return;
+        }
+
+        EditorLauncher.OpenViewer(viewer, target, OnViewerFailed);
+        ShowStatus($"viewing {entry.Name} in {program}", "Dim");
+    }
+
+    private Window? _viewerWindow;
+
+    private void DetachViewerWindow()
+    {
+        IsVisibleChanged -= ViewerVisibleChanged;
+        if (_viewerWindow is { } window)
+        {
+            window.LocationChanged -= ViewerWindowChanged;
+            window.SizeChanged -= ViewerWindowChanged;
+            window.Activated -= ViewerWindowChanged;
+            window.Deactivated -= ViewerWindowChanged;
+            window.StateChanged -= ViewerWindowChanged;
+            _viewerWindow = null;
+        }
+    }
+
+    private void ViewerWindowChanged(object? sender, EventArgs e) => ShowOrHideViewerPopup();
+
+    private void ViewerVisibleChanged(object sender, DependencyPropertyChangedEventArgs e) => ShowOrHideViewerPopup();
+
+    private void ShowOrHideViewerPopup()
+    {
+        if (!_viewerOpen)
+        {
+            return;
+        }
+
+        Window? window = _viewerWindow ?? Window.GetWindow(this);
+        if (!IsVisible || window is null || window.WindowState == WindowState.Minimized)
+        {
+            ViewerPopup.IsOpen = false;
+            return;
+        }
+
+        ShowViewerPopup();
+
+        // A WPF Popup is topmost by design, which would put the viewer above
+        // other apps. It is owned by the window and placed just above it
+        // instead, so it goes behind and comes forward with its window.
+        if (PresentationSource.FromVisual(ViewerArea) is System.Windows.Interop.HwndSource source && source.Handle != IntPtr.Zero)
+        {
+            Overlay.PlaceAboveApp(source.Handle, new System.Windows.Interop.WindowInteropHelper(window).Handle);
+        }
+    }
+
+    private void ShowViewerPopup()
+    {
+        Point status = StatusLine.TranslatePoint(new Point(0, 0), this);
+        double scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        Point screen = PointToScreen(new Point(0, 0));
+        ViewerPopup.PlacementTarget = this;
+        ViewerPopup.Placement = System.Windows.Controls.Primitives.PlacementMode.Absolute;
+        // The tab's whole width: the 6 px at each side are inside the popup, on
+        // its own background, so the command line's black never shows beside it.
+        ViewerPopup.HorizontalOffset = screen.X / scale;
+        ViewerPopup.VerticalOffset = (screen.Y / scale) + 4;
+        ViewerPopup.Width = Math.Max(0, ActualWidth);
+        ViewerPopup.Height = Math.Max(0, status.Y - 4);
+        ViewerPopup.IsOpen = true;
+    }
+
+    private void Viewer_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key is Key.Escape or Key.Q || AppSettings.Current.KeyMap.Matches(KeyCommand.FileView, e))
+        {
+            e.Handled = true;
+            CloseViewer();
+            return;
+        }
+
+        if (Viewer.HandleKey(e))
+        {
+            e.Handled = true;
+        }
+    }
+
+    private void ViewerClose_Click(object sender, RoutedEventArgs e) => CloseViewer();
+
+    private void ViewerWrap_Click(object sender, RoutedEventArgs e)
+    {
+        Viewer.Wrap = !Viewer.Wrap;
+        OnViewerStatus();
+    }
+
+    private void ViewerEncoding_Click(object sender, RoutedEventArgs e)
+    {
+        Viewer.Encoding = ViewerText.Next(Viewer.Encoding);
+        OnViewerStatus();
+    }
+
     private void UpdateStatus()
     {
         // While a server file is being edited its line stays: the plan's text,
@@ -1021,6 +1364,9 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             case KeyCommand.FileRename:
                 BeginName(NameMode.Rename);
                 return;
+            case KeyCommand.FileView:
+                ViewSelection();
+                return;
             case KeyCommand.FileEdit:
                 EditSelection();
                 return;
@@ -1043,6 +1389,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     private static readonly KeyCommand[] RowCommands =
     [
         KeyCommand.FileRename,
+        KeyCommand.FileView,
         KeyCommand.FileEdit,
         KeyCommand.FileCopy,
         KeyCommand.FileMove,
@@ -1193,6 +1540,21 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         if (_naming)
         {
             // The name field owns the keyboard: Escape cancels the name, not a copy.
+            return;
+        }
+
+        if (_viewerOpen)
+        {
+            if (e.Key is Key.Escape or Key.Q || AppSettings.Current.KeyMap.Matches(KeyCommand.FileView, e))
+            {
+                CloseViewer();
+            }
+            else if (!Viewer.HandleKey(e))
+            {
+                return;
+            }
+
+            e.Handled = true;
             return;
         }
 

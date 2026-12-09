@@ -139,6 +139,7 @@ public sealed class AppSettingsTests
             Assert.AreEqual(string.Empty, AppSettings.Current.LogFolder, "logs go to Documents\\GlitchPipe logs by default");
             Assert.IsFalse(AppSettings.Current.LogTimestamps, "no timestamps by default");
             Assert.IsFalse(AppSettings.Current.ReopenTabs, "the last tabs do not reopen by default");
+            Assert.AreEqual(0, AppSettings.Current.LogKeepDays, "logs are kept by default");
             Assert.IsEmpty(AppSettings.Current.Keys, "no key changed by default");
 
             var chosen = new AppSettings
@@ -147,9 +148,11 @@ public sealed class AppSettingsTests
                 TerminalFont = "Consolas",
                 TerminalFontSize = 14,
                 Editor = @"C:\Tools\edit.exe",
+                Viewer = @"C:\Tools\look.exe",
                 LogFolder = @"C:\Logs",
                 LogTimestamps = true,
                 ReopenTabs = true,
+                LogKeepDays = 30,
                 Keys = new KeyList { ["closeTab"] = "Ctrl+Shift+Q" },
             };
             AppSettings.Save(chosen);
@@ -157,8 +160,10 @@ public sealed class AppSettingsTests
             Assert.IsNull(AppSettings.LoadNotice, "a saved file is read whole");
             StringAssert.Contains(File.ReadAllText(path), "\"terminalFontSize\": 14");
             StringAssert.Contains(File.ReadAllText(path), "\"editor\": \"C:\\\\Tools\\\\edit.exe\"");
+            StringAssert.Contains(File.ReadAllText(path), "\"viewer\": \"C:\\\\Tools\\\\look.exe\"");
             StringAssert.Contains(File.ReadAllText(path), "\"logFolder\": \"C:\\\\Logs\"");
             StringAssert.Contains(File.ReadAllText(path), "\"logTimestamps\": true");
+            StringAssert.Contains(File.ReadAllText(path), "\"logKeepDays\": 30");
             using (var document = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path)))
             {
                 Assert.AreEqual("Ctrl+Shift+Q", document.RootElement.GetProperty("keys").GetProperty("closeTab").GetString(), "a changed key is written");
@@ -167,6 +172,10 @@ public sealed class AppSettingsTests
             File.WriteAllText(path, """{ "logFolder": 42, "terminalFont": "Consolas" }""");
             Assert.AreEqual(new AppSettings { TerminalFont = "Consolas" }, AppSettings.Load(), "a wrong-typed log folder reads as the default and the rest stays");
             Assert.IsNull(AppSettings.LoadNotice, "the log folder's converter reads any value: nothing to say");
+
+            File.WriteAllText(path, """{ "logKeepDays": -1 }""");
+            Assert.AreEqual(0, AppSettings.Load().LogKeepDays, "a refused keep-logs value reads as 0");
+            StringAssert.Contains(AppSettings.LoadNotice, "logKeepDays", "the notice names it");
 
             Assert.IsTrue(AppSettings.TryValidate(new AppSettings { LogFolder = @"C:\Logs" }, out _), "a drive path is a folder");
             Assert.IsTrue(AppSettings.TryValidate(new AppSettings { LogFolder = @"\\server\share\logs" }, out _), "a UNC path is a folder");

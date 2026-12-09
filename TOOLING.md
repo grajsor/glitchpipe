@@ -237,6 +237,9 @@ first run a plain `dotnet build ssh.slnx -c Release` works too.
 - **COM interop** with the Remote Desktop control is declared by hand (no
   `COMReference`, `tlbimp` or `aximp`); its values are read from the type
   library, see [Reading the RDP control's type library](#reading-the-rdp-controls-type-library).
+In Windows PowerShell 5 the type-library snippet needs
+`using TA = System.Runtime.InteropServices.ComTypes.TYPEATTR;` and the same for
+`FUNCDESC`, because both names are ambiguous there.
 
 ### Publish
 

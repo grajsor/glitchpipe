@@ -39,6 +39,8 @@ public sealed record AppSettings
     public const int DefaultBellToneMilliseconds = 120;
     public const int MinBellToneMilliseconds = 20;
     public const int MaxBellToneMilliseconds = 1000;
+    public const int DefaultLogKeepDays = 0;
+    public const int MaxLogKeepDays = 3650;
 
     /// <summary>SecureCRT's: every printable ASCII character but letters, digits and <c>_</c>.</summary>
     public const string DefaultWordDelimiters = " !\"#$%&'()*+,-./:;<=>?@[\\]^`{|}~";
@@ -72,6 +74,9 @@ public sealed record AppSettings
 
     /// <summary>The program a server file opens in with F4; empty is Windows' app for its type (PLAN.md 5, 7.1).</summary>
     public string Editor { get; init; } = string.Empty;
+
+    /// <summary>The program a file opens in with F3 View; empty is the app’s own viewer.</summary>
+    public string Viewer { get; init; } = string.Empty;
 
     /// <summary>History lines for terminals created after a change; open tabs keep theirs.</summary>
     public int ScrollbackLines { get; init; } = DefaultScrollbackLines;
@@ -147,6 +152,9 @@ public sealed record AppSettings
 
     /// <summary>Whether each log line starts with the time its first character arrived.</summary>
     public bool LogTimestamps { get; init; }
+
+    /// <summary>Days after which old logs go to the Recycle Bin; 0 keeps them all (PLAN.md 5).</summary>
+    public int LogKeepDays { get; init; }
 
     /// <summary>Where logs go when the setting is empty.</summary>
     public static string DefaultLogFolder =>
@@ -339,9 +347,11 @@ public sealed record AppSettings
         read = Fix(!Enum.IsDefined(read.TabTitle), "tabTitle", s => s with { TabTitle = defaults.TabTitle });
         read = Fix(!Enum.IsDefined(read.TabFontWidth), "tabFontWidth", s => s with { TabFontWidth = defaults.TabFontWidth });
         read = Fix(read.LogFolder is null || !IsLogFolderUsable(read.LogFolder), "logFolder", s => s with { LogFolder = defaults.LogFolder });
+        read = Fix(read.LogKeepDays is < 0 or > MaxLogKeepDays, "logKeepDays", s => s with { LogKeepDays = defaults.LogKeepDays });
         read = Fix(read.Keys is null || KeyProblem(read.Keys) is not null, "keys", s => s with { Keys = new KeyList() });
         read = Fix(read.WakeProgram is null, "wakeProgram", s => s with { WakeProgram = defaults.WakeProgram });
         read = Fix(read.Editor is null, "editor", s => s with { Editor = defaults.Editor });
+        read = Fix(read.Viewer is null, "viewer", s => s with { Viewer = defaults.Viewer });
 
         // Every rule above is TryValidate's own; a rule added there and not
         // here still never lets a bad value through.
@@ -480,6 +490,12 @@ public sealed record AppSettings
         if (!IsLogFolderUsable(settings.LogFolder))
         {
             error = "log folder: contains a character Windows cannot use";
+            return false;
+        }
+
+        if (settings.LogKeepDays is < 0 or > MaxLogKeepDays)
+        {
+            error = $"keep logs: 0 to {MaxLogKeepDays} days";
             return false;
         }
 

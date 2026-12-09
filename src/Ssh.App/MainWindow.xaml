@@ -76,6 +76,9 @@
             <MenuItem Header="Edit Session…"
                       Click="EditSessionMenu_Click"
                       automation:AutomationProperties.AutomationId="TabMenuEditSession" />
+            <MenuItem Header="Full Screen"
+                      Click="TabMenuFullScreen_Click"
+                      automation:AutomationProperties.AutomationId="TabMenuFullScreen" />
             <MenuItem Header="Send Input to All Tabs"
                       IsCheckable="True"
                       Click="TabMenuSendInput_Click"
@@ -103,8 +106,66 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
+        <Popup x:Name="RdpStripPopup"
+               Placement="Absolute"
+               StaysOpen="True"
+               AllowsTransparency="False"
+               IsOpen="False">
+            <Border Width="520"
+                    Height="28"
+                    Background="{StaticResource Panel}"
+                    BorderBrush="{StaticResource Line}"
+                    BorderThickness="1,0,1,1">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="RdpStrip"
+                               Grid.ColumnSpan="4"
+                               Margin="-1"
+                               IsHitTestVisible="False"
+                               automation:AutomationProperties.AutomationId="RdpStrip" />
+                    <TextBlock x:Name="RdpStripTitle"
+                               Grid.Column="0"
+                               Margin="10,0,0,0"
+                               VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis"
+                               Foreground="{StaticResource Fg}"
+                               automation:AutomationProperties.AutomationId="RdpStripTitle" />
+                    <TextBlock x:Name="RdpStripStatus"
+                               Grid.Column="1"
+                               Margin="12,0,0,0"
+                               MaxWidth="220"
+                               VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis"
+                               Foreground="{StaticResource Dim}"
+                               automation:AutomationProperties.AutomationId="RdpStripStatus" />
+                    <Button x:Name="RdpStripPin"
+                            Grid.Column="2"
+                            Margin="12,0,0,0"
+                            Style="{StaticResource Button.Bar}"
+                            Content="pin"
+                            Click="RdpStripPin_Click"
+                            automation:AutomationProperties.Name="Pin the bar"
+                            automation:AutomationProperties.AutomationId="RdpStripPin" />
+                    <Button x:Name="RdpExitFullScreen"
+                            Grid.Column="3"
+                            Margin="8,0,8,0"
+                            Style="{StaticResource Button.Small}"
+                            Content="Exit Full Screen"
+                            Click="RdpExitFullScreen_Click"
+                            automation:AutomationProperties.Name="Exit Full Screen"
+                            automation:AutomationProperties.AutomationId="RdpExitFullScreen" />
+                </Grid>
+            </Border>
+        </Popup>
+
         <!-- ================================ header ================================ -->
-        <Border Grid.Row="0"
+        <Border x:Name="HeaderBar"
+                Grid.Row="0"
                 Background="{StaticResource Panel}"
                 Padding="4,0,8,0"
                 MouseLeftButtonDown="Header_MouseLeftButtonDown">

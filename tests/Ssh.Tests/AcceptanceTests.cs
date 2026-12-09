@@ -2158,6 +2158,13 @@ public sealed partial class AcceptanceTests
         await term.ClickAsync(5, 2);
         await app.ChordAsync(0x09, shift: true);
         await WaitChordAsync(app, () => app.IsShown("SessionDrawer"), "Shift+Tab from the terminal opened the drawer");
+        await app.TypeIntoFocusAsync("zz", enter: false);
+        await AppDriver.WaitAsync(() => app.Value("DrawerFilter") == "zz", Short, "the drawer's filter has the keyboard, not the terminal");
+        await app.KeyAsync(0x1B);
+        await AppDriver.WaitAsync(() => !app.IsShown("SessionDrawer"), Short, "Escape closes a drawer that Shift+Tab opened from the terminal");
+        Assert.IsFalse(app.HasExited, "and only the drawer");
+        await app.ChordAsync(0x09, shift: true);
+        await WaitChordAsync(app, () => app.IsShown("SessionDrawer"), "Shift+Tab from the terminal opened the drawer again");
         await app.ChordAsync(0x09, shift: true);
         await WaitChordAsync(app, () => !app.IsShown("SessionDrawer"), "Shift+Tab closed it again");
 
@@ -2444,6 +2451,818 @@ public sealed partial class AcceptanceTests
             () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
             TimeSpan.FromSeconds(10),
             "the reachable tab connects while the first is held");
+    }
+
+    [TestMethod]
+    public async Task The_viewer_lines_up()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 5,
+            folders = Array.Empty<string>(),
+            sessions = new object[]
+            {
+                new { name = "modern", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+            },
+        }));
+        string local = Path.Combine(_directory, "files", "target");
+        Directory.CreateDirectory(local);
+        Directory.CreateDirectory(Path.Combine(local, "folder"));
+        File.WriteAllBytes(Path.Combine(local, "art.nfo"), [0xDB, 0xDB, 0xB2, 0xB1, 0xB0, 0x20, 0xC4, 0xC4, 0x0D, 0x0A, 0x73, 0x63, 0x65, 0x6E, 0x65, 0x0D, 0x0A]);
+        File.WriteAllText(Path.Combine(local, "here.txt"), "local-ok");
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("modern");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        Term page = await app.ActiveTerminalAsync();
+        string remote = $"/tmp/acc-view-{Guid.NewGuid():N}";
+        await page.RunAsync($"mkdir -p '{remote}'");
+        try
+        {
+            await OpenFilesTabAsync(app);
+            app.Resize(900, 520);
+            app.SetValue("LocalPath", local);
+            app.Get("LocalPath").SetFocus();
+            await app.KeyAsync(0x0D);
+            await AppDriver.WaitAsync(() => app.Value("LocalPath") == local, Short, "the local folder");
+            app.SetValue("RemotePath", remote);
+            app.Get("RemotePath").SetFocus();
+            await app.KeyAsync(0x0D);
+            await AppDriver.WaitAsync(() => app.Value("RemotePath") == remote, Short, "the server's folder");
+            await WaitRowAsync(app, "LocalFiles", "art.nfo");
+            Rect localList = app.Get("LocalPane").Current.BoundingRectangle;
+            Rect remoteList = app.Get("RemotePane").Current.BoundingRectangle;
+            double scale = GetDpiForWindow(new IntPtr(app.Window.Current.NativeWindowHandle)) / 96.0;
+
+            SelectRow(app, "LocalFiles", "art.nfo");
+            await app.KeyAsync(0x72);
+            await AppDriver.WaitAsync(() => app.IsShown("ViewerText"), Short, "the viewer");
+            Assert.AreEqual("██▓▒░ ──\nscene", app.Value("ViewerText"), "the cp437 art and its line");
+            Assert.AreEqual($"art.nfo · {FileText.Size(17)} · 100 % · cp437 · wrap off", app.Text("StatusLine"), "the viewer's status");
+            Assert.AreEqual("Esc Close", app.Get("ViewerClose").Current.Name);
+            Assert.AreEqual("W Wrap", app.Get("ViewerWrap").Current.Name);
+            Assert.AreEqual("E Encoding", app.Get("ViewerEncoding").Current.Name);
+
+            Rect viewer = app.Get("ViewerText").Current.BoundingRectangle;
+            Rect close = app.Get("ViewerClose").Current.BoundingRectangle;
+            Rect wrap = app.Get("ViewerWrap").Current.BoundingRectangle;
+            Rect encoding = app.Get("ViewerEncoding").Current.BoundingRectangle;
+            Rect keys = Rect.Union(Rect.Union(close, wrap), encoding);
+            Rect status = app.Get("StatusLine").Current.BoundingRectangle;
+            Assert.AreEqual(localList.Left, viewer.Left, 1, "the viewer starts where the panes did");
+            Assert.AreEqual(localList.Top, viewer.Top, 1, "and at their top");
+            Assert.AreEqual(remoteList.Right, viewer.Right, 1, "and ends where they did");
+            Assert.AreEqual(keys.Top, viewer.Bottom, 1, "its bottom is the key row's top");
+            Assert.IsTrue(
+                viewer.Left <= localList.Left + 1 && viewer.Top <= localList.Top + 1 &&
+                viewer.Right >= remoteList.Right - 1 && viewer.Bottom > localList.Bottom,
+                $"the viewer covers the panes: {viewer} over {localList}/{remoteList}");
+            Assert.AreEqual(24 * scale, keys.Height, 1, "the key row is 24");
+            Assert.IsTrue(keys.Bottom <= status.Top + 1, $"the key row ends above the status: {keys} vs {status}");
+            Assert.AreEqual(close.Top, wrap.Top, 1, "the three buttons share a row");
+            Assert.AreEqual(wrap.Top, encoding.Top, 1);
+            Assert.AreEqual(8 * scale, wrap.Left - close.Right, 1, "8 px after Close");
+            Assert.AreEqual(8 * scale, encoding.Left - wrap.Right, 1, "8 px after Wrap");
+            Assert.AreEqual(0, close.Left - localList.Left, 1, "the first is at the panes' left");
+            Rect window = app.Window.Current.BoundingRectangle;
+            foreach (Rect button in new[] { close, wrap, encoding })
+            {
+                Assert.IsTrue(button.Left >= window.Left && button.Right <= window.Right && button.Top >= window.Top && button.Bottom <= window.Bottom, $"the button is in the window: {button} in {window}");
+            }
+
+            app.Resize(1000, 600);
+            await AppDriver.WaitAsync(
+                () =>
+                {
+                    Rect resized = app.Get("ViewerText").Current.BoundingRectangle;
+                    Rect local = app.Get("LocalPane").Current.BoundingRectangle;
+                    Rect remote = app.Get("RemotePane").Current.BoundingRectangle;
+                    return Math.Abs(resized.Left - local.Left) <= 1 && Math.Abs(resized.Top - local.Top) <= 1 && Math.Abs(resized.Right - remote.Right) <= 1;
+                },
+                Short,
+                "the viewer follows a resize");
+
+            Rect beforeMoveWindow = app.Window.Current.BoundingRectangle;
+            Rect beforeMoveViewer = app.Get("ViewerText").Current.BoundingRectangle;
+            ((TransformPattern)app.Window.GetCurrentPattern(TransformPattern.Pattern)).Move(beforeMoveWindow.Left + 40, beforeMoveWindow.Top + 30);
+            await AppDriver.WaitAsync(
+                () =>
+                {
+                    Rect moved = app.Get("ViewerText").Current.BoundingRectangle;
+                    Rect windowNow = app.Window.Current.BoundingRectangle;
+                    return Math.Abs((moved.Left - beforeMoveViewer.Left) - (windowNow.Left - beforeMoveWindow.Left)) <= 1 &&
+                        Math.Abs((moved.Top - beforeMoveViewer.Top) - (windowNow.Top - beforeMoveWindow.Top)) <= 1;
+                },
+                Short,
+                "the viewer follows the window");
+
+            AppDriver.Click(app.Pills()[0]);
+            await AppDriver.WaitAsync(() => !app.IsShown("ViewerText"), Short, "the viewer leaves with its tab");
+            AppDriver.Click(app.Pills()[1]);
+            await AppDriver.WaitAsync(() => app.IsShown("ViewerText") && app.Value("ViewerText") == "██▓▒░ ──\nscene", Short, "and comes back with it");
+
+            await app.KeyAsync(0x1B);
+            await AppDriver.WaitAsync(() => !app.IsShown("ViewerText"), Short, "Escape closes the viewer");
+            await AppDriver.WaitAsync(() => app.Find("LocalFiles") is not null, Short, "the panes are reachable again");
+            Assert.IsTrue(app.IsShown("RemoteFiles"), "the panes are back");
+            Assert.IsTrue(IsSelected(app, "LocalFiles", "art.nfo"), "the selection stays");
+            await AppDriver.WaitAsync(() => app.Get("LocalFiles").Current.HasKeyboardFocus, Short, "this PC's pane has the keyboard");
+
+            SelectRow(app, "LocalFiles", "here.txt");
+            await app.KeyAsync(0x72);
+            await AppDriver.WaitAsync(() => app.IsShown("ViewerText"), Short, "the second viewer");
+            Assert.AreEqual("local-ok", app.Value("ViewerText"));
+            await app.KeyAsync(0x51);
+            await AppDriver.WaitAsync(() => !app.IsShown("ViewerText"), Short, "Q closes it");
+
+            SelectRow(app, "LocalFiles", "folder\\");
+            await app.KeyAsync(0x72);
+            await AppDriver.WaitAsync(() => VisibleStatus(app) == "only a file can be viewed", Short, "a folder is not viewed");
+
+            SelectRow(app, "LocalFiles", "art.nfo");
+            await app.OpenContextMenuAsync(Row(app, "LocalFiles", "art.nfo"));
+            AppDriver.Click(await app.WaitMenuItemAsync("View", Short));
+            await AppDriver.WaitAsync(() => app.IsShown("ViewerText"), Short, "the row menu's View");
+            await app.KeyAsync(0x72);
+            await AppDriver.WaitAsync(() => !app.IsShown("ViewerText"), Short, "F3 closes it");
+        }
+        finally
+        {
+            await page.RunAsync($"rm -rf '{remote}'");
+        }
+    }
+
+    [TestMethod]
+    public async Task F3_views_a_file_in_the_file_tab()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 5,
+            folders = Array.Empty<string>(),
+            sessions = new object[]
+            {
+                new { name = "modern", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+            },
+        }));
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("modern");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        Term page = await app.ActiveTerminalAsync();
+        string remote = $"/tmp/acc-view-{Guid.NewGuid():N}";
+        await page.RunAsync(
+            $"mkdir -p '{remote}' && printf '\\333\\333\\262\\261\\260 \\304\\304\\r\\nscene\\r\\n' > '{remote}/art.nfo' && " +
+            $"seq -f 'line-%03g' 1 300 > '{remote}/long.txt' && " +
+            $"seq -f 'line-%04g' 1 2000 | sed 's/$/ {new string('0', 90)}/' > '{remote}/rows.nfo' && " +
+            $"seq -s '' 1 120 > '{remote}/wide.txt' && " +
+            $"printf x > '{remote}/secret.txt' && chmod 000 '{remote}/secret.txt' && " +
+            $"head -c 41943040 /dev/zero | tr '\\0' 'x' > '{remote}/big.txt'");
+        try
+        {
+            await OpenFilesTabAsync(app);
+            app.SetValue("RemotePath", remote);
+            app.Get("RemotePath").SetFocus();
+            await app.KeyAsync(0x0D);
+            await AppDriver.WaitAsync(() => app.Value("RemotePath") == remote, Short, "the server's folder");
+            await WaitRowAsync(app, "RemoteFiles", "art.nfo");
+
+            SelectRow(app, "RemoteFiles", "art.nfo");
+            await app.KeyAsync(0x72);
+            await AppDriver.WaitAsync(() => app.IsShown("ViewerText"), Short, "the viewer");
+            Assert.AreEqual("██▓▒░ ──\nscene", app.Value("ViewerText"), "the server art in cp437");
+            Assert.AreEqual($"art.nfo · {FileText.Size(17)} · 100 % · cp437 · wrap off", app.Text("StatusLine"), "the server file's status");
+
+            await app.KeyAsync(0x45);
+            await AppDriver.WaitAsync(() => app.Text("StatusLine").Contains("windows-1252", StringComparison.Ordinal), Short, "E goes to 1252");
+            Assert.IsFalse(app.Value("ViewerText").Contains('█'), "the art is not cp437 now");
+            await app.KeyAsync(0x45);
+            await AppDriver.WaitAsync(() => app.Text("StatusLine").Contains("utf-8", StringComparison.Ordinal), Short, "E goes to utf-8");
+            await app.KeyAsync(0x45);
+            await AppDriver.WaitAsync(() => app.Text("StatusLine").Contains("cp437", StringComparison.Ordinal), Short, "E comes back to cp437");
+            Assert.AreEqual("██▓▒░ ──\nscene", app.Value("ViewerText"), "the art again");
+
+            await app.KeyAsync(0x1B);
+            await AppDriver.WaitAsync(() => !app.IsShown("ViewerText"), Short, "Escape closes it");
+            Assert.IsTrue(IsSelected(app, "RemoteFiles", "art.nfo"), "the server row is still selected");
+            await AppDriver.WaitAsync(() => app.Get("RemoteFiles").Current.HasKeyboardFocus, Short, "the server pane has the keyboard");
+
+            await WaitRowAsync(app, "RemoteFiles", "long.txt");
+            SelectRow(app, "RemoteFiles", "long.txt");
+            await app.KeyAsync(0x72);
+            await AppDriver.WaitAsync(() => app.IsShown("ViewerText"), Short, "the long file");
+            Assert.IsTrue(app.Value("ViewerText").StartsWith("line-001", StringComparison.Ordinal), "starts at the top");
+            StringAssert.Contains(app.Text("StatusLine"), "utf-8 · wrap on");
+            await app.KeyAsync(0x23);
+            await AppDriver.WaitAsync(() => app.Value("ViewerText").EndsWith("line-300", StringComparison.Ordinal), Short, "End reaches the last line");
+            await AppDriver.WaitAsync(() => app.Text("StatusLine").Contains("100 %", StringComparison.Ordinal), Short, "End is the whole file");
+            await app.KeyAsync(0x24);
+            await AppDriver.WaitAsync(() => app.Value("ViewerText").StartsWith("line-001", StringComparison.Ordinal), Short, "Home goes back");
+            Assert.IsFalse(app.Text("StatusLine").Contains("100 %", StringComparison.Ordinal), "Home is not the end");
+            await app.KeyAsync(0x51);
+            await AppDriver.WaitAsync(() => !app.IsShown("ViewerText"), Short, "Q closes it");
+
+
+            await WaitRowAsync(app, "RemoteFiles", "rows.nfo");
+            SelectRow(app, "RemoteFiles", "rows.nfo");
+            await app.KeyAsync(0x72);
+            await AppDriver.WaitAsync(() => app.IsShown("ViewerText"), Short, "the rows file");
+            for (int press = 0; press < 40; press++)
+            {
+                await app.KeyAsync(0x22);
+            }
+
+            int firstRow = 0;
+            await AppDriver.WaitAsync(
+                () =>
+                {
+                    string[] shown = app.Value("ViewerText").Split('\n');
+                    return shown.Length > 0 && shown[0].Length >= 9 && shown[0].StartsWith("line-", StringComparison.Ordinal) &&
+                        int.TryParse(shown[0][5..9], out firstRow) && firstRow > 649;
+                },
+                TimeSpan.FromSeconds(10),
+                "past the first 64 KiB");
+            string[] rowLines = app.Value("ViewerText").Split('\n');
+            for (int at = 0; at < rowLines.Length; at++)
+            {
+                Assert.IsTrue(rowLines[at].StartsWith("line-", StringComparison.Ordinal), $"line {at} keeps its text");
+                Assert.AreEqual(firstRow + at, int.Parse(rowLines[at][5..9], System.Globalization.CultureInfo.InvariantCulture), "no line is lost at a piece's edge");
+            }
+
+            for (int press = 0; press < 40; press++)
+            {
+                await app.KeyAsync(0x21);
+            }
+
+            await AppDriver.WaitAsync(
+                () => app.Value("ViewerText").StartsWith("line-0001", StringComparison.Ordinal),
+                TimeSpan.FromSeconds(10),
+                "PgUp comes back to the top");
+
+            // The scroll bar: shown for a file longer than the screen, at the
+            // top now, and setting it goes to that place in the file.
+            Assert.IsTrue(app.IsShown("ViewerScroll"), "a long file has a scroll bar");
+            var bar = (RangeValuePattern)app.Get("ViewerScroll").GetCurrentPattern(RangeValuePattern.Pattern);
+            Assert.AreEqual(0, bar.Current.Value, "the bar is at the top");
+            AutomationElement thumb = app.Get("ViewerScroll").FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Thumb))
+                ?? throw new AssertFailedException("the viewer's scroll bar has no thumb");
+            double viewerScale = GetDpiForWindow(new IntPtr(app.Window.Current.NativeWindowHandle)) / 96.0;
+            Assert.IsTrue(thumb.Current.BoundingRectangle.Height >= (56 * viewerScale) - 1, $"the thumb is at least 56 px in a long file: {thumb.Current.BoundingRectangle}");
+            double thumbFirst = thumb.Current.BoundingRectangle.Height;
+            bar.SetValue(Math.Floor(bar.Current.Maximum / 2));
+            await AppDriver.WaitAsync(
+                () => app.Value("ViewerText").Length >= 9 && int.TryParse(app.Value("ViewerText")[5..9], out int middle) && middle is > 900 and < 1100,
+                TimeSpan.FromSeconds(10),
+                "the bar at its middle shows the file's middle");
+            double thumbAtTop = thumbFirst;
+            Assert.AreEqual(thumbAtTop, thumb.Current.BoundingRectangle.Height, 1, "the thumb keeps its length in the middle");
+            bar.SetValue(bar.Current.Maximum);
+            await AppDriver.WaitAsync(
+                () =>
+                {
+                    string[] shown = app.Value("ViewerText").Split('\n');
+                    return shown.Length > 5 && shown[^1].StartsWith("line-2000", StringComparison.Ordinal);
+                },
+                TimeSpan.FromSeconds(10),
+                "the bar at its end shows the last line at the bottom, not alone at the top");
+            Assert.AreEqual(thumbAtTop, thumb.Current.BoundingRectangle.Height, 1, "the thumb keeps its length at the end");
+            await app.KeyAsync(0x24);
+            await AppDriver.WaitAsync(
+                () => app.Value("ViewerText").StartsWith("line-0001", StringComparison.Ordinal) &&
+                    ((RangeValuePattern)app.Get("ViewerScroll").GetCurrentPattern(RangeValuePattern.Pattern)).Current.Value == 0,
+                TimeSpan.FromSeconds(10),
+                "Home, and the bar follows the keys");
+
+            // A drag over the text selects it; Ctrl+C copies it with CR LF.
+            SetClipboardText("before-viewer-copy");
+            await app.DragAsync(app.Get("ViewerText"), 120, 60);
+            await app.ChordAsync(0x43, ctrl: true);
+            await AppDriver.WaitAsync(() => ClipboardText() is { Length: > 0 } copied && copied != "before-viewer-copy", Short, "Ctrl+C copies the selection");
+            string copiedText = ClipboardText()!;
+            StringAssert.Contains(copiedText, "\r\n", "more than one line was selected");
+            StringAssert.Contains(app.Value("ViewerText").Replace("\n", "\r\n", StringComparison.Ordinal), copiedText, "what was copied is what is shown");
+            await app.KeyAsync(0x45);
+            await AppDriver.WaitAsync(() => app.Text("StatusLine").Contains("cp437", StringComparison.Ordinal), Short, "E stays cp437");
+            await app.KeyAsync(0x23);
+            await AppDriver.WaitAsync(
+                () =>
+                {
+                    string[] shown = app.Value("ViewerText").Split('\n');
+                    return shown.Length > 1 && shown[^1].StartsWith("line-2000", StringComparison.Ordinal);
+                },
+                Short,
+                "End shows a screenful from the last line");
+            StringAssert.Contains(app.Text("StatusLine"), "cp437");
+            await app.KeyAsync(0x51);
+            await AppDriver.WaitAsync(() => !app.IsShown("ViewerText"), Short, "Q closes the rows");
+
+            string wide = string.Concat(Enumerable.Range(1, 120));
+            await WaitRowAsync(app, "RemoteFiles", "wide.txt");
+            SelectRow(app, "RemoteFiles", "wide.txt");
+            await app.KeyAsync(0x72);
+            await AppDriver.WaitAsync(() => app.IsShown("ViewerText"), Short, "the wide file");
+            StringAssert.Contains(app.Text("StatusLine"), "wrap on");
+            string[] wrapped = app.Value("ViewerText").Split('\n');
+            Assert.IsTrue(wrapped.Length >= 2, "the wide line wraps");
+            Assert.AreEqual(wide, string.Concat(wrapped), "wrapping loses no character");
+            await app.KeyAsync(0x57);
+            await AppDriver.WaitAsync(() => app.Text("StatusLine").Contains("wrap off", StringComparison.Ordinal), Short, "W turns wrap off");
+            string unwrapped = app.Value("ViewerText");
+            Assert.AreEqual(1, unwrapped.Split('\n').Length, "one line without wrap");
+            Assert.IsTrue(unwrapped.Length < wide.Length, "cut at the viewer's width");
+            Assert.IsTrue(wide.StartsWith(unwrapped, StringComparison.Ordinal), "and a prefix of it");
+            await app.KeyAsync(0x27);
+            await AppDriver.WaitAsync(
+                () => wide[8..].StartsWith(app.Value("ViewerText"), StringComparison.Ordinal),
+                Short,
+                "Right scrolls eight columns");
+            await app.KeyAsync(0x25);
+            await AppDriver.WaitAsync(() => app.Value("ViewerText").StartsWith("1234", StringComparison.Ordinal), Short, "Left comes back");
+            await app.KeyAsync(0x51);
+            await AppDriver.WaitAsync(() => !app.IsShown("ViewerText"), Short, "Q closes the wide file");
+
+            await WaitRowAsync(app, "RemoteFiles", "secret.txt");
+            SelectRow(app, "RemoteFiles", "secret.txt");
+            await app.KeyAsync(0x72);
+            await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("secret.txt: ", StringComparison.Ordinal), Short, "a file that cannot be read says so");
+            Assert.IsFalse(app.IsShown("ViewerText"), "and the viewer is not shown");
+            Assert.IsFalse(app.HasExited, "the app survives it");
+            SelectRow(app, "RemoteFiles", "art.nfo");
+            await app.KeyAsync(0x72);
+            await AppDriver.WaitAsync(() => app.IsShown("ViewerText"), Short, "a good file still opens");
+            Assert.IsFalse(app.IsShown("ViewerScroll"), "a file that fits has no scroll bar");
+            await app.KeyAsync(0x1B);
+
+            await WaitRowAsync(app, "RemoteFiles", "big.txt");
+            SelectRow(app, "RemoteFiles", "big.txt");
+            await app.KeyAsync(0x72);
+            await AppDriver.WaitAsync(() => app.IsShown("ViewerText"), TimeSpan.FromSeconds(5), "the 40 MB file opens without reading it");
+            Assert.IsTrue(app.Value("ViewerText").StartsWith("xxxx", StringComparison.Ordinal), "the first bytes");
+            await app.KeyAsync(0x23);
+            await AppDriver.WaitAsync(() => app.Text("StatusLine").Contains("100 %", StringComparison.Ordinal), TimeSpan.FromSeconds(5), "End of the big file");
+            await app.KeyAsync(0x72);
+            await AppDriver.WaitAsync(() => !app.IsShown("ViewerText"), Short, "F3 closes it");
+        }
+        finally
+        {
+            await page.RunAsync($"rm -rf '{remote}'");
+        }
+    }
+
+    [TestMethod]
+    public async Task The_viewer_setting_opens_a_program()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 5,
+            folders = Array.Empty<string>(),
+            sessions = new object[]
+            {
+                new { name = "modern", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+            },
+        }));
+        File.WriteAllText(Path.Combine(_directory, "settings.json"), """{ "viewer": "C:\\Tools\\look.exe" }""");
+        string local = Path.Combine(_directory, "files", "target");
+        Directory.CreateDirectory(local);
+        File.WriteAllText(Path.Combine(local, "run.bat"), "echo view");
+        string seam = Path.Combine(_directory, "viewer-seam.txt");
+        string view = Path.Combine(_directory, "view");
+        await using AppDriver app = await StartAsync(new Dictionary<string, string>
+        {
+            ["SSH_OPEN_EDITOR"] = seam,
+            ["SSH_VIEW_DIR"] = view,
+        });
+        await app.OpenSavedAsync("modern");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        Term page = await app.ActiveTerminalAsync();
+        string remote = $"/tmp/acc-vset-{Guid.NewGuid():N}";
+        await page.RunAsync($"mkdir -p '{remote}' && printf view-me > '{remote}/note.txt' && printf x > '{remote}/bad\\name.txt'");
+        try
+        {
+            await OpenFilesTabAsync(app);
+            app.SetValue("RemotePath", remote);
+            app.Get("RemotePath").SetFocus();
+            await app.KeyAsync(0x0D);
+            await AppDriver.WaitAsync(() => app.Value("RemotePath") == remote, Short, "the server's folder");
+            await WaitRowAsync(app, "RemoteFiles", "note.txt");
+            SelectRow(app, "RemoteFiles", "note.txt");
+            await app.KeyAsync(0x72);
+            await AppDriver.WaitAsync(() => File.Exists(seam) && File.ReadAllLines(seam).Length == 1, TimeSpan.FromSeconds(10), "the seam's one line");
+            string[] line = File.ReadAllLines(seam)[0].Split('\t');
+            Assert.AreEqual(@"C:\Tools\look.exe", line[0], "the program from Settings");
+            StringAssert.StartsWith(line[1], view, "the copy lives under the view folder");
+            StringAssert.EndsWith(line[1], "\\note.txt", "and is named for the file");
+            Assert.AreEqual("view-me", File.ReadAllText(line[1]), "the bytes that were viewed");
+            Assert.AreEqual("viewing note.txt in look.exe", app.Text("StatusLine"), "the viewer's line");
+            Assert.IsFalse(app.IsShown("ViewerText"), "the app's own viewer is not opened");
+
+            app.SetValue("LocalPath", local);
+            app.Get("LocalPath").SetFocus();
+            await app.KeyAsync(0x0D);
+            await AppDriver.WaitAsync(() => app.Value("LocalPath") == local, Short, "this PC's folder");
+            await WaitRowAsync(app, "LocalFiles", "run.bat");
+            SelectRow(app, "LocalFiles", "run.bat");
+            await app.KeyAsync(0x72);
+            await AppDriver.WaitAsync(() => File.ReadAllLines(seam).Length == 2, TimeSpan.FromSeconds(10), "the seam's second line");
+            string[] second = File.ReadAllLines(seam)[1].Split('\t');
+            Assert.AreEqual(@"C:\Tools\look.exe", second[0], "the same program");
+            Assert.AreEqual(Path.Combine(local, "run.bat"), second[1], "a file here is handed over where it is, never run");
+            Assert.IsFalse(app.IsShown("ViewerText"), "still no internal viewer");
+
+            Term console = await app.FilesTerminalAsync();
+            console.Element.SetFocus();
+            await AppDriver.WaitAsync(() => console.Element.Current.HasKeyboardFocus, Short, "the command line has the keyboard");
+            await app.KeyAsync(0x72);
+            await AppDriver.WaitAsync(() => File.ReadAllLines(seam).Length == 3, TimeSpan.FromSeconds(10), "one F3, one start");
+            await AppDriver.PauseAsync(500);
+            Assert.AreEqual(3, File.ReadAllLines(seam).Length, "one F3 starts the viewer once");
+
+            await WaitRowAsync(app, "RemoteFiles", "bad\\name.txt");
+            SelectRow(app, "RemoteFiles", "bad\\name.txt");
+            await app.KeyAsync(0x72);
+            await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("bad\\name.txt: ", StringComparison.Ordinal), Short, "the unholdable name says so");
+            await AppDriver.PauseAsync(500);
+            Assert.AreEqual(3, File.ReadAllLines(seam).Length, "the refused name starts nothing");
+            Assert.AreEqual(0, Directory.GetFiles(view, "name.txt", SearchOption.AllDirectories).Length, "nothing was written outside the view folder's own names");
+
+        }
+
+        finally
+        {
+            await page.RunAsync($"rm -rf '{remote}'");
+        }
+    }
+
+    [TestMethod]
+    public async Task Rdp_full_screen_covers_the_monitor_and_the_strip_leaves_it()
+    {
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 3,
+            sessions = new object[]
+            {
+                new { name = "xrdp", folder = string.Empty, host = FixtureHost.Address, port = 3390, user = "sshtest", auth = "password", protocol = "rdp", rdp = new { } },
+                new { name = "ssh", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+            },
+        }));
+        AppDriver.SavePasswordFor(_directory, $"rdp:sshtest@{FixtureHost.Address}:3390", Password);
+        string windowPath = Path.Combine(_directory, "window.json");
+        WindowPlacement.Save(new WindowPlacement(100, 100, 1280, 840, false) { RdpStripPinned = true }, windowPath);
+        string tracePath = Path.Combine(_directory, "rdp-full-trace.txt");
+        await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_RDP_TRACE"] = tracePath });
+        await OpenSavedSessionAsync(app, "xrdp");
+        try
+        {
+            await app.AnswerRdpCertificateAsync(TimeSpan.FromSeconds(5));
+        }
+        catch (TimeoutException)
+        {
+        }
+
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected · rdp · ", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(30),
+            "the RDP session connects");
+        if (app.IsShown("ConfirmText") && app.Text("ConfirmText").Contains("clipboard shared", StringComparison.Ordinal))
+        {
+            await app.EscapeAsync();
+        }
+
+        (int Width, int Height, string _) = await WaitForRdpSizeAsync(app, null, TimeSpan.FromSeconds(30));
+        await AppDriver.WaitAsync(() => app.Pills().Length > 0, Short, "the RDP pill");
+        Rect before = app.Window.Current.BoundingRectangle;
+        string title = app.PillTitle(0);
+        Rect monitor = MonitorPixels(app);
+        double scale = GetDpiForWindow(new IntPtr(app.Window.Current.NativeWindowHandle)) / 96.0;
+        app.BringToFront();
+        await AppDriver.PauseAsync(300);
+
+        (IntPtr menu, _, _) = await TabMenuAsync(app);
+        AutomationElement normalItem = await app.WaitMenuItemAsync("Full Screen", Short);
+        Assert.IsFalse(normalItem.Current.IsOffscreen, "a connected RDP tab offers Full Screen");
+        await CloseTabMenuAsync(app, menu);
+
+        (menu, _, _) = await TabMenuAsync(app);
+        AppDriver.Click(await app.WaitMenuItemAsync("Full Screen", Short));
+        await AppDriver.WaitAsync(() => SameRect(app.Window.Current.BoundingRectangle, monitor, 1), TimeSpan.FromSeconds(15), "the window covers the monitor");
+
+        Assert.IsFalse(app.IsShown("DrawerButton"), "the header is gone");
+        Assert.IsFalse(app.IsShown("StatusLine"), "the status line is gone");
+        Rect surfaceRect = app.Get("RdpSurface").Current.BoundingRectangle;
+        Assert.IsTrue(SameRect(surfaceRect, monitor, 1), $"the remote desktop covers the monitor; surface={surfaceRect} monitor={monitor} window={app.Window.Current.BoundingRectangle}");
+        (int FitWidth, int FitHeight, string Remote) = await WaitForRdpSizeAsync(app, (Width, Height), TimeSpan.FromSeconds(15));
+        int expectedWidth = (int)Math.Floor(monitor.Width / 4) * 4;
+        int expectedHeight = (int)Math.Floor(monitor.Height / 4) * 4;
+        Assert.AreEqual($"{expectedWidth}x{expectedHeight}", Remote, "the remote size is the monitor's, rounded to 4");
+
+        Rect strip = app.Get("RdpStrip").Current.BoundingRectangle;
+        Assert.AreEqual(monitor.Top, strip.Top, 1, "the strip is at the monitor's top");
+        Assert.AreEqual(28 * scale, strip.Height, 1, "the strip is 28");
+        Assert.AreEqual(520 * scale, strip.Width, 1, "the strip is 520");
+        Assert.AreEqual(monitor.Left + (monitor.Width / 2), strip.Left + (strip.Width / 2), 1, "the strip is centred");
+        Rect stripTitle = app.Get("RdpStripTitle").Current.BoundingRectangle;
+        Rect stripStatus = app.Get("RdpStripStatus").Current.BoundingRectangle;
+        Rect stripPin = app.Get("RdpStripPin").Current.BoundingRectangle;
+        Rect stripExit = app.Get("RdpExitFullScreen").Current.BoundingRectangle;
+        foreach (Rect element in new[] { stripTitle, stripStatus, stripPin, stripExit })
+        {
+            Assert.IsTrue(element.Left >= strip.Left && element.Right <= strip.Right && element.Top >= strip.Top && element.Bottom <= strip.Bottom, $"inside the strip: {element} in {strip}");
+        }
+
+        Assert.IsTrue(stripTitle.Right <= stripStatus.Left && stripStatus.Right <= stripPin.Left && stripPin.Right <= stripExit.Left, "title, status, pin, exit, left to right");
+        Assert.AreEqual(title, app.Text("RdpStripTitle"), "the strip names the tab");
+        StringAssert.StartsWith(app.Text("RdpStripStatus"), "connected");
+        Assert.AreEqual("Exit Full Screen", app.Get("RdpExitFullScreen").Current.Name, "the exit's name");
+        Assert.IsFalse(ShowsWindowOfClass(app, "BBarWindowClass"), "the control's own connection bar is not shown: the strip is the only bar");
+
+        app.Invoke("RdpExitFullScreen");
+        await AppDriver.WaitAsync(() => SameRect(app.Window.Current.BoundingRectangle, before, 1), TimeSpan.FromSeconds(15), "the window is back");
+        Assert.IsTrue(app.IsShown("DrawerButton"), "the header is back");
+        Assert.IsTrue(app.IsShown("StatusLine"), "the status line is back");
+        Assert.IsFalse(app.IsShown("RdpStrip"), "the strip is gone");
+        (int BackWidth, int BackHeight, string _) = await WaitForRdpSizeAsync(app, (FitWidth, FitHeight), TimeSpan.FromSeconds(15));
+        Assert.AreEqual((Width, Height), (BackWidth, BackHeight), "the remote size is back");
+
+        ((WindowPattern)app.Window.GetCurrentPattern(WindowPattern.Pattern)).SetWindowVisualState(WindowVisualState.Maximized);
+        await AppDriver.WaitAsync(
+            () => ((WindowPattern)app.Window.GetCurrentPattern(WindowPattern.Pattern)).Current.WindowVisualState == WindowVisualState.Maximized,
+            Short,
+            "the window is maximised");
+        (menu, _, _) = await TabMenuAsync(app);
+        AppDriver.Click(await app.WaitMenuItemAsync("Full Screen", Short));
+        await AppDriver.WaitAsync(() => SameRect(app.Window.Current.BoundingRectangle, monitor, 1), TimeSpan.FromSeconds(15), "maximised, then full screen");
+        app.Invoke("RdpExitFullScreen");
+        await AppDriver.WaitAsync(
+            () => ((WindowPattern)app.Window.GetCurrentPattern(WindowPattern.Pattern)).Current.WindowVisualState == WindowVisualState.Maximized,
+            TimeSpan.FromSeconds(15),
+            "leaving full screen keeps the maximised window");
+
+        ((WindowPattern)app.Window.GetCurrentPattern(WindowPattern.Pattern)).SetWindowVisualState(WindowVisualState.Normal);
+        await AppDriver.WaitAsync(
+            () => ((WindowPattern)app.Window.GetCurrentPattern(WindowPattern.Pattern)).Current.WindowVisualState == WindowVisualState.Normal,
+            Short,
+            "the window is normal before the SSH tab");
+        await app.OpenSavedInNewTabAsync("ssh");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the SSH tab connects");
+        (menu, _, _) = await TabMenuAsync(app);
+        AutomationElement? sshItem = app.Find("TabMenuFullScreen");
+        Assert.IsTrue(sshItem is null || sshItem.Current.IsOffscreen, "an SSH tab has no Full Screen");
+        await CloseTabMenuAsync(app, menu);
+        AppDriver.Click(app.Pills()[0]);
+        await AppDriver.PauseAsync(300);
+        ((WindowPattern)app.Window.GetCurrentPattern(WindowPattern.Pattern)).SetWindowVisualState(WindowVisualState.Maximized);
+        await AppDriver.WaitAsync(
+            () => ((WindowPattern)app.Window.GetCurrentPattern(WindowPattern.Pattern)).Current.WindowVisualState == WindowVisualState.Maximized,
+            Short,
+            "maximised before the last full screen");
+        (menu, _, _) = await TabMenuAsync(app);
+        AppDriver.Click(await app.WaitMenuItemAsync("Full Screen", Short));
+        await AppDriver.WaitAsync(() => SameRect(app.Window.Current.BoundingRectangle, monitor, 1), TimeSpan.FromSeconds(15), "full screen for the close");
+
+        app.Close();
+        await AppDriver.WaitAsync(() => app.IsShown("ConfirmText"), Short, "the close question");
+        app.ConfirmYes();
+        await AppDriver.WaitAsync(() => app.HasExited, TimeSpan.FromSeconds(5), "the window closes");
+        WindowPlacement saved = WindowPlacement.Load(windowPath)!;
+        Assert.IsTrue(saved.Maximized, "the maximised state is saved");
+        Assert.AreEqual(100, saved.Left, 1, "the normal left is saved");
+        Assert.AreEqual(100, saved.Top, 1, "the normal top is saved");
+        Assert.AreEqual(1280, saved.Width, 1, "the normal width is saved");
+        Assert.AreEqual(840, saved.Height, 1, "the normal height is saved");
+        Assert.IsTrue(saved.RdpStripPinned, "the pin is kept at close");
+    }
+
+    [TestMethod]
+    public async Task Rdp_full_screen_ends_with_the_tab()
+    {
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
+            { "version": 3, "sessions": [
+              { "name": "xrdp", "folder": "", "host": "{{FixtureHost.Address}}", "port": 3390, "user": "sshtest",
+                "auth": "password", "protocol": "rdp", "rdp": {} } ] }
+            """);
+        AppDriver.SavePasswordFor(_directory, $"rdp:sshtest@{FixtureHost.Address}:3390", Password);
+        WindowPlacement.Save(new WindowPlacement(100, 100, 1280, 840, false), Path.Combine(_directory, "window.json"));
+        await using AppDriver app = await StartAsync();
+        await OpenSavedSessionAsync(app, "xrdp");
+        try
+        {
+            await app.AnswerRdpCertificateAsync(TimeSpan.FromSeconds(5));
+        }
+        catch (TimeoutException)
+        {
+        }
+
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected · rdp · ", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(30),
+            "the RDP session connects");
+        if (app.IsShown("ConfirmText") && app.Text("ConfirmText").Contains("clipboard shared", StringComparison.Ordinal))
+        {
+            await app.EscapeAsync();
+        }
+
+        Rect before = app.Window.Current.BoundingRectangle;
+        Rect monitor = MonitorPixels(app);
+        (IntPtr menu, _, _) = await TabMenuAsync(app);
+        AppDriver.Click(await app.WaitMenuItemAsync("Full Screen", Short));
+        await AppDriver.WaitAsync(() => SameRect(app.Window.Current.BoundingRectangle, monitor, 1), TimeSpan.FromSeconds(15), "the window covers the monitor");
+
+        ((WindowPattern)app.Window.GetCurrentPattern(WindowPattern.Pattern)).SetWindowVisualState(WindowVisualState.Minimized);
+        ((WindowPattern)app.Window.GetCurrentPattern(WindowPattern.Pattern)).SetWindowVisualState(WindowVisualState.Normal);
+        await AppDriver.WaitAsync(() => SameRect(app.Window.Current.BoundingRectangle, before, 1), TimeSpan.FromSeconds(15), "minimising leaves full screen");
+        Assert.IsTrue(app.IsShown("DrawerButton"), "the header is back after minimising");
+        Assert.IsTrue(app.IsShown("StatusLine"), "the status line is back after minimising");
+
+        (menu, _, _) = await TabMenuAsync(app);
+        AppDriver.Click(await app.WaitMenuItemAsync("Full Screen", Short));
+        await AppDriver.WaitAsync(() => SameRect(app.Window.Current.BoundingRectangle, monitor, 1), TimeSpan.FromSeconds(15), "full screen again");
+
+        var watch = Stopwatch.StartNew();
+        TimeSpan nextLogOff = TimeSpan.Zero;
+        while (watch.Elapsed < TimeSpan.FromSeconds(20))
+        {
+            app.AnswerRdpCertificateIfShown();
+            if (app.IsShown("StatusReconnect") && app.Text("StatusLine").StartsWith("disconnected · ", StringComparison.Ordinal))
+            {
+                break;
+            }
+
+            if (watch.Elapsed >= nextLogOff)
+            {
+                Note($"rdp_end.sh at {watch.Elapsed.TotalSeconds:0.0}s: {Fixture("rdp_end.sh").Trim()}");
+                nextLogOff = watch.Elapsed + TimeSpan.FromSeconds(2);
+            }
+
+            await Task.Delay(200);
+        }
+
+        await AppDriver.WaitAsync(() => SameRect(app.Window.Current.BoundingRectangle, before, 1), TimeSpan.FromSeconds(15), "the tab's end leaves full screen");
+        Assert.IsTrue(app.IsShown("RdpEndedCard"), "the ended card is shown");
+        Assert.IsTrue(app.IsShown("RdpEndedReconnect"), "its Reconnect is shown");
+        Assert.IsFalse(app.IsShown("RdpStrip"), "the strip is gone");
+    }
+
+    [TestMethod]
+    public async Task A_deleted_session_can_be_brought_back()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 5,
+            folders = new List<string> { "lab" },
+            sessions = new object[]
+            {
+                new { name = "box", folder = "lab", host = "127.0.0.1", port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+                new { name = "nas", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password", keyPath = string.Empty, terminal = "xterm-256color" },
+            },
+        }));
+        string target = $"sshtest@{FixtureHost.Address}:2222";
+        AppDriver.SavePasswordFor(_directory, target, Password);
+        await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_CRASH_DIR"] = Path.Combine(Path.GetTempPath(), "seven-crash") });
+        await app.ShowDrawerAsync();
+
+        await app.DrawerFolderMenuAsync("lab", "Delete Folder");
+        await AppDriver.WaitAsync(
+            () => app.Text("DrawerMessage") == "lab removed · 1 session moved to the top level",
+            Short,
+            "the folder's ungroup message");
+        Assert.IsTrue(app.IsShown("DrawerUndo"), "the folder delete offers Undo");
+        app.Invoke("DrawerUndo");
+        await AppDriver.WaitAsync(() => app.Text("DrawerMessage") == "lab is back", Short, "the folder is back");
+        CollectionAssert.Contains(FileFolders(app), "lab");
+        Assert.AreEqual("lab", SessionFolder(app, "box"), "the session is back in its folder");
+        Assert.IsFalse(app.IsShown("DrawerUndo"), "the offer is over");
+
+        await app.DrawerMenuAsync("nas", "Delete");
+        app.Invoke("DrawerQuestionYes");
+        await AppDriver.WaitAsync(() => app.Text("DrawerMessage") == "deleted nas", Short, "the session is deleted");
+        Assert.IsTrue(app.IsShown("DrawerUndo"), "the session delete offers Undo");
+        Rect message = app.Get("DrawerMessage").Current.BoundingRectangle;
+        Rect undo = app.Get("DrawerUndo").Current.BoundingRectangle;
+        Rect drawer = app.Get("SessionDrawer").Current.BoundingRectangle;
+        Assert.IsTrue(
+            Math.Abs(((undo.Top + undo.Bottom) / 2) - ((message.Top + message.Bottom) / 2)) <= 1,
+            $"Undo is centred on the message row: {undo} vs {message}");
+        Assert.IsTrue(undo.Left >= message.Right - 1, $"Undo is right of the message: {undo} after {message}");
+        Assert.IsTrue(undo.Right <= drawer.Right, $"Undo is inside the drawer: {undo} in {drawer}");
+        Assert.IsTrue(AppDriver.HasPasswordFor(_directory, target), "the password is not forgotten while Undo is offered");
+        app.Invoke("DrawerUndo");
+        await app.WaitSavedAsync("nas");
+        await AppDriver.WaitAsync(() => app.Text("DrawerMessage") == "nas is back", Short, "the session is back");
+        Assert.IsTrue(AppDriver.HasPasswordFor(_directory, target), "the password came back with it");
+
+        // A new folder is another write: it ends the offer, and a deleted
+        // session without a password is not brought back by a later Undo.
+        await app.DrawerMenuAsync("box", "Delete");
+        app.Invoke("DrawerQuestionYes");
+        await AppDriver.WaitAsync(() => app.Text("DrawerMessage") == "deleted box", Short, "box is deleted");
+        Assert.IsTrue(app.IsShown("DrawerUndo"), "box's delete offers Undo");
+        app.Invoke("DrawerNewFolder");
+        await AppDriver.WaitAsync(() => app.IsShown("DrawerNewFolderField"), Short, "the new-folder field");
+        app.SetValue("DrawerNewFolderField", "tmp");
+        await app.TypeIntoFocusAsync(string.Empty, enter: true);
+        await AppDriver.WaitAsync(() => app.DrawerFolderRow("tmp") is not null, Short, "the tmp folder");
+        Assert.IsFalse(app.IsShown("DrawerUndo"), "a new folder ends the offer");
+        Assert.IsNull(app.DrawerSessionRow("box"), "and box is not brought back");
+
+        await app.DrawerMenuAsync("nas", "Delete");
+        app.Invoke("DrawerQuestionYes");
+        await AppDriver.WaitAsync(() => app.Text("DrawerMessage") == "deleted nas", Short, "deleted again");
+        app.Invoke("DrawerButton");
+        await AppDriver.WaitAsync(() => !app.IsShown("SessionDrawer"), Short, "the drawer closes by its button");
+        Assert.IsFalse(app.HasExited, "the app is alive after hiding the drawer");
+        await AppDriver.WaitAsync(() => app.Find("DrawerButton") is not null, Short, "the window is reachable after the drawer closes");
+        await AppDriver.WaitAsync(() => !AppDriver.HasPasswordFor(_directory, target), Short, "the offer's end forgets the password");
+        await app.ShowDrawerAsync();
+        Assert.IsFalse(app.IsShown("DrawerUndo"), "no Undo after the offer ended");
+        Assert.IsNull(app.DrawerSessionRow("nas"), "and no nas row");
+    }
+
+    [TestMethod]
+    public async Task A_bad_sessions_file_offers_its_backup()
+    {
+        string sessionsPath = Path.Combine(_directory, "sessions.json");
+        var seed = new SavedSessionStore(sessionsPath);
+        SavedSession nas = new() { Name = "nas", Host = FixtureHost.Address, Port = 2222, User = "sshtest", KeyPath = Out("client_ed25519"), Terminal = "xterm-256color" };
+        SavedSession kbd = nas with { Name = "kbd" };
+        seed.Save([nas]);
+        seed.Save([nas, kbd]);
+        File.WriteAllText(sessionsPath, "not json");
+        await using AppDriver app = await StartAsync();
+        await app.ShowDrawerAsync();
+        await AppDriver.WaitAsync(() => app.Text("DrawerMessage").StartsWith("saved sessions could not be read", StringComparison.Ordinal), Short, "the read error");
+        Assert.IsTrue(app.IsShown("DrawerUseBackup"), "the backup is offered");
+        app.Invoke("DrawerUseBackup");
+        await app.WaitSavedAsync("nas");
+        Assert.AreEqual("backup in use · the unreadable file is kept as sessions.json.bad", app.Text("DrawerMessage"), "the backup's message");
+        Assert.AreEqual("not json", File.ReadAllText(Path.Combine(_directory, "sessions.json.bad")), "the bad file is kept");
+        Assert.IsFalse(app.IsShown("DrawerUseBackup"), "the offer is over");
+    }
+
+    [TestMethod]
+    public async Task A_crash_offers_to_reopen_its_tabs()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 5,
+            folders = Array.Empty<string>(),
+            sessions = new object[]
+            {
+                new { name = "one", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+                new { name = "two", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+            },
+        }));
+        File.WriteAllText(Path.Combine(_directory, "tabs.json"), """{"version":1,"tabs":[{"session":"one"},{"session":"two"}]}""");
+        var gone = new SavedSession
+        {
+            Name = "gone",
+            Host = FixtureHost.Address,
+            Port = 2222,
+            User = "sshtest",
+            Auth = SavedSessionAuth.Password,
+            Terminal = "xterm-256color",
+        };
+        string goneTarget = $"sshtest@{FixtureHost.Address}:2222";
+        AppDriver.SavePasswordFor(_directory, goneTarget, Password);
+        string windowPath = Path.Combine(_directory, "window.json");
+        WindowPlacement.Save(
+            new WindowPlacement(100, 100, 1280, 840, false) { ForgetAtStart = SavedSessionStore.ToJson(gone) },
+            windowPath);
+        string crashDirectory = Path.Combine(_directory, "crash");
+        Directory.CreateDirectory(crashDirectory);
+        string report = Path.Combine(crashDirectory, "crash-20261209-101500.txt");
+        File.WriteAllText(report, "any text");
+        var env = new Dictionary<string, string> { ["SSH_CRASH_DIR"] = crashDirectory };
+        await using (AppDriver app = await StartAsync(env))
+        {
+            await AppDriver.WaitAsync(() => app.IsShown("ConfirmText"), Short, "the crash notice");
+            string notice = app.Text("ConfirmText");
+            Assert.AreEqual(
+                $"the last session ended with an error · 2 tabs were open · report in {report}",
+                notice,
+                "the notice counts the recorded tabs");
+            Assert.AreEqual("Reopen 2 Tabs", app.Get("ConfirmYesButton").Current.Name, "the action reopens them");
+            Assert.AreEqual("Open Folder", app.Get("ConfirmMore1").Current.Name, "and the report can be opened");
+            Assert.IsFalse(app.IsShown("ConfirmCancelButton"), "the offer has no Cancel");
+            app.ConfirmYes();
+            await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the two tabs reopen");
+            for (int index = 0; index < 2; index++)
+            {
+                AppDriver.Click(app.Pills()[index]);
+                await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, $"tab {index} connects");
+            }
+
+            Assert.IsNull(app.Find("ConnectDialog"), "the start opens no empty form");
+            Assert.IsFalse(AppDriver.HasPasswordFor(_directory, goneTarget), "the pending removal is done");
+            Assert.IsNull(WindowPlacement.Load(windowPath)!.ForgetAtStart, "the removal is done once and not written back");
+        }
+
+        await using (AppDriver app = await StartAsync(env))
+        {
+            await AppDriver.PauseAsync(1000);
+            Assert.IsFalse(app.IsShown("ConfirmText"), "the same report is offered once");
+        }
     }
 
     [TestMethod]
@@ -3528,7 +4347,7 @@ public sealed partial class AcceptanceTests
             "the RDP tab connects");
         string rdpTitle = app.PillTitle(0);
         (menu, _, items) = await TabMenuAsync(app);
-        Assert.AreEqual("Duplicate Tab|Edit Session…|Close Tab|Settings|About", string.Join('|', items), "an RDP tab has only the tab items");
+        Assert.AreEqual("Duplicate Tab|Edit Session…|Full Screen|Close Tab|Settings|About", string.Join('|', items), "an RDP tab has only the tab items");
         await CloseTabMenuAsync(app, menu);
 
         // Edit Session on the connected RDP tab: Reconnect uses the form, so
@@ -6258,6 +7077,24 @@ public sealed partial class AcceptanceTests
         await OpenForwardsCardAsync(app);
         await app.ChordAsync(0x09, ctrl: true);
         await AppDriver.WaitAsync(() => !app.IsShown("ForwardAdd"), Short, "the card closes with the keyboard tab switch");
+    }
+
+    [TestMethod]
+    public async Task Old_logs_are_removed_at_start()
+    {
+        string logs = Path.Combine(_directory, "logs");
+        Directory.CreateDirectory(logs);
+        string oldApp = Path.Combine(logs, "old-app.log");
+        string oldOther = Path.Combine(logs, "old-other.log");
+        File.WriteAllText(oldApp, "== sshtest@127.0.0.1:2222 · started 2020-01-01 00:00:00 ==\nold\n");
+        File.WriteAllText(oldOther, "hello\n");
+        DateTime tenDaysAgo = DateTime.UtcNow.AddDays(-10);
+        File.SetLastWriteTimeUtc(oldApp, tenDaysAgo);
+        File.SetLastWriteTimeUtc(oldOther, tenDaysAgo);
+        File.WriteAllText(Path.Combine(_directory, "settings.json"), JsonSerializer.Serialize(new { logFolder = logs, logKeepDays = 7 }));
+        await using AppDriver app = await StartAsync();
+        await AppDriver.WaitAsync(() => !File.Exists(oldApp), TimeSpan.FromSeconds(10), "the old app log is removed at start");
+        Assert.IsTrue(File.Exists(oldOther), "a file the app did not write stays");
     }
 
     [TestMethod]
@@ -12186,6 +13023,14 @@ public sealed partial class AcceptanceTests
         {
             app.AnswerRdpCertificateIfShown();
             last = app.Text("StatusLine");
+            if (!last.StartsWith("connected · rdp · ", StringComparison.Ordinal) && app.IsShown("RdpStrip"))
+            {
+                // In full screen the status line is gone and the strip carries
+                // its text; the size is still the app's own words, never one
+                // the test worked out for itself.
+                last = app.Text("RdpStripStatus");
+            }
+
             Match match = Regex.Match(last, @"connected · rdp · (\d+)×(\d+) @(\d+)%");
             if (match.Success &&
                 int.TryParse(match.Groups[1].Value, out int width) &&
@@ -12732,4 +13577,54 @@ public sealed partial class AcceptanceTests
         Assert.IsTrue(smallest.Width >= (900 * scale) - 1, $"the smallest width is 900 DIP: {smallest}");
         Assert.IsTrue(smallest.Height >= (520 * scale) - 1, $"the smallest height is 520 DIP: {smallest}");
     }
+
+    private struct FullScreenRect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    private struct FullScreenMonitor
+    {
+        public int Size;
+        public FullScreenRect Monitor;
+        public FullScreenRect Work;
+        public uint Flags;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetMonitorInfo(IntPtr monitor, ref FullScreenMonitor info);
+
+    private static Rect MonitorPixels(AppDriver app)
+    {
+        IntPtr monitor = MonitorFromWindow(new IntPtr(app.Window.Current.NativeWindowHandle), 2);
+        var info = new FullScreenMonitor { Size = Marshal.SizeOf<FullScreenMonitor>() };
+        if (monitor != IntPtr.Zero && GetMonitorInfo(monitor, ref info))
+        {
+            return new Rect(info.Monitor.Left, info.Monitor.Top, info.Monitor.Right - info.Monitor.Left, info.Monitor.Bottom - info.Monitor.Top);
+        }
+
+        throw new AssertFailedException("cannot read the window's monitor");
+    }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsWindowVisible(IntPtr hwnd);
+
+    /// <summary>Whether the app has a visible top-level window of that class.</summary>
+    private static bool ShowsWindowOfClass(AppDriver app, string className) =>
+        app.TopLevelWindows().Any(hwnd =>
+            IsWindowVisible(hwnd) &&
+            string.Equals(AutomationElement.FromHandle(hwnd).Current.ClassName, className, StringComparison.Ordinal));
+
+    private static bool SameRect(Rect first, Rect second, double tolerance) =>
+        Math.Abs(first.Left - second.Left) <= tolerance &&
+        Math.Abs(first.Top - second.Top) <= tolerance &&
+        Math.Abs(first.Width - second.Width) <= tolerance &&
+        Math.Abs(first.Height - second.Height) <= tolerance;
 }

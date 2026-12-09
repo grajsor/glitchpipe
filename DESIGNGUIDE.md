@@ -629,6 +629,16 @@ on the active tab, a pill's menu on that pill's tab. A connected SSH tab's menu
 adds `Files (SFTP)` after `Forwards…` (7.13), then `Log to File` (ticked while
 a log runs).
 
+### 7.1a The full-screen strip
+
+A `Popup` at the monitor's top centre, 520 × 28 DIPs on `Panel` with a 1 px
+`Line` border on its left, right and bottom: the tab's title (`Fg`, trimmed)
+in the `*` column, its status (`Dim`, at most 220 wide), `pin`/`unpin` as a
+`Button.Bar` and `Exit Full Screen` as a `Button.Small`, 8–12 px apart, all
+vertically centred. It shows 3 s after entering, after 300 ms on the middle
+third of the top edge, and for 1 s after the pointer leaves; pinned it stays;
+it hides when the window is not active.
+
 ### 7.2 The empty state
 
 Catalogue: `13-empty-state.png`.
@@ -776,8 +786,10 @@ wider than the connection form; the page keeps the form's 144 + 500 grid and
 its styles, so its labels and values line up with the form's. Only the chosen
 page shows: Appearance (the rows above), Terminal (`COPY AND PASTE`,
 `SCROLLBACK`, `BELL`, `LOGS`; `BELL` is `bell`, then `tone` (72 px, `Hz`) with
-a `Play` button 8 px after the hint, then `length` (72 px, `ms`)), Connections (`DEFAULTS`, `WAKE`, `AGENT FORWARDING`),
-Files (the editor), Startup (`CONNECT AT STARTUP`: the `order` list in the
+a `Play` button 8 px after the hint, then `length` (72 px, `ms`); `LOGS` is
+the log folder with its note, `timestamp each line`, then `keep logs` (60 px,
+`days · 0 keeps them all` 8 px after it)), Connections (`DEFAULTS`, `WAKE`, `AGENT FORWARDING`),
+Files (the editor, then the viewer), Startup (`CONNECT AT STARTUP`: the `order` list in the
 drawer's row look with Up, Down and Remove under it, then the `add` row, then
 `reopen the tabs from last time` as a `FormCheck`) and Keyboard. The
 selected item uses the drawer's selected-row look.
@@ -844,6 +856,9 @@ Catalogue: `07-drawer.png`.
   one height: `New Session` and `New Folder` on the first; `Import…` and
   `Export…` on the second, with `⚙` (Settings) at its right end. The second row
   is 6 px below the first.
+- The message line above the footer carries `Undo` and `Use Backup`
+  (`Button.Small`, 8 px apart, one at a time, never beside a question), right
+  of its text.
 - Rename is in place (a field in the row); the row menus are section 6's.
 - A dragged row shows a `RowSel` ghost; the drop target is lit `RowSel`. A
   `Between` drop shows a 2 px `Acc` line on the edge it means: 10 px inside
@@ -1094,6 +1109,23 @@ key (PLAN.md 5), and every place that names a key names the current one.
   terminal, an RDP tab's questions in its own dialog, and the drawer's own
   questions in its message line. An unknown jump-host key is asked in the RDP
   tab's dialog with Cancel as the default, as a security decision.
+
+### 7.14 The viewer
+
+`F3 View` (or `View` in a row menu) covers grid rows 0–2 in a `Popup` the
+tab's width less 12 px: a `Grid` on `Bg`, a `*` row for the `FileViewer` and a
+24 px row of `Button.FileKey`s (`Esc Close`, `W Wrap`, `E Encoding`, 8 px
+apart, at the tab's left). A `Popup` and not a grid child because the command
+line's terminal is a native window WPF cannot draw over. It follows the
+window as it moves or resizes and stays just above it in the z-order (owned
+by it, not topmost), so another app in front covers both; a 11 px
+`ScrollBar` lies over its right edge, with 12 px of the text area kept free
+for it; `Esc`, `q` or F3 closes it and the panes come back as they were,
+with the selection and the pane's keyboard. The text is the terminal's font
+and size on whole device-pixel cells (the advance of `0` rounded up, the line
+height rounded up); the forty box characters and the blocks are drawn by the
+app as `BlockGlyphs` rectangles in the text colour, everything else as
+glyphs; the status line reads `<name> · <size> · 37 % · cp437 · wrap off`.
 
 ### Accessibility
 
