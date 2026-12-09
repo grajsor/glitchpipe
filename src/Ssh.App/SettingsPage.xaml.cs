@@ -620,7 +620,7 @@ public partial class SettingsPage : UserControl
                 IsReadOnlyCaretVisible = false,
                 IsUndoEnabled = false,
                 Cursor = Cursors.Arrow,
-                ToolTip = "click, then press the new key",
+                ToolTip = "click, then press the new key · Backspace for none",
             };
             AutomationProperties.SetAutomationId(field, $"Key_{info.Name}");
             AutomationProperties.SetName(field, $"{info.Label} key");
@@ -695,9 +695,11 @@ public partial class SettingsPage : UserControl
         _ => "EVERYWHERE",
     };
 
-    /// <summary>A key as the page shows it: <c>Alt+1…9</c> for go to tab.</summary>
+    /// <summary>A key as the page shows it: <c>Alt+1…9</c> for go to tab, <c>none</c> for no key.</summary>
     private static string Text(KeyCommand command, KeyChord chord) =>
-        command == KeyCommand.GoToTab ? $"{chord}+1…9" : chord.ToString();
+        chord.IsNone ? "none"
+        : command == KeyCommand.GoToTab ? $"{chord}+1…9"
+        : chord.ToString();
 
     private KeyRow RowOf(KeyCommand command) => _keyRows[(int)command];
 
@@ -707,7 +709,8 @@ public partial class SettingsPage : UserControl
 
     /// <summary>
     /// Shows every row's key, marks the changed ones (the dot, the key in
-    /// Acc, ↺) and says the first problem at once, its key in Bad.
+    /// Acc, ↺) and says the first problem at once, its key in Bad; an
+    /// unchanged <c>none</c> is Dim.
     /// </summary>
     private void ShowKeys()
     {
@@ -718,7 +721,7 @@ public partial class SettingsPage : UserControl
             row.Field.Text = Text(row.Info.Command, row.Chord);
             row.Dot.Visibility = changed ? Visibility.Visible : Visibility.Hidden;
             row.Reset.Visibility = changed ? Visibility.Visible : Visibility.Collapsed;
-            string brush = problem?.Command == row.Info.Command ? "Bad" : changed ? "Acc" : "Fg";
+            string brush = problem?.Command == row.Info.Command ? "Bad" : changed ? "Acc" : row.Chord.IsNone ? "Dim" : "Fg";
             row.Field.Foreground = (Brush)FindResource(brush);
         }
 
@@ -740,8 +743,9 @@ public partial class SettingsPage : UserControl
 
     /// <summary>
     /// A press in a key field: the field's new key. Tab, Escape and Enter alone
-    /// keep their work and a modifier alone waits; false lets the press go on.
-    /// Go to tab takes the modifiers of a press with a digit.
+    /// keep their work, Backspace alone is no key (<c>none</c>) and a modifier
+    /// alone waits; false lets the press go on. Go to tab takes the modifiers
+    /// of a press with a digit.
     /// </summary>
     private bool CaptureKey(KeyRow row, KeyEventArgs e)
     {
@@ -750,6 +754,13 @@ public partial class SettingsPage : UserControl
         if (modifiers == ModifierKeys.None && key is Key.Tab or Key.Escape or Key.Enter)
         {
             return false;
+        }
+
+        if (modifiers == ModifierKeys.None && key == Key.Back)
+        {
+            row.Chord = KeyChord.None;
+            ShowKeys();
+            return true;
         }
 
         if (KeyChord.From(e) is not { } chord)

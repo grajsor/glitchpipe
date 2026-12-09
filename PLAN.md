@@ -1427,13 +1427,14 @@ that, which scrolls. `Ctrl+Tab` and `Ctrl+Shift+Tab` move to the
 next and previous page, wrapping; a Save with a refused value selects that
 value's page, focuses its field and shows the message.
 
-**Keyboard:** every command that has a key, under `EVERYWHERE` (the window's
+**Keyboard:** every command that has a key, and the tab menu's commands that
+have none by default, under `EVERYWHERE` (the window's
 keys: they work in a terminal, the file tab and the drawer, and win over a
 place's own key), `SESSIONS DRAWER`, `FILE TAB`, `FIND BAR` and `PASTE BOX`:
 
 | Place | Commands (setting name, default) |
 |---|---|
-| everywhere | sessions (`sessions`, Shift+Tab), new tab (`newTab`, Ctrl+Shift+T), close tab (`closeTab`, Ctrl+Shift+W), duplicate tab (`duplicateTab`, Ctrl+Shift+D), next tab (`nextTab`, Ctrl+Tab), previous tab (`previousTab`, Ctrl+Shift+Tab), go to tab 1–9 (`goToTab`, Alt), move tab left / right (`moveTabLeft`, `moveTabRight`, Ctrl+Shift+PageUp / PageDown), find (`find`, Ctrl+Shift+F), copy (`copy`, Ctrl+Shift+C), paste (`paste`, Ctrl+Shift+V), second paste (`pasteAlso`, Shift+Insert), zoom in (`zoomIn`, Ctrl+Plus; Shift may be added), zoom in, numpad (`zoomInNumpad`, Ctrl+Add), zoom out (`zoomOut`, Ctrl+Minus), zoom out, numpad (`zoomOutNumpad`, Ctrl+Subtract), zoom back (`zoomReset`, Ctrl+0; with Ctrl+0 the numpad's 0 too) |
+| everywhere | sessions (`sessions`, Shift+Tab), new tab (`newTab`, Ctrl+Shift+T), close tab (`closeTab`, Ctrl+Shift+W), duplicate tab (`duplicateTab`, Ctrl+Shift+D), next tab (`nextTab`, Ctrl+Tab), previous tab (`previousTab`, Ctrl+Shift+Tab), go to tab 1–9 (`goToTab`, Alt), move tab left / right (`moveTabLeft`, `moveTabRight`, Ctrl+Shift+PageUp / PageDown), find (`find`, Ctrl+Shift+F), copy (`copy`, Ctrl+Shift+C), paste (`paste`, Ctrl+Shift+V), second paste (`pasteAlso`, Shift+Insert), zoom in (`zoomIn`, Ctrl+Plus; Shift may be added), zoom in, numpad (`zoomInNumpad`, Ctrl+Add), zoom out (`zoomOut`, Ctrl+Minus), zoom out, numpad (`zoomOutNumpad`, Ctrl+Subtract), zoom back (`zoomReset`, Ctrl+0; with Ctrl+0 the numpad's 0 too), select all (`selectAll`, no key), forwards (`forwards`, no key), files (sftp) (`files`, no key), log to file (`logToFile`, no key), reset screen (`resetTerminal`, no key), edit session (`editSession`, no key), send to all tabs (`inputToAllTabs`, no key), settings (`settings`, no key) |
 | sessions drawer | filter (`drawerFilter`, Ctrl+F), edit or rename (`drawerEdit`, F2), delete (`drawerDelete`, Delete) |
 | file tab | rename (`fileRename`, F2), edit (`fileEdit`, F4), copy (`fileCopy`, F5), move (`fileMove`, F6), new folder (`fileNewFolder`, F7), delete (`fileDelete`, F8), read again (`fileReload`, Ctrl+R), mark a row (`fileMark`, Insert), other pane (`fileOtherPane`, Tab), to the panes (`filePanes`, Ctrl+Up), to command line (`fileCommandLine`, Ctrl+Down) |
 | find bar | find next (`findNext`, Enter), find previous (`findPrevious`, Shift+Enter) |
@@ -1447,21 +1448,28 @@ modifiers is the command's key; Tab, Escape and Enter alone keep their work,
 and a modifier alone waits (so Shift+Tab and Ctrl+Tab are keys there, not a
 move back or to the next page). Go to tab takes the modifiers of a press with a
 digit (Alt+5 sets `Alt`), shown `Alt+1…9`; a press without a digit says
-`go to tab 1–9: press its keys with a digit, as Alt+5`. A changed row has a
+`go to tab 1–9: press its keys with a digit, as Alt+5`. Backspace alone sets
+no key, shown `none` (`Dim` when it is the default); any command may have
+none, go to tab too, and a command without a key is never the app's: its key
+reaches the shell. A changed row has a
 6 px `Acc` dot before its box and its key in `Acc`. `Put back every key`,
 under the list, puts every default back; it and `↺` write nothing until Apply
 or OK, and `Defaults` puts the keys back too. Navigation keys are not on the
 page and keep their meaning: Escape, Enter in forms, the arrows, Backspace,
 Home/End, the Page keys in the panes, Tab in forms and the command line's Tab,
 typing to jump to a name, Ctrl and Shift selecting rows, Alt+Up/Down moving a
-drawer row; so are the mouse's (Ctrl+wheel, right-click paste).
+drawer row; so are the mouse's (Ctrl+wheel, right-click paste). The eight tab
+menu commands act on the active tab as its menu item does, and only when that
+item would be enabled; outside a form, and once per press. Their key is the
+app's even when the item would be greyed, so it never reaches the shell.
 
 The rules, checked at each press, first broken rule shown under the page at
 once in `Bad`, its row's key in `Bad`; Apply and OK refuse while one stands
 and select the Keyboard page:
 
-- **never:** Escape, Alt+F4, Alt+Space, a modifier alone —
-  `<label>: <key> is never a command's key`;
+- **never:** Escape, Alt+F4, Alt+Space, Backspace alone, a modifier alone —
+  `<label>: <key> is never a command's key`; `none` is always allowed and
+  clashes with nothing;
 - **typing:** an everywhere key may not be printable without Ctrl or Alt, nor a
   key without modifiers except an F key; any other place's key may not be
   printable without Ctrl or Alt; go to tab needs Ctrl or Alt —
@@ -1474,8 +1482,10 @@ and select the Keyboard page:
 
 Every place that names a key names the current one: the drawer button's and
 `+`'s tooltips, the tab menu's shortcut texts, the drawer's row menus, the
-file tab's key row (`<key> Copy`) and its row menu. A key moved away from is
-no longer the app's: from a terminal it reaches the shell again.
+file tab's key row (`<key> Copy`) and its row menu. A command with no key shows
+nothing there: `saved sessions`, `Copy`, a menu item without shortcut text. A
+key moved away from is no longer the app's: from a terminal it reaches the
+shell again.
 
 **Startup:** `CONNECT AT STARTUP` lists the startup sessions in the order their
 tabs open (left to right; the last is active), each as its name or
@@ -1503,7 +1513,7 @@ to `%APPDATA%\ssh\settings.json`:
 | `logFolder` | (empty) | where session logs are written; empty is `Documents\GlitchPipe logs`, made at the first log; a wrong-typed value reads as empty and the rest of the file is kept; a character Windows cannot use is refused on save |
 | `logTimestamps` | false | whether each log line starts with the time its first character arrived |
 | `reopenTabs` | false | reopen the tabs recorded in `tabs.json` after the startup sessions (3.6); the file is kept either way |
-| `keys` | (empty) | the Keyboard page's changed keys only, setting name → key, e.g. `{ "closeTab": "Ctrl+Shift+Q" }`, so a default changed later still reaches everyone who did not change it; a key is written `Ctrl+Alt+Shift+Key` in that order (a digit as `1`, `Plus` and `Minus` for the main row's, `Enter`, `PageUp`/`PageDown`, else WPF's key name; go to tab's is modifiers only, `Alt`); an unknown name or an unreadable key is dropped, keys that still break a rule together are all dropped, and the rest of the file loads; a refused key on save says `keys: <the page's message>` |
+| `keys` | (empty) | the Keyboard page's changed keys only, setting name → key, e.g. `{ "closeTab": "Ctrl+Shift+Q" }`, so a default changed later still reaches everyone who did not change it; a key is written `Ctrl+Alt+Shift+Key` in that order (a digit as `1`, `Plus` and `Minus` for the main row's, `Enter`, `PageUp`/`PageDown`, `Backspace`, else WPF's key name; go to tab's is modifiers only, `Alt`; `none` is no key); an unknown name or an unreadable key is dropped, keys that still break a rule together are all dropped, and the rest of the file loads; a refused key on save says `keys: <the page's message>` |
 | `keepAliveSeconds` | 30 | 0–3600, 0 off |
 | `compression` | false | |
 | `wakeProgram` | (empty) | a program that wakes a host (gowake); it gets `-mac`, `-check-host`, `-check-port` and `-skip-check`; empty sends the packet on this network |

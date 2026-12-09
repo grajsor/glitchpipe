@@ -7474,7 +7474,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         KeyChord zoomIn = keys[KeyCommand.ZoomIn];
         Key key = e.Key == Key.System ? e.SystemKey : e.Key;
         if (keys.Matches(KeyCommand.ZoomIn, e) || keys.Matches(KeyCommand.ZoomInNumpad, e) ||
-            (key == zoomIn.Key && (Keyboard.Modifiers & KeyChord.Used) == (zoomIn.Modifiers | ModifierKeys.Shift)))
+            (!zoomIn.IsNone && key == zoomIn.Key && (Keyboard.Modifiers & KeyChord.Used) == (zoomIn.Modifiers | ModifierKeys.Shift)))
         {
             return 1;
         }

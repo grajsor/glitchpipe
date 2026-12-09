@@ -2202,6 +2202,52 @@ public sealed partial class AcceptanceTests
         await app.ChordAsync(0x57, ctrl: true, shift: true);
         await WaitChordAsync(app, () => app.IsShown("ConfirmText"), "Ctrl+Shift+W asks again");
         app.ConfirmCancel();
+        await AppDriver.WaitAsync(() => !app.IsShown("ConfirmText"), Short, "Cancel keeps the tab");
+
+        // Backspace in a key box is no key; a command that had none takes one.
+        await app.OpenSettingsAsync();
+        app.Get("Key_sessions").SetFocus();
+        await app.ChordAsync(0x08);
+        await AppDriver.WaitAsync(() => app.Value("Key_sessions") == "none", Short, "Backspace set the sessions key to none");
+        Assert.IsTrue(app.IsShown("KeyChanged_sessions"), "no key is a change from Shift+Tab");
+        AutomationElement keyList = app.Get("KeyboardScroll");
+        var keyScroll = (ScrollPattern)keyList.GetCurrentPattern(ScrollPattern.Pattern);
+        foreach (double percent in new[] { 0.0, 25.0, 50.0, 75.0, 100.0 })
+        {
+            // Key_settings is far down the list: scroll it into view first.
+            keyScroll.SetScrollPercent(ScrollPattern.NoScroll, percent);
+            await AppDriver.PauseAsync(200);
+            Rect settingsBox = app.Get("Key_settings").Current.BoundingRectangle;
+            if (!settingsBox.IsEmpty && keyList.Current.BoundingRectangle.Contains(settingsBox))
+            {
+                break;
+            }
+        }
+
+        app.Get("Key_settings").SetFocus();
+        await app.ChordAsync(0x53, ctrl: true, shift: true);
+        await AppDriver.WaitAsync(() => app.Value("Key_settings") == "Ctrl+Shift+S", Short, "the field took Ctrl+Shift+S");
+        app.Invoke("OkSettingsButton");
+        await AppDriver.WaitAsync(() => !app.IsShown("SettingsCard"), Short, "the settings card closes");
+        using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SettingsPath)))
+        {
+            JsonElement keys = document.RootElement.GetProperty("keys");
+            Assert.AreEqual(2, keys.EnumerateObject().Count(), $"only the two changed keys are saved: {keys}");
+            Assert.AreEqual("none", keys.GetProperty("sessions").GetString(), "the sessions key is saved as none");
+            Assert.AreEqual("Ctrl+Shift+S", keys.GetProperty("settings").GetString(), "the settings key is saved");
+        }
+
+        await term.ClickAsync(5, 2);
+        await app.ChordAsync(0x09, shift: true);
+        await AppDriver.PauseAsync(500); // A negative window: the drawer must not open.
+        Assert.IsFalse(app.IsShown("SessionDrawer"), "Shift+Tab is the shell's again");
+        await app.ChordAsync(0x53, ctrl: true, shift: true);
+        await WaitChordAsync(app, () => app.IsShown("SettingsCard"), "Ctrl+Shift+S opened Settings");
+        app.Invoke("CancelSettingsButton");
+        await AppDriver.WaitAsync(() => !app.IsShown("SettingsCard"), Short, "Cancel closes the card");
+        (IntPtr menu, _, _) = await TabMenuAsync(app);
+        Assert.AreEqual("Ctrl+Shift+S", (await app.WaitMenuItemAsync("Settings", Short)).Current.AcceleratorKey, "the tab menu names the new key");
+        await CloseTabMenuAsync(app, menu);
     }
 
     /// <summary>A chord's wait, with what the chord saw in the timeout.</summary>

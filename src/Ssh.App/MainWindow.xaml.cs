@@ -184,13 +184,16 @@ public partial class MainWindow : Window
     private void DrawerButton_Click(object sender, RoutedEventArgs e) => ToggleDrawer();
 
     /// <summary>The drawer button's tooltip names its key, as Settings has it (PLAN.md 4.2).</summary>
-    /// <summary>The header buttons' tooltips name their keys, as the Keyboard page has them.</summary>
+    /// <summary>The header buttons' tooltips name their keys, as the Keyboard page has them; a command with no key names none.</summary>
     private void ShowKeys()
     {
         KeyMap keys = AppSettings.Current.KeyMap;
-        DrawerButton.ToolTip = $"saved sessions · {keys.Text(KeyCommand.Sessions)}";
-        NewTabButton.ToolTip = $"new tab · {keys.Text(KeyCommand.NewTab)}";
+        DrawerButton.ToolTip = WithKey("saved sessions", keys.Text(KeyCommand.Sessions));
+        NewTabButton.ToolTip = WithKey("new tab", keys.Text(KeyCommand.NewTab));
     }
+
+    /// <summary><c>what · key</c>, or just <c>what</c> when the key is none.</summary>
+    private static string WithKey(string what, string key) => key.Length > 0 ? $"{what} · {key}" : what;
 
     /// <summary>The drawer's button and its key (Settings, Shift+Tab by default) toggle it (PLAN.md 4.2).</summary>
     private void ToggleDrawer()
@@ -2152,6 +2155,14 @@ public partial class MainWindow : Window
         SetTabItemKey(menu, "TabMenuFind", keys.Text(KeyCommand.Find));
         SetTabItemKey(menu, "TabMenuDuplicate", keys.Text(KeyCommand.DuplicateTab));
         SetTabItemKey(menu, "TabMenuClose", keys.Text(KeyCommand.CloseTab));
+        SetTabItemKey(menu, "TabMenuSelectAll", keys.Text(KeyCommand.SelectAll));
+        SetTabItemKey(menu, "TabMenuForwards", keys.Text(KeyCommand.Forwards));
+        SetTabItemKey(menu, "TabMenuFiles", keys.Text(KeyCommand.Files));
+        SetTabItemKey(menu, "TabMenuLog", keys.Text(KeyCommand.LogToFile));
+        SetTabItemKey(menu, "TabMenuReset", keys.Text(KeyCommand.ResetTerminal));
+        SetTabItemKey(menu, "TabMenuEditSession", keys.Text(KeyCommand.EditSession));
+        SetTabItemKey(menu, "TabMenuSendInput", keys.Text(KeyCommand.InputToAllTabs));
+        SetTabItemKey(menu, "TabMenuSettings", keys.Text(KeyCommand.Settings));
         SessionView? view = info?.View as SessionView;
         bool copy = view?.TerminalHasSelection == true;
         bool paste = view?.IsConnected == true && view.TerminalShowing;
@@ -2342,13 +2353,16 @@ public partial class MainWindow : Window
 
     private static SessionView? ViewFromMenu(object sender) => TabFromMenu(sender) as SessionView;
 
-    private async void TabMenuFiles_Click(object sender, RoutedEventArgs e)
+    private void TabMenuFiles_Click(object sender, RoutedEventArgs e)
     {
         if (ActivateFromMenu(sender) is { } terminal)
         {
-            await OpenFilesAsync(terminal);
+            OpenFiles(terminal);
         }
     }
+
+    /// <summary>Files for a terminal: its tab menu's item and its key (PLAN.md 5).</summary>
+    private async void OpenFiles(SessionView terminal) => await OpenFilesAsync(terminal);
 
     /// <summary>
     /// Opens the file tab beside a connected terminal (PLAN.md 7.1): the
@@ -2581,7 +2595,81 @@ public partial class MainWindow : Window
             return true;
         }
 
+        // The tab menu's commands, no key by default (PLAN.md 5); not in a
+        // form. Each acts once per press on the active tab, when its menu item
+        // would; a matched key is the app's either way, so it never reaches
+        // the shell.
+        if (!inForm && MenuCommandOf(keys, e) is { } command)
+        {
+            if (!e.IsRepeat)
+            {
+                RunMenuCommand(command);
+            }
+
+            e.Handled = true;
+            return true;
+        }
+
         return false;
+    }
+
+    private static readonly KeyCommand[] MenuCommands =
+    [
+        KeyCommand.SelectAll,
+        KeyCommand.Forwards,
+        KeyCommand.Files,
+        KeyCommand.LogToFile,
+        KeyCommand.ResetTerminal,
+        KeyCommand.EditSession,
+        KeyCommand.InputToAllTabs,
+        KeyCommand.Settings,
+    ];
+
+    /// <summary>The tab menu command whose key this press is; null for none.</summary>
+    private static KeyCommand? MenuCommandOf(KeyMap keys, KeyEventArgs e)
+    {
+        foreach (KeyCommand command in MenuCommands)
+        {
+            if (keys.Matches(command, e))
+            {
+                return command;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>What the tab menu's item does for the active tab, under the condition that enables it there.</summary>
+    private void RunMenuCommand(KeyCommand command)
+    {
+        switch (command)
+        {
+            case KeyCommand.SelectAll when _active is SessionView { IsRdp: false, TerminalShowing: true } view:
+                view.SelectAllFromMenu();
+                break;
+            case KeyCommand.Forwards when _active is SessionView { IsRdp: false, HasForwardsMenu: true } view:
+                OpenForwards(view);
+                break;
+            case KeyCommand.Files when _active is SessionView { IsRdp: false, CanShareShell: true, TerminalShowing: true } view:
+                OpenFiles(view);
+                break;
+            case KeyCommand.LogToFile when _active is SessionView { IsRdp: false, IsConnected: true } view:
+                view.ToggleLog();
+                break;
+            case KeyCommand.ResetTerminal when _active is SessionView { IsRdp: false, TerminalShowing: true } view:
+                view.ResetScreen();
+                break;
+            case KeyCommand.EditSession when _active is SessionView view && !(view.IsConnecting && !view.HasConnected):
+                view.ShowForm();
+                break;
+            case KeyCommand.InputToAllTabs when _active is SessionView { IsRdp: false, IsConnected: true }:
+                _sendToAll = !_sendToAll;
+                RecomputeInputTargets();
+                break;
+            case KeyCommand.Settings:
+                OpenSettings();
+                break;
+        }
     }
 
     // -------------------------------------------------------------- caption

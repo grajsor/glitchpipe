@@ -291,17 +291,21 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         ShowKeys();
     }
 
-    /// <summary>The key row names each command's key, as the Keyboard page has it (PLAN.md 5).</summary>
+    /// <summary>The key row names each command's key, as the Keyboard page has it (PLAN.md 5); a command with no key, just its name.</summary>
     private void ShowKeys()
     {
         KeyMap keys = AppSettings.Current.KeyMap;
-        RenameButton.Content = $"{keys.Text(KeyCommand.FileRename)} Rename";
-        EditButton.Content = $"{keys.Text(KeyCommand.FileEdit)} Edit";
-        CopyButton.Content = $"{keys.Text(KeyCommand.FileCopy)} Copy";
-        MoveButton.Content = $"{keys.Text(KeyCommand.FileMove)} Move";
-        NewFolderButton.Content = $"{keys.Text(KeyCommand.FileNewFolder)} New Folder";
-        DeleteButton.Content = $"{keys.Text(KeyCommand.FileDelete)} Delete";
+        RenameButton.Content = KeyButtonText(keys, KeyCommand.FileRename, "Rename");
+        EditButton.Content = KeyButtonText(keys, KeyCommand.FileEdit, "Edit");
+        CopyButton.Content = KeyButtonText(keys, KeyCommand.FileCopy, "Copy");
+        MoveButton.Content = KeyButtonText(keys, KeyCommand.FileMove, "Move");
+        NewFolderButton.Content = KeyButtonText(keys, KeyCommand.FileNewFolder, "New Folder");
+        DeleteButton.Content = KeyButtonText(keys, KeyCommand.FileDelete, "Delete");
     }
+
+    /// <summary><c>F5 Copy</c>, or <c>Copy</c> when the command has no key.</summary>
+    private static string KeyButtonText(KeyMap keys, KeyCommand command, string name) =>
+        keys.Text(command) is { Length: > 0 } key ? $"{key} {name}" : name;
 
     public void DisposeSession()
     {
