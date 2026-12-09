@@ -45,6 +45,15 @@ public sealed class BlockGlyphsTests
                     Assert.AreEqual(shape.Bottom, Math.Round(shape.Bottom), $"{character} whole bottom");
                 }
 
+                if (arms.Length == 2 && arms is not ("LR" or "UD"))
+                {
+                    // A corner's lines meet: the outer corner of what is drawn
+                    // is itself drawn, for single, double and mixed lines.
+                    double x = arms.Contains('R', StringComparison.Ordinal) ? union.Left + 0.5 : union.Right - 0.5;
+                    double y = arms.Contains('D', StringComparison.Ordinal) ? union.Top + 0.5 : union.Bottom - 0.5;
+                    Assert.IsTrue(shapes.Any(shape => shape.Contains(new Point(x, y))), $"{character}: the corner's lines meet");
+                }
+
                 if (horizontalDouble && arms.Contains('L', StringComparison.Ordinal))
                 {
                     AssertDoubleEdge(shapes, cell, character, left: true);

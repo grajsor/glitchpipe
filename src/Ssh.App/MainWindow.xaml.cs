@@ -1077,7 +1077,7 @@ public partial class MainWindow : Window
         if (_drawerContent.HasSessions)
         {
             LeaveFullScreen();
-        _drawer.Open();
+            _drawer.Open();
             SetDrawerOpen(true);
             _drawerContent.FocusFilter();
             return;
@@ -2490,7 +2490,7 @@ public partial class MainWindow : Window
             }
 
             LeaveFullScreen();
-        _drawer.Open();
+            _drawer.Open();
             SetDrawerOpen(true);
             _drawerContent.FocusFilter();
         }

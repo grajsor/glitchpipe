@@ -68,21 +68,11 @@ public static class BlockGlyphs
         double centerX = left + Math.Round(width / 2);
         double centerY = top + Math.Round(height / 2);
 
-        string arms = string.Empty;
-        bool horizontalDouble = false;
-        bool verticalDouble = false;
         if (Box.TryGetValue(character, out (string Arms, bool H, bool V) box))
         {
-            arms = box.Arms;
-            horizontalDouble = box.H;
-            verticalDouble = box.V;
-            AddArm('L', horizontalDouble);
-            AddArm('R', horizontalDouble);
-            AddArm('U', verticalDouble);
-            AddArm('D', verticalDouble);
+            AddBox(box.Arms, box.H, box.V);
             return true;
         }
-
         switch (character)
         {
             case '█':
@@ -144,57 +134,103 @@ public static class BlockGlyphs
             }
         }
 
-        void AddArm(char arm, bool doubleLine)
+        // The junction as a small grid: a single line is one band at the centre,
+        // a double line is band, gap, band. Arms run from the junction to their
+        // edge. Which cells are filled decides how the lines meet, so a double
+        // corner's outer and inner lines both turn the corner.
+        void AddBox(string arms, bool horizontalDouble, bool verticalDouble)
         {
-            if (!arms.Contains(arm, StringComparison.Ordinal))
+            bool l = arms.Contains('L', StringComparison.Ordinal);
+            bool r = arms.Contains('R', StringComparison.Ordinal);
+            bool u = arms.Contains('U', StringComparison.Ordinal);
+            bool d = arms.Contains('D', StringComparison.Ordinal);
+            double vs = centerX - Math.Floor(thickness / 2);
+            double hs = centerY - Math.Floor(thickness / 2);
+            double[] xs = verticalDouble
+                ? [left, vs - thickness, vs, vs + thickness, vs + (2 * thickness), right]
+                : [left, vs, vs + thickness, right];
+            double[] ys = horizontalDouble
+                ? [top, hs - thickness, hs, hs + thickness, hs + (2 * thickness), bottom]
+                : [top, hs, hs + thickness, bottom];
+            int nx = xs.Length - 1;
+            int ny = ys.Length - 1;
+
+            bool Inside(int c, int row)
             {
-                return;
+                if (c < 0 || c >= nx || row < 0 || row >= ny)
+                {
+                    return true; // past the cell's edge an arm goes on
+                }
+
+                bool midX = c >= 1 && c <= nx - 2;
+                bool midY = row >= 1 && row <= ny - 2;
+                return (midX && midY) ||
+                    (l && c == 0 && midY) ||
+                    (r && c == nx - 1 && midY) ||
+                    (u && row == 0 && midX) ||
+                    (d && row == ny - 1 && midX);
             }
 
-            bool horizontal = arm is 'L' or 'R';
-            bool positive = arm is 'R' or 'D';
-            if (!doubleLine)
+            bool Filled(int c, int row)
             {
-                if (horizontal)
+                if (!Inside(c, row))
                 {
-                    Add(
-                        positive ? centerX : left,
-                        centerY - (thickness / 2),
-                        positive ? right - centerX : centerX - left,
-                        thickness);
-                }
-                else
-                {
-                    Add(
-                        centerX - (thickness / 2),
-                        positive ? centerY : top,
-                        thickness,
-                        positive ? bottom - centerY : centerY - top);
+                    return false;
                 }
 
-                return;
+                if (horizontalDouble == verticalDouble)
+                {
+                    // All single or all double: the outline of the arms' shape.
+                    for (int dx = -1; dx <= 1; dx++)
+                    {
+                        for (int dy = -1; dy <= 1; dy++)
+                        {
+                            if (!Inside(c + dx, row + dy))
+                            {
+                                return true;
+                            }
+                        }
+                    }
+
+                    return false;
+                }
+
+                if (horizontalDouble)
+                {
+                    // Two horizontal lines (rows 1 and 3), one vertical (column 1).
+                    if (row is 1 or 3)
+                    {
+                        return true;
+                    }
+
+                    return c == 1 && (row != 2 || (u && d) || (l != r));
+                }
+
+                // Two vertical lines (columns 1 and 3), one horizontal (row 1).
+                if (c is 1 or 3)
+                {
+                    return true;
+                }
+
+                return row == 1 && (c != 2 || (l && r) || (u != d));
             }
 
-            // Two lines, one on each side of the centre, so they never overlap.
-            foreach (double offset in new[] { -thickness, thickness })
+            for (int c = 0; c < nx; c++)
             {
-                if (horizontal)
+                for (int row = 0; row < ny; row++)
                 {
-                    Add(
-                        positive ? centerX : left,
-                        centerY + offset - (thickness / 2),
-                        positive ? right - centerX : centerX - left,
-                        thickness);
-                }
-                else
-                {
-                    Add(
-                        centerX + offset - (thickness / 2),
-                        positive ? centerY : top,
-                        thickness,
-                        positive ? bottom - centerY : centerY - top);
+                    if (Filled(c, row) && xs[c + 1] > xs[c] && ys[row + 1] > ys[row])
+                    {
+                        Add(xs[c], ys[row], xs[c + 1] - xs[c], ys[row + 1] - ys[row]);
+                    }
                 }
             }
         }
     }
+
+    /// <summary>Whether the app draws this character itself (a cheap test for the renderer).</summary>
+    public static bool Draws(char character) =>
+        Box.ContainsKey(character) ||
+        character is '█' or '▀' or '▄' or '▌' or '▐' or '░' or '▒' or '▓' ||
+        character is (>= '\u2581' and <= '\u2587') or (>= '\u2589' and <= '\u258F');
 }

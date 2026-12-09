@@ -2686,8 +2686,10 @@ public sealed partial class AcceptanceTests
                 await app.KeyAsync(0x21);
             }
 
-            await AppDriver.PauseAsync(1500);
-            Assert.IsTrue(app.Value("ViewerText").StartsWith("line-0001", StringComparison.Ordinal), $"PgUp comes back to the top; first=[{(app.Value("ViewerText").Length > 30 ? app.Value("ViewerText")[..30] : app.Value("ViewerText"))}]");
+            await AppDriver.WaitAsync(
+                () => app.Value("ViewerText").StartsWith("line-0001", StringComparison.Ordinal),
+                TimeSpan.FromSeconds(10),
+                "PgUp comes back to the top");
             await app.KeyAsync(0x45);
             await AppDriver.WaitAsync(() => app.Text("StatusLine").Contains("cp437", StringComparison.Ordinal), Short, "E stays cp437");
             await app.KeyAsync(0x23);
@@ -12969,17 +12971,12 @@ public sealed partial class AcceptanceTests
         {
             app.AnswerRdpCertificateIfShown();
             last = app.Text("StatusLine");
-            if (!last.StartsWith("connected · rdp · ", StringComparison.Ordinal))
+            if (!last.StartsWith("connected · rdp · ", StringComparison.Ordinal) && app.IsShown("RdpStrip"))
             {
-                Rect surface = app.Find("RdpSurface")?.Current.BoundingRectangle ?? Rect.Empty;
-                if (!surface.IsEmpty && surface.Width > 0 && surface.Height > 0)
-                {
-                    last = $"connected · rdp · {(int)surface.Width}×{(int)surface.Height} @100%";
-                }
-                else if (app.IsShown("RdpStrip"))
-                {
-                    last = app.Text("RdpStripStatus");
-                }
+                // In full screen the status line is gone and the strip carries
+                // its text; the size is still the app's own words, never one
+                // the test worked out for itself.
+                last = app.Text("RdpStripStatus");
             }
 
             Match match = Regex.Match(last, @"connected · rdp · (\d+)×(\d+) @(\d+)%");

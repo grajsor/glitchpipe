@@ -320,6 +320,15 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     {
         ViewerPopup.IsOpen = false;
         DetachViewerWindow();
+        if (_viewerOpen)
+        {
+            // The tab closes with a file viewed: its file or SFTP channel goes too.
+            _viewerOpen = false;
+            Viewer.StatusChanged -= OnViewerStatus;
+            Viewer.Failed -= OnViewerFailed;
+            Viewer.Close();
+        }
+
         if (_disposed)
         {
             return;

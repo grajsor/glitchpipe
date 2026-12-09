@@ -225,35 +225,27 @@ public sealed class FileViewer : FrameworkElement, IDisposable
                 text = text[..Columns()];
             }
 
-            int column = 0;
-            int runStart = 0;
-            for (int at = 0; at <= text.Length; at++)
+            // Every character sits in its own cell, as in a terminal: a run
+            // drawn at the font's own advances would drift off the grid the
+            // box and block shapes are on.
+            for (int at = 0; at < text.Length; at++)
             {
-                bool block = at < text.Length && BlockGlyphs.TryShapes(text[at], new Rect(0, 0, 1, 1), [], out _);
-                if (at == text.Length || block)
+                char character = text[at];
+                if (character == ' ' || char.IsLowSurrogate(character))
                 {
-                    if (at > runStart)
-                    {
-                        var run = new FormattedText(
-                            text[runStart..at],
-                            CultureInfo.CurrentCulture,
-                            FlowDirection.LeftToRight,
-                            typeface,
-                            size,
-                            foreground,
-                            dpi);
-                        drawingContext.DrawText(run, new Point(column * cellWidth, y));
-                        column += at - runStart;
-                    }
-
-                    if (block)
-                    {
-                        DrawCell(text[at], column, row, cellWidth, cellHeight, dpi, foreground, drawingContext);
-                        column++;
-                    }
-
-                    runStart = at + 1;
+                    continue;
                 }
+
+                if (BlockGlyphs.Draws(character))
+                {
+                    DrawCell(character, at, row, cellWidth, cellHeight, dpi, foreground, drawingContext);
+                    continue;
+                }
+
+                string glyph = char.IsHighSurrogate(character) && at + 1 < text.Length && char.IsLowSurrogate(text[at + 1])
+                    ? text.Substring(at, 2)
+                    : character.ToString();
+                drawingContext.DrawText(Glyph(glyph, typeface, size, foreground, dpi), new Point(at * cellWidth, y));
             }
 
             y += cellHeight;
@@ -272,11 +264,11 @@ public sealed class FileViewer : FrameworkElement, IDisposable
 
     private static void DrawCell(char character, int column, int row, double cellWidth, double cellHeight, double dpi, Brush foreground, DrawingContext drawing)
     {
-        int x = (int)Math.Round(column * cellWidth * dpi);
-        int y = (int)Math.Round(row * cellHeight * dpi);
+        // The shapes are worked out in device pixels, where they are whole
+        // numbers at any scale, and only then turned into WPF's units.
         int width = Math.Max(1, (int)Math.Round(cellWidth * dpi));
         int height = Math.Max(1, (int)Math.Round(cellHeight * dpi));
-        var cell = new Rect(x / dpi, y / dpi, width / dpi, height / dpi);
+        var cell = new Rect(column * width, row * height, width, height);
         var shapes = new List<Rect>();
         if (!BlockGlyphs.TryShapes(character, cell, shapes, out double opacity))
         {
@@ -286,8 +278,30 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         Brush brush = opacity < 1 ? new SolidColorBrush(((SolidColorBrush)foreground).Color) { Opacity = opacity } : foreground;
         foreach (Rect shape in shapes)
         {
-            drawing.DrawRectangle(brush, null, shape);
+            drawing.DrawRectangle(brush, null, new Rect(shape.X / dpi, shape.Y / dpi, shape.Width / dpi, shape.Height / dpi));
         }
+    }
+
+    private readonly Dictionary<string, FormattedText> _glyphs = [];
+    private (string Font, double Size, double Dpi, Brush Brush) _glyphsFor;
+
+    /// <summary>One character as text, kept while the font, size, scale and colour stay.</summary>
+    private FormattedText Glyph(string text, Typeface typeface, double size, Brush foreground, double dpi)
+    {
+        var key = (AppSettings.Current.TerminalFont, size, dpi, foreground);
+        if (key != _glyphsFor || _glyphs.Count > 4096)
+        {
+            _glyphs.Clear();
+            _glyphsFor = key;
+        }
+
+        if (!_glyphs.TryGetValue(text, out FormattedText? glyph))
+        {
+            glyph = new FormattedText(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, size, foreground, dpi);
+            _glyphs[text] = glyph;
+        }
+
+        return glyph;
     }
 
     private void Queue(int rows)
@@ -481,9 +495,11 @@ public sealed class FileViewer : FrameworkElement, IDisposable
                 total += read;
             }
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ObjectDisposedException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ObjectDisposedException or Renci.SshNet.Common.SshException or InvalidOperationException)
         {
-            Failed?.Invoke($"{_source.Name}: {ex.Message}");
+            // A dropped connection ends a server read with SSH.NET's own
+            // exception; what is on screen stays and the line says why.
+            Failed?.Invoke($"{_source?.Name}: {ex.Message}");
         }
 
         return total;
