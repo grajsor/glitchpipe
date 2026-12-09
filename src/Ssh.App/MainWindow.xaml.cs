@@ -224,7 +224,6 @@ public partial class MainWindow : Window
         LeaveFullScreen();
         _drawer.Open();
         SetDrawerOpen(true);
-        _drawer.TakeKeyboard(); // from a native terminal or remote desktop, before WPF's focus moves
         _drawerContent.FocusFilter();
     }
 
@@ -246,7 +245,6 @@ public partial class MainWindow : Window
         LeaveFullScreen();
         _drawer.Open();
         SetDrawerOpen(true);
-        _drawer.TakeKeyboard(); // from a native terminal or remote desktop, before WPF's focus moves
         _drawerContent.FocusFilter();
     }
 
@@ -1081,7 +1079,6 @@ public partial class MainWindow : Window
             LeaveFullScreen();
             _drawer.Open();
             SetDrawerOpen(true);
-            _drawer.TakeKeyboard(); // from a native terminal or remote desktop, before WPF's focus moves
             _drawerContent.FocusFilter();
             return;
         }
@@ -1166,7 +1163,6 @@ public partial class MainWindow : Window
         LeaveFullScreen();
         _drawer.Open();
         SetDrawerOpen(true);
-        _drawer.TakeKeyboard(); // from a native terminal or remote desktop, before WPF's focus moves
         _drawerContent.FocusFilter();
     }
 
@@ -2496,7 +2492,6 @@ public partial class MainWindow : Window
             LeaveFullScreen();
             _drawer.Open();
             SetDrawerOpen(true);
-            _drawer.TakeKeyboard(); // from a native terminal or remote desktop, before WPF's focus moves
             _drawerContent.FocusFilter();
         }
         finally

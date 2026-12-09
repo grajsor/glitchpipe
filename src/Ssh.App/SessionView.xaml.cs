@@ -5877,6 +5877,22 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return;
         }
 
+        // WPF's focus is in a popup of the app (the drawer, a card, a menu)
+        // while Windows' keyboard is still with the terminal: Shift+Tab opened
+        // the drawer from here, and WPF moves only its own focus. The keys are
+        // that popup's, so they go to the window, where WPF gives them to
+        // what it has focused; Escape closes the drawer and its filter takes
+        // the text, and the shell gets neither.
+        if (keyMessage && Keyboard.FocusedElement is DependencyObject focused &&
+            PresentationSource.FromVisual(this) is HwndSource own &&
+            PresentationSource.FromDependencyObject(focused) is HwndSource other && !ReferenceEquals(other, own))
+        {
+            handled = true;
+            _ = PostMessage(own.Handle, msg.message, msg.wParam, msg.lParam);
+            TraceTerminalKey("filter", msg, "to-window", before, before);
+            return;
+        }
+
         // The pointer left the terminal: the underline and the OSC 8 tip go
         // with it. A leave message is outside the mouse range below.
         if (msg.message == WmMouseLeave)
