@@ -2402,6 +2402,24 @@ public sealed partial class AcceptanceTests
             await AppDriver.PauseAsync(1000);
             Assert.IsFalse(app.IsShown("ConfirmText"), "the same report is noticed only once");
         }
+
+        // A settings file with one bad value: the start says what was not
+        // read, keeps the file aside, and the rest of it is in use.
+        File.WriteAllText(Path.Combine(_directory, "settings.json"), """{ "terminalFontSize": 99, "terminalFont": "Consolas" }""");
+        await using (AppDriver app = await StartAsync(noticeEnv))
+        {
+            await AppDriver.WaitAsync(() => app.IsShown("ConfirmText"), Short, "the settings notice");
+            Assert.AreEqual(
+                "settings.json: terminalFontSize not read · its default is in use · the file is kept as settings.json.bad",
+                app.Text("ConfirmText"),
+                "the notice names the value that was not read");
+            Assert.IsFalse(app.IsShown("ConfirmCancelButton"), "a notice has one action");
+            await app.EscapeAsync();
+            await AppDriver.WaitAsync(() => !app.IsShown("ConfirmText"), Short, "Escape dismisses the settings notice");
+            Assert.IsTrue(File.Exists(Path.Combine(_directory, "settings.json.bad")), "the file is kept beside it");
+            await app.OpenSettingsAsync();
+            Assert.AreEqual("Consolas", app.ComboSelection("TerminalFontCombo"), "the rest of the file is kept");
+        }
     }
 
     [TestMethod]

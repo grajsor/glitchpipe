@@ -196,41 +196,178 @@ public sealed record AppSettings
             ? path
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ssh", "recent.json");
 
-    /// <summary>Reads the file into <see cref="Current"/>; a missing or bad file means the defaults.</summary>
+    /// <summary>
+    /// What the last <see cref="Load"/> could not read, as the start's notice
+    /// says it; null when the file was read whole (or there is none).
+    /// </summary>
+    public static string? LoadNotice { get; private set; }
+
+    /// <summary>Where a file that was not read whole is kept, beside it.</summary>
+    public static string BadFilePath => FilePath + ".bad";
+
+    /// <summary>
+    /// Reads settings.json. A value that cannot be read or breaks its rule
+    /// becomes its default and the rest of the file stays; a file that is not
+    /// JSON at all means the defaults. Either way <see cref="LoadNotice"/>
+    /// says what was not read, and the file is copied to
+    /// <see cref="BadFilePath"/> before any save can replace it (PLAN.md 5).
+    /// </summary>
     public static AppSettings Load()
+    {
+        LoadNotice = null;
+        var settings = new AppSettings();
+        var notRead = new List<string>();
+        bool unreadable = false;
+        try
+        {
+            if (File.Exists(FilePath))
+            {
+                AppSettings? read = new FileInfo(FilePath).Length <= 256 * 1024
+                    ? Read(File.ReadAllText(FilePath), notRead)
+                    : null;
+                unreadable = read is null;
+                settings = read ?? settings;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            unreadable = true;
+        }
+
+        if (unreadable || notRead.Count > 0)
+        {
+            string what = unreadable
+                ? $"{Path.GetFileName(FilePath)} could not be read · the defaults are in use"
+                : $"{Path.GetFileName(FilePath)}: {string.Join(", ", notRead)} not read · {(notRead.Count == 1 ? "its default is" : "their defaults are")} in use";
+            LoadNotice = KeepBadFile() ? $"{what} · the file is kept as {Path.GetFileName(BadFilePath)}" : what;
+        }
+
+        Current = settings;
+        return settings;
+    }
+
+    /// <summary>The file's settings with every bad value at its default and named in <paramref name="notRead"/>; null when it is not a settings object at all.</summary>
+    private static AppSettings? Read(string text, List<string> notRead)
+    {
+        AppSettings? read;
+        try
+        {
+            read = JsonSerializer.Deserialize<AppSettings>(text, JsonOptions);
+        }
+        catch (JsonException)
+        {
+            read = ReadValueByValue(text, notRead);
+        }
+
+        return read is null ? null : Repaired(read, notRead);
+    }
+
+    /// <summary>A file with a value of the wrong kind: each property is tried alone, and the ones that cannot be read are left out.</summary>
+    private static AppSettings? ReadValueByValue(string text, List<string> notRead)
     {
         try
         {
-            if (File.Exists(FilePath) &&
-                new FileInfo(FilePath).Length <= 256 * 1024 &&
-                JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath), JsonOptions) is { } read)
+            if (System.Text.Json.Nodes.JsonNode.Parse(text) is not System.Text.Json.Nodes.JsonObject file)
             {
-                if (read.ScrollbackLines > MaxScrollbackLines)
-                {
-                    read = read with { ScrollbackLines = MaxScrollbackLines };
-                }
+                return null;
+            }
 
-                if (KeyProblem(read.Keys) is not null)
+            foreach (string name in file.Select(property => property.Key).ToList())
+            {
+                var alone = new System.Text.Json.Nodes.JsonObject { [name] = file[name]?.DeepClone() };
+                try
                 {
-                    // Keys that cannot be read or break a rule: every key is the
-                    // default again, and the rest of the file stays.
-                    read = read with { Keys = new KeyList() };
+                    _ = JsonSerializer.Deserialize<AppSettings>(alone.ToJsonString(), JsonOptions);
                 }
-
-                if (TryValidate(read, out _))
+                catch (JsonException)
                 {
-                    Current = read;
-                    return read;
+                    notRead.Add(name);
+                    _ = file.Remove(name);
                 }
             }
+
+            return JsonSerializer.Deserialize<AppSettings>(file.ToJsonString(), JsonOptions);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        catch (Exception ex) when (ex is JsonException or ArgumentException)
         {
-            // The defaults are the answer to an unreadable file.
+            // Not JSON, or a name given twice (JsonObject refuses it): not
+            // a settings object to read value by value.
+            return null;
+        }
+    }
+
+    /// <summary>Each value that breaks its rule (<see cref="TryValidate"/>) at its default, named by its settings.json name.</summary>
+    private static AppSettings Repaired(AppSettings read, List<string> notRead)
+    {
+        var defaults = new AppSettings();
+        AppSettings Fix(bool bad, string name, Func<AppSettings, AppSettings> reset)
+        {
+            if (!bad)
+            {
+                return read;
+            }
+
+            notRead.Add(name);
+            return reset(read);
         }
 
-        Current = new AppSettings();
-        return Current;
+        if (read.ScrollbackLines > MaxScrollbackLines)
+        {
+            // Above the cap is the cap, as before: nothing to say.
+            read = read with { ScrollbackLines = MaxScrollbackLines };
+        }
+
+        read = Fix(read.InterfaceFont is null || !IsFontName(read.InterfaceFont), "interfaceFont", s => s with { InterfaceFont = defaults.InterfaceFont });
+        read = Fix(read.TerminalFont is null || !IsFontName(read.TerminalFont), "terminalFont", s => s with { TerminalFont = defaults.TerminalFont });
+        read = Fix(read.TabFont is null || !IsFontName(read.TabFont), "tabFont", s => s with { TabFont = defaults.TabFont });
+        read = Fix(read.TerminalFontSize is < MinFontSize or > MaxFontSize, "terminalFontSize", s => s with { TerminalFontSize = defaults.TerminalFontSize });
+        read = Fix(read.KeepAliveSeconds is < 0 or > MaxKeepAlive, "keepAliveSeconds", s => s with { KeepAliveSeconds = defaults.KeepAliveSeconds });
+        read = Fix(read.ScrollbackLines < MinScrollbackLines, "scrollbackLines", s => s with { ScrollbackLines = defaults.ScrollbackLines });
+        read = Fix(
+            read.WordDelimiters is null || read.WordDelimiters.Length > MaxWordDelimiters || read.WordDelimiters.Any(char.IsControl),
+            "wordDelimiters",
+            s => s with { WordDelimiters = defaults.WordDelimiters });
+        read = Fix(read.ClickDriftPixels is < 0 or > MaxClickDrift, "clickDriftPixels", s => s with { ClickDriftPixels = defaults.ClickDriftPixels });
+        read = Fix(read.BellToneHertz is < MinBellToneHertz or > MaxBellToneHertz, "bellToneHertz", s => s with { BellToneHertz = defaults.BellToneHertz });
+        read = Fix(
+            read.BellToneMilliseconds is < MinBellToneMilliseconds or > MaxBellToneMilliseconds,
+            "bellToneMilliseconds",
+            s => s with { BellToneMilliseconds = defaults.BellToneMilliseconds });
+        read = Fix(!Enum.IsDefined(read.TabTitle), "tabTitle", s => s with { TabTitle = defaults.TabTitle });
+        read = Fix(!Enum.IsDefined(read.TabFontWidth), "tabFontWidth", s => s with { TabFontWidth = defaults.TabFontWidth });
+        read = Fix(read.LogFolder is null || !IsLogFolderUsable(read.LogFolder), "logFolder", s => s with { LogFolder = defaults.LogFolder });
+        read = Fix(read.Keys is null || KeyProblem(read.Keys) is not null, "keys", s => s with { Keys = new KeyList() });
+        read = Fix(read.WakeProgram is null, "wakeProgram", s => s with { WakeProgram = defaults.WakeProgram });
+        read = Fix(read.Editor is null, "editor", s => s with { Editor = defaults.Editor });
+
+        // Every rule above is TryValidate's own; a rule added there and not
+        // here still never lets a bad value through.
+        if (!TryValidate(read, out string error))
+        {
+            notRead.Add(error);
+            return defaults;
+        }
+
+        return read;
+    }
+
+    /// <summary>Copies the file aside before a save can replace it; false when it could not.</summary>
+    private static bool KeepBadFile()
+    {
+        try
+        {
+            if (!File.Exists(FilePath))
+            {
+                return false;
+            }
+
+            File.Copy(FilePath, BadFilePath, overwrite: true);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     public static void Save(AppSettings settings)

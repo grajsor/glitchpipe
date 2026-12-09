@@ -108,7 +108,7 @@ public partial class MainWindow : Window
     /// <summary>
     /// The window's first drawing: the key trace's <c>window-shown</c> phase.
     /// Only then the start's own work begins (PLAN.md 7): the crash notice,
-    /// the startup tabs, and at idle the jump list, so the window is on screen
+    /// the settings notice, the startup tabs, and at idle the jump list, so the window is on screen
     /// before its first tab is built. <c>first-idle</c> is queued at the idle
     /// priority after it: the earliest moment the app is on screen and has no
     /// queued work left (nightly 259).
@@ -118,6 +118,7 @@ public partial class MainWindow : Window
         ContentRendered -= OnFirstContentRendered;
         StartupTrace.Mark("window-shown");
         ShowCrashNotice();
+        ShowSettingsNotice();
         StartupTrace.Mark("crash-notice-done");
         await WaitForQuestionsAsync();
         StartupTrace.Mark("questions-waited");
@@ -1846,6 +1847,23 @@ public partial class MainWindow : Window
             $"the last session ended with an error · report in {report}",
             "Open Folder",
             () => ExplorerOpener.SelectFile(report));
+    }
+
+    /// <summary>
+    /// settings.json was not read whole (PLAN.md 5): one notice at every start
+    /// until a save from Settings rewrites the file.
+    /// </summary>
+    private void ShowSettingsNotice()
+    {
+        if (AppSettings.LoadNotice is not { } notice)
+        {
+            return;
+        }
+
+        AskNotice(
+            notice,
+            "Open Folder",
+            () => ExplorerOpener.SelectFile(File.Exists(AppSettings.BadFilePath) ? AppSettings.BadFilePath : AppSettings.FilePath));
     }
 
     /// <summary>The crash notice owns the question line first; the connection dialog opens after it is answered.</summary>

@@ -1515,10 +1515,21 @@ to `%APPDATA%\ssh\settings.json`:
 | `scrollbackLines` | 10,000 | history lines for terminals created after saving; 1,000–32,000 (the control keeps 32,767 rows including the visible ones), open tabs keep theirs; a stored larger value loads as 32,000 |
 | `scrollToBottomOnInput` | true | a typed key or a paste jumps to the bottom; applies to every tab at once |
 
-A number outside its range in `settings.json`, or a file that does not parse,
-means the defaults for every setting (a `scrollbackLines` above the cap is the
-one exception: it loads as the cap). An unknown word in a choice setting reads
-as that setting's default and keeps the rest of the file, as its row says.
+A value in `settings.json` that cannot be read (a wrong type) or breaks its
+rule (a number outside its range) is that setting's default, and the rest of
+the file is kept (a `scrollbackLines` above the cap is the one exception: it
+loads as the cap, and nothing is said). A file that is not a JSON object, is
+over 256 KiB or cannot be opened means the defaults for every setting. Either
+way the start shows one notice with `Open Folder`, at every start until a save
+from Settings rewrites the file, and copies the file to `settings.json.bad`
+beside it (replacing an older one): `settings.json: terminalFontSize not read ·
+its default is in use · the file is kept as settings.json.bad`; with several,
+`settings.json: terminalFontSize, keepAliveSeconds not read · their defaults
+are in use · …` (the unreadable ones first, in the file's order); for the whole
+file, `settings.json could not be read · the defaults are in use · …`; without
+the ` · the file is kept as …` clause when the copy fails. An unknown word in a
+choice setting reads as that setting's default and keeps the rest of the file,
+as its row says, with no notice.
 
 The window's normal bounds and maximized state live in
 `%APPDATA%\ssh\window.json`, not in `settings.json`: they are state, not a
@@ -1543,9 +1554,8 @@ next connection. `Apply` stays open; `OK` does the same and closes the dialog.
 saves them. `Cancel`, Escape and the dialog's × close it without saving, as does
 closing the main window; a click in the main window cannot, since the modal
 disables it. The keyboard starts on the first field of the page that shows and
-goes back to the active terminal when the dialog closes. A missing or invalid
-file means the
-defaults.
+goes back to the active terminal when the dialog closes. A missing file means
+the defaults; a bad one, as above.
 
 ## 6. Terminal
 
