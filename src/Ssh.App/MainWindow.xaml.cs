@@ -1259,6 +1259,7 @@ public partial class MainWindow : Window
         _fullScreenCaptionHeight = _fullScreenChrome?.CaptionHeight ?? 0;
         WindowState = WindowState.Normal;
         Root.RowDefinitions[0].Height = new GridLength(0);
+        HeaderBar.Visibility = Visibility.Collapsed;
         if (_fullScreenChrome is not null)
         {
             _fullScreenChrome.ResizeBorderThickness = new Thickness(0);
@@ -1312,6 +1313,7 @@ public partial class MainWindow : Window
             _fullScreenChrome.CaptionHeight = _fullScreenCaptionHeight;
         }
         Root.RowDefinitions[0].Height = _fullScreenHeaderHeight;
+        HeaderBar.Visibility = Visibility.Visible;
         ResizeGrip.Visibility = WindowState == WindowState.Maximized ? Visibility.Collapsed : Visibility.Visible;
         if (_fullScreenRestore is { } restore)
         {
