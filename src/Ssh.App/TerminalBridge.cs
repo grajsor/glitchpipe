@@ -744,7 +744,7 @@ public sealed class TerminalBridge : ITerminalConnection
     private int _activity;
     private volatile string? _settingsCursor;
     private volatile SessionLog? _log;
-    private volatile bool _serverSetsClipboard;
+    private volatile bool _serverSetsClipboard = true;
     private volatile Session? _session;
     private readonly ClipboardGuard _clipboardGuard = new();
 
@@ -823,7 +823,7 @@ public sealed class TerminalBridge : ITerminalConnection
     }
 
     /// <summary>
-    /// Settings' <c>serverSetsClipboard</c>: when false (the default) the
+    /// Settings' <c>serverSetsClipboard</c>, true by default: when false the
     /// server's output goes through the <see cref="ClipboardGuard"/>. Written
     /// on the UI thread, read on the reader thread; a change starts the guard
     /// over.

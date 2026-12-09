@@ -1018,34 +1018,36 @@ public sealed partial class AcceptanceTests
             await page.WaitForAsync("q-18");
             Assert.IsTrue(await page.ContainsAsync("p-16"));
 
-            // The server's OSC 52 is blocked by default and says so; Settings lets it through.
+            // The server may set the clipboard (OSC 52) by default, as in Windows
+            // Terminal; with the setting off it is blocked and the status says so.
             DataObject? beforeOsc = SnapshotClipboard();
             try
             {
                 SetClipboardText("before-osc");
                 await page.RunAsync("printf '\\033]52;c;b3NjNTItcHJvYmUtb2s=\\a'; echo sent-$((20+3))");
                 await page.WaitForAsync("sent-23");
-                await AppDriver.PauseAsync(700); // A negative window: the clipboard must not change.
-                Assert.AreEqual("before-osc", ClipboardText(), "the server's OSC 52 does not reach the clipboard");
-                Assert.IsTrue(
-                    page.Text().Split('\n').Any(line => line.Trim() == "sent-23"),
-                    "the cancelled sequence leaves nothing on the screen before the next output");
-                await AppDriver.WaitAsync(
-                    () => app.Text("StatusLine").Contains("clipboard write blocked", StringComparison.Ordinal),
-                    Short,
-                    "the status line says the clipboard write was blocked");
+                await AppDriver.WaitAsync(() => ClipboardText() == "osc52-probe-ok", Short, "by default the server's OSC 52 sets the clipboard");
+                Assert.IsFalse(
+                    app.Text("StatusLine").Contains("clipboard write blocked", StringComparison.Ordinal),
+                    "nothing is blocked by default");
 
                 await app.OpenSettingsAsync();
                 Toggle(app, "ServerSetsClipboardCheck");
                 app.Invoke("OkSettingsButton");
                 await AppDriver.WaitAsync(() => !app.IsShown("SettingsCard"), Short, "the settings card closes");
                 await page.ClickAsync(5, 2);
+                SetClipboardText("before-osc");
                 await page.RunAsync("printf '\\033]52;c;b3NjNTItcHJvYmUtb2s=\\a'; echo sent-$((30+3))");
                 await page.WaitForAsync("sent-33");
-                await AppDriver.WaitAsync(() => ClipboardText() == "osc52-probe-ok", Short, "with the setting on, the server sets the clipboard");
-                Assert.IsFalse(
-                    app.Text("StatusLine").Contains("clipboard write blocked", StringComparison.Ordinal),
-                    "the setting clears the blocked note");
+                await AppDriver.PauseAsync(700); // A negative window: the clipboard must not change.
+                Assert.AreEqual("before-osc", ClipboardText(), "with the setting off the server's OSC 52 does not reach the clipboard");
+                Assert.IsTrue(
+                    page.Text().Split('\n').Any(line => line.Trim() == "sent-33"),
+                    "the cancelled sequence leaves nothing on the screen before the next output");
+                await AppDriver.WaitAsync(
+                    () => app.Text("StatusLine").Contains("clipboard write blocked", StringComparison.Ordinal),
+                    Short,
+                    "the status line says the clipboard write was blocked");
             }
             finally
             {

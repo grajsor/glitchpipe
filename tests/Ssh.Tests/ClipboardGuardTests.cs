@@ -79,16 +79,25 @@ public sealed class ClipboardGuardTests
         Assert.AreSame(fresh, reset.Filter(fresh, out bool freshBlocked), "after Reset the next chunk passes");
         Assert.IsFalse(freshBlocked, "and is not blocked");
 
-        // The bridge: off by default, it says so once per chunk, a new
-        // connection starts the guard over, and the setting lets it through.
+        // The bridge: the server may set the clipboard by default; with the
+        // setting off the sequence is cancelled and said so, and a new
+        // connection starts the guard over.
         var bridge = new TerminalBridge();
         var shown = new List<string>();
         int blockedEvents = 0;
         ((Microsoft.Terminal.Wpf.ITerminalConnection)bridge).TerminalOutput += (_, e) => shown.Add(e.Data);
         bridge.ClipboardBlocked += () => blockedEvents++;
-        Assert.IsFalse(bridge.ServerSetsClipboard, "the server may not set the clipboard by default");
+        Assert.IsTrue(bridge.ServerSetsClipboard, "the server may set the clipboard by default");
+        Assert.IsTrue(new AppSettings().ServerSetsClipboard, "and so says the setting's default");
+        string allowed = $"{E}]52;c;QUJD{B}";
+        bridge.Output(System.Text.Encoding.UTF8.GetBytes(allowed));
+        Assert.AreEqual(allowed, string.Concat(shown), "by default the sequence reaches the control whole");
+        Assert.AreEqual(0, blockedEvents, "and nothing is blocked");
+
+        shown.Clear();
+        bridge.ServerSetsClipboard = false;
         bridge.Output(System.Text.Encoding.UTF8.GetBytes($"a{E}]52;c;QUJ"));
-        Assert.AreEqual($"a{E}]52{C}", string.Concat(shown), "the bridge shows the cancelled sequence");
+        Assert.AreEqual($"a{E}]52{C}", string.Concat(shown), "with the setting off the bridge shows the cancelled sequence");
         Assert.AreEqual(1, blockedEvents, "and says it was blocked");
         bridge.Output(System.Text.Encoding.UTF8.GetBytes("D=="));
         Assert.AreEqual($"a{E}]52{C}", string.Concat(shown), "the rest of it is dropped, and nothing is shown for an empty chunk");
@@ -97,13 +106,6 @@ public sealed class ClipboardGuardTests
         bridge.Session = new Session();
         bridge.Output(System.Text.Encoding.UTF8.GetBytes("login banner"));
         Assert.AreEqual("login banner", string.Concat(shown), "a new connection's first lines are not swallowed");
-
-        shown.Clear();
-        bridge.ServerSetsClipboard = true;
-        string allowed = $"{E}]52;c;QUJD{B}";
-        bridge.Output(System.Text.Encoding.UTF8.GetBytes(allowed));
-        Assert.AreEqual(allowed, string.Concat(shown), "with the setting on the sequence reaches the control whole");
-        Assert.AreEqual(1, blockedEvents, "and nothing is blocked");
     }
 
     private static string Shown(string text) =>

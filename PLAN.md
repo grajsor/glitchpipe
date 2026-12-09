@@ -1522,7 +1522,7 @@ to `%APPDATA%\ssh\settings.json`:
 | `clickDriftPixels` | 5 | pixels the pointer may move between a press and its release, or a double-click's two presses, and still count as a click; 0–50 |
 | `rightClickPastes` | true | a plain right-click pastes (`Shift`+right-click always does) when nothing is selected; off means only `Shift`+right-click does; a press on a marked selection clears it first |
 | `editMultiLinePaste` | true | a paste with a line break opens the paste box first |
-| `serverSetsClipboard` | false | a program on the server may set the clipboard with OSC 52; off cancels the sequence and the status line says ` · clipboard write blocked` (6) |
+| `serverSetsClipboard` | true | a program on the server may set the clipboard with OSC 52, as in Windows Terminal (how tmux and vim copy to this PC); off cancels the sequence and the status line says ` · clipboard write blocked` (6) |
 | `scrollbackLines` | 10,000 | history lines for terminals created after saving; 1,000–32,000 (the control keeps 32,767 rows including the visible ones), open tabs keep theirs; a stored larger value loads as 32,000 |
 | `scrollToBottomOnInput` | true | a typed key or a paste jumps to the bottom; applies to every tab at once |
 
@@ -1669,13 +1669,14 @@ the defaults; a bad one, as above.
   text Enter adds a line and `Ctrl+Enter` pastes. A click in the terminal,
   another tab or the window losing focus cancels it too. It is a popup, so it
   can sit over the native terminal.
-- **The server may not set the clipboard** (OSC 52) unless Settings' `let the
-  server set the clipboard` (`serverSetsClipboard`) is on: the app follows the
+- **The server may set the clipboard** (OSC 52), as in Windows Terminal: it
+  is how tmux and vim copy to this PC. With Settings' `let the server set the
+  clipboard` (`serverSetsClipboard`) off it may not: the app follows the
   server's output as the control's parser does (`ClipboardGuard`) and puts CAN
   in place of the `;` that makes a sequence an OSC 52, so the control cancels
   it; the rest of that sequence is dropped and every other byte reaches the
   control as it came. The status line then warns ` · clipboard write blocked`
-  until the next connection or until the setting is turned on. A new
+  until the next connection or until the setting is turned on again. A new
   connection starts the guard over, so one that broke in the middle of such a
   sequence does not swallow the next one's first lines.
 - **Mouse** is reported to programs that ask (tmux, vim, htop), SGR or

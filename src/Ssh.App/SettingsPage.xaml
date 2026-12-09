@@ -255,7 +255,7 @@
                             <CheckBox x:Name="ServerSetsClipboardCheck"
                                       Style="{StaticResource FormCheck}"
                                       Content="let the server set the clipboard (OSC 52)"
-                                      ToolTip="off: a program on the server cannot replace what you copied"
+                                      ToolTip="how tmux and vim copy to this PC · off: a program on the server cannot replace what you copied"
                                       automation:AutomationProperties.AutomationId="ServerSetsClipboardCheck" />
 
                             <TextBlock Text="SCROLLBACK" Style="{StaticResource SectionHeading}" />
