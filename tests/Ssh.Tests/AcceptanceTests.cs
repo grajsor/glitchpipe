@@ -2874,6 +2874,7 @@ public sealed partial class AcceptanceTests
         }
 
         (int Width, int Height, string _) = await WaitForRdpSizeAsync(app, null, TimeSpan.FromSeconds(30));
+        await AppDriver.WaitAsync(() => app.Pills().Length > 0, Short, "the RDP pill");
         Rect before = app.Window.Current.BoundingRectangle;
         string title = app.PillTitle(0);
         Rect monitor = MonitorPixels(app);
@@ -3027,7 +3028,7 @@ public sealed partial class AcceptanceTests
 
         await AppDriver.WaitAsync(() => SameRect(app.Window.Current.BoundingRectangle, before, 1), TimeSpan.FromSeconds(15), "the tab's end leaves full screen");
         Assert.IsTrue(app.IsShown("RdpEndedCard"), "the ended card is shown");
-        Assert.IsTrue(app.IsShown("RdpReconnectButton"), "its Reconnect is shown");
+        Assert.IsTrue(app.IsShown("RdpEndedReconnect"), "its Reconnect is shown");
         Assert.IsFalse(app.IsShown("RdpStrip"), "the strip is gone");
     }
 
