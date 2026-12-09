@@ -116,8 +116,7 @@
                     Height="28"
                     Background="{StaticResource Panel}"
                     BorderBrush="{StaticResource Line}"
-                    BorderThickness="1,0,1,1"
-                    automation:AutomationProperties.AutomationId="RdpStrip">
+                    BorderThickness="1,0,1,1">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
@@ -125,6 +124,10 @@
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="RdpStrip"
+                               Grid.ColumnSpan="4"
+                               IsHitTestVisible="False"
+                               automation:AutomationProperties.AutomationId="RdpStrip" />
                     <TextBlock x:Name="RdpStripTitle"
                                Grid.Column="0"
                                Margin="10,0,0,0"
