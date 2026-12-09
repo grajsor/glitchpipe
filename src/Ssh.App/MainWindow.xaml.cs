@@ -1249,6 +1249,7 @@ public partial class MainWindow : Window
         }
 
         _fullScreen = true;
+        Activate();
         _fullScreenView = view;
         _fullScreenRestore = WindowPlacement.FromWindow(this);
         _rdpStripPinned = WindowPlacement.Load()?.RdpStripPinned ?? false;
