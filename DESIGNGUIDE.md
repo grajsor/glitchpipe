@@ -506,7 +506,7 @@ frame when it is the form's editor inside the dialog.
 
 One window for the connection form, Settings and About. The connection dialog's
 content is the form's `ConnectScreen`; Settings' content is `SettingsPage`; About
-is `AboutPage`, 440 wide, with `AboutMark` (the old glitched prompt), the name, the build and facts about
+is `AboutPage`, 440 wide, with `AppMark` (the glitched prompt), the name, the build and facts about
 the exe. Its automation id is the caller's (`ConnectDialog`, `SettingsDialog`,
 `AboutDialog`), and so are its title and close ids. Escape, `Cancel` and `×`
 close it; the main window takes no input while it shows. Import and Export are

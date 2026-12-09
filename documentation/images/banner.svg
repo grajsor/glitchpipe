@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="440" height="80" viewBox="-2 -2 389 71">
-  <!-- GlitchPipe's banner: About's mark (src/Ssh.App/AppMark.xaml, AboutMark) without its tile,
+  <!-- GlitchPipe's banner: the app's mark (src/Ssh.App/AppMark.xaml) without its tile,
        then the name in Cascadia Mono Bold as outlines, glitched the same way: light and dark
        blue edges, a middle slice pushed right. A dark outline keeps both readable on light pages. -->
   <defs>
