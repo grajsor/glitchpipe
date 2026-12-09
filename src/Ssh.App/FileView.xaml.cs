@@ -79,11 +79,19 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         Console.Init(this, StopCopies);
         Console.Focused += () => _consoleHadFocus = true;
         Console.PaneRequested += () => _activePane?.FocusList();
+        Console.PaneKey += command =>
+        {
+            if (command == KeyCommand.FileView && !_viewerOpen)
+            {
+                ViewSelection();
+            }
+        };
         Console.PaneKey += RunKey;
         LocalPane.Failed += message => ShowStatus(message, "Bad");
         RemotePane.Failed += message => ShowStatus(message, "Bad");
         PreviewKeyDown += OnPreviewKeyDown;
         RenameButton.Click += (_, _) => RunKey(KeyCommand.FileRename);
+        ViewButton.Click += (_, _) => RunKey(KeyCommand.FileView);
         EditButton.Click += (_, _) => RunKey(KeyCommand.FileEdit);
         CopyButton.Click += (_, _) => RunKey(KeyCommand.FileCopy);
         MoveButton.Click += (_, _) => RunKey(KeyCommand.FileMove);
@@ -296,6 +304,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     {
         KeyMap keys = AppSettings.Current.KeyMap;
         RenameButton.Content = KeyButtonText(keys, KeyCommand.FileRename, "Rename");
+        ViewButton.Content = KeyButtonText(keys, KeyCommand.FileView, "View");
         EditButton.Content = KeyButtonText(keys, KeyCommand.FileEdit, "Edit");
         CopyButton.Content = KeyButtonText(keys, KeyCommand.FileCopy, "Copy");
         MoveButton.Content = KeyButtonText(keys, KeyCommand.FileMove, "Move");
@@ -974,6 +983,119 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         UpdateStatus();
     }
 
+    private bool _viewerOpen;
+    private FilePane? _viewerPane;
+
+    /// <summary>F3 View: the selected file, in this PC's pane for now (PLAN.md 7.1).</summary>
+    private void ViewSelection()
+    {
+        if (_viewerOpen)
+        {
+            return;
+        }
+
+        FilePane pane = LocalPane.IsKeyboardFocusWithin ? LocalPane
+            : RemotePane.IsKeyboardFocusWithin ? RemotePane
+            : _activePane;
+        IReadOnlyList<FileEntry> selected = pane.Selected;
+        if (selected.Count != 1 || selected[0].Kind != FileKind.File)
+        {
+            ShowStatus("only a file can be viewed", "Warn");
+            return;
+        }
+
+        if (pane.Side is not LocalFiles)
+        {
+            ShowStatus("a server file opens in the viewer over its own connection", "Dim");
+            return;
+        }
+
+        string path = Path.Combine(pane.Folder, selected[0].Name);
+        _ = OpenViewerAsync(pane, new LocalViewSource(path));
+    }
+
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Design",
+        "CA1859:Use concrete types when possible",
+        Justification = "Task 7b passes a server source through the same method.")]
+    private async Task OpenViewerAsync(FilePane pane, IViewSource source)
+    {
+        _viewerOpen = true;
+        _viewerPane = pane;
+        LocalPane.Visibility = Visibility.Hidden;
+        RemotePane.Visibility = Visibility.Hidden;
+        KeyBar.Visibility = Visibility.Hidden;
+        Console.Visibility = Visibility.Hidden;
+        ViewerArea.Visibility = Visibility.Visible;
+        Viewer.StatusChanged += OnViewerStatus;
+        Viewer.Failed += OnViewerFailed;
+        try
+        {
+            await Viewer.OpenAsync(source).ConfigureAwait(true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            OnViewerFailed($"{source.Name}: {ex.Message}");
+            return;
+        }
+
+        OnViewerStatus();
+        _ = Viewer.Focus();
+    }
+
+    private void OnViewerStatus()
+    {
+        if (_viewerOpen)
+        {
+            ShowStatus(Viewer.StatusText, "Dim");
+            ViewerWrap.Content = Viewer.Wrap ? "W Unwrap" : "W Wrap";
+            ViewerEncoding.Content = $"E {Viewer.Encoding.ToString().ToLowerInvariant()}";
+        }
+    }
+
+    private void OnViewerFailed(string message)
+    {
+        ShowStatus(message, "Bad");
+    }
+
+    private void CloseViewer()
+    {
+        if (!_viewerOpen)
+        {
+            return;
+        }
+
+
+        _viewerOpen = false;
+        Viewer.StatusChanged -= OnViewerStatus;
+        Viewer.Failed -= OnViewerFailed;
+        Viewer.Close();
+        ViewerArea.Visibility = Visibility.Collapsed;
+        LocalPane.Visibility = Visibility.Visible;
+        RemotePane.Visibility = Visibility.Visible;
+        KeyBar.Visibility = Visibility.Visible;
+        Console.Visibility = Visibility.Visible;
+        FilePane? pane = _viewerPane;
+        _viewerPane = null;
+        UpdateStatus();
+        pane?.FocusList();
+        _ = Focus();
+    }
+
+    private void ViewerClose_Click(object sender, RoutedEventArgs e) => CloseViewer();
+
+    private void ViewerWrap_Click(object sender, RoutedEventArgs e)
+    {
+        Viewer.Wrap = !Viewer.Wrap;
+        OnViewerStatus();
+    }
+
+    private void ViewerEncoding_Click(object sender, RoutedEventArgs e)
+    {
+        Viewer.Encoding = ViewerText.Next(Viewer.Encoding);
+        OnViewerStatus();
+    }
+
     private void UpdateStatus()
     {
         // While a server file is being edited its line stays: the plan's text,
@@ -1022,6 +1144,9 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             case KeyCommand.FileRename:
                 BeginName(NameMode.Rename);
                 return;
+            case KeyCommand.FileView:
+                ViewSelection();
+                return;
             case KeyCommand.FileEdit:
                 EditSelection();
                 return;
@@ -1044,6 +1169,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     private static readonly KeyCommand[] RowCommands =
     [
         KeyCommand.FileRename,
+        KeyCommand.FileView,
         KeyCommand.FileEdit,
         KeyCommand.FileCopy,
         KeyCommand.FileMove,
@@ -1194,6 +1320,21 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         if (_naming)
         {
             // The name field owns the keyboard: Escape cancels the name, not a copy.
+            return;
+        }
+
+        if (_viewerOpen)
+        {
+            if (e.Key is Key.Escape or Key.Q || AppSettings.Current.KeyMap.Matches(KeyCommand.FileView, e))
+            {
+                CloseViewer();
+            }
+            else if (!Viewer.HandleKey(e))
+            {
+                return;
+            }
+
+            e.Handled = true;
             return;
         }
 

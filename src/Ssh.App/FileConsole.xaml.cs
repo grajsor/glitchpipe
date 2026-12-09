@@ -291,6 +291,15 @@ public partial class FileConsole : UserControl
         }
 
         int key = (int)(long)msg.wParam;
+        if (AppSettings.Current.KeyMap.Matches(KeyCommand.FileView, key, Keyboard.Modifiers))
+        {
+            // The console keeps the OS focus while the tab is open, so View
+            // must reach the tab from here too (PLAN.md 7.1).
+            handled = true;
+            PaneKey?.Invoke(KeyCommand.FileView);
+            return;
+        }
+
         (ConsoleAction action, KeyCommand? command) = ConsoleKeys.For(key, Keyboard.Modifiers, AppSettings.Current.KeyMap);
         if (action == ConsoleAction.None)
         {

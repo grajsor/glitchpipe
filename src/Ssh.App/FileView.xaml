@@ -40,6 +40,11 @@
                             Style="{StaticResource Button.FileKey}"
                             Margin="0,0,8,0"
                             automation:AutomationProperties.AutomationId="FilesRename" />
+                    <Button x:Name="ViewButton"
+                            Content="F3 View"
+                            Style="{StaticResource Button.FileKey}"
+                            Margin="0,0,8,0"
+                            automation:AutomationProperties.AutomationId="FilesView" />
                     <Button x:Name="EditButton"
                             Content="F4 Edit"
                             Style="{StaticResource Button.FileKey}"
@@ -105,6 +110,42 @@
         <local:FileConsole x:Name="Console"
                            Grid.Row="2"
                            automation:AutomationProperties.AutomationId="FilesConsole" />
+
+        <Grid x:Name="ViewerArea"
+              Grid.Row="0"
+              Grid.RowSpan="3"
+              Margin="6,4,6,0"
+              Background="{StaticResource Bg}"
+              Visibility="Collapsed">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="*" />
+                <RowDefinition Height="24" />
+            </Grid.RowDefinitions>
+            <local:FileViewer x:Name="Viewer"
+                              automation:AutomationProperties.AutomationId="ViewerText" />
+            <StackPanel x:Name="ViewerKeys" Grid.Row="1" Orientation="Horizontal">
+                <Button x:Name="ViewerClose"
+                        Content="Esc Close"
+                        Style="{StaticResource Button.FileKey}"
+                        Margin="0,0,8,0"
+                        Click="ViewerClose_Click"
+                        automation:AutomationProperties.Name="Esc Close"
+                        automation:AutomationProperties.AutomationId="ViewerClose" />
+                <Button x:Name="ViewerWrap"
+                        Content="W Wrap"
+                        Style="{StaticResource Button.FileKey}"
+                        Margin="0,0,8,0"
+                        Click="ViewerWrap_Click"
+                        automation:AutomationProperties.Name="W Wrap"
+                        automation:AutomationProperties.AutomationId="ViewerWrap" />
+                <Button x:Name="ViewerEncoding"
+                        Content="E Encoding"
+                        Style="{StaticResource Button.FileKey}"
+                        Click="ViewerEncoding_Click"
+                        automation:AutomationProperties.Name="E Encoding"
+                        automation:AutomationProperties.AutomationId="ViewerEncoding" />
+            </StackPanel>
+        </Grid>
 
         <TextBlock x:Name="StatusLine"
                    Grid.Row="3"
