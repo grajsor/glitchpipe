@@ -1110,6 +1110,16 @@ key (PLAN.md 5), and every place that names a key names the current one.
   questions in its message line. An unknown jump-host key is asked in the RDP
   tab's dialog with Cancel as the default, as a security decision.
 
+### 7.15 Saved commands and colours
+
+The five colour names are `red`, `amber`, `green`, `blue`, `violet`
+(`Violet #B58CFF`); a saved session's colour is a 3 px strip across its
+whole tab pill and a 4 × 14 mark in its drawer row, and a folder's colour is
+the same mark on its row. Settings → **Commands** (the seventh page) holds
+the app's `commands` box; the form's Advanced area has the session's own
+`SAVED COMMANDS` box. The import notice reads `<N> sessions found in
+<source> · import them?` with one `Import…` action.
+
 ### 7.14 The viewer
 
 `F3 View` (or `View` in a row menu) covers grid rows 0–2 in a `Popup` the

@@ -31,8 +31,8 @@ never starts (a locked desktop, where posted mouse input does not reach the
 app) is skipped (Inconclusive, with the reason). Once a drag starts, it is
 checked in full. The drags are on the "By hand" list either way.
 
-The whole suite is 1,110 tests (862 unit and live, 231 acceptance, 17 Windows
-RDP); `-Full` runs the 231 acceptance ones.
+The whole suite is 1,111 tests (862 unit and live, 232 acceptance, 17 Windows
+RDP); `-Full` runs the 232 acceptance ones.
 
 Without `SSH_ACCEPTANCE=1` they are skipped, so a plain `dotnet test` never
 opens a window. Each test gets its own `known_hosts`, `sessions.json`,
@@ -225,6 +225,10 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | Full screen leaves on minimise (back to the same bounds) and on the remote session ending (the ended card and its Reconnect, no strip) | `Rdp_full_screen_ends_with_the_tab` |
 | Full Screen on the Windows host resizes the remote desktop in place to the monitor (rounded to 4) and back, with no reconnect | `Full_screen_resizes_the_remote_desktop_to_the_monitor` |
 | Ctrl+Alt+Break into the remote desktop enters the monitor-sized full screen, and a second press leaves it; the trace has both requests | `The_full_screen_hotkey_asks_the_app` |
+| The first start offers what one import source can import, on that source, once (`ImportOffered`), and Escape imports nothing | `Import_from_putty`, `Import_from_securecrt` |
+| A session's colour marks its whole pill, and a folder's colour reaches its sessions and an open tab; a folder's own colour is edited from its menu | `Edit_from_the_drawer_saves_through_the_form`, `The_drawer_lines_up` |
+| A saved command is sent from the tab menu with Enter, merges the session's then the app's, follows Send Input to All Tabs and is disabled when the tab is not connected; Edit Commands opens its own Settings page | `Saved_commands_are_sent_from_the_tab_menu` |
+| A jump host may have its own jump host (chain status, three connections) — partial: the loop refusal and the tunnel-cancel test are OPEN | `A_jump_host_may_have_its_own_jump_host` |
 | With `reopenTabs` off and tabs in `tabs.json`, the crash notice says `N tabs were open` (`1 tab was open`) with `Reopen N Tabs` (`Reopen 1 Tab`) and `Open Folder`, no Cancel; Reopen opens each recorded tab once, to the right of the start's own, and no empty form; the same report is offered once | `A_crash_offers_to_reopen_its_tabs`, `CrashReportTests.The_notice_counts_the_tabs_that_were_open` |
 | An export with more than 1,000,000 PBKDF2 iterations is refused before deriving; exactly 1,000,000 still decrypts | `An_iteration_count_over_the_ceiling_is_refused_before_deriving`, `The_ceiling_itself_still_decrypts` |
 | Scrollback defaults to 10,000, refuses 999 and 32,001 with the exact message, accepts 1,000/32,000, a stored 50,000 or 100,000 loads as 32,000 with the other settings kept, and a new tab keeps only its 2,000-line tail while an old tab keeps 10,000 | `Scrollback_defaults_to_ten_thousand_and_has_bounds`, `A_stored_scrollback_above_the_cap_loads_as_the_cap`, `Scrollback_round_trips_and_absent_means_ten_thousand`, `The_scrollback_follows_the_setting` |
