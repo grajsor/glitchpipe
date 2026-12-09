@@ -61,11 +61,18 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
   part file and continue from its length when the source's size and time are
   unchanged; it fits the reconnect. From the 2026-12-06 review.
 
-- **A faster first start for a new build.** Each new build unpacks about
-  176 MB into `%TEMP%` on its first start (`IncludeAllContentForSelfExtract`,
-  needed for dotnet/wpf#11842; TOOLING.md). If first-start time matters, ship
-  the few affected DLLs beside the exe until that bug is fixed. From the
-  2026-12-06 review.
+- **A faster first start for a new build: measured, left as it is**
+  (2026-12-09). Each new build unpacks about 176 MB into `%TEMP%` on its first
+  start (`IncludeAllContentForSelfExtract`, needed for dotnet/wpf#11842;
+  TOOLING.md). A prototype unpacked only the native DLLs and loaded WPF's
+  `DirectWriteForwarder` from a resource. On the build VM, 20 launches each,
+  window shown at first start / later starts (median), and the exe:
+  today 2.30 s / 0.80 s, 78.6 MiB; the prototype compressed 1.07 s / 0.95 s,
+  78.8 MiB (it decompresses its assemblies at every start); the prototype
+  uncompressed 1.05 s / 0.80 s, 179.4 MiB. The user chose to stay: 1.2 s once
+  per build is not worth a download more than twice the size, nor 0.16 s on
+  every start. Worth another look when the WPF bug is fixed and the plain
+  in-memory single file works.
 
 - **Typed passwords kept encrypted in memory.** A tab keeps the password and
   passphrase it was given (and its jump host's) as plain strings for its whole
