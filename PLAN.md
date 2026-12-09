@@ -1507,7 +1507,7 @@ to `%APPDATA%\ssh\settings.json`:
 | `keepAliveSeconds` | 30 | 0–3600, 0 off |
 | `compression` | false | |
 | `wakeProgram` | (empty) | a program that wakes a host (gowake); it gets `-mac`, `-check-host`, `-check-port` and `-skip-check`; empty sends the packet on this network |
-| `editor` | (empty) | the program a server file opens in with `F4 Edit`; empty opens it in Windows' app for its type, and in Notepad when there is none (7.1) |
+| `editor` | (empty) | the program a server file opens in with `F4 Edit`; empty opens it in Windows' app for its type, and in Notepad when there is none; a type Windows would run is edited (its `edit` action, else Notepad), never run (7.1) |
 | `wordDelimiters` | SecureCRT's: every printable ASCII character but letters, digits and `_` | at most 100 printable characters; whitespace always ends a word |
 | `clickDriftPixels` | 5 | pixels the pointer may move between a press and its release, or a double-click's two presses, and still count as a click; 0–50 |
 | `rightClickPastes` | true | a plain right-click pastes (`Shift`+right-click always does) when nothing is selected; off means only `Shift`+right-click does; a press on a marked selection clears it first |
@@ -1967,7 +1967,11 @@ throughout.
 **Editing:** `F4 Edit` (or `Edit` in the row menu) on a server file copies it
 to `<root>\<8 hex>\<name>` (`SSH_EDIT_DIR`, else `%LOCALAPPDATA%\ssh\edit`), one
 folder per file, opens it in the editor from Settings (5, `editor`) — Windows'
-app for the type when that is empty, Notepad when Windows has none — and says
+app for the type when that is empty, Notepad when Windows has none; a type
+Windows would run instead (a program, a script, a shortcut, an installer: the
+types in `PATHEXT` and the ones Windows lists as dangerous to open) is never
+opened that way, here or in the local pane: its `edit` action is used, or
+Notepad when it has none — and says
 `editing <name> · each save goes back to <host>`. Every save is uploaded back
 through the tab's copy queue, with V6's safe replace, half a second after the
 copy goes quiet; one upload at a time, and a save during one starts one more, so

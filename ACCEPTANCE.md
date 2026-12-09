@@ -31,7 +31,7 @@ never starts (a locked desktop, where posted mouse input does not reach the
 app) is skipped (Inconclusive, with the reason). Once a drag starts, it is
 checked in full. The drags are on the "By hand" list either way.
 
-The whole suite is 1,081 tests (845 unit and live, 221 acceptance, 15 Windows
+The whole suite is 1,082 tests (846 unit and live, 221 acceptance, 15 Windows
 RDP); `-Full` runs the 221 acceptance ones.
 
 Without `SSH_ACCEPTANCE=1` they are skipped, so a plain `dotnet test` never
@@ -256,7 +256,8 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | A server without SFTP opens no file tab and shows `<title>: the server does not offer file transfer (SFTP)` as a notice with one action | `A_server_without_sftp_gets_a_notice` |
 | At 900 × 520 the panes are equally wide, 8 apart, every list, path field, key button and the name field is inside the window, neither list scrolls sideways, a 60-character name does not push the columns out, and the server's headings are `name`, `size`, `permissions`, `owner`, `group`, `changed` at 1280 wide, with `owner` and `group` gone at 900 | `The_file_panes_line_up` |
 | 20,000 files: a re-read while the folder is opening still shows it; a re-read with all 20,000 selected keeps them selected, shows a new file unselected, and every answer the window gives meanwhile takes under 1 s; while `ls big` runs, every answer the window gives takes under 1 s; closing the tab stops a running `rm` (the files stop being removed, no question, the terminal still answers `echo`) | `A_big_folder_stays_usable` |
-| A file tab whose terminal drops says `connection lost · waiting for <title> to reconnect` and comes back connected in the same folder | `A_file_tab_waits_for_its_terminal` |
+| A file tab whose terminal drops says `connection lost · waiting for <title> to reconnect` and comes back connected in the same folder; F4 with no editor set opens a server `.txt` as Windows has it and a server `.bat` with its edit action or Notepad, never by running it | `A_file_tab_waits_for_its_terminal` |
+| With no editor set, a type Windows would run is edited (its `edit` action, else Notepad) and every other type opens as Windows has it; `.bat`, `.cmd`, `.exe`, `.js`, `.vbs`, `.lnk` and `.msi` count as runnable on this PC, `.txt`, `.log`, `.conf`, `.json` and `.sh` do not | `EditorLauncherTests` |
 | F5 copies the selected file both ways (`1 copied`, the bytes, the receiving list shows it); a file another program makes in this PC's folder shows without Ctrl+R, and one the shell makes on the server shows when the file tab is shown again; a copy that would replace a file asks with `Overwrite`, `Skip`, `Overwrite All`, `Skip All` and `Cancel` on one row under the text; Skip says `1 skipped (already there)`, and Overwrite copies the bytes the server has then | `F5_copies_both_ways` |
 | F7 makes a folder and F2 renames it; an existing name says `old: already there`; F8 asks (`delete old and everything in it from <host>? it cannot be undone`) under the file tab's pill; a changed selection says `the selection changed · nothing deleted`; Delete says `1 deleted`; F6 moves (`1 moved`); the right-click menu's New Folder opens the name field | `The_file_keys_work` |
 | A file deleted here is in the Recycle Bin (`System.Recycle.DeletedFrom`), not gone | `A_deleted_file_is_in_the_recycle_bin` |
@@ -439,7 +440,7 @@ keep your own `known_hosts` untouched, start the exe with
 - [ ] **`beep` (or `flash and beep`) in Settings:** a bell sounds a short generated tone, not a Windows sound; `off` does neither the flash nor the tone. The tone follows `tone` and `length`, and `Play` sounds them before saving.
 - [ ] **A bell while the app is behind another window:** its taskbar button flashes until the window comes forward.
 - [ ] **Paste a password at `Password:`** (a password manager): the whole line is taken, Enter submits it, it logs on, and nothing of it is shown in the terminal.
-- [ ] **F4 with an empty `editor` setting:** on a server `.txt` the copy opens in Windows' app for the type, and a file type Windows has no app for opens in Notepad; a save reaches the server.
+- [ ] **F4 with an empty `editor` setting:** on a server `.txt` the copy opens in Windows' app for the type, and a file type Windows has no app for opens in Notepad; a save reaches the server. F4 on a server `.bat` opens it in Notepad (its edit action) and nothing runs; F4 on an `.exe` opens Notepad.
 - [ ] **F4 with a real editor** (Notepad, or vim): the save goes back to the server, `saved to <host>` appears, and a file changed on the server meanwhile asks before the copy replaces it.
 - [ ] **A real host of yours,** key or password: the first connection asks
       with its fingerprint and appends one line; a host known under another

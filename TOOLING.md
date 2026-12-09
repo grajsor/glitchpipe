@@ -692,7 +692,7 @@ code can already read or replace those files.
 | `SSH_CREDENTIAL_TRACE=<file>` | appends one line per Credential Manager call, naming only the target and the result, never a secret |
 | `SSH_EDIT_DIR=<dir>` | where F4's copies of server files go (`%LOCALAPPDATA%\ssh\edit` otherwise) |
 | `SSH_HOVER_TRACE=<file>` | appends one line per `WM_SETCURSOR` decision over the terminal (the link hover tests) |
-| `SSH_OPEN_EDITOR=<file>` | F4 writes the editor (or `(default)`) and the path to the file instead of starting an editor |
+| `SSH_OPEN_EDITOR=<file>` | F4 writes the editor and the path to the file instead of starting an editor; with no editor set the first word is `(default)`, or `(edit)` / `(notepad)` for a type Windows would run |
 | `SSH_OPEN_FOLDER=<file>` | `Open Folder` appends the path to the file instead of opening Explorer |
 | `SSH_RDP_KNOWN_HOSTS=<file>` | the pinned RDP certificates' file (`rdp_known_hosts` beside `sessions.json` otherwise) |
 | `SSH_WAKE_BROADCAST=<host:port>` | where the wake packet goes (`255.255.255.255:9` otherwise) |
