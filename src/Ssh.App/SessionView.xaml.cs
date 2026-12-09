@@ -7301,10 +7301,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             RdpCard.Margin = _rdpCardMargin;
         }
 
-        if (IsConnected)
-        {
-            _rdpView?.SetFullScreen(on);
-        }
+        // The control is not told (its FullScreen property stays off): told, it
+        // shows its own connection bar whatever DisplayConnectionBar says, and
+        // that bar's "connection information" ends the process in this host
+        // (PLAN.md 3.13). Ctrl+Alt+Break asks to enter and to leave without it.
     }
 
     internal event Action<bool>? FullScreenRequested;

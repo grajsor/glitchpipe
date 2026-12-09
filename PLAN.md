@@ -950,11 +950,14 @@ leaving, the window is where it was, maximised if it was. Never remembered. Ctrl
 remote desktop has the keyboard: the control is set to
 `ContainerHandledFullScreen` (173) with no connection bar, so the key raises
 `OnRequestGoFullScreen` (DISPID 8) and the app covers the monitor (measured on
-the fixture, 2026-12-09). The app also tells the control when it enters and
-leaves full screen, so Ctrl+Alt+Break asks to leave while in it; and because
-setting `FullScreen` (104) made no new window, changed no size and threw
-nothing (case C), `keys = fullScreen` sends Windows' key combinations to the
-remote desktop only while the tab is in full screen.
+the fixture, 2026-12-09), and a second press raises
+`OnRequestLeaveFullScreen` (9). The control itself is **not** told: its
+`FullScreen` (104) stays off. Set, it shows its own connection bar whatever
+`DisplayConnectionBar` says, and that bar's "connection information" ends the
+process in this host (exception `c06d007f`, a delay-load failure inside the
+control, with no crash report; seen 2026-12-09). The strip is the only bar. So
+the app has no state the control calls full screen, and `keys = fullScreen`
+behaves as `here`.
 
 - **Identity:** `AuthenticationLevel` is 2, and 0 only for an RDP connection
   through a jump host whose certificate the app read itself through the tunnel
