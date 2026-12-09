@@ -2841,6 +2841,197 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task Rdp_full_screen_covers_the_monitor_and_the_strip_leaves_it()
+    {
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
+            { "version": 3, "sessions": [
+              { "name": "xrdp", "folder": "", "host": "{{FixtureHost.Address}}", "port": 3390, "user": "sshtest",
+                "auth": "password", "protocol": "rdp", "rdp": {} },
+              { "name": "ssh", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
+                "auth": "key", "keyPath": "{{Out("client_ed25519").Replace("\\", "\\\\")}}", "terminal": "xterm-256color" } ] }
+            """);
+        AppDriver.SavePasswordFor(_directory, $"rdp:sshtest@{FixtureHost.Address}:3390", Password);
+        string windowPath = Path.Combine(_directory, "window.json");
+        WindowPlacement.Save(new WindowPlacement(100, 100, 1280, 840, false) { RdpStripPinned = true }, windowPath);
+        string tracePath = Path.Combine(_directory, "rdp-full-trace.txt");
+        await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_RDP_TRACE"] = tracePath });
+        await OpenSavedSessionAsync(app, "xrdp");
+        try
+        {
+            await app.AnswerRdpCertificateAsync(TimeSpan.FromSeconds(5));
+        }
+        catch (TimeoutException)
+        {
+        }
+
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected · rdp · ", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(30),
+            "the RDP session connects");
+        if (app.IsShown("ConfirmText") && app.Text("ConfirmText").Contains("clipboard shared", StringComparison.Ordinal))
+        {
+            await app.EscapeAsync();
+        }
+
+        (int Width, int Height, string _) = await WaitForRdpSizeAsync(app, null, TimeSpan.FromSeconds(30));
+        Rect before = app.Window.Current.BoundingRectangle;
+        string title = app.PillTitle(0);
+        Rect monitor = MonitorPixels(app);
+        double scale = GetDpiForWindow(new IntPtr(app.Window.Current.NativeWindowHandle)) / 96.0;
+
+        (IntPtr menu, _, _) = await TabMenuAsync(app);
+        AutomationElement normalItem = await app.WaitMenuItemAsync("Full Screen", Short);
+        Assert.IsFalse(normalItem.Current.IsOffscreen, "a connected RDP tab offers Full Screen");
+        await CloseTabMenuAsync(app, menu);
+
+        (menu, _, _) = await TabMenuAsync(app);
+        AppDriver.Click(await app.WaitMenuItemAsync("Full Screen", Short));
+        await AppDriver.WaitAsync(() => SameRect(app.Window.Current.BoundingRectangle, monitor, 1), TimeSpan.FromSeconds(15), "the window covers the monitor");
+
+        Assert.IsFalse(app.IsShown("DrawerButton"), "the header is gone");
+        Assert.IsFalse(app.IsShown("StatusLine"), "the status line is gone");
+        Assert.IsTrue(SameRect(app.Get("RdpSurface").Current.BoundingRectangle, monitor, 1), "the remote desktop covers the monitor");
+        (int FitWidth, int FitHeight, string Remote) = await WaitForRdpSizeAsync(app, (Width, Height), TimeSpan.FromSeconds(15));
+        int expectedWidth = (int)Math.Floor(monitor.Width / 4) * 4;
+        int expectedHeight = (int)Math.Floor(monitor.Height / 4) * 4;
+        Assert.AreEqual($"{expectedWidth}x{expectedHeight}", Remote, "the remote size is the monitor's, rounded to 4");
+
+        Rect strip = app.Get("RdpStrip").Current.BoundingRectangle;
+        Assert.AreEqual(monitor.Top, strip.Top, 1, "the strip is at the monitor's top");
+        Assert.AreEqual(28 * scale, strip.Height, 1, "the strip is 28");
+        Assert.AreEqual(520 * scale, strip.Width, 1, "the strip is 520");
+        Assert.AreEqual(monitor.Left + (monitor.Width / 2), strip.Left + (strip.Width / 2), 1, "the strip is centred");
+        Rect stripTitle = app.Get("RdpStripTitle").Current.BoundingRectangle;
+        Rect stripStatus = app.Get("RdpStripStatus").Current.BoundingRectangle;
+        Rect stripPin = app.Get("RdpStripPin").Current.BoundingRectangle;
+        Rect stripExit = app.Get("RdpExitFullScreen").Current.BoundingRectangle;
+        foreach (Rect element in new[] { stripTitle, stripStatus, stripPin, stripExit })
+        {
+            Assert.IsTrue(element.Left >= strip.Left && element.Right <= strip.Right && element.Top >= strip.Top && element.Bottom <= strip.Bottom, $"inside the strip: {element} in {strip}");
+        }
+
+        Assert.IsTrue(stripTitle.Right <= stripStatus.Left && stripStatus.Right <= stripPin.Left && stripPin.Right <= stripExit.Left, "title, status, pin, exit, left to right");
+        Assert.AreEqual(title, app.Text("RdpStripTitle"), "the strip names the tab");
+        StringAssert.StartsWith(app.Text("RdpStripStatus"), "connected");
+        Assert.AreEqual("Exit Full Screen", app.Get("RdpExitFullScreen").Current.Name, "the exit's name");
+
+        app.Invoke("RdpExitFullScreen");
+        await AppDriver.WaitAsync(() => SameRect(app.Window.Current.BoundingRectangle, before, 1), TimeSpan.FromSeconds(15), "the window is back");
+        Assert.IsTrue(app.IsShown("DrawerButton"), "the header is back");
+        Assert.IsTrue(app.IsShown("StatusLine"), "the status line is back");
+        Assert.IsFalse(app.IsShown("RdpStrip"), "the strip is gone");
+        (int BackWidth, int BackHeight, string _) = await WaitForRdpSizeAsync(app, (FitWidth, FitHeight), TimeSpan.FromSeconds(15));
+        Assert.AreEqual((Width, Height), (BackWidth, BackHeight), "the remote size is back");
+
+        ((WindowPattern)app.Window.GetCurrentPattern(WindowPattern.Pattern)).SetWindowVisualState(WindowVisualState.Maximized);
+        await AppDriver.WaitAsync(
+            () => ((WindowPattern)app.Window.GetCurrentPattern(WindowPattern.Pattern)).Current.WindowVisualState == WindowVisualState.Maximized,
+            Short,
+            "the window is maximised");
+        (menu, _, _) = await TabMenuAsync(app);
+        AppDriver.Click(await app.WaitMenuItemAsync("Full Screen", Short));
+        await AppDriver.WaitAsync(() => SameRect(app.Window.Current.BoundingRectangle, monitor, 1), TimeSpan.FromSeconds(15), "maximised, then full screen");
+        app.Invoke("RdpExitFullScreen");
+        await AppDriver.WaitAsync(
+            () => ((WindowPattern)app.Window.GetCurrentPattern(WindowPattern.Pattern)).Current.WindowVisualState == WindowVisualState.Maximized,
+            TimeSpan.FromSeconds(15),
+            "leaving full screen keeps the maximised window");
+
+        await app.OpenSavedInNewTabAsync("ssh");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the SSH tab connects");
+        (menu, _, _) = await TabMenuAsync(app);
+        AutomationElement? sshItem = app.Find("TabMenuFullScreen");
+        Assert.IsTrue(sshItem is null || sshItem.Current.IsOffscreen, "an SSH tab has no Full Screen");
+        await CloseTabMenuAsync(app, menu);
+        AppDriver.Click(app.CloseTabButtons()[1]);
+        await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "the SSH tab closes");
+        AppDriver.Click(app.Pills()[0]);
+        await AppDriver.WaitAsync(() => app.PillTitle(0).Length > 0, Short, "the RDP tab is active");
+
+        app.Close();
+        await AppDriver.WaitAsync(() => app.IsShown("ConfirmText"), Short, "the close question");
+        app.ConfirmYes();
+        await AppDriver.WaitAsync(() => app.HasExited, TimeSpan.FromSeconds(5), "the window closes");
+        WindowPlacement saved = WindowPlacement.Load(windowPath)!;
+        Assert.IsTrue(saved.Maximized, "the maximised state is saved");
+        Assert.AreEqual(100, saved.Left, 1, "the normal left is saved");
+        Assert.AreEqual(100, saved.Top, 1, "the normal top is saved");
+        Assert.AreEqual(1280, saved.Width, 1, "the normal width is saved");
+        Assert.AreEqual(840, saved.Height, 1, "the normal height is saved");
+        Assert.IsTrue(saved.RdpStripPinned, "the pin is kept at close");
+    }
+
+    [TestMethod]
+    public async Task Rdp_full_screen_ends_with_the_tab()
+    {
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
+            { "version": 3, "sessions": [
+              { "name": "xrdp", "folder": "", "host": "{{FixtureHost.Address}}", "port": 3390, "user": "sshtest",
+                "auth": "password", "protocol": "rdp", "rdp": {} } ] }
+            """);
+        AppDriver.SavePasswordFor(_directory, $"rdp:sshtest@{FixtureHost.Address}:3390", Password);
+        WindowPlacement.Save(new WindowPlacement(100, 100, 1280, 840, false), Path.Combine(_directory, "window.json"));
+        await using AppDriver app = await StartAsync();
+        await OpenSavedSessionAsync(app, "xrdp");
+        try
+        {
+            await app.AnswerRdpCertificateAsync(TimeSpan.FromSeconds(5));
+        }
+        catch (TimeoutException)
+        {
+        }
+
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected · rdp · ", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(30),
+            "the RDP session connects");
+        if (app.IsShown("ConfirmText") && app.Text("ConfirmText").Contains("clipboard shared", StringComparison.Ordinal))
+        {
+            await app.EscapeAsync();
+        }
+
+        Rect before = app.Window.Current.BoundingRectangle;
+        Rect monitor = MonitorPixels(app);
+        (IntPtr menu, _, _) = await TabMenuAsync(app);
+        AppDriver.Click(await app.WaitMenuItemAsync("Full Screen", Short));
+        await AppDriver.WaitAsync(() => SameRect(app.Window.Current.BoundingRectangle, monitor, 1), TimeSpan.FromSeconds(15), "the window covers the monitor");
+
+        ((WindowPattern)app.Window.GetCurrentPattern(WindowPattern.Pattern)).SetWindowVisualState(WindowVisualState.Minimized);
+        ((WindowPattern)app.Window.GetCurrentPattern(WindowPattern.Pattern)).SetWindowVisualState(WindowVisualState.Normal);
+        await AppDriver.WaitAsync(() => SameRect(app.Window.Current.BoundingRectangle, before, 1), TimeSpan.FromSeconds(15), "minimising leaves full screen");
+        Assert.IsTrue(app.IsShown("DrawerButton"), "the header is back after minimising");
+        Assert.IsTrue(app.IsShown("StatusLine"), "the status line is back after minimising");
+
+        (menu, _, _) = await TabMenuAsync(app);
+        AppDriver.Click(await app.WaitMenuItemAsync("Full Screen", Short));
+        await AppDriver.WaitAsync(() => SameRect(app.Window.Current.BoundingRectangle, monitor, 1), TimeSpan.FromSeconds(15), "full screen again");
+
+        var watch = Stopwatch.StartNew();
+        TimeSpan nextLogOff = TimeSpan.Zero;
+        while (watch.Elapsed < TimeSpan.FromSeconds(20))
+        {
+            app.AnswerRdpCertificateIfShown();
+            if (app.IsShown("StatusReconnect") && app.Text("StatusLine").StartsWith("disconnected · ", StringComparison.Ordinal))
+            {
+                break;
+            }
+
+            if (watch.Elapsed >= nextLogOff)
+            {
+                Note($"rdp_end.sh at {watch.Elapsed.TotalSeconds:0.0}s: {Fixture("rdp_end.sh").Trim()}");
+                nextLogOff = watch.Elapsed + TimeSpan.FromSeconds(2);
+            }
+
+            await Task.Delay(200);
+        }
+
+        await AppDriver.WaitAsync(() => SameRect(app.Window.Current.BoundingRectangle, before, 1), TimeSpan.FromSeconds(15), "the tab's end leaves full screen");
+        Assert.IsTrue(app.IsShown("RdpEndedCard"), "the ended card is shown");
+        Assert.IsTrue(app.IsShown("RdpReconnectButton"), "its Reconnect is shown");
+        Assert.IsFalse(app.IsShown("RdpStrip"), "the strip is gone");
+    }
+
+    [TestMethod]
     public async Task A_deleted_session_can_be_brought_back()
     {
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
@@ -13307,4 +13498,44 @@ public sealed partial class AcceptanceTests
         Assert.IsTrue(smallest.Width >= (900 * scale) - 1, $"the smallest width is 900 DIP: {smallest}");
         Assert.IsTrue(smallest.Height >= (520 * scale) - 1, $"the smallest height is 520 DIP: {smallest}");
     }
+
+    private struct FullScreenRect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    private struct FullScreenMonitor
+    {
+        public int Size;
+        public FullScreenRect Monitor;
+        public FullScreenRect Work;
+        public uint Flags;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetMonitorInfo(IntPtr monitor, ref FullScreenMonitor info);
+
+    private static Rect MonitorPixels(AppDriver app)
+    {
+        IntPtr monitor = MonitorFromWindow(new IntPtr(app.Window.Current.NativeWindowHandle), 2);
+        var info = new FullScreenMonitor { Size = Marshal.SizeOf<FullScreenMonitor>() };
+        if (monitor != IntPtr.Zero && GetMonitorInfo(monitor, ref info))
+        {
+            return new Rect(info.Monitor.Left, info.Monitor.Top, info.Monitor.Right - info.Monitor.Left, info.Monitor.Bottom - info.Monitor.Top);
+        }
+
+        throw new AssertFailedException("cannot read the window's monitor");
+    }
+
+    private static bool SameRect(Rect first, Rect second, double tolerance) =>
+        Math.Abs(first.Left - second.Left) <= tolerance &&
+        Math.Abs(first.Top - second.Top) <= tolerance &&
+        Math.Abs(first.Width - second.Width) <= tolerance &&
+        Math.Abs(first.Height - second.Height) <= tolerance;
 }
