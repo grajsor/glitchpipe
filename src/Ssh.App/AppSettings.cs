@@ -105,6 +105,9 @@ public sealed record AppSettings
     /// <summary>A paste with a line break opens the paste box to edit it first.</summary>
     public bool EditMultiLinePaste { get; init; } = true;
 
+    /// <summary>A program on the server may set the clipboard (OSC 52); off by default (PLAN.md 6).</summary>
+    public bool ServerSetsClipboard { get; init; }
+
     /// <summary>What a tab pill says: the saved session's name by default (<see cref="TabTitles"/>).</summary>
     public TabTitleMode TabTitle { get; init; } = TabTitleMode.Name;
 

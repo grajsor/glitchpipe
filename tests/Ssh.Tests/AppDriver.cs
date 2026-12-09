@@ -517,6 +517,7 @@ internal sealed class AppDriver : IAsyncDisposable
         ["ClickDriftField"] = "SettingsPageTerminal",
         ["RightClickPastesCheck"] = "SettingsPageTerminal",
         ["EditMultiLinePasteCheck"] = "SettingsPageTerminal",
+        ["ServerSetsClipboardCheck"] = "SettingsPageTerminal",
         ["ScrollbackLinesField"] = "SettingsPageTerminal",
         ["ScrollToBottomOnInputCheck"] = "SettingsPageTerminal",
         ["BellCombo"] = "SettingsPageTerminal",

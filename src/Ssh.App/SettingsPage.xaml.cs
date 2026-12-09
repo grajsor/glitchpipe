@@ -186,6 +186,7 @@ public partial class SettingsPage : UserControl
         ClickDriftField.Text = settings.ClickDriftPixels.ToString(CultureInfo.InvariantCulture);
         RightClickPastesCheck.IsChecked = settings.RightClickPastes;
         EditMultiLinePasteCheck.IsChecked = settings.EditMultiLinePaste;
+        ServerSetsClipboardCheck.IsChecked = settings.ServerSetsClipboard;
         LogFolderField.Text = settings.LogFolder;
         LogTimestampsCheck.IsChecked = settings.LogTimestamps;
         ReopenTabsCheck.IsChecked = settings.ReopenTabs;
@@ -298,6 +299,7 @@ public partial class SettingsPage : UserControl
             AgentForwarding = AgentForwardingCheck.IsChecked == true,
             RightClickPastes = RightClickPastesCheck.IsChecked == true,
             EditMultiLinePaste = EditMultiLinePasteCheck.IsChecked == true,
+            ServerSetsClipboard = ServerSetsClipboardCheck.IsChecked == true,
             TabTitle = TabTitleCombo.SelectedIndex >= 0 ? (TabTitleMode)TabTitleCombo.SelectedIndex : TabTitleMode.Name,
             TabFont = TabFontCombo.SelectedItem as string ?? AppSettings.DefaultTabFont,
             TabFontWidth = TabFontWidthCombo.SelectedIndex >= 0 ? (TabFontWidth)TabFontWidthCombo.SelectedIndex : TabFontWidth.Condensed,

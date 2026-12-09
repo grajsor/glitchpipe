@@ -1522,6 +1522,7 @@ to `%APPDATA%\ssh\settings.json`:
 | `clickDriftPixels` | 5 | pixels the pointer may move between a press and its release, or a double-click's two presses, and still count as a click; 0–50 |
 | `rightClickPastes` | true | a plain right-click pastes (`Shift`+right-click always does) when nothing is selected; off means only `Shift`+right-click does; a press on a marked selection clears it first |
 | `editMultiLinePaste` | true | a paste with a line break opens the paste box first |
+| `serverSetsClipboard` | false | a program on the server may set the clipboard with OSC 52; off cancels the sequence and the status line says ` · clipboard write blocked` (6) |
 | `scrollbackLines` | 10,000 | history lines for terminals created after saving; 1,000–32,000 (the control keeps 32,767 rows including the visible ones), open tabs keep theirs; a stored larger value loads as 32,000 |
 | `scrollToBottomOnInput` | true | a typed key or a paste jumps to the bottom; applies to every tab at once |
 
@@ -1668,11 +1669,18 @@ the defaults; a bad one, as above.
   text Enter adds a line and `Ctrl+Enter` pastes. A click in the terminal,
   another tab or the window losing focus cancels it too. It is a popup, so it
   can sit over the native terminal.
+- **The server may not set the clipboard** (OSC 52) unless Settings' `let the
+  server set the clipboard` (`serverSetsClipboard`) is on: the app follows the
+  server's output as the control's parser does (`ClipboardGuard`) and puts CAN
+  in place of the `;` that makes a sequence an OSC 52, so the control cancels
+  it; the rest of that sequence is dropped and every other byte reaches the
+  control as it came. The status line then warns ` · clipboard write blocked`
+  until the next connection or until the setting is turned on.
 - **Mouse** is reported to programs that ask (tmux, vim, htop), SGR or
   legacy encoding.
 - **Status line:** `connected · <host>`, or `<host>:<port>` when the port is
   not 22, then any warnings (`env not accepted`, `fwd failed`, agent/X11
-  refused, an exposed forward), then details (`zlib`, active forwards, the
+  refused, an exposed forward, `clipboard write blocked`), then details (`zlib`, active forwards, the
   `via jump`/`via proxy` wording, `logging`). The `ToolTip` and UI Automation
   `HelpText` add the key exchange, cipher, host-key algorithm with the **full**
   fingerprint, terminal type and grid size, then the refusal reasons; the

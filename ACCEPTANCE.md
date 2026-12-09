@@ -31,7 +31,7 @@ never starts (a locked desktop, where posted mouse input does not reach the
 app) is skipped (Inconclusive, with the reason). Once a drag starts, it is
 checked in full. The drags are on the "By hand" list either way.
 
-The whole suite is 1,082 tests (846 unit and live, 221 acceptance, 15 Windows
+The whole suite is 1,083 tests (847 unit and live, 221 acceptance, 15 Windows
 RDP); `-Full` runs the 221 acceptance ones.
 
 Without `SSH_ACCEPTANCE=1` they are skipped, so a plain `dotnet test` never
@@ -181,7 +181,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | The dialog centres over the owner's real window rectangle, including a maximized owner, and the title is shown once (the form's own heading is hidden in the dialog) | `LayoutTests.The_form_is_a_dialog_over_the_window` |
 | A maximized window stops at the taskbar: its bottom is the work area plus the resize border, not under the taskbar, the close button keeps its gap to the work area's edge, and the window cannot be made smaller than 900 × 520 | `The_maximized_window_stops_at_the_taskbar` |
 | Settings is a modal dialog over the window, the connection dialog's width and centred, titled `settings`, with the main window taking no input; Escape closes it without saving; a posted click in the main window leaves it open | `Settings_is_a_dialog_over_the_window` |
-| The Settings form is on the same grid: every value starts at the dialog's value edge, the name/choice/number widths hold, the number fields, the tab width and `Default` end at the value edge, the two copy checkboxes are a checkbox row apart, and no label is clipped; the Keyboard page keeps the dialog's size, its list scrolls, it is on the form grid with `Put back every key` at the value edge, and at its top, middle and bottom every label starts in the label column and is whole, and every key box runs the value column from the value edge to its end | `The_settings_form_lines_up` |
+| The Settings form is on the same grid: every value starts at the dialog's value edge, the name/choice/number widths hold, the number fields, the tab width and `Default` end at the value edge, the two copy checkboxes are a checkbox row apart and the clipboard checkbox a checkbox row below them, and no label is clipped; the Keyboard page keeps the dialog's size, its list scrolls, it is on the form grid with `Put back every key` at the value edge, and at its top, middle and bottom every label starts in the label column and is whole, and every key box runs the value column from the value edge to its end | `The_settings_form_lines_up` |
 | The drawer's filter is a form field's height; its five footer buttons are one height on two rows each sharing a top, the second 6 below the first, with 14 to the drawer's edges and every button inside it | `The_drawer_lines_up` |
 | Import and Export are on the form's grid: the source (name) and folder (choice) start at the sheet's value edge, the export passwords box, its `passwords` label and the note do too, the two passphrase boxes are choice-wide from that edge, and the table header has no bright pixel (no white resize handle) | `Import_and_export_line_up` |
 | The header matches Windows Terminal's tab strip: 40 high (caption 34), the app's icon (24 px, centred in the 40 px header), a tab, `+` and `▾` 32 high on its bottom edge and below the window's top; the first tab at most 14 from the icon and at most 46 from the window's left edge, then `+`, then `▾`, left of the caption buttons, no scroll arrows for one tab; the tab menu opens below the header; on an ended tab `Reconnect` fits 20, sits at the window's bottom and is centred with the status line | `The_bars_are_slim` |
@@ -361,7 +361,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | Item | Test |
 |---|---|
 | The 16 ANSI colours are exact; the 256 cube and grey ramp; a 24-bit gradient without banding | `Ansi_256_and_truecolor_render_exactly` (every cell compared from a window capture) |
-| vim gets `Esc`; less on 200 000 lines; htop and tmux; `Ctrl+C` interrupts; a multi-line paste (paste box) is bracketed; emoji and CJK take two cells; resize reaches `stty size`; `exit` leaves the scrollback readable | `Programs_keys_paste_and_wide_characters` |
+| vim gets `Esc`; less on 200 000 lines; htop and tmux; `Ctrl+C` interrupts; a multi-line paste (paste box) is bracketed; the server's OSC 52 leaves the clipboard alone and the status line says `clipboard write blocked`, and with `let the server set the clipboard` on it sets it and the note goes; emoji and CJK take two cells; resize reaches `stty size`; `exit` leaves the scrollback readable | `Programs_keys_paste_and_wide_characters` |
 | 50 MB stays responsive; nothing is dropped; endless output does not grow memory and `Ctrl+C` lands at once | `A_flood_stays_bounded_and_ctrl_c_is_prompt` |
 | Input is bounded at 8 MiB: a server that stops reading returns promptly, refuses new writes, raises the full message once, and private bytes grow by under 32 MiB | `LiveTests.A_server_that_stops_reading_bounds_the_input`, `InputBacklogTests` |
 | Five tabs with `top`; a hidden tab keeps receiving output; vim survives switching; the server going away closes every tab readably; closing the window asks once with the count | `Five_tabs_and_a_server_going_away` |
@@ -373,6 +373,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | The underline survives Ctrl but goes on `WM_MOUSELEAVE`, on a key, and when the view scrolls | `Hovering_a_link_underlines_it_and_shows_the_hand` |
 | An OSC 8 link shows `<address> · Ctrl+click to open` after half a second, inside the terminal and not over the link; a detected URL shows no tip, nor a link that cannot open (`file:`), which gets no hand either; moving off, leaving or a tab change hides it | `An_osc8_link_says_where_it_goes` |
 | Words end at the delimiters (whitespace always) | `TerminalBridgeTests.Words_split_at_the_delimiters` |
+| The server's OSC 52 gets CAN in place of its `;` and the rest of it is dropped (BEL, ST, CAN or another escape ends it; a leading zero or a stray character in the number is still 52); every other text and sequence passes as the same string; a sequence split anywhere is cut the same; `Reset` goes back to ground | `ClipboardGuardTests.An_osc_52_is_cancelled_and_the_rest_passes` |
 | `Ctrl`+wheel zooms the font (a plain wheel does not) and the server gets the new grid | `Fonts_follow_the_settings_the_session_and_ctrl_wheel` |
 | The cursor blinks only when Windows animation effects are on (the setting is read, never changed) | `Cursor_blink_follows_the_windows_animation_setting` |
 | The window's minimum is 900 × 520 and the form and status line fit; warnings come first, the visible fingerprint is short, and the full line with the full fingerprint is in `HelpText` | `Minimum_window_fits_the_connect_row_and_status_line` |

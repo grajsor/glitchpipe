@@ -1018,6 +1018,37 @@ public sealed partial class AcceptanceTests
             await page.WaitForAsync("q-18");
             Assert.IsTrue(await page.ContainsAsync("p-16"));
 
+            // The server's OSC 52 is blocked by default and says so; Settings lets it through.
+            DataObject? beforeOsc = SnapshotClipboard();
+            try
+            {
+                SetClipboardText("before-osc");
+                await page.RunAsync("printf '\\033]52;c;b3NjNTItcHJvYmUtb2s=\\a'; echo sent-$((20+3))");
+                await page.WaitForAsync("sent-23");
+                await AppDriver.PauseAsync(700); // A negative window: the clipboard must not change.
+                Assert.AreEqual("before-osc", ClipboardText(), "the server's OSC 52 does not reach the clipboard");
+                await AppDriver.WaitAsync(
+                    () => app.Text("StatusLine").Contains("clipboard write blocked", StringComparison.Ordinal),
+                    Short,
+                    "the status line says the clipboard write was blocked");
+
+                await app.OpenSettingsAsync();
+                Toggle(app, "ServerSetsClipboardCheck");
+                app.Invoke("OkSettingsButton");
+                await AppDriver.WaitAsync(() => !app.IsShown("SettingsCard"), Short, "the settings card closes");
+                await page.ClickAsync(5, 2);
+                await page.RunAsync("printf '\\033]52;c;b3NjNTItcHJvYmUtb2s=\\a'; echo sent-$((30+3))");
+                await page.WaitForAsync("sent-33");
+                await AppDriver.WaitAsync(() => ClipboardText() == "osc52-probe-ok", Short, "with the setting on, the server sets the clipboard");
+                Assert.IsFalse(
+                    app.Text("StatusLine").Contains("clipboard write blocked", StringComparison.Ordinal),
+                    "the setting clears the blocked note");
+            }
+            finally
+            {
+                RestoreClipboard(beforeOsc);
+            }
+
             // Wide characters take two cells. Ask the terminal where the cursor
             // ended up (DSR 6): after W, :, A, two cells for the emoji, B, two
             // for the CJK character and C, it must be on column 10.

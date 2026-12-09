@@ -231,6 +231,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private string _titleName = string.Empty;
     private SessionLog? _log;
     private string _logFailure = string.Empty;
+
+    /// <summary>The server tried to set the clipboard on this connection and was refused (PLAN.md 6).</summary>
+    private bool _clipboardBlocked;
     private bool _logWanted;
     private bool _relayingPaste;
     private bool _leftOut;
@@ -326,6 +329,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _bridge.InputWithoutSession += OnInputWithoutSession;
         _bridge.ActivityArrived += OnActivityArrived;
         _bridge.BellRang += OnBellRang;
+        _bridge.ClipboardBlocked += OnClipboardBlocked;
+        _bridge.ServerSetsClipboard = AppSettings.Current.ServerSetsClipboard;
         _bridge.UserInput += OnUserInput;
 
         LoadRecent();
@@ -1261,6 +1266,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         ClearBadge();
         ShowMessage(string.Empty, "Dim");
         SetTitleParts(shared.User, shared.Host);
+        _clipboardBlocked = false;
         UpdateConnectedStatus();
         StartLoginCommands(shared, _loginCommands);
         // The view was added and selected a moment ago; showing the terminal
@@ -2300,6 +2306,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 : AppSettings.Current.WordDelimiters + " ";
             _ = TerminalNative.SetWordDelimiters(_terminal, delimiters);
             _ = TerminalNative.SetSnapOnInput(_terminal, AppSettings.Current.ScrollToBottomOnInput);
+        }
+
+        _bridge.ServerSetsClipboard = AppSettings.Current.ServerSetsClipboard;
+        if (AppSettings.Current.ServerSetsClipboard && _clipboardBlocked)
+        {
+            _clipboardBlocked = false;
+            UpdateConnectedStatus();
         }
 
         UpdateAgentForwardingState();
@@ -3687,6 +3700,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         AddRecent(target);
         _logWanted = LogCheck.IsChecked == true;
         _logFailure = string.Empty;
+        _clipboardBlocked = false;
         StartLogIfWanted();
         UpdateConnectedStatus();
         TabForwardsChanged?.Invoke();
@@ -6621,6 +6635,29 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     }
 
     /// <summary>
+    /// The session's reader thread says a chunk carried an OSC 52 that was
+    /// cancelled: the status line says so once per connection (PLAN.md 6).
+    /// </summary>
+    private void OnClipboardBlocked()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Normal, () =>
+        {
+            if (_disposed || _clipboardBlocked)
+            {
+                return;
+            }
+
+            _clipboardBlocked = true;
+            UpdateConnectedStatus();
+        });
+    }
+
+    /// <summary>
     /// The session's reader thread says a chunk carried a bell. The setting's
     /// actions and the mark run on the UI thread; the reader thread only queues
     /// one item per ringing chunk (PLAN.md 6 "Output path").
@@ -7058,7 +7095,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             (_forwardAgentAsked && !session.AgentForwarded ? " · agent forwarding refused" : string.Empty) +
             (_x11Asked is not null && !session.X11Forwarded ? " · X11 forwarding refused" : string.Empty) +
             (_inputToTabs > 0 ? $" · input to {_inputToTabs} tabs" : string.Empty) +
-            (_logFailure.Length > 0 ? $" · log not written: {_logFailure}" : string.Empty);
+            (_logFailure.Length > 0 ? $" · log not written: {_logFailure}" : string.Empty) +
+            (_clipboardBlocked ? " · clipboard write blocked" : string.Empty);
         string details =
             (session.AgentForwarded && !session.AgentForwardedAllKeys
                 ? session.AgentForwardedHasKey ? " · agent forwarded · 1 key" : " · agent forwarded · no key"
