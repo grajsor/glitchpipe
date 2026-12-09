@@ -912,6 +912,22 @@ public partial class MainWindow : Window
     {
         CloseDrawer();
         var view = new SessionView { OwnerWindow = this };
+        view.FullScreenRequested += on =>
+        {
+            if (!ReferenceEquals(view, _active))
+            {
+                return;
+            }
+
+            if (on)
+            {
+                EnterFullScreen();
+            }
+            else
+            {
+                LeaveFullScreen();
+            }
+        };
         RegisterTab(view);
 
         if (launcher)

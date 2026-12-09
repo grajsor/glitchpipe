@@ -935,7 +935,13 @@ after it leaves, stays while pinned (`rdpStripPinned` in `window.json`) and
 hides while the window is not the active one. Full screen ends by itself when
 the tab ends, another tab is selected, a question or a dialog needs the user,
 or the window is minimised; it stays while the control reconnects. After
-leaving, the window is where it was, maximised if it was. Never remembered.
+leaving, the window is where it was, maximised if it was. Never remembered. Ctrl+Alt+Break enters and leaves full screen while the
+remote desktop has the keyboard: the control is set to
+`ContainerHandledFullScreen` (173) with no connection bar, so the key raises
+`OnRequestGoFullScreen` (DISPID 8) and the app covers the monitor (measured on
+the fixture, 2026-12-09). `keys = fullScreen` keeps today's sentence: setting
+`FullScreen` (104) raised only `OnRequestLeaveFullScreen` (9), not 5/6, so it is
+not safe.
   The append is synchronous on the thread that raises the event; this is the
   one intentional exception to the no-blocking-I/O rule, for an opt-in
   diagnostic path only.

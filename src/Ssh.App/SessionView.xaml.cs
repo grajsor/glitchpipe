@@ -4360,6 +4360,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         view.LogonAssumed += OnRdpLogonAssumed;
         RdpView? previous = _rdpView;
         _rdpView = view;
+        view.FullScreenRequested += on => FullScreenRequested?.Invoke(on);
         ShowRdpSurface(view);
         previous?.Dispose();
         PasswordField.Clear();
@@ -7266,6 +7267,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     /// <summary>Full screen has no status line: the strip carries it instead.</summary>
     internal void SetFullScreen(bool on) => StatusBar.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
+
+    internal event Action<bool>? FullScreenRequested;
 
     internal void FocusFullScreenDesktop()
     {

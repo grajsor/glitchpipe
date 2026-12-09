@@ -158,6 +158,8 @@ public sealed class RdpControl : AxHost
         dynamic ocx = Ocx();
         dynamic advanced = ocx.AdvancedSettings9;
         dynamic secured = ocx.SecuredSettings3;
+        advanced.ContainerHandledFullScreen = 1;
+        advanced.DisplayConnectionBar = false;
 
         ocx.Server = connection.Server;
         advanced.RDPPort = connection.Port;
@@ -350,6 +352,8 @@ public sealed class RdpControl : AxHost
             ["RedirectSmartCards"] = (bool)advanced.RedirectSmartCards,
             ["AudioRedirectionMode"] = ToInt(advanced.AudioRedirectionMode),
             ["KeyboardHookMode"] = ToInt(secured.KeyboardHookMode),
+            ["ContainerHandledFullScreen"] = ToInt(advanced.ContainerHandledFullScreen),
+            ["DisplayConnectionBar"] = (bool)advanced.DisplayConnectionBar,
             ["EnableCredSspSupport"] = (bool)advanced.EnableCredSspSupport,
             ["AuthenticationLevel"] = ToInt(advanced.AuthenticationLevel),
             ["EnableAutoReconnect"] = (bool)advanced.EnableAutoReconnect,
