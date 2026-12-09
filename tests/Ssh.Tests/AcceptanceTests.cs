@@ -4744,8 +4744,10 @@ public sealed partial class AcceptanceTests
         CollectionAssert.AreEqual(Wake.MagicPacket("9c:6b:00:86:08:9e"), received.Buffer, "the magic packet for the session's MAC");
         Assert.AreEqual(0, app.SshConnects(sleepy), "no connection before the port answers");
 
+        // Greyed, not hidden: the menu keeps its items whatever the tab's state (PLAN.md 7).
         (IntPtr waking, _, string[] wakingItems) = await TabMenuAsync(app);
-        CollectionAssert.DoesNotContain(wakingItems, "Edit Session…", "a tab still connecting has no Edit Session");
+        CollectionAssert.Contains(wakingItems, "Edit Session…", "the menu keeps Edit Session");
+        Assert.IsFalse((await app.WaitMenuItemAsync("Edit Session…", Short)).Current.IsEnabled, "a tab still connecting has Edit Session greyed");
         await CloseTabMenuAsync(app, waking);
 
         // The host wakes: the relay starts listening on its port.
@@ -4951,7 +4953,12 @@ public sealed partial class AcceptanceTests
         }));
 
         await using AppDriver app = await StartAsync();
-        await AppDriver.WaitAsync(() => app.Pills().Length == 3, Short, "three startup tabs");
+        // The start selects its right-most tab once every terminal is made: a
+        // click before that is undone by it (nightly 319).
+        await AppDriver.WaitAsync(
+            () => app.Pills().Length == 3 && app.Pills()[2].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal),
+            Short,
+            "three startup tabs, the right-most selected");
         AppDriver.Click(app.Pills()[1]);
         await AppDriver.WaitAsync(() => app.Pills()[1].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal), Short, "the second tab selected");
 
