@@ -37,6 +37,11 @@ public static class FullScreenStrip
             return true;
         }
 
+        if (sinceEntered < ShownOnEnter)
+        {
+            return true; // the first three seconds are not cut short by the linger
+        }
+
         if (onBarFor is { } onIt)
         {
             return wasShown || onIt >= Dwell;
@@ -47,6 +52,6 @@ public static class FullScreenStrip
             return awayFor is not { } away || away < Linger;
         }
 
-        return sinceEntered < ShownOnEnter;
+        return false;
     }
 }

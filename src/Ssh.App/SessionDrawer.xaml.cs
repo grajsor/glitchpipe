@@ -121,6 +121,16 @@ public partial class SessionDrawer : UserControl
         {
             DrawerFilter.Focus();
             DrawerFilter.SelectAll();
+
+            // A native terminal that had the keyboard can take WPF's focus
+            // back once it has lost Win32's; ask again when things are idle.
+            _ = Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, () =>
+            {
+                if (IsVisible && !IsKeyboardFocusWithin)
+                {
+                    _ = Keyboard.Focus(DrawerFilter);
+                }
+            });
         });
 
     private string SelectedFolder => DrawerTree.SelectedItem is SessionTreeRow row ? row.Folder : string.Empty;

@@ -2906,6 +2906,15 @@ public partial class MainWindow : Window
             return true;
         }
 
+        // The drawer is open but the key came through the window: the keyboard
+        // stayed with the tab (seen when Shift+Tab opened it from a terminal).
+        if (!inForm && e.Key == Key.Escape && _drawer.IsOpen && !_drawerContent.IsKeyboardFocusWithin)
+        {
+            e.Handled = true;
+            CloseDrawer();
+            return true;
+        }
+
         // Every key below is the Keyboard page's (PLAN.md 5); copy, paste and
         // zoom are the terminal's to act on (SessionView).
         KeyMap keys = AppSettings.Current.KeyMap;

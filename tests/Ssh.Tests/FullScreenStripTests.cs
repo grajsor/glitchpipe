@@ -29,6 +29,8 @@ public sealed class FullScreenStripTests
         Assert.IsTrue(FullScreenStrip.Shown(false, true, T(60_000), null, null), "pinned");
         Assert.IsTrue(FullScreenStrip.Shown(false, false, T(2_999), null, null), "three seconds on entering");
         Assert.IsFalse(FullScreenStrip.Shown(false, false, T(3_000), null, null), "then hidden");
+        Assert.IsTrue(FullScreenStrip.Shown(true, false, T(1_500), null, T(1_400)), "the linger does not hide it inside its first three seconds");
+        Assert.IsFalse(FullScreenStrip.Shown(true, false, T(3_000), null, T(2_900)), "and it goes at three seconds with the pointer away");
         Assert.IsFalse(FullScreenStrip.Shown(false, false, T(9_000), T(299), null), "300 ms of rest");
         Assert.IsTrue(FullScreenStrip.Shown(false, false, T(9_000), T(300), null), "after the dwell");
         Assert.IsTrue(FullScreenStrip.Shown(true, false, T(9_000), T(10), null), "still on it");
