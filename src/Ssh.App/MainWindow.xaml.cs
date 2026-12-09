@@ -1288,7 +1288,6 @@ public partial class MainWindow : Window
         _fullScreenTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
         _fullScreenTimer.Tick += (_, _) => FullScreenTick();
         _fullScreenTimer.Start();
-        RdpTrace.Write($"full-screen entered pinned={_rdpStripPinned} active={IsActive}");
         view.FocusFullScreenDesktop();
     }
 
@@ -1396,11 +1395,6 @@ public partial class MainWindow : Window
             now - _fullScreenEnteredAt,
             _stripOnSince is { } on ? now - on : null,
             _stripAwaySince is { } away ? now - away : null);
-        if (shown != RdpStripPopup.IsOpen)
-        {
-            RdpTrace.Write($"strip {shown} active={IsActive} pinned={_rdpStripPinned} entered={now - _fullScreenEnteredAt}");
-        }
-
         if (shown)
         {
             if (!RdpStripPopup.IsOpen)
