@@ -928,8 +928,12 @@ reconnecting the jump); cancelling the target's login closes it.
   **not** `enter-full-screen`/`leave-full-screen`, made no new window class,
   changed no size and threw nothing (**FULLSCREEN-PROPERTY = no 5/6, no
   disturbance**).
-- **Measured against Windows 11:** not measured (no Windows host on this
-  machine); HOTKEY's Windows-host leg is OPEN.
+- **Measured against Windows 11 (2026-12-09):** the trace shows
+  `request-go-full-screen` on the first Ctrl+Alt+Break and
+  `request-leave-full-screen` on the second, with the window covering the
+  monitor and the remote desktop resized in place to the monitor's size
+  (rounded to 4) and back; HOTKEY = works on the Windows host, and
+  `ContainerHandledFullScreen` carries the request.
 
 **Full screen:** entered from the tab menu's `Full Screen` on a connected RDP
 tab or the `fullScreen` key (no default); the window covers the whole monitor

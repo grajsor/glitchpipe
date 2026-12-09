@@ -31,7 +31,7 @@ never starts (a locked desktop, where posted mouse input does not reach the
 app) is skipped (Inconclusive, with the reason). Once a drag starts, it is
 checked in full. The drags are on the "By hand" list either way.
 
-The whole suite is 1,106 tests (861 unit and live, 230 acceptance, 15 Windows
+The whole suite is 1,108 tests (861 unit and live, 230 acceptance, 17 Windows
 RDP); `-Full` runs the 230 acceptance ones.
 
 Without `SSH_ACCEPTANCE=1` they are skipped, so a plain `dotnet test` never
@@ -221,8 +221,11 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | The block and box-drawing glyphs reach their cell's edges at 100 %, 125 % and 150 % with whole-pixel shapes, shades carry 0.25/0.5/0.75 opacity, and every U+2500–256C/U+2580–2593 shape stays inside its cell | `BlockGlyphsTests.Blocks_and_lines_reach_their_cells_edges` |
 | A sessions file that does not load offers `Use Backup` when the backup loads; it keeps the bad file as `sessions.json.bad`, the backup becomes the file, and the message says so | `A_bad_sessions_file_offers_its_backup` |
 | Every save keeps the file before it as `sessions.json.bak`, and a file that did not load is never kept as the backup | `SavedSessionStoreTests.Every_save_keeps_the_file_before_it`, `SavedSessionStoreTests.A_backup_replaces_a_file_that_does_not_load` |
+| `keys = full screen`: the Windows key reaches the remote desktop only in full screen | by hand |
 | Full Screen on a connected RDP tab covers the monitor (window, remote surface, remote size rounded to 4), hides the header and status line, shows the 520 × 28 strip with title/status/pin/exit, exits back to the same bounds and remote size, survives a maximised round trip, is absent for an SSH tab, and closing in full screen saves the normal bounds and `Maximized`/`RdpStripPinned` | `Rdp_full_screen_covers_the_monitor_and_the_strip_leaves_it` |
 | Full screen leaves on minimise (back to the same bounds) and on the remote session ending (the ended card and its Reconnect, no strip) | `Rdp_full_screen_ends_with_the_tab` |
+| Full Screen on the Windows host resizes the remote desktop in place to the monitor (rounded to 4) and back, with no reconnect | `Full_screen_resizes_the_remote_desktop_to_the_monitor` |
+| Ctrl+Alt+Break into the remote desktop enters the monitor-sized full screen, and a second press leaves it; the trace has both requests | `The_full_screen_hotkey_asks_the_app` |
 | With `reopenTabs` off and tabs in `tabs.json`, the crash notice says `N tabs were open` (`1 tab was open`) with `Reopen N Tabs` (`Reopen 1 Tab`) and `Open Folder`, no Cancel; Reopen opens each recorded tab once, to the right of the start's own, and no empty form; the same report is offered once | `A_crash_offers_to_reopen_its_tabs`, `CrashReportTests.The_notice_counts_the_tabs_that_were_open` |
 | An export with more than 1,000,000 PBKDF2 iterations is refused before deriving; exactly 1,000,000 still decrypts | `An_iteration_count_over_the_ceiling_is_refused_before_deriving`, `The_ceiling_itself_still_decrypts` |
 | Scrollback defaults to 10,000, refuses 999 and 32,001 with the exact message, accepts 1,000/32,000, a stored 50,000 or 100,000 loads as 32,000 with the other settings kept, and a new tab keeps only its 2,000-line tail while an old tab keeps 10,000 | `Scrollback_defaults_to_ten_thousand_and_has_bounds`, `A_stored_scrollback_above_the_cap_loads_as_the_cap`, `Scrollback_round_trips_and_absent_means_ten_thousand`, `The_scrollback_follows_the_setting` |
@@ -457,7 +460,6 @@ keep your own `known_hosts` untouched, start the exe with
 - [ ] **Settings → Startup with real sessions:** move one up, OK, restart: the tabs open in the new order and the last one is active.
 - [ ] **A reopened typed tab** (reopen on, a typed user@host tab open at close): it comes back as its filled-in form, and Connect asks for what it needs. The fixture has no key for a typed target, so this is checked by hand.
 - [ ] **The viewer and Alt+Tab:** with a file viewed, Alt+Tab to another app: the viewer is not above it, and is back with the window.
-- [ ] **Ctrl+Alt+Break:** with the remote desktop's keyboard, it enters full screen and leaves it again.
 - [ ] **The full-screen strip:** the strip appears from the top edge's middle on entering and hides again; full screen covers the taskbar; on a second monitor with another scale the strip is centred on that monitor.
 - [ ] **A scene `.nfo` in the viewer:** its block art shows with no gaps at 100 %, 125 % and 150 %, and the block and box characters reach their cells' edges (the tests cover the geometry, the drawing needs the eye).
 - [ ] **`printf '\a'` in the active tab:** the tab flashes white over the terminal for about 120 ms, and a background tab that rings shows the bell mark on its pill.
