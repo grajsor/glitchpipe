@@ -2447,6 +2447,114 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task The_viewer_lines_up()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 5,
+            folders = Array.Empty<string>(),
+            sessions = new object[]
+            {
+                new { name = "modern", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+            },
+        }));
+        string local = Path.Combine(_directory, "files", "target");
+        Directory.CreateDirectory(local);
+        Directory.CreateDirectory(Path.Combine(local, "folder"));
+        File.WriteAllBytes(Path.Combine(local, "art.nfo"), [0xDB, 0xDB, 0xB2, 0xB1, 0xB0, 0x20, 0xC4, 0xC4, 0x0D, 0x0A, 0x73, 0x63, 0x65, 0x6E, 0x65, 0x0D, 0x0A]);
+        File.WriteAllText(Path.Combine(local, "here.txt"), "local-ok");
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("modern");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        Term page = await app.ActiveTerminalAsync();
+        string remote = $"/tmp/acc-view-{Guid.NewGuid():N}";
+        await page.RunAsync($"mkdir -p '{remote}'");
+        try
+        {
+            await OpenFilesTabAsync(app);
+            app.Resize(900, 520);
+            app.SetValue("LocalPath", local);
+            app.Get("LocalPath").SetFocus();
+            await app.KeyAsync(0x0D);
+            await AppDriver.WaitAsync(() => app.Value("LocalPath") == local, Short, "the local folder");
+            app.SetValue("RemotePath", remote);
+            app.Get("RemotePath").SetFocus();
+            await app.KeyAsync(0x0D);
+            await AppDriver.WaitAsync(() => app.Value("RemotePath") == remote, Short, "the server's folder");
+            await WaitRowAsync(app, "LocalFiles", "art.nfo");
+            Rect localList = app.Get("LocalPane").Current.BoundingRectangle;
+            Rect remoteList = app.Get("RemotePane").Current.BoundingRectangle;
+            double scale = GetDpiForWindow(new IntPtr(app.Window.Current.NativeWindowHandle)) / 96.0;
+
+            SelectRow(app, "LocalFiles", "art.nfo");
+            await app.KeyAsync(0x72);
+            await AppDriver.WaitAsync(() => app.IsShown("ViewerText"), Short, "the viewer");
+            Assert.AreEqual("██▓▒░ ──\nscene", app.Value("ViewerText"), "the cp437 art and its line");
+            Assert.AreEqual($"art.nfo · {FileText.Size(17)} · 100 % · cp437 · wrap off", app.Text("StatusLine"), "the viewer's status");
+            Assert.AreEqual("Esc Close", app.Get("ViewerClose").Current.Name);
+            Assert.AreEqual("W Wrap", app.Get("ViewerWrap").Current.Name);
+            Assert.AreEqual("E Encoding", app.Get("ViewerEncoding").Current.Name);
+
+            Rect viewer = app.Get("ViewerText").Current.BoundingRectangle;
+            Rect close = app.Get("ViewerClose").Current.BoundingRectangle;
+            Rect wrap = app.Get("ViewerWrap").Current.BoundingRectangle;
+            Rect encoding = app.Get("ViewerEncoding").Current.BoundingRectangle;
+            Rect keys = Rect.Union(Rect.Union(close, wrap), encoding);
+            Rect status = app.Get("StatusLine").Current.BoundingRectangle;
+            Assert.AreEqual(localList.Left, viewer.Left, 1, "the viewer starts where the panes did");
+            Assert.AreEqual(localList.Top, viewer.Top, 1, "and at their top");
+            Assert.AreEqual(remoteList.Right, viewer.Right, 1, "and ends where they did");
+            Assert.AreEqual(keys.Top, viewer.Bottom, 1, "its bottom is the key row's top");
+            Assert.IsTrue(
+                viewer.Left <= localList.Left + 1 && viewer.Top <= localList.Top + 1 &&
+                viewer.Right >= remoteList.Right - 1 && viewer.Bottom > localList.Bottom,
+                $"the viewer covers the panes: {viewer} over {localList}/{remoteList}");
+            Assert.AreEqual(24 * scale, keys.Height, 1, "the key row is 24");
+            Assert.IsTrue(keys.Bottom <= status.Top + 1, $"the key row ends above the status: {keys} vs {status}");
+            Assert.AreEqual(close.Top, wrap.Top, 1, "the three buttons share a row");
+            Assert.AreEqual(wrap.Top, encoding.Top, 1);
+            Assert.IsTrue(wrap.Left - close.Right >= (8 * scale) - 1, "8 px after Close");
+            Assert.IsTrue(encoding.Left - wrap.Right >= (8 * scale) - 1, "8 px after Wrap");
+            Assert.IsTrue(close.Left - localList.Left <= (6 * scale) + 1, "the first is 6 px from the tab's left");
+            Rect window = app.Window.Current.BoundingRectangle;
+            foreach (Rect button in new[] { close, wrap, encoding })
+            {
+                Assert.IsTrue(button.Left >= window.Left && button.Right <= window.Right && button.Top >= window.Top && button.Bottom <= window.Bottom, $"the button is in the window: {button} in {window}");
+            }
+
+            await app.KeyAsync(0x1B);
+            await AppDriver.WaitAsync(() => !app.IsShown("ViewerText"), Short, "Escape closes the viewer");
+            await AppDriver.WaitAsync(() => app.Find("LocalFiles") is not null, Short, "the panes are reachable again");
+            Assert.IsTrue(app.IsShown("RemoteFiles"), "the panes are back");
+            Assert.IsTrue(IsSelected(app, "LocalFiles", "art.nfo"), "the selection stays");
+            await AppDriver.WaitAsync(() => app.Get("LocalFiles").Current.HasKeyboardFocus, Short, "this PC's pane has the keyboard");
+
+            SelectRow(app, "LocalFiles", "here.txt");
+            await app.KeyAsync(0x72);
+            await AppDriver.WaitAsync(() => app.IsShown("ViewerText"), Short, "the second viewer");
+            Assert.AreEqual("local-ok", app.Value("ViewerText"));
+            await app.KeyAsync(0x51);
+            await AppDriver.WaitAsync(() => !app.IsShown("ViewerText"), Short, "Q closes it");
+
+            SelectRow(app, "LocalFiles", "folder\\");
+            await app.KeyAsync(0x72);
+            await AppDriver.WaitAsync(() => VisibleStatus(app) == "only a file can be viewed", Short, "a folder is not viewed");
+
+            SelectRow(app, "LocalFiles", "art.nfo");
+            await app.OpenContextMenuAsync(Row(app, "LocalFiles", "art.nfo"));
+            AppDriver.Click(await app.WaitMenuItemAsync("View", Short));
+            await AppDriver.WaitAsync(() => app.IsShown("ViewerText"), Short, "the row menu's View");
+            await app.KeyAsync(0x72);
+            await AppDriver.WaitAsync(() => !app.IsShown("ViewerText"), Short, "F3 closes it");
+        }
+        finally
+        {
+            await page.RunAsync($"rm -rf '{remote}'");
+        }
+    }
+
+    [TestMethod]
     public async Task A_deleted_session_can_be_brought_back()
     {
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());

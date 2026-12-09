@@ -102,7 +102,17 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         // The key row wraps at the tab's width. Not bound to the bar's width:
         // a bar wider than the tab is laid out at its own width, so the row
         // would never wrap once its keys made it wide.
-        SizeChanged += (_, e) => KeyRow.MaxWidth = Math.Max(0, e.NewSize.Width - KeyBar.Margin.Left - KeyBar.Margin.Right);
+        SizeChanged += (_, e) =>
+        {
+            KeyRow.MaxWidth = Math.Max(0, e.NewSize.Width - KeyBar.Margin.Left - KeyBar.Margin.Right);
+            if (_viewerOpen)
+            {
+                ShowViewerPopup();
+        LocalPane.Visibility = Visibility.Collapsed;
+        RemotePane.Visibility = Visibility.Collapsed;
+        KeyBar.Visibility = Visibility.Collapsed;
+            }
+        };
         NameField.KeyDown += NameField_KeyDown;
         NameField.LostKeyboardFocus += NameField_LostKeyboardFocus;
         StopButton.Click += (_, _) => StopOrClear();
@@ -1022,11 +1032,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     {
         _viewerOpen = true;
         _viewerPane = pane;
-        LocalPane.Visibility = Visibility.Hidden;
-        RemotePane.Visibility = Visibility.Hidden;
-        KeyBar.Visibility = Visibility.Hidden;
-        Console.Visibility = Visibility.Hidden;
-        ViewerArea.Visibility = Visibility.Visible;
+        ShowViewerPopup();
         Viewer.StatusChanged += OnViewerStatus;
         Viewer.Failed += OnViewerFailed;
         try
@@ -1070,16 +1076,55 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         Viewer.StatusChanged -= OnViewerStatus;
         Viewer.Failed -= OnViewerFailed;
         Viewer.Close();
-        ViewerArea.Visibility = Visibility.Collapsed;
+        ViewerPopup.IsOpen = false;
+        ViewerArea.Visibility = Visibility.Visible;
         LocalPane.Visibility = Visibility.Visible;
         RemotePane.Visibility = Visibility.Visible;
         KeyBar.Visibility = Visibility.Visible;
-        Console.Visibility = Visibility.Visible;
         FilePane? pane = _viewerPane;
         _viewerPane = null;
+        void RestoreFocus(object? sender, EventArgs args)
+        {
+            ViewerPopup.Closed -= RestoreFocus;
+            var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(80) };
+            timer.Tick += (_, _) =>
+            {
+                timer.Stop();
+                Window.GetWindow(this)?.Activate();
+                pane?.FocusList();
+            };
+            timer.Start();
+        }
+
+        ViewerPopup.Closed += RestoreFocus;
         UpdateStatus();
-        pane?.FocusList();
-        _ = Focus();
+    }
+
+    private void ShowViewerPopup()
+    {
+        Point status = StatusLine.TranslatePoint(new Point(0, 0), this);
+        ViewerPopup.PlacementTarget = this;
+        ViewerPopup.Placement = System.Windows.Controls.Primitives.PlacementMode.Relative;
+        ViewerPopup.HorizontalOffset = 6;
+        ViewerPopup.VerticalOffset = 4;
+        ViewerPopup.Width = Math.Max(0, ActualWidth - 12);
+        ViewerPopup.Height = Math.Max(0, status.Y - 4);
+        ViewerPopup.IsOpen = true;
+    }
+
+    private void Viewer_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key is Key.Escape or Key.Q || AppSettings.Current.KeyMap.Matches(KeyCommand.FileView, e))
+        {
+            e.Handled = true;
+            CloseViewer();
+            return;
+        }
+
+        if (Viewer.HandleKey(e))
+        {
+            e.Handled = true;
+        }
     }
 
     private void ViewerClose_Click(object sender, RoutedEventArgs e) => CloseViewer();

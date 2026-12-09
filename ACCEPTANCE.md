@@ -31,8 +31,8 @@ never starts (a locked desktop, where posted mouse input does not reach the
 app) is skipped (Inconclusive, with the reason). Once a drag starts, it is
 checked in full. The drags are on the "By hand" list either way.
 
-The whole suite is 1,098 tests (858 unit and live, 225 acceptance, 15 Windows
-RDP); `-Full` runs the 225 acceptance ones.
+The whole suite is 1,099 tests (858 unit and live, 226 acceptance, 15 Windows
+RDP); `-Full` runs the 226 acceptance ones.
 
 Without `SSH_ACCEPTANCE=1` they are skipped, so a plain `dotnet test` never
 opens a window. Each test gets its own `known_hosts`, `sessions.json`,
@@ -212,6 +212,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | The import sheet opens before scanning; an oversized SecureCRT file is skipped with one note | `SecureCRT_skips_an_oversized_file`; sheet-first timing manual/next round |
 | A fatal crash writes one report and exits 3; the next start shows the notice once; no password is in the report; a settings file with a bad value shows the settings notice at the start, is kept as `settings.json.bad`, and the rest of it is in use | `A_crash_writes_a_report_and_the_next_start_says_so`, `CrashReportTests` |
 | A session or a folder delete offers `Undo` in the message line; Undo restores the session in its folder and place, or the folder with its sessions; the saved password stays until the offer ends (then it is removed), and hiding the drawer ends it; a file changed since the delete says `saved sessions changed · nothing to undo` | `A_deleted_session_can_be_brought_back` |
+| F3 on a file in this PC's pane opens the viewer over the panes and the command line; the cp437 art is `██▓▒░ ──`/`scene`, the status names the file, 17 B, 100 %, cp437 and wrap off; its area, its 24 px key row and `Esc Close`/`W Wrap`/`E Encoding` line up; Esc restores the panes, the selection and the pane's keyboard; `local-ok` shows and Q closes; a folder says `only a file can be viewed`; the row menu's View opens it and F3 closes it | `The_viewer_lines_up` |
 | The viewer's encoding comes from the first 64 KiB (BOM, valid UTF-8, `.nfo`/`.diz` 437, else 1252); every cp437 byte has its character; wrap defaults off for `.nfo`/`.diz`; `e` cycles UTF-8 → cp437 → 1252; the status names the file, size, per cent, encoding and wrap | `ViewerTextTests.Code_page_437_has_a_character_for_every_byte`, `ViewerTextTests.The_encoding_is_read_from_the_first_bytes` |
 | Lines end at CR, LF or CRLF (tabs expand, 0x1A in cp437 is `→`), wrap at the column count or break at 4,096 characters, an unfinished line is not shown, and a line start is looked for in the last 64 KiB | `ViewerTextTests.Lines_break_and_wrap_at_an_offset` |
 | The block and box-drawing glyphs reach their cell's edges at 100 %, 125 % and 150 % with whole-pixel shapes, shades carry 0.25/0.5/0.75 opacity, and every U+2500–256C/U+2580–2593 shape stays inside its cell | `BlockGlyphsTests.Blocks_and_lines_reach_their_cells_edges` |
@@ -450,6 +451,7 @@ keep your own `known_hosts` untouched, start the exe with
 - [ ] **A colour scheme change:** with a connected terminal tab and a file tab's command line open, changing Settings → `colours` and pressing OK repaints both at once, without reconnecting; the 16-swatch strip under the row already shows the chosen palette before Save.
 - [ ] **Settings → Startup with real sessions:** move one up, OK, restart: the tabs open in the new order and the last one is active.
 - [ ] **A reopened typed tab** (reopen on, a typed user@host tab open at close): it comes back as its filled-in form, and Connect asks for what it needs. The fixture has no key for a typed target, so this is checked by hand.
+- [ ] **A scene `.nfo` in the viewer:** its block art shows with no gaps at 100 %, 125 % and 150 %, and the block and box characters reach their cells' edges (the tests cover the geometry, the drawing needs the eye).
 - [ ] **`printf '\a'` in the active tab:** the tab flashes white over the terminal for about 120 ms, and a background tab that rings shows the bell mark on its pill.
 - [ ] **`beep` (or `flash and beep`) in Settings:** a bell sounds a short generated tone, not a Windows sound; `off` does neither the flash nor the tone. The tone follows `tone` and `length`, and `Play` sounds them before saving.
 - [ ] **A bell while the app is behind another window:** its taskbar button flashes until the window comes forward.

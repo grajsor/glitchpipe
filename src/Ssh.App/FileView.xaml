@@ -111,19 +111,26 @@
                            Grid.Row="2"
                            automation:AutomationProperties.AutomationId="FilesConsole" />
 
+        <Popup x:Name="ViewerPopup"
+               StaysOpen="True"
+               AllowsTransparency="False"
+               PopupAnimation="None"
+               IsOpen="False">
         <Grid x:Name="ViewerArea"
-              Grid.Row="0"
-              Grid.RowSpan="3"
-              Margin="6,4,6,0"
               Background="{StaticResource Bg}"
-              Visibility="Collapsed">
+              PreviewKeyDown="Viewer_PreviewKeyDown">
             <Grid.RowDefinitions>
                 <RowDefinition Height="*" />
                 <RowDefinition Height="24" />
             </Grid.RowDefinitions>
             <local:FileViewer x:Name="Viewer"
                               automation:AutomationProperties.AutomationId="ViewerText" />
-            <StackPanel x:Name="ViewerKeys" Grid.Row="1" Orientation="Horizontal">
+            <ContentControl x:Name="ViewerKeys"
+                            Grid.Row="1"
+                            HorizontalContentAlignment="Left"
+                            VerticalContentAlignment="Center"
+                            automation:AutomationProperties.AutomationId="ViewerKeys">
+                <StackPanel Orientation="Horizontal">
                 <Button x:Name="ViewerClose"
                         Content="Esc Close"
                         Style="{StaticResource Button.FileKey}"
@@ -144,8 +151,10 @@
                         Click="ViewerEncoding_Click"
                         automation:AutomationProperties.Name="E Encoding"
                         automation:AutomationProperties.AutomationId="ViewerEncoding" />
-            </StackPanel>
+                </StackPanel>
+            </ContentControl>
         </Grid>
+        </Popup>
 
         <TextBlock x:Name="StatusLine"
                    Grid.Row="3"

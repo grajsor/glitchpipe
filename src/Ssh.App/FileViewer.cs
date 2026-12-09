@@ -84,8 +84,7 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         _wrap = ViewerText.WrapByDefault(source.Name);
         _encoding = ViewerEncoding.Utf8;
         await LoadAsync(0).ConfigureAwait(true);
-        InvalidateVisual();
-        RaiseStatus();
+        Rebuild();
         Focus();
     }
 
