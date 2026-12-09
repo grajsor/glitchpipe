@@ -125,6 +125,9 @@ public partial class SessionDrawer : UserControl
 
     private string SelectedFolder => DrawerTree.SelectedItem is SessionTreeRow row ? row.Folder : string.Empty;
 
+    /// <summary>The file or a folder's colour changed: open tabs take it (PLAN.md 4.1).</summary>
+    public event Action? SessionsChanged;
+
     private void ShowRows(bool selectFirst)
     {
         _renamingFolder = string.Empty;
@@ -134,7 +137,12 @@ public partial class SessionDrawer : UserControl
             ? (current.Kind, current.Folder, current.Session?.Name ?? string.Empty)
             : null;
         string filter = DrawerFilter.Text;
-        _rows = SessionTree.Build(_sessions, _store.Folders, filter, _collapsed);
+        _rows = [.. SessionTree.Build(_sessions, _store.Folders, filter, _collapsed)
+            .Select(row => row.Kind == SessionTreeRowKind.Session && row.Session is { } session
+                ? row with { Colour = _store.ColourOf(session) }
+                : row.Kind == SessionTreeRowKind.Folder && _store.FolderColours.TryGetValue(row.Folder, out string? folderColour)
+                    ? row with { FolderColour = folderColour }
+                    : row)];
         _loading = true;
         DrawerTree.ItemsSource = _rows;
         _loading = false;
@@ -453,6 +461,28 @@ public partial class SessionDrawer : UserControl
         HideNewFolderField();
         Reload();
         SelectFolder(created);
+    }
+
+    private void AnnounceSessionsChanged() => SessionsChanged?.Invoke();
+
+    private void FolderColour_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem { Tag: string chosen } && RowOf(sender) is { Kind: SessionTreeRowKind.Folder } row)
+        {
+            EndUndo();
+            try
+            {
+                _store.SetFolderColour(row.Folder, chosen == "none" ? string.Empty : chosen);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
+            {
+                SetMessage(ex.Message, "Bad");
+                return;
+            }
+
+            Reload();
+            AnnounceSessionsChanged();
+        }
     }
 
     private void FolderRename_Click(object sender, RoutedEventArgs e)
@@ -847,6 +877,16 @@ public partial class SessionDrawer : UserControl
         if (sender is ContextMenu menu)
         {
             ShowMenuKeys(menu);
+            if (RowOf(menu) is { Kind: SessionTreeRowKind.Folder } row &&
+                menu.Items.OfType<MenuItem>().FirstOrDefault(item => item.Header as string == "Colour") is { } colour)
+            {
+                string current = _store.FolderColours.TryGetValue(row.Folder, out string? found) ? found : string.Empty;
+                foreach (MenuItem choice in colour.Items.OfType<MenuItem>())
+                {
+                    choice.IsCheckable = true;
+                    choice.IsChecked = string.Equals(choice.Tag as string, current.Length == 0 ? "none" : current, StringComparison.Ordinal);
+                }
+            }
         }
     }
 

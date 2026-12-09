@@ -314,6 +314,7 @@
                                     <TextBlock Text="colour" Style="{StaticResource FormLabel}" />
                                     <ComboBox x:Name="FormColour"
                                               Width="{StaticResource ChoiceWidth}"
+                                              ToolTip="none: the folder's colour, if it has one"
                                               HorizontalAlignment="Left"
                                               IsEditable="False"
                                               automation:AutomationProperties.Name="Colour"

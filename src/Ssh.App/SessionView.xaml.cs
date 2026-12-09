@@ -568,7 +568,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return error;
         }
 
-        _linkedSession = linked with { Forwards = text };
+        SetLinkedSession(linked with { Forwards = text });
         RecordChanged?.Invoke();
         _forwardsBaseline = text;
         _forwardsBaselineSet = true;
@@ -992,11 +992,41 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>The bell mark shows on a background connected SSH tab that rang.</summary>
     public bool ShowsBellMark => ShowsActivityMark && HasBell && !IsActive;
 
-    public string ColourName => _linkedSession?.Colour ?? string.Empty;
+    private string _colourName = string.Empty;
 
-    public System.Windows.Media.Brush? ColourBrush => SessionColours.BrushFor(ColourName);
+    public string ColourName => _colourName;
 
-    public bool HasColour => ColourName.Length > 0;
+    public System.Windows.Media.Brush? ColourBrush => SessionColours.BrushFor(_colourName);
+
+    public bool HasColour => _colourName.Length > 0;
+
+    /// <summary>One place that links a tab to a saved session, and tells its pill the colour it has on screen.</summary>
+    private void SetLinkedSession(SavedSession? session, string? colourOnScreen = null)
+    {
+        _linkedSession = session;
+        _colourName = session is null ? string.Empty : colourOnScreen ?? _savedStore.ColourOf(session);
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ColourName)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ColourBrush)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasColour)));
+    }
+
+    /// <summary>The sessions file or a folder's colour changed: read the session again and announce its colour.</summary>
+    public void RefreshColour()
+    {
+        if (_linkedSession is not { Name.Length: > 0 } linked)
+        {
+            return;
+        }
+
+        SavedSessionLoadResult current = _savedStore.Load();
+        SavedSession? fresh = current.Sessions.FirstOrDefault(session => string.Equals(session.Name, linked.Name, StringComparison.OrdinalIgnoreCase));
+        string? freshColour = fresh is null
+            ? null
+            : fresh.Colour.Length > 0
+                ? fresh.Colour
+                : current.FolderColours.TryGetValue(fresh.Folder, out string? folderColour) ? folderColour : string.Empty;
+        SetLinkedSession(fresh ?? linked, freshColour);
+    }
 
     private void FillColours()
     {
@@ -1283,7 +1313,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             ApplySavedSession(settings);
             if (settings.Name.Length == 0)
             {
-                _linkedSession = null;
+                SetLinkedSession(null);
                 RecordChanged?.Invoke();
             }
         }
@@ -1408,7 +1438,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         ApplySavedSession(session);
         if (session.Name.Length == 0)
         {
-            _linkedSession = null;
+            SetLinkedSession(null);
             RecordChanged?.Invoke();
         }
 
@@ -1870,7 +1900,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _passphraseMode = false;
         _askedField = null;
         PasswordField.Clear();
-        _linkedSession = session;
+        SetLinkedSession(session);
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ColourName)));
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ColourBrush)));
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasColour)));
@@ -1950,7 +1980,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private void ClearForm()
     {
         ApplySavedSession(new SavedSession());
-        _linkedSession = null;
+        SetLinkedSession(null);
         RecordChanged?.Invoke();
         _tabForwards = null;
         _forwardsBaseline = string.Empty;
@@ -2592,7 +2622,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             message += " · the font changes now, the rest at the next connect";
         }
 
-        _linkedSession = session;
+        SetLinkedSession(session);
         RecordChanged?.Invoke();
         LoadSavedSessions();
         if (!keepPassword && _savedSessions.FirstOrDefault(item => string.Equals(item.Name, session.Name, StringComparison.OrdinalIgnoreCase)) is { } fresh)
@@ -7013,7 +7043,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
     }
 
-    /// <summary>Input relayed from another tab; a paste goes through this tab's own filter.</summary>
     /// <summary>The session's own commands, parsed; empty when it has none.</summary>
     public IReadOnlyList<SavedCommand> SavedCommandList =>
         SavedCommands.TryParse(_linkedSession?.Commands ?? string.Empty, out IReadOnlyList<SavedCommand> commands, out _)
@@ -7034,6 +7063,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         UserTyped?.Invoke(line, false);
     }
 
+    /// <summary>Input relayed from another tab; a paste goes through this tab's own filter.</summary>
     public void ReceiveOtherInput(string text, bool paste)
     {
         if (text.Length == 0 || !IsConnected || IsRdp)

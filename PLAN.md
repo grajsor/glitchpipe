@@ -1142,8 +1142,14 @@ starts, named as a new log is, whose second line is
   level; it never deletes a session or a saved password.
 
 A session may also have `colour`: `red`, `amber`, `green`, `blue` or `violet`,
-shown as a stripe on its tab pill and in its drawer row; when it has none the
-value is absent.
+shown as a strip across its tab pill and a mark in its drawer row; when it has
+none the value is absent. A top-level `folderColours` object gives a folder a
+colour (`{ "prod": "red" }`), absent when no folder has one; a value that is
+not one of the five, or a name that is not a folder, makes the file invalid
+with `folder colour: <name> must be a folder with one of red, amber, green,
+blue, violet`. A folder's colour follows a rename and goes with the folder.
+A session shows its own colour, else its folder's: `ColourOf` is that one
+call.
 
 ### 4.2 The drawer
 
@@ -1210,8 +1216,12 @@ HelpText, where a test's timeout names it.
   user, as before. A folder without matches hides and a collapsed folder with
   one opens while filtering; clearing the filter restores the collapse state.
   The first session of the result is kept selected. `Ctrl+F` focuses the filter.
-- **A session row:** a 4 × 14 stripe after its name when the session has a
-  colour, so every name keeps its left edge; Enter or a double-click opens it. Right-click, the Menu key
+- **A session row:** a 4 × 14 mark after its name when the session has a
+  colour on screen (its own or its folder's), so every name keeps its left
+  edge; Enter or a double-click opens it. A folder's menu has `Colour` after
+  `Rename`, with `none` and the five names, its current one ticked; choosing
+  one writes at once. A coloured folder row shows the same 4 × 14 mark
+  between its name and its count. Right-click, the Menu key
   or `Shift+F10` give `Open`, `Open in New Tab`, `Edit`, `Duplicate`,
   `Move to`, `Sort A–Z`, `Sort Z–A`, `Delete`; `F2` edits and `Delete` deletes.
   From the filter, Enter opens the first match; with no match, a
@@ -1828,8 +1838,9 @@ the defaults; a bad one, as above.
 ## 7. Tabs and questions
 
 - **Tab pills** show the tab title (5: the saved session's name by default),
-  after the session's 4 × 14 colour stripe when it has one (a file tab shows
-  its session's),
+  with a 3 px colour strip across the pill's whole width along its bottom
+  edge when it has one, active or not (a file tab shows its session's and
+  its folder's), and the strip does not change the pill's width,
   and a state word (`connecting`, `asks`, `retrying`, `closed`, `failed`); a
   tab linked to a saved session shows its name before it connects, and `new`
   is only for a truly empty tab. `+` opens the launcher or the dialog; a tab is made only by Connect; × or middle-click closes one; the pill menu has

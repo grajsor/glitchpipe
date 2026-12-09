@@ -56,6 +56,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     {
         InitializeComponent();
         Terminal = terminal;
+        Terminal.PropertyChanged += Terminal_PropertyChanged;
         _files = files;
         LocalPane.Init(new LocalFiles(), local: true, "Local");
         RemotePane.Init(files, local: false, "Remote");
@@ -160,6 +161,17 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     }
 
     public string PillStatus => IsActive ? "on" : "off";
+
+    private void Terminal_PropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(ColourName) or nameof(ColourBrush) or nameof(HasColour))
+        {
+            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(e.PropertyName));
+        }
+    }
+
+    /// <summary>Lets go of the tab it belongs to; its colour changes no longer matter.</summary>
+    private void DetachTerminal() => Terminal.PropertyChanged -= Terminal_PropertyChanged;
 
     public string ColourName => Terminal.ColourName;
 
@@ -324,6 +336,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     public void DisposeSession()
     {
+        DetachTerminal();
         ViewerPopup.IsOpen = false;
         DetachViewerWindow();
         if (_viewerOpen)

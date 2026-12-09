@@ -67,7 +67,7 @@ public sealed class LayoutTests
     {
         try
         {
-            if (_directory.Length > 0 && Environment.GetEnvironmentVariable("SSH_KEEP_LAYOUT") != "1")
+            if (_directory.Length > 0)
             {
                 Directory.Delete(_directory, recursive: true);
             }
@@ -792,6 +792,10 @@ public sealed class LayoutTests
         string coloured = Catalogue.SessionsJson().Replace("\"name\":\"pi5.local\"", "\"name\":\"pi5.local\",\"colour\":\"red\"", StringComparison.Ordinal);
         File.WriteAllText(app.SessionsPath, coloured);
         await app.ShowDrawerAsync();
+        await app.OpenContextMenuAsync(app.DrawerFolderRow("home")!);
+        ((ExpandCollapsePattern)(await app.WaitMenuItemAsync("Colour", Short)).GetCurrentPattern(ExpandCollapsePattern.Pattern)).Expand();
+        AppDriver.Click(await app.WaitMenuItemAsync("blue", Short));
+        await AppDriver.WaitAsync(() => app.DrawerFolderRow("home")!.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "DrawerFolderColour")) is not null, Short, "the folder's colour");
         double scale = Scale(app);
         Rect drawer = Bounds(app, "SessionDrawer");
         Rect NameBounds(string name) => app.DrawerSessionRow(name)!
@@ -812,6 +816,38 @@ public sealed class LayoutTests
         Assert.IsTrue(colouredRow.Current.BoundingRectangle.Contains(stripeBounds), "the stripe is inside its row");
         Assert.IsTrue(stripeBounds.Left > NameBounds("pi5.local").Left, "the stripe is right of the name");
         Assert.AreEqual(NameBounds("pi5.local").Left, NameBounds("home.host.test ++ home-PC (office)").Left, 1, "coloured and plain names share a left edge");
+        AutomationElement folderRow = app.DrawerFolderRow("home")!;
+        AutomationElement folderStripe = folderRow.FindFirst(
+            TreeScope.Descendants,
+            new PropertyCondition(AutomationElement.AutomationIdProperty, "DrawerFolderColour"))!;
+        Assert.IsNotNull(folderStripe, "the folder row has its colour");
+        Rect folderStripeBounds = folderStripe.Current.BoundingRectangle;
+        Assert.AreEqual(4 * scale, folderStripeBounds.Width, 1, "the folder stripe is 4 wide");
+        Assert.AreEqual(14 * scale, folderStripeBounds.Height, 1, "the folder stripe is 14 high");
+        Assert.IsTrue(folderRow.Current.BoundingRectangle.Contains(folderStripeBounds), "the folder stripe is inside its row");
+        Assert.AreEqual("blue", folderStripe.Current.Name, "the folder stripe is blue");
+        Assert.IsTrue(folderStripeBounds.Left > folderRow.Current.BoundingRectangle.Left + (20 * scale), "the folder stripe is right of the folder name");
+        double CountLeft(AutomationElement row) => row.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text))
+            .Cast<AutomationElement>()
+            .Where(item => item.Current.Name.Length > 0 && char.IsDigit(item.Current.Name[0]))
+            .Select(item => item.Current.BoundingRectangle.Left)
+            .DefaultIfEmpty(double.MaxValue)
+            .Min();
+        Assert.IsTrue(folderStripeBounds.Right <= CountLeft(folderRow) + 1, "the folder stripe is left of the count");
+        AutomationElement plainFolder = app.DrawerFolderRow("work")!;
+        double ColouredCountRight() => folderRow.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text))
+            .Cast<AutomationElement>()
+            .Where(item => item.Current.Name.Length > 0 && char.IsDigit(item.Current.Name[0]))
+            .Select(item => item.Current.BoundingRectangle.Right)
+            .DefaultIfEmpty(0)
+            .Max();
+        double PlainCountRight() => plainFolder.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text))
+            .Cast<AutomationElement>()
+            .Where(item => item.Current.Name.Length > 0 && char.IsDigit(item.Current.Name[0]))
+            .Select(item => item.Current.BoundingRectangle.Right)
+            .DefaultIfEmpty(0)
+            .Max();
+        Assert.AreEqual(PlainCountRight(), ColouredCountRight(), 1, "the count keeps its right edge");
         Assert.AreEqual(field, Bounds(app, "DrawerFilter").Height, scale, "the filter is a form field's height");
 
         string[] buttons = ["DrawerNewSession", "DrawerNewFolder", "DrawerImport", "DrawerExport", "DrawerSettings"];

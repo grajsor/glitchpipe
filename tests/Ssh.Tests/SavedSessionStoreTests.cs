@@ -556,6 +556,36 @@ public sealed class SavedSessionStoreTests
             .Select(property => property.Name)
             .ToArray();
         CollectionAssert.AreEquivalent(SessionProperties, propertyNames);
+        File.WriteAllText(_path, """
+            { "version": 5, "folders": ["prod", "lab"],
+              "folderColours": { "prod": "red" },
+              "sessions": [
+                { "name": "p1", "folder": "prod", "host": "h1", "port": 22, "user": "u", "auth": "key" },
+                { "name": "p2", "folder": "prod", "host": "h2", "port": 22, "user": "u", "auth": "key", "colour": "green" },
+                { "name": "l1", "folder": "lab", "host": "h3", "port": 22, "user": "u", "auth": "key" },
+                { "name": "n1", "folder": "", "host": "h4", "port": 22, "user": "u", "auth": "key" } ] }
+            """);
+        var mapStore = new SavedSessionStore(_path);
+        SavedSessionLoadResult mapLoad = mapStore.Load();
+        Assert.IsNull(mapLoad.Error);
+        Assert.AreEqual("red", mapLoad.FolderColours["prod"], "a folder's colour is read");
+        Assert.AreEqual("red", mapStore.ColourOf(mapLoad.Sessions.Single(session => session.Name == "p1")), "a folder's colour reaches its session");
+        Assert.AreEqual("green", mapStore.ColourOf(mapLoad.Sessions.Single(session => session.Name == "p2")), "its own colour wins");
+        Assert.AreEqual(string.Empty, mapStore.ColourOf(mapLoad.Sessions.Single(session => session.Name == "l1")), "another folder has none");
+        Assert.AreEqual(string.Empty, mapStore.ColourOf(mapLoad.Sessions.Single(session => session.Name == "n1")), "no folder has none");
+        mapStore.Save(mapLoad.Sessions);
+        Assert.AreEqual("red", new SavedSessionStore(_path).Load().FolderColours["prod"], "a save keeps the map");
+        IReadOnlyList<SavedSession> live = mapStore.RenameFolder(mapLoad.Sessions, "prod", "live");
+        SavedSessionLoadResult renamedMap = new SavedSessionStore(_path).Load();
+        Assert.AreEqual("red", renamedMap.FolderColours["live"], "a rename moves the entry");
+        mapStore.Save(live.Select(session => session.Folder == "live" ? session with { Folder = string.Empty } : session).ToList());
+        mapStore.SaveFolders(["lab"]);
+        Assert.IsFalse(new SavedSessionStore(_path).Load().FolderColours.ContainsKey("live"), "deleting the folder drops the entry");
+        Assert.AreEqual(0, new SavedSessionStore(_path).Load().FolderColours.Count, "no map writes no entries");
+        File.WriteAllText(_path, """{ "version": 5, "folders": ["prod"], "folderColours": { "prod": "pink" }, "sessions": [] }""");
+        StringAssert.Contains(new SavedSessionStore(_path).Load().Error, "folder colour: prod must be a folder with one of red, amber, green, blue, violet");
+        File.WriteAllText(_path, """{ "version": 5, "folders": ["prod"], "folderColours": { "nowhere": "red" }, "sessions": [] }""");
+        StringAssert.Contains(new SavedSessionStore(_path).Load().Error, "folder colour: nowhere must be a folder with one of red, amber, green, blue, violet");
         string[] secondNames = document.RootElement
             .GetProperty("sessions")[1]
             .EnumerateObject()

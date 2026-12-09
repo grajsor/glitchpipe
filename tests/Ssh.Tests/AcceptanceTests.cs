@@ -12602,7 +12602,6 @@ public sealed partial class AcceptanceTests
         // The other tab keeps the app up. The connecting tab may not ask.
         string rdpTitle = app.PillTitle(0);
         AppDriver.Click(app.CloseTabButtons()[0]);
-        if (app.IsShown("ConfirmCancelButton"))
         {
             Assert.AreEqual($"close {rdpTitle}?", await app.WaitConfirmAsync());
             app.ConfirmYes();
@@ -13474,13 +13473,82 @@ public sealed partial class AcceptanceTests
         await app.OpenSavedAsync("nas");
         await AppDriver.WaitAsync(() => app.Find("TabColour") is not null, Short, "the pill's colour");
         Assert.AreEqual("red", app.Get("TabColour").Current.Name, "the pill has a TabColour named red");
+        double scale = GetDpiForWindow(new IntPtr(app.Window.Current.NativeWindowHandle)) / 96.0;
+        Rect pill = app.Pills()[0].Current.BoundingRectangle;
+        Rect strip = app.Get("TabColour").Current.BoundingRectangle;
+        Assert.AreEqual(3 * scale, strip.Height, 1, "the strip is 3 high");
+        Assert.AreEqual(pill.Bottom, strip.Bottom, 1, "the strip is the pill's bottom");
+        Assert.IsTrue(strip.Width >= pill.Width - (4 * scale), "the strip spans the pill");
+
+        await app.OpenSavedInNewTabAsync("other");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the other tab");
+        AutomationElement otherPill = app.Pills()[1];
+        Assert.IsNull(otherPill.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "TabColour")), "an uncoloured session has no strip");
+
+        await app.ShowDrawerAsync();
+        await app.OpenContextMenuAsync(app.DrawerFolderRow("home")!);
+        AutomationElement colourMenu = await app.WaitMenuItemAsync("Colour", Short);
+        ((ExpandCollapsePattern)colourMenu.GetCurrentPattern(ExpandCollapsePattern.Pattern)).Expand();
+        AutomationElement blueItem = await app.WaitMenuItemAsync("blue", Short);
+        await AppDriver.WaitAsync(() => !blueItem.Current.IsOffscreen, Short, "the blue item is shown");
+        AppDriver.Click(blueItem);
+        await AppDriver.WaitAsync(
+            () => app.Pills()[1].FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "TabColour")) is { } mark && mark.Current.Name == "blue",
+            Short,
+            "a folder's colour reaches an open tab");
+        StringAssert.StartsWith(app.Text("StatusLine"), "connected");
+        Assert.AreEqual("blue", app.DrawerSessionRow("other")!.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "DrawerRowColour"))!.Current.Name, "the drawer row takes the folder's colour");
+        Assert.AreEqual("red", app.DrawerSessionRow("nas")!.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "DrawerRowColour"))!.Current.Name, "its own colour wins");
+        Assert.AreEqual("blue", app.DrawerFolderRow("home")!.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "DrawerFolderColour"))!.Current.Name, "the folder row shows its colour");
+
+        await app.HideDrawerAsync();
+        AppDriver.Click(app.Pills()[1]);
+        (IntPtr editMenu, _, _) = await TabMenuAsync(app);
+        AppDriver.Click(await app.WaitMenuItemAsync("Edit Session…", Short));
+        await AppDriver.WaitAsync(() => app.IsShown("FormColour"), Short, "the edit form");
+        app.SelectCombo("FormColour", "green");
+        app.Invoke("SaveSessionButton");
+        await AppDriver.WaitAsync(
+            () => app.Pills()[1].FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "TabColour")) is { } mark && mark.Current.Name == "green",
+            Short,
+            "the stripe follows the save");
+        StringAssert.StartsWith(app.Text("StatusLine"), "connected");
+        app.Invoke("CancelDialogButton");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the edit form closed");
+
+        await app.ShowDrawerAsync();
+        await app.OpenContextMenuAsync(app.DrawerFolderRow("home")!);
+        ((ExpandCollapsePattern)(await app.WaitMenuItemAsync("Colour", Short)).GetCurrentPattern(ExpandCollapsePattern.Pattern)).Expand();
+        AppDriver.Click(await app.WaitMenuItemAsync("none", Short));
+        await app.HideDrawerAsync();
+        AppDriver.Click(app.Pills()[1]);
+        (editMenu, _, _) = await TabMenuAsync(app);
+        AppDriver.Click(await app.WaitMenuItemAsync("Edit Session…", Short));
+        await AppDriver.WaitAsync(() => app.IsShown("FormColour"), Short, "the edit form again");
+        app.SelectCombo("FormColour", "none");
+        app.Invoke("SaveSessionButton");
+        await AppDriver.WaitAsync(
+            () => app.Pills()[1].FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "TabColour")) is null,
+            Short,
+            "no colour leaves no strip");
+        app.Invoke("CancelDialogButton");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the second edit form closed");
+
+        AppDriver.Click(app.Pills()[0]);
         AppDriver.Click(app.CloseTabButtons()[0]);
         if (app.IsShown("ConfirmCancelButton"))
         {
             app.ConfirmYes();
         }
 
-        await AppDriver.WaitAsync(() => app.Pills().Length == 0, Short, "the coloured tab closed");
+        await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "the first coloured tab closed");
+        AppDriver.Click(app.CloseTabButtons()[0]);
+        if (app.IsShown("ConfirmCancelButton"))
+        {
+            app.ConfirmYes();
+        }
+
+        await AppDriver.WaitAsync(() => app.Pills().Length == 0, Short, "the coloured tabs closed");
 
         // A bad port is refused and nothing is written.
         string before = File.ReadAllText(app.SessionsPath);

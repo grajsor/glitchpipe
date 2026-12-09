@@ -33,6 +33,14 @@
         <!-- A folder row's menu (PLAN.md 4.2). -->
         <ContextMenu x:Key="DrawerFolderMenu" x:Shared="False" Opened="FolderMenu_Opened">
             <MenuItem Header="Rename" Click="FolderRename_Click" />
+            <MenuItem Header="Colour">
+                <MenuItem Header="none" Tag="none" Click="FolderColour_Click" />
+                <MenuItem Header="red" Tag="red" Click="FolderColour_Click" />
+                <MenuItem Header="amber" Tag="amber" Click="FolderColour_Click" />
+                <MenuItem Header="green" Tag="green" Click="FolderColour_Click" />
+                <MenuItem Header="blue" Tag="blue" Click="FolderColour_Click" />
+                <MenuItem Header="violet" Tag="violet" Click="FolderColour_Click" />
+            </MenuItem>
             <MenuItem Header="Sort A–Z" Click="FolderSortAZ_Click" />
             <MenuItem Header="Sort Z–A" Click="FolderSortZA_Click" />
             <MenuItem Header="Sort Folders A–Z" Click="FolderSortFolders_Click" />
@@ -171,9 +179,9 @@
                                                Height="14"
                                                Margin="6,0,0,0"
                                                VerticalAlignment="Center"
-                                               Background="{Binding Session.Colour, Converter={StaticResource ColourBrush}}"
-                                               Visibility="{Binding Session.HasColour, Converter={StaticResource BoolToVis}}"
-                                               automation:AutomationProperties.Name="{Binding Session.Colour}"
+                                               Background="{Binding Colour, Converter={StaticResource ColourBrush}}"
+                                               Visibility="{Binding HasColour, Converter={StaticResource BoolToVis}}"
+                                               automation:AutomationProperties.Name="{Binding Colour}"
                                                automation:AutomationProperties.AutomationId="DrawerRowColour" />
                                     <TextBlock Grid.Column="2"
                                                Text="{Binding Session.StartupMark}"
@@ -187,6 +195,7 @@
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="20" />
                                         <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
                                     <ToggleButton x:Name="FolderToggle"
@@ -217,6 +226,15 @@
                                                  automation:AutomationProperties.AutomationId="DrawerFolderRenameField" />
                                     </Grid>
                                     <TextBlock Grid.Column="2"
+                                               Width="4"
+                                               Height="14"
+                                               Margin="6,0,0,0"
+                                               VerticalAlignment="Center"
+                                               Background="{Binding FolderColour, Converter={StaticResource ColourBrush}}"
+                                               Visibility="{Binding HasFolderColour, Converter={StaticResource BoolToVis}}"
+                                               automation:AutomationProperties.Name="{Binding FolderColour}"
+                                               automation:AutomationProperties.AutomationId="DrawerFolderColour" />
+                                    <TextBlock Grid.Column="3"
                                                Text="{Binding Count}"
                                                FontSize="11"
                                                Foreground="{StaticResource Dim}"

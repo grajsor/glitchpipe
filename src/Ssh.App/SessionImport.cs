@@ -68,7 +68,6 @@ public static class SessionImport
         _ => "All files|*.*",
     };
 
-    /// <summary>Reads a source. It never writes to it, and nothing in it runs.</summary>
     /// <summary>
     /// The first start's offer (PLAN.md 4.3): the first of ~/.ssh/config, PuTTY
     /// and SecureCRT with at least one candidate that can be imported. Pure
@@ -100,6 +99,7 @@ public static class SessionImport
         return null;
     }
 
+    /// <summary>Reads a source. It never writes to it, and nothing in it runs.</summary>
     public static ImportResult Load(ImportSource source, string? path = null)
     {
         switch (source)

@@ -692,6 +692,9 @@ public sealed record SavedSessionLoadResult(
 {
     /// <summary>Every folder in the file, empty ones included, in the file's order.</summary>
     public IReadOnlyList<string> Folders { get; init; } = [];
+
+    /// <summary>A folder's colour by its spelling (PLAN.md 4.1); empty when none has one.</summary>
+    public IReadOnlyDictionary<string, string> FolderColours { get; init; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 }
 
 /// <summary>Reads a missing, bad or negative startup order as no place, keeping the rest of the file.</summary>
@@ -846,6 +849,20 @@ public sealed class SavedSessionStore
 
     /// <summary>Every folder as of the last <see cref="Load"/> or write, empty ones included.</summary>
     public IReadOnlyList<string> Folders => _folders;
+
+    private Dictionary<string, string> _folderColours = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>A folder's colour by its spelling, as of the last load or write (PLAN.md 4.1).</summary>
+    public IReadOnlyDictionary<string, string> FolderColours => _folderColours;
+
+    /// <summary>The colour a session shows: its own, else its folder's (PLAN.md 4.1).</summary>
+    public string ColourOf(SavedSession session)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        return session.Colour.Length > 0
+            ? session.Colour
+            : _folderColours.TryGetValue(session.Folder.Trim(), out string? folderColour) ? folderColour : string.Empty;
+    }
 
     public static string DefaultPath
     {
@@ -1042,10 +1059,18 @@ public sealed class SavedSessionStore
             return new SavedSessionLoadResult([], message, FileExists: true, file.Version);
         }
 
+        if (!TryReadFolderColours(file.FolderColours, known, out Dictionary<string, string> folderColours, out string? colourError))
+        {
+            string message = $"{FileName}: {colourError}";
+            ResetState(_loaded, message);
+            return new SavedSessionLoadResult([], message, FileExists: true, file.Version);
+        }
+
         _loadError = null;
         _folders = known;
+        _folderColours = folderColours;
         _sessions = prepared;
-        return new SavedSessionLoadResult(prepared, null, FileExists: true, file.Version) { Folders = known };
+        return new SavedSessionLoadResult(prepared, null, FileExists: true, file.Version) { Folders = known, FolderColours = folderColours };
     }
 
     private void ResetState(FileStamp? stamp, string? error)
@@ -1054,6 +1079,7 @@ public sealed class SavedSessionStore
         _loadedVersion = 0;
         _loadError = error;
         _folders = [];
+        _folderColours = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         _sessions = [];
     }
 
@@ -1071,6 +1097,33 @@ public sealed class SavedSessionStore
         }
 
         Commit(prepared, folders);
+    }
+
+    /// <summary>Sets or clears a folder's colour; one write, as every folder change (PLAN.md 4.1).</summary>
+    public void SetFolderColour(string folder, string colour)
+    {
+        EnsureLoaded();
+        if (FindFolder(folder) is not { } known)
+        {
+            throw new InvalidOperationException($"folder '{folder}' does not exist");
+        }
+
+        if (colour.Length > 0 && !SessionColours.IsValid(colour))
+        {
+            throw new InvalidOperationException(SessionColours.Rule);
+        }
+
+        var colours = new Dictionary<string, string>(_folderColours, StringComparer.OrdinalIgnoreCase);
+        if (colour.Length == 0)
+        {
+            _ = colours.Remove(known);
+        }
+        else
+        {
+            colours[known] = colour;
+        }
+
+        Commit(_sessions, _folders, colours);
     }
 
     /// <summary>Writes the folder list's order, keeping the sessions as they are.</summary>
@@ -1235,12 +1288,30 @@ public sealed class SavedSessionStore
             throw new InvalidOperationException(renamedError);
         }
 
-        Commit(prepared, known);
+        var renamedColours = new Dictionary<string, string>(_folderColours, StringComparer.OrdinalIgnoreCase);
+        if (renamedColours.Remove(old, out string? movedColour) && !renamedColours.ContainsKey(target))
+        {
+            renamedColours[target] = movedColour;
+        }
+
+        Commit(prepared, known, renamedColours);
         return prepared;
     }
 
-    private void Commit(IReadOnlyList<SavedSession> sessions, IReadOnlyList<string> folders)
+    private void Commit(
+        IReadOnlyList<SavedSession> sessions,
+        IReadOnlyList<string> folders,
+        IReadOnlyDictionary<string, string>? colours = null)
     {
+        var keptColours = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach ((string folder, string colour) in colours ?? _folderColours)
+        {
+            if (folders.FirstOrDefault(known => string.Equals(known, folder, StringComparison.OrdinalIgnoreCase)) is { } kept)
+            {
+                keptColours[kept] = colour;
+            }
+        }
+
         using (SafeFile.Lock(FilePath))
         {
             EnsureUnchanged();
@@ -1252,8 +1323,9 @@ public sealed class SavedSessionStore
             }
 
             BackupOnce();
-            Write(sessions, folders);
+            Write(sessions, folders, keptColours);
             _folders = folders;
+            _folderColours = keptColours;
             _sessions = sessions;
             _loadError = null;
             _loadedVersion = CurrentVersion;
@@ -1316,6 +1388,35 @@ public sealed class SavedSessionStore
         }
 
         return -1;
+    }
+
+    private static bool TryReadFolderColours(
+        Dictionary<string, string>? raw,
+        IReadOnlyList<string> folders,
+        out Dictionary<string, string> colours,
+        out string? error)
+    {
+        colours = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (raw is null)
+        {
+            error = null;
+            return true;
+        }
+
+        foreach ((string name, string colour) in raw)
+        {
+            string? folder = folders.FirstOrDefault(known => string.Equals(known, name.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (folder is null || !SessionColours.IsValid(colour) || colour.Length == 0)
+            {
+                error = $"folder colour: {name} must be a folder with one of red, amber, green, blue, violet";
+                return false;
+            }
+
+            colours[folder] = colour;
+        }
+
+        error = null;
+        return true;
     }
 
     private static bool TryReadFolders(List<string>? raw, out IReadOnlyList<string> folders, out string? error)
@@ -1466,13 +1567,17 @@ public sealed class SavedSessionStore
 
     private static string FolderDisplay(string folder) => folder.Length > 40 ? folder[..40] + "…" : folder;
 
-    private void Write(IReadOnlyList<SavedSession> sessions, IReadOnlyList<string> folders)
+    private void Write(
+        IReadOnlyList<SavedSession> sessions,
+        IReadOnlyList<string> folders,
+        Dictionary<string, string> colours)
     {
         string json = JsonSerializer.Serialize(
             new SessionFile
             {
                 Version = CurrentVersion,
                 Folders = [.. folders],
+                FolderColours = colours.Count == 0 ? null : new Dictionary<string, string>(colours, StringComparer.OrdinalIgnoreCase),
                 Sessions = [.. sessions.Select(session => ToSessionJson(session))],
             },
             JsonOptions);
@@ -1734,6 +1839,8 @@ public sealed class SavedSessionStore
         public int Version { get; init; }
 
         public List<string>? Folders { get; init; }
+
+        public Dictionary<string, string>? FolderColours { get; init; }
 
         public List<SessionJson?>? Sessions { get; init; }
     }
