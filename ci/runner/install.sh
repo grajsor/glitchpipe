@@ -16,7 +16,7 @@
 # credential; it is never in the runner's own files.
 set -eu
 
-VERSION=13.2.2
+VERSION=13.3.0
 BIN=/usr/local/bin/forgejo-runner
 HOME_DIR=/var/lib/forgejo-runner
 ETC=/etc/forgejo-runner
