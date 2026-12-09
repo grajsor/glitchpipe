@@ -7,6 +7,20 @@ namespace Ssh.Tests;
 public sealed class FileRulesTests
 {
     [TestMethod]
+    public void Overwrite_older_replaces_only_a_newer_file()
+    {
+        DateTime there = new(2026, 12, 9, 10, 0, 0, DateTimeKind.Utc);
+        Assert.IsTrue(CopyQueue.IsNewer(there.AddSeconds(3), there), "3 s newer");
+        Assert.IsFalse(CopyQueue.IsNewer(there.AddSeconds(2), there), "2 s is inside the margin");
+        Assert.IsFalse(CopyQueue.IsNewer(there.AddSeconds(1), there), "1 s is inside the margin");
+        Assert.IsFalse(CopyQueue.IsNewer(there, there), "the same time");
+        Assert.IsFalse(CopyQueue.IsNewer(there.AddHours(-1), there), "older");
+        Assert.IsFalse(CopyQueue.IsNewer(there.ToLocalTime(), there), "the same instant as local time");
+        var report = new CopyReport(1, [new CopyProblem("a", "not newer"), new CopyProblem("b", "not newer")], [], false);
+        Assert.AreEqual("1 copied · 2 skipped (not newer)", report.Summary);
+    }
+
+    [TestMethod]
     public void Folders_come_first()
     {
         var folder = new FileEntry("b", FileKind.Folder, 0, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc), false);

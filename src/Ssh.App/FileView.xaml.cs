@@ -662,6 +662,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
                 new QuestionChoice("Skip", () => answer.TrySetResult(ExistingAnswer.Skip)),
                 new QuestionChoice("Overwrite All", () => answer.TrySetResult(ExistingAnswer.OverwriteAll)),
                 new QuestionChoice("Skip All", () => answer.TrySetResult(ExistingAnswer.SkipAll)),
+                new QuestionChoice("Overwrite Older", () => answer.TrySetResult(ExistingAnswer.OverwriteOlder)),
             ],
         };
         MainWindow? window = null;

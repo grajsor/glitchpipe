@@ -1991,8 +1991,12 @@ set, or a rename the server refuses is written in place instead (decided
 before the upload, except the rename), and a failure there says `incomplete on
 the server`; an existing file asks first (F5, F6 and drags;
 typed copies
-overwrite) with `Overwrite`, `Skip`, `Overwrite All`, `Skip All` and `Cancel`,
-and an existing folder is continued into. A name Windows cannot hold is skipped with its
+overwrite) with `Overwrite`, `Skip`, `Overwrite All`, `Skip All`,
+`Overwrite Older` and `Cancel`. `Overwrite Older` holds for the rest of the
+copy: a file there is replaced only when the one being copied is more than 2 s
+newer, else skipped as `not newer`; the file the question was about is decided
+the same way; the same time with another size is skipped. An existing folder is
+continued into. A name Windows cannot hold is skipped with its
 reason, for a copy, a move and a delete alike; a selected link is followed to a file (a link to a folder is skipped
 `a link to a folder`), links inside a copied folder are skipped `a link`, and a
 device or pipe is `not a file`. The changed time is kept. After each queue both
@@ -2045,7 +2049,8 @@ about, and a changed selection says `the selection changed · nothing deleted`.
 A name that is a link by now is skipped `a link` by a move and removed as the
 link by a delete, at any depth; its target stays.
 A file already there is skipped `already there` when the move or copy would
-replace it unless the question answered `Overwrite`/`Overwrite All`. A
+replace it unless the question answered `Overwrite`/`Overwrite All` (or
+`Overwrite Older`, which replaces only a file more than 2 s older). A
 right-click in a list opens `Edit`, `Copy`, `Move`, `Rename`, `Delete` and
 `New Folder` with its key; dragging between the panes copies, with Shift
 moves, and a drop from Explorer onto the server's pane copies. While moving or
