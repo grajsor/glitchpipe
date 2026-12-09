@@ -69,6 +69,8 @@
             <MenuItem Header="Reset Screen and Scrollback"
                       Click="TabMenuReset_Click"
                       automation:AutomationProperties.AutomationId="TabMenuReset" />
+            <MenuItem Header="Send Command"
+                      automation:AutomationProperties.AutomationId="TabMenuSendCommand" />
             <Separator automation:AutomationProperties.AutomationId="TabMenuSeparator2" />
             <MenuItem Header="Duplicate Tab"
                       Click="DuplicateTabMenu_Click"

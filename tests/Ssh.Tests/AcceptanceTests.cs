@@ -3103,6 +3103,73 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task Saved_commands_are_sent_from_the_tab_menu()
+    {
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 2,
+            sessions = new[]
+            {
+                new { name = "fixture", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", commands = "both = echo own-$((50+5))" },
+            },
+        }));
+        File.WriteAllText(Path.Combine(_directory, "settings.json"), JsonSerializer.Serialize(new
+        {
+            commands = "stamp = echo app-$((40+2))\nboth = echo app-both",
+        }));
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("fixture");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the first tab");
+        await app.OpenSavedInNewTabAsync("fixture");
+        await AppDriver.WaitAsync(() => app.Pills().Length == 2 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the second tab");
+        AppDriver.Click(app.Pills()[0]);
+        await AppDriver.PauseAsync(300);
+        Term first = await app.ActiveTerminalAsync();
+        AppDriver.Click(app.Pills()[1]);
+        await AppDriver.PauseAsync(300);
+        Term second = await app.ActiveTerminalAsync();
+        AppDriver.Click(app.Pills()[0]);
+        await AppDriver.PauseAsync(300);
+
+        (IntPtr menu, _, _) = await TabMenuAsync(app);
+        AutomationElement parent = await app.WaitMenuItemAsync("Send Command", Short);
+        ((ExpandCollapsePattern)parent.GetCurrentPattern(ExpandCollapsePattern.Pattern)).Expand();
+        AutomationElement stampItem = await app.WaitMenuItemAsync("stamp", Short);
+        AutomationElement[] subItems = [.. parent.FindAll(TreeScope.Subtree, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.MenuItem)).Cast<AutomationElement>()];
+        string[] names = [.. subItems.Select(item => item.Current.Name).Where(name => name is "both" or "stamp" or "Edit Commands…")];
+        Assert.AreEqual("both, stamp, Edit Commands…", string.Join(", ", names), "the submenu's names and order");
+        AppDriver.Click(stampItem);
+        await first.WaitForAsync("app-42");
+        await AppDriver.PauseAsync(1000); // a negative window: the second tab must not have received it
+        Assert.IsFalse(second.Text().Contains("app-42", StringComparison.Ordinal), "the second tab got nothing");
+
+        (menu, _, _) = await TabMenuAsync(app);
+        ((ExpandCollapsePattern)(await app.WaitMenuItemAsync("Send Command", Short)).GetCurrentPattern(ExpandCollapsePattern.Pattern)).Expand();
+        AppDriver.Click(await app.WaitMenuItemAsync("both", Short));
+        await first.WaitForAsync("own-55");
+
+        (menu, _, _) = await TabMenuAsync(app);
+        AppDriver.Click(await app.WaitMenuItemAsync("Send Input to All Tabs", Short));
+        (menu, _, _) = await TabMenuAsync(app);
+        ((ExpandCollapsePattern)(await app.WaitMenuItemAsync("Send Command", Short)).GetCurrentPattern(ExpandCollapsePattern.Pattern)).Expand();
+        AppDriver.Click(await app.WaitMenuItemAsync("stamp", Short));
+        await second.WaitForAsync("app-42");
+
+        AppDriver.Click(app.Pills()[1]);
+        await second.RunAsync("exit");
+        await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), Short, "the second tab ended");
+        (menu, _, _) = await TabMenuAsync(app);
+        AutomationElement endedSend = await app.WaitMenuItemAsync("Send Command", Short);
+        Assert.IsTrue(endedSend.Current.IsEnabled == false, "Send Command is shown and not enabled");
+
+        AppDriver.Click(app.Pills()[0]);
+        (menu, _, _) = await TabMenuAsync(app);
+        ((ExpandCollapsePattern)(await app.WaitMenuItemAsync("Send Command", Short)).GetCurrentPattern(ExpandCollapsePattern.Pattern)).Expand();
+        AppDriver.Click(await app.WaitMenuItemAsync("Edit Commands…", Short));
+        await AppDriver.WaitAsync(() => app.Find("SettingsCommands") is not null && app.Get("SettingsCommands").Current.HasKeyboardFocus, Short, "Edit Commands opens Settings focused on commands");
+    }
+
+    [TestMethod]
     public async Task A_deleted_session_can_be_brought_back()
     {
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
@@ -4244,7 +4311,7 @@ public sealed partial class AcceptanceTests
             .Cast<AutomationElement>()
             .Select(item => item.Current.Name)];
         Assert.AreEqual(
-            "Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Log to File|Reset Screen and Scrollback|Duplicate Tab|Edit Session…|Send Input to All Tabs|Leave This Tab Out|Close Tab",
+            "Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Log to File|Reset Screen and Scrollback|Send Command|Duplicate Tab|Edit Session…|Send Input to All Tabs|Leave This Tab Out|Close Tab",
             string.Join('|', items),
             "a pill's menu is the tab menu");
         int separators = root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Separator)).Count;
@@ -4287,7 +4354,7 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
 
         (IntPtr menu, AutomationElement root, string[] items) = await TabMenuAsync(app);
-        Assert.AreEqual("Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Log to File|Reset Screen and Scrollback|Duplicate Tab|Edit Session…|Send Input to All Tabs|Leave This Tab Out|Close Tab|Settings|About", string.Join('|', items), "an SSH tab's items are the same in the same places");
+        Assert.AreEqual("Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Log to File|Reset Screen and Scrollback|Send Command|Duplicate Tab|Edit Session…|Send Input to All Tabs|Leave This Tab Out|Close Tab|Settings|About", string.Join('|', items), "an SSH tab's items are the same in the same places");
         Assert.IsFalse((await app.WaitMenuItemAsync("Copy", Short)).Current.IsEnabled, "Copy is greyed without a selection");
         Assert.IsFalse((await app.WaitMenuItemAsync("Leave This Tab Out", Short)).Current.IsEnabled, "leave-out is greyed while sending is off");
         string[] greyedBeforeSelection = ["Copy", "Leave This Tab Out"];
@@ -4305,7 +4372,7 @@ public sealed partial class AcceptanceTests
         (double x, double y) = page.CellCenter("MenuCopyWord", 3);
         await page.DoubleClickAsync(x, y);
         (menu, _, items) = await TabMenuAsync(app);
-        Assert.AreEqual("Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Log to File|Reset Screen and Scrollback|Duplicate Tab|Edit Session…|Send Input to All Tabs|Leave This Tab Out|Close Tab|Settings|About", string.Join('|', items), "a selection adds Copy");
+        Assert.AreEqual("Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Log to File|Reset Screen and Scrollback|Send Command|Duplicate Tab|Edit Session…|Send Input to All Tabs|Leave This Tab Out|Close Tab|Settings|About", string.Join('|', items), "a selection adds Copy");
         Assert.IsTrue((await app.WaitMenuItemAsync("Copy", Short)).Current.IsEnabled, "a selection enables Copy");
         await CloseTabMenuAsync(app, menu);
 

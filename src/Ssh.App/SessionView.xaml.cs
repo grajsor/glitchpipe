@@ -1920,6 +1920,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         CompressionCombo.SelectedIndex = session.Compression switch { null => 0, true => 1, false => 2 };
         EnvironmentField.Text = session.Environment;
         LoginCommandsField.Text = session.LoginCommands;
+        SessionCommandsField.Text = session.Commands;
         SetFormForwards(session.Forwards);
         ProxyField.Text = session.Proxy;
         ProxyPasswordField.Clear();
@@ -2169,6 +2170,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             Compression = rdp ? null : FormCompression(),
             Environment = rdp ? string.Empty : EnvironmentField.Text,
             LoginCommands = rdp ? string.Empty : LoginCommandsField.Text,
+            Commands = rdp ? string.Empty : SessionCommandsField.Text,
             Forwards = rdp ? string.Empty : FormForwardsText,
             Proxy = rdp ? string.Empty : ProxyField.Text,
             Jump = FormJump(),
@@ -3033,6 +3035,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             Compression = FormCompression(),
             Environment = EnvironmentField.Text,
             LoginCommands = LoginCommandsField.Text,
+            Commands = SessionCommandsField.Text,
             Forwards = FormForwardsText,
             Proxy = ProxyField.Text,
             ForwardAgent = AppSettings.Current.AgentForwarding && ForwardAgentCheck.IsChecked == true,
@@ -7011,6 +7014,26 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     }
 
     /// <summary>Input relayed from another tab; a paste goes through this tab's own filter.</summary>
+    /// <summary>The session's own commands, parsed; empty when it has none.</summary>
+    public IReadOnlyList<SavedCommand> SavedCommandList =>
+        SavedCommands.TryParse(_linkedSession?.Commands ?? string.Empty, out IReadOnlyList<SavedCommand> commands, out _)
+            ? commands
+            : [];
+
+    /// <summary>Sends a saved command as typed input, then Enter; the relay carries it when on.</summary>
+    public void SendSavedCommand(string text)
+    {
+        if (!IsConnected || IsRdp || text.Length == 0)
+        {
+            return;
+        }
+
+        ScrollToBottomIfNeeded();
+        string line = text + "\r";
+        _bridge.Send(line);
+        UserTyped?.Invoke(line, false);
+    }
+
     public void ReceiveOtherInput(string text, bool paste)
     {
         if (text.Length == 0 || !IsConnected || IsRdp)

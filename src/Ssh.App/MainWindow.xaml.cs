@@ -2612,6 +2612,7 @@ public partial class MainWindow : Window
         SetTabItemKey(menu, "TabMenuSendInput", keys.Text(KeyCommand.InputToAllTabs));
         SetTabItemKey(menu, "TabMenuSettings", keys.Text(KeyCommand.Settings));
         SetTabItemKey(menu, "TabMenuFullScreen", keys.Text(KeyCommand.FullScreen));
+        SetTabItemKey(menu, "TabMenuSendCommand", keys.Text(KeyCommand.SendCommand));
         SessionView? view = info?.View as SessionView;
         bool copy = view?.TerminalHasSelection == true;
         bool paste = view?.IsConnected == true && view.TerminalShowing;
@@ -2626,6 +2627,7 @@ public partial class MainWindow : Window
         bool files = view is { CanShareShell: true, TerminalShowing: true };
         bool tab = view is not null;
         bool fileTab = info?.View is FileView;
+        BuildSendCommandMenu(menu, view);
         bool menuButton = ReferenceEquals(menu.PlacementTarget, TabMenuButton);
         bool hasTab = info?.View is not null;
         if (fileTab)
@@ -2644,6 +2646,7 @@ public partial class MainWindow : Window
             ShowTabItem(menu, "TabMenuDuplicate", false);
             ShowTabItem(menu, "TabMenuEditSession", false);
             ShowTabItem(menu, "TabMenuFullScreen", false);
+            ShowTabItem(menu, "TabMenuSendCommand", false);
             ShowTabItem(menu, "TabMenuSendInput", false);
             ShowTabItem(menu, "TabMenuLeaveOut", false);
             ShowTabItem(menu, "TabMenuClose", true);
@@ -2672,6 +2675,8 @@ public partial class MainWindow : Window
         ShowTabItem(menu, "TabMenuDuplicate", tab);
         ShowTabItem(menu, "TabMenuEditSession", tab);
         ShowTabItem(menu, "TabMenuFullScreen", view is { IsRdp: true, IsConnected: true });
+        ShowTabItem(menu, "TabMenuSendCommand", view is { IsRdp: false });
+        SetTabItem(menu, "TabMenuSendCommand", view is { IsRdp: false, IsConnected: true }, null);
         SetTabItem(menu, "TabMenuEditSession", view is not null && !(view.IsConnecting && !view.HasConnected), null);
         ShowTabItem(menu, "TabMenuSendInput", ssh);
         SetTabItem(menu, "TabMenuSendInput", sendsInput, null);
@@ -3092,6 +3097,43 @@ public partial class MainWindow : Window
     }
 
     /// <summary>What the tab menu's item does for the active tab, under the condition that enables it there.</summary>
+    /// <summary>The tab menu's Send Command submenu: the session's, then the app's, then Edit Commands….</summary>
+    private void BuildSendCommandMenu(ContextMenu menu, SessionView? view)
+    {
+        if (menu.Items.OfType<MenuItem>().FirstOrDefault(item => AutomationProperties.GetAutomationId(item) == "TabMenuSendCommand") is not { } parent)
+        {
+            return;
+        }
+
+        parent.Items.Clear();
+        AppSettings current = AppSettings.Current;
+        _ = SavedCommands.TryParse(current.Commands, out IReadOnlyList<SavedCommand> app, out _);
+        IReadOnlyList<SavedCommand> all = view is null ? app : SavedCommands.Merge(view.SavedCommandList, app);
+        foreach (SavedCommand command in all)
+        {
+            var item = new MenuItem { Header = command.Name, Tag = (view, command.Text) };
+            item.Click += SendCommandMenu_Click;
+            _ = parent.Items.Add(item);
+        }
+
+        if (all.Count > 0)
+        {
+            _ = parent.Items.Add(new Separator());
+        }
+
+        var edit = new MenuItem { Header = "Edit Commands…" };
+        edit.Click += (_, _) => OpenSettings();
+        _ = parent.Items.Add(edit);
+    }
+
+    private void SendCommandMenu_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem { Tag: (SessionView view, string text) })
+        {
+            view.SendSavedCommand(text);
+        }
+    }
+
     private void RunMenuCommand(KeyCommand command)
     {
         switch (command)
@@ -3123,6 +3165,16 @@ public partial class MainWindow : Window
                 break;
             case KeyCommand.FullScreen:
                 ToggleFullScreen();
+                break;
+            case KeyCommand.SendCommand when _active is SessionView { IsRdp: false, IsConnected: true } view:
+                TabMenuButton.ContextMenu.PlacementTarget = TabMenuButton;
+                TabMenuButton.ContextMenu.IsOpen = true;
+                if (TabMenuButton.ContextMenu.Items.OfType<MenuItem>()
+                    .FirstOrDefault(item => AutomationProperties.GetAutomationId(item) == "TabMenuSendCommand") is { } send)
+                {
+                    send.IsSubmenuOpen = true;
+                }
+
                 break;
         }
     }

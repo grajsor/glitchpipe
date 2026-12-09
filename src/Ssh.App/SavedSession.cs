@@ -144,6 +144,9 @@ public sealed record SavedSession
     /// <summary>Delegate the Kerberos ticket to the server, for kerberos auth (PLAN.md 3.12).</summary>
     public bool DelegateKerberos { get; init; }
 
+    /// <summary>This session's own saved commands, one <c>name = text</c> a line (PLAN.md 4.1).</summary>
+    public string Commands { get; init; } = string.Empty;
+
     /// <summary>Log this session's output (PLAN.md 5); SSH only, off by default.</summary>
     public bool Log { get; init; }
 
@@ -583,6 +586,12 @@ public sealed record SavedSession
             return false;
         }
 
+        if (!SavedCommands.TryParse(session.Commands, out _, out string commandsError))
+        {
+            error = commandsError;
+            return false;
+        }
+
         if (!SessionColours.IsValid(session.Colour))
         {
             error = SessionColours.Rule;
@@ -666,6 +675,7 @@ public sealed record SavedSession
         Font = Font.Trim(),
         Environment = Environment.Replace("\r\n", "\n", StringComparison.Ordinal).Trim('\n'),
         LoginCommands = LoginCommands.Replace("\r\n", "\n", StringComparison.Ordinal).Trim('\n'),
+        Commands = Protocol == SessionProtocol.Ssh ? Commands.Replace("\r\n", "\n", StringComparison.Ordinal).Trim('\n') : string.Empty,
         Forwards = Forwards.Replace("\r\n", "\n", StringComparison.Ordinal).Trim('\n'),
         Proxy = Proxy.Trim(),
         Jump = Jump.Trim(),
@@ -1559,6 +1569,7 @@ public sealed class SavedSessionStore
             Compression = json.Compression,
             Environment = json.Environment ?? string.Empty,
             LoginCommands = json.LoginCommands ?? string.Empty,
+            Commands = json.Commands ?? string.Empty,
             Forwards = json.Forwards ?? string.Empty,
             Proxy = json.Proxy ?? string.Empty,
             Jump = json.Jump ?? string.Empty,
@@ -1700,6 +1711,7 @@ public sealed class SavedSessionStore
         Compression = session.Compression,
         Environment = session.Environment,
         LoginCommands = session.LoginCommands,
+        Commands = session.Commands.Length > 0 ? session.Commands : null,
         Forwards = session.Forwards,
         Proxy = session.Proxy,
         Jump = session.Jump,
@@ -1762,6 +1774,9 @@ public sealed class SavedSessionStore
         public string? Environment { get; init; }
 
         public string? LoginCommands { get; init; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? Commands { get; init; }
 
         public string? Forwards { get; init; }
 

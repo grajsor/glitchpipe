@@ -9,7 +9,7 @@ namespace Ssh.Tests;
 public sealed class SavedSessionStoreTests
 {
     private static readonly string[] SessionProperties =
-        ["name", "folder", "host", "port", "user", "auth", "keyPath", "terminal", "startup", "askUser", "font", "fontSize", "keepAlive", "compression", "environment", "loginCommands", "forwards", "proxy", "jump", "wakeMac", "wakeWait", "forwardAgent", "x11", "delegateKerberos", "protocol", "log", "colour"];
+        ["name", "folder", "host", "port", "user", "auth", "keyPath", "terminal", "startup", "askUser", "font", "fontSize", "keepAlive", "compression", "environment", "loginCommands", "forwards", "proxy", "jump", "wakeMac", "wakeWait", "forwardAgent", "x11", "delegateKerberos", "protocol", "log", "colour", "commands"];
 
     [TestMethod]
     public void Startup_is_saved_and_missing_means_false()
@@ -159,7 +159,8 @@ public sealed class SavedSessionStoreTests
         string terminal = TerminalTypes.Default,
         string wakeMac = "",
         int? wakeWait = null,
-        string colour = "") => new()
+        string colour = "",
+        string commands = "") => new()
     {
         Name = name,
         Folder = folder,
@@ -172,6 +173,7 @@ public sealed class SavedSessionStoreTests
         WakeMac = wakeMac,
         WakeWait = wakeWait,
         Colour = colour,
+        Commands = commands,
     };
 
     private void Write(string json) => File.WriteAllText(_path, json);
@@ -521,7 +523,7 @@ public sealed class SavedSessionStoreTests
         var store = Store;
         SavedSession[] sessions =
         [
-            Session(folder: "home", terminal: TerminalTypes.Direct, colour: "green"),
+            Session(folder: "home", terminal: TerminalTypes.Direct, colour: "green", commands: "a = one\nb = two"),
             Session(
                 name: "pi",
                 host: "pi",
@@ -887,6 +889,21 @@ public sealed class SavedSessionStoreTests
         Assert.IsFalse(SavedSession.TryValidate(Session() with { Environment = "no equals" }, out _));
         Assert.IsTrue(SavedSession.TryValidate(Session() with { Colour = "green" }, out _));
         Assert.IsFalse(SavedSession.TryValidate(Session() with { Colour = "pink" }, out string colourError));
+        Assert.IsTrue(SavedSession.TryValidate(Session() with { Commands = "a = one\nb = two" }, out _));
+        foreach (string bad in new[]
+        {
+            string.Join('\n', Enumerable.Range(0, 21).Select(i => $"c{i} = echo {i}")),
+            new string('n', 41) + " = text",
+            "a = " + new string('t', 401),
+            "no equals",
+            "a = bad\ttext",
+            "Same = one\nsame = two",
+        })
+        {
+            Assert.IsFalse(SavedSession.TryValidate(Session() with { Commands = bad }, out string commandsError), bad);
+            Assert.AreEqual(SavedCommands.Rule, commandsError);
+        }
+        Assert.IsFalse(SavedSession.TryValidate(Session() with { Colour = "pink" }, out _));
         Assert.AreEqual("colour must be one of red, amber, green, blue, violet", colourError);
         Assert.IsFalse(SavedSession.TryValidate(Session(terminal: ""), out _));
         Assert.IsTrue(SavedSession.TryValidate(Session(terminal: TerminalTypes.Xterm), out _));
@@ -1028,7 +1045,7 @@ public sealed class SavedSessionStoreTests
             .Select(property => property.Name)
             .ToArray();
 
-        CollectionAssert.AreEquivalent(SessionProperties.Where(name => name != "colour").ToArray(), propertyNames);
+        CollectionAssert.AreEquivalent(SessionProperties.Where(name => name != "colour" && name != "commands").ToArray(), propertyNames);
     }
 
     [TestMethod]

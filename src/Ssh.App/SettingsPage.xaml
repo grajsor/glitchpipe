@@ -357,6 +357,22 @@
                                                Margin="8,0,0,0" />
                                 </StackPanel>
                             </DockPanel>
+
+                            <TextBlock Text="COMMANDS" Style="{StaticResource SectionHeading}" />
+                            <DockPanel Style="{StaticResource FormRow}">
+                                <TextBlock Text="commands" Style="{StaticResource FormLabel}" VerticalAlignment="Top" Margin="0,5,0,0" />
+                                <TextBox x:Name="SettingsCommands"
+                                         Width="{StaticResource FormValueWidth}"
+                                         HorizontalAlignment="Left"
+                                         Height="96"
+                                         AcceptsReturn="True"
+                                         TextWrapping="NoWrap"
+                                         VerticalScrollBarVisibility="Auto"
+                                         FontFamily="{DynamicResource Mono}"
+                                         ToolTip="one per line: name = text · sent from the tab menu's Send Command"
+                                         automation:AutomationProperties.Name="Saved commands"
+                                         automation:AutomationProperties.AutomationId="SettingsCommands" />
+                            </DockPanel>
                         </StackPanel>
 
                         <StackPanel x:Name="PageConnections"

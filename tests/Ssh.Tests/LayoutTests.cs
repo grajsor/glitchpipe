@@ -634,8 +634,11 @@ public sealed class LayoutTests
             "SettingsDialog",
             "BellCombo", "BellToneField", "BellLengthField", "WordDelimitersField", "ClickDriftField", "RightClickPastesCheck",
             "EditMultiLinePasteCheck", "ServerSetsClipboardCheck", "ScrollbackLinesField", "ScrollToBottomOnInputCheck",
-            "LogFolderField", "LogKeepDaysField", "LogTimestampsCheck");
+            "LogFolderField", "LogKeepDaysField", "LogTimestampsCheck", "SettingsCommands");
         AssertSameWidth(app, Choice, "BellCombo");
+        Assert.AreEqual(Bounds(app, "LogFolderField").Left, Bounds(app, "SettingsCommands").Left, 1, "commands start at the value edge");
+        Assert.AreEqual(Bounds(app, "LogFolderField").Right, Bounds(app, "SettingsCommands").Right, 1, "commands are full width");
+        Assert.IsTrue(Bounds(app, "SettingsCommands").Height >= 90, "commands is six lines high");
         AssertSameWidth(app, Number, "ClickDriftField", "ScrollbackLinesField", "BellToneField", "BellLengthField");
         AssertSameWidth(app, ValueColumn, "LogFolderField");
         Assert.AreEqual(right, Bounds(app, "DefaultDelimitersButton").Right, scale, "DefaultDelimitersButton ends at the value edge");
@@ -1076,7 +1079,7 @@ public sealed class LayoutTests
             // The tab menu opens below the header, never over the first tab's title.
             (IntPtr menu, AutomationElement root, string[] menuItems) = await TabMenuAsync(app);
             Assert.AreEqual(
-                "Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Log to File|Reset Screen and Scrollback|Duplicate Tab|Edit Session…|Send Input to All Tabs|Leave This Tab Out|Close Tab|Settings|About",
+                "Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Log to File|Reset Screen and Scrollback|Send Command|Duplicate Tab|Edit Session…|Send Input to All Tabs|Leave This Tab Out|Close Tab|Settings|About",
                 string.Join('|', menuItems),
                 "an ended SSH tab keeps every item in place");
             string[] greyed = ["Copy", "Paste", "Forwards…", "Files (SFTP)", "Log to File", "Send Input to All Tabs", "Leave This Tab Out"];
@@ -1179,12 +1182,19 @@ public sealed class LayoutTests
             "TerminalCombo", "FontCombo", "FormName", "FormFolder", "FormColour", "StartupCheck", "LogCheck", "JumpCombo",
             "WakeMacField", "WakeWaitField",
             "KeepAliveField", "CompressionCombo", "ProxyField", "ProxyPasswordField", "FormForwardsList",
-            "EditForwardsButton", "ForwardsExposure", "X11Field", "EnvironmentField", "LoginCommandsField");
+            "EditForwardsButton", "ForwardsExposure", "X11Field", "EnvironmentField", "LoginCommandsField", "SessionCommandsField");
         AssertSameWidth(app, Choice, "ProtocolCombo", "UserField", "UserModeCombo", "AuthCombo", "TerminalCombo", "FormFolder", "FormColour", "CompressionCombo");
         AssertSameWidth(app, Name, "PasswordField", "ProxyPasswordField", "FormName", "ProxyField", "JumpCombo", "EnvironmentField", "LoginCommandsField");
         AssertSameWidth(app, Number, "PortField", "FontSizeField", "KeepAliveField", "WakeWaitField");
         AssertSameWidth(app, ValueColumn, "FormForwardsList");
 
+        Rect loginCommands = Bounds(app, "LoginCommandsField");
+        Rect sessionCommands = Bounds(app, "SessionCommandsField");
+        Assert.AreEqual(loginCommands.Left, sessionCommands.Left, 1, "saved commands start at the login commands' left");
+        Assert.AreEqual(loginCommands.Width, sessionCommands.Width, 1, "saved commands have the login commands' width");
+        Assert.AreEqual(loginCommands.Height, sessionCommands.Height, 1, "saved commands have the login commands' height");
+        Assert.IsTrue(sessionCommands.Top > loginCommands.Bottom, "saved commands are below the login commands");
+        Assert.IsTrue(Bounds(app, "ConnectDialog").Contains(sessionCommands), "saved commands are inside the form");
         Rect folderRow = Bounds(app, "FormFolder");
         Rect colourRow = Bounds(app, "FormColour");
         Assert.AreEqual(folderRow.Left, colourRow.Left, 1, "colour is left aligned with folder");

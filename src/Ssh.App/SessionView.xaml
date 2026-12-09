@@ -514,6 +514,20 @@
                                                      automation:AutomationProperties.Name="Commands after login"
                                                      automation:AutomationProperties.AutomationId="LoginCommandsField" />
                                         </DockPanel>
+
+                                        <TextBlock Text="SAVED COMMANDS" Style="{StaticResource SectionHeading}" />
+                                        <DockPanel Style="{StaticResource FormRow}">
+                                            <TextBlock Text="commands" Style="{StaticResource FormLabel}" VerticalAlignment="Top" Margin="0,5,0,0" />
+                                            <TextBox x:Name="SessionCommandsField"
+                                                     Width="{StaticResource NameWidth}"
+                                                     HorizontalAlignment="Left"
+                                                     MinHeight="54"
+                                                     AcceptsReturn="True"
+                                                     VerticalScrollBarVisibility="Auto"
+                                                     ToolTip="this session's own: name = text, one per line · sent from the tab menu's Send Command"
+                                                     automation:AutomationProperties.Name="Saved commands"
+                                                     automation:AutomationProperties.AutomationId="SessionCommandsField" />
+                                        </DockPanel>
                                     </StackPanel>
                                 </StackPanel>
                             </StackPanel>
