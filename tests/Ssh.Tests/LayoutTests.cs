@@ -67,7 +67,7 @@ public sealed class LayoutTests
     {
         try
         {
-            if (_directory.Length > 0)
+            if (_directory.Length > 0 && Environment.GetEnvironmentVariable("SSH_KEEP_LAYOUT") != "1")
             {
                 Directory.Delete(_directory, recursive: true);
             }
@@ -786,9 +786,29 @@ public sealed class LayoutTests
         await app.EscapeAsync();
         await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the form closed");
 
+        string coloured = Catalogue.SessionsJson().Replace("\"name\":\"pi5.local\"", "\"name\":\"pi5.local\",\"colour\":\"red\"", StringComparison.Ordinal);
+        File.WriteAllText(app.SessionsPath, coloured);
         await app.ShowDrawerAsync();
         double scale = Scale(app);
         Rect drawer = Bounds(app, "SessionDrawer");
+        Rect NameBounds(string name) => app.DrawerSessionRow(name)!
+            .FindFirst(
+                TreeScope.Descendants,
+                new AndCondition(
+                    new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text),
+                    new PropertyCondition(AutomationElement.NameProperty, name)))!
+            .Current.BoundingRectangle;
+        AutomationElement colouredRow = app.DrawerSessionRow("pi5.local")!;
+        AutomationElement stripe = colouredRow.FindFirst(
+            TreeScope.Descendants,
+            new PropertyCondition(AutomationElement.AutomationIdProperty, "DrawerRowColour"))!;
+        Assert.IsNotNull(stripe, "the coloured row has a stripe");
+        Rect stripeBounds = stripe.Current.BoundingRectangle;
+        Assert.AreEqual(4 * scale, stripeBounds.Width, 1, "the stripe is 4 wide");
+        Assert.AreEqual(14 * scale, stripeBounds.Height, 1, "the stripe is 14 high");
+        Assert.IsTrue(colouredRow.Current.BoundingRectangle.Contains(stripeBounds), "the stripe is inside its row");
+        Assert.IsTrue(stripeBounds.Left > NameBounds("pi5.local").Left, "the stripe is right of the name");
+        Assert.AreEqual(NameBounds("pi5.local").Left, NameBounds("home.host.test ++ home-PC (office)").Left, 1, "coloured and plain names share a left edge");
         Assert.AreEqual(field, Bounds(app, "DrawerFilter").Height, scale, "the filter is a form field's height");
 
         string[] buttons = ["DrawerNewSession", "DrawerNewFolder", "DrawerImport", "DrawerExport", "DrawerSettings"];
@@ -1156,14 +1176,20 @@ public sealed class LayoutTests
         AssertStartsAtValueEdge(
             app,
             "ProtocolCombo", "TargetField", "UserField", "AuthCombo", "PasswordField",
-            "TerminalCombo", "FontCombo", "FormName", "FormFolder", "StartupCheck", "LogCheck", "JumpCombo",
+            "TerminalCombo", "FontCombo", "FormName", "FormFolder", "FormColour", "StartupCheck", "LogCheck", "JumpCombo",
             "WakeMacField", "WakeWaitField",
             "KeepAliveField", "CompressionCombo", "ProxyField", "ProxyPasswordField", "FormForwardsList",
             "EditForwardsButton", "ForwardsExposure", "X11Field", "EnvironmentField", "LoginCommandsField");
-        AssertSameWidth(app, Choice, "ProtocolCombo", "UserField", "UserModeCombo", "AuthCombo", "TerminalCombo", "FormFolder", "CompressionCombo");
+        AssertSameWidth(app, Choice, "ProtocolCombo", "UserField", "UserModeCombo", "AuthCombo", "TerminalCombo", "FormFolder", "FormColour", "CompressionCombo");
         AssertSameWidth(app, Name, "PasswordField", "ProxyPasswordField", "FormName", "ProxyField", "JumpCombo", "EnvironmentField", "LoginCommandsField");
         AssertSameWidth(app, Number, "PortField", "FontSizeField", "KeepAliveField", "WakeWaitField");
         AssertSameWidth(app, ValueColumn, "FormForwardsList");
+
+        Rect folderRow = Bounds(app, "FormFolder");
+        Rect colourRow = Bounds(app, "FormColour");
+        Assert.AreEqual(folderRow.Left, colourRow.Left, 1, "colour is left aligned with folder");
+        Assert.IsTrue(colourRow.Top > folderRow.Bottom, "colour is the row below folder");
+        Assert.IsTrue(Bounds(app, "ConnectDialog").Contains(colourRow), "colour is inside the form");
 
         double right = Bounds(app, "UserModeCombo").Right;
         Assert.AreEqual(right, Bounds(app, "PortField").Right, 1, "host and port end at the value column's edge");

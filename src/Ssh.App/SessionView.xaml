@@ -310,6 +310,15 @@
                                               automation:AutomationProperties.Name="Folder"
                                               automation:AutomationProperties.AutomationId="FormFolder" />
                                 </DockPanel>
+                                <DockPanel Style="{StaticResource FormRow}">
+                                    <TextBlock Text="colour" Style="{StaticResource FormLabel}" />
+                                    <ComboBox x:Name="FormColour"
+                                              Width="{StaticResource ChoiceWidth}"
+                                              HorizontalAlignment="Left"
+                                              IsEditable="False"
+                                              automation:AutomationProperties.Name="Colour"
+                                              automation:AutomationProperties.AutomationId="FormColour" />
+                                </DockPanel>
                                 <CheckBox x:Name="StartupCheck"
                                           Style="{StaticResource FormCheck}"
                                           Content="connect at startup"

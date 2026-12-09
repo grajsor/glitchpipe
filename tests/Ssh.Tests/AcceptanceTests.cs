@@ -13364,10 +13364,20 @@ public sealed partial class AcceptanceTests
     public async Task Edit_from_the_drawer_saves_through_the_form()
     {
         await using AppDriver app = await StartAsync();
-        File.WriteAllText(app.SessionsPath, OneSession("nas", "bmr", "key", "", "xterm-256color", "home"));
+        File.WriteAllText(app.SessionsPath, JsonSerializer.Serialize(new
+        {
+            version = 2,
+            sessions = new object[]
+            {
+                new { name = "nas", folder = "home", host = FixtureHost.Address, port = 2222, user = "bmr", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+                new { name = "other", folder = "home", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+            },
+        }));
 
         // Edit fills the form; the form's Save writes the changed fields.
         await app.EditSavedAsync("nas");
+        Assert.AreEqual("none", app.ComboSelection("FormColour"), "a saved session has no colour");
+        app.SelectCombo("FormColour", "red");
         app.SetValue("TargetField", "nas2.lan");
         app.SetValue("PortField", "2200");
         app.SetValue("UserField", "root");
@@ -13381,10 +13391,33 @@ public sealed partial class AcceptanceTests
             Assert.AreEqual("nas2.lan", row.GetProperty("host").GetString());
             Assert.AreEqual(2200, row.GetProperty("port").GetInt32());
             Assert.AreEqual("root", row.GetProperty("user").GetString());
+            Assert.AreEqual("red", row.GetProperty("colour").GetString(), "the colour is saved");
         }
+
+        await app.ShowDrawerAsync();
+        AutomationElement? nasRow = app.DrawerSessionRow("nas");
+        Assert.IsNotNull(nasRow, "the edited row");
+        AutomationElement? stripe = nasRow.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "DrawerRowColour"));
+        Assert.IsNotNull(stripe, "the drawer row has its colour");
+        Assert.AreEqual("red", stripe.Current.Name, "the drawer stripe is red");
+        AutomationElement? otherRow = app.DrawerSessionRow("other");
+        Assert.IsNotNull(otherRow, "the unedited row");
+        Assert.IsNull(otherRow.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "DrawerRowColour")), "an uncoloured row has no stripe");
+        await app.HideDrawerAsync();
+        await app.OpenSavedAsync("nas");
+        await AppDriver.WaitAsync(() => app.Find("TabColour") is not null, Short, "the pill's colour");
+        Assert.AreEqual("red", app.Get("TabColour").Current.Name, "the pill has a TabColour named red");
+        AppDriver.Click(app.CloseTabButtons()[0]);
+        if (app.IsShown("ConfirmCancelButton"))
+        {
+            app.ConfirmYes();
+        }
+
+        await AppDriver.WaitAsync(() => app.Pills().Length == 0, Short, "the coloured tab closed");
 
         // A bad port is refused and nothing is written.
         string before = File.ReadAllText(app.SessionsPath);
+        await app.ShowDrawerAsync();
         await app.EditSavedAsync("nas");
         app.SetValue("PortField", "0");
         app.Invoke("SaveSessionButton");

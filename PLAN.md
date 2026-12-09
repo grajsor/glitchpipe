@@ -1141,6 +1141,10 @@ starts, named as a new log is, whose second line is
   and deleting a folder. Deleting a folder moves its sessions to the top
   level; it never deletes a session or a saved password.
 
+A session may also have `colour`: `red`, `amber`, `green`, `blue` or `violet`,
+shown as a stripe on its tab pill and in its drawer row; when it has none the
+value is absent.
+
 ### 4.2 The drawer
 
 The app's icon in the header's left corner is a button (`Saved sessions`); it
@@ -1206,7 +1210,8 @@ HelpText, where a test's timeout names it.
   user, as before. A folder without matches hides and a collapsed folder with
   one opens while filtering; clearing the filter restores the collapse state.
   The first session of the result is kept selected. `Ctrl+F` focuses the filter.
-- **A session row:** Enter or a double-click opens it. Right-click, the Menu key
+- **A session row:** a 4 × 14 stripe after its name when the session has a
+  colour, so every name keeps its left edge; Enter or a double-click opens it. Right-click, the Menu key
   or `Shift+F10` give `Open`, `Open in New Tab`, `Edit`, `Duplicate`,
   `Move to`, `Sort A–Z`, `Sort Z–A`, `Delete`; `F2` edits and `Delete` deletes.
   From the filter, Enter opens the first match; with no match, a
@@ -1822,7 +1827,9 @@ the defaults; a bad one, as above.
 
 ## 7. Tabs and questions
 
-- **Tab pills** show the tab title (5: the saved session's name by default)
+- **Tab pills** show the tab title (5: the saved session's name by default),
+  after the session's 4 × 14 colour stripe when it has one (a file tab shows
+  its session's),
   and a state word (`connecting`, `asks`, `retrying`, `closed`, `failed`); a
   tab linked to a saved session shows its name before it connects, and `new`
   is only for a truly empty tab. `+` opens the launcher or the dialog; a tab is made only by Connect; × or middle-click closes one; the pill menu has

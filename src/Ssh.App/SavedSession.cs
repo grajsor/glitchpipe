@@ -147,6 +147,13 @@ public sealed record SavedSession
     /// <summary>Log this session's output (PLAN.md 5); SSH only, off by default.</summary>
     public bool Log { get; init; }
 
+    /// <summary>One of red, amber, green, blue, violet; empty is none (PLAN.md 4.1).</summary>
+    public string Colour { get; init; } = string.Empty;
+
+    /// <summary>Whether the pill and the drawer row show a stripe.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool HasColour => Colour.Length > 0;
+
     /// <summary>The X server to forward X11 to (<c>localhost:0</c>); empty is off (PLAN.md 3.11).</summary>
     public string X11 { get; init; } = string.Empty;
 
@@ -576,6 +583,12 @@ public sealed record SavedSession
             return false;
         }
 
+        if (!SessionColours.IsValid(session.Colour))
+        {
+            error = SessionColours.Rule;
+            return false;
+        }
+
         if (!TerminalTypes.IsValid(session.Terminal))
         {
             error = "terminal type must be xterm-256color, xterm-direct or xterm";
@@ -649,6 +662,7 @@ public sealed record SavedSession
         KeyPath = Auth == SavedSessionAuth.Key || Protocol == SessionProtocol.Rdp ? KeyPath.Trim() : string.Empty,
         Terminal = string.IsNullOrWhiteSpace(Terminal) ? TerminalTypes.Default : Terminal.Trim(),
         Log = Protocol == SessionProtocol.Ssh && Log,
+        Colour = Colour.Trim(),
         Font = Font.Trim(),
         Environment = Environment.Replace("\r\n", "\n", StringComparison.Ordinal).Trim('\n'),
         LoginCommands = LoginCommands.Replace("\r\n", "\n", StringComparison.Ordinal).Trim('\n'),
@@ -1555,6 +1569,7 @@ public sealed class SavedSessionStore
             X11 = json.X11 ?? string.Empty,
             DelegateKerberos = json.DelegateKerberos ?? false,
             Log = json.Log ?? false,
+            Colour = json.Colour ?? string.Empty,
         };
         return true;
     }
@@ -1695,6 +1710,7 @@ public sealed class SavedSessionStore
         X11 = session.X11,
         DelegateKerberos = session.DelegateKerberos,
         Log = session.Log ? true : null,
+        Colour = session.Colour.Length > 0 ? session.Colour : null,
     };
 
     private string FileName => Path.GetFileName(FilePath);
@@ -1760,6 +1776,9 @@ public sealed class SavedSessionStore
         public bool? ForwardAgent { get; init; }
 
         public bool? Log { get; init; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? Colour { get; init; }
 
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public bool? ForwardAllAgentKeys { get; init; }

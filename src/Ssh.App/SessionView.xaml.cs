@@ -305,6 +305,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     public SessionView()
     {
         InitializeComponent();
+        FillColours();
         LiveForwards = new LiveForwardsTarget(this);
         _findTimer.Tick += (_, _) =>
         {
@@ -990,6 +991,45 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     /// <summary>The bell mark shows on a background connected SSH tab that rang.</summary>
     public bool ShowsBellMark => ShowsActivityMark && HasBell && !IsActive;
+
+    public string ColourName => _linkedSession?.Colour ?? string.Empty;
+
+    public System.Windows.Media.Brush? ColourBrush => SessionColours.BrushFor(ColourName);
+
+    public bool HasColour => ColourName.Length > 0;
+
+    private void FillColours()
+    {
+        AddColour(string.Empty);
+        foreach (string name in SessionColours.Names)
+        {
+            AddColour(name);
+        }
+
+        void AddColour(string name)
+        {
+            var item = new ComboBoxItem { Content = ColourItem(name), Tag = name };
+            System.Windows.Automation.AutomationProperties.SetName(item, name.Length == 0 ? "none" : name);
+            _ = FormColour.Items.Add(item);
+        }
+
+        static StackPanel ColourItem(string name)
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            row.Children.Add(new Border
+            {
+                Width = 10,
+                Height = 10,
+                CornerRadius = new CornerRadius(2),
+                Margin = new Thickness(0, 0, 8, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                Background = SessionColours.BrushFor(name),
+                Visibility = name.Length == 0 ? Visibility.Hidden : Visibility.Visible,
+            });
+            row.Children.Add(new TextBlock { Text = name.Length == 0 ? "none" : name, VerticalAlignment = VerticalAlignment.Center });
+            return row;
+        }
+    }
 
     /// <summary>The activity mark is hidden while the bell mark takes its 10 px slot.</summary>
     public bool ShowsActivityMarkNow => ShowsActivityMark && !ShowsBellMark;
@@ -1831,6 +1871,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _askedField = null;
         PasswordField.Clear();
         _linkedSession = session;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ColourName)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ColourBrush)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasColour)));
         RecordChanged?.Invoke();
         _titleUser = SavedSession.EffectiveUserOf(session.User, session.AskUser);
         _titleHost = session.Host;
@@ -1855,6 +1898,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _dialog?.SetTitle(FormTitle.Text);
         FormName.Text = session.Name;
         FormFolder.Text = session.Folder;
+        FormColour.SelectedIndex = session.Colour.Length == 0 ? 0 : SessionColours.Names.ToList().IndexOf(session.Colour) + 1;
         TargetField.Text = session.Host;
         PortField.Text = session.Port.ToString(CultureInfo.InvariantCulture);
         UserField.Text = session.User;
@@ -2108,6 +2152,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         {
             Name = name,
             Folder = FormFolder.Text,
+            Colour = FormColour.SelectedIndex <= 0 ? string.Empty : SessionColours.Names[FormColour.SelectedIndex - 1],
             Host = host,
             Port = port,
             User = UserField.Text,

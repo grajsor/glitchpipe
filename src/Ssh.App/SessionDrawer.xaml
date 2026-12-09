@@ -13,6 +13,8 @@
         <local:SessionRowAutomationIdConverter x:Key="RowAutomationId" />
         <local:SessionRowAutomationNameConverter x:Key="RowAutomationName" />
         <local:SessionRowIndentConverter x:Key="RowIndent" />
+        <local:SessionColourBrushConverter x:Key="ColourBrush" />
+        <local:BoolToVisibilityConverter x:Key="BoolToVis" />
 
         <!-- A session row's menu (PLAN.md 4.2); Move to and the keys are filled as it opens. -->
         <ContextMenu x:Key="DrawerRowMenu" x:Shared="False" Opened="RowMenu_Opened">
@@ -157,6 +159,7 @@
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
                                     <TextBlock Text="{Binding Session.Name}"
                                                Foreground="{StaticResource Fg}"
@@ -164,6 +167,15 @@
                                                VerticalAlignment="Center"
                                                ToolTip="{Binding Session.Target}" />
                                     <TextBlock Grid.Column="1"
+                                               Width="4"
+                                               Height="14"
+                                               Margin="6,0,0,0"
+                                               VerticalAlignment="Center"
+                                               Background="{Binding Session.Colour, Converter={StaticResource ColourBrush}}"
+                                               Visibility="{Binding Session.HasColour, Converter={StaticResource BoolToVis}}"
+                                               automation:AutomationProperties.Name="{Binding Session.Colour}"
+                                               automation:AutomationProperties.AutomationId="DrawerRowColour" />
+                                    <TextBlock Grid.Column="2"
                                                Text="{Binding Session.StartupMark}"
                                                Foreground="{StaticResource Warn}"
                                                Margin="6,0,0,0"

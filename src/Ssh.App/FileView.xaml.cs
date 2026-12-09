@@ -161,6 +161,12 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     public string PillStatus => IsActive ? "on" : "off";
 
+    public string ColourName => Terminal.ColourName;
+
+    public System.Windows.Media.Brush? ColourBrush => Terminal.ColourBrush;
+
+    public bool HasColour => Terminal.HasColour;
+
     /// <summary>True while F2 or F7's name field is open: the panes hold their reads of a change.</summary>
     public bool IsNaming => _naming;
 
