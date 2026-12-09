@@ -2879,6 +2879,8 @@ public sealed partial class AcceptanceTests
         string title = app.PillTitle(0);
         Rect monitor = MonitorPixels(app);
         double scale = GetDpiForWindow(new IntPtr(app.Window.Current.NativeWindowHandle)) / 96.0;
+        app.BringToFront();
+        await AppDriver.PauseAsync(300);
 
         (IntPtr menu, _, _) = await TabMenuAsync(app);
         AutomationElement normalItem = await app.WaitMenuItemAsync("Full Screen", Short);
