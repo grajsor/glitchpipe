@@ -2900,7 +2900,10 @@ public sealed partial class AcceptanceTests
         int expectedHeight = (int)Math.Floor(monitor.Height / 4) * 4;
         Assert.AreEqual($"{expectedWidth}x{expectedHeight}", Remote, "the remote size is the monitor's, rounded to 4");
 
-        Rect strip = app.Get("RdpStrip").Current.BoundingRectangle;
+        string stripTrace = File.Exists(tracePath) ? string.Join(" | ", File.ReadAllLines(tracePath).TakeLast(12)) : "no trace";
+        AutomationElement? stripElement = app.Find("RdpStrip");
+        Assert.IsNotNull(stripElement, $"the strip is shown; trace=[{stripTrace}]");
+        Rect strip = stripElement.Current.BoundingRectangle;
         Assert.AreEqual(monitor.Top, strip.Top, 1, "the strip is at the monitor's top");
         Assert.AreEqual(28 * scale, strip.Height, 1, "the strip is 28");
         Assert.AreEqual(520 * scale, strip.Width, 1, "the strip is 520");
