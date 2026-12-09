@@ -933,6 +933,31 @@ public sealed class SavedSessionStoreTests
             Assert.IsFalse(SavedSession.TryValidate(Session() with { Commands = bad }, out string commandsError), bad);
             Assert.AreEqual(SavedCommands.Rule, commandsError);
         }
+        SavedSession a = Session(name: "a") with { Jump = "b" };
+        SavedSession b = Session(name: "b") with { Jump = "a" };
+        Assert.IsFalse(a.TryAsJump([a, b], out JumpHost? _ , out string loopError));
+        Assert.AreEqual("jump hosts loop: a → b → a", loopError);
+        SavedSession[] chain =
+        [
+            Session(name: "far") with { Jump = "c" },
+            Session(name: "c") with { Jump = "b" },
+            Session(name: "b") with { Jump = "a" },
+            Session(name: "a"),
+        ];
+        Assert.IsTrue(chain[0].TryAsJump(chain, out JumpHost? chainJump, out string chainError));
+        Assert.AreEqual("c", chainJump!.Name);
+        Assert.AreEqual("a", chainJump.Via!.Via!.Name);
+        SavedSession[] five =
+        [
+            Session(name: "far") with { Jump = "d" },
+            Session(name: "d") with { Jump = "c" },
+            Session(name: "c") with { Jump = "b" },
+            Session(name: "b") with { Jump = "a" },
+            Session(name: "a") with { Jump = "z" },
+            Session(name: "z"),
+        ];
+        Assert.IsFalse(five[0].TryAsJump(five, out JumpHost? _, out string tooLong));
+        Assert.AreEqual("jump hosts: at most 4 in a chain (far → d → c → b → a → …)", tooLong);
         Assert.IsFalse(SavedSession.TryValidate(Session() with { Colour = "pink" }, out _));
         Assert.AreEqual("colour must be one of red, amber, green, blue, violet", colourError);
         Assert.IsFalse(SavedSession.TryValidate(Session(terminal: ""), out _));

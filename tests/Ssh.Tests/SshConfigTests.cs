@@ -218,11 +218,32 @@ public sealed class SshConfigTests
         Dictionary<string, SshConfigHost> hosts = SshConfig.Load(path).Hosts.ToDictionary(host => host.Name);
         Assert.AreEqual("bastion", hosts["plain"].Jump);
         Assert.AreEqual(string.Empty, hosts["chain"].Jump);
-        Assert.IsTrue(hosts["chain"].Notes.Contains("ProxyJump a,b is not imported (one saved session only)"));
+        Assert.IsTrue(hosts["chain"].Notes.Contains("ProxyJump a,b is not imported (each hop's own ProxyJump must name the one before it)"), string.Join(" | ", hosts["chain"].Notes));
         Assert.AreEqual(string.Empty, hosts["user"].Jump);
         Assert.IsTrue(hosts["user"].Notes.Any(note => note.StartsWith("ProxyJump bmr@bastion.lan:2200 is not imported", StringComparison.Ordinal)));
         Assert.AreEqual(string.Empty, hosts["off"].Jump);
         Assert.AreEqual(0, hosts["off"].Notes.Count, "none is no jump and nothing to note");
+
+        string chainedPath = WriteConfig("""
+            Host far
+                ProxyJump near,mid
+            Host mid
+                ProxyJump near
+            Host near
+            """);
+        Dictionary<string, SshConfigHost> chained = SshConfig.Load(chainedPath).Hosts.ToDictionary(host => host.Name);
+        Assert.AreEqual("mid", chained["far"].Jump, "a valid ProxyJump chain is imported");
+        Assert.IsFalse(chained["far"].Notes.Any(note => note.StartsWith("ProxyJump", StringComparison.Ordinal)), "and is not noted");
+
+        string brokenPath = WriteConfig("""
+            Host far
+                ProxyJump near,mid
+            Host mid
+            Host near
+            """);
+        SshConfigHost broken = SshConfig.Load(brokenPath).Hosts.Single(host => host.Name == "far");
+        Assert.AreEqual(string.Empty, broken.Jump);
+        Assert.IsTrue(broken.Notes.Contains("ProxyJump near,mid is not imported (each hop's own ProxyJump must name the one before it)"));
     }
 
     [TestMethod]

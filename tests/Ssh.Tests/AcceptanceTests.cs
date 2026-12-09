@@ -3174,6 +3174,49 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task A_jump_host_may_have_its_own_jump_host()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 2,
+            sessions = new object[]
+            {
+                new { name = "near", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+                new { name = "mid", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", jump = "near" },
+                new { name = "far", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", jump = "mid" },
+            },
+        }));
+
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("far");
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(30),
+            "the chain connects");
+        StringAssert.Contains(app.Text("StatusLine"), "via jump near → mid");
+        int connects = File.ReadAllLines(app.KeyTracePath).Count(line => line.Contains("ssh-connect", StringComparison.Ordinal));
+        Assert.AreEqual(3, connects, "one connection per hop and the target");
+        Assert.AreEqual(1, File.ReadAllLines(app.KnownHostsPath).Where(line => line.Trim().Length > 0).Count(), "the server's key is trusted once");
+        Term term = await app.ActiveTerminalAsync();
+        await term.RunAsync("echo chain-$((20*2))");
+        await term.WaitForAsync("chain-40");
+
+        // near now points at far: far → mid → near → far.
+        var root = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Path.Combine(_directory, "sessions.json")))!;
+        root["sessions"]!.AsArray().Single(row => row!["name"]!.GetValue<string>() == "near")!["jump"] = "far";
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), root.ToJsonString());
+        await app.OpenSavedInNewTabAsync("far");
+        await AppDriver.PauseAsync(1200);
+        Assert.IsTrue(
+            app.Pills().Length == 2 && app.Pills()[1].Current.ItemStatus.Contains("failed", StringComparison.Ordinal),
+            $"loop state pills={app.Pills().Length} status={(app.Pills().Length > 1 ? app.Pills()[1].Current.ItemStatus : "?")} line=[{app.Text("StatusLine")}]");
+        StringAssert.Contains(app.Text("StatusLine"), "jump hosts loop: far → mid → near → far");
+        await AppDriver.PauseAsync(1000); // a negative window: no connection may be made for a refused chain
+        Assert.AreEqual(connects, File.ReadAllLines(app.KeyTracePath).Count(line => line.Contains("ssh-connect", StringComparison.Ordinal)), "the refused chain connects nothing");
+    }
+
+    [TestMethod]
     public async Task A_deleted_session_can_be_brought_back()
     {
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());

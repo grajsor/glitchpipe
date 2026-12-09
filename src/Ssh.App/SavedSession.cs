@@ -195,6 +195,7 @@ public sealed record SavedSession
     /// asking. A password session needs its saved password; a user to ask for
     /// cannot be asked on the way.
     /// </summary>
+    /// <summary>This session as a jump host, with its own jump hosts as <see cref="JumpHost.Via"/>.</summary>
     public bool TryAsJump(out JumpHost? jump, out string error)
     {
         jump = null;
@@ -204,28 +205,87 @@ public sealed record SavedSession
             return false;
         }
 
-        AuthRequest auth;
-        if (Auth == SavedSessionAuth.Password)
+        if (!TryBuildVia([this], Name, Jump, out JumpHost? via, out error))
         {
-            // Without a saved password the tab asks for it, as it asks for the
-            // target's (PLAN.md 3.9): the jump is a saved session too.
-            auth = new AuthRequest { Kind = AuthKind.Password, Password = SavedPasswords.Read(Target) };
-        }
-        else
-        {
-            auth = new AuthRequest
-            {
-                Kind = Auth switch
-                {
-                    SavedSessionAuth.Kerberos => AuthKind.Kerberos,
-                    SavedSessionAuth.Agent => AuthKind.Agent,
-                    _ => AuthKind.Key,
-                },
-                KeyPath = KeyPath,
-            };
+            return false;
         }
 
-        jump = new JumpHost(Name, Target, auth);
+        jump = new JumpHost(Name, Target, AuthAsJump(), via);
+        error = string.Empty;
+        return true;
+    }
+
+    /// <summary>The chain above this session, as the jump host the target dials.</summary>
+    public bool TryAsJump(IReadOnlyList<SavedSession> all, out JumpHost? jump, out string error)
+    {
+        ArgumentNullException.ThrowIfNull(all);
+        return TryBuildVia(all, Name, Jump, out jump, out error);
+    }
+
+    private AuthRequest AuthAsJump() => Auth == SavedSessionAuth.Password
+        ? new AuthRequest { Kind = AuthKind.Password, Password = SavedPasswords.Read(Target) }
+        : new AuthRequest
+        {
+            Kind = Auth switch
+            {
+                SavedSessionAuth.Kerberos => AuthKind.Kerberos,
+                SavedSessionAuth.Agent => AuthKind.Agent,
+                _ => AuthKind.Key,
+            },
+            KeyPath = KeyPath,
+        };
+
+    private static bool TryBuildVia(
+        IReadOnlyList<SavedSession> all,
+        string name,
+        string firstJump,
+        out JumpHost? jump,
+        out string error)
+    {
+        jump = null;
+        var names = new List<string> { name };
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { name };
+        var hops = new List<SavedSession>();
+        string next = firstJump;
+        while (next.Length > 0)
+        {
+            if (!seen.Add(next))
+            {
+                error = $"jump hosts loop: {string.Join(" → ", names)} → {next}";
+                return false;
+            }
+
+            if (hops.Count == 4)
+            {
+                error = $"jump hosts: at most 4 in a chain ({string.Join(" → ", names)} → …)";
+                return false;
+            }
+
+            if (all.FirstOrDefault(candidate => string.Equals(candidate.Name, next, StringComparison.OrdinalIgnoreCase)) is not { } hop)
+            {
+                error = $"jump host {next} is not a saved session";
+                return false;
+            }
+
+            if (hop.EffectiveUser.Length == 0)
+            {
+                error = $"jump host {hop.Name} has no user: set one, or Windows user";
+                return false;
+            }
+
+            names.Add(hop.Name);
+            hops.Add(hop);
+            next = hop.Jump;
+        }
+
+        JumpHost? via = null;
+        for (int i = hops.Count - 1; i >= 0; i--)
+        {
+            SavedSession hop = hops[i];
+            via = new JumpHost(hop.Name, hop.Target, hop.AuthAsJump(), via);
+        }
+
+        jump = via;
         error = string.Empty;
         return true;
     }

@@ -3174,7 +3174,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             {
                 jumpError = $"jump host {jumpName} is not a saved session";
             }
-            else if (!jumpSession.TryAsJump(out jump, out jumpError))
+            else if (!new SavedSession { Name = _linkedSession?.Name ?? string.Empty, Jump = jumpName }.TryAsJump(_savedSessions, out jump, out jumpError))
             {
                 jump = null;
             }
@@ -4163,7 +4163,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 return false;
             }
 
-            if (!jumpSession.TryAsJump(out jump, out string jumpError) || jump is null)
+            if (!session.TryAsJump(_savedSessions, out jump, out string jumpError) || jump is null)
             {
                 ShowMessage(jumpError, "Bad");
                 ShowConnectScreen();

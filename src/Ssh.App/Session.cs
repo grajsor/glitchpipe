@@ -110,7 +110,7 @@ public sealed record ConnectOptions
 /// The first hop of a connection: a saved session's target and the auth it
 /// connects with without asking (a key, Kerberos or a saved password).
 /// </summary>
-public sealed record JumpHost(string Name, string Target, AuthRequest Auth);
+public sealed record JumpHost(string Name, string Target, AuthRequest Auth, JumpHost? Via = null);
 
 /// <summary>An unknown host key: the UI decides whether to trust it.</summary>
 public sealed class HostKeyQuestion
@@ -226,6 +226,8 @@ public sealed partial class Session : IAsyncDisposable
     private List<PrivateKeyFile>? _keyFiles;
     private SshClient? _jumpClient;
     private List<PrivateKeyFile>? _jumpKeys;
+    private readonly List<(SshClient Client, List<PrivateKeyFile> Keys)> _jumpLinks = [];
+    private readonly List<string> _jumpNames = [];
     private bool _disposing;
     private bool _disposed;
     private bool _handlerFailed;
@@ -427,6 +429,7 @@ public sealed partial class Session : IAsyncDisposable
     /// host, whatever message the control produced.
     /// </summary>
     internal bool TunnelConnected => _jumpClient is { IsConnected: true };
+
 
     /// <summary>The one line a lost tunnel is reported with.</summary>
     internal string TunnelLostReason => _lastError is { Length: > 0 } error ? error : "connection lost";
@@ -964,10 +967,12 @@ public sealed partial class Session : IAsyncDisposable
         JumpDisplay = string.Empty;
         if (_options.Jump is { } jump)
         {
+            _jumpLinks.Clear();
+            _jumpNames.Clear();
             connectPort = await ConnectJumpAsync(jump, host, port, knownHosts, askHostKey, proxy, cancellationToken).ConfigureAwait(false);
             connectHost = "127.0.0.1";
             proxy = null;
-            JumpDisplay = jump.Name;
+            JumpDisplay = string.Join(" → ", _jumpNames);
         }
 
         SshClient client;
@@ -1633,26 +1638,30 @@ public sealed partial class Session : IAsyncDisposable
         }
 
         DisposeJump();
+        _jumpLinks.Clear();
+        _jumpNames.Clear();
         int bound = await ConnectJumpAsync(through, host, port, knownHosts, askHostKey, _options.Proxy, cancellationToken)
             .ConfigureAwait(false);
-        JumpDisplay = through.Name;
+        JumpDisplay = string.Join(" → ", _jumpNames);
 
         // A tunnel has no shell and no Closed event: watch its jump connection
         // so a dead jump host reaches the tab instead of leaving the control to
         // retry a tunnel that cannot come back.
-        SshClient? jump = _jumpClient;
-        if (jump is not null)
+        if (_jumpLinks.Count > 0)
         {
             _tunnelMonitor?.Cancel();
             _tunnelMonitor?.Dispose();
             _tunnelMonitor = new CancellationTokenSource();
-            _ = MonitorTunnelAsync(jump, _tunnelMonitor.Token);
+            foreach ((SshClient jump, _) in _jumpLinks)
+            {
+                _ = MonitorTunnelAsync(jump, _tunnelMonitor.Token);
+            }
         }
 
         return bound;
     }
 
-    /// <summary>The jump host's own connection, host-key check, login and local forward.</summary>
+    /// <summary>The jump chain's own connections, nearest first, each through the one before it.</summary>
     private async Task<int> ConnectJumpAsync(
         JumpHost jump,
         string host,
@@ -1663,22 +1672,33 @@ public sealed partial class Session : IAsyncDisposable
         CancellationToken cancellationToken)
     {
         (string jumpUser, string jumpHost, int jumpPort) = ParseTarget(jump.Target);
+        string dialHost = jumpHost;
+        int dialPort = jumpPort;
+        ProxySetting? dialProxy = proxy;
+        if (jump.Via is { } through)
+        {
+            dialPort = await ConnectJumpAsync(through, jumpHost, jumpPort, knownHosts, askHostKey, null, cancellationToken).ConfigureAwait(false);
+            dialHost = "127.0.0.1";
+            dialProxy = null;
+        }
+
         try
         {
-            (_jumpClient, _, _jumpKeys, string? jumpPassphrase, string? jumpPassword) = await ConnectClientAsync(
-                jumpUser, jumpHost, jumpPort, jumpHost, jumpPort, jump.Auth, knownHosts, askHostKey, proxy, cancellationToken)
+            (SshClient jumpClient, _, List<PrivateKeyFile> jumpKeys, string? jumpPassphrase, string? jumpPassword) = await ConnectClientAsync(
+                jumpUser, jumpHost, jumpPort, dialHost, dialPort, jump.Auth, knownHosts, askHostKey, dialProxy, cancellationToken)
                 .ConfigureAwait(false);
-            JumpPassphraseUsed = jumpPassphrase;
-            JumpPasswordUsed = jumpPassword;
             var tunnel = new ForwardedPortLocal("127.0.0.1", 0, host, (uint)port);
-
-            // V4: only this app's own process may use the tunnel. Another program
-            // (or user) is refused before a channel reaches the jump host.
             tunnel.AcceptFilter = LoopbackOwner.IsThisProcess;
             Volatile.Write(ref _tunnelRefusal, null);
             tunnel.Exception += (_, e) => Volatile.Write(ref _tunnelRefusal, OneLine(e.Exception.Message));
-            _jumpClient.AddForwardedPort(tunnel);
+            jumpClient.AddForwardedPort(tunnel);
             await Task.Run(tunnel.Start, cancellationToken).ConfigureAwait(false);
+            _jumpLinks.Add((jumpClient, jumpKeys));
+            _jumpClient = jumpClient;
+            _jumpKeys = jumpKeys;
+            _jumpNames.Add(jump.Name);
+            JumpPassphraseUsed = jumpPassphrase;
+            JumpPasswordUsed = jumpPassword;
             return (int)tunnel.BoundPort;
         }
         catch (OperationCanceledException)
@@ -1689,7 +1709,6 @@ public sealed partial class Session : IAsyncDisposable
         catch (SshConnectException ex)
         {
             DisposeJump();
-            // Nothing can ask for a jump key's passphrase on the way.
             string message = ex.KeyPath is { Length: > 0 } encrypted
                 ? $"its key {DisplayKey(encrypted)} is encrypted, and a jump host cannot ask for the passphrase"
                 : ex.Message;
@@ -1990,17 +2009,24 @@ public sealed partial class Session : IAsyncDisposable
 
     private void DisposeJump()
     {
-        try
+        for (int i = _jumpLinks.Count - 1; i >= 0; i--)
         {
-            _jumpClient?.Dispose();
-        }
-        catch (Exception ex) when (ex is SshException or SocketException or ObjectDisposedException or IOException or InvalidOperationException)
-        {
-            // Shutdown best effort.
+            (SshClient client, List<PrivateKeyFile> keys) = _jumpLinks[i];
+            try
+            {
+                client.Dispose();
+            }
+            catch (Exception ex) when (ex is SshException or SocketException or ObjectDisposedException or IOException or InvalidOperationException)
+            {
+                // Shutdown best effort.
+            }
+
+            DisposeKeys(keys);
         }
 
+        _jumpLinks.Clear();
+        _jumpNames.Clear();
         _jumpClient = null;
-        DisposeKeys(_jumpKeys);
         _jumpKeys = null;
     }
 
