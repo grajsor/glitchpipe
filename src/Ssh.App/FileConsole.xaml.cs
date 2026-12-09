@@ -120,6 +120,7 @@ public partial class FileConsole : UserControl
 
         (string family, int size) = Font();
         _terminal.SetTheme(SessionView.MakeTheme(), family, (short)size, SessionView.ThemeBackground(AppSettings.Current.ColorScheme));
+        Surface.Background = SessionView.ThemeBackgroundBrush(AppSettings.Current.ColorScheme);
         _bridge.Show(SessionView.CursorStyleSequence);
     }
 
@@ -186,6 +187,7 @@ public partial class FileConsole : UserControl
 
         (string family, int size) = Font();
         terminal.SetTheme(SessionView.MakeTheme(), family, (short)size, SessionView.ThemeBackground(AppSettings.Current.ColorScheme));
+        Surface.Background = SessionView.ThemeBackgroundBrush(AppSettings.Current.ColorScheme);
         terminal.Connection = _bridge;
         _bridge.Show(SessionView.CursorStyleSequence);
         await Dispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.Loaded);

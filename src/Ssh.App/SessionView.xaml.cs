@@ -2371,6 +2371,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         if (font != _appliedFont || scheme != _appliedScheme)
         {
             _terminal.SetTheme(MakeTheme(scheme), font.Family, (short)font.Size, ThemeBackground(scheme));
+            TerminalSurface.Background = ThemeBackgroundBrush(scheme);
             _appliedFont = font;
             _appliedScheme = scheme;
         }
@@ -5199,6 +5200,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _appliedFont = TerminalFont();
         _appliedScheme = AppSettings.Current.ColorScheme;
         terminal.SetTheme(MakeTheme(_appliedScheme), _appliedFont.Family, (short)_appliedFont.Size, ThemeBackground(_appliedScheme));
+        TerminalSurface.Background = ThemeBackgroundBrush(_appliedScheme);
         terminal.Connection = _bridge;
         ShowSettingsCursor();
         await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Loaded);
@@ -5279,6 +5281,17 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     /// <summary>The scheme's background as a WPF colour, for <c>SetTheme</c>'s backdrop.</summary>
     internal static Color ThemeBackground(ColorScheme scheme) => ToColor(ColorSchemes.Palette(scheme).Background);
+
+    /// <summary>
+    /// The scheme's background as a brush, for the padding around a terminal:
+    /// with any other colour there the terminal has a frame (PLAN.md 6).
+    /// </summary>
+    internal static Brush ThemeBackgroundBrush(ColorScheme scheme)
+    {
+        var brush = new SolidColorBrush(ThemeBackground(scheme));
+        brush.Freeze();
+        return brush;
+    }
 
     /// <summary>0xRRGGBB as a WPF colour.</summary>
     private static Color ToColor(int rgb) => Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);

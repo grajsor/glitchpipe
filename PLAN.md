@@ -1085,8 +1085,10 @@ second. RDP and file tabs never log.
 
 ### 4.2 The drawer
 
-The app's icon in the header's left corner is a button (`Saved sessions`). The
-version is in About. The window's title is `GLPi` (for GlitchPipe). It slides
+The app's icon in the header's left corner is a button (`Saved sessions`); it
+is About's mark, the glitched prompt on a navy tile, and the exe's, the
+taskbar's and Alt+Tab's icon too. The version is in About. The window's title
+is `GLPi` (for GlitchPipe). It slides
 the saved sessions out over the content area, from the left: 300 px wide and as
 tall as the content area, a popup (a window of its own) so it can sit over the
 native terminal and the remote desktop without resizing either. It slides in over
@@ -1572,8 +1574,9 @@ the defaults; a bad one, as above.
 
 - **Colours:** the `colorScheme` setting picks the palette (`ColorSchemes`,
   never design tokens), **xterm by default**; a change repaints every open
-  terminal, the file tab's command line included. xterm: background
-  `#000000`, foreground `#E5E5E5`.
+  terminal, the file tab's command line included. The padding around a
+  terminal has the scheme's background, so no frame of another colour shows
+  around it. xterm: background `#000000`, foreground `#E5E5E5`.
 
   | ANSI | normal | bright |
   |---|---|---|
