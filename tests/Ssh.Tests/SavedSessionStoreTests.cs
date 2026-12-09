@@ -592,6 +592,37 @@ public sealed class SavedSessionStoreTests
             .Select(property => property.Name)
             .ToArray();
         Assert.IsFalse(secondNames.Contains("colour"), "a session with no colour writes none");
+
+        // A shared reader per path: the file is parsed once and re-read only when
+        // its stamp changes; a write through any store is seen at the next read (P5).
+        Write("""{ "version": 5, "sessions": [ { "name": "one", "host": "h1" } ] }""");
+        SavedSessionStore shared = SavedSessionStore.SharedFor(_path);
+        SavedSessionLoadResult firstRead = shared.Read();
+        Assert.AreSame(firstRead, shared.Read(), "an unchanged file returns the same read");
+        Assert.AreEqual(1, firstRead.Sessions.Count, "the shared reader sees the file");
+
+        Write("""{ "version": 5, "sessions": [ { "name": "one", "host": "h1" }, { "name": "two", "host": "h2" } ] }""");
+        File.SetLastWriteTimeUtc(_path, DateTime.UtcNow.AddSeconds(2));
+        SavedSessionLoadResult changedRead = shared.Read();
+        Assert.AreNotSame(firstRead, changedRead, "a changed file is read again");
+        Assert.AreEqual(2, changedRead.Sessions.Count, "the new session is there");
+
+        new SavedSessionStore(_path).Save([Session(name: "three", host: "h3")]);
+        SavedSessionLoadResult writtenRead = shared.Read();
+        Assert.AreEqual("three", writtenRead.Sessions.Single().Name, "a write through another store is seen");
+
+        Write("{ not json");
+        File.SetLastWriteTimeUtc(_path, DateTime.UtcNow.AddSeconds(3));
+        string? sharedError = shared.Read().Error;
+        string? loadError = new SavedSessionStore(_path).Load().Error;
+        Assert.IsNotNull(sharedError);
+        Assert.AreEqual(loadError, sharedError, "the shared reader gives Load's error");
+
+        Write("""{ "version": 5, "sessions": [ { "name": "one", "host": "h1" } ] }""");
+        File.SetLastWriteTimeUtc(_path, DateTime.UtcNow.AddSeconds(4));
+        SavedSessionLoadResult fixedRead = shared.Read();
+        Assert.IsNull(fixedRead.Error, "the fixed file reads");
+        Assert.AreEqual(1, fixedRead.Sessions.Count);
     }
 
     [TestMethod]

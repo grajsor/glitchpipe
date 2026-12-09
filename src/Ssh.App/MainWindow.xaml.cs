@@ -651,7 +651,7 @@ public partial class MainWindow : Window
             await OpenCommandTargetsAsync();
             if (_reopenAfterCrash is { Count: > 0 } crashTabs)
             {
-                await OpenRecordedTabsAsync(crashTabs, new SavedSessionStore().Load().Sessions);
+                await OpenRecordedTabsAsync(crashTabs, SavedSessionStore.Shared.Read().Sessions);
             }
 
             return;
@@ -662,7 +662,7 @@ public partial class MainWindow : Window
             OpenNewConnection(null);
             if (_reopenAfterCrash is { Count: > 0 } crashTabs)
             {
-                await OpenRecordedTabsAsync(crashTabs, new SavedSessionStore().Load().Sessions);
+                await OpenRecordedTabsAsync(crashTabs, SavedSessionStore.Shared.Read().Sessions);
             }
 
             return;
@@ -673,13 +673,13 @@ public partial class MainWindow : Window
             OpenLauncherOrDialog();
             if (_reopenAfterCrash is { Count: > 0 } crashTabs)
             {
-                await OpenRecordedTabsAsync(crashTabs, new SavedSessionStore().Load().Sessions);
+                await OpenRecordedTabsAsync(crashTabs, SavedSessionStore.Shared.Read().Sessions);
             }
 
             return;
         }
 
-        SavedSessionLoadResult loadedSessions = new SavedSessionStore().Load();
+        SavedSessionLoadResult loadedSessions = SavedSessionStore.Shared.Read();
         List<SavedSession> startup = [.. SavedSessionStore.InStartupOrder(loadedSessions.Sessions)];
         IReadOnlyList<LastTab> recorded = _reopenAfterCrash ??
             (AppSettings.Current.ReopenTabs ? LastTabs.Read() : []);
@@ -849,7 +849,7 @@ public partial class MainWindow : Window
 
     private static SavedSession? FindSavedSession(string name)
     {
-        SavedSessionLoadResult loaded = new SavedSessionStore().Load();
+        SavedSessionLoadResult loaded = SavedSessionStore.Shared.Read();
         return loaded.Sessions.FirstOrDefault(session =>
             string.Equals(session.Name, name, StringComparison.OrdinalIgnoreCase));
     }
@@ -2227,7 +2227,7 @@ public partial class MainWindow : Window
         }
 
         IReadOnlyList<LastTab> recorded = AppSettings.Current.ReopenTabs ? [] : LastTabs.Read();
-        SavedSessionLoadResult loaded = new SavedSessionStore().Load();
+        SavedSessionLoadResult loaded = SavedSessionStore.Shared.Read();
         LastTab[] openable = [.. recorded.Where(tab => tab.Session.Length > 0
             ? loaded.Sessions.Any(session => string.Equals(session.Name, tab.Session, StringComparison.OrdinalIgnoreCase))
             : tab.Target.Length > 0)];

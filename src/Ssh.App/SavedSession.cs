@@ -896,9 +896,48 @@ public sealed class SavedSessionStore
     private IReadOnlyList<string> _folders = [];
     private IReadOnlyList<SavedSession> _sessions = [];
 
+    private static readonly object SharedLock = new();
+    private static readonly Dictionary<string, SavedSessionStore> SharedStores = new(StringComparer.OrdinalIgnoreCase);
+
+    private readonly object _readLock = new();
+
     public SavedSessionStore(string? filePath = null)
     {
         FilePath = Path.GetFullPath(filePath ?? DefaultPath);
+    }
+
+    /// <summary>The one store every reader of the default file shares (PLAN.md 4.1).</summary>
+    public static SavedSessionStore Shared => SharedFor();
+
+    /// <summary>
+    /// The one store every reader of <paramref name="filePath"/> shares; the path
+    /// is looked up each time, so a test's own <c>SSH_SESSIONS</c> file is honoured.
+    /// </summary>
+    public static SavedSessionStore SharedFor(string? filePath = null)
+    {
+        string path = Path.GetFullPath(filePath ?? DefaultPath);
+        lock (SharedLock)
+        {
+            if (!SharedStores.TryGetValue(path, out SavedSessionStore? store))
+            {
+                store = new SavedSessionStore(path);
+                SharedStores[path] = store;
+            }
+
+            return store;
+        }
+    }
+
+    /// <summary>
+    /// The shared read: the cached result while the file's stamp is unchanged,
+    /// parsed once and safe from any thread (PLAN.md 4.1).
+    /// </summary>
+    public SavedSessionLoadResult Read()
+    {
+        lock (_readLock)
+        {
+            return LoadIfChanged();
+        }
     }
 
     public string FilePath { get; }

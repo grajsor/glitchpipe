@@ -1042,7 +1042,8 @@ no IPv4 ARP entry.
 ### 4.1 `sessions.json`
 
 `%APPDATA%\ssh\sessions.json`, version 5. It holds what was typed, never a
-secret.
+secret. The file is parsed once and again only when its size or time changes;
+every part of the app that only reads it shares that result.
 
 Before every save the file as it was is copied to `sessions.json.bak`,
 inside the save's lock and only if that file loaded, so the previous sessions
