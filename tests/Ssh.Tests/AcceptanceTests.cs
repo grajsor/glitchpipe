@@ -8407,6 +8407,27 @@ public sealed partial class AcceptanceTests
         Term term = await app.ActiveTerminalAsync();
         await term.RunAsync("ssh-add -l | grep -c fixture | sed 's/^/keys-/'");
         await term.WaitForAsync("keys-1");
+
+        // The status line counts the server's signatures through the forwarded
+        // agent (S3). This is the acceptance test with a connected, forwarding
+        // tab and an agent that holds the session's key; the live test
+        // A_forwarded_agent_signs_for_the_server proves both forwarding modes.
+        string sign = "ssh -F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null " +
+            "-o PreferredAuthentications=publickey -p 2222 sshtest@127.0.0.1 ";
+        Assert.IsFalse(app.Text("StatusLine").Contains("agent used", StringComparison.Ordinal), "no signature yet");
+        await term.RunAsync(sign + "'echo hop-$((6*7))'");
+        await term.WaitForAsync("hop-42");
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").Contains("agent used 1×", StringComparison.Ordinal),
+            Short,
+            "one signature");
+        await term.RunAsync(sign + "'echo twice-$((3*9))'");
+        await term.WaitForAsync("twice-27");
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").Contains("agent used 2×", StringComparison.Ordinal),
+            Short,
+            "two signatures");
+
         StringAssert.Contains(File.ReadAllText(app.SessionsPath), "\"forwardAgent\": true");
     }
 

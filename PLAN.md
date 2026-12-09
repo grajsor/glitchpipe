@@ -671,6 +671,16 @@ agent.
   refused` is unchanged (`AllowAgentForwarding no`). A channel that arrives
   before the success reply is refused with
   `SSH_OPEN_ADMINISTRATIVELY_PROHIBITED` and never reaches the agent.
+- **Counting:** a connected tab with forwarding on shows the signatures the
+  server asked the agent for through it — agent message 13
+  (`SSH2_AGENTC_SIGN_REQUEST`), refused or failed ones included — once the
+  count is above zero and after the clauses above: ` · agent used 3×`. The
+  count is the tab's own, starts at zero with each connection, and lasts while
+  the tab is connected; a Duplicate, which shares the connection, shows the
+  same count. Both modes count: the scoped stream, and a pass-through on the
+  "every key" stream that reads only each frame's length and type byte and
+  changes nothing. The status line is rebuilt at most four times a second
+  however fast the count rises, and the last value is always shown.
 - **A global switch:** Settings' `Allow agent forwarding`, off by default, is
   required before any session forwards. With it off the form's `forward agent`
   and `every key in the agent` are disabled and keep their saved values, with

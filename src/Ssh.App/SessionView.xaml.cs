@@ -123,6 +123,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     private bool _connecting;
     private bool _forwardsUpdatePending;
+    private readonly object _agentStatusGate = new();
+    private bool _agentStatusPending;
+    private DateTime _agentStatusShown;
     private CancellationTokenSource? _connectCancel;
     private bool _passphraseMode;
     private bool _disposed;
@@ -1322,6 +1325,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         // Duplicate never asks even when it must fall back to a new connection.
         _loginReuse = reuse;
         _session = shared;
+        shared.AgentSignatureUsed += OnAgentSignatureUsed;
         _loginCommands = settings?.LoginCommands ?? string.Empty;
         _firstOutput = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         shared.DataReceived += _bridge.Output;
@@ -2807,6 +2811,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             live.DataReceived -= NoteShellFirstOutput;
             live.Closed -= OnSessionClosed;
             live.ForwardsChanged -= OnForwardsChanged;
+            live.AgentSignatureUsed -= OnAgentSignatureUsed;
         }
 
         _connectCancel?.Cancel();
@@ -2959,6 +2964,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             // This end is the app's own: the tab is not ending, it is reconnecting.
             old.Closed -= OnSessionClosed;
             old.ForwardsChanged -= OnForwardsChanged;
+            old.AgentSignatureUsed -= OnAgentSignatureUsed;
         }
 
         _session = null;
@@ -3742,6 +3748,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         _sharedWith = string.Empty;
         _session = session;
+        session.AgentSignatureUsed += OnAgentSignatureUsed;
         session.ForwardsChanged += OnForwardsChanged;
         _tabForwards = [.. options.Forwards];
         if (!_forwardsBaselineSet)
@@ -7234,7 +7241,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             (session.ProxyDisplay.Length > 0 ? $" · via {session.ProxyDisplay}" : string.Empty) +
             (session.CompressionAlgorithm == "zlib@openssh.com" ? " · zlib" : string.Empty) +
             (_log is not null ? " · logging" : string.Empty) +
-            (session.ActiveForwards.Count > 0 ? $" · fwd {string.Join(", ", session.ActiveForwards)}" : string.Empty);
+            (session.ActiveForwards.Count > 0 ? $" · fwd {string.Join(", ", session.ActiveForwards)}" : string.Empty) +
+            (session.AgentSignatures > 0 ? $" · agent used {session.AgentSignatures.ToString(CultureInfo.InvariantCulture)}×" : string.Empty);
 
         string shared = _sharedWith.Length > 0
             ? $" · shared with {_sharedWith}"
@@ -7253,6 +7261,40 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             ? WarnBrush
             : DimBrush;
         SetStatus(visible, brush, full);
+    }
+
+    /// <summary>
+    /// At most four status rebuilds a second while the server asks for
+    /// signatures; a pending rebuild reads the newest count, so the last value
+    /// is what is shown (PLAN.md 3.10).
+    /// </summary>
+    private void OnAgentSignatureUsed()
+    {
+        lock (_agentStatusGate)
+        {
+            if (_agentStatusPending)
+            {
+                return;
+            }
+
+            TimeSpan wait = TimeSpan.FromMilliseconds(250) - (DateTime.UtcNow - _agentStatusShown);
+            _agentStatusPending = true;
+            _ = Task.Delay(wait > TimeSpan.Zero ? wait : TimeSpan.Zero).ContinueWith(
+                _ =>
+                {
+                    lock (_agentStatusGate)
+                    {
+                        _agentStatusShown = DateTime.UtcNow;
+                        _agentStatusPending = false;
+                    }
+
+                    if (!_disposed)
+                    {
+                        Dispatcher.BeginInvoke(new Action(UpdateConnectedStatus), DispatcherPriority.Background);
+                    }
+                },
+                TaskScheduler.Default);
+        }
     }
 
     /// <summary>One rebuild per burst of refusals: a browser opens many connections at once.</summary>
