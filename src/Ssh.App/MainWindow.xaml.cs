@@ -135,6 +135,7 @@ public partial class MainWindow : Window
         StartupTrace.Mark("window-shown");
         ShowCrashNotice();
         ShowSettingsNotice();
+        ShowImportOffer();
         StartupTrace.Mark("crash-notice-done");
         await WaitForQuestionsAsync();
         StartupTrace.Mark("questions-waited");
@@ -1573,7 +1574,7 @@ public partial class MainWindow : Window
     }
 
     /// <summary>A notice has one action; Escape dismisses it without running the action.</summary>
-    public void AskNotice(string question, string action, Action onAction, IAppTab? near = null) =>
+    public void AskNotice(string question, string action, Action onAction, IAppTab? near = null, bool overModal = false) =>
         Enqueue(new Question
         {
             Text = question,
@@ -1582,6 +1583,7 @@ public partial class MainWindow : Window
             OnYes = onAction,
             Tab = near,
             Source = QuestionSource.App,
+            AllowOverModal = overModal,
         });
 
     /// <summary>
@@ -2242,6 +2244,59 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
+    /// The first start with no sessions file offers what one of the three
+    /// sources can import, once (PLAN.md 4.3). Scanned off the window's thread;
+    /// a source that throws counts as nothing.
+    /// </summary>
+    private void ShowImportOffer()
+    {
+        WindowPlacement? placement = WindowPlacement.Load();
+        if (placement?.ImportOffered == true || File.Exists(new SavedSessionStore().FilePath))
+        {
+            return;
+        }
+
+        _ = Task.Run(SessionImport.FirstOffer).ContinueWith(
+            task =>
+            {
+                ImportOffer? offer = task.Result;
+                if (offer is null)
+                {
+                    return;
+                }
+
+                _ = Dispatcher.BeginInvoke(
+                    new Action(() =>
+                    {
+                        if (File.Exists(new SavedSessionStore().FilePath) || _importSheet is not null)
+                        {
+                            return;
+                        }
+
+                        try
+                        {
+                            WindowPlacement current = WindowPlacement.Load() ?? placement ?? WindowPlacement.FromWindow(this);
+                            WindowPlacement.Save(current with { ImportOffered = true });
+                        }
+                        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                        {
+                            // A notice is not worth failing the start for.
+                        }
+
+                        string sessions = offer.Count == 1 ? "session" : "sessions";
+                        string them = offer.Count == 1 ? "it" : "them";
+                        AskNotice(
+                            $"{offer.Count} {sessions} found in {SessionImport.SourceName(offer.Source)} · import {them}?",
+                            "Import…",
+                            () => OpenImport(offer.Source),
+                            overModal: true);
+                    }),
+                    System.Windows.Threading.DispatcherPriority.Background);
+            },
+            TaskScheduler.Default);
+    }
+
+    /// <summary>
     /// settings.json was not read whole (PLAN.md 5): one notice at every start
     /// until a save from Settings rewrites the file.
     /// </summary>
@@ -2442,14 +2497,16 @@ public partial class MainWindow : Window
         }
     }
 
-    private void OpenImport()
+    private void OpenImport() => OpenImport(null);
+
+    private void OpenImport(ImportSource? source)
     {
         _openingOverlay = true;
         try
         {
             CloseDrawer();
             EnsureImport();
-            _importContent!.Start();
+            _importContent!.Start(source ?? ImportSource.SshConfig);
             _importSheet!.Open();
         }
         finally
@@ -3169,6 +3226,7 @@ public partial class MainWindow : Window
                 RdpClipboardNoticed = _rdpClipboardNoticed || current.RdpClipboardNoticed,
                 ForgetAtStart = current.ForgetAtStart,
                 RdpStripPinned = current.RdpStripPinned,
+                ImportOffered = current.ImportOffered,
             });
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

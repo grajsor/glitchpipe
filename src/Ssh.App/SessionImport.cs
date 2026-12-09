@@ -27,6 +27,9 @@ public sealed record ImportResult(IReadOnlyList<ImportCandidate> Candidates, IRe
 /// </summary>
 public sealed record PlannedImport(SavedSession Session, IReadOnlyList<string> Notes, bool CanSelect, bool AlreadySaved);
 
+/// <summary>The first source at the first start that has something to import, and how many sessions it offers.</summary>
+public sealed record ImportOffer(ImportSource Source, int Count);
+
 public static class SessionImport
 {
     /// <summary>In the order the source picker lists them; <see cref="ImportSource.SshConfig"/> is the default.</summary>
@@ -66,6 +69,37 @@ public static class SessionImport
     };
 
     /// <summary>Reads a source. It never writes to it, and nothing in it runs.</summary>
+    /// <summary>
+    /// The first start's offer (PLAN.md 4.3): the first of ~/.ssh/config, PuTTY
+    /// and SecureCRT with at least one candidate that can be imported. Pure
+    /// reading; a source that throws counts as nothing.
+    /// </summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Design",
+        "CA1031:Do not catch general exception types",
+        Justification = "A first start must not fail because one of three external sources did.")]
+    public static ImportOffer? FirstOffer()
+    {
+        foreach (ImportSource source in new[] { ImportSource.SshConfig, ImportSource.PuTTY, ImportSource.SecureCrt })
+        {
+            try
+            {
+                ImportResult result = Load(source);
+                int count = result.Candidates.Count(candidate => candidate.Refusal is null);
+                if (count > 0)
+                {
+                    return new ImportOffer(source, count);
+                }
+            }
+            catch (Exception)
+            {
+                // A source that throws counts as nothing.
+            }
+        }
+
+        return null;
+    }
+
     public static ImportResult Load(ImportSource source, string? path = null)
     {
         switch (source)

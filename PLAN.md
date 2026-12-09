@@ -1321,6 +1321,16 @@ finished import reloads the drawer and says `imported N session(s)` in its
 message line; a cancelled one just reopens the drawer.
 
 Every source is only read, never written, and nothing in it is executed.
+On the first start, when there is no sessions file and `window.json` does not
+say `importOffered`, the app looks at `~/.ssh/config`, PuTTY and SecureCRT in
+that order, off the window's thread, and offers the first source with a
+session that can be imported in the question line, after the crash and
+settings notices: `14 sessions found in ~/.ssh/config · import them?` (or
+`1 session found in PuTTY · import it?`), with one button `Import…` that
+opens this sheet on that source. Escape dismisses it, `importOffered` is
+written when it is shown so it is offered once, and nothing is imported
+without the sheet's `Import N sessions`. A sessions file, even an empty or
+unreadable one, means no offer.
 
 - **Clashes:** a name already saved with the same host, port, user, auth and
   key (the folder aside) is `already saved` and starts unchecked; so is a

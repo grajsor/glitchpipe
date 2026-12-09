@@ -11272,9 +11272,16 @@ public sealed partial class AcceptanceTests
             }
 
             await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_PUTTY_SESSIONS"] = key });
-            await app.OpenImportAsync();
+            await AppDriver.WaitAsync(
+                () => app.IsShown("ConfirmText") && app.Text("ConfirmText") == "1 session found in PuTTY · import it?",
+                Short,
+                "the import notice");
+
+            Assert.IsTrue(app.FindButton("Import…") is not null, "the notice has one Import… button");
+            Assert.IsTrue(Ssh.App.WindowPlacement.Load(Path.Combine(_directory, "window.json"))!.ImportOffered, "the start remembers that it offered");
+            app.ConfirmYes();
             await AppDriver.WaitAsync(() => app.IsShown("ImportSourceCombo"), Short, "the import sheet");
-            app.SelectCombo("ImportSourceCombo", "PuTTY");
+            Assert.AreEqual("PuTTY", app.ComboSelection("ImportSourceCombo"), "the notice opened Import on its source");
             await AppDriver.WaitAsync(() => app.FindButton("Import 1 session") is not null, Short, "one ssh session");
             Assert.AreEqual(ToggleState.On, app.CheckBoxState("Import my web"));
             Assert.IsFalse(app.FindCheckBox("Import router")!.Current.IsEnabled, "telnet is refused");
@@ -11331,6 +11338,14 @@ public sealed partial class AcceptanceTests
             """);
 
         await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_SECURECRT_CONFIG"] = config });
+        await AppDriver.WaitAsync(
+            () => app.IsShown("ConfirmText") && app.Text("ConfirmText") == "3 sessions found in SecureCRT · import them?",
+            Short,
+            "the import notice");
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(() => !app.IsShown("ConfirmText"), Short, "Escape dismisses the notice");
+        Assert.IsFalse(app.IsShown("ImportSourceCombo"), "Escape imports nothing");
+
         await app.OpenImportAsync();
         await AppDriver.WaitAsync(() => app.IsShown("ImportSourceCombo"), Short, "the import sheet");
         app.SelectCombo("ImportSourceCombo", "SecureCRT");
