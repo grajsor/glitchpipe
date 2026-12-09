@@ -99,6 +99,22 @@ public sealed class ViewerTextTests
         byte[] noNewline = [.. Enumerable.Repeat((byte)'x', 70_000)];
         Assert.AreEqual(34_464, ViewerText.LineStart(noNewline, 100_000, ViewerEncoding.Utf8));
 
+        byte[] emoji = Encoding.UTF8.GetBytes("a😀b\nc");
+        IReadOnlyList<ViewerLine> emojiLines = ViewerText.Lines(emoji, 0, ViewerEncoding.Utf8, 0, atEnd: true);
+        Assert.AreEqual(2, emojiLines.Count, "emoji: two lines");
+        Assert.AreEqual("a😀b", emojiLines[0].Text);
+        Assert.AreEqual(7, emojiLines[1].Offset, "the second line starts after the emoji's four bytes");
+        Assert.AreEqual(1, emojiLines[1].Bytes);
+
+        byte[] invalid = [0x61, 0xFF, 0x62, 0x0A, 0x63];
+        IReadOnlyList<ViewerLine> invalidLines = ViewerText.Lines(invalid, 0, ViewerEncoding.Utf8, 0, atEnd: true);
+        Assert.AreEqual(2, invalidLines.Count, "an invalid byte does not hide the next line");
+        Assert.AreEqual("a\uFFFDb", invalidLines[0].Text, "it is one replacement character");
+        Assert.AreEqual(4, invalidLines[1].Offset, "the second at offset 4");
+        Assert.AreEqual((0L, 1_000), ViewerText.Window(0, 1_000), "a short file is its own window");
+        Assert.AreEqual((134_464L, 131_072), ViewerText.Window(200_000, 1_000_000), "64 KiB behind and ahead");
+        Assert.AreEqual((924_464L, 75_536), ViewerText.Window(990_000, 1_000_000), "the window stops at the end");
+
         byte[] cp437 = [0x0D, 0x0A, 0x09, 0x1A];
         IReadOnlyList<ViewerLine> cpLines = ViewerText.Lines(cp437, 0, ViewerEncoding.Cp437, 0, atEnd: true);
         Assert.AreEqual(2, cpLines.Count, "CP437: CRLF ends a line, tab and 0x1A do not");

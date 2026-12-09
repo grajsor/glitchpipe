@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.IO;
 using System.Text;
 
@@ -132,20 +133,24 @@ public static class ViewerText
             ViewerEncoding.Utf16Be when HasPrefix(bytes, 0xFE, 0xFF) => 2,
             _ => 0,
         };
-        _ = skip;
-        string text = Decode(bytes, encoding);
-        int[] byteAt = new int[text.Length + 1];
-        byteAt[0] = skip;
-        for (int i = 0; i < text.Length; i++)
+        string text;
+        int[] byteAt;
+        if (encoding == ViewerEncoding.Utf8)
         {
-            int size = encoding switch
+            (text, byteAt) = Utf8WithOffsets(bytes, skip);
+        }
+        else
+        {
+            text = Decode(bytes, encoding);
+            byteAt = new int[text.Length + 1];
+            byteAt[0] = skip;
+            for (int i = 0; i < text.Length; i++)
             {
-                ViewerEncoding.Utf16Le or ViewerEncoding.Utf16Be =>
-                    char.IsHighSurrogate(text[i]) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]) ? 4 : 2,
-                ViewerEncoding.Utf8 => text[i] < 0x80 ? 1 : Utf8.GetByteCount(text[i].ToString()),
-                _ => 1,
-            };
-            byteAt[i + 1] = byteAt[i] + size;
+                int size = encoding == ViewerEncoding.Utf16Le || encoding == ViewerEncoding.Utf16Be
+                    ? char.IsHighSurrogate(text[i]) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]) ? 4 : 2
+                    : 1;
+                byteAt[i + 1] = byteAt[i] + size;
+            }
         }
 
         List<ViewerLine> lines = [];
@@ -211,6 +216,56 @@ public static class ViewerText
         }
 
         return lines;
+    }
+
+    /// <summary>
+    /// The offset of the piece to read around <paramref name="top"/>: a piece
+    /// of 64 KiB behind and 64 KiB ahead (PLAN.md 7.1).
+    /// </summary>
+    public static (long Start, int Count) Window(long top, long length)
+    {
+        long start = Math.Max(0, top - LookBack);
+        long count = Math.Min(2L * LookBack, Math.Max(0, length - start));
+        return (start, (int)Math.Min(int.MaxValue, count));
+    }
+
+    private static (string Text, int[] ByteAt) Utf8WithOffsets(ReadOnlySpan<byte> bytes, int skip)
+    {
+        var chars = new System.Text.StringBuilder(bytes.Length - skip);
+        var starts = new List<int>(bytes.Length - skip + 1) { skip };
+        int at = skip;
+        while (at < bytes.Length)
+        {
+            OperationStatus status = Rune.DecodeFromUtf8(bytes[at..], out Rune rune, out int consumed);
+            if (status != OperationStatus.Done || consumed <= 0)
+            {
+                rune = Rune.ReplacementChar;
+                consumed = 1;
+            }
+
+            string piece = rune.ToString();
+            at += consumed;
+            if (piece.Length == 2)
+            {
+                starts.Add(at - 2);
+            }
+
+            chars.Append(piece);
+            starts.Add(at);
+        }
+
+        if (starts.Count != chars.Length + 1)
+        {
+            // Keep the invariant even for an unusual decode.
+            starts.Clear();
+            starts.Add(skip);
+            for (int i = 0; i < chars.Length; i++)
+            {
+                starts.Add(skip + i + 1);
+            }
+        }
+
+        return (chars.ToString(), [.. starts]);
     }
 
     public static long LineStart(ReadOnlySpan<byte> before, long offset, ViewerEncoding encoding)
