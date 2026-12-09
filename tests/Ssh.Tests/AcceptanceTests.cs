@@ -3120,25 +3120,23 @@ public sealed partial class AcceptanceTests
         await using AppDriver app = await StartAsync();
         await app.OpenSavedAsync("fixture");
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the first tab");
+        Term first = await app.ActiveTerminalAsync();
         await app.OpenSavedInNewTabAsync("fixture");
         await AppDriver.WaitAsync(() => app.Pills().Length == 2 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the second tab");
-        AppDriver.Click(app.Pills()[0]);
-        await AppDriver.PauseAsync(300);
-        Term first = await app.ActiveTerminalAsync();
-        AppDriver.Click(app.Pills()[1]);
-        await AppDriver.PauseAsync(300);
         Term second = await app.ActiveTerminalAsync();
         AppDriver.Click(app.Pills()[0]);
-        await AppDriver.PauseAsync(300);
+        await AppDriver.WaitAsync(() => app.Pills()[0].Current.ItemStatus == "on", Short, "the first tab is active");
 
         (IntPtr menu, _, _) = await TabMenuAsync(app);
         AutomationElement parent = await app.WaitMenuItemAsync("Send Command", Short);
+        Assert.IsTrue(parent.Current.IsEnabled, $"Send Command is enabled; type={parent.Current.ControlType.ProgrammaticName}");
         ((ExpandCollapsePattern)parent.GetCurrentPattern(ExpandCollapsePattern.Pattern)).Expand();
         AutomationElement stampItem = await app.WaitMenuItemAsync("stamp", Short);
         AutomationElement[] subItems = [.. parent.FindAll(TreeScope.Subtree, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.MenuItem)).Cast<AutomationElement>()];
         string[] names = [.. subItems.Select(item => item.Current.Name).Where(name => name is "both" or "stamp" or "Edit Commands…")];
         Assert.AreEqual("both, stamp, Edit Commands…", string.Join(", ", names), "the submenu's names and order");
         AppDriver.Click(stampItem);
+        await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "the command menu closed");
         await first.WaitForAsync("app-42");
         await AppDriver.PauseAsync(1000); // a negative window: the second tab must not have received it
         Assert.IsFalse(second.Text().Contains("app-42", StringComparison.Ordinal), "the second tab got nothing");
@@ -3146,6 +3144,7 @@ public sealed partial class AcceptanceTests
         (menu, _, _) = await TabMenuAsync(app);
         ((ExpandCollapsePattern)(await app.WaitMenuItemAsync("Send Command", Short)).GetCurrentPattern(ExpandCollapsePattern.Pattern)).Expand();
         AppDriver.Click(await app.WaitMenuItemAsync("both", Short));
+        await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "the merged menu closed");
         await first.WaitForAsync("own-55");
 
         (menu, _, _) = await TabMenuAsync(app);
@@ -3153,8 +3152,12 @@ public sealed partial class AcceptanceTests
         (menu, _, _) = await TabMenuAsync(app);
         ((ExpandCollapsePattern)(await app.WaitMenuItemAsync("Send Command", Short)).GetCurrentPattern(ExpandCollapsePattern.Pattern)).Expand();
         AppDriver.Click(await app.WaitMenuItemAsync("stamp", Short));
+        await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "the broadcast menu closed");
         await second.WaitForAsync("app-42");
 
+        (menu, _, _) = await TabMenuAsync(app);
+        AppDriver.Click(await app.WaitMenuItemAsync("Send Input to All Tabs", Short));
+        await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "the broadcast menu closed");
         AppDriver.Click(app.Pills()[1]);
         await second.RunAsync("exit");
         await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), Short, "the second tab ended");
@@ -3167,6 +3170,7 @@ public sealed partial class AcceptanceTests
         ((ExpandCollapsePattern)(await app.WaitMenuItemAsync("Send Command", Short)).GetCurrentPattern(ExpandCollapsePattern.Pattern)).Expand();
         AppDriver.Click(await app.WaitMenuItemAsync("Edit Commands…", Short));
         await AppDriver.WaitAsync(() => app.Find("SettingsCommands") is not null && app.Get("SettingsCommands").Current.HasKeyboardFocus, Short, "Edit Commands opens Settings focused on commands");
+        Assert.IsTrue(((SelectionItemPattern)app.Get("SettingsPageCommands").GetCurrentPattern(SelectionItemPattern.Pattern)).Current.IsSelected, "the Commands page is selected");
     }
 
     [TestMethod]

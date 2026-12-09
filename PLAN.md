@@ -1141,6 +1141,11 @@ starts, named as a new log is, whose second line is
   and deleting a folder. Deleting a folder moves its sessions to the top
   level; it never deletes a session or a saved password.
 
+A session may also have `commands`: up to 20 lines of `name = text` (names up
+to 40, text up to 400 characters, no control characters, names unique without
+case), sent from its tab menu's `Send Command`. The same rule governs the
+app's `commands` in `settings.json`.
+
 A session may also have `colour`: `red`, `amber`, `green`, `blue` or `violet`,
 shown as a strip across its tab pill and a mark in its drawer row; when it has
 none the value is absent. A top-level `folderColours` object gives a folder a
@@ -1150,6 +1155,14 @@ with `folder colour: <name> must be a folder with one of red, amber, green,
 blue, violet`. A folder's colour follows a rename and goes with the folder.
 A session shows its own colour, else its folder's: `ColourOf` is that one
 call.
+
+**Saved commands:** the app's live in `settings.json` as `commands`, edited on
+Settings' own **Commands** page (after Keyboard) as one `name = text` a line.
+A tab's `Send Command` submenu lists the session's commands first, then the
+app's whose names it has not listed, then `Edit Commands…`, which opens that
+page with the keyboard in the box. An item sends its text and Enter as typed
+input, so "Send Input to All Tabs" carries it. `send command` is a key with no
+default; it opens the submenu on a connected terminal tab.
 
 ### 4.2 The drawer
 

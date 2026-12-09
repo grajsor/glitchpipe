@@ -3127,6 +3127,7 @@ internal sealed class AppDriver : IAsyncDisposable
             await WaitAsync(() => Find("ConnectDialog") is null, TimeSpan.FromSeconds(10), "the dialog closed for the drawer");
         }
 
+        await WaitAsync(() => Find("DrawerButton") is not null, TimeSpan.FromSeconds(10), "the drawer button");
         for (int attempt = 0; attempt < 4; attempt++)
         {
             if (!IsShown("SessionDrawer"))

@@ -634,11 +634,8 @@ public sealed class LayoutTests
             "SettingsDialog",
             "BellCombo", "BellToneField", "BellLengthField", "WordDelimitersField", "ClickDriftField", "RightClickPastesCheck",
             "EditMultiLinePasteCheck", "ServerSetsClipboardCheck", "ScrollbackLinesField", "ScrollToBottomOnInputCheck",
-            "LogFolderField", "LogKeepDaysField", "LogTimestampsCheck", "SettingsCommands");
+            "LogFolderField", "LogKeepDaysField", "LogTimestampsCheck");
         AssertSameWidth(app, Choice, "BellCombo");
-        Assert.AreEqual(Bounds(app, "LogFolderField").Left, Bounds(app, "SettingsCommands").Left, 1, "commands start at the value edge");
-        Assert.AreEqual(Bounds(app, "LogFolderField").Right, Bounds(app, "SettingsCommands").Right, 1, "commands are full width");
-        Assert.IsTrue(Bounds(app, "SettingsCommands").Height >= 90, "commands is six lines high");
         AssertSameWidth(app, Number, "ClickDriftField", "ScrollbackLinesField", "BellToneField", "BellLengthField");
         AssertSameWidth(app, ValueColumn, "LogFolderField");
         Assert.AreEqual(right, Bounds(app, "DefaultDelimitersButton").Right, scale, "DefaultDelimitersButton ends at the value edge");
@@ -774,6 +771,17 @@ public sealed class LayoutTests
         }
 
         Assert.IsTrue(rowsSeen.Contains("Key_sessions") && rowsSeen.Contains("Key_pasteBoxPaste") && rowsSeen.Count >= 20, $"the rows were measured: {string.Join(", ", rowsSeen)}");
+
+        // Commands: the seventh page, a box down the value column, the dialog
+        // unchanged in size.
+        app.Invoke("SettingsPageCommands");
+        await AppDriver.WaitAsync(() => app.IsShown("SettingsCommands"), Short, "the Commands page");
+        AssertSameDialog("Commands");
+        Rect commands = Bounds(app, "SettingsCommands");
+        Assert.AreEqual(DialogValueEdgeX(app, "SettingsDialog"), commands.Left, scale, "commands start at the value edge");
+        Assert.AreEqual(right, commands.Right, scale, "commands end at the value column's edge");
+        Assert.IsTrue(commands.Height >= 200 * scale, $"commands fill the page: {commands}");
+        Assert.IsTrue(Bounds(app, "FormScroll").Contains(commands), "commands are inside the settings form");
     }
 
     [TestCategory("Release")]
@@ -1230,12 +1238,14 @@ public sealed class LayoutTests
         Assert.AreEqual(loginCommands.Width, sessionCommands.Width, 1, "saved commands have the login commands' width");
         Assert.AreEqual(loginCommands.Height, sessionCommands.Height, 1, "saved commands have the login commands' height");
         Assert.IsTrue(sessionCommands.Top > loginCommands.Bottom, "saved commands are below the login commands");
-        Assert.IsTrue(Bounds(app, "ConnectDialog").Contains(sessionCommands), "saved commands are inside the form");
+        ((ScrollPattern)app.Get("ConnectScroll").GetCurrentPattern(ScrollPattern.Pattern)).SetScrollPercent(ScrollPattern.NoScroll, 100);
+        await AppDriver.WaitAsync(() => Bounds(app, "ConnectDialog").Contains(Bounds(app, "SessionCommandsField")), Short, "saved commands are inside the form");
+        ((ScrollPattern)app.Get("ConnectScroll").GetCurrentPattern(ScrollPattern.Pattern)).SetScrollPercent(ScrollPattern.NoScroll, 0);
         Rect folderRow = Bounds(app, "FormFolder");
         Rect colourRow = Bounds(app, "FormColour");
         Assert.AreEqual(folderRow.Left, colourRow.Left, 1, "colour is left aligned with folder");
         Assert.IsTrue(colourRow.Top > folderRow.Bottom, "colour is the row below folder");
-        Assert.IsTrue(Bounds(app, "ConnectDialog").Contains(colourRow), "colour is inside the form");
+        Assert.IsTrue(Bounds(app, "ConnectScroll").Contains(colourRow), "colour is inside the form's scroll area");
 
         double right = Bounds(app, "UserModeCombo").Right;
         Assert.AreEqual(right, Bounds(app, "PortField").Right, 1, "host and port end at the value column's edge");

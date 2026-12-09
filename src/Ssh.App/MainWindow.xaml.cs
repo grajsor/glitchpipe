@@ -110,8 +110,15 @@ public partial class MainWindow : Window
         _drawerContent.QuickConnectRequested += QuickConnect;
         _drawerContent.OpenInNewTabRequested += OpenSavedInNewTab;
         _drawerContent.EditRequested += EditSaved;
+        _drawerContent.SessionsChanged += () =>
+        {
+            foreach (SessionView tab in Tabs.OfType<SessionView>())
+            {
+                tab.RefreshColour();
+            }
+        };
         _drawerContent.NewSessionRequested += NewSessionHere;
-        _drawerContent.SettingsRequested += OpenSettings;
+        _drawerContent.SettingsRequested += () => OpenSettings();
         _drawerContent.ImportRequested += OpenImport;
         _drawerContent.ExportRequested += OpenExport;
 
@@ -2375,7 +2382,7 @@ public partial class MainWindow : Window
     /// The drawer's ⚙: Settings in the same modal window as the connection form
     /// (spec 6 and 10), the main window taking no input while it shows.
     /// </summary>
-    private void OpenSettings()
+    private void OpenSettings(int? page = null)
     {
         LeaveFullScreen();
         if (_settingsDialog is { } already)
@@ -2403,7 +2410,7 @@ public partial class MainWindow : Window
         _settingsDialog = dialog;
         _settingsContent = content;
         dialog.ShowOver();
-        content.Open();
+        content.Open(page);
     }
 
     /// <summary>Closes Settings without saving; the keyboard goes back to the active terminal.</summary>
@@ -3096,7 +3103,6 @@ public partial class MainWindow : Window
         return null;
     }
 
-    /// <summary>What the tab menu's item does for the active tab, under the condition that enables it there.</summary>
     /// <summary>The tab menu's Send Command submenu: the session's, then the app's, then Edit Commands….</summary>
     private void BuildSendCommandMenu(ContextMenu menu, SessionView? view)
     {
@@ -3122,10 +3128,11 @@ public partial class MainWindow : Window
         }
 
         var edit = new MenuItem { Header = "Edit Commands…" };
-        edit.Click += (_, _) => OpenSettings();
+        edit.Click += (_, _) => OpenSettings(SettingsPage.CommandsPage);
         _ = parent.Items.Add(edit);
     }
 
+    /// <summary>What the tab menu's item does for the active tab, under the condition that enables it there.</summary>
     private void SendCommandMenu_Click(object sender, RoutedEventArgs e)
     {
         if (sender is MenuItem { Tag: (SessionView view, string text) })
