@@ -7268,6 +7268,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>Full screen has no status line: the strip carries it instead.</summary>
     private Thickness _rdpCardPadding;
     private Thickness _rdpCardBorder;
+    private Thickness _rdpCardMargin;
 
     internal void SetFullScreen(bool on)
     {
@@ -7276,13 +7277,16 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         {
             _rdpCardPadding = RdpCard.Padding;
             _rdpCardBorder = RdpCard.BorderThickness;
+            _rdpCardMargin = RdpCard.Margin;
             RdpCard.Padding = new Thickness(0);
             RdpCard.BorderThickness = new Thickness(0);
+            RdpCard.Margin = new Thickness(-2);
         }
         else
         {
             RdpCard.Padding = _rdpCardPadding;
             RdpCard.BorderThickness = _rdpCardBorder;
+            RdpCard.Margin = _rdpCardMargin;
         }
 
         if (IsConnected)
