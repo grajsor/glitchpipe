@@ -99,30 +99,40 @@ public partial class MainWindow : Window
         _drawerContent.ImportRequested += OpenImport;
         _drawerContent.ExportRequested += OpenExport;
 
-        Loaded += async (_, _) =>
-        {
-            StartupTrace.Mark("loaded");
-            ShowCrashNotice();
-            StartupTrace.Mark("crash-notice-done");
-            await WaitForQuestionsAsync();
-            StartupTrace.Mark("questions-waited");
-            await OpenStartupTabsAsync();
-            StartupTrace.Mark("startup-tabs-done");
-        };
+        Loaded += (_, _) => StartupTrace.Mark("loaded");
     }
 
+    /// <summary>Done once the startup tabs have begun; a handoff before that waits for it.</summary>
+    private readonly TaskCompletionSource _startupBegun = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
     /// <summary>
-    /// The key trace's <c>window-shown</c> phase, once, then its
-    /// <c>first-idle</c> one queued at the idle priority: the earliest moment
-    /// the app is on screen and has no queued work left (nightly 259).
+    /// The window's first drawing: the key trace's <c>window-shown</c> phase.
+    /// Only then the start's own work begins (PLAN.md 7): the crash notice,
+    /// the startup tabs, and at idle the jump list, so the window is on screen
+    /// before its first tab is built. <c>first-idle</c> is queued at the idle
+    /// priority after it: the earliest moment the app is on screen and has no
+    /// queued work left (nightly 259).
     /// </summary>
-    private void OnFirstContentRendered(object? sender, EventArgs e)
+    private async void OnFirstContentRendered(object? sender, EventArgs e)
     {
         ContentRendered -= OnFirstContentRendered;
         StartupTrace.Mark("window-shown");
-        Dispatcher.BeginInvoke(
+        ShowCrashNotice();
+        StartupTrace.Mark("crash-notice-done");
+        await WaitForQuestionsAsync();
+        StartupTrace.Mark("questions-waited");
+        Task tabs = OpenStartupTabsAsync();
+        _startupBegun.TrySetResult();
+        _ = Dispatcher.BeginInvoke(
             DispatcherPriority.ApplicationIdle,
-            () => StartupTrace.Mark("first-idle"));
+            () =>
+            {
+                JumpListBuilder.Refresh();
+                StartupTrace.Mark("jumplist-done");
+                StartupTrace.Mark("first-idle");
+            });
+        await tabs;
+        StartupTrace.Mark("startup-tabs-done");
     }
 
     /// <summary>
@@ -728,6 +738,16 @@ public partial class MainWindow : Window
     /// <summary>A second start handed its arguments over: open them in this window (PLAN.md 7).</summary>
     internal void Handoff(IReadOnlyList<string> args)
     {
+        if (!_startupBegun.Task.IsCompleted)
+        {
+            // The window is drawn before its own tabs are made: what a second
+            // start hands over comes after them, as it always did.
+            _ = _startupBegun.Task.ContinueWith(
+                _ => Dispatcher.BeginInvoke(() => Handoff(args)),
+                TaskScheduler.Default);
+            return;
+        }
+
         BringForward();
         ParsedCommandLine command = CommandLine.Parse(args, FindSavedSession);
         if (command.NewConnection)

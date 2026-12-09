@@ -1884,6 +1884,11 @@ it. The drawer's filter waits
   (`--drawer`), `Quick Connect` (`--new`) and the five latest connected saved
   sessions, newest first, each with its quoted name as the argument; a
   session the user removes stays out until it is connected again.
+- **The window comes first:** at start the window is drawn before anything is
+  put in it. The crash notice, the startup tabs (or the drawer or the
+  connection dialog) and the jump list's refresh begin after its first
+  drawing; what a second start hands over in that moment waits for the startup
+  tabs.
 
 ### 7.1 The file tab
 
