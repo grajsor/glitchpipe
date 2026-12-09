@@ -2575,6 +2575,9 @@ public sealed partial class AcceptanceTests
         await page.RunAsync(
             $"mkdir -p '{remote}' && printf '\\333\\333\\262\\261\\260 \\304\\304\\r\\nscene\\r\\n' > '{remote}/art.nfo' && " +
             $"seq -f 'line-%03g' 1 300 > '{remote}/long.txt' && " +
+            $"seq -f 'line-%04g' 1 2000 | sed 's/$/ {new string('0', 90)}/' > '{remote}/rows.nfo' && " +
+            $"seq -s '' 1 120 > '{remote}/wide.txt' && " +
+            $"printf x > '{remote}/secret.txt' && chmod 000 '{remote}/secret.txt' && " +
             $"head -c 41943040 /dev/zero | tr '\\0' 'x' > '{remote}/big.txt'");
         try
         {
@@ -2620,6 +2623,91 @@ public sealed partial class AcceptanceTests
             await app.KeyAsync(0x51);
             await AppDriver.WaitAsync(() => !app.IsShown("ViewerText"), Short, "Q closes it");
 
+
+            await WaitRowAsync(app, "RemoteFiles", "rows.nfo");
+            SelectRow(app, "RemoteFiles", "rows.nfo");
+            await app.KeyAsync(0x72);
+            await AppDriver.WaitAsync(() => app.IsShown("ViewerText"), Short, "the rows file");
+            for (int press = 0; press < 40; press++)
+            {
+                await app.KeyAsync(0x22);
+            }
+
+            int firstRow = 0;
+            await AppDriver.WaitAsync(
+                () =>
+                {
+                    string[] shown = app.Value("ViewerText").Split('\n');
+                    return shown.Length > 0 && shown[0].Length >= 9 && shown[0].StartsWith("line-", StringComparison.Ordinal) &&
+                        int.TryParse(shown[0][5..9], out firstRow) && firstRow > 649;
+                },
+                TimeSpan.FromSeconds(10),
+                "past the first 64 KiB");
+            string[] rowLines = app.Value("ViewerText").Split('\n');
+            for (int at = 0; at < rowLines.Length; at++)
+            {
+                Assert.IsTrue(rowLines[at].StartsWith("line-", StringComparison.Ordinal), $"line {at} keeps its text");
+                Assert.AreEqual(firstRow + at, int.Parse(rowLines[at][5..9], System.Globalization.CultureInfo.InvariantCulture), "no line is lost at a piece's edge");
+            }
+
+            for (int press = 0; press < 40; press++)
+            {
+                await app.KeyAsync(0x21);
+            }
+
+            await AppDriver.PauseAsync(1500);
+            Assert.IsTrue(app.Value("ViewerText").StartsWith("line-0001", StringComparison.Ordinal), $"PgUp comes back to the top; first=[{(app.Value("ViewerText").Length > 30 ? app.Value("ViewerText")[..30] : app.Value("ViewerText"))}]");
+            await app.KeyAsync(0x45);
+            await AppDriver.WaitAsync(() => app.Text("StatusLine").Contains("cp437", StringComparison.Ordinal), Short, "E stays cp437");
+            await app.KeyAsync(0x23);
+            await AppDriver.WaitAsync(
+                () =>
+                {
+                    string[] shown = app.Value("ViewerText").Split('\n');
+                    return shown.Length > 1 && shown[^1].StartsWith("line-2000", StringComparison.Ordinal);
+                },
+                Short,
+                "End shows a screenful from the last line");
+            StringAssert.Contains(app.Text("StatusLine"), "cp437");
+            await app.KeyAsync(0x51);
+            await AppDriver.WaitAsync(() => !app.IsShown("ViewerText"), Short, "Q closes the rows");
+
+            string wide = string.Concat(Enumerable.Range(1, 120));
+            await WaitRowAsync(app, "RemoteFiles", "wide.txt");
+            SelectRow(app, "RemoteFiles", "wide.txt");
+            await app.KeyAsync(0x72);
+            await AppDriver.WaitAsync(() => app.IsShown("ViewerText"), Short, "the wide file");
+            StringAssert.Contains(app.Text("StatusLine"), "wrap on");
+            string[] wrapped = app.Value("ViewerText").Split('\n');
+            Assert.IsTrue(wrapped.Length >= 2, "the wide line wraps");
+            Assert.AreEqual(wide, string.Concat(wrapped), "wrapping loses no character");
+            await app.KeyAsync(0x57);
+            await AppDriver.WaitAsync(() => app.Text("StatusLine").Contains("wrap off", StringComparison.Ordinal), Short, "W turns wrap off");
+            string unwrapped = app.Value("ViewerText");
+            Assert.AreEqual(1, unwrapped.Split('\n').Length, "one line without wrap");
+            Assert.IsTrue(unwrapped.Length < wide.Length, "cut at the viewer's width");
+            Assert.IsTrue(wide.StartsWith(unwrapped, StringComparison.Ordinal), "and a prefix of it");
+            await app.KeyAsync(0x27);
+            await AppDriver.WaitAsync(
+                () => wide[8..].StartsWith(app.Value("ViewerText"), StringComparison.Ordinal),
+                Short,
+                "Right scrolls eight columns");
+            await app.KeyAsync(0x25);
+            await AppDriver.WaitAsync(() => app.Value("ViewerText").StartsWith("1234", StringComparison.Ordinal), Short, "Left comes back");
+            await app.KeyAsync(0x51);
+            await AppDriver.WaitAsync(() => !app.IsShown("ViewerText"), Short, "Q closes the wide file");
+
+            await WaitRowAsync(app, "RemoteFiles", "secret.txt");
+            SelectRow(app, "RemoteFiles", "secret.txt");
+            await app.KeyAsync(0x72);
+            await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("secret.txt: ", StringComparison.Ordinal), Short, "a file that cannot be read says so");
+            Assert.IsFalse(app.IsShown("ViewerText"), "and the viewer is not shown");
+            Assert.IsFalse(app.HasExited, "the app survives it");
+            SelectRow(app, "RemoteFiles", "art.nfo");
+            await app.KeyAsync(0x72);
+            await AppDriver.WaitAsync(() => app.IsShown("ViewerText"), Short, "a good file still opens");
+            await app.KeyAsync(0x1B);
+
             await WaitRowAsync(app, "RemoteFiles", "big.txt");
             SelectRow(app, "RemoteFiles", "big.txt");
             await app.KeyAsync(0x72);
@@ -2664,7 +2752,7 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
         Term page = await app.ActiveTerminalAsync();
         string remote = $"/tmp/acc-vset-{Guid.NewGuid():N}";
-        await page.RunAsync($"mkdir -p '{remote}' && printf view-me > '{remote}/note.txt'");
+        await page.RunAsync($"mkdir -p '{remote}' && printf view-me > '{remote}/note.txt' && printf x > '{remote}/bad\\name.txt'");
         try
         {
             await OpenFilesTabAsync(app);
@@ -2696,7 +2784,25 @@ public sealed partial class AcceptanceTests
             Assert.AreEqual(@"C:\Tools\look.exe", second[0], "the same program");
             Assert.AreEqual(Path.Combine(local, "run.bat"), second[1], "a file here is handed over where it is, never run");
             Assert.IsFalse(app.IsShown("ViewerText"), "still no internal viewer");
+
+            Term console = await app.FilesTerminalAsync();
+            console.Element.SetFocus();
+            await AppDriver.WaitAsync(() => console.Element.Current.HasKeyboardFocus, Short, "the command line has the keyboard");
+            await app.KeyAsync(0x72);
+            await AppDriver.WaitAsync(() => File.ReadAllLines(seam).Length == 3, TimeSpan.FromSeconds(10), "one F3, one start");
+            await AppDriver.PauseAsync(500);
+            Assert.AreEqual(3, File.ReadAllLines(seam).Length, "one F3 starts the viewer once");
+
+            await WaitRowAsync(app, "RemoteFiles", "bad\\name.txt");
+            SelectRow(app, "RemoteFiles", "bad\\name.txt");
+            await app.KeyAsync(0x72);
+            await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("bad\\name.txt: ", StringComparison.Ordinal), Short, "the unholdable name says so");
+            await AppDriver.PauseAsync(500);
+            Assert.AreEqual(3, File.ReadAllLines(seam).Length, "the refused name starts nothing");
+            Assert.AreEqual(0, Directory.GetFiles(view, "name.txt", SearchOption.AllDirectories).Length, "nothing was written outside the view folder's own names");
+
         }
+
         finally
         {
             await page.RunAsync($"rm -rf '{remote}'");

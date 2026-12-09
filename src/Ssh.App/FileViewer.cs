@@ -9,29 +9,34 @@ using System.Windows.Media;
 namespace Ssh.App;
 
 /// <summary>
-/// The app's own viewer (PLAN.md 7.1): a file's text in the terminal's font,
-/// drawn by the app, read 64 KiB at a time, with the block characters drawn
-/// as rectangles so NFO art joins.
+/// The app's own viewer (PLAN.md 7.1): a window of the file around the top
+/// row, drawn in the terminal's font on device-pixel cells, with the box and
+/// block characters drawn by the app.
 /// </summary>
 public sealed class FileViewer : FrameworkElement, IDisposable
 {
-    private const int Piece = 64 * 1024;
+    private const int Piece = 2 * ViewerText.LookBack;
 
     private IViewSource? _source;
+    private long _length;
     private readonly byte[] _buffer = new byte[Piece];
     private int _count;
     private long _start;
     private long _top;
+    private int _left;
     private bool _wrap;
     private ViewerEncoding _encoding = ViewerEncoding.Utf8;
     private IReadOnlyList<ViewerLine> _lines = [];
     private string _status = string.Empty;
     private CancellationTokenSource? _stop;
+    private bool _loading;
+    private int _pendingRows;
 
     public FileViewer()
     {
         Focusable = true;
         ClipToBounds = true;
+        RenderOptions.SetEdgeMode(this, EdgeMode.Aliased);
     }
 
     public bool Wrap
@@ -45,6 +50,7 @@ public sealed class FileViewer : FrameworkElement, IDisposable
             }
 
             _wrap = value;
+            _left = 0;
             Rebuild();
         }
     }
@@ -77,13 +83,21 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         ArgumentNullException.ThrowIfNull(source);
         Close();
         _source = source;
+        _length = source.Length;
         _stop = new CancellationTokenSource();
+        _wrap = ViewerText.WrapByDefault(source.Name);
         _top = 0;
+        _left = 0;
         _count = 0;
         _start = 0;
-        _wrap = ViewerText.WrapByDefault(source.Name);
-        _encoding = ViewerEncoding.Utf8;
-        await LoadAsync(0).ConfigureAwait(true);
+        int head = (int)Math.Min(ViewerText.LookBack, _length);
+        if (head > 0)
+        {
+            _count = await ReadAsync(0, head).ConfigureAwait(true);
+        }
+
+        _encoding = ViewerText.Detect(_buffer.AsSpan(0, Math.Min(_count, ViewerText.LookBack)), source.Name);
+        await LoadWindowAsync(0).ConfigureAwait(true);
         Rebuild();
         Focus();
     }
@@ -97,9 +111,11 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         _stop = null;
         _source?.Dispose();
         _source = null;
+        _length = 0;
         _count = 0;
         _start = 0;
         _top = 0;
+        _left = 0;
         _lines = [];
         _status = string.Empty;
         InvalidateVisual();
@@ -115,26 +131,43 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         switch (e.Key)
         {
             case Key.Up:
-                Scroll(-1);
+                Queue(-1);
                 return true;
             case Key.Down:
-                Scroll(1);
+                Queue(1);
                 return true;
             case Key.PageUp:
-                Scroll(-VisibleLines());
+                Queue(-Math.Max(1, Rows() - 1));
                 return true;
             case Key.PageDown:
-                Scroll(VisibleLines());
+                Queue(Math.Max(1, Rows() - 1));
                 return true;
             case Key.Home:
-                _ = GoToAsync(0);
+                Queue(int.MinValue);
                 return true;
             case Key.End:
-                _ = GoToEndAsync();
+                Queue(int.MaxValue);
                 return true;
             case Key.Left:
+                if (_wrap)
+                {
+                    return false;
+                }
+
+                _left = Math.Max(0, _left - 8);
+                InvalidateVisual();
+                RaiseStatus();
+                return true;
             case Key.Right:
-                return !_wrap;
+                if (_wrap)
+                {
+                    return false;
+                }
+
+                _left += 8;
+                InvalidateVisual();
+                RaiseStatus();
+                return true;
             case Key.W:
                 Wrap = !Wrap;
                 return true;
@@ -149,8 +182,17 @@ public sealed class FileViewer : FrameworkElement, IDisposable
     protected override void OnMouseWheel(MouseWheelEventArgs e)
     {
         base.OnMouseWheel(e);
-        Scroll(e.Delta > 0 ? -3 : 3);
+        Queue(e.Delta > 0 ? -3 : 3);
         e.Handled = true;
+    }
+
+    protected override void OnRenderSizeChanged(SizeChangedInfo sizeInfo)
+    {
+        base.OnRenderSizeChanged(sizeInfo);
+        if (_source is not null)
+        {
+            Rebuild();
+        }
     }
 
     protected override void OnRender(DrawingContext drawingContext)
@@ -162,192 +204,149 @@ public sealed class FileViewer : FrameworkElement, IDisposable
             return;
         }
 
-        (double cellWidth, double cellHeight, Typeface typeface, double pixelsPerDip) = Metrics();
+        (double cellWidth, double cellHeight, Typeface typeface, double dpi, double size) = Metrics();
         if (cellWidth <= 0 || cellHeight <= 0)
         {
             return;
         }
 
-        int columns = Math.Max(1, (int)((ActualWidth - 6) / cellWidth));
-        int rows = Math.Max(1, (int)(ActualHeight / cellHeight));
-        List<ViewerLine> visible = [];
-        foreach (ViewerLine line in _lines)
-        {
-            if (line.Offset + line.Bytes <= _top)
-            {
-                continue;
-            }
-
-            visible.Add(line);
-            if (visible.Count >= rows)
-            {
-                break;
-            }
-        }
-
+        int rows = Rows();
+        int index = IndexAtTop();
         double y = 0;
         Brush foreground = (Brush)(TryFindResource("Fg") ?? Brushes.Gainsboro);
-        foreach (ViewerLine line in visible)
+        for (int row = 0; row < rows && index + row < _lines.Count; row++)
         {
-            string text = _wrap ? line.Text : (line.Text.Length > columns ? line.Text[..columns] : line.Text);
-            for (int i = 0; i < text.Length; i++)
+            ViewerLine line = _lines[index + row];
+            string text = _wrap
+                ? line.Text
+                : (line.Text.Length > _left ? line.Text[_left..] : string.Empty);
+            if (!_wrap && text.Length > Columns())
             {
-                double x = i * cellWidth;
-                var cell = new Rect(Math.Round(x), Math.Round(y), Math.Ceiling(cellWidth), Math.Ceiling(cellHeight));
-                if (BlockGlyphs.TryShapes(text[i], cell, [], out _))
+                text = text[..Columns()];
+            }
+
+            int column = 0;
+            int runStart = 0;
+            for (int at = 0; at <= text.Length; at++)
+            {
+                bool block = at < text.Length && BlockGlyphs.TryShapes(text[at], new Rect(0, 0, 1, 1), [], out _);
+                if (at == text.Length || block)
                 {
-                    foreach (Rect shape in Shapes(text[i], cell))
+                    if (at > runStart)
                     {
-                        drawingContext.DrawRectangle(foreground, null, shape);
+                        var run = new FormattedText(
+                            text[runStart..at],
+                            CultureInfo.CurrentCulture,
+                            FlowDirection.LeftToRight,
+                            typeface,
+                            size,
+                            foreground,
+                            dpi);
+                        drawingContext.DrawText(run, new Point(column * cellWidth, y));
+                        column += at - runStart;
                     }
 
-                    continue;
-                }
+                    if (block)
+                    {
+                        DrawCell(text[at], column, row, cellWidth, cellHeight, dpi, foreground, drawingContext);
+                        column++;
+                    }
 
-                var glyph = new FormattedText(
-                    text[i].ToString(),
-                    CultureInfo.CurrentCulture,
-                    FlowDirection.LeftToRight,
-                    typeface,
-                    AppSettings.Current.TerminalFontSize,
-                    foreground,
-                    pixelsPerDip);
-                drawingContext.DrawText(glyph, new Point(x, y));
+                    runStart = at + 1;
+                }
             }
 
             y += cellHeight;
         }
 
-        if (_source.Length > 0)
+        if (_length > 0)
         {
             double track = Math.Max(1, ActualHeight);
-            double thumb = Math.Max(20, track * Math.Min(1, (double)Math.Min(_source.Length, Piece) / _source.Length));
-            double offset = _source.Length <= Piece ? 0 : (double)_top / Math.Max(1, _source.Length - Piece);
+            double thumb = Math.Max(20, track * Math.Min(1, (double)Piece / _length));
+            double offset = _length <= Piece ? 0 : (double)_top / Math.Max(1, _length - Piece);
             drawingContext.DrawRectangle((Brush)(TryFindResource("Dim") ?? Brushes.DimGray), null, new Rect(Math.Max(0, ActualWidth - 4), offset * (track - thumb), 4, thumb));
         }
     }
 
     protected override AutomationPeer OnCreateAutomationPeer() => new ViewerPeer(this);
 
-    private static List<Rect> Shapes(char character, Rect cell)
+    private static void DrawCell(char character, int column, int row, double cellWidth, double cellHeight, double dpi, Brush foreground, DrawingContext drawing)
     {
+        int x = (int)Math.Round(column * cellWidth * dpi);
+        int y = (int)Math.Round(row * cellHeight * dpi);
+        int width = Math.Max(1, (int)Math.Round(cellWidth * dpi));
+        int height = Math.Max(1, (int)Math.Round(cellHeight * dpi));
+        var cell = new Rect(x / dpi, y / dpi, width / dpi, height / dpi);
         var shapes = new List<Rect>();
-        _ = BlockGlyphs.TryShapes(character, cell, shapes, out _);
-        return shapes;
-    }
-
-    private (double CellWidth, double CellHeight, Typeface Typeface, double Dpi) Metrics()
-    {
-        double size = AppSettings.Current.TerminalFontSize;
-        var typeface = new Typeface(new FontFamily(AppSettings.Current.TerminalFont), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
-        double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
-        var sample = new FormattedText("0", CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, size, Brushes.Gray, dpi);
-        return (Math.Ceiling(sample.WidthIncludingTrailingWhitespace), Math.Ceiling(sample.Height), typeface, dpi);
-    }
-
-    private int VisibleLines()
-    {
-        (_, double height, _, _) = Metrics();
-        return Math.Max(1, (int)(ActualHeight / Math.Max(1, height)));
-    }
-
-    private void Scroll(int lines)
-    {
-        if (_lines.Count == 0)
+        if (!BlockGlyphs.TryShapes(character, cell, shapes, out double opacity))
         {
             return;
         }
 
-        int index = 0;
-        for (int i = 0; i < _lines.Count; i++)
+        Brush brush = opacity < 1 ? new SolidColorBrush(((SolidColorBrush)foreground).Color) { Opacity = opacity } : foreground;
+        foreach (Rect shape in shapes)
         {
-            if (_lines[i].Offset <= _top)
-            {
-                index = i;
-            }
-        }
-
-        int target = Math.Clamp(index + lines, 0, _lines.Count - 1);
-        _ = GoToAsync(_lines[target].Offset);
-    }
-
-    private async Task GoToAsync(long offset)
-    {
-        if (_source is null)
-        {
-            return;
-        }
-
-        _top = Math.Clamp(offset, 0, Math.Max(0, _source.Length));
-        if (_top < _start || _top >= _start + _count)
-        {
-            await LoadAsync(_top).ConfigureAwait(true);
-        }
-
-        Rebuild();
-    }
-
-    private async Task GoToEndAsync()
-    {
-        if (_source is null)
-        {
-            return;
-        }
-
-        long start = Math.Max(0, _source.Length - Piece);
-        await LoadAsync(start).ConfigureAwait(true);
-        long lineStart = ViewerText.LineStart(_buffer.AsSpan(0, _count), start + _count, _encoding);
-        _top = Math.Max(start, lineStart);
-        Rebuild();
-        if (_lines.Count > 0)
-        {
-            // A file that ends with a line end has no line after it: End shows
-            // the last line with text, not the empty place past it.
-            _top = _lines[^1].Offset;
-            InvalidateVisual();
-            RaiseStatus();
+            drawing.DrawRectangle(brush, null, shape);
         }
     }
 
-    private async Task LoadAsync(long offset)
+    private void Queue(int rows)
     {
-        if (_source is null)
+        if (_loading)
         {
+            _pendingRows += rows;
             return;
         }
 
-        _stop ??= new CancellationTokenSource();
-        _start = Math.Clamp(offset, 0, Math.Max(0, _source.Length));
+        _ = MoveAsync(rows);
+    }
+
+    private async Task MoveAsync(int rows)
+    {
+        _loading = true;
         try
         {
-            int want = (int)Math.Min(Piece, Math.Max(0, _source.Length - _start));
-            int total = 0;
-            while (total < want)
+            if (rows == int.MinValue)
             {
-                int read = await _source.ReadAsync(
-                    _start + total,
-                    _buffer.AsMemory(total, want - total),
-                    _stop.Token).ConfigureAwait(true);
-                if (read <= 0)
+                _top = 0;
+                await EnsureWindowAsync(0).ConfigureAwait(true);
+            }
+            else if (rows == int.MaxValue)
+            {
+                await LoadWindowAsync(_length).ConfigureAwait(true);
+                Rebuild();
+                int rowCount = Rows();
+                _top = _lines.Count > rowCount ? _lines[_lines.Count - rowCount].Offset : (_lines.Count > 0 ? _lines[0].Offset : 0);
+            }
+            else
+            {
+                await EnsureWindowAsync(_top).ConfigureAwait(true);
+                int index = IndexAtTop() + rows;
+                if (index >= _lines.Count && _start + _count < _length)
                 {
-                    break;
+                    await LoadWindowAsync(_start + _count).ConfigureAwait(true);
+                    index = IndexAtTop() + rows;
                 }
 
-                total += read;
+                if (_lines.Count > 0)
+                {
+                    index = Math.Clamp(index, 0, _lines.Count - 1);
+                    _top = _lines[index].Offset;
+                    await EnsureWindowAsync(_top).ConfigureAwait(true);
+                }
             }
 
-            _count = total;
+            Rebuild();
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ObjectDisposedException)
+        finally
         {
-            Failed?.Invoke($"{_source.Name}: {ex.Message}");
-            _count = 0;
-        }
-
-        _encoding = ViewerText.Detect(_buffer.AsSpan(0, Math.Min(_count, 64 * 1024)), _source.Name);
-        if (!_wrap)
-        {
-            _wrap = ViewerText.WrapByDefault(_source.Name);
+            _loading = false;
+            if (_pendingRows != 0)
+            {
+                int more = _pendingRows;
+                _pendingRows = 0;
+                await MoveAsync(more).ConfigureAwait(true);
+            }
         }
     }
 
@@ -361,54 +360,51 @@ public sealed class FileViewer : FrameworkElement, IDisposable
             return;
         }
 
-        _lines = ViewerText.Lines(_buffer.AsSpan(0, _count), _start, _encoding, 0, atEnd: _start + _count >= _source.Length);
+        long first = _start;
+        int skip = 0;
+        if (_start > 0)
+        {
+            int at = 0;
+            while (at < _count && _buffer[at] is not (0x0A or 0x0D))
+            {
+                at++;
+            }
+
+            if (at < _count)
+            {
+                at++;
+                if (_buffer[at - 1] == 0x0D && at < _count && _buffer[at] == 0x0A)
+                {
+                    at++;
+                }
+            }
+            else
+            {
+                // No line end in the window: the whole window is the line, and
+                // Lines breaks it at its maximum length.
+                at = 0;
+            }
+
+            skip = at;
+            first = _start + skip;
+        }
+
+        _lines = ViewerText.Lines(
+            _buffer.AsSpan(Math.Min(skip, _count), _count - Math.Min(skip, _count)),
+            first,
+            _encoding,
+            _wrap ? Columns() : 0,
+            atEnd: _start + _count >= _length);
         InvalidateVisual();
         RaiseStatus();
     }
 
     private void RaiseStatus()
     {
-        if (_source is null)
-        {
-            _status = string.Empty;
-        }
-        else
-        {
-            _status = ViewerText.Status(_source.Name, _source.Length, ShownEnd(), _encoding, _wrap);
-        }
-
+        _status = _source is null
+            ? string.Empty
+            : ViewerText.Status(_source.Name, _length, ShownEnd(), _encoding, _wrap);
         StatusChanged?.Invoke();
-    }
-
-    private sealed class ViewerPeer(FileViewer owner) : FrameworkElementAutomationPeer(owner), IValueProvider
-    {
-        public bool IsReadOnly => true;
-
-        public string Value
-        {
-            get
-            {
-                var text = new System.Text.StringBuilder();
-                foreach (string line in ((FileViewer)Owner).VisibleText())
-                {
-                    if (text.Length > 0)
-                    {
-                        text.Append('\n');
-                    }
-
-                    text.Append(line.TrimEnd());
-                }
-
-                return text.ToString();
-            }
-        }
-
-        public void SetValue(string value)
-        {
-        }
-
-        public override object? GetPattern(PatternInterface patternInterface) =>
-            patternInterface == PatternInterface.Value ? this : base.GetPattern(patternInterface);
     }
 
     private long ShownEnd()
@@ -418,39 +414,146 @@ public sealed class FileViewer : FrameworkElement, IDisposable
             return _top;
         }
 
-        int first = 0;
-        while (first < _lines.Count && _lines[first].Offset + _lines[first].Bytes <= _top)
-        {
-            first++;
-        }
-
-        if (first >= _lines.Count)
-        {
-            return _top;
-        }
-
-        int last = Math.Min(_lines.Count - 1, first + VisibleLines() - 1);
+        int index = IndexAtTop();
+        int last = Math.Min(_lines.Count - 1, index + Rows() - 1);
         return _lines[last].Offset + _lines[last].Bytes;
     }
 
-    private IReadOnlyList<string> VisibleText()
+    private int IndexAtTop()
+    {
+        for (int i = 0; i < _lines.Count; i++)
+        {
+            if (_lines[i].Offset + _lines[i].Bytes > _top)
+            {
+                return i;
+            }
+        }
+
+        return Math.Max(0, _lines.Count - 1);
+    }
+
+    private async Task EnsureWindowAsync(long top)
+    {
+        int rows = Rows();
+        bool outside = top < _start || top >= _start + _count;
+        bool fewAfter = _lines.Count - IndexAtTop() < Math.Max(1, rows * 2);
+        bool nearStart = top - _start < 16 * 1024 && _start > 0;
+        bool reachEnd = _start + _count >= _length;
+        if (outside || (fewAfter && !reachEnd) || nearStart)
+        {
+            await LoadWindowAsync(top).ConfigureAwait(true);
+        }
+    }
+
+    private async Task LoadWindowAsync(long top)
+    {
+        if (_source is null || _stop is null)
+        {
+            return;
+        }
+
+        (long start, int count) = ViewerText.Window(Math.Max(0, top), _length);
+        _start = Math.Clamp(start, 0, Math.Max(0, _length));
+        _count = await ReadAsync(_start, Math.Min(count, (int)Math.Min(Piece, Math.Max(0, _length - _start)))).ConfigureAwait(true);
+    }
+
+    private async Task<int> ReadAsync(long offset, int wanted)
+    {
+        if (_source is null || _stop is null || wanted <= 0)
+        {
+            return 0;
+        }
+
+        int total = 0;
+        try
+        {
+            while (total < wanted)
+            {
+                int read = await _source.ReadAsync(
+                    offset + total,
+                    _buffer.AsMemory(total, wanted - total),
+                    _stop.Token).ConfigureAwait(true);
+                if (read <= 0)
+                {
+                    break;
+                }
+
+                total += read;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ObjectDisposedException)
+        {
+            Failed?.Invoke($"{_source.Name}: {ex.Message}");
+        }
+
+        return total;
+    }
+
+    private (double CellWidth, double CellHeight, Typeface Typeface, double Dpi, double Size) Metrics()
+    {
+        double size = AppSettings.Current.TerminalFontSize;
+        var typeface = new Typeface(new FontFamily(AppSettings.Current.TerminalFont), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
+        double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+        var sample = new FormattedText("0", CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, size, Brushes.Gray, dpi);
+        double width = Math.Ceiling(sample.WidthIncludingTrailingWhitespace * dpi) / dpi;
+        double height = Math.Ceiling(sample.Height * dpi) / dpi;
+        return (width, height, typeface, dpi, size);
+    }
+
+    private int Columns()
+    {
+        (double width, _, _, _, _) = Metrics();
+        return Math.Max(1, (int)Math.Floor(ActualWidth / Math.Max(1, width)));
+    }
+
+    private int Rows()
+    {
+        (_, double height, _, _, _) = Metrics();
+        return Math.Max(1, (int)Math.Floor(ActualHeight / Math.Max(1, height)));
+    }
+
+    private List<string> VisibleText()
     {
         if (_source is null || _lines.Count == 0)
         {
             return [];
         }
 
-        (double width, double height, _, _) = Metrics();
-        int rows = Math.Max(1, (int)(height <= 0 ? 1 : ActualHeight / height));
-        int index = 0;
-        for (int i = 0; i < _lines.Count; i++)
+        int index = IndexAtTop();
+        int columns = Columns();
+        List<string> text = [];
+        for (int row = 0; row < Rows() && index + row < _lines.Count; row++)
         {
-            if (_lines[i].Offset + _lines[i].Bytes <= _top)
+            string line = _lines[index + row].Text;
+            if (_wrap)
             {
-                index = i + 1;
+                text.Add(line.TrimEnd());
+                continue;
             }
+
+            string cut = line.Length > _left ? line[_left..] : string.Empty;
+            if (cut.Length > columns)
+            {
+                cut = cut[..columns];
+            }
+
+            text.Add(cut.TrimEnd());
         }
 
-        return [.. _lines.Skip(index).Take(rows).Select(line => line.Text)];
+        return text;
+    }
+
+    private sealed class ViewerPeer(FileViewer owner) : FrameworkElementAutomationPeer(owner), IValueProvider
+    {
+        public bool IsReadOnly => true;
+
+        public string Value => string.Join('\n', ((FileViewer)Owner).VisibleText());
+
+        public void SetValue(string value)
+        {
+        }
+
+        public override object? GetPattern(PatternInterface patternInterface) =>
+            patternInterface == PatternInterface.Value ? this : base.GetPattern(patternInterface);
     }
 }

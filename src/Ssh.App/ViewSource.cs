@@ -16,11 +16,21 @@ public interface IViewSource : IDisposable
 }
 
 /// <summary>A file on this PC; a network share is read as Windows reads it (PLAN.md 7.1).</summary>
-public sealed class LocalViewSource(string path) : IViewSource
+public sealed class LocalViewSource : IViewSource
 {
-    private readonly FileStream _stream = new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+    private readonly FileStream _stream;
+    private readonly string _path;
 
-    public string Name => Path.GetFileName(path);
+    private LocalViewSource(string path)
+    {
+        _path = path;
+        _stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+    }
+
+    /// <summary>Opens it off the UI thread; a failure throws from the task.</summary>
+    public static Task<IViewSource> OpenAsync(string path) => Task.Run<IViewSource>(() => new LocalViewSource(path));
+
+    public string Name => Path.GetFileName(_path);
 
     public long Length => _stream.Length;
 
@@ -39,7 +49,7 @@ public sealed class RemoteViewSource : IViewSource
     private readonly SftpClient _channel;
     private readonly SftpFileStream _stream;
 
-    public RemoteViewSource(RemoteFiles files, string path)
+    private RemoteViewSource(RemoteFiles files, string path)
     {
         ArgumentNullException.ThrowIfNull(files);
         Name = path[(path.LastIndexOf('/') + 1)..];
@@ -55,6 +65,10 @@ public sealed class RemoteViewSource : IViewSource
             throw new IOException($"could not read {Name}: {ex.Message}", ex);
         }
     }
+
+    /// <summary>Opens the channel and the file off the UI thread; a failure throws from the task.</summary>
+    public static Task<IViewSource> OpenAsync(RemoteFiles files, string path) =>
+        Task.Run<IViewSource>(() => new RemoteViewSource(files, path));
 
     public string Name { get; }
 

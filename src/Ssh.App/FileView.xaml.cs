@@ -79,13 +79,6 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         Console.Init(this, StopCopies);
         Console.Focused += () => _consoleHadFocus = true;
         Console.PaneRequested += () => _activePane?.FocusList();
-        Console.PaneKey += command =>
-        {
-            if (command == KeyCommand.FileView && !_viewerOpen)
-            {
-                ViewSelection();
-            }
-        };
         Console.PaneKey += RunKey;
         LocalPane.Failed += message => ShowStatus(message, "Bad");
         RemotePane.Failed += message => ShowStatus(message, "Bad");
@@ -1020,10 +1013,25 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             return;
         }
 
-        IViewSource source = pane.Side is LocalFiles
-            ? new LocalViewSource(Path.Combine(pane.Folder, selected[0].Name))
-            : new RemoteViewSource(_files, _files.Join(pane.Folder, selected[0].Name));
-        _ = OpenViewerAsync(pane, source);
+        _ = OpenSourceAsync(pane, selected[0]);
+    }
+
+    private async Task OpenSourceAsync(FilePane pane, FileEntry entry)
+    {
+        IViewSource source;
+        try
+        {
+            source = pane.Side is LocalFiles
+                ? await LocalViewSource.OpenAsync(Path.Combine(pane.Folder, entry.Name)).ConfigureAwait(true)
+                : await RemoteViewSource.OpenAsync(_files, _files.Join(pane.Folder, entry.Name)).ConfigureAwait(true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Renci.SshNet.Common.SshException)
+        {
+            ShowStatus($"{entry.Name}: {ex.Message}", "Bad");
+            return;
+        }
+
+        await OpenViewerAsync(pane, source).ConfigureAwait(true);
     }
 
     [System.Diagnostics.CodeAnalysis.SuppressMessage(
@@ -1113,6 +1121,12 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     private async Task OpenWithViewerAsync(FilePane pane, FileEntry entry, string viewer)
     {
         string program = Path.GetFileName(viewer);
+        if (pane.Side is not LocalFiles && FileNames.WindowsProblem(entry.Name) is { } problem)
+        {
+            ShowStatus($"{entry.Name}: {problem}", "Bad");
+            return;
+        }
+
         if (pane.Side is LocalFiles)
         {
             EditorLauncher.OpenViewer(viewer, Path.Combine(pane.Folder, entry.Name), OnViewerFailed);
