@@ -7277,10 +7277,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         {
             _statusRowHeight = Surface.RowDefinitions[1].Height;
             Surface.RowDefinitions[1].Height = new GridLength(0);
+            StatusBar.Visibility = Visibility.Hidden;
         }
         else
         {
             Surface.RowDefinitions[1].Height = _statusRowHeight;
+            StatusBar.Visibility = Visibility.Visible;
         }
 
         if (on)

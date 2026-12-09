@@ -12954,6 +12954,11 @@ public sealed partial class AcceptanceTests
         {
             app.AnswerRdpCertificateIfShown();
             last = app.Text("StatusLine");
+            if (!last.StartsWith("connected · rdp · ", StringComparison.Ordinal) && app.IsShown("RdpStrip"))
+            {
+                last = app.Text("RdpStripStatus");
+            }
+
             Match match = Regex.Match(last, @"connected · rdp · (\d+)×(\d+) @(\d+)%");
             if (match.Success &&
                 int.TryParse(match.Groups[1].Value, out int width) &&
