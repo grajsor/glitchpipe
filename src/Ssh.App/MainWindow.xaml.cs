@@ -224,8 +224,8 @@ public partial class MainWindow : Window
         LeaveFullScreen();
         _drawer.Open();
         SetDrawerOpen(true);
+        _drawer.TakeKeyboard(); // from a native terminal or remote desktop, before WPF's focus moves
         _drawerContent.FocusFilter();
-        _drawer.TakeKeyboard(); // from a native terminal or remote desktop, which WPF's focus alone leaves with the keys
     }
 
     /// <summary>
@@ -246,8 +246,8 @@ public partial class MainWindow : Window
         LeaveFullScreen();
         _drawer.Open();
         SetDrawerOpen(true);
+        _drawer.TakeKeyboard(); // from a native terminal or remote desktop, before WPF's focus moves
         _drawerContent.FocusFilter();
-        _drawer.TakeKeyboard(); // from a native terminal or remote desktop, which WPF's focus alone leaves with the keys
     }
 
     private void OpenSaved(SavedSession session)
@@ -1081,8 +1081,8 @@ public partial class MainWindow : Window
             LeaveFullScreen();
             _drawer.Open();
             SetDrawerOpen(true);
+            _drawer.TakeKeyboard(); // from a native terminal or remote desktop, before WPF's focus moves
             _drawerContent.FocusFilter();
-            _drawer.TakeKeyboard(); // from a native terminal or remote desktop, which WPF's focus alone leaves with the keys
             return;
         }
 
@@ -1166,8 +1166,8 @@ public partial class MainWindow : Window
         LeaveFullScreen();
         _drawer.Open();
         SetDrawerOpen(true);
+        _drawer.TakeKeyboard(); // from a native terminal or remote desktop, before WPF's focus moves
         _drawerContent.FocusFilter();
-        _drawer.TakeKeyboard(); // from a native terminal or remote desktop, which WPF's focus alone leaves with the keys
     }
 
     private void SelectTab(IAppTab view)
@@ -2496,8 +2496,8 @@ public partial class MainWindow : Window
             LeaveFullScreen();
             _drawer.Open();
             SetDrawerOpen(true);
+            _drawer.TakeKeyboard(); // from a native terminal or remote desktop, before WPF's focus moves
             _drawerContent.FocusFilter();
-            _drawer.TakeKeyboard(); // from a native terminal or remote desktop, which WPF's focus alone leaves with the keys
         }
         finally
         {

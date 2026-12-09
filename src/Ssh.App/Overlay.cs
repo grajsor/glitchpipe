@@ -109,19 +109,23 @@ public sealed class Overlay
     public Func<KeyEventArgs, bool>? Shortcuts { get; set; }
 
     /// <summary>
-    /// Gives the popup window the Win32 keyboard after its content has taken
-    /// WPF's focus. WPF alone moves only its own focus, and a native terminal
-    /// that had the keyboard would keep the user's keystrokes; a popup is a
-    /// window of its own. Deferred, so the content is laid out and focused.
+    /// Takes the Win32 keyboard from a native child of the window (a terminal,
+    /// the remote desktop) and gives it to the window itself, as a click on
+    /// the header does. WPF alone moves only its own focus, and the native
+    /// child would keep the keystrokes: Escape and the filter's text went to
+    /// the shell. Call it before focusing the content. The popup's own window
+    /// must not get the focus: the drawer then never shows (run 380,
+    /// 2026-12-09).
     /// </summary>
-    public void TakeKeyboard() =>
-        _ = _window.Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+    public void TakeKeyboard()
+    {
+        IntPtr main = new WindowInteropHelper(_window).Handle;
+        IntPtr focus = GetFocus();
+        if (main != IntPtr.Zero && focus != IntPtr.Zero && focus != main && IsChild(main, focus))
         {
-            if (_open && PresentationSource.FromVisual(_content) is HwndSource source && source.Handle != IntPtr.Zero)
-            {
-                _ = SetFocus(source.Handle);
-            }
-        });
+            _ = SetFocus(main);
+        }
+    }
 
     public void Open()
     {
