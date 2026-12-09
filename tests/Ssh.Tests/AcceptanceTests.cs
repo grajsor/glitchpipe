@@ -2158,6 +2158,10 @@ public sealed partial class AcceptanceTests
         await term.ClickAsync(5, 2);
         await app.ChordAsync(0x09, shift: true);
         await WaitChordAsync(app, () => app.IsShown("SessionDrawer"), "Shift+Tab from the terminal opened the drawer");
+        await app.KeyAsync(0x1B);
+        await AppDriver.WaitAsync(() => !app.IsShown("SessionDrawer"), Short, "Escape closes a drawer that Shift+Tab opened from the terminal");
+        await app.ChordAsync(0x09, shift: true);
+        await WaitChordAsync(app, () => app.IsShown("SessionDrawer"), "Shift+Tab from the terminal opened the drawer again");
         await app.ChordAsync(0x09, shift: true);
         await WaitChordAsync(app, () => !app.IsShown("SessionDrawer"), "Shift+Tab closed it again");
 
