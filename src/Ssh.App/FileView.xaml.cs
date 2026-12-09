@@ -1014,14 +1014,10 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             return;
         }
 
-        if (pane.Side is not LocalFiles)
-        {
-            ShowStatus("a server file opens in the viewer over its own connection", "Dim");
-            return;
-        }
-
-        string path = Path.Combine(pane.Folder, selected[0].Name);
-        _ = OpenViewerAsync(pane, new LocalViewSource(path));
+        IViewSource source = pane.Side is LocalFiles
+            ? new LocalViewSource(Path.Combine(pane.Folder, selected[0].Name))
+            : new RemoteViewSource(_files, _files.Join(pane.Folder, selected[0].Name));
+        _ = OpenViewerAsync(pane, source);
     }
 
     [System.Diagnostics.CodeAnalysis.SuppressMessage(
@@ -1035,6 +1031,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         ShowViewerPopup();
         Viewer.StatusChanged += OnViewerStatus;
         Viewer.Failed += OnViewerFailed;
+        _ = Viewer.Focus();
         try
         {
             await Viewer.OpenAsync(source).ConfigureAwait(true);

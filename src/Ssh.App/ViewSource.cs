@@ -1,4 +1,7 @@
 using System.IO;
+using Renci.SshNet;
+using Renci.SshNet.Common;
+using Renci.SshNet.Sftp;
 
 namespace Ssh.App;
 
@@ -28,4 +31,55 @@ public sealed class LocalViewSource(string path) : IViewSource
     }
 
     public void Dispose() => _stream.Dispose();
+}
+
+/// <summary>A server file on its own SFTP channel, read in pieces by the viewer (PLAN.md 7.1).</summary>
+public sealed class RemoteViewSource : IViewSource
+{
+    private readonly SftpClient _channel;
+    private readonly SftpFileStream _stream;
+
+    public RemoteViewSource(RemoteFiles files, string path)
+    {
+        ArgumentNullException.ThrowIfNull(files);
+        Name = path[(path.LastIndexOf('/') + 1)..];
+        _channel = files.OpenCopyChannel();
+        try
+        {
+            Length = (long)_channel.GetAttributes(path).Size;
+            _stream = _channel.OpenRead(path);
+        }
+        catch (Exception ex) when (ex is SshException or InvalidOperationException or IOException)
+        {
+            _channel.Dispose();
+            throw new IOException($"could not read {Name}: {ex.Message}", ex);
+        }
+    }
+
+    public string Name { get; }
+
+    public long Length { get; }
+
+    public Task<int> ReadAsync(long offset, Memory<byte> buffer, CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (_stream.Position != offset)
+            {
+                _ = _stream.Seek(offset, SeekOrigin.Begin);
+            }
+
+            return _stream.ReadAsync(buffer, cancellationToken).AsTask();
+        }
+        catch (Exception ex) when (ex is SshException or IOException or ObjectDisposedException)
+        {
+            throw new IOException($"{Name}: {ex.Message}", ex);
+        }
+    }
+
+    public void Dispose()
+    {
+        _stream.Dispose();
+        _channel.Dispose();
+    }
 }

@@ -25,6 +25,7 @@ public static class ViewerText
     private static readonly Encoding Utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
     private static readonly Encoding Cp437;
     private static readonly Encoding Windows1252;
+    private static readonly char[] Cp437Table = new char[256];
     private static readonly string Controls = " ☺☻♥♦♣♠•◘○◙♂♀♪♫☼►◄↕‼¶§▬↨↑↓→←∟↔▲▼";
 
     static ViewerText()
@@ -32,6 +33,16 @@ public static class ViewerText
         Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
         Cp437 = Encoding.GetEncoding(437);
         Windows1252 = Encoding.GetEncoding(1252);
+        for (int value = 0; value < 256; value++)
+        {
+            Cp437Table[value] = value switch
+            {
+                0x7F => '⌂',
+                0x09 or 0x0A or 0x0D => (char)value,
+                >= 0x01 and <= 0x1F => Controls[value],
+                _ => Cp437.GetString([(byte)value])[0],
+            };
+        }
     }
 
     public static ViewerEncoding Detect(ReadOnlySpan<byte> head, string name)
@@ -92,24 +103,7 @@ public static class ViewerText
         switch (encoding)
         {
             case ViewerEncoding.Cp437:
-                var text = new StringBuilder(bytes.Length);
-                foreach (byte value in bytes)
-                {
-                    if (value == 0x7F)
-                    {
-                        text.Append('⌂');
-                    }
-                    else if (value is >= 0x01 and <= 0x1F)
-                    {
-                        text.Append(Controls[value]);
-                    }
-                    else
-                    {
-                        text.Append(Cp437.GetString([value]));
-                    }
-                }
-
-                return text.ToString();
+                return new string([.. bytes.ToArray().Select(value => Cp437Table[value])]);
             case ViewerEncoding.Windows1252:
                 return Windows1252.GetString(bytes);
             case ViewerEncoding.Utf16Le:
@@ -138,77 +132,52 @@ public static class ViewerText
             ViewerEncoding.Utf16Be when HasPrefix(bytes, 0xFE, 0xFF) => 2,
             _ => 0,
         };
-        int perChar = encoding is ViewerEncoding.Utf16Le or ViewerEncoding.Utf16Be ? 2 : 1;
-        List<ViewerLine> lines = [];
-        var text = new StringBuilder();
-        long lineOffset = offset + skip;
-        int lineBytes = 0;
-        int columns = 0;
-        int index = skip;
-
-        void Emit(bool endOfLine, int terminator)
+        _ = skip;
+        string text = Decode(bytes, encoding);
+        int[] byteAt = new int[text.Length + 1];
+        byteAt[0] = skip;
+        for (int i = 0; i < text.Length; i++)
         {
-            if (text.Length == 0 && !endOfLine)
+            int size = encoding switch
             {
-                return;
-            }
-
-            lines.Add(new ViewerLine(lineOffset, lineBytes + terminator, text.ToString()));
-            lineOffset += lineBytes + terminator;
-            lineBytes = 0;
-            columns = 0;
-            text.Clear();
+                ViewerEncoding.Utf16Le or ViewerEncoding.Utf16Be =>
+                    char.IsHighSurrogate(text[i]) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]) ? 4 : 2,
+                ViewerEncoding.Utf8 => text[i] < 0x80 ? 1 : Utf8.GetByteCount(text[i].ToString()),
+                _ => 1,
+            };
+            byteAt[i + 1] = byteAt[i] + size;
         }
 
-        while (index < bytes.Length)
+        List<ViewerLine> lines = [];
+        var lineText = new StringBuilder();
+        int lineStart = 0;
+        int columns = 0;
+
+        void Emit(int endChar, int terminator)
         {
-            char character;
-            if (perChar == 2)
+            if (endChar > lineStart || terminator > 0)
             {
-                if (index + 1 >= bytes.Length)
-                {
-                    break;
-                }
-
-                character = encoding == ViewerEncoding.Utf16Le
-                    ? (char)(bytes[index] | (bytes[index + 1] << 8))
-                    : (char)((bytes[index] << 8) | bytes[index + 1]);
-            }
-            else if (bytes[index] is 0x09 or 0x0A or 0x0D)
-            {
-                character = (char)bytes[index];
-            }
-            else
-            {
-                character = Decode(bytes[index..(index + 1)], encoding)[0];
+                lines.Add(new ViewerLine(
+                    offset + byteAt[lineStart],
+                    byteAt[endChar] - byteAt[lineStart],
+                    lineText.ToString()));
             }
 
+            lineStart = endChar;
+            lineText.Clear();
+            columns = 0;
+        }
+
+        for (int i = 0; i < text.Length;)
+        {
+            char character = text[i];
             if (character is '\r' or '\n')
             {
-                int terminator = perChar;
-                if (character == '\r' && index + perChar < bytes.Length)
-                {
-                    char next = perChar == 2
-                        ? encoding == ViewerEncoding.Utf16Le
-                            ? (char)(bytes[index + 2] | (bytes[index + 3] << 8))
-                            : (char)((bytes[index + 2] << 8) | bytes[index + 3])
-                        : (char)bytes[index + perChar];
-                    if (next == '\n')
-                    {
-                        terminator += perChar;
-                    }
-                }
-
-                index += terminator;
-                Emit(endOfLine: true, terminator);
+                int chars = character == '\r' && i + 1 < text.Length && text[i + 1] == '\n' ? 2 : 1;
+                int terminator = byteAt[i + chars] - byteAt[i];
+                i += chars;
+                Emit(i, terminator);
                 continue;
-            }
-
-            int consumed = perChar;
-            if (perChar == 1 && encoding == ViewerEncoding.Utf8)
-            {
-                int length = character < 0x80 ? 1 : character < 0x800 ? 2 : 3;
-                consumed = Math.Min(length, bytes.Length - index);
             }
 
             string piece;
@@ -224,35 +193,21 @@ public static class ViewerText
                 piece = character.ToString();
             }
 
-            index += consumed;
-            lineBytes += consumed;
-
-            if (!atEnd && index >= bytes.Length && character != '\n')
+            i++;
+            for (int at = 0; at < piece.Length; at++)
             {
-                // The line is unfinished: it is not shown until its end is read.
-                continue;
-            }
-
-            for (int i = 0; i < piece.Length; i++)
-            {
-                text.Append(piece[i]);
+                lineText.Append(piece[at]);
                 columns++;
-                if ((wrapColumns > 0 && columns >= wrapColumns) || text.Length >= MaxLine)
+                if ((wrapColumns > 0 && columns >= wrapColumns) || lineText.Length >= MaxLine)
                 {
-                    long chunkStart = lineOffset;
-                    int chunkBytes = lineBytes;
-                    lines.Add(new ViewerLine(chunkStart, chunkBytes, text.ToString()));
-                    lineOffset += chunkBytes;
-                    lineBytes = 0;
-                    columns = 0;
-                    text.Clear();
+                    Emit(i, 0);
                 }
             }
         }
 
-        if (atEnd && text.Length > 0)
+        if (atEnd && lineStart < text.Length)
         {
-            Emit(endOfLine: false, terminator: 0);
+            Emit(text.Length, 0);
         }
 
         return lines;

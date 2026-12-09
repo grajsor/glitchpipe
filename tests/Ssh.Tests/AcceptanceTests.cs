@@ -2555,6 +2555,88 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task F3_views_a_file_in_the_file_tab()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 5,
+            folders = Array.Empty<string>(),
+            sessions = new object[]
+            {
+                new { name = "modern", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+            },
+        }));
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("modern");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        Term page = await app.ActiveTerminalAsync();
+        string remote = $"/tmp/acc-view-{Guid.NewGuid():N}";
+        await page.RunAsync(
+            $"mkdir -p '{remote}' && printf '\\333\\333\\262\\261\\260 \\304\\304\\r\\nscene\\r\\n' > '{remote}/art.nfo' && " +
+            $"seq -f 'line-%03g' 1 300 > '{remote}/long.txt' && " +
+            $"head -c 41943040 /dev/zero | tr '\\0' 'x' > '{remote}/big.txt'");
+        try
+        {
+            await OpenFilesTabAsync(app);
+            app.SetValue("RemotePath", remote);
+            app.Get("RemotePath").SetFocus();
+            await app.KeyAsync(0x0D);
+            await AppDriver.WaitAsync(() => app.Value("RemotePath") == remote, Short, "the server's folder");
+            await WaitRowAsync(app, "RemoteFiles", "art.nfo");
+
+            SelectRow(app, "RemoteFiles", "art.nfo");
+            await app.KeyAsync(0x72);
+            await AppDriver.WaitAsync(() => app.IsShown("ViewerText"), Short, "the viewer");
+            Assert.AreEqual("██▓▒░ ──\nscene", app.Value("ViewerText"), "the server art in cp437");
+            Assert.AreEqual($"art.nfo · {FileText.Size(17)} · 100 % · cp437 · wrap off", app.Text("StatusLine"), "the server file's status");
+
+            await app.KeyAsync(0x45);
+            await AppDriver.WaitAsync(() => app.Text("StatusLine").Contains("windows-1252", StringComparison.Ordinal), Short, "E goes to 1252");
+            Assert.IsFalse(app.Value("ViewerText").Contains('█'), "the art is not cp437 now");
+            await app.KeyAsync(0x45);
+            await AppDriver.WaitAsync(() => app.Text("StatusLine").Contains("utf-8", StringComparison.Ordinal), Short, "E goes to utf-8");
+            await app.KeyAsync(0x45);
+            await AppDriver.WaitAsync(() => app.Text("StatusLine").Contains("cp437", StringComparison.Ordinal), Short, "E comes back to cp437");
+            Assert.AreEqual("██▓▒░ ──\nscene", app.Value("ViewerText"), "the art again");
+
+            await app.KeyAsync(0x1B);
+            await AppDriver.WaitAsync(() => !app.IsShown("ViewerText"), Short, "Escape closes it");
+            Assert.IsTrue(IsSelected(app, "RemoteFiles", "art.nfo"), "the server row is still selected");
+            await AppDriver.WaitAsync(() => app.Get("RemoteFiles").Current.HasKeyboardFocus, Short, "the server pane has the keyboard");
+
+            await WaitRowAsync(app, "RemoteFiles", "long.txt");
+            SelectRow(app, "RemoteFiles", "long.txt");
+            await app.KeyAsync(0x72);
+            await AppDriver.WaitAsync(() => app.IsShown("ViewerText"), Short, "the long file");
+            Assert.IsTrue(app.Value("ViewerText").StartsWith("line-001", StringComparison.Ordinal), "starts at the top");
+            StringAssert.Contains(app.Text("StatusLine"), "utf-8 · wrap on");
+            await app.KeyAsync(0x23);
+            await AppDriver.WaitAsync(() => app.Value("ViewerText").EndsWith("line-300", StringComparison.Ordinal), Short, "End reaches the last line");
+            await AppDriver.WaitAsync(() => app.Text("StatusLine").Contains("100 %", StringComparison.Ordinal), Short, "End is the whole file");
+            await app.KeyAsync(0x24);
+            await AppDriver.WaitAsync(() => app.Value("ViewerText").StartsWith("line-001", StringComparison.Ordinal), Short, "Home goes back");
+            Assert.IsFalse(app.Text("StatusLine").Contains("100 %", StringComparison.Ordinal), "Home is not the end");
+            await app.KeyAsync(0x51);
+            await AppDriver.WaitAsync(() => !app.IsShown("ViewerText"), Short, "Q closes it");
+
+            await WaitRowAsync(app, "RemoteFiles", "big.txt");
+            SelectRow(app, "RemoteFiles", "big.txt");
+            await app.KeyAsync(0x72);
+            await AppDriver.WaitAsync(() => app.IsShown("ViewerText"), TimeSpan.FromSeconds(5), "the 40 MB file opens without reading it");
+            Assert.IsTrue(app.Value("ViewerText").StartsWith("xxxx", StringComparison.Ordinal), "the first bytes");
+            await app.KeyAsync(0x23);
+            await AppDriver.WaitAsync(() => app.Text("StatusLine").Contains("100 %", StringComparison.Ordinal), TimeSpan.FromSeconds(5), "End of the big file");
+            await app.KeyAsync(0x72);
+            await AppDriver.WaitAsync(() => !app.IsShown("ViewerText"), Short, "F3 closes it");
+        }
+        finally
+        {
+            await page.RunAsync($"rm -rf '{remote}'");
+        }
+    }
+
+    [TestMethod]
     public async Task A_deleted_session_can_be_brought_back()
     {
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());

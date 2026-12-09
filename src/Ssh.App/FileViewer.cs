@@ -299,6 +299,14 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         long lineStart = ViewerText.LineStart(_buffer.AsSpan(0, _count), start + _count, _encoding);
         _top = Math.Max(start, lineStart);
         Rebuild();
+        if (_lines.Count > 0)
+        {
+            // A file that ends with a line end has no line after it: End shows
+            // the last line with text, not the empty place past it.
+            _top = _lines[^1].Offset;
+            InvalidateVisual();
+            RaiseStatus();
+        }
     }
 
     private async Task LoadAsync(long offset)
@@ -312,7 +320,23 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         _start = Math.Clamp(offset, 0, Math.Max(0, _source.Length));
         try
         {
-            _count = await _source.ReadAsync(_start, _buffer.AsMemory(0, (int)Math.Min(Piece, Math.Max(0, _source.Length - _start))), _stop.Token).ConfigureAwait(true);
+            int want = (int)Math.Min(Piece, Math.Max(0, _source.Length - _start));
+            int total = 0;
+            while (total < want)
+            {
+                int read = await _source.ReadAsync(
+                    _start + total,
+                    _buffer.AsMemory(total, want - total),
+                    _stop.Token).ConfigureAwait(true);
+                if (read <= 0)
+                {
+                    break;
+                }
+
+                total += read;
+            }
+
+            _count = total;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ObjectDisposedException)
         {
@@ -350,8 +374,7 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         }
         else
         {
-            long shown = _lines.Count > 0 ? _lines[^1].Offset + _lines[^1].Bytes : _top;
-            _status = ViewerText.Status(_source.Name, _source.Length, shown, _encoding, _wrap);
+            _status = ViewerText.Status(_source.Name, _source.Length, ShownEnd(), _encoding, _wrap);
         }
 
         StatusChanged?.Invoke();
@@ -386,6 +409,28 @@ public sealed class FileViewer : FrameworkElement, IDisposable
 
         public override object? GetPattern(PatternInterface patternInterface) =>
             patternInterface == PatternInterface.Value ? this : base.GetPattern(patternInterface);
+    }
+
+    private long ShownEnd()
+    {
+        if (_source is null || _lines.Count == 0)
+        {
+            return _top;
+        }
+
+        int first = 0;
+        while (first < _lines.Count && _lines[first].Offset + _lines[first].Bytes <= _top)
+        {
+            first++;
+        }
+
+        if (first >= _lines.Count)
+        {
+            return _top;
+        }
+
+        int last = Math.Min(_lines.Count - 1, first + VisibleLines() - 1);
+        return _lines[last].Offset + _lines[last].Bytes;
     }
 
     private IReadOnlyList<string> VisibleText()
