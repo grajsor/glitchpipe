@@ -108,7 +108,7 @@ and [README.md](README.md) is for people using the app.
 - **PowerShell 7 (`pwsh`)** for Windows work: `build.ps1`, `icacls`,
   UI Automation, processes. **Git Bash** for Unix-style work (`grep`, `sed`,
   `python`).
-- The **.NET 11 SDK** (`11.0.100`), `git`, and network access the first time
+- The **.NET 11 SDK** (`11.0.101`), `git`, and network access the first time
   (SSH.NET is fetched and built with its patch). **WSL with Ubuntu**, or SSH
   to the fixture container, for the fixture.
 - `dotnet-dump` for a hung or stuck app: see [Hangs](#hangs). It is a global
