@@ -100,10 +100,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             KeyRow.MaxWidth = Math.Max(0, e.NewSize.Width - KeyBar.Margin.Left - KeyBar.Margin.Right);
             if (_viewerOpen)
             {
-                ShowViewerPopup();
-        LocalPane.Visibility = Visibility.Collapsed;
-        RemotePane.Visibility = Visibility.Collapsed;
-        KeyBar.Visibility = Visibility.Collapsed;
+                ShowOrHideViewerPopup();
             }
         };
         NameField.KeyDown += NameField_KeyDown;
@@ -321,6 +318,8 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     public void DisposeSession()
     {
+        ViewerPopup.IsOpen = false;
+        DetachViewerWindow();
         if (_disposed)
         {
             return;
@@ -1042,7 +1041,18 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     {
         _viewerOpen = true;
         _viewerPane = pane;
-        ShowViewerPopup();
+        _viewerWindow = Window.GetWindow(this);
+        if (_viewerWindow is { } window)
+        {
+            window.LocationChanged += ViewerWindowChanged;
+            window.SizeChanged += ViewerWindowChanged;
+            window.Activated += ViewerWindowChanged;
+            window.Deactivated += ViewerWindowChanged;
+            window.StateChanged += ViewerWindowChanged;
+        }
+
+        IsVisibleChanged += ViewerVisibleChanged;
+        ShowOrHideViewerPopup();
         Viewer.StatusChanged += OnViewerStatus;
         Viewer.Failed += OnViewerFailed;
         _ = Viewer.Focus();
@@ -1089,9 +1099,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         Viewer.Close();
         ViewerPopup.IsOpen = false;
         ViewerArea.Visibility = Visibility.Visible;
-        LocalPane.Visibility = Visibility.Visible;
-        RemotePane.Visibility = Visibility.Visible;
-        KeyBar.Visibility = Visibility.Visible;
+        DetachViewerWindow();
         FilePane? pane = _viewerPane;
         _viewerPane = null;
         void RestoreFocus(object? sender, EventArgs args)
@@ -1162,13 +1170,52 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         ShowStatus($"viewing {entry.Name} in {program}", "Dim");
     }
 
+    private Window? _viewerWindow;
+
+    private void DetachViewerWindow()
+    {
+        IsVisibleChanged -= ViewerVisibleChanged;
+        if (_viewerWindow is { } window)
+        {
+            window.LocationChanged -= ViewerWindowChanged;
+            window.SizeChanged -= ViewerWindowChanged;
+            window.Activated -= ViewerWindowChanged;
+            window.Deactivated -= ViewerWindowChanged;
+            window.StateChanged -= ViewerWindowChanged;
+            _viewerWindow = null;
+        }
+    }
+
+    private void ViewerWindowChanged(object? sender, EventArgs e) => ShowOrHideViewerPopup();
+
+    private void ViewerVisibleChanged(object sender, DependencyPropertyChangedEventArgs e) => ShowOrHideViewerPopup();
+
+    private void ShowOrHideViewerPopup()
+    {
+        if (!_viewerOpen)
+        {
+            return;
+        }
+
+        Window? window = _viewerWindow ?? Window.GetWindow(this);
+        if (!IsVisible || window is not { IsActive: true } || window.WindowState == WindowState.Minimized)
+        {
+            ViewerPopup.IsOpen = false;
+            return;
+        }
+
+        ShowViewerPopup();
+    }
+
     private void ShowViewerPopup()
     {
         Point status = StatusLine.TranslatePoint(new Point(0, 0), this);
+        double scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        Point screen = PointToScreen(new Point(0, 0));
         ViewerPopup.PlacementTarget = this;
-        ViewerPopup.Placement = System.Windows.Controls.Primitives.PlacementMode.Relative;
-        ViewerPopup.HorizontalOffset = 6;
-        ViewerPopup.VerticalOffset = 4;
+        ViewerPopup.Placement = System.Windows.Controls.Primitives.PlacementMode.Absolute;
+        ViewerPopup.HorizontalOffset = (screen.X / scale) + 6;
+        ViewerPopup.VerticalOffset = (screen.Y / scale) + 4;
         ViewerPopup.Width = Math.Max(0, ActualWidth - 12);
         ViewerPopup.Height = Math.Max(0, status.Y - 4);
         ViewerPopup.IsOpen = true;

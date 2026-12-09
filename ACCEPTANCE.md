@@ -454,6 +454,7 @@ keep your own `known_hosts` untouched, start the exe with
 - [ ] **A colour scheme change:** with a connected terminal tab and a file tab's command line open, changing Settings → `colours` and pressing OK repaints both at once, without reconnecting; the 16-swatch strip under the row already shows the chosen palette before Save.
 - [ ] **Settings → Startup with real sessions:** move one up, OK, restart: the tabs open in the new order and the last one is active.
 - [ ] **A reopened typed tab** (reopen on, a typed user@host tab open at close): it comes back as its filled-in form, and Connect asks for what it needs. The fixture has no key for a typed target, so this is checked by hand.
+- [ ] **The viewer and Alt+Tab:** with a file viewed, Alt+Tab to another app: the viewer is not above it, and is back with the window.
 - [ ] **Ctrl+Alt+Break:** with the remote desktop's keyboard, it enters full screen and leaves it again.
 - [ ] **The full-screen strip:** the strip appears from the top edge's middle on entering and hides again; full screen covers the taskbar; on a second monitor with another scale the strip is centred on that monitor.
 - [ ] **A scene `.nfo` in the viewer:** its block art shows with no gaps at 100 %, 125 % and 150 %, and the block and box characters reach their cells' edges (the tests cover the geometry, the drawing needs the eye).

@@ -2514,14 +2514,45 @@ public sealed partial class AcceptanceTests
             Assert.IsTrue(keys.Bottom <= status.Top + 1, $"the key row ends above the status: {keys} vs {status}");
             Assert.AreEqual(close.Top, wrap.Top, 1, "the three buttons share a row");
             Assert.AreEqual(wrap.Top, encoding.Top, 1);
-            Assert.IsTrue(wrap.Left - close.Right >= (8 * scale) - 1, "8 px after Close");
-            Assert.IsTrue(encoding.Left - wrap.Right >= (8 * scale) - 1, "8 px after Wrap");
-            Assert.IsTrue(close.Left - localList.Left <= (6 * scale) + 1, "the first is 6 px from the tab's left");
+            Assert.AreEqual(8 * scale, wrap.Left - close.Right, 1, "8 px after Close");
+            Assert.AreEqual(8 * scale, encoding.Left - wrap.Right, 1, "8 px after Wrap");
+            Assert.AreEqual(0, close.Left - localList.Left, 1, "the first is at the panes' left");
             Rect window = app.Window.Current.BoundingRectangle;
             foreach (Rect button in new[] { close, wrap, encoding })
             {
                 Assert.IsTrue(button.Left >= window.Left && button.Right <= window.Right && button.Top >= window.Top && button.Bottom <= window.Bottom, $"the button is in the window: {button} in {window}");
             }
+
+            app.Resize(1000, 600);
+            await AppDriver.WaitAsync(
+                () =>
+                {
+                    Rect resized = app.Get("ViewerText").Current.BoundingRectangle;
+                    Rect local = app.Get("LocalPane").Current.BoundingRectangle;
+                    Rect remote = app.Get("RemotePane").Current.BoundingRectangle;
+                    return Math.Abs(resized.Left - local.Left) <= 1 && Math.Abs(resized.Top - local.Top) <= 1 && Math.Abs(resized.Right - remote.Right) <= 1;
+                },
+                Short,
+                "the viewer follows a resize");
+
+            Rect beforeMoveWindow = app.Window.Current.BoundingRectangle;
+            Rect beforeMoveViewer = app.Get("ViewerText").Current.BoundingRectangle;
+            ((TransformPattern)app.Window.GetCurrentPattern(TransformPattern.Pattern)).Move(beforeMoveWindow.Left + 40, beforeMoveWindow.Top + 30);
+            await AppDriver.WaitAsync(
+                () =>
+                {
+                    Rect moved = app.Get("ViewerText").Current.BoundingRectangle;
+                    Rect windowNow = app.Window.Current.BoundingRectangle;
+                    return Math.Abs((moved.Left - beforeMoveViewer.Left) - (windowNow.Left - beforeMoveWindow.Left)) <= 1 &&
+                        Math.Abs((moved.Top - beforeMoveViewer.Top) - (windowNow.Top - beforeMoveWindow.Top)) <= 1;
+                },
+                Short,
+                "the viewer follows the window");
+
+            AppDriver.Click(app.Pills()[0]);
+            await AppDriver.WaitAsync(() => !app.IsShown("ViewerText"), Short, "the viewer leaves with its tab");
+            AppDriver.Click(app.Pills()[1]);
+            await AppDriver.WaitAsync(() => app.IsShown("ViewerText") && app.Value("ViewerText") == "██▓▒░ ──\nscene", Short, "and comes back with it");
 
             await app.KeyAsync(0x1B);
             await AppDriver.WaitAsync(() => !app.IsShown("ViewerText"), Short, "Escape closes the viewer");
