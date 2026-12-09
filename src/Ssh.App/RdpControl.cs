@@ -160,6 +160,7 @@ public sealed class RdpControl : AxHost
         dynamic secured = ocx.SecuredSettings3;
         advanced.ContainerHandledFullScreen = 1;
         advanced.DisplayConnectionBar = false;
+        RdpConnectionBar.Watch();
 
         ocx.Server = connection.Server;
         advanced.RDPPort = connection.Port;

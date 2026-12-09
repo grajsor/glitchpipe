@@ -86,6 +86,12 @@ public sealed class ViewerTextTests
         Assert.AreEqual("abcd|efgh|ij", string.Join('|', wrapped.Select(line => line.Text)), "the wrapped lines");
         Assert.AreEqual("100|104|108", string.Join('|', wrapped.Select(line => line.Offset)), "their offsets");
 
+        IReadOnlyList<ViewerLine> rows = ViewerText.Lines("abcdefghij\nxyz"u8, 100, ViewerEncoding.Utf8, 4, atEnd: true);
+        Assert.AreEqual("cdefghij\r\nxy", ViewerText.Selected(rows, (100, 2), (111, 2)), "a wrapped line is copied as one line, a line end as CR LF");
+        Assert.AreEqual("cdefghij\r\nxy", ViewerText.Selected(rows, (111, 2), (100, 2)), "the same, dragged upwards");
+        Assert.AreEqual("bc", ViewerText.Selected(rows, (100, 1), (100, 3)), "inside one row");
+        Assert.AreEqual(string.Empty, ViewerText.Selected(rows, (100, 1), (100, 1)), "nothing selected");
+
         byte[] longLine = [.. Enumerable.Repeat((byte)'x', 5_000)];
         IReadOnlyList<ViewerLine> split = ViewerText.Lines(longLine, 0, ViewerEncoding.Utf8, 0, atEnd: true);
         Assert.AreEqual(2, split.Count, "a 5,000 character line is two lines");

@@ -31,12 +31,192 @@ public sealed class FileViewer : FrameworkElement, IDisposable
     private CancellationTokenSource? _stop;
     private bool _loading;
     private int _pendingRows;
+    private (long Row, int Column)? _anchor;
+    private (long Row, int Column)? _caret;
+    private bool _selecting;
+    private readonly System.Windows.Controls.MenuItem _copyItem = new() { Header = "Copy" };
+
+    private static readonly Brush SelectionBrush = MakeSelectionBrush();
 
     public FileViewer()
     {
         Focusable = true;
         ClipToBounds = true;
+        Cursor = Cursors.IBeam;
         RenderOptions.SetEdgeMode(this, EdgeMode.Aliased);
+        _copyItem.Click += (_, _) => Copy();
+        var menu = new System.Windows.Controls.ContextMenu();
+        _ = menu.Items.Add(_copyItem);
+        menu.Opened += (_, _) => _copyItem.IsEnabled = HasSelection;
+        ContextMenu = menu;
+    }
+
+    private static SolidColorBrush MakeSelectionBrush()
+    {
+        // The terminal's selection colour (PLAN.md 6).
+        var brush = new SolidColorBrush(Color.FromRgb(0x26, 0x4F, 0x78));
+        brush.Freeze();
+        return brush;
+    }
+
+    /// <summary>Kept free at the right edge for the scroll bar that lies over the viewer.</summary>
+    public double RightInset { get; set; }
+
+    /// <summary>The file's size in bytes, as it was at open.</summary>
+    public long Length => _length;
+
+    /// <summary>The byte offset of the first row shown.</summary>
+    public long Top => _top;
+
+    /// <summary>How many bytes the rows on screen cover.</summary>
+    public long ShownBytes => Math.Max(0, ShownEnd() - _top);
+
+    public bool HasSelection => _anchor is { } a && _caret is { } c && a != c;
+
+    /// <summary>The selected text: lines joined with CR LF, a wrapped line as one line.</summary>
+    public string SelectedText() =>
+        _anchor is { } a && _caret is { } c ? ViewerText.Selected(_lines, a, c) : string.Empty;
+
+    /// <summary>Copies the selection; nothing selected copies nothing.</summary>
+    public void Copy()
+    {
+        string text = SelectedText();
+        if (text.Length == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            Clipboard.SetText(text);
+        }
+        catch (System.Runtime.InteropServices.COMException)
+        {
+            // Another program holds the clipboard; the selection stays for another try.
+        }
+    }
+
+    /// <summary>Shows the file from the row that holds <paramref name="offset"/> (the scroll bar).</summary>
+    public void GoTo(long offset)
+    {
+        if (_source is null)
+        {
+            return;
+        }
+
+        offset = Math.Clamp(offset, 0, Math.Max(0, _length - 1));
+        if (_loading)
+        {
+            _pendingGoTo = offset; // a drag outruns the reads: only the latest place counts
+            return;
+        }
+
+        _ = GoToAsync(offset);
+    }
+
+    private long? _pendingGoTo;
+
+    private async Task GoToAsync(long offset)
+    {
+        _loading = true;
+        try
+        {
+            while (true)
+            {
+                await LoadWindowAsync(offset).ConfigureAwait(true);
+                if (_pendingGoTo is { } next)
+                {
+                    _pendingGoTo = null;
+                    offset = next;
+                    continue;
+                }
+
+                break;
+            }
+
+            _top = offset;
+            Rebuild();
+            if (_lines.Count > 0)
+            {
+                _top = _lines[IndexAtTop()].Offset;
+                InvalidateVisual();
+                RaiseStatus();
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ObjectDisposedException or Renci.SshNet.Common.SshException or InvalidOperationException)
+        {
+            Failed?.Invoke($"{_source?.Name}: {ex.Message}");
+        }
+        finally
+        {
+            _loading = false;
+            _pendingGoTo = null;
+        }
+    }
+
+    private void ClearSelection()
+    {
+        _anchor = null;
+        _caret = null;
+        _selecting = false;
+    }
+
+    private (long Row, int Column)? Hit(Point point)
+    {
+        (double cellWidth, double cellHeight, _, _, _) = Metrics();
+        if (_lines.Count == 0 || cellWidth <= 0 || cellHeight <= 0)
+        {
+            return null;
+        }
+
+        int index = Math.Clamp(IndexAtTop() + (int)Math.Floor(point.Y / cellHeight), 0, _lines.Count - 1);
+        int column = Math.Max(0, (int)Math.Round(point.X / cellWidth) + (_wrap ? 0 : _left));
+        return (_lines[index].Offset, Math.Min(column, _lines[index].Text.Length));
+    }
+
+    protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
+    {
+        base.OnMouseLeftButtonDown(e);
+        _ = Focus();
+        (long Row, int Column)? at = Hit(e.GetPosition(this));
+        if (at is null)
+        {
+            return;
+        }
+
+        if ((Keyboard.Modifiers & ModifierKeys.Shift) != 0 && _anchor is not null)
+        {
+            _caret = at;
+        }
+        else
+        {
+            _anchor = at;
+            _caret = at;
+        }
+
+        _selecting = CaptureMouse();
+        InvalidateVisual();
+        e.Handled = true;
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        if (_selecting && Hit(e.GetPosition(this)) is { } at && at != _caret)
+        {
+            _caret = at;
+            InvalidateVisual();
+        }
+    }
+
+    protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
+    {
+        base.OnMouseLeftButtonUp(e);
+        if (_selecting)
+        {
+            _selecting = false;
+            ReleaseMouseCapture();
+        }
     }
 
     public bool Wrap
@@ -51,6 +231,7 @@ public sealed class FileViewer : FrameworkElement, IDisposable
 
             _wrap = value;
             _left = 0;
+            ClearSelection();
             Rebuild();
         }
     }
@@ -66,6 +247,7 @@ public sealed class FileViewer : FrameworkElement, IDisposable
             }
 
             _encoding = value;
+            ClearSelection();
             Rebuild();
         }
     }
@@ -118,6 +300,7 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         _left = 0;
         _lines = [];
         _status = string.Empty;
+        ClearSelection();
         InvalidateVisual();
     }
 
@@ -126,6 +309,19 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         if (_source is null)
         {
             return false;
+        }
+
+        ModifierKeys modifiers = Keyboard.Modifiers;
+        if ((modifiers == ModifierKeys.Control && e.Key is Key.C or Key.Insert) ||
+            AppSettings.Current.KeyMap.Matches(KeyCommand.Copy, e))
+        {
+            Copy();
+            return true;
+        }
+
+        if ((modifiers & (ModifierKeys.Control | ModifierKeys.Alt)) != 0)
+        {
+            return false; // W and E are plain keys; Ctrl+W is not wrap
         }
 
         switch (e.Key)
@@ -225,6 +421,23 @@ public sealed class FileViewer : FrameworkElement, IDisposable
                 text = text[..Columns()];
             }
 
+            if (_anchor is { } anchor && _caret is { } caret && anchor != caret)
+            {
+                ((long Row, int Column) from, (long Row, int Column) to) =
+                    anchor.Row < caret.Row || (anchor.Row == caret.Row && anchor.Column <= caret.Column) ? (anchor, caret) : (caret, anchor);
+                if (line.Offset >= from.Row && line.Offset <= to.Row)
+                {
+                    int shift = _wrap ? 0 : _left;
+                    int first = (line.Offset == from.Row ? from.Column : 0) - shift;
+                    int last = (line.Offset == to.Row ? to.Column : Math.Max(line.Text.Length, 1)) - shift;
+                    first = Math.Max(0, first);
+                    if (last > first)
+                    {
+                        drawingContext.DrawRectangle(SelectionBrush, null, new Rect(first * cellWidth, y, (last - first) * cellWidth, cellHeight));
+                    }
+                }
+            }
+
             // Every character sits in its own cell, as in a terminal: a run
             // drawn at the font's own advances would drift off the grid the
             // box and block shapes are on.
@@ -249,14 +462,6 @@ public sealed class FileViewer : FrameworkElement, IDisposable
             }
 
             y += cellHeight;
-        }
-
-        if (_length > 0)
-        {
-            double track = Math.Max(1, ActualHeight);
-            double thumb = Math.Max(20, track * Math.Min(1, (double)Piece / _length));
-            double offset = _length <= Piece ? 0 : (double)_top / Math.Max(1, _length - Piece);
-            drawingContext.DrawRectangle((Brush)(TryFindResource("Dim") ?? Brushes.DimGray), null, new Rect(Math.Max(0, ActualWidth - 4), offset * (track - thumb), 4, thumb));
         }
     }
 
@@ -409,6 +614,12 @@ public sealed class FileViewer : FrameworkElement, IDisposable
             _encoding,
             _wrap ? Columns() : 0,
             atEnd: _start + _count >= _length);
+        if (_anchor is { } anchor && _caret is { } caret &&
+            (!_lines.Any(row => row.Offset == anchor.Row) || !_lines.Any(row => row.Offset == caret.Row)))
+        {
+            // The selection's text is no longer in the loaded part of the file.
+            ClearSelection();
+        }
         InvalidateVisual();
         RaiseStatus();
     }
@@ -519,7 +730,7 @@ public sealed class FileViewer : FrameworkElement, IDisposable
     private int Columns()
     {
         (double width, _, _, _, _) = Metrics();
-        return Math.Max(1, (int)Math.Floor(ActualWidth / Math.Max(1, width)));
+        return Math.Max(1, (int)Math.Floor(Math.Max(0, ActualWidth - RightInset) / Math.Max(1, width)));
     }
 
     private int Rows()

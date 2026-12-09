@@ -2690,6 +2690,32 @@ public sealed partial class AcceptanceTests
                 () => app.Value("ViewerText").StartsWith("line-0001", StringComparison.Ordinal),
                 TimeSpan.FromSeconds(10),
                 "PgUp comes back to the top");
+
+            // The scroll bar: shown for a file longer than the screen, at the
+            // top now, and setting it goes to that place in the file.
+            Assert.IsTrue(app.IsShown("ViewerScroll"), "a long file has a scroll bar");
+            var bar = (RangeValuePattern)app.Get("ViewerScroll").GetCurrentPattern(RangeValuePattern.Pattern);
+            Assert.AreEqual(0, bar.Current.Value, "the bar is at the top");
+            bar.SetValue(Math.Floor(bar.Current.Maximum / 2));
+            await AppDriver.WaitAsync(
+                () => app.Value("ViewerText").Length >= 9 && int.TryParse(app.Value("ViewerText")[5..9], out int middle) && middle is > 900 and < 1100,
+                TimeSpan.FromSeconds(10),
+                "the bar at its middle shows the file's middle");
+            await app.KeyAsync(0x24);
+            await AppDriver.WaitAsync(
+                () => app.Value("ViewerText").StartsWith("line-0001", StringComparison.Ordinal) &&
+                    ((RangeValuePattern)app.Get("ViewerScroll").GetCurrentPattern(RangeValuePattern.Pattern)).Current.Value == 0,
+                TimeSpan.FromSeconds(10),
+                "Home, and the bar follows the keys");
+
+            // A drag over the text selects it; Ctrl+C copies it with CR LF.
+            SetClipboardText("before-viewer-copy");
+            await app.DragAsync(app.Get("ViewerText"), 120, 60);
+            await app.ChordAsync(0x43, ctrl: true);
+            await AppDriver.WaitAsync(() => ClipboardText() is { Length: > 0 } copied && copied != "before-viewer-copy", Short, "Ctrl+C copies the selection");
+            string copiedText = ClipboardText()!;
+            StringAssert.Contains(copiedText, "\r\n", "more than one line was selected");
+            StringAssert.Contains(app.Value("ViewerText").Replace("\n", "\r\n", StringComparison.Ordinal), copiedText, "what was copied is what is shown");
             await app.KeyAsync(0x45);
             await AppDriver.WaitAsync(() => app.Text("StatusLine").Contains("cp437", StringComparison.Ordinal), Short, "E stays cp437");
             await app.KeyAsync(0x23);
@@ -2739,6 +2765,7 @@ public sealed partial class AcceptanceTests
             SelectRow(app, "RemoteFiles", "art.nfo");
             await app.KeyAsync(0x72);
             await AppDriver.WaitAsync(() => app.IsShown("ViewerText"), Short, "a good file still opens");
+            Assert.IsFalse(app.IsShown("ViewerScroll"), "a file that fits has no scroll bar");
             await app.KeyAsync(0x1B);
 
             await WaitRowAsync(app, "RemoteFiles", "big.txt");

@@ -1086,6 +1086,28 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             ShowStatus(Viewer.StatusText, "Dim");
             ViewerWrap.Content = Viewer.Wrap ? "W Unwrap" : "W Wrap";
             ViewerEncoding.Content = $"E {Viewer.Encoding.ToString().ToLowerInvariant()}";
+
+            // The bar is in bytes: where the screen starts, and how much of
+            // the file it shows. A file that fits has nothing to scroll.
+            long shown = Math.Max(1, Viewer.ShownBytes);
+            double most = Math.Max(0, Viewer.Length - shown);
+            _viewerScrollSync = true;
+            ViewerScroll.Maximum = most;
+            ViewerScroll.ViewportSize = shown;
+            ViewerScroll.LargeChange = shown;
+            ViewerScroll.Value = Math.Min(most, Viewer.Top);
+            ViewerScroll.Visibility = most > 0 ? Visibility.Visible : Visibility.Collapsed;
+            _viewerScrollSync = false;
+        }
+    }
+
+    private bool _viewerScrollSync;
+
+    private void ViewerScroll_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (!_viewerScrollSync && _viewerOpen)
+        {
+            Viewer.GoTo((long)e.NewValue);
         }
     }
 
@@ -1207,13 +1229,21 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         }
 
         Window? window = _viewerWindow ?? Window.GetWindow(this);
-        if (!IsVisible || window is not { IsActive: true } || window.WindowState == WindowState.Minimized)
+        if (!IsVisible || window is null || window.WindowState == WindowState.Minimized)
         {
             ViewerPopup.IsOpen = false;
             return;
         }
 
         ShowViewerPopup();
+
+        // A WPF Popup is topmost by design, which would put the viewer above
+        // other apps. It is owned by the window and placed just above it
+        // instead, so it goes behind and comes forward with its window.
+        if (PresentationSource.FromVisual(ViewerArea) is System.Windows.Interop.HwndSource source && source.Handle != IntPtr.Zero)
+        {
+            Overlay.PlaceAboveApp(source.Handle, new System.Windows.Interop.WindowInteropHelper(window).Handle);
+        }
     }
 
     private void ShowViewerPopup()

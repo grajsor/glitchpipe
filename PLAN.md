@@ -955,7 +955,10 @@ the fixture, 2026-12-09), and a second press raises
 `FullScreen` (104) stays off. Set, it shows its own connection bar whatever
 `DisplayConnectionBar` says, and that bar's "connection information" ends the
 process in this host (exception `c06d007f`, a delay-load failure inside the
-control, with no crash report; seen 2026-12-09). The strip is the only bar. So
+control, with no crash report; seen 2026-12-09). Ctrl+Alt+Break brings that
+bar too (measured on Windows 11, 2026-12-09), so the app also hides any
+`BBarWindowClass` window of its own process the moment it is shown
+(`RdpConnectionBar`, a `SetWinEventHook` for `EVENT_OBJECT_SHOW`). The strip is the only bar. So
 the app has no state the control calls full screen, and `keys = fullScreen`
 behaves as `here`.
 
@@ -2104,8 +2107,15 @@ With `viewer` empty in Settings (5) the file opens in the app's own viewer,
 which covers the panes and the console: `Esc`, `q` or F3 closes it and the
 panes are as they were; the arrows, PgUp/PgDn, Home/End and the wheel scroll,
 left and right too when wrap is off; PgUp and PgDn move a screen less a row,
-End puts the last line at the bottom, and the viewer is hidden while its
-window is not the active one; `w` turns wrap on and off (off at first
+End puts the last line at the bottom, and the viewer stays with its window:
+another app brought to the front is in front of both, and the viewer is
+never above another app. A scroll bar at its right edge shows where in
+the file the screen is and can be dragged or clicked. Dragging over the text
+selects it and Shift+click extends the selection; Ctrl+C, Ctrl+Insert, the
+`copy` key or `Copy` in the right-click menu copies it, lines joined with
+CR LF and a wrapped line as one line. A selection lasts while its text is in
+the part of the file that is loaded (about 64 KiB either side of the screen)
+and goes when wrap or the encoding changes; `w` turns wrap on and off (off at first
 for `.nfo` and `.diz`, on otherwise); `e` goes round UTF-8, code page 437 and
 Windows-1252. The encoding at open comes from the first 64 KiB: a byte-order
 mark decides, else valid UTF-8 is UTF-8, else `.nfo` and `.diz` are 437 and

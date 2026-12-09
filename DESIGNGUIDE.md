@@ -1117,8 +1117,10 @@ tab's width less 12 px: a `Grid` on `Bg`, a `*` row for the `FileViewer` and a
 24 px row of `Button.FileKey`s (`Esc Close`, `W Wrap`, `E Encoding`, 8 px
 apart, at the tab's left). A `Popup` and not a grid child because the command
 line's terminal is a native window WPF cannot draw over. It follows the
-window as it moves or resizes, and is closed while the window is not the
-active one; `Esc`, `q` or F3 closes it and the panes come back as they were,
+window as it moves or resizes and stays just above it in the z-order (owned
+by it, not topmost), so another app in front covers both; a 11 px
+`ScrollBar` lies over its right edge, with 12 px of the text area kept free
+for it; `Esc`, `q` or F3 closes it and the panes come back as they were,
 with the selection and the pane's keyboard. The text is the terminal's font
 and size on whole device-pixel cells (the advance of `0` rounded up, the line
 height rounded up); the forty box characters and the blocks are drawn by the

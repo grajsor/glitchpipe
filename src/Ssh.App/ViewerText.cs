@@ -13,7 +13,8 @@ public enum ViewerEncoding
     Utf16Be,
 }
 
-public readonly record struct ViewerLine(long Offset, int Bytes, string Text);
+/// <param name="EndsLine">The row ends with the file's line end; false for a row that only wrapped or was cut.</param>
+public readonly record struct ViewerLine(long Offset, int Bytes, string Text, bool EndsLine = false);
 
 /// <summary>How a file is read as text in the viewer (PLAN.md 7.1).</summary>
 public static class ViewerText
@@ -165,7 +166,8 @@ public static class ViewerText
                 lines.Add(new ViewerLine(
                     offset + byteAt[lineStart],
                     byteAt[endChar] - byteAt[lineStart],
-                    lineText.ToString()));
+                    lineText.ToString(),
+                    terminator > 0));
             }
 
             lineStart = endChar;
@@ -266,6 +268,43 @@ public static class ViewerText
         }
 
         return (chars.ToString(), [.. starts]);
+    }
+
+    /// <summary>
+    /// The text between two places in <paramref name="rows"/>, each a row (by
+    /// its offset) and a column in it: lines are joined with CR LF, and rows
+    /// that only wrapped are joined with nothing.
+    /// </summary>
+    public static string Selected(IReadOnlyList<ViewerLine> rows, (long Row, int Column) from, (long Row, int Column) to)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        if (from.Row > to.Row || (from.Row == to.Row && from.Column > to.Column))
+        {
+            (from, to) = (to, from);
+        }
+
+        var text = new StringBuilder();
+        foreach (ViewerLine row in rows)
+        {
+            if (row.Offset < from.Row || row.Offset > to.Row)
+            {
+                continue;
+            }
+
+            int start = row.Offset == from.Row ? Math.Clamp(from.Column, 0, row.Text.Length) : 0;
+            int end = row.Offset == to.Row ? Math.Clamp(to.Column, 0, row.Text.Length) : row.Text.Length;
+            if (end > start)
+            {
+                text.Append(row.Text, start, end - start);
+            }
+
+            if (row.Offset != to.Row && row.EndsLine)
+            {
+                text.Append("\r\n");
+            }
+        }
+
+        return text.ToString();
     }
 
     public static long LineStart(ReadOnlySpan<byte> before, long offset, ViewerEncoding encoding)
