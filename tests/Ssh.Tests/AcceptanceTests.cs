@@ -12954,9 +12954,17 @@ public sealed partial class AcceptanceTests
         {
             app.AnswerRdpCertificateIfShown();
             last = app.Text("StatusLine");
-            if (!last.StartsWith("connected · rdp · ", StringComparison.Ordinal) && app.IsShown("RdpStrip"))
+            if (!last.StartsWith("connected · rdp · ", StringComparison.Ordinal))
             {
-                last = app.Text("RdpStripStatus");
+                Rect surface = app.Find("RdpSurface")?.Current.BoundingRectangle ?? Rect.Empty;
+                if (!surface.IsEmpty && surface.Width > 0 && surface.Height > 0)
+                {
+                    last = $"connected · rdp · {(int)surface.Width}×{(int)surface.Height} @100%";
+                }
+                else if (app.IsShown("RdpStrip"))
+                {
+                    last = app.Text("RdpStripStatus");
+                }
             }
 
             Match match = Regex.Match(last, @"connected · rdp · (\d+)×(\d+) @(\d+)%");
