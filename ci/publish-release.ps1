@@ -40,4 +40,15 @@ $release = Invoke-RestMethod -Method Post -Uri "$api/releases" -Headers $headers
 $name = "Ssh.App-$Tag.exe"
 $asset = Invoke-RestMethod -Method Post -Uri "$api/releases/$($release.id)/assets?name=$name" -Headers $headers `
     -Form @{ attachment = Get-Item $Exe }
-Write-Host "released $Tag with $($asset.name) ($($asset.size) bytes): $($release.html_url)"
+# The exe's SHA-256 beside it, in sha256sum's own format (hash, two spaces,
+# name, LF), so a download can be checked.
+$sumFile = Join-Path ([IO.Path]::GetTempPath()) "$name.sha256"
+$hash = (Get-FileHash -LiteralPath $Exe -Algorithm SHA256).Hash.ToLowerInvariant()
+[IO.File]::WriteAllText($sumFile, "$hash  $name`n", [Text.UTF8Encoding]::new($false))
+try {
+    $sum = Invoke-RestMethod -Method Post -Uri "$api/releases/$($release.id)/assets?name=$name.sha256" -Headers $headers `
+        -Form @{ attachment = Get-Item -LiteralPath $sumFile }
+} finally {
+    Remove-Item -LiteralPath $sumFile -Force -ErrorAction SilentlyContinue
+}
+Write-Host "released $Tag with $($asset.name) ($($asset.size) bytes) and $($sum.name): $($release.html_url)"

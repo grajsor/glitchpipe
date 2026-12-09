@@ -199,6 +199,11 @@ publish() {
         "$api/releases" | jq -r .id)
     curl -fsS -H "$auth" -F "attachment=@$exe" "$api/releases/$id/assets?name=Ssh.App-$VERSION.exe" \
         | jq -r '"attached \(.name) (\(.size) bytes)"'
+    # The exe's SHA-256 beside it, in sha256sum's own format, so a download
+    # can be checked: `sha256sum -c`, or `Get-FileHash` against its first word.
+    ( cd out && sha256sum "Ssh.App-$VERSION.exe" > "Ssh.App-$VERSION.exe.sha256" ) || die "no checksum"
+    curl -fsS -H "$auth" -F "attachment=@$exe.sha256" "$api/releases/$id/assets?name=Ssh.App-$VERSION.exe.sha256" \
+        | jq -r '"attached \(.name) (\(.size) bytes)"'
     echo "released $VERSION: $SERVER/$REPO/releases/tag/$VERSION"
 }
 

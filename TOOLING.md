@@ -306,7 +306,8 @@ icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
   `Directory.Build.props`, with the commit appended to the Product version.
 - **Publishing:** `.\build.ps1 -Version <tag> -Release` (with whatever test
   switches the run needs) creates the Forgejo release for that tag after a
-  green run, with the exe attached as `Ssh.App-<tag>.exe`, through
+  green run, with the exe attached as `Ssh.App-<tag>.exe` and its SHA-256
+  as `Ssh.App-<tag>.exe.sha256` (sha256sum's format), through
   `ci\publish-release.ps1`. It needs `FORGEJO_TOKEN`, a token that may write
   this repository's releases. The tag must already be pushed, and an existing
   release is never overwritten. Normally a release is published from CI

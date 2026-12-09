@@ -149,7 +149,8 @@ one machine; the method and every number are in
 Download `Ssh.App-<version>.exe` from
 **[the releases page](https://scm.safehex.se/bmr/shh/releases)** and run it.
 It needs Windows 10 or 11 (x64). The exe isn't signed, so SmartScreen may ask
-the first time.
+the first time. Each release also has `Ssh.App-<version>.exe.sha256`, the
+exe's SHA-256, to check a download against (`Get-FileHash Ssh.App-<version>.exe`).
 
 To build it yourself, you need git and the
 [.NET 11 SDK](https://dotnet.microsoft.com/download):
