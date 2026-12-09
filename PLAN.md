@@ -2053,6 +2053,26 @@ edit goes on after the tab reconnects: its next save goes to the new
 connection. The edit's line gives way when a pane's selection changes, and when
 the connection is lost or comes back.
 
+**Viewing:** `F3 View` (or `View` in the row menu) shows a file, from either
+pane; a folder, a link or `..` says `only a file can be viewed` in `Warn`.
+With `viewer` empty in Settings (5) the file opens in the app's own viewer,
+which covers the panes and the console: `Esc`, `q` or F3 closes it and the
+panes are as they were; the arrows, PgUp/PgDn, Home/End and the wheel scroll,
+left and right too when wrap is off; `w` turns wrap on and off (off at first
+for `.nfo` and `.diz`, on otherwise); `e` goes round UTF-8, code page 437 and
+Windows-1252. The encoding at open comes from the first 64 KiB: a byte-order
+mark decides, else valid UTF-8 is UTF-8, else `.nfo` and `.diz` are 437 and
+everything else Windows-1252. The status line reads
+`<name> · <size> · 37 % · cp437 · wrap off`. Text is drawn in the terminal's
+font on a grid of whole device pixels; the block and box-drawing characters
+are drawn by the app so they reach their cell's edges and NFO art joins. The
+viewer reads 64 KiB pieces around what is shown, a server file over the tab's
+own connection, never the whole file; there is no size limit; a line longer
+than 4,096 characters is broken there, and a line with no end in the 64 KiB
+before a position is taken to start there (End in a file without line breaks
+reads only its last piece). A lost connection keeps what was read and says
+`<name>: <reason>` in `Bad`. Nothing is run, written, uploaded or kept.
+
 **Renaming, moving and deleting:** the key row is `F2 Rename`, `F4 Edit`,
 `F5 Copy`, `F6 Move`, `F7 New Folder`, `F8 Delete`, each naming its command's
 current key. F2 and F7 replace it with a name

@@ -31,7 +31,7 @@ never starts (a locked desktop, where posted mouse input does not reach the
 app) is skipped (Inconclusive, with the reason). Once a drag starts, it is
 checked in full. The drags are on the "By hand" list either way.
 
-The whole suite is 1,094 tests (854 unit and live, 225 acceptance, 15 Windows
+The whole suite is 1,098 tests (858 unit and live, 225 acceptance, 15 Windows
 RDP); `-Full` runs the 225 acceptance ones.
 
 Without `SSH_ACCEPTANCE=1` they are skipped, so a plain `dotnet test` never
@@ -212,6 +212,9 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | The import sheet opens before scanning; an oversized SecureCRT file is skipped with one note | `SecureCRT_skips_an_oversized_file`; sheet-first timing manual/next round |
 | A fatal crash writes one report and exits 3; the next start shows the notice once; no password is in the report; a settings file with a bad value shows the settings notice at the start, is kept as `settings.json.bad`, and the rest of it is in use | `A_crash_writes_a_report_and_the_next_start_says_so`, `CrashReportTests` |
 | A session or a folder delete offers `Undo` in the message line; Undo restores the session in its folder and place, or the folder with its sessions; the saved password stays until the offer ends (then it is removed), and hiding the drawer ends it; a file changed since the delete says `saved sessions changed · nothing to undo` | `A_deleted_session_can_be_brought_back` |
+| The viewer's encoding comes from the first 64 KiB (BOM, valid UTF-8, `.nfo`/`.diz` 437, else 1252); every cp437 byte has its character; wrap defaults off for `.nfo`/`.diz`; `e` cycles UTF-8 → cp437 → 1252; the status names the file, size, per cent, encoding and wrap | `ViewerTextTests.Code_page_437_has_a_character_for_every_byte`, `ViewerTextTests.The_encoding_is_read_from_the_first_bytes` |
+| Lines end at CR, LF or CRLF (tabs expand, 0x1A in cp437 is `→`), wrap at the column count or break at 4,096 characters, an unfinished line is not shown, and a line start is looked for in the last 64 KiB | `ViewerTextTests.Lines_break_and_wrap_at_an_offset` |
+| The block and box-drawing glyphs reach their cell's edges at 100 %, 125 % and 150 % with whole-pixel shapes, shades carry 0.25/0.5/0.75 opacity, and every U+2500–256C/U+2580–2593 shape stays inside its cell | `BlockGlyphsTests.Blocks_and_lines_reach_their_cells_edges` |
 | A sessions file that does not load offers `Use Backup` when the backup loads; it keeps the bad file as `sessions.json.bad`, the backup becomes the file, and the message says so | `A_bad_sessions_file_offers_its_backup` |
 | Every save keeps the file before it as `sessions.json.bak`, and a file that did not load is never kept as the backup | `SavedSessionStoreTests.Every_save_keeps_the_file_before_it`, `SavedSessionStoreTests.A_backup_replaces_a_file_that_does_not_load` |
 | With `reopenTabs` off and tabs in `tabs.json`, the crash notice says `N tabs were open` (`1 tab was open`) with `Reopen N Tabs` (`Reopen 1 Tab`) and `Open Folder`, no Cancel; Reopen opens each recorded tab once, to the right of the start's own, and no empty form; the same report is offered once | `A_crash_offers_to_reopen_its_tabs`, `CrashReportTests.The_notice_counts_the_tabs_that_were_open` |
