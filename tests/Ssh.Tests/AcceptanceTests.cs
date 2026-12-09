@@ -2957,10 +2957,16 @@ public sealed partial class AcceptanceTests
         AutomationElement? sshItem = app.Find("TabMenuFullScreen");
         Assert.IsTrue(sshItem is null || sshItem.Current.IsOffscreen, "an SSH tab has no Full Screen");
         await CloseTabMenuAsync(app, menu);
-        AppDriver.Click(app.CloseTabButtons()[1]);
-        await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "the SSH tab closes");
         AppDriver.Click(app.Pills()[0]);
-        await AppDriver.WaitAsync(() => app.PillTitle(0).Length > 0, Short, "the RDP tab is active");
+        await AppDriver.PauseAsync(300);
+        ((WindowPattern)app.Window.GetCurrentPattern(WindowPattern.Pattern)).SetWindowVisualState(WindowVisualState.Maximized);
+        await AppDriver.WaitAsync(
+            () => ((WindowPattern)app.Window.GetCurrentPattern(WindowPattern.Pattern)).Current.WindowVisualState == WindowVisualState.Maximized,
+            Short,
+            "maximised before the last full screen");
+        (menu, _, _) = await TabMenuAsync(app);
+        AppDriver.Click(await app.WaitMenuItemAsync("Full Screen", Short));
+        await AppDriver.WaitAsync(() => SameRect(app.Window.Current.BoundingRectangle, monitor, 1), TimeSpan.FromSeconds(15), "full screen for the close");
 
         app.Close();
         await AppDriver.WaitAsync(() => app.IsShown("ConfirmText"), Short, "the close question");
