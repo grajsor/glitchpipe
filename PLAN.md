@@ -962,8 +962,11 @@ proxy) whose port does not answer wakes the host: the tab shows
 `waking <host>…`, sends the magic packet, then shows
 `waking <host> · waiting up to <n> s` while it waits for the port. With a wake
 program set in Settings (typed, or picked with **Browse…**) it runs that program (it gets `-mac`,
-`-check-host`, `-check-port` and `-skip-check`); without one the packet goes
-out on this network as a broadcast. When the port answers the tab connects as
+`-check-host`, `-check-port` and `-skip-check`); without one a packet goes out
+on every connected IPv4 network, from that network's own address to its
+broadcast address, port 9; loopback and single-address networks are skipped;
+with no such network it goes to `255.255.255.255:9` as before. The wake counts
+as sent when one packet left. When the port answers the tab connects as
 usual; when it does not, the tab ends
 `no answer from <host:port> after waking (<n> s)` (the RDP card shows it). A
 wake program that is missing, fails or runs longer than 15 s ends the same way

@@ -31,7 +31,7 @@ never starts (a locked desktop, where posted mouse input does not reach the
 app) is skipped (Inconclusive, with the reason). Once a drag starts, it is
 checked in full. The drags are on the "By hand" list either way.
 
-The whole suite is 1,083 tests (847 unit and live, 221 acceptance, 15 Windows
+The whole suite is 1,084 tests (848 unit and live, 221 acceptance, 15 Windows
 RDP); `-Full` runs the 221 acceptance ones.
 
 Without `SSH_ACCEPTANCE=1` they are skipped, so a plain `dotnet test` never
@@ -88,6 +88,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | A lost typed-password session asks for the password to reconnect in its terminal and keeps its old output | `Five_tabs_and_a_server_going_away` (rewritten) |
 | A closed port fails before any question: no `Password:` before the server answers, the ended tab offers Reconnect, and a later form Connect says `password is empty` with no login attempt | `A_closed_port_asks_no_password` |
 | A saved session with a wake MAC whose host does not answer sends the magic packet (or runs the wake program), waits for the port, and only then connects: no SSH connection is made before the port answers, and the tab connects once it does | `A_sleeping_host_is_woken_then_connected` |
+| Without a wake program the packet goes to every connected IPv4 network's own broadcast address, from that adapter's address; loopback and single-address networks are skipped and a network used once | `WakeTests.The_packet_goes_to_every_networks_broadcast_address` |
 | Password on 2222 and keyboard-interactive on 2223; a wrong one → `authentication failed: the server refused the password`, pill `failed` | `Password_keyboard_interactive_and_wrong_passwords` |
 | The password answers the first hidden prompt once; the second is asked in the terminal (`Verification code:`), the code is not in the scrollback, no card asks for it, Escape fails with the exact cancelled text, a reconnect asks again, and no answer ends the tab with the seam's seconds in `no answer within … s` | `A_second_hidden_prompt_is_asked_in_the_terminal`, `A_2fa_prompt_waits_and_times_out_in_the_terminal`, `LiveTests.Two_hidden_prompts_send_the_password_once_and_ask_the_code`, `LiveTests.A_cancelled_second_prompt_fails_the_login`, `KeyboardInteractiveTests` |
 | `default` offers the unencrypted `id_*` keys together, asks for the first encrypted one, names every refused key, and says when there are none | `LiveTests` (`Default_key_…`, `Refused_default_keys_are_all_named`) |
@@ -432,6 +433,7 @@ keep your own `known_hosts` untouched, start the exe with
 - [ ] **An RDP jump host's unknown key up while another tab asks:** the question opens after the dialog is answered.
 - [ ] **The RDP host-key page on a real jump host:** an RDP session through a jump host whose key is unknown opens the page in the RDP tab with the authenticity line, Cancel the default, and `Accept and save` appends one `known_hosts` line for the jump host.
 - [ ] **Wake MAC Look up on the same LAN:** a saved session for a host on this LAN that is awake: `Look up` fills the wake MAC from Windows' ARP table; a host on another subnet (or asleep) leaves the field and says `not in the ARP table; connect once while it is awake`. Needs a real LAN, which the fixture does not have.
+- [ ] **A PC with a VPN or Hyper-V adapter wakes a host on the LAN:** the magic packet leaves on every connected IPv4 network, so the LAN's adapter wakes the host whichever adapter Windows would have picked. Needs several real adapters, which the fixture does not have.
 - [ ] **The save offer on a real host:** after a password typed at `Password:`, the offer sits right of the status text with `Save`, `Not now` and `Never`; Save writes it, Not now hides it for this login, Never stops it for that user@host, and the terminal keeps the keyboard throughout.
 - [ ] **The Cylon busy line's look:** while connecting, the 2 px `Acc` sweep runs back and forth at the card's top edge and stops when the tab connects or fails; it is smooth at 100 % and 150 % DPI and stops with Windows' animation effects off.
 - [ ] **A colour scheme change:** with a connected terminal tab and a file tab's command line open, changing Settings → `colours` and pressing OK repaints both at once, without reconnecting; the 16-swatch strip under the row already shows the chosen palette before Save.

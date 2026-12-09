@@ -1,3 +1,4 @@
+using System.Net;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Ssh.App;
 
@@ -42,5 +43,30 @@ public sealed class WakeTests
             "wake MAC is not a MAC address (aa:bb:cc:dd:ee:ff)",
             Wake.SendAsync("9c:6b:00", "192.168.0.9", 3389, CancellationToken.None).GetAwaiter().GetResult(),
             "a bad MAC is a message");
+    }
+
+    [TestMethod]
+    public void The_packet_goes_to_every_networks_broadcast_address()
+    {
+        static (IPAddress, IPAddress) A(string address, string mask) => (IPAddress.Parse(address), IPAddress.Parse(mask));
+        var targets = Wake.BroadcastTargets(
+        [
+            A("192.168.1.20", "255.255.255.0"),
+            A("10.8.0.6", "255.255.0.0"),
+            A("192.0.2.9", "255.255.255.252"),
+            A("127.0.0.1", "255.0.0.0"),          // loopback: skipped
+            A("192.0.2.1", "255.255.255.255"),    // one address: skipped
+            A("192.0.2.4", "255.255.255.254"),    // a /31 has no broadcast: skipped
+            A("192.168.1.20", "255.255.255.0"),   // the same network twice: once
+        ]);
+        string[] expected = [
+            "192.168.1.20>192.168.1.255",
+            "10.8.0.6>10.8.255.255",
+            "192.0.2.9>192.0.2.11",
+        ];
+        CollectionAssert.AreEqual(
+            expected,
+            targets.Select(t => $"{t.Local}>{t.Broadcast}").ToArray());
+        Assert.AreEqual(0, Wake.BroadcastTargets([]).Count, "no adapter, no target");
     }
 }
