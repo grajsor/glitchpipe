@@ -1277,6 +1277,7 @@ public partial class MainWindow : Window
             (int)Math.Round(_fullScreenMonitor.Width),
             (int)Math.Round(_fullScreenMonitor.Height),
             SwpNoZOrder | SwpFrameChanged);
+        view.SetFullScreen(true);
         RdpStripTitle.Text = view.TabTitle;
         RdpStripStatus.Text = view.FullScreenStatus;
         _fullScreenEnteredAt = DateTime.UtcNow;
