@@ -33,9 +33,9 @@ public sealed class ConsoleKeysTests
         Assert.AreEqual(ConsoleAction.None, For(0x74, ModifierKeys.Control), "Ctrl+F5 is the window's");
         Assert.AreEqual(KeyCommand.FileCopy, ConsoleKeys.For(0x74, ModifierKeys.None, KeyMap.Defaults).Command, "F5 is copy's key");
 
-        // A changed key: copy on F3 leaves F5 to nothing.
-        KeyMap moved = KeyMap.Read(new Dictionary<string, string> { ["fileCopy"] = "F3" });
-        Assert.AreEqual((ConsoleAction.PaneKey, (KeyCommand?)KeyCommand.FileCopy), ConsoleKeys.For(0x72, ModifierKeys.None, moved), "F3 copies once copy's key is F3");
-        Assert.AreEqual(ConsoleAction.None, ConsoleKeys.For(0x74, ModifierKeys.None, moved).Action, "F5 does nothing once copy's key is F3");
+        // A changed key: copy on F9 leaves F5 to nothing (F3 is view's key now).
+        KeyMap moved = KeyMap.Read(new Dictionary<string, string> { ["fileCopy"] = "F9" });
+        Assert.AreEqual((ConsoleAction.PaneKey, (KeyCommand?)KeyCommand.FileCopy), ConsoleKeys.For(0x78, ModifierKeys.None, moved), "F9 copies once copy's key is F9");
+        Assert.AreEqual(ConsoleAction.None, ConsoleKeys.For(0x74, ModifierKeys.None, moved).Action, "F5 does nothing once copy's key is F9");
     }
 }
