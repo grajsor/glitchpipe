@@ -385,4 +385,115 @@ public sealed class Catalogue
     [DllImport("gdi32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool DeleteDC(IntPtr dc);
+
+    [TestMethod]
+    public async Task Viewer()
+    {
+        if (Environment.GetEnvironmentVariable("SSH_ACCEPTANCE") != "1" || Out.Length == 0)
+        {
+            Assert.Inconclusive("set SSH_ACCEPTANCE=1 and SSH_CATALOGUE_OUT to render the screen catalogue");
+        }
+
+        Directory.CreateDirectory(Out);
+        string exe = Environment.GetEnvironmentVariable("SSH_ACCEPTANCE_EXE") is { Length: > 0 } published
+            ? published
+            : throw new InvalidOperationException("SSH_ACCEPTANCE_EXE is not set");
+        string directory = Path.Combine(Path.GetTempPath(), "ssh-catalogue-viewer-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            string[] hostKey = FixtureHost.ReadLog("host_ed25519.pub").Trim().Split(' ');
+            File.WriteAllText(
+                Path.Combine(directory, "known_hosts"),
+                $"[{FixtureHost.Address}]:2222 {hostKey[0]} {hostKey[1]}\n");
+            File.WriteAllText(Path.Combine(directory, "sessions.json"), JsonSerializer.Serialize(new
+            {
+                version = 5,
+                folders = Array.Empty<string>(),
+                sessions = new object[]
+                {
+                    new { name = "fixture", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password", keyPath = string.Empty, terminal = "xterm-256color" },
+                },
+            }));
+            AppDriver.SavePasswordFor(directory, $"sshtest@{FixtureHost.Address}:2222", FixtureHost.ReadLog("password").Trim());
+            string local = Path.Combine(directory, "art");
+            Directory.CreateDirectory(local);
+            File.WriteAllBytes(Path.Combine(local, "scene.nfo"), ArtBytes());
+
+            string crashDirectory = Path.Combine(directory, "crash");
+            Directory.CreateDirectory(crashDirectory);
+            await using AppDriver app = await AppDriver.StartAsync(
+                exe,
+                directory,
+                new Dictionary<string, string> { ["SSH_CRASH_DIR"] = crashDirectory },
+                args: ["sshtest@127.0.0.1:1"]);
+            app.Resize(1100, 900);
+            await AppDriver.WaitAsync(() => app.Find("DrawerButton") is not null, TimeSpan.FromSeconds(15), "the window is ready");
+            await app.OpenSavedAsync("fixture");
+            await AppDriver.WaitAsync(
+                () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+                TimeSpan.FromSeconds(20),
+                "the fixture tab connects");
+            app.Invoke("TabMenuButton");
+            await Task.Delay(400);
+            AppDriver.Click(await app.WaitMenuItemAsync("Files (SFTP)", TimeSpan.FromSeconds(10)));
+            await AppDriver.WaitAsync(
+                () => app.Pills().Length == 2 && AppDriver.PillText(app.Pills()[1]).StartsWith("files ·", StringComparison.Ordinal),
+                TimeSpan.FromSeconds(10),
+                "the file tab");
+            app.SetValue("LocalPath", local);
+            app.Get("LocalPath").SetFocus();
+            await app.KeyAsync(0x0D);
+            await AppDriver.WaitAsync(() => app.Value("LocalPath") == local, TimeSpan.FromSeconds(10), "the art folder");
+            AutomationElement? row = null;
+            await AppDriver.WaitAsync(
+                () =>
+                {
+                    row = app.Get("LocalFiles").FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.NameProperty, "scene.nfo"));
+                    return row is not null;
+                },
+                TimeSpan.FromSeconds(10),
+                "the scene file");
+            ((System.Windows.Automation.SelectionItemPattern)row!.GetCurrentPattern(System.Windows.Automation.SelectionItemPattern.Pattern)).Select();
+            row.SetFocus();
+            await app.KeyAsync(0x72);
+            await AppDriver.WaitAsync(() => app.IsShown("ViewerText"), TimeSpan.FromSeconds(10), "the viewer");
+            await Task.Delay(600);
+            Shot(app, "18-viewer");
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+
+    private static byte[] ArtBytes()
+    {
+        var bytes = new List<byte>();
+        void Line(params byte[] content)
+        {
+            bytes.AddRange(content);
+            bytes.Add(0x0D);
+            bytes.Add(0x0A);
+        }
+
+        for (int row = 0; row < 6; row++)
+        {
+            Line([.. Enumerable.Repeat((byte)0xDB, 12)]);
+        }
+
+        Line([.. Enumerable.Repeat((byte)0xDC, 12)]);
+        Line([.. Enumerable.Repeat((byte)0xDF, 12)]);
+        Line([.. Enumerable.Range(0, 4).SelectMany(_ => new byte[] { 0xB0, 0xB1, 0xB2 })]);
+        Line([0xC9, .. Enumerable.Repeat((byte)0xCD, 10), 0xBB]);
+        Line([0xBA, .. "  scene   "u8.ToArray(), 0xBA]);
+        Line([0xC8, .. Enumerable.Repeat((byte)0xCD, 10), 0xBC]);
+        Line([0xDA, .. Enumerable.Repeat((byte)0xC4, 10), 0xBF]);
+        Line([0xB3, .. Enumerable.Repeat((byte)0x20, 10), 0xB3]);
+        Line([0xC0, .. Enumerable.Repeat((byte)0xC4, 10), 0xD9]);
+        return [.. bytes];
+    }
 }

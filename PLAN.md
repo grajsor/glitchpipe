@@ -910,6 +910,13 @@ reconnecting the jump); cancelling the target's login closes it.
   waits-for-logon {W}x{H}`, `resize reconnect-started {W}x{H}`, `resize
   reconnect-blocked {W}x{H}`). It is off
   unless set and never writes a password, user or target.
+  The append is synchronous on the thread that raises the event; this is the
+  one intentional exception to the no-blocking-I/O rule, for an opt-in
+  diagnostic path only.
+  `SSH_RDP_RESIZE=reconnect` is a test hook: it makes every resize take the
+  reconnect path, as a server with no display-control channel would; it is not
+  for normal use.
+
 - **Measured against the fixture (2026-12-09, xrdp 0.10.1):** with Ctrl+Alt
   held, a posted Ctrl+Alt+Break (VK_CANCEL, scan 0x46, extended) to
   `IHWindowClass`: **A** the defaults entered the control's own full screen
@@ -942,12 +949,7 @@ remote desktop has the keyboard: the control is set to
 the fixture, 2026-12-09). `keys = fullScreen` keeps today's sentence: setting
 `FullScreen` (104) raised only `OnRequestLeaveFullScreen` (9), not 5/6, so it is
 not safe.
-  The append is synchronous on the thread that raises the event; this is the
-  one intentional exception to the no-blocking-I/O rule, for an opt-in
-  diagnostic path only.
-  `SSH_RDP_RESIZE=reconnect` is a test hook: it makes every resize take the
-  reconnect path, as a server with no display-control channel would; it is not
-  for normal use.
+
 - **Identity:** `AuthenticationLevel` is 2, and 0 only for an RDP connection
   through a jump host whose certificate the app read itself through the tunnel
   and whose stored pin matches: the app does the check before the control
@@ -2092,7 +2094,9 @@ pane; a folder, a link or `..` says `only a file can be viewed` in `Warn`.
 With `viewer` empty in Settings (5) the file opens in the app's own viewer,
 which covers the panes and the console: `Esc`, `q` or F3 closes it and the
 panes are as they were; the arrows, PgUp/PgDn, Home/End and the wheel scroll,
-left and right too when wrap is off; `w` turns wrap on and off (off at first
+left and right too when wrap is off; PgUp and PgDn move a screen less a row,
+End puts the last line at the bottom, and the viewer is hidden while its
+window is not the active one; `w` turns wrap on and off (off at first
 for `.nfo` and `.diz`, on otherwise); `e` goes round UTF-8, code page 437 and
 Windows-1252. The encoding at open comes from the first 64 KiB: a byte-order
 mark decides, else valid UTF-8 is UTF-8, else `.nfo` and `.diz` are 437 and

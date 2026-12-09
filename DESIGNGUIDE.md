@@ -824,21 +824,7 @@ fields end at the value edge.
 `Apply` saves and stays, `OK` saves and closes, `Cancel`/Escape/`×` close
 without saving, `Defaults` fills the built-in values without writing them.
 
-### 7.6 The viewer
-
-`F3 View` (or `View` in a row menu) covers grid rows 0–2 in a `Popup` the
-tab's width less 12 px: a `Grid` on `Bg`, a `*` row for the `FileViewer` and a
-24 px row of `Button.FileKey`s (`Esc Close`, `W Wrap`, `E Encoding`, 8 px
-apart, 6 px from the tab's left). A `Popup` and not a grid child because the
-command line's terminal is a native window WPF cannot draw over. The panes and
-the tab's key bar are `Collapsed` while it is open; `Esc`, `q` or F3 closes it
-and they come back as they were, with the selection and the pane's keyboard.
-The text is the terminal's font and size on whole-pixel cells (the advance of
-`0` rounded up, the line height rounded up); the block characters are drawn as
-`BlockGlyphs` rectangles in the text colour and everything else as glyphs; the
-status line reads `<name> · <size> · 37 % · cp437 · wrap off`.
-
-### 7.7 The drawer
+### 7.6 The drawer
 
 Catalogue: `07-drawer.png`.
 
@@ -880,7 +866,7 @@ Catalogue: `07-drawer.png`.
   right; an edge scrolled out of view puts it at the tree's nearest visible
   edge.
 
-### 7.8 Import
+### 7.7 Import
 
 Catalogue: `10-import.png`.
 
@@ -910,7 +896,7 @@ folder     [ home ]            message        [Cancel] [Import 3 sessions]
 - The footer: the 144 label column, the choice folder field, the message 12
   after it, then `Cancel` and `Import N sessions`.
 
-### 7.9 Export
+### 7.8 Export
 
 Catalogue: `11-export.png`.
 
@@ -1123,6 +1109,21 @@ key (PLAN.md 5), and every place that names a key names the current one.
   terminal, an RDP tab's questions in its own dialog, and the drawer's own
   questions in its message line. An unknown jump-host key is asked in the RDP
   tab's dialog with Cancel as the default, as a security decision.
+
+### 7.14 The viewer
+
+`F3 View` (or `View` in a row menu) covers grid rows 0–2 in a `Popup` the
+tab's width less 12 px: a `Grid` on `Bg`, a `*` row for the `FileViewer` and a
+24 px row of `Button.FileKey`s (`Esc Close`, `W Wrap`, `E Encoding`, 8 px
+apart, at the tab's left). A `Popup` and not a grid child because the command
+line's terminal is a native window WPF cannot draw over. It follows the
+window as it moves or resizes, and is closed while the window is not the
+active one; `Esc`, `q` or F3 closes it and the panes come back as they were,
+with the selection and the pane's keyboard. The text is the terminal's font
+and size on whole device-pixel cells (the advance of `0` rounded up, the line
+height rounded up); the forty box characters and the blocks are drawn by the
+app as `BlockGlyphs` rectangles in the text colour, everything else as
+glyphs; the status line reads `<name> · <size> · 37 % · cp437 · wrap off`.
 
 ### Accessibility
 
