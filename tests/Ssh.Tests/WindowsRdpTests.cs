@@ -832,6 +832,7 @@ public sealed class WindowsRdpTests
             TimeSpan.FromSeconds(20),
             "the remote desktop takes the monitor's size");
         Assert.IsFalse(TraceText()[at..].Contains("resize reconnect-started", StringComparison.Ordinal), "it resized in place");
+        Assert.IsFalse(ShowsConnectionBar(app), "the control's own connection bar is not shown: the strip is the only bar");
 
         app.Invoke("RdpExitFullScreen");
         await AppDriver.WaitAsync(
@@ -859,6 +860,10 @@ public sealed class WindowsRdpTests
             TimeSpan.FromSeconds(15),
             "Ctrl+Alt+Break enters full screen");
         StringAssert.Contains(TraceText(), "request-go-full-screen", "the key reaches the app as a go request");
+        // A negative window: the control's own bar would slide in after the
+        // window is placed, and it must NOT.
+        await AppDriver.PauseAsync(1500);
+        Assert.IsFalse(ShowsConnectionBar(app), "the control's own connection bar is not shown after the hotkey");
         await SendCtrlAltBreakAsync(app, input);
         await AppDriver.WaitAsync(
             () => FullScreenSameRect(app.Window.Current.BoundingRectangle, before, 1),
@@ -894,6 +899,16 @@ public sealed class WindowsRdpTests
 
         throw new AssertFailedException("cannot read the window's monitor");
     }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsWindowVisible(IntPtr hwnd);
+
+    /// <summary>Whether the control's own connection bar (a top-level <c>BBarWindowClass</c> window) is on screen.</summary>
+    private static bool ShowsConnectionBar(AppDriver app) =>
+        app.TopLevelWindows().Any(hwnd =>
+            IsWindowVisible(hwnd) &&
+            string.Equals(AutomationElement.FromHandle(hwnd).Current.ClassName, "BBarWindowClass", StringComparison.Ordinal));
 
     private static bool FullScreenSameRect(Rect first, Rect second, double tolerance) =>
         Math.Abs(first.Left - second.Left) <= tolerance &&

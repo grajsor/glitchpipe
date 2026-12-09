@@ -2922,6 +2922,7 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual(title, app.Text("RdpStripTitle"), "the strip names the tab");
         StringAssert.StartsWith(app.Text("RdpStripStatus"), "connected");
         Assert.AreEqual("Exit Full Screen", app.Get("RdpExitFullScreen").Current.Name, "the exit's name");
+        Assert.IsFalse(ShowsWindowOfClass(app, "BBarWindowClass"), "the control's own connection bar is not shown: the strip is the only bar");
 
         app.Invoke("RdpExitFullScreen");
         await AppDriver.WaitAsync(() => SameRect(app.Window.Current.BoundingRectangle, before, 1), TimeSpan.FromSeconds(15), "the window is back");
@@ -13559,6 +13560,16 @@ public sealed partial class AcceptanceTests
 
         throw new AssertFailedException("cannot read the window's monitor");
     }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsWindowVisible(IntPtr hwnd);
+
+    /// <summary>Whether the app has a visible top-level window of that class.</summary>
+    private static bool ShowsWindowOfClass(AppDriver app, string className) =>
+        app.TopLevelWindows().Any(hwnd =>
+            IsWindowVisible(hwnd) &&
+            string.Equals(AutomationElement.FromHandle(hwnd).Current.ClassName, className, StringComparison.Ordinal));
 
     private static bool SameRect(Rect first, Rect second, double tolerance) =>
         Math.Abs(first.Left - second.Left) <= tolerance &&
