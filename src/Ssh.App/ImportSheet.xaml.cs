@@ -51,20 +51,20 @@ public partial class ImportSheet : UserControl
     private bool _scanning;
     private string _scanMessage = string.Empty;
 
-    public void Start()
+    public void Start(ImportSource source = ImportSource.SshConfig)
     {
         Result = null;
         _generation++;
         _sessions = [];
         _readOnly = false;
         _importPath = null;
-        _importSource = ImportSource.SshConfig;
+        _importSource = source;
         _choosingSource = true;
         ImportSourceCombo.SelectedIndex = SessionImport.Sources.ToList().IndexOf(_importSource);
         _choosingSource = false;
         ImportFolderField.Text = SessionImport.DefaultFolder(_importSource);
         _scanning = true;
-        _scanMessage = "reading ssh config…";
+        _scanMessage = $"reading {SessionImport.SourceName(_importSource)}…";
         UpdateImportState();
         RefreshImport();
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () => ImportFolderField.Focus());

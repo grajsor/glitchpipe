@@ -110,8 +110,15 @@ public partial class MainWindow : Window
         _drawerContent.QuickConnectRequested += QuickConnect;
         _drawerContent.OpenInNewTabRequested += OpenSavedInNewTab;
         _drawerContent.EditRequested += EditSaved;
+        _drawerContent.SessionsChanged += () =>
+        {
+            foreach (SessionView tab in Tabs.OfType<SessionView>())
+            {
+                tab.RefreshColour();
+            }
+        };
         _drawerContent.NewSessionRequested += NewSessionHere;
-        _drawerContent.SettingsRequested += OpenSettings;
+        _drawerContent.SettingsRequested += () => OpenSettings();
         _drawerContent.ImportRequested += OpenImport;
         _drawerContent.ExportRequested += OpenExport;
 
@@ -135,6 +142,7 @@ public partial class MainWindow : Window
         StartupTrace.Mark("window-shown");
         ShowCrashNotice();
         ShowSettingsNotice();
+        ShowImportOffer();
         StartupTrace.Mark("crash-notice-done");
         await WaitForQuestionsAsync();
         StartupTrace.Mark("questions-waited");
@@ -957,7 +965,8 @@ public partial class MainWindow : Window
         TabHostsGrid.Children.Add(view.Element);
         view.PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName == nameof(IAppTab.TabTitle))
+            // The colour mark takes 8 px of the pill, so it lays the strip out again too.
+            if (e.PropertyName is nameof(IAppTab.TabTitle) or nameof(IAppTab.HasColour))
             {
                 RequestStripLayout();
             }
@@ -1573,7 +1582,7 @@ public partial class MainWindow : Window
     }
 
     /// <summary>A notice has one action; Escape dismisses it without running the action.</summary>
-    public void AskNotice(string question, string action, Action onAction, IAppTab? near = null) =>
+    public void AskNotice(string question, string action, Action onAction, IAppTab? near = null, bool overModal = false) =>
         Enqueue(new Question
         {
             Text = question,
@@ -1582,6 +1591,7 @@ public partial class MainWindow : Window
             OnYes = onAction,
             Tab = near,
             Source = QuestionSource.App,
+            AllowOverModal = overModal,
         });
 
     /// <summary>
@@ -2242,6 +2252,59 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
+    /// The first start with no sessions file offers what one of the three
+    /// sources can import, once (PLAN.md 4.3). Scanned off the window's thread;
+    /// a source that throws counts as nothing.
+    /// </summary>
+    private void ShowImportOffer()
+    {
+        WindowPlacement? placement = WindowPlacement.Load();
+        if (placement?.ImportOffered == true || File.Exists(new SavedSessionStore().FilePath))
+        {
+            return;
+        }
+
+        _ = Task.Run(SessionImport.FirstOffer).ContinueWith(
+            task =>
+            {
+                ImportOffer? offer = task.Result;
+                if (offer is null)
+                {
+                    return;
+                }
+
+                _ = Dispatcher.BeginInvoke(
+                    new Action(() =>
+                    {
+                        if (File.Exists(new SavedSessionStore().FilePath) || _importSheet is not null)
+                        {
+                            return;
+                        }
+
+                        try
+                        {
+                            WindowPlacement current = WindowPlacement.Load() ?? placement ?? WindowPlacement.FromWindow(this);
+                            WindowPlacement.Save(current with { ImportOffered = true });
+                        }
+                        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                        {
+                            // A notice is not worth failing the start for.
+                        }
+
+                        string sessions = offer.Count == 1 ? "session" : "sessions";
+                        string them = offer.Count == 1 ? "it" : "them";
+                        AskNotice(
+                            $"{offer.Count} {sessions} found in {SessionImport.SourceName(offer.Source)} · import {them}?",
+                            "Import…",
+                            () => OpenImport(offer.Source),
+                            overModal: true);
+                    }),
+                    System.Windows.Threading.DispatcherPriority.Background);
+            },
+            TaskScheduler.Default);
+    }
+
+    /// <summary>
     /// settings.json was not read whole (PLAN.md 5): one notice at every start
     /// until a save from Settings rewrites the file.
     /// </summary>
@@ -2320,7 +2383,7 @@ public partial class MainWindow : Window
     /// The drawer's ⚙: Settings in the same modal window as the connection form
     /// (spec 6 and 10), the main window taking no input while it shows.
     /// </summary>
-    private void OpenSettings()
+    private void OpenSettings(int? page = null)
     {
         LeaveFullScreen();
         if (_settingsDialog is { } already)
@@ -2348,7 +2411,7 @@ public partial class MainWindow : Window
         _settingsDialog = dialog;
         _settingsContent = content;
         dialog.ShowOver();
-        content.Open();
+        content.Open(page);
     }
 
     /// <summary>Closes Settings without saving; the keyboard goes back to the active terminal.</summary>
@@ -2442,14 +2505,16 @@ public partial class MainWindow : Window
         }
     }
 
-    private void OpenImport()
+    private void OpenImport() => OpenImport(null);
+
+    private void OpenImport(ImportSource? source)
     {
         _openingOverlay = true;
         try
         {
             CloseDrawer();
             EnsureImport();
-            _importContent!.Start();
+            _importContent!.Start(source ?? ImportSource.SshConfig);
             _importSheet!.Open();
         }
         finally
@@ -2555,6 +2620,7 @@ public partial class MainWindow : Window
         SetTabItemKey(menu, "TabMenuSendInput", keys.Text(KeyCommand.InputToAllTabs));
         SetTabItemKey(menu, "TabMenuSettings", keys.Text(KeyCommand.Settings));
         SetTabItemKey(menu, "TabMenuFullScreen", keys.Text(KeyCommand.FullScreen));
+        SetTabItemKey(menu, "TabMenuSendCommand", keys.Text(KeyCommand.SendCommand));
         SessionView? view = info?.View as SessionView;
         bool copy = view?.TerminalHasSelection == true;
         bool paste = view?.IsConnected == true && view.TerminalShowing;
@@ -2569,6 +2635,7 @@ public partial class MainWindow : Window
         bool files = view is { CanShareShell: true, TerminalShowing: true };
         bool tab = view is not null;
         bool fileTab = info?.View is FileView;
+        BuildSendCommandMenu(menu, view);
         bool menuButton = ReferenceEquals(menu.PlacementTarget, TabMenuButton);
         bool hasTab = info?.View is not null;
         if (fileTab)
@@ -2587,6 +2654,7 @@ public partial class MainWindow : Window
             ShowTabItem(menu, "TabMenuDuplicate", false);
             ShowTabItem(menu, "TabMenuEditSession", false);
             ShowTabItem(menu, "TabMenuFullScreen", false);
+            ShowTabItem(menu, "TabMenuSendCommand", false);
             ShowTabItem(menu, "TabMenuSendInput", false);
             ShowTabItem(menu, "TabMenuLeaveOut", false);
             ShowTabItem(menu, "TabMenuClose", true);
@@ -2615,6 +2683,8 @@ public partial class MainWindow : Window
         ShowTabItem(menu, "TabMenuDuplicate", tab);
         ShowTabItem(menu, "TabMenuEditSession", tab);
         ShowTabItem(menu, "TabMenuFullScreen", view is { IsRdp: true, IsConnected: true });
+        ShowTabItem(menu, "TabMenuSendCommand", view is { IsRdp: false });
+        SetTabItem(menu, "TabMenuSendCommand", view is { IsRdp: false, IsConnected: true }, null);
         SetTabItem(menu, "TabMenuEditSession", view is not null && !(view.IsConnecting && !view.HasConnected), null);
         ShowTabItem(menu, "TabMenuSendInput", ssh);
         SetTabItem(menu, "TabMenuSendInput", sendsInput, null);
@@ -3034,7 +3104,44 @@ public partial class MainWindow : Window
         return null;
     }
 
+    /// <summary>The tab menu's Send Command submenu: the session's, then the app's, then Edit Commands….</summary>
+    private void BuildSendCommandMenu(ContextMenu menu, SessionView? view)
+    {
+        if (menu.Items.OfType<MenuItem>().FirstOrDefault(item => AutomationProperties.GetAutomationId(item) == "TabMenuSendCommand") is not { } parent)
+        {
+            return;
+        }
+
+        parent.Items.Clear();
+        AppSettings current = AppSettings.Current;
+        _ = SavedCommands.TryParse(current.Commands, out IReadOnlyList<SavedCommand> app, out _);
+        IReadOnlyList<SavedCommand> all = view is null ? app : SavedCommands.Merge(view.SavedCommandList, app);
+        foreach (SavedCommand command in all)
+        {
+            var item = new MenuItem { Header = command.Name, Tag = (view, command.Text) };
+            item.Click += SendCommandMenu_Click;
+            _ = parent.Items.Add(item);
+        }
+
+        if (all.Count > 0)
+        {
+            _ = parent.Items.Add(new Separator());
+        }
+
+        var edit = new MenuItem { Header = "Edit Commands…" };
+        edit.Click += (_, _) => OpenSettings(SettingsPage.CommandsPage);
+        _ = parent.Items.Add(edit);
+    }
+
     /// <summary>What the tab menu's item does for the active tab, under the condition that enables it there.</summary>
+    private void SendCommandMenu_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem { Tag: (SessionView view, string text) })
+        {
+            view.SendSavedCommand(text);
+        }
+    }
+
     private void RunMenuCommand(KeyCommand command)
     {
         switch (command)
@@ -3066,6 +3173,16 @@ public partial class MainWindow : Window
                 break;
             case KeyCommand.FullScreen:
                 ToggleFullScreen();
+                break;
+            case KeyCommand.SendCommand when _active is SessionView { IsRdp: false, IsConnected: true } view:
+                TabMenuButton.ContextMenu.PlacementTarget = TabMenuButton;
+                TabMenuButton.ContextMenu.IsOpen = true;
+                if (TabMenuButton.ContextMenu.Items.OfType<MenuItem>()
+                    .FirstOrDefault(item => AutomationProperties.GetAutomationId(item) == "TabMenuSendCommand") is { } send)
+                {
+                    send.IsSubmenuOpen = true;
+                }
+
                 break;
         }
     }
@@ -3169,6 +3286,7 @@ public partial class MainWindow : Window
                 RdpClipboardNoticed = _rdpClipboardNoticed || current.RdpClipboardNoticed,
                 ForgetAtStart = current.ForgetAtStart,
                 RdpStripPinned = current.RdpStripPinned,
+                ImportOffered = current.ImportOffered,
             });
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

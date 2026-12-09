@@ -38,6 +38,9 @@ public partial class SettingsPage : UserControl
     /// <summary>The Keyboard page's index in the category list.</summary>
     private const int KeyboardPage = 5;
 
+    /// <summary>The Commands page's index in the category list.</summary>
+    public const int CommandsPage = 6;
+
     public SettingsPage()
     {
         InitializeComponent();
@@ -47,7 +50,7 @@ public partial class SettingsPage : UserControl
         }
 
         _categoryItems = [.. SettingsCategories.Items.OfType<ListBoxItem>()];
-        _pagePanels = [PageAppearance, PageTerminal, PageConnections, PageFiles, PageStartup, PageKeyboard];
+        _pagePanels = [PageAppearance, PageTerminal, PageConnections, PageFiles, PageStartup, PageKeyboard, PageCommands];
         BuildKeyRows();
         Loaded += (_, _) => FitForm();
         SizeChanged += (_, _) => FitForm();
@@ -92,11 +95,11 @@ public partial class SettingsPage : UserControl
     public event Action? CloseRequested;
 
     /// <summary>Fills the page from the saved settings.</summary>
-    public void Open()
+    public void Open(int? page = null)
     {
         FillForm(AppSettings.Current);
         LoadStartup();
-        SelectPage(_lastPage);
+        SelectPage(page ?? _lastPage);
         // Deferred: the page is not laid out yet when the dialog opens.
         _ = Dispatcher.BeginInvoke(
             System.Windows.Threading.DispatcherPriority.Input,
@@ -136,6 +139,7 @@ public partial class SettingsPage : UserControl
         3 => EditorField,
         4 => StartupList,
         KeyboardPage => _keyRows[0].Field,
+        CommandsPage => SettingsCommands,
         _ => InterfaceFontCombo,
     };
 
@@ -191,6 +195,7 @@ public partial class SettingsPage : UserControl
         LogFolderField.Text = settings.LogFolder;
         LogTimestampsCheck.IsChecked = settings.LogTimestamps;
         LogKeepDaysField.Text = settings.LogKeepDays.ToString(CultureInfo.InvariantCulture);
+        SettingsCommands.Text = settings.Commands;
         ReopenTabsCheck.IsChecked = settings.ReopenTabs;
         foreach (KeyRow row in _keyRows)
         {
@@ -321,6 +326,7 @@ public partial class SettingsPage : UserControl
             LogKeepDays = int.TryParse(LogKeepDaysField.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int keepDays)
                 ? keepDays
                 : -1,
+            Commands = SettingsCommands.Text,
             ReopenTabs = ReopenTabsCheck.IsChecked == true,
             Keys = new KeyList(new KeyMap(ChangedKeys()).Write()),
         };
@@ -335,6 +341,7 @@ public partial class SettingsPage : UserControl
                 : error.StartsWith("bell length", StringComparison.Ordinal) ? BellLengthField
                 : error.StartsWith("log folder", StringComparison.Ordinal) ? LogFolderField
                 : error.StartsWith("keep logs", StringComparison.Ordinal) ? LogKeepDaysField
+                : error.StartsWith("commands", StringComparison.Ordinal) ? SettingsCommands
                 : error.StartsWith("keys", StringComparison.Ordinal) ? _keyRows[0].Field
                 : TerminalFontSizeField;
             ShowPageOf(field);

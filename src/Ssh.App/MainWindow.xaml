@@ -69,6 +69,8 @@
             <MenuItem Header="Reset Screen and Scrollback"
                       Click="TabMenuReset_Click"
                       automation:AutomationProperties.AutomationId="TabMenuReset" />
+            <MenuItem Header="Send Command"
+                      automation:AutomationProperties.AutomationId="TabMenuSendCommand" />
             <Separator automation:AutomationProperties.AutomationId="TabMenuSeparator2" />
             <MenuItem Header="Duplicate Tab"
                       Click="DuplicateTabMenu_Click"
@@ -227,6 +229,17 @@
                                                 automation:AutomationProperties.AutomationId="TabPill">
 
                                             <StackPanel Orientation="Horizontal">
+                                                <!-- The session's colour (PLAN.md 7): a thin vertical
+                                                     mark before everything else in the pill. A TextBlock
+                                                     so UI Automation sees it. -->
+                                                <TextBlock Width="2"
+                                                           Height="14"
+                                                           Margin="0,0,6,0"
+                                                           VerticalAlignment="Center"
+                                                           Background="{Binding View.ColourBrush}"
+                                                           Visibility="{Binding View.HasColour, Converter={StaticResource BoolToVis}}"
+                                                           automation:AutomationProperties.Name="{Binding View.ColourName}"
+                                                           automation:AutomationProperties.AutomationId="TabColour" />
                                                 <TextBlock Text="?"
                                                            Foreground="{StaticResource Warn}"
                                                            FontSize="12"
@@ -277,6 +290,7 @@
                                                 </Button>
                                             </StackPanel>
                                         </Button>
+
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>

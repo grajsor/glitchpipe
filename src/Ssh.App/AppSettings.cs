@@ -150,6 +150,9 @@ public sealed record AppSettings
     [JsonConverter(typeof(LogFolderConverter))]
     public string LogFolder { get; init; } = string.Empty;
 
+    /// <summary>The app's saved commands, one <c>name = text</c> a line (PLAN.md 5); empty is none.</summary>
+    public string Commands { get; init; } = string.Empty;
+
     /// <summary>Whether each log line starts with the time its first character arrived.</summary>
     public bool LogTimestamps { get; init; }
 
@@ -347,6 +350,7 @@ public sealed record AppSettings
         read = Fix(!Enum.IsDefined(read.TabTitle), "tabTitle", s => s with { TabTitle = defaults.TabTitle });
         read = Fix(!Enum.IsDefined(read.TabFontWidth), "tabFontWidth", s => s with { TabFontWidth = defaults.TabFontWidth });
         read = Fix(read.LogFolder is null || !IsLogFolderUsable(read.LogFolder), "logFolder", s => s with { LogFolder = defaults.LogFolder });
+        read = Fix(read.Commands is null || !SavedCommands.TryParse(read.Commands, out _, out _), "commands", s => s with { Commands = defaults.Commands });
         read = Fix(read.LogKeepDays is < 0 or > MaxLogKeepDays, "logKeepDays", s => s with { LogKeepDays = defaults.LogKeepDays });
         read = Fix(read.Keys is null || KeyProblem(read.Keys) is not null, "keys", s => s with { Keys = new KeyList() });
         read = Fix(read.WakeProgram is null, "wakeProgram", s => s with { WakeProgram = defaults.WakeProgram });

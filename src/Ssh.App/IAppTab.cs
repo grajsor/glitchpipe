@@ -25,6 +25,13 @@ public interface IAppTab : INotifyPropertyChanged
 
     bool HasBadge { get; }
 
+    /// <summary>One of red, amber, green, blue, violet; empty is none (PLAN.md 4.1).</summary>
+    string ColourName { get; }
+
+    System.Windows.Media.Brush? ColourBrush { get; }
+
+    bool HasColour { get; }
+
     string BadgeText { get; }
 
     Brush BadgeBrush { get; }

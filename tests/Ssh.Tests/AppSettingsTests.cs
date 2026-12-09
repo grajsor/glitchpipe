@@ -150,6 +150,7 @@ public sealed class AppSettingsTests
                 Editor = @"C:\Tools\edit.exe",
                 Viewer = @"C:\Tools\look.exe",
                 LogFolder = @"C:\Logs",
+                Commands = "stamp = echo app-$((40+2))\nboth = echo app-both",
                 LogTimestamps = true,
                 ReopenTabs = true,
                 LogKeepDays = 30,
@@ -162,6 +163,7 @@ public sealed class AppSettingsTests
             StringAssert.Contains(File.ReadAllText(path), "\"editor\": \"C:\\\\Tools\\\\edit.exe\"");
             StringAssert.Contains(File.ReadAllText(path), "\"viewer\": \"C:\\\\Tools\\\\look.exe\"");
             StringAssert.Contains(File.ReadAllText(path), "\"logFolder\": \"C:\\\\Logs\"");
+            StringAssert.Contains(File.ReadAllText(path), "stamp = echo app-");
             StringAssert.Contains(File.ReadAllText(path), "\"logTimestamps\": true");
             StringAssert.Contains(File.ReadAllText(path), "\"logKeepDays\": 30");
             using (var document = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path)))
@@ -214,6 +216,10 @@ public sealed class AppSettingsTests
                 $"{name}: terminalFontSize, keepAliveSeconds not read · their defaults are in use · the file is kept as {badName}",
                 AppSettings.LoadNotice,
                 "the start names both, the unreadable one first");
+
+            File.WriteAllText(path, "{ \"commands\": \"a = one\\nb = bad\\tvalue\", \"terminalFont\": \"Consolas\" }");
+            Assert.AreEqual(new AppSettings { TerminalFont = "Consolas" }, AppSettings.Load(), "a refused commands value is empty and the rest stays");
+            StringAssert.Contains(AppSettings.LoadNotice, "commands", "the notice names it");
 
             File.WriteAllText(path, "not json");
             Assert.AreEqual(new AppSettings(), AppSettings.Load(), "unreadable: the defaults");

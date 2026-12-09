@@ -144,8 +144,18 @@ public sealed record SavedSession
     /// <summary>Delegate the Kerberos ticket to the server, for kerberos auth (PLAN.md 3.12).</summary>
     public bool DelegateKerberos { get; init; }
 
+    /// <summary>This session's own saved commands, one <c>name = text</c> a line (PLAN.md 4.1).</summary>
+    public string Commands { get; init; } = string.Empty;
+
     /// <summary>Log this session's output (PLAN.md 5); SSH only, off by default.</summary>
     public bool Log { get; init; }
+
+    /// <summary>One of red, amber, green, blue, violet; empty is none (PLAN.md 4.1).</summary>
+    public string Colour { get; init; } = string.Empty;
+
+    /// <summary>Whether the pill and the drawer row show a stripe.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool HasColour => Colour.Length > 0;
 
     /// <summary>The X server to forward X11 to (<c>localhost:0</c>); empty is off (PLAN.md 3.11).</summary>
     public string X11 { get; init; } = string.Empty;
@@ -194,28 +204,84 @@ public sealed record SavedSession
             return false;
         }
 
-        AuthRequest auth;
-        if (Auth == SavedSessionAuth.Password)
+        // This session alone, as one hop: its own jump hosts need the saved
+        // sessions, which the other overload takes.
+        jump = new JumpHost(Name, Target, AuthAsJump());
+        error = string.Empty;
+        return true;
+    }
+
+    /// <summary>The chain above this session, as the jump host the target dials.</summary>
+    public bool TryAsJump(IReadOnlyList<SavedSession> all, out JumpHost? jump, out string error)
+    {
+        ArgumentNullException.ThrowIfNull(all);
+        return TryBuildVia(all, Name, Jump, out jump, out error);
+    }
+
+    private AuthRequest AuthAsJump() => Auth == SavedSessionAuth.Password
+        ? new AuthRequest { Kind = AuthKind.Password, Password = SavedPasswords.Read(Target) }
+        : new AuthRequest
         {
-            // Without a saved password the tab asks for it, as it asks for the
-            // target's (PLAN.md 3.9): the jump is a saved session too.
-            auth = new AuthRequest { Kind = AuthKind.Password, Password = SavedPasswords.Read(Target) };
-        }
-        else
-        {
-            auth = new AuthRequest
+            Kind = Auth switch
             {
-                Kind = Auth switch
-                {
-                    SavedSessionAuth.Kerberos => AuthKind.Kerberos,
-                    SavedSessionAuth.Agent => AuthKind.Agent,
-                    _ => AuthKind.Key,
-                },
-                KeyPath = KeyPath,
-            };
+                SavedSessionAuth.Kerberos => AuthKind.Kerberos,
+                SavedSessionAuth.Agent => AuthKind.Agent,
+                _ => AuthKind.Key,
+            },
+            KeyPath = KeyPath,
+        };
+
+    private static bool TryBuildVia(
+        IReadOnlyList<SavedSession> all,
+        string name,
+        string firstJump,
+        out JumpHost? jump,
+        out string error)
+    {
+        jump = null;
+        var names = new List<string> { name };
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { name };
+        var hops = new List<SavedSession>();
+        string next = firstJump;
+        while (next.Length > 0)
+        {
+            if (!seen.Add(next))
+            {
+                error = $"jump hosts loop: {string.Join(" → ", names)} → {next}";
+                return false;
+            }
+
+            if (hops.Count == 4)
+            {
+                error = $"jump hosts: at most 4 in a chain ({string.Join(" → ", names)} → …)";
+                return false;
+            }
+
+            if (all.FirstOrDefault(candidate => string.Equals(candidate.Name, next, StringComparison.OrdinalIgnoreCase)) is not { } hop)
+            {
+                error = $"jump host {next} is not a saved session";
+                return false;
+            }
+
+            if (hop.EffectiveUser.Length == 0)
+            {
+                error = $"jump host {hop.Name} has no user: set one, or Windows user";
+                return false;
+            }
+
+            names.Add(hop.Name);
+            hops.Add(hop);
+            next = hop.Jump;
         }
 
-        jump = new JumpHost(Name, Target, auth);
+        JumpHost? via = null;
+        for (int i = hops.Count - 1; i >= 0; i--)
+        {
+            SavedSession hop = hops[i];
+            via = new JumpHost(hop.Name, hop.Target, hop.AuthAsJump(), via);
+        }
+
+        jump = via;
         error = string.Empty;
         return true;
     }
@@ -576,6 +642,18 @@ public sealed record SavedSession
             return false;
         }
 
+        if (!SavedCommands.TryParse(session.Commands, out _, out string commandsError))
+        {
+            error = commandsError;
+            return false;
+        }
+
+        if (!SessionColours.IsValid(session.Colour))
+        {
+            error = SessionColours.Rule;
+            return false;
+        }
+
         if (!TerminalTypes.IsValid(session.Terminal))
         {
             error = "terminal type must be xterm-256color, xterm-direct or xterm";
@@ -649,9 +727,11 @@ public sealed record SavedSession
         KeyPath = Auth == SavedSessionAuth.Key || Protocol == SessionProtocol.Rdp ? KeyPath.Trim() : string.Empty,
         Terminal = string.IsNullOrWhiteSpace(Terminal) ? TerminalTypes.Default : Terminal.Trim(),
         Log = Protocol == SessionProtocol.Ssh && Log,
+        Colour = Colour.Trim(),
         Font = Font.Trim(),
         Environment = Environment.Replace("\r\n", "\n", StringComparison.Ordinal).Trim('\n'),
         LoginCommands = LoginCommands.Replace("\r\n", "\n", StringComparison.Ordinal).Trim('\n'),
+        Commands = Protocol == SessionProtocol.Ssh ? Commands.Replace("\r\n", "\n", StringComparison.Ordinal).Trim('\n') : string.Empty,
         Forwards = Forwards.Replace("\r\n", "\n", StringComparison.Ordinal).Trim('\n'),
         Proxy = Proxy.Trim(),
         Jump = Jump.Trim(),
@@ -668,6 +748,9 @@ public sealed record SavedSessionLoadResult(
 {
     /// <summary>Every folder in the file, empty ones included, in the file's order.</summary>
     public IReadOnlyList<string> Folders { get; init; } = [];
+
+    /// <summary>A folder's colour by its spelling (PLAN.md 4.1); empty when none has one.</summary>
+    public IReadOnlyDictionary<string, string> FolderColours { get; init; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 }
 
 /// <summary>Reads a missing, bad or negative startup order as no place, keeping the rest of the file.</summary>
@@ -822,6 +905,20 @@ public sealed class SavedSessionStore
 
     /// <summary>Every folder as of the last <see cref="Load"/> or write, empty ones included.</summary>
     public IReadOnlyList<string> Folders => _folders;
+
+    private Dictionary<string, string> _folderColours = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>A folder's colour by its spelling, as of the last load or write (PLAN.md 4.1).</summary>
+    public IReadOnlyDictionary<string, string> FolderColours => _folderColours;
+
+    /// <summary>The colour a session shows: its own, else its folder's (PLAN.md 4.1).</summary>
+    public string ColourOf(SavedSession session)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        return session.Colour.Length > 0
+            ? session.Colour
+            : _folderColours.TryGetValue(session.Folder.Trim(), out string? folderColour) ? folderColour : string.Empty;
+    }
 
     public static string DefaultPath
     {
@@ -1018,10 +1115,18 @@ public sealed class SavedSessionStore
             return new SavedSessionLoadResult([], message, FileExists: true, file.Version);
         }
 
+        if (!TryReadFolderColours(file.FolderColours, known, out Dictionary<string, string> folderColours, out string? colourError))
+        {
+            string message = $"{FileName}: {colourError}";
+            ResetState(_loaded, message);
+            return new SavedSessionLoadResult([], message, FileExists: true, file.Version);
+        }
+
         _loadError = null;
         _folders = known;
+        _folderColours = folderColours;
         _sessions = prepared;
-        return new SavedSessionLoadResult(prepared, null, FileExists: true, file.Version) { Folders = known };
+        return new SavedSessionLoadResult(prepared, null, FileExists: true, file.Version) { Folders = known, FolderColours = folderColours };
     }
 
     private void ResetState(FileStamp? stamp, string? error)
@@ -1030,6 +1135,7 @@ public sealed class SavedSessionStore
         _loadedVersion = 0;
         _loadError = error;
         _folders = [];
+        _folderColours = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         _sessions = [];
     }
 
@@ -1047,6 +1153,33 @@ public sealed class SavedSessionStore
         }
 
         Commit(prepared, folders);
+    }
+
+    /// <summary>Sets or clears a folder's colour; one write, as every folder change (PLAN.md 4.1).</summary>
+    public void SetFolderColour(string folder, string colour)
+    {
+        EnsureLoaded();
+        if (FindFolder(folder) is not { } known)
+        {
+            throw new InvalidOperationException($"folder '{folder}' does not exist");
+        }
+
+        if (colour.Length > 0 && !SessionColours.IsValid(colour))
+        {
+            throw new InvalidOperationException(SessionColours.Rule);
+        }
+
+        var colours = new Dictionary<string, string>(_folderColours, StringComparer.OrdinalIgnoreCase);
+        if (colour.Length == 0)
+        {
+            _ = colours.Remove(known);
+        }
+        else
+        {
+            colours[known] = colour;
+        }
+
+        Commit(_sessions, _folders, colours);
     }
 
     /// <summary>Writes the folder list's order, keeping the sessions as they are.</summary>
@@ -1211,12 +1344,30 @@ public sealed class SavedSessionStore
             throw new InvalidOperationException(renamedError);
         }
 
-        Commit(prepared, known);
+        var renamedColours = new Dictionary<string, string>(_folderColours, StringComparer.OrdinalIgnoreCase);
+        if (renamedColours.Remove(old, out string? movedColour) && !renamedColours.ContainsKey(target))
+        {
+            renamedColours[target] = movedColour;
+        }
+
+        Commit(prepared, known, renamedColours);
         return prepared;
     }
 
-    private void Commit(IReadOnlyList<SavedSession> sessions, IReadOnlyList<string> folders)
+    private void Commit(
+        IReadOnlyList<SavedSession> sessions,
+        IReadOnlyList<string> folders,
+        IReadOnlyDictionary<string, string>? colours = null)
     {
+        var keptColours = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach ((string folder, string colour) in colours ?? _folderColours)
+        {
+            if (folders.FirstOrDefault(known => string.Equals(known, folder, StringComparison.OrdinalIgnoreCase)) is { } kept)
+            {
+                keptColours[kept] = colour;
+            }
+        }
+
         using (SafeFile.Lock(FilePath))
         {
             EnsureUnchanged();
@@ -1228,8 +1379,9 @@ public sealed class SavedSessionStore
             }
 
             BackupOnce();
-            Write(sessions, folders);
+            Write(sessions, folders, keptColours);
             _folders = folders;
+            _folderColours = keptColours;
             _sessions = sessions;
             _loadError = null;
             _loadedVersion = CurrentVersion;
@@ -1292,6 +1444,35 @@ public sealed class SavedSessionStore
         }
 
         return -1;
+    }
+
+    private static bool TryReadFolderColours(
+        Dictionary<string, string>? raw,
+        IReadOnlyList<string> folders,
+        out Dictionary<string, string> colours,
+        out string? error)
+    {
+        colours = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (raw is null)
+        {
+            error = null;
+            return true;
+        }
+
+        foreach ((string name, string colour) in raw)
+        {
+            string? folder = folders.FirstOrDefault(known => string.Equals(known, name.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (folder is null || !SessionColours.IsValid(colour) || colour.Length == 0)
+            {
+                error = $"folder colour: {name} must be a folder with one of red, amber, green, blue, violet";
+                return false;
+            }
+
+            colours[folder] = colour;
+        }
+
+        error = null;
+        return true;
     }
 
     private static bool TryReadFolders(List<string>? raw, out IReadOnlyList<string> folders, out string? error)
@@ -1442,13 +1623,17 @@ public sealed class SavedSessionStore
 
     private static string FolderDisplay(string folder) => folder.Length > 40 ? folder[..40] + "…" : folder;
 
-    private void Write(IReadOnlyList<SavedSession> sessions, IReadOnlyList<string> folders)
+    private void Write(
+        IReadOnlyList<SavedSession> sessions,
+        IReadOnlyList<string> folders,
+        Dictionary<string, string> colours)
     {
         string json = JsonSerializer.Serialize(
             new SessionFile
             {
                 Version = CurrentVersion,
                 Folders = [.. folders],
+                FolderColours = colours.Count == 0 ? null : new Dictionary<string, string>(colours, StringComparer.OrdinalIgnoreCase),
                 Sessions = [.. sessions.Select(session => ToSessionJson(session))],
             },
             JsonOptions);
@@ -1545,6 +1730,7 @@ public sealed class SavedSessionStore
             Compression = json.Compression,
             Environment = json.Environment ?? string.Empty,
             LoginCommands = json.LoginCommands ?? string.Empty,
+            Commands = json.Commands ?? string.Empty,
             Forwards = json.Forwards ?? string.Empty,
             Proxy = json.Proxy ?? string.Empty,
             Jump = json.Jump ?? string.Empty,
@@ -1555,6 +1741,7 @@ public sealed class SavedSessionStore
             X11 = json.X11 ?? string.Empty,
             DelegateKerberos = json.DelegateKerberos ?? false,
             Log = json.Log ?? false,
+            Colour = json.Colour ?? string.Empty,
         };
         return true;
     }
@@ -1685,6 +1872,7 @@ public sealed class SavedSessionStore
         Compression = session.Compression,
         Environment = session.Environment,
         LoginCommands = session.LoginCommands,
+        Commands = session.Commands.Length > 0 ? session.Commands : null,
         Forwards = session.Forwards,
         Proxy = session.Proxy,
         Jump = session.Jump,
@@ -1695,6 +1883,7 @@ public sealed class SavedSessionStore
         X11 = session.X11,
         DelegateKerberos = session.DelegateKerberos,
         Log = session.Log ? true : null,
+        Colour = session.Colour.Length > 0 ? session.Colour : null,
     };
 
     private string FileName => Path.GetFileName(FilePath);
@@ -1706,6 +1895,8 @@ public sealed class SavedSessionStore
         public int Version { get; init; }
 
         public List<string>? Folders { get; init; }
+
+        public Dictionary<string, string>? FolderColours { get; init; }
 
         public List<SessionJson?>? Sessions { get; init; }
     }
@@ -1747,6 +1938,9 @@ public sealed class SavedSessionStore
 
         public string? LoginCommands { get; init; }
 
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? Commands { get; init; }
+
         public string? Forwards { get; init; }
 
         public string? Proxy { get; init; }
@@ -1760,6 +1954,9 @@ public sealed class SavedSessionStore
         public bool? ForwardAgent { get; init; }
 
         public bool? Log { get; init; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? Colour { get; init; }
 
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public bool? ForwardAllAgentKeys { get; init; }

@@ -594,8 +594,22 @@ target, never the tunnel's `127.0.0.1` port.
   from GlitchPipe's own process (the SSH client and the RDP control); another
   program or another user on this PC is refused before anything reaches the
   jump host (fkshh.15).
-- **One hop.** The jump session's own jump host, proxy and advanced options
-  are not used; its target, user and auth are.
+- **A chain.** The jump session's own jump host is followed: opening `far`
+  (jump `mid`, whose jump is `near`) connects to `near`, through it to `mid`,
+  through that to `far`. Each hop is its own saved session: its target, user
+  and auth, its own host-key check under its own name and port, and its own
+  questions, asked nearest first. A hop's proxy and advanced options are not
+  used; the proxy setting applies to the first connection only. At most four
+  jump hosts in a chain: a fifth is refused at open with `jump hosts: at
+  most 4 in a chain (far → d → c → b → a → …)`. A loop is refused at open
+  with `jump hosts loop: far → mid → near → far`. The status line names the
+  chain, `via jump near → mid`. Every hop's connection is closed with the
+  tab, the last one first; tabs that share a connection (Duplicate) keep the
+  chain until the last of them closes. An RDP session through a jump host
+  uses the same chain; its certificate pin stays keyed by the hop it names.
+  From `~/.ssh/config`, `ProxyJump a,b` is imported as jump `b` when each
+  name is a plain alias of the file and each one's own `ProxyJump` is the
+  name before it; otherwise it stays a note.
 - **The jump host's own login asks in the tab,** before the target's: its
   lines come first, with its own host, in the terminal for an SSH target (and
   in the RDP dialog for an RDP target). A key without a passphrase, the agent,
@@ -1141,6 +1155,30 @@ starts, named as a new log is, whose second line is
   and deleting a folder. Deleting a folder moves its sessions to the top
   level; it never deletes a session or a saved password.
 
+A session may also have `commands`: up to 20 lines of `name = text` (names up
+to 40, text up to 400 characters, no control characters, names unique without
+case), sent from its tab menu's `Send Command`. The same rule governs the
+app's `commands` in `settings.json`.
+
+A session may also have `colour`: `red`, `amber`, `green`, `blue` or `violet`,
+shown as a thin vertical mark before the name on its tab pill and after the
+name in its drawer row; when it has
+none the value is absent. A top-level `folderColours` object gives a folder a
+colour (`{ "prod": "red" }`), absent when no folder has one; a value that is
+not one of the five, or a name that is not a folder, makes the file invalid
+with `folder colour: <name> must be a folder with one of red, amber, green,
+blue, violet`. A folder's colour follows a rename and goes with the folder.
+A session shows its own colour, else its folder's: `ColourOf` is that one
+call.
+
+**Saved commands:** the app's live in `settings.json` as `commands`, edited on
+Settings' own **Commands** page (after Keyboard) as one `name = text` a line.
+A tab's `Send Command` submenu lists the session's commands first, then the
+app's whose names it has not listed, then `Edit Commands…`, which opens that
+page with the keyboard in the box. An item sends its text and Enter as typed
+input, so "Send Input to All Tabs" carries it. `send command` is a key with no
+default; it opens the submenu on a connected terminal tab.
+
 ### 4.2 The drawer
 
 The app's icon in the header's left corner is a button (`Saved sessions`); it
@@ -1206,7 +1244,14 @@ HelpText, where a test's timeout names it.
   user, as before. A folder without matches hides and a collapsed folder with
   one opens while filtering; clearing the filter restores the collapse state.
   The first session of the result is kept selected. `Ctrl+F` focuses the filter.
-- **A session row:** Enter or a double-click opens it. Right-click, the Menu key
+- **A session row:** a 2 × 14 mark after its name when the session has a
+  colour on screen (its own or its folder's), so every name keeps its left
+  edge; Enter or a double-click opens it. A session's menu has `Colour`
+  after `Duplicate`, and a folder's menu has it after `Rename`: `none` and
+  the five names, the row's own one ticked; choosing one writes at once. A
+  session set to `none` shows its folder's colour, if that has one. A
+  coloured folder row shows the same 2 × 14 mark between its name and its
+  count. Right-click, the Menu key
   or `Shift+F10` give `Open`, `Open in New Tab`, `Edit`, `Duplicate`,
   `Move to`, `Sort A–Z`, `Sort Z–A`, `Delete`; `F2` edits and `Delete` deletes.
   From the filter, Enter opens the first match; with no match, a
@@ -1321,6 +1366,16 @@ finished import reloads the drawer and says `imported N session(s)` in its
 message line; a cancelled one just reopens the drawer.
 
 Every source is only read, never written, and nothing in it is executed.
+On the first start, when there is no sessions file and `window.json` does not
+say `importOffered`, the app looks at `~/.ssh/config`, PuTTY and SecureCRT in
+that order, off the window's thread, and offers the first source with a
+session that can be imported in the question line, after the crash and
+settings notices: `14 sessions found in ~/.ssh/config · import them?` (or
+`1 session found in PuTTY · import it?`), with one button `Import…` that
+opens this sheet on that source. Escape dismisses it, `importOffered` is
+written when it is shown so it is offered once, and nothing is imported
+without the sheet's `Import N sessions`. A sessions file, even an empty or
+unreadable one, means no offer.
 
 - **Clashes:** a name already saved with the same host, port, user, auth and
   key (the folder aside) is `already saved` and starts unchecked; so is a
@@ -1812,7 +1867,10 @@ the defaults; a bad one, as above.
 
 ## 7. Tabs and questions
 
-- **Tab pills** show the tab title (5: the saved session's name by default)
+- **Tab pills** show the tab title (5: the saved session's name by default),
+  with a 2 × 14 vertical colour mark before everything else in the pill
+  when its session has a colour on screen, active or not (a file tab shows
+  its session's),
   and a state word (`connecting`, `asks`, `retrying`, `closed`, `failed`); a
   tab linked to a saved session shows its name before it connects, and `new`
   is only for a truly empty tab. `+` opens the launcher or the dialog; a tab is made only by Connect; × or middle-click closes one; the pill menu has

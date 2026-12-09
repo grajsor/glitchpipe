@@ -110,6 +110,10 @@ public partial class SessionDrawer : UserControl
         {
             SetMessage($"saved sessions could not be read · {_error}", "Bad");
         }
+
+        // Whatever changed the file (a move, a rename, a delete, a colour):
+        // the open tabs take their colour again.
+        AnnounceSessionsChanged();
     }
 
     /// <summary>A sheet or an action left a line for the drawer's message line.</summary>
@@ -125,6 +129,9 @@ public partial class SessionDrawer : UserControl
 
     private string SelectedFolder => DrawerTree.SelectedItem is SessionTreeRow row ? row.Folder : string.Empty;
 
+    /// <summary>The file or a folder's colour changed: open tabs take it (PLAN.md 4.1).</summary>
+    public event Action? SessionsChanged;
+
     private void ShowRows(bool selectFirst)
     {
         _renamingFolder = string.Empty;
@@ -134,7 +141,12 @@ public partial class SessionDrawer : UserControl
             ? (current.Kind, current.Folder, current.Session?.Name ?? string.Empty)
             : null;
         string filter = DrawerFilter.Text;
-        _rows = SessionTree.Build(_sessions, _store.Folders, filter, _collapsed);
+        _rows = [.. SessionTree.Build(_sessions, _store.Folders, filter, _collapsed)
+            .Select(row => row.Kind == SessionTreeRowKind.Session && row.Session is { } session
+                ? row with { Colour = _store.ColourOf(session) }
+                : row.Kind == SessionTreeRowKind.Folder && _store.FolderColours.TryGetValue(row.Folder, out string? folderColour)
+                    ? row with { FolderColour = folderColour }
+                    : row)];
         _loading = true;
         DrawerTree.ItemsSource = _rows;
         _loading = false;
@@ -453,6 +465,27 @@ public partial class SessionDrawer : UserControl
         HideNewFolderField();
         Reload();
         SelectFolder(created);
+    }
+
+    private void AnnounceSessionsChanged() => SessionsChanged?.Invoke();
+
+    private void FolderColour_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem { Tag: string chosen } && RowOf(sender) is { Kind: SessionTreeRowKind.Folder } row)
+        {
+            EndUndo();
+            try
+            {
+                _store.SetFolderColour(row.Folder, chosen == "none" ? string.Empty : chosen);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
+            {
+                SetMessage(ex.Message, "Bad");
+                return;
+            }
+
+            Reload();
+        }
     }
 
     private void FolderRename_Click(object sender, RoutedEventArgs e)
@@ -828,6 +861,16 @@ public partial class SessionDrawer : UserControl
         }
 
         ShowMenuKeys(menu);
+        if (menu.Items.OfType<MenuItem>().FirstOrDefault(item => (item.Header as string) == "Colour") is { } colour)
+        {
+            // The session's own colour is ticked, not the folder's it may show.
+            foreach (MenuItem choice in colour.Items.OfType<MenuItem>())
+            {
+                choice.IsCheckable = true;
+                choice.IsChecked = string.Equals(choice.Tag as string, session.Colour.Length == 0 ? "none" : session.Colour, StringComparison.Ordinal);
+            }
+        }
+
         MenuItem? moveTo = menu.Items.OfType<MenuItem>().FirstOrDefault(item => (item.Header as string) == "Move to");
         if (moveTo is null)
         {
@@ -847,6 +890,16 @@ public partial class SessionDrawer : UserControl
         if (sender is ContextMenu menu)
         {
             ShowMenuKeys(menu);
+            if (RowOf(menu) is { Kind: SessionTreeRowKind.Folder } row &&
+                menu.Items.OfType<MenuItem>().FirstOrDefault(item => item.Header as string == "Colour") is { } colour)
+            {
+                string current = _store.FolderColours.TryGetValue(row.Folder, out string? found) ? found : string.Empty;
+                foreach (MenuItem choice in colour.Items.OfType<MenuItem>())
+                {
+                    choice.IsCheckable = true;
+                    choice.IsChecked = string.Equals(choice.Tag as string, current.Length == 0 ? "none" : current, StringComparison.Ordinal);
+                }
+            }
         }
     }
 
@@ -987,6 +1040,31 @@ public partial class SessionDrawer : UserControl
         {
             Duplicate(session);
         }
+    }
+
+    /// <summary>A session's own colour from its row menu; `none` leaves it to its folder.</summary>
+    private void RowColour_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuItem { Tag: string chosen } || RowOf(sender) is not { Session: { } session })
+        {
+            return;
+        }
+
+        string colour = chosen == "none" ? string.Empty : chosen;
+        if (session.Colour == colour)
+        {
+            return;
+        }
+
+        if (!Write([.. _sessions.Select(item => ReferenceEquals(item, session) || string.Equals(item.Name, session.Name, StringComparison.OrdinalIgnoreCase)
+                ? item with { Colour = colour }
+                : item)]))
+        {
+            return;
+        }
+
+        Reload();
+        SelectSession(session.Name);
     }
 
     private void RowDelete_Click(object sender, RoutedEventArgs e)

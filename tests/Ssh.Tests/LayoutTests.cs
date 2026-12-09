@@ -771,6 +771,17 @@ public sealed class LayoutTests
         }
 
         Assert.IsTrue(rowsSeen.Contains("Key_sessions") && rowsSeen.Contains("Key_pasteBoxPaste") && rowsSeen.Count >= 20, $"the rows were measured: {string.Join(", ", rowsSeen)}");
+
+        // Commands: the seventh page, a box down the value column, the dialog
+        // unchanged in size.
+        app.Invoke("SettingsPageCommands");
+        await AppDriver.WaitAsync(() => app.IsShown("SettingsCommands"), Short, "the Commands page");
+        AssertSameDialog("Commands");
+        Rect commands = Bounds(app, "SettingsCommands");
+        Assert.AreEqual(DialogValueEdgeX(app, "SettingsDialog"), commands.Left, scale, "commands start at the value edge");
+        Assert.AreEqual(right, commands.Right, scale, "commands end at the value column's edge");
+        Assert.IsTrue(commands.Height >= 200 * scale, $"commands fill the page: {commands}");
+        Assert.IsTrue(Bounds(app, "FormScroll").Contains(commands), "commands are inside the settings form");
     }
 
     [TestCategory("Release")]
@@ -786,9 +797,65 @@ public sealed class LayoutTests
         await app.EscapeAsync();
         await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the form closed");
 
+        string coloured = Catalogue.SessionsJson().Replace("\"name\":\"pi5.local\"", "\"name\":\"pi5.local\",\"colour\":\"red\"", StringComparison.Ordinal);
+        File.WriteAllText(app.SessionsPath, coloured);
         await app.ShowDrawerAsync();
+        await app.OpenContextMenuAsync(app.DrawerFolderRow("home")!);
+        ((ExpandCollapsePattern)(await app.WaitMenuItemAsync("Colour", Short)).GetCurrentPattern(ExpandCollapsePattern.Pattern)).Expand();
+        AppDriver.Click(await app.WaitMenuItemAsync("blue", Short));
+        await AppDriver.WaitAsync(() => app.DrawerFolderRow("home")!.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "DrawerFolderColour")) is not null, Short, "the folder's colour");
         double scale = Scale(app);
         Rect drawer = Bounds(app, "SessionDrawer");
+        Rect NameBounds(string name) => app.DrawerSessionRow(name)!
+            .FindFirst(
+                TreeScope.Descendants,
+                new AndCondition(
+                    new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text),
+                    new PropertyCondition(AutomationElement.NameProperty, name)))!
+            .Current.BoundingRectangle;
+        AutomationElement colouredRow = app.DrawerSessionRow("pi5.local")!;
+        AutomationElement stripe = colouredRow.FindFirst(
+            TreeScope.Descendants,
+            new PropertyCondition(AutomationElement.AutomationIdProperty, "DrawerRowColour"))!;
+        Assert.IsNotNull(stripe, "the coloured row has a stripe");
+        Rect stripeBounds = stripe.Current.BoundingRectangle;
+        Assert.AreEqual(2 * scale, stripeBounds.Width, 1, "the stripe is 2 wide");
+        Assert.AreEqual(14 * scale, stripeBounds.Height, 1, "the stripe is 14 high");
+        Assert.IsTrue(colouredRow.Current.BoundingRectangle.Contains(stripeBounds), "the stripe is inside its row");
+        Assert.IsTrue(stripeBounds.Left > NameBounds("pi5.local").Left, "the stripe is right of the name");
+        Assert.AreEqual(NameBounds("pi5.local").Left, NameBounds("home.host.test ++ home-PC (office)").Left, 1, "coloured and plain names share a left edge");
+        AutomationElement folderRow = app.DrawerFolderRow("home")!;
+        AutomationElement folderStripe = folderRow.FindFirst(
+            TreeScope.Descendants,
+            new PropertyCondition(AutomationElement.AutomationIdProperty, "DrawerFolderColour"))!;
+        Assert.IsNotNull(folderStripe, "the folder row has its colour");
+        Rect folderStripeBounds = folderStripe.Current.BoundingRectangle;
+        Assert.AreEqual(2 * scale, folderStripeBounds.Width, 1, "the folder stripe is 2 wide");
+        Assert.AreEqual(14 * scale, folderStripeBounds.Height, 1, "the folder stripe is 14 high");
+        Assert.IsTrue(folderRow.Current.BoundingRectangle.Contains(folderStripeBounds), "the folder stripe is inside its row");
+        Assert.AreEqual("blue", folderStripe.Current.Name, "the folder stripe is blue");
+        Assert.IsTrue(folderStripeBounds.Left > folderRow.Current.BoundingRectangle.Left + (20 * scale), "the folder stripe is right of the folder name");
+        double CountLeft(AutomationElement row) => row.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text))
+            .Cast<AutomationElement>()
+            .Where(item => item.Current.Name.Length > 0 && char.IsDigit(item.Current.Name[0]))
+            .Select(item => item.Current.BoundingRectangle.Left)
+            .DefaultIfEmpty(double.MaxValue)
+            .Min();
+        Assert.IsTrue(folderStripeBounds.Right <= CountLeft(folderRow) + 1, "the folder stripe is left of the count");
+        AutomationElement plainFolder = app.DrawerFolderRow("work")!;
+        double ColouredCountRight() => folderRow.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text))
+            .Cast<AutomationElement>()
+            .Where(item => item.Current.Name.Length > 0 && char.IsDigit(item.Current.Name[0]))
+            .Select(item => item.Current.BoundingRectangle.Right)
+            .DefaultIfEmpty(0)
+            .Max();
+        double PlainCountRight() => plainFolder.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text))
+            .Cast<AutomationElement>()
+            .Where(item => item.Current.Name.Length > 0 && char.IsDigit(item.Current.Name[0]))
+            .Select(item => item.Current.BoundingRectangle.Right)
+            .DefaultIfEmpty(0)
+            .Max();
+        Assert.AreEqual(PlainCountRight(), ColouredCountRight(), 1, "the count keeps its right edge");
         Assert.AreEqual(field, Bounds(app, "DrawerFilter").Height, scale, "the filter is a form field's height");
 
         string[] buttons = ["DrawerNewSession", "DrawerNewFolder", "DrawerImport", "DrawerExport", "DrawerSettings"];
@@ -1056,7 +1123,7 @@ public sealed class LayoutTests
             // The tab menu opens below the header, never over the first tab's title.
             (IntPtr menu, AutomationElement root, string[] menuItems) = await TabMenuAsync(app);
             Assert.AreEqual(
-                "Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Log to File|Reset Screen and Scrollback|Duplicate Tab|Edit Session…|Send Input to All Tabs|Leave This Tab Out|Close Tab|Settings|About",
+                "Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Log to File|Reset Screen and Scrollback|Send Command|Duplicate Tab|Edit Session…|Send Input to All Tabs|Leave This Tab Out|Close Tab|Settings|About",
                 string.Join('|', menuItems),
                 "an ended SSH tab keeps every item in place");
             string[] greyed = ["Copy", "Paste", "Forwards…", "Files (SFTP)", "Log to File", "Send Input to All Tabs", "Leave This Tab Out"];
@@ -1156,14 +1223,29 @@ public sealed class LayoutTests
         AssertStartsAtValueEdge(
             app,
             "ProtocolCombo", "TargetField", "UserField", "AuthCombo", "PasswordField",
-            "TerminalCombo", "FontCombo", "FormName", "FormFolder", "StartupCheck", "LogCheck", "JumpCombo",
+            "TerminalCombo", "FontCombo", "FormName", "FormFolder", "FormColour", "StartupCheck", "LogCheck", "JumpCombo",
             "WakeMacField", "WakeWaitField",
             "KeepAliveField", "CompressionCombo", "ProxyField", "ProxyPasswordField", "FormForwardsList",
-            "EditForwardsButton", "ForwardsExposure", "X11Field", "EnvironmentField", "LoginCommandsField");
-        AssertSameWidth(app, Choice, "ProtocolCombo", "UserField", "UserModeCombo", "AuthCombo", "TerminalCombo", "FormFolder", "CompressionCombo");
+            "EditForwardsButton", "ForwardsExposure", "X11Field", "EnvironmentField", "LoginCommandsField", "SessionCommandsField");
+        AssertSameWidth(app, Choice, "ProtocolCombo", "UserField", "UserModeCombo", "AuthCombo", "TerminalCombo", "FormFolder", "FormColour", "CompressionCombo");
         AssertSameWidth(app, Name, "PasswordField", "ProxyPasswordField", "FormName", "ProxyField", "JumpCombo", "EnvironmentField", "LoginCommandsField");
         AssertSameWidth(app, Number, "PortField", "FontSizeField", "KeepAliveField", "WakeWaitField");
         AssertSameWidth(app, ValueColumn, "FormForwardsList");
+
+        Rect loginCommands = Bounds(app, "LoginCommandsField");
+        Rect sessionCommands = Bounds(app, "SessionCommandsField");
+        Assert.AreEqual(loginCommands.Left, sessionCommands.Left, 1, "saved commands start at the login commands' left");
+        Assert.AreEqual(loginCommands.Width, sessionCommands.Width, 1, "saved commands have the login commands' width");
+        Assert.AreEqual(loginCommands.Height, sessionCommands.Height, 1, "saved commands have the login commands' height");
+        Assert.IsTrue(sessionCommands.Top > loginCommands.Bottom, "saved commands are below the login commands");
+        ((ScrollPattern)app.Get("ConnectScroll").GetCurrentPattern(ScrollPattern.Pattern)).SetScrollPercent(ScrollPattern.NoScroll, 100);
+        await AppDriver.WaitAsync(() => Bounds(app, "ConnectDialog").Contains(Bounds(app, "SessionCommandsField")), Short, "saved commands are inside the form");
+        ((ScrollPattern)app.Get("ConnectScroll").GetCurrentPattern(ScrollPattern.Pattern)).SetScrollPercent(ScrollPattern.NoScroll, 0);
+        Rect folderRow = Bounds(app, "FormFolder");
+        Rect colourRow = Bounds(app, "FormColour");
+        Assert.AreEqual(folderRow.Left, colourRow.Left, 1, "colour is left aligned with folder");
+        Assert.IsTrue(colourRow.Top > folderRow.Bottom, "colour is the row below folder");
+        Assert.IsTrue(Bounds(app, "ConnectScroll").Contains(colourRow), "colour is inside the form's scroll area");
 
         double right = Bounds(app, "UserModeCombo").Right;
         Assert.AreEqual(right, Bounds(app, "PortField").Right, 1, "host and port end at the value column's edge");

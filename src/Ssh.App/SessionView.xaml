@@ -22,7 +22,11 @@
                         <RowDefinition Height="*" />
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
-                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" FocusVisualStyle="{x:Null}">
+                    <ScrollViewer x:Name="ConnectScroll"
+                                  VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Disabled"
+                                  FocusVisualStyle="{x:Null}"
+                                  automation:AutomationProperties.AutomationId="ConnectScroll">
                         <Grid Margin="0,0,0,12">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" MaxWidth="{StaticResource FormGridWidth}" />
@@ -310,6 +314,16 @@
                                               automation:AutomationProperties.Name="Folder"
                                               automation:AutomationProperties.AutomationId="FormFolder" />
                                 </DockPanel>
+                                <DockPanel Style="{StaticResource FormRow}">
+                                    <TextBlock Text="colour" Style="{StaticResource FormLabel}" />
+                                    <ComboBox x:Name="FormColour"
+                                              Width="{StaticResource ChoiceWidth}"
+                                              ToolTip="none: the folder's colour, if it has one"
+                                              HorizontalAlignment="Left"
+                                              IsEditable="False"
+                                              automation:AutomationProperties.Name="Colour"
+                                              automation:AutomationProperties.AutomationId="FormColour" />
+                                </DockPanel>
                                 <CheckBox x:Name="StartupCheck"
                                           Style="{StaticResource FormCheck}"
                                           Content="connect at startup"
@@ -504,6 +518,20 @@
                                                      ToolTip="typed into the shell after login, one line each, in order"
                                                      automation:AutomationProperties.Name="Commands after login"
                                                      automation:AutomationProperties.AutomationId="LoginCommandsField" />
+                                        </DockPanel>
+
+                                        <TextBlock Text="SAVED COMMANDS" Style="{StaticResource SectionHeading}" />
+                                        <DockPanel Style="{StaticResource FormRow}">
+                                            <TextBlock Text="commands" Style="{StaticResource FormLabel}" VerticalAlignment="Top" Margin="0,5,0,0" />
+                                            <TextBox x:Name="SessionCommandsField"
+                                                     Width="{StaticResource NameWidth}"
+                                                     HorizontalAlignment="Left"
+                                                     MinHeight="54"
+                                                     AcceptsReturn="True"
+                                                     VerticalScrollBarVisibility="Auto"
+                                                     ToolTip="this session's own: name = text, one per line · sent from the tab menu's Send Command"
+                                                     automation:AutomationProperties.Name="Saved commands"
+                                                     automation:AutomationProperties.AutomationId="SessionCommandsField" />
                                         </DockPanel>
                                     </StackPanel>
                                 </StackPanel>

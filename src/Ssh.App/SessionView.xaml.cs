@@ -305,6 +305,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     public SessionView()
     {
         InitializeComponent();
+        FillColours();
         LiveForwards = new LiveForwardsTarget(this);
         _findTimer.Tick += (_, _) =>
         {
@@ -567,7 +568,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return error;
         }
 
-        _linkedSession = linked with { Forwards = text };
+        SetLinkedSession(linked with { Forwards = text });
         RecordChanged?.Invoke();
         _forwardsBaseline = text;
         _forwardsBaselineSet = true;
@@ -991,6 +992,75 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>The bell mark shows on a background connected SSH tab that rang.</summary>
     public bool ShowsBellMark => ShowsActivityMark && HasBell && !IsActive;
 
+    private string _colourName = string.Empty;
+
+    public string ColourName => _colourName;
+
+    public System.Windows.Media.Brush? ColourBrush => SessionColours.BrushFor(_colourName);
+
+    public bool HasColour => _colourName.Length > 0;
+
+    /// <summary>One place that links a tab to a saved session, and tells its pill the colour it has on screen.</summary>
+    private void SetLinkedSession(SavedSession? session, string? colourOnScreen = null)
+    {
+        _linkedSession = session;
+        _colourName = session is null ? string.Empty : colourOnScreen ?? _savedStore.ColourOf(session);
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ColourName)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ColourBrush)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasColour)));
+    }
+
+    /// <summary>The sessions file or a folder's colour changed: read the session again and announce its colour.</summary>
+    public void RefreshColour()
+    {
+        if (_linkedSession is not { Name.Length: > 0 } linked)
+        {
+            return;
+        }
+
+        SavedSessionLoadResult current = _savedStore.Load();
+        SavedSession? fresh = current.Sessions.FirstOrDefault(session => string.Equals(session.Name, linked.Name, StringComparison.OrdinalIgnoreCase));
+        string? freshColour = fresh is null
+            ? null
+            : fresh.Colour.Length > 0
+                ? fresh.Colour
+                : current.FolderColours.TryGetValue(fresh.Folder, out string? folderColour) ? folderColour : string.Empty;
+        SetLinkedSession(fresh ?? linked, freshColour);
+    }
+
+    private void FillColours()
+    {
+        AddColour(string.Empty);
+        foreach (string name in SessionColours.Names)
+        {
+            AddColour(name);
+        }
+
+        void AddColour(string name)
+        {
+            var item = new ComboBoxItem { Content = ColourItem(name), Tag = name };
+            System.Windows.Automation.AutomationProperties.SetName(item, name.Length == 0 ? "none" : name);
+            _ = FormColour.Items.Add(item);
+        }
+
+        static StackPanel ColourItem(string name)
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            row.Children.Add(new Border
+            {
+                Width = 10,
+                Height = 10,
+                CornerRadius = new CornerRadius(2),
+                Margin = new Thickness(0, 0, 8, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                Background = SessionColours.BrushFor(name),
+                Visibility = name.Length == 0 ? Visibility.Hidden : Visibility.Visible,
+            });
+            row.Children.Add(new TextBlock { Text = name.Length == 0 ? "none" : name, VerticalAlignment = VerticalAlignment.Center });
+            return row;
+        }
+    }
+
     /// <summary>The activity mark is hidden while the bell mark takes its 10 px slot.</summary>
     public bool ShowsActivityMarkNow => ShowsActivityMark && !ShowsBellMark;
 
@@ -1243,7 +1313,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             ApplySavedSession(settings);
             if (settings.Name.Length == 0)
             {
-                _linkedSession = null;
+                SetLinkedSession(null);
                 RecordChanged?.Invoke();
             }
         }
@@ -1368,7 +1438,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         ApplySavedSession(session);
         if (session.Name.Length == 0)
         {
-            _linkedSession = null;
+            SetLinkedSession(null);
             RecordChanged?.Invoke();
         }
 
@@ -1830,7 +1900,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _passphraseMode = false;
         _askedField = null;
         PasswordField.Clear();
-        _linkedSession = session;
+        SetLinkedSession(session);
         RecordChanged?.Invoke();
         _titleUser = SavedSession.EffectiveUserOf(session.User, session.AskUser);
         _titleHost = session.Host;
@@ -1855,6 +1925,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _dialog?.SetTitle(FormTitle.Text);
         FormName.Text = session.Name;
         FormFolder.Text = session.Folder;
+        FormColour.SelectedIndex = session.Colour.Length == 0 ? 0 : SessionColours.Names.ToList().IndexOf(session.Colour) + 1;
         TargetField.Text = session.Host;
         PortField.Text = session.Port.ToString(CultureInfo.InvariantCulture);
         UserField.Text = session.User;
@@ -1876,6 +1947,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         CompressionCombo.SelectedIndex = session.Compression switch { null => 0, true => 1, false => 2 };
         EnvironmentField.Text = session.Environment;
         LoginCommandsField.Text = session.LoginCommands;
+        SessionCommandsField.Text = session.Commands;
         SetFormForwards(session.Forwards);
         ProxyField.Text = session.Proxy;
         ProxyPasswordField.Clear();
@@ -1905,7 +1977,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private void ClearForm()
     {
         ApplySavedSession(new SavedSession());
-        _linkedSession = null;
+        SetLinkedSession(null);
         RecordChanged?.Invoke();
         _tabForwards = null;
         _forwardsBaseline = string.Empty;
@@ -2108,6 +2180,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         {
             Name = name,
             Folder = FormFolder.Text,
+            Colour = FormColour.SelectedIndex <= 0 ? string.Empty : SessionColours.Names[FormColour.SelectedIndex - 1],
             Host = host,
             Port = port,
             User = UserField.Text,
@@ -2124,6 +2197,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             Compression = rdp ? null : FormCompression(),
             Environment = rdp ? string.Empty : EnvironmentField.Text,
             LoginCommands = rdp ? string.Empty : LoginCommandsField.Text,
+            Commands = rdp ? string.Empty : SessionCommandsField.Text,
             Forwards = rdp ? string.Empty : FormForwardsText,
             Proxy = rdp ? string.Empty : ProxyField.Text,
             Jump = FormJump(),
@@ -2545,7 +2619,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             message += " · the font changes now, the rest at the next connect";
         }
 
-        _linkedSession = session;
+        SetLinkedSession(session);
         RecordChanged?.Invoke();
         LoadSavedSessions();
         if (!keepPassword && _savedSessions.FirstOrDefault(item => string.Equals(item.Name, session.Name, StringComparison.OrdinalIgnoreCase)) is { } fresh)
@@ -2988,6 +3062,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             Compression = FormCompression(),
             Environment = EnvironmentField.Text,
             LoginCommands = LoginCommandsField.Text,
+            Commands = SessionCommandsField.Text,
             Forwards = FormForwardsText,
             Proxy = ProxyField.Text,
             ForwardAgent = AppSettings.Current.AgentForwarding && ForwardAgentCheck.IsChecked == true,
@@ -3096,7 +3171,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             {
                 jumpError = $"jump host {jumpName} is not a saved session";
             }
-            else if (!jumpSession.TryAsJump(out jump, out jumpError))
+            else if (!new SavedSession { Name = _linkedSession?.Name ?? string.Empty, Jump = jumpName }.TryAsJump(_savedSessions, out jump, out jumpError))
             {
                 jump = null;
             }
@@ -4085,7 +4160,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 return false;
             }
 
-            if (!jumpSession.TryAsJump(out jump, out string jumpError) || jump is null)
+            if (!session.TryAsJump(_savedSessions, out jump, out string jumpError) || jump is null)
             {
                 ShowMessage(jumpError, "Bad");
                 ShowConnectScreen();
@@ -6963,6 +7038,26 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             _inputToTabs = count;
             UpdateConnectedStatus();
         }
+    }
+
+    /// <summary>The session's own commands, parsed; empty when it has none.</summary>
+    public IReadOnlyList<SavedCommand> SavedCommandList =>
+        SavedCommands.TryParse(_linkedSession?.Commands ?? string.Empty, out IReadOnlyList<SavedCommand> commands, out _)
+            ? commands
+            : [];
+
+    /// <summary>Sends a saved command as typed input, then Enter; the relay carries it when on.</summary>
+    public void SendSavedCommand(string text)
+    {
+        if (!IsConnected || IsRdp || text.Length == 0)
+        {
+            return;
+        }
+
+        ScrollToBottomIfNeeded();
+        string line = text + "\r";
+        _bridge.Send(line);
+        UserTyped?.Invoke(line, false);
     }
 
     /// <summary>Input relayed from another tab; a paste goes through this tab's own filter.</summary>

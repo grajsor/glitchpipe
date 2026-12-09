@@ -14,7 +14,8 @@ public sealed record SshConfigHost(
     string IdentityFile,
     IReadOnlyList<string> Notes,
     string? Refusal,
-    string Jump = "")
+    string Jump = "",
+    string ProxyJumpRaw = "")
 {
     public bool IsValid => Refusal is null;
 
@@ -61,8 +62,57 @@ public static class SshConfig
         string baseDirectory = Path.Combine(home, ".ssh");
         var includeNotes = new List<string>();
         List<string> lines = ExpandIncludes(configPath, baseDirectory, home, 0, includeNotes);
-        SshConfigResult parsed = ParseLines(lines, home);
+        SshConfigResult parsed = ChainImports(ParseLines(lines, home));
         return parsed with { Notes = [.. includeNotes, .. parsed.Notes] };
+    }
+
+    /// <summary>ProxyJump a,b becomes jump b when every hop's own ProxyJump names the one before it.</summary>
+    private static SshConfigResult ChainImports(SshConfigResult parsed)
+    {
+        List<SshConfigHost> hosts = [.. parsed.Hosts];
+        for (int i = 0; i < hosts.Count; i++)
+        {
+            SshConfigHost host = hosts[i];
+            string raw = host.ProxyJumpRaw.Trim();
+            if (raw.Length == 0 || raw.Equals("none", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            string[] aliases = [.. raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)];
+            if (aliases.Length < 2)
+            {
+                continue;
+            }
+
+            bool valid = aliases.All(IsPlainAlias) &&
+                hosts.FirstOrDefault(candidate => candidate.Name.Equals(aliases[0], StringComparison.OrdinalIgnoreCase)) is { } first &&
+                first.ProxyJumpRaw.Trim().Length == 0;
+            for (int at = 1; valid && at < aliases.Length; at++)
+            {
+                valid = hosts.FirstOrDefault(candidate => candidate.Name.Equals(aliases[at], StringComparison.OrdinalIgnoreCase)) is { } hop &&
+                    hop.ProxyJumpRaw.Trim().Equals(aliases[at - 1], StringComparison.OrdinalIgnoreCase);
+            }
+
+            string oldNote = $"ProxyJump {raw} is not imported (one saved session only)";
+            List<string> notes = [.. host.Notes.Where(note => !note.Equals(oldNote, StringComparison.Ordinal))];
+            if (valid)
+            {
+                hosts[i] = host with { Jump = aliases[^1], Notes = notes };
+            }
+            else
+            {
+                string note = $"ProxyJump {raw} is not imported (each hop's own ProxyJump must name the one before it)";
+                if (!notes.Contains(note))
+                {
+                    notes.Add(note);
+                }
+
+                hosts[i] = host with { Jump = string.Empty, Notes = notes };
+            }
+        }
+
+        return parsed with { Hosts = hosts };
     }
 
     private static SshConfigResult ParseLines(IReadOnlyList<string> lines, string home)
@@ -270,6 +320,8 @@ public static class SshConfig
             notes.Add($"goes through jump host {jump}");
         }
 
+        string proxyJumpRaw = values.TryGetValue("proxyjump", out string? rawJump) ? rawJump : string.Empty;
+
         int? keepAlive = null;
         if (values.TryGetValue("serveraliveinterval", out string? keepAliveText) &&
             int.TryParse(keepAliveText, NumberStyles.None, CultureInfo.InvariantCulture, out int seconds) &&
@@ -288,6 +340,7 @@ public static class SshConfig
 
         return new SshConfigHost(alias, hostName, port, user, identity, notes, refusal, jump)
         {
+            ProxyJumpRaw = proxyJumpRaw,
             Forwards = forwards,
             KeepAlive = keepAlive,
             Compression = compression,

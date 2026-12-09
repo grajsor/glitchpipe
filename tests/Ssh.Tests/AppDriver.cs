@@ -138,6 +138,8 @@ internal sealed class AppDriver : IAsyncDisposable
         info.Environment["SSH_WINDOW"] = Path.Combine(Directory_, "window.json");
         info.Environment["SSH_AUTH_SOCK"] = $@"\\.\pipe\fkshh-no-agent-{Guid.NewGuid():N}";
         info.Environment["SSH_CONFIG"] = Path.Combine(Directory_, "config");
+        info.Environment["SSH_PUTTY_SESSIONS"] = $@"Software\GlitchPipeTests\NoPutty-{new DirectoryInfo(Directory_).Name}";
+        info.Environment["SSH_SECURECRT_CONFIG"] = Path.Combine(Directory_, "securecrt-none");
         info.Environment["SSH_KEY_DIR"] = Path.Combine(Directory_, "keys");
         info.Environment["SSH_RECENT"] = Path.Combine(Directory_, "recent.json");
         info.Environment["SSH_RECENT_SESSIONS"] = Path.Combine(Directory_, "recent-sessions.json");
@@ -193,6 +195,8 @@ internal sealed class AppDriver : IAsyncDisposable
         // wants one passes a TestAgent's pipe.
         info.Environment["SSH_AUTH_SOCK"] = $@"\\.\pipe\fkshh-no-agent-{Guid.NewGuid():N}";
         info.Environment["SSH_CONFIG"] = Path.Combine(directory, "config");
+        info.Environment["SSH_PUTTY_SESSIONS"] = $@"Software\GlitchPipeTests\NoPutty-{new DirectoryInfo(directory).Name}";
+        info.Environment["SSH_SECURECRT_CONFIG"] = Path.Combine(directory, "securecrt-none");
         info.Environment["SSH_KEY_DIR"] = Path.Combine(directory, "keys");
         info.Environment["SSH_RECENT"] = Path.Combine(directory, "recent.json");
         info.Environment["SSH_RECENT_SESSIONS"] = Path.Combine(directory, "recent-sessions.json");
@@ -3123,6 +3127,7 @@ internal sealed class AppDriver : IAsyncDisposable
             await WaitAsync(() => Find("ConnectDialog") is null, TimeSpan.FromSeconds(10), "the dialog closed for the drawer");
         }
 
+        await WaitAsync(() => Find("DrawerButton") is not null, TimeSpan.FromSeconds(10), "the drawer button");
         for (int attempt = 0; attempt < 4; attempt++)
         {
             if (!IsShown("SessionDrawer"))

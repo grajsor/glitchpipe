@@ -29,7 +29,14 @@ public sealed record SessionTreeRow(
     string Folder,
     SavedSession? Session,
     int Count,
-    bool Expanded);
+    bool Expanded,
+    string Colour = "",
+    string FolderColour = "")
+{
+    public bool HasColour => Colour.Length > 0;
+
+    public bool HasFolderColour => FolderColour.Length > 0;
+}
 
 /// <summary>What a drop in the drawer does.</summary>
 public enum DropKind

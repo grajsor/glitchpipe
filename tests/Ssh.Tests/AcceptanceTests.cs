@@ -3103,6 +3103,119 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task Saved_commands_are_sent_from_the_tab_menu()
+    {
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 2,
+            sessions = new[]
+            {
+                new { name = "fixture", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", commands = "both = echo own-$((50+5))" },
+            },
+        }));
+        File.WriteAllText(Path.Combine(_directory, "settings.json"), JsonSerializer.Serialize(new
+        {
+            commands = "stamp = echo app-$((40+2))\nboth = echo app-both",
+        }));
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("fixture");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the first tab");
+        Term first = await app.ActiveTerminalAsync();
+        await app.OpenSavedInNewTabAsync("fixture");
+        await AppDriver.WaitAsync(() => app.Pills().Length == 2 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the second tab");
+        Term second = await app.ActiveTerminalAsync();
+        AppDriver.Click(app.Pills()[0]);
+        await AppDriver.WaitAsync(() => app.Pills()[0].Current.ItemStatus == "on", Short, "the first tab is active");
+
+        (IntPtr menu, _, _) = await TabMenuAsync(app);
+        AutomationElement parent = await app.WaitMenuItemAsync("Send Command", Short);
+        Assert.IsTrue(parent.Current.IsEnabled, $"Send Command is enabled; type={parent.Current.ControlType.ProgrammaticName}");
+        ((ExpandCollapsePattern)parent.GetCurrentPattern(ExpandCollapsePattern.Pattern)).Expand();
+        AutomationElement stampItem = await app.WaitMenuItemAsync("stamp", Short);
+        AutomationElement[] subItems = [.. parent.FindAll(TreeScope.Subtree, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.MenuItem)).Cast<AutomationElement>()];
+        string[] names = [.. subItems.Select(item => item.Current.Name).Where(name => name is "both" or "stamp" or "Edit Commands…")];
+        Assert.AreEqual("both, stamp, Edit Commands…", string.Join(", ", names), "the submenu's names and order");
+        AppDriver.Click(stampItem);
+        await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "the command menu closed");
+        await first.WaitForAsync("app-42");
+        await AppDriver.PauseAsync(1000); // a negative window: the second tab must not have received it
+        Assert.IsFalse(second.Text().Contains("app-42", StringComparison.Ordinal), "the second tab got nothing");
+
+        (menu, _, _) = await TabMenuAsync(app);
+        ((ExpandCollapsePattern)(await app.WaitMenuItemAsync("Send Command", Short)).GetCurrentPattern(ExpandCollapsePattern.Pattern)).Expand();
+        AppDriver.Click(await app.WaitMenuItemAsync("both", Short));
+        await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "the merged menu closed");
+        await first.WaitForAsync("own-55");
+
+        (menu, _, _) = await TabMenuAsync(app);
+        AppDriver.Click(await app.WaitMenuItemAsync("Send Input to All Tabs", Short));
+        (menu, _, _) = await TabMenuAsync(app);
+        ((ExpandCollapsePattern)(await app.WaitMenuItemAsync("Send Command", Short)).GetCurrentPattern(ExpandCollapsePattern.Pattern)).Expand();
+        AppDriver.Click(await app.WaitMenuItemAsync("stamp", Short));
+        await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "the broadcast menu closed");
+        await second.WaitForAsync("app-42");
+
+        (menu, _, _) = await TabMenuAsync(app);
+        AppDriver.Click(await app.WaitMenuItemAsync("Send Input to All Tabs", Short));
+        await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "the broadcast menu closed");
+        AppDriver.Click(app.Pills()[1]);
+        await second.RunAsync("exit");
+        await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), Short, "the second tab ended");
+        (menu, _, _) = await TabMenuAsync(app);
+        AutomationElement endedSend = await app.WaitMenuItemAsync("Send Command", Short);
+        Assert.IsTrue(endedSend.Current.IsEnabled == false, "Send Command is shown and not enabled");
+
+        AppDriver.Click(app.Pills()[0]);
+        (menu, _, _) = await TabMenuAsync(app);
+        ((ExpandCollapsePattern)(await app.WaitMenuItemAsync("Send Command", Short)).GetCurrentPattern(ExpandCollapsePattern.Pattern)).Expand();
+        AppDriver.Click(await app.WaitMenuItemAsync("Edit Commands…", Short));
+        await AppDriver.WaitAsync(() => app.Find("SettingsCommands") is not null && app.Get("SettingsCommands").Current.HasKeyboardFocus, Short, "Edit Commands opens Settings focused on commands");
+        Assert.IsTrue(((SelectionItemPattern)app.Get("SettingsPageCommands").GetCurrentPattern(SelectionItemPattern.Pattern)).Current.IsSelected, "the Commands page is selected");
+    }
+
+    [TestMethod]
+    public async Task A_jump_host_may_have_its_own_jump_host()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 2,
+            sessions = new object[]
+            {
+                new { name = "near", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+                new { name = "mid", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", jump = "near" },
+                new { name = "far", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", jump = "mid" },
+            },
+        }));
+
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("far");
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(30),
+            "the chain connects");
+        StringAssert.Contains(app.Text("StatusLine"), "via jump near → mid");
+        int connects = File.ReadAllLines(app.KeyTracePath).Count(line => line.Contains("ssh-connect", StringComparison.Ordinal));
+        Assert.AreEqual(3, connects, "one connection per hop and the target");
+        Assert.AreEqual(1, File.ReadAllLines(app.KnownHostsPath).Where(line => line.Trim().Length > 0).Count(), "the server's key is trusted once");
+        Term term = await app.ActiveTerminalAsync();
+        await term.RunAsync("echo chain-$((20*2))");
+        await term.WaitForAsync("chain-40");
+
+        // near now points at far: far → mid → near → far.
+        var root = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Path.Combine(_directory, "sessions.json")))!;
+        root["sessions"]!.AsArray().Single(row => row!["name"]!.GetValue<string>() == "near")!["jump"] = "far";
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), root.ToJsonString());
+        await app.OpenSavedInNewTabAsync("far");
+        await AppDriver.WaitAsync(
+            () => app.Pills().Length == 2 && app.Text("StatusLine").Contains("jump hosts loop: far → mid → near → far", StringComparison.Ordinal),
+            Short,
+            "the loop is refused in the second tab");
+        await AppDriver.PauseAsync(1000); // a negative window: no connection may be made for a refused chain
+        Assert.AreEqual(connects, File.ReadAllLines(app.KeyTracePath).Count(line => line.Contains("ssh-connect", StringComparison.Ordinal)), "the refused chain connects nothing");
+    }
+
+    [TestMethod]
     public async Task A_deleted_session_can_be_brought_back()
     {
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
@@ -4244,7 +4357,7 @@ public sealed partial class AcceptanceTests
             .Cast<AutomationElement>()
             .Select(item => item.Current.Name)];
         Assert.AreEqual(
-            "Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Log to File|Reset Screen and Scrollback|Duplicate Tab|Edit Session…|Send Input to All Tabs|Leave This Tab Out|Close Tab",
+            "Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Log to File|Reset Screen and Scrollback|Send Command|Duplicate Tab|Edit Session…|Send Input to All Tabs|Leave This Tab Out|Close Tab",
             string.Join('|', items),
             "a pill's menu is the tab menu");
         int separators = root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Separator)).Count;
@@ -4287,7 +4400,7 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
 
         (IntPtr menu, AutomationElement root, string[] items) = await TabMenuAsync(app);
-        Assert.AreEqual("Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Log to File|Reset Screen and Scrollback|Duplicate Tab|Edit Session…|Send Input to All Tabs|Leave This Tab Out|Close Tab|Settings|About", string.Join('|', items), "an SSH tab's items are the same in the same places");
+        Assert.AreEqual("Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Log to File|Reset Screen and Scrollback|Send Command|Duplicate Tab|Edit Session…|Send Input to All Tabs|Leave This Tab Out|Close Tab|Settings|About", string.Join('|', items), "an SSH tab's items are the same in the same places");
         Assert.IsFalse((await app.WaitMenuItemAsync("Copy", Short)).Current.IsEnabled, "Copy is greyed without a selection");
         Assert.IsFalse((await app.WaitMenuItemAsync("Leave This Tab Out", Short)).Current.IsEnabled, "leave-out is greyed while sending is off");
         string[] greyedBeforeSelection = ["Copy", "Leave This Tab Out"];
@@ -4305,7 +4418,7 @@ public sealed partial class AcceptanceTests
         (double x, double y) = page.CellCenter("MenuCopyWord", 3);
         await page.DoubleClickAsync(x, y);
         (menu, _, items) = await TabMenuAsync(app);
-        Assert.AreEqual("Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Log to File|Reset Screen and Scrollback|Duplicate Tab|Edit Session…|Send Input to All Tabs|Leave This Tab Out|Close Tab|Settings|About", string.Join('|', items), "a selection adds Copy");
+        Assert.AreEqual("Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Log to File|Reset Screen and Scrollback|Send Command|Duplicate Tab|Edit Session…|Send Input to All Tabs|Leave This Tab Out|Close Tab|Settings|About", string.Join('|', items), "a selection adds Copy");
         Assert.IsTrue((await app.WaitMenuItemAsync("Copy", Short)).Current.IsEnabled, "a selection enables Copy");
         await CloseTabMenuAsync(app, menu);
 
@@ -11272,9 +11385,16 @@ public sealed partial class AcceptanceTests
             }
 
             await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_PUTTY_SESSIONS"] = key });
-            await app.OpenImportAsync();
+            await AppDriver.WaitAsync(
+                () => app.IsShown("ConfirmText") && app.Text("ConfirmText") == "1 session found in PuTTY · import it?",
+                Short,
+                "the import notice");
+
+            Assert.IsTrue(app.FindButton("Import…") is not null, "the notice has one Import… button");
+            Assert.IsTrue(Ssh.App.WindowPlacement.Load(Path.Combine(_directory, "window.json"))!.ImportOffered, "the start remembers that it offered");
+            app.ConfirmYes();
             await AppDriver.WaitAsync(() => app.IsShown("ImportSourceCombo"), Short, "the import sheet");
-            app.SelectCombo("ImportSourceCombo", "PuTTY");
+            Assert.AreEqual("PuTTY", app.ComboSelection("ImportSourceCombo"), "the notice opened Import on its source");
             await AppDriver.WaitAsync(() => app.FindButton("Import 1 session") is not null, Short, "one ssh session");
             Assert.AreEqual(ToggleState.On, app.CheckBoxState("Import my web"));
             Assert.IsFalse(app.FindCheckBox("Import router")!.Current.IsEnabled, "telnet is refused");
@@ -11331,6 +11451,14 @@ public sealed partial class AcceptanceTests
             """);
 
         await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_SECURECRT_CONFIG"] = config });
+        await AppDriver.WaitAsync(
+            () => app.IsShown("ConfirmText") && app.Text("ConfirmText") == "3 sessions found in SecureCRT · import them?",
+            Short,
+            "the import notice");
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(() => !app.IsShown("ConfirmText"), Short, "Escape dismisses the notice");
+        Assert.IsFalse(app.IsShown("ImportSourceCombo"), "Escape imports nothing");
+
         await app.OpenImportAsync();
         await AppDriver.WaitAsync(() => app.IsShown("ImportSourceCombo"), Short, "the import sheet");
         app.SelectCombo("ImportSourceCombo", "SecureCRT");
@@ -13349,10 +13477,20 @@ public sealed partial class AcceptanceTests
     public async Task Edit_from_the_drawer_saves_through_the_form()
     {
         await using AppDriver app = await StartAsync();
-        File.WriteAllText(app.SessionsPath, OneSession("nas", "bmr", "key", "", "xterm-256color", "home"));
+        File.WriteAllText(app.SessionsPath, JsonSerializer.Serialize(new
+        {
+            version = 2,
+            sessions = new object[]
+            {
+                new { name = "nas", folder = "home", host = FixtureHost.Address, port = 2222, user = "bmr", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+                new { name = "other", folder = "home", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+            },
+        }));
 
         // Edit fills the form; the form's Save writes the changed fields.
         await app.EditSavedAsync("nas");
+        Assert.AreEqual("none", app.ComboSelection("FormColour"), "a saved session has no colour");
+        app.SelectCombo("FormColour", "red");
         app.SetValue("TargetField", "nas2.lan");
         app.SetValue("PortField", "2200");
         app.SetValue("UserField", "root");
@@ -13366,10 +13504,118 @@ public sealed partial class AcceptanceTests
             Assert.AreEqual("nas2.lan", row.GetProperty("host").GetString());
             Assert.AreEqual(2200, row.GetProperty("port").GetInt32());
             Assert.AreEqual("root", row.GetProperty("user").GetString());
+            Assert.AreEqual("red", row.GetProperty("colour").GetString(), "the colour is saved");
         }
+
+        await app.ShowDrawerAsync();
+        AutomationElement? nasRow = app.DrawerSessionRow("nas");
+        Assert.IsNotNull(nasRow, "the edited row");
+        AutomationElement? stripe = nasRow.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "DrawerRowColour"));
+        Assert.IsNotNull(stripe, "the drawer row has its colour");
+        Assert.AreEqual("red", stripe.Current.Name, "the drawer stripe is red");
+        AutomationElement? otherRow = app.DrawerSessionRow("other");
+        Assert.IsNotNull(otherRow, "the unedited row");
+        Assert.IsNull(otherRow.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "DrawerRowColour")), "an uncoloured row has no stripe");
+        await app.HideDrawerAsync();
+        await app.OpenSavedAsync("nas");
+        await AppDriver.WaitAsync(() => app.Find("TabColour") is not null, Short, "the pill's colour");
+        Assert.AreEqual("red", app.Get("TabColour").Current.Name, "the pill has a TabColour named red");
+        double scale = GetDpiForWindow(new IntPtr(app.Window.Current.NativeWindowHandle)) / 96.0;
+        Rect pill = app.Pills()[0].Current.BoundingRectangle;
+        Rect strip = app.Get("TabColour").Current.BoundingRectangle;
+        Assert.AreEqual(2 * scale, strip.Width, 1, "the mark is 2 wide");
+        Assert.AreEqual(14 * scale, strip.Height, 1, "the mark is 14 high");
+        Assert.IsTrue(pill.Contains(strip), $"the mark is inside its pill: {strip} in {pill}");
+        Rect pillTitle = app.Pills()[0].FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "TabTitleText")).Current.BoundingRectangle;
+        Assert.IsTrue(strip.Right <= pillTitle.Left, $"the mark is before the name: {strip} then {pillTitle}");
+
+        await app.OpenSavedInNewTabAsync("other");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the other tab");
+        AutomationElement otherPill = app.Pills()[1];
+        Assert.IsNull(otherPill.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "TabColour")), "an uncoloured session has no strip");
+
+        await app.ShowDrawerAsync();
+        await app.OpenContextMenuAsync(app.DrawerFolderRow("home")!);
+        AutomationElement colourMenu = await app.WaitMenuItemAsync("Colour", Short);
+        ((ExpandCollapsePattern)colourMenu.GetCurrentPattern(ExpandCollapsePattern.Pattern)).Expand();
+        AutomationElement blueItem = await app.WaitMenuItemAsync("blue", Short);
+        await AppDriver.WaitAsync(() => !blueItem.Current.IsOffscreen, Short, "the blue item is shown");
+        AppDriver.Click(blueItem);
+        await AppDriver.WaitAsync(
+            () => app.Pills()[1].FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "TabColour")) is { } mark && mark.Current.Name == "blue",
+            Short,
+            "a folder's colour reaches an open tab");
+        StringAssert.StartsWith(app.Text("StatusLine"), "connected");
+        Assert.AreEqual("blue", app.DrawerSessionRow("other")!.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "DrawerRowColour"))!.Current.Name, "the drawer row takes the folder's colour");
+        Assert.AreEqual("red", app.DrawerSessionRow("nas")!.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "DrawerRowColour"))!.Current.Name, "its own colour wins");
+        Assert.AreEqual("blue", app.DrawerFolderRow("home")!.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "DrawerFolderColour"))!.Current.Name, "the folder row shows its colour");
+
+        await app.HideDrawerAsync();
+        AppDriver.Click(app.Pills()[1]);
+        (IntPtr editMenu, _, _) = await TabMenuAsync(app);
+        AppDriver.Click(await app.WaitMenuItemAsync("Edit Session…", Short));
+        await AppDriver.WaitAsync(() => app.IsShown("FormColour"), Short, "the edit form");
+        app.SelectCombo("FormColour", "green");
+        app.Invoke("SaveSessionButton");
+        await AppDriver.WaitAsync(
+            () => app.Pills()[1].FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "TabColour")) is { } mark && mark.Current.Name == "green",
+            Short,
+            "the stripe follows the save");
+        StringAssert.StartsWith(app.Text("StatusLine"), "connected");
+        app.Invoke("CancelDialogButton");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the edit form closed");
+
+        await app.ShowDrawerAsync();
+        await app.OpenContextMenuAsync(app.DrawerFolderRow("home")!);
+        ((ExpandCollapsePattern)(await app.WaitMenuItemAsync("Colour", Short)).GetCurrentPattern(ExpandCollapsePattern.Pattern)).Expand();
+        AppDriver.Click(await app.WaitMenuItemAsync("none", Short));
+        await AppDriver.WaitAsync(
+            () => app.DrawerFolderRow("home")!.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "DrawerFolderColour")) is null,
+            Short,
+            "the folder has no colour again");
+
+        // A session's own menu sets its colour too: violet, then none.
+        await app.OpenContextMenuAsync(app.DrawerSessionRow("other")!);
+        ((ExpandCollapsePattern)(await app.WaitMenuItemAsync("Colour", Short)).GetCurrentPattern(ExpandCollapsePattern.Pattern)).Expand();
+        AppDriver.Click(await app.WaitMenuItemAsync("violet", Short));
+        await AppDriver.WaitAsync(
+            () => app.Pills()[1].FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "TabColour")) is { } mark && mark.Current.Name == "violet",
+            Short,
+            "the row menu's colour reaches the open tab");
+        using (JsonDocument coloured = JsonDocument.Parse(File.ReadAllText(app.SessionsPath)))
+        {
+            JsonElement otherRowJson = coloured.RootElement.GetProperty("sessions").EnumerateArray().Single(row => row.GetProperty("name").GetString() == "other");
+            Assert.AreEqual("violet", otherRowJson.GetProperty("colour").GetString(), "the row menu saves the colour");
+        }
+
+        await app.OpenContextMenuAsync(app.DrawerSessionRow("other")!);
+        ((ExpandCollapsePattern)(await app.WaitMenuItemAsync("Colour", Short)).GetCurrentPattern(ExpandCollapsePattern.Pattern)).Expand();
+        AppDriver.Click(await app.WaitMenuItemAsync("none", Short));
+        await AppDriver.WaitAsync(
+            () => app.Pills()[1].FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "TabColour")) is null,
+            Short,
+            "no colour leaves no mark");
+        await app.HideDrawerAsync();
+
+        AppDriver.Click(app.Pills()[0]);
+        AppDriver.Click(app.CloseTabButtons()[0]);
+        if (app.IsShown("ConfirmCancelButton"))
+        {
+            app.ConfirmYes();
+        }
+
+        await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "the first coloured tab closed");
+        AppDriver.Click(app.CloseTabButtons()[0]);
+        if (app.IsShown("ConfirmCancelButton"))
+        {
+            app.ConfirmYes();
+        }
+
+        await AppDriver.WaitAsync(() => app.Pills().Length == 0, Short, "the coloured tabs closed");
 
         // A bad port is refused and nothing is written.
         string before = File.ReadAllText(app.SessionsPath);
+        await app.ShowDrawerAsync();
         await app.EditSavedAsync("nas");
         app.SetValue("PortField", "0");
         app.Invoke("SaveSessionButton");

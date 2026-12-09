@@ -31,6 +31,7 @@
     <SolidColorBrush x:Key="OkBright" Color="#63E2A2" />
     <SolidColorBrush x:Key="OkBrightest" Color="#8DFFC6" />
     <SolidColorBrush x:Key="Bad" Color="#EF6B73" />
+    <SolidColorBrush x:Key="Violet" Color="#B58CFF" />
     <SolidColorBrush x:Key="Warn" Color="#E3B341" />
     <SolidColorBrush x:Key="WarnLine" Color="#5A4A1E" />
     <SolidColorBrush x:Key="OkLine" Color="#24503A" />
