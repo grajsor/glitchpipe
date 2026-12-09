@@ -225,6 +225,7 @@ public partial class MainWindow : Window
         _drawer.Open();
         SetDrawerOpen(true);
         _drawerContent.FocusFilter();
+        _drawer.TakeKeyboard(); // from a native terminal or remote desktop, which WPF's focus alone leaves with the keys
     }
 
     /// <summary>
@@ -246,6 +247,7 @@ public partial class MainWindow : Window
         _drawer.Open();
         SetDrawerOpen(true);
         _drawerContent.FocusFilter();
+        _drawer.TakeKeyboard(); // from a native terminal or remote desktop, which WPF's focus alone leaves with the keys
     }
 
     private void OpenSaved(SavedSession session)
@@ -1080,6 +1082,7 @@ public partial class MainWindow : Window
             _drawer.Open();
             SetDrawerOpen(true);
             _drawerContent.FocusFilter();
+            _drawer.TakeKeyboard(); // from a native terminal or remote desktop, which WPF's focus alone leaves with the keys
             return;
         }
 
@@ -1164,6 +1167,7 @@ public partial class MainWindow : Window
         _drawer.Open();
         SetDrawerOpen(true);
         _drawerContent.FocusFilter();
+        _drawer.TakeKeyboard(); // from a native terminal or remote desktop, which WPF's focus alone leaves with the keys
     }
 
     private void SelectTab(IAppTab view)
@@ -2493,6 +2497,7 @@ public partial class MainWindow : Window
             _drawer.Open();
             SetDrawerOpen(true);
             _drawerContent.FocusFilter();
+            _drawer.TakeKeyboard(); // from a native terminal or remote desktop, which WPF's focus alone leaves with the keys
         }
         finally
         {
@@ -2903,15 +2908,6 @@ public partial class MainWindow : Window
         {
             e.Handled = true;
             ConfirmCancel_Click(this, e);
-            return true;
-        }
-
-        // The drawer is open but the key came through the window: the keyboard
-        // stayed with the tab (seen when Shift+Tab opened it from a terminal).
-        if (!inForm && e.Key == Key.Escape && _drawer.IsOpen && !_drawerContent.IsKeyboardFocusWithin)
-        {
-            e.Handled = true;
-            CloseDrawer();
             return true;
         }
 
