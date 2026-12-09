@@ -928,8 +928,10 @@ connected · BUILD_VM_HOST · 12 ms
 ```
 
 The visible line leads with the host (and a non-default port): `connected ·
-BUILD_VM_HOST`, then warnings and details; a running log adds ` · logging`, and
-a tab receiving `Send Input to All Tabs` adds ` · input to N tabs` in `Warn`.
+BUILD_VM_HOST`, then warnings and details; a running log adds ` · logging`, a
+tab receiving `Send Input to All Tabs` adds ` · input to N tabs` in `Warn`, and
+a forwarded agent the server has used adds ` · agent used N×` once N is above
+zero.
 The tooltip and the UI Automation `HelpText` carry the algorithms, the full
 fingerprint, the terminal type, the grid and ` · logging to <path>`:
 `connected · BUILD_VM_HOST · mlkem768x25519-sha256 · … · ssh-ed25519
@@ -1055,7 +1057,10 @@ ellipsis, or `new folder in
 menu key) opens `Edit`, `Copy`, `Move`, `Rename`, `Delete`, a separator and
 `New Folder`. The progress row shares the key row's first 40 px, right-aligned,
 collapsed until a copy, then `<name> →
-<folder> · 61 % · 11 MB/s · 4 s left` with a `×` 8 px after it;
+<folder> · 61 % · 11 MB/s · 4 s left` with a `×` 8 px after it; a batch with a
+folder says `<name> → <folder> · file 12 · 1.2 GB so far · 11 MB/s` until its
+tree is listed, then the batch form
+`<name> → <folder> · file 37 of 412 · 1.2 GB of 3.4 GB · 2 min left`.
 `FilesProgress` carries the summary and its tooltip. The tab's pill is
 `files · <title>`; its badge says `copying`, `moving` or `deleting` (and
 `asks` while a question waits for the tab).

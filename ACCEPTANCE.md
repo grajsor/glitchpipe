@@ -31,8 +31,8 @@ never starts (a locked desktop, where posted mouse input does not reach the
 app) is skipped (Inconclusive, with the reason). Once a drag starts, it is
 checked in full. The drags are on the "By hand" list either way.
 
-The whole suite is 1,111 tests (862 unit and live, 232 acceptance, 17 Windows
-RDP); `-Full` runs the 232 acceptance ones.
+The whole suite is 1,112 tests (862 unit and live, 233 acceptance, 17 Windows
+RDP); `-Full` runs the 233 acceptance ones.
 
 Without `SSH_ACCEPTANCE=1` they are skipped, so a plain `dotnet test` never
 opens a window. Each test gets its own `known_hosts`, `sessions.json`,
@@ -100,6 +100,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | A forwarded agent signs for the server: `ssh-add -l` there lists the agent's key, and an `ssh` there logs in with it (`rsa-sha2-512`) | `LiveTests.A_forwarded_agent_signs_for_the_server` |
 | Without forwarding the server has no agent; a server that refuses it is reported; nothing reaches the agent; a forwarding gate starts closed and opens only on acceptance | `LiveTests.Without_forwarding_the_server_has_no_agent_and_a_refusal_is_reported`, `ForwardingGateTests.A_forwarding_gate_starts_closed_and_opens` |
 | `agent` in the form needs neither key nor password, connects with the agent's key and is saved; `forward agent` shows `agent forwarded` and the server sees the key | `The_agent_logs_in_without_a_key_file_or_password` |
+| A connected, forwarding tab shows ` · agent used N×` once the server has asked the agent to sign, in both the scoped and "every key" modes (a refused request counts too); a Duplicate shows the same count, and the line is rebuilt at most four times a second | `The_agent_logs_in_without_a_key_file_or_password`, `LiveTests.A_forwarded_agent_signs_for_the_server` |
 | X11: `xdpyinfo` on the server reaches the local X server with its cookie stripped; a wrong cookie never reaches it; a server with `X11Forwarding no` is reported | `LiveTests.X11_reaches_the_local_x_server_only_with_the_sessions_cookie`, with `FakeXServer` |
 | X11 displays parse; the gate passes only the session's cookie, in either byte order, and strips it | `X11Tests` |
 | A refused key switches to password and asks, like ssh(1) | `A_refused_key_asks_for_the_password_like_ssh` |
@@ -221,6 +222,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | The block and box-drawing glyphs reach their cell's edges at 100 %, 125 % and 150 % with whole-pixel shapes, shades carry 0.25/0.5/0.75 opacity, and every U+2500–256C/U+2580–2593 shape stays inside its cell | `BlockGlyphsTests.Blocks_and_lines_reach_their_cells_edges` |
 | A sessions file that does not load offers `Use Backup` when the backup loads; it keeps the bad file as `sessions.json.bad`, the backup becomes the file, and the message says so | `A_bad_sessions_file_offers_its_backup` |
 | Every save keeps the file before it as `sessions.json.bak`, and a file that did not load is never kept as the backup | `SavedSessionStoreTests.Every_save_keeps_the_file_before_it`, `SavedSessionStoreTests.A_backup_replaces_a_file_that_does_not_load` |
+| `sessions.json` is parsed once per path and again only when its size or time changes; every reader that only reads shares the result, while a write through any store is seen at the next read | `SavedSessionStoreTests.Version_2_round_trips_every_field` |
 | Full Screen on a connected RDP tab covers the monitor (window, remote surface, remote size rounded to 4), hides the header and status line, shows the 520 × 28 strip with title/status/pin/exit, exits back to the same bounds and remote size, survives a maximised round trip, is absent for an SSH tab, and closing in full screen saves the normal bounds and `Maximized`/`RdpStripPinned` | `Rdp_full_screen_covers_the_monitor_and_the_strip_leaves_it` |
 | Full screen leaves on minimise (back to the same bounds) and on the remote session ending (the ended card and its Reconnect, no strip) | `Rdp_full_screen_ends_with_the_tab` |
 | Full Screen on the Windows host resizes the remote desktop in place to the monitor (rounded to 4) and back, with no reconnect | `Full_screen_resizes_the_remote_desktop_to_the_monitor` |
@@ -292,6 +294,8 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | A typed copy from the command line puts `copying` on the pill too, and Ctrl+Shift+W asks `stop the copy and close …?`; Cancel keeps it | `Closing_during_a_typed_copy_asks` |
 | The file browser's rules: folders first, Windows names, sizes, time left, the copy pace, what a file tab does next, the window's close question | `FileRulesTests` |
 | A copied folder's bytes and changed times both ways, its 60 small files several at once and each whole; what is skipped (existing, Windows names, links, pipes); a planted `.shh-part` link is not followed; a cut or stopped copy leaves nothing; typing stays under 600 ms; a copy whose size is unknown reports at most once per 200 ms plus two | `A_folder_copies_both_ways`, `Copying_skips_what_it_must`, `A_planted_part_file_is_not_followed`, `A_cut_copy_leaves_no_whole_file`, `A_stopped_copy_leaves_nothing`, `Typing_stays_quick_during_a_copy` |
+| A batch with a folder counts its whole tree beside the copy and, once the listing ends, shows `file 37 of 412 · 1.2 GB of 3.4 GB · 2 min left`; the total never shows below what is copied (and then no time left), the number never passes the count, and the total arrives mid-copy both ways | `FileRulesTests.The_copy_line_counts_the_whole_batch`, `A_folder_copies_both_ways` |
+| Terminal reads are 32 KiB, so each read's string stays under the large-object threshold; the `cat` benchmark's plain and colour medians stay within 3 % of 64 KiB's and gen 2 collections fall from 34 to 1 | `Benchmarks.Terminal_this_app` (`SSH_BENCH=1`; measured, not part of the suite) |
 | SFTP on the tab's own connection: one `Connection from`, the borrowed client leaves it open, the server's folder lists with kinds and sizes, the files outlive the terminal, a server without SFTP and a full connection are refused, a junction is a link, and the top is the drives | `An_sftp_client_borrows_the_connection`, `The_server_side_lists_a_folder`, `Files_outlive_the_terminal`, `A_server_without_sftp_says_so`, `A_full_connection_refuses_files`, `LocalFilesTests` |
 | The command line and the panes agree: `cd` moves the server's pane and the prompt, the pane's folder moves the prompt, `lcd` moves this PC, a typed `put` copies and its row appears, Up+Enter copies again, `rm` removes the row, `exit` closes the tab | `The_command_line_and_the_panes_agree` |
 | The command line's keys: Tab completes `cd sub/`, F5 copies from it, Ctrl+Up goes to the pane last used and Ctrl+Down back, Ctrl+C drops the typed line | `The_command_lines_keys` |
@@ -325,7 +329,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 
 | Item | Test |
 |---|---|
-| Version 5 store: every field rule, the folders list (empty ones persist, unlisted/duplicate folders refused), v1–v4 migration with one backup each (a v4 file keeps the order it showed), an RDP round trip, SSH-only fields refused on RDP, create/move/delete folder in one write each, rename in one write, outside-change refusal, the 100 limit; a 1 MiB+ file and a `null` session are one-line errors; two stores saving at once leave one winner | `SavedSessionStoreTests`, `SessionValidationTests` |
+| Version 5 store: every field rule, the folders list (empty ones persist, unlisted/duplicate folders refused), v1–v4 migration with one backup each (a v4 file keeps the order it showed), an RDP round trip, SSH-only fields refused on RDP, create/move/delete folder in one write each, rename in one write, outside-change refusal, the 2,000 limit; an 8 MiB+ file and a `null` session are one-line errors; two stores saving at once leave one winner | `SavedSessionStoreTests`, `SessionValidationTests` |
 | A failed write leaves the old file and no temporary; two parallel writers leave one complete file; a lock held by another window gives up after its timeout with `another window is saving …`; a lock whose owner ended is taken over | `SafeFileTests` |
 | The drawer's rows and the filter come from the model: sessions without a folder first, the folders in the file's order with their counts, a filter over name, folder, host and user, collapsed folders opened by a match, drop targets | `SessionTreeTests` |
 | An RDP startup session connects in its own tab | `An_rdp_startup_session_connects_in_its_own_tab` |
@@ -339,7 +343,8 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | A folder's menu sorts its sessions A–Z and Z–A, ignoring case; the other rows keep their places | `A_folder_sorts_its_sessions_on_demand` |
 | A new session goes to the bottom of its folder | `A_new_session_goes_to_the_bottom` |
 | The form's key field lists `default` and the `id_*` files (not `.pub`); a picked key is saved; password auth forgets it | `Connect_form_key_field_lists_default_and_keys` |
-| Duplicate at 100 sessions says `100 saved sessions is the limit` in the drawer's message line | `Drawer_row_menu_acts` |
+| Duplicate at 2,000 sessions says `2,000 saved sessions is the limit` in the drawer's message line | `Drawer_row_menu_acts` |
+| With 2,000 saved sessions in 40 folders the drawer opens within 5 s, keeps at most 300 rows on screen, filters to `s1999` as one session row, refuses a duplicate with `2,000 saved sessions is the limit` without writing, deletes one (1,999), then duplicates again (2,000) | `Two_thousand_saved_sessions_open_and_filter` |
 | A click in the drawer's row menu or in the Settings drop-down keeps the drawer or the dialog open (they are popup windows of their own) | `Clicks_in_the_drawers_menus_and_the_cards_drop_downs_keep_them_open` |
 | The Forwards card opened right after a terminal double-click stays open (the app's own pick is ignored by origin); a press made after it opened closes it; the last close reason is readable | `A_card_opened_after_a_terminal_double_click_stays_open` |
 | The Forwards card opened 2 s after a terminal double-click stays open: the origin filter needs no timing window | `A_card_opened_after_a_terminal_double_click_stays_open` |
@@ -375,7 +380,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | PuTTY sessions: every setting mapped, defaults, `user@host`, other protocols refused, notes, escaped names and lists, the registry read | `PuttyImportTests`, `Import_from_putty` |
 | SecureCRT sessions: every setting, folders, the global key, `.pub` and `${…}` paths, a missing key's fallback, auth order, session firewall as jump host, RDP sessions with their settings/port/notes, refusals and notes | `SecureCrtImportTests`, `Import_from_securecrt` |
 | Export and import through the dialogs: jump note, passphrase rules, a wrong passphrase writes nothing, passwords land in Credential Manager, a second import is all `already saved`; the import `passwords` label sits in the label column; a Save As or Browse dialog opened from a sheet is above it | `Export_and_import_a_file_with_its_passwords` |
-| The import's 100 limit | `Import_limit_refuses_over_100` |
+| The import's 2,000 limit (the method keeps its old name) | `Import_limit_refuses_over_100` |
 | `settings.json` round-trips; a bad value is its default and the rest of the file is kept, a file that is not JSON means the defaults, and either way `LoadNotice` names what was not read and the file is copied to `settings.json.bad`; font, size and keepalive limits; only monospace families; the tab title, tab font and width default, round-trip as words, and an unknown one means the defaults; `keys` round-trips and a clashing `keys` loads the rest of the file with the default keys | `AppSettingsTests` |
 | Every command's default key (43 commands, unique names; the eight tab-menu commands have none); `keys` read with unknown names and unreadable keys dropped and a clash dropping every change; each rule's message (never, typing, a clash, another place's, a swap allowed, go to tab's modifiers, Backspace alone never); `Plus` and `Backspace` written and read; `none` read in any case and written, allowed for every command and clashing with nothing, never matching (Shift+Tab is no longer everywhere, a digit never goes to a tab) and shown as nothing | `KeyMapTests` |
 | The settings message after Save is on its own row: it does not overlap the form and sits above the action row | `Settings_card_keeps_its_actions_in_view` |
@@ -626,3 +631,13 @@ keep your own `known_hosts` untouched, start the exe with
       to replace it; the tunnel closes with the tab (`netstat -ano | findstr`).
 - [ ] **The look** against DESIGNGUIDE.md: header, pills and badges, the
       connection dialog, the empty state, the drawer, the Settings dialog and the sheets, the busy line.
+- [ ] **A folder copy of a real tree** of a few thousand files in each
+      direction: the progress line says `file N · <size> so far · <speed>` at
+      first, then `file N of M · <size> of <size> · <time> left` once the
+      listing ends, and the total never goes backwards.
+- [ ] **The drawer with a few hundred real sessions:** opening it, scrolling
+      to the end and typing a filter stay instant, and the rows under
+      `DrawerTree` stay bounded (the acceptance test checks 2,000).
+- [ ] **`agent used` during a real workload:** on a server with a forwarded
+      agent, run `git fetch` through the hop and watch the status line count
+      its signatures.
