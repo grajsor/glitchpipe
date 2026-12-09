@@ -2752,6 +2752,20 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Text("DrawerMessage") == "nas is back", Short, "the session is back");
         Assert.IsTrue(AppDriver.HasPasswordFor(_directory, target), "the password came back with it");
 
+        // A new folder is another write: it ends the offer, and a deleted
+        // session without a password is not brought back by a later Undo.
+        await app.DrawerMenuAsync("box", "Delete");
+        app.Invoke("DrawerQuestionYes");
+        await AppDriver.WaitAsync(() => app.Text("DrawerMessage") == "deleted box", Short, "box is deleted");
+        Assert.IsTrue(app.IsShown("DrawerUndo"), "box's delete offers Undo");
+        app.Invoke("DrawerNewFolder");
+        await AppDriver.WaitAsync(() => app.IsShown("DrawerNewFolderField"), Short, "the new-folder field");
+        app.SetValue("DrawerNewFolderField", "tmp");
+        await app.TypeIntoFocusAsync(string.Empty, enter: true);
+        await AppDriver.WaitAsync(() => app.DrawerFolderRow("tmp") is not null, Short, "the tmp folder");
+        Assert.IsFalse(app.IsShown("DrawerUndo"), "a new folder ends the offer");
+        Assert.IsNull(app.DrawerSessionRow("box"), "and box is not brought back");
+
         await app.DrawerMenuAsync("nas", "Delete");
         app.Invoke("DrawerQuestionYes");
         await AppDriver.WaitAsync(() => app.Text("DrawerMessage") == "deleted nas", Short, "deleted again");
@@ -2801,6 +2815,21 @@ public sealed partial class AcceptanceTests
             },
         }));
         File.WriteAllText(Path.Combine(_directory, "tabs.json"), """{"version":1,"tabs":[{"session":"one"},{"session":"two"}]}""");
+        var gone = new SavedSession
+        {
+            Name = "gone",
+            Host = FixtureHost.Address,
+            Port = 2222,
+            User = "sshtest",
+            Auth = SavedSessionAuth.Password,
+            Terminal = "xterm-256color",
+        };
+        string goneTarget = $"sshtest@{FixtureHost.Address}:2222";
+        AppDriver.SavePasswordFor(_directory, goneTarget, Password);
+        string windowPath = Path.Combine(_directory, "window.json");
+        WindowPlacement.Save(
+            new WindowPlacement(100, 100, 1280, 840, false) { ForgetAtStart = SavedSessionStore.ToJson(gone) },
+            windowPath);
         string crashDirectory = Path.Combine(_directory, "crash");
         Directory.CreateDirectory(crashDirectory);
         string report = Path.Combine(crashDirectory, "crash-20261209-101500.txt");
@@ -2826,6 +2855,8 @@ public sealed partial class AcceptanceTests
             }
 
             Assert.IsNull(app.Find("ConnectDialog"), "the start opens no empty form");
+            Assert.IsFalse(AppDriver.HasPasswordFor(_directory, goneTarget), "the pending removal is done");
+            Assert.IsNull(WindowPlacement.Load(windowPath)!.ForgetAtStart, "the removal is done once and not written back");
         }
 
         await using (AppDriver app = await StartAsync(env))

@@ -528,6 +528,7 @@ public partial class SessionDrawer : UserControl
             return;
         }
 
+        EndUndo();
         try
         {
             IReadOnlyList<SavedSession> updated = _store.RenameFolder(_sessions, old, name);
@@ -662,6 +663,7 @@ public partial class SessionDrawer : UserControl
             return;
         }
 
+        EndUndo();
         try
         {
             _ = _store.SaveFolders(folders);
@@ -694,6 +696,7 @@ public partial class SessionDrawer : UserControl
             return;
         }
 
+        EndUndo();
         try
         {
             _ = _store.SaveFolders(sorted);
@@ -789,6 +792,7 @@ public partial class SessionDrawer : UserControl
     /// <summary>Move to, the keyboard path for a drag: one write, and the row follows the session.</summary>
     private void MoveSession(SavedSession session, string folder)
     {
+        EndUndo();
         IReadOnlyList<SavedSession> updated;
         try
         {
@@ -1065,6 +1069,7 @@ public partial class SessionDrawer : UserControl
     /// <summary>One write of the whole list; false shows why in the message line.</summary>
     private bool Write(IReadOnlyList<SavedSession> sessions)
     {
+        EndUndo();
         try
         {
             _store.Save(sessions);
@@ -1140,7 +1145,11 @@ public partial class SessionDrawer : UserControl
 
         try
         {
-            SavedPasswords.ForgetUnused(SavedPasswords.CredentialTargetOf(session), _sessions);
+            if (session.Auth == SavedSessionAuth.Password)
+            {
+                SavedPasswords.ForgetUnused(SavedPasswords.CredentialTargetOf(session), _sessions);
+            }
+
             SavedPasswords.ForgetUnusedProxy(session, _sessions);
         }
         catch (Win32Exception ex)

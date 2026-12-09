@@ -2152,7 +2152,11 @@ public partial class MainWindow : Window
             {
                 try
                 {
-                    SavedPasswords.ForgetUnused(SavedPasswords.CredentialTargetOf(pendingDelete), stored.Sessions);
+                    if (pendingDelete.Auth == SavedSessionAuth.Password)
+                    {
+                        SavedPasswords.ForgetUnused(SavedPasswords.CredentialTargetOf(pendingDelete), stored.Sessions);
+                    }
+
                     SavedPasswords.ForgetUnusedProxy(pendingDelete, stored.Sessions);
                 }
                 catch (System.ComponentModel.Win32Exception)
@@ -2183,7 +2187,8 @@ public partial class MainWindow : Window
         _crashNoticed = name;
         try
         {
-            WindowPlacement.Save((placement ?? WindowPlacement.FromWindow(this)) with { CrashNoticed = name });
+            WindowPlacement current = WindowPlacement.Load() ?? placement ?? WindowPlacement.FromWindow(this);
+            WindowPlacement.Save(current with { CrashNoticed = name });
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -3131,11 +3136,14 @@ public partial class MainWindow : Window
         RecordTabs();
         try
         {
+            WindowPlacement current = WindowPlacement.Load() ?? WindowPlacement.FromWindow(this);
             WindowPlacement.Save(WindowPlacement.FromWindow(this) with
             {
                 CrashNoticed = _crashNoticed,
                 // Another build's window may have shown it meanwhile.
-                RdpClipboardNoticed = _rdpClipboardNoticed || WindowPlacement.Load()?.RdpClipboardNoticed == true,
+                RdpClipboardNoticed = _rdpClipboardNoticed || current.RdpClipboardNoticed,
+                ForgetAtStart = current.ForgetAtStart,
+                RdpStripPinned = current.RdpStripPinned,
             });
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
