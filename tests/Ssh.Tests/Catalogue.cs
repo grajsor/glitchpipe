@@ -33,7 +33,7 @@ public sealed class Catalogue
             new { name = "home.host.test ++ home-PC (office)", folder = "home", host = "home.host.test", port = 22, user = "bmr", auth = "key" },
             new { name = "198.51.100.22 ++ nas-storage", folder = "home", host = "198.51.100.22", port = 22, user = "admin", auth = "password" },
             new { name = "pi5.local", folder = "home", host = "pi5.local", port = 22, user = "pi", auth = "key" },
-            new { name = "ARM-Oracle ARKO", folder = "work", host = "10.0.0.1", port = 2222, user = "opc", auth = "key", keyPath = "~/.ssh/id_ed25519" },
+            new { name = "ARM-Oracle ARKO", folder = "work", host = "10.0.0.1", port = 2222, user = "opc", auth = "key", keyPath = "~/.ssh/id_ed25519", colour = "red" },
             new { name = "winvm", folder = "work", host = "RDP_VM_HOST", port = 3389, user = "test", auth = "password", protocol = "rdp" },
             new { name = "ask-user", folder = "work", host = "192.0.2.3", port = 22, user = "", askUser = true, auth = "password" },
         },
@@ -114,6 +114,7 @@ public sealed class Catalogue
                 ("SettingsPageConnections", "06-settings-connections"),
                 ("SettingsPageFiles", "06-settings-files"),
                 ("SettingsPageStartup", "06-settings-startup"),
+                ("SettingsPageCommands", "06-settings-commands"),
             })
             {
                 app.Invoke(page);

@@ -195,7 +195,6 @@ public sealed record SavedSession
     /// asking. A password session needs its saved password; a user to ask for
     /// cannot be asked on the way.
     /// </summary>
-    /// <summary>This session as a jump host, with its own jump hosts as <see cref="JumpHost.Via"/>.</summary>
     public bool TryAsJump(out JumpHost? jump, out string error)
     {
         jump = null;
@@ -205,12 +204,9 @@ public sealed record SavedSession
             return false;
         }
 
-        if (!TryBuildVia([this], Name, Jump, out JumpHost? via, out error))
-        {
-            return false;
-        }
-
-        jump = new JumpHost(Name, Target, AuthAsJump(), via);
+        // This session alone, as one hop: its own jump hosts need the saved
+        // sessions, which the other overload takes.
+        jump = new JumpHost(Name, Target, AuthAsJump());
         error = string.Empty;
         return true;
     }

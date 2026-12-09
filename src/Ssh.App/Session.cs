@@ -1036,7 +1036,13 @@ public sealed partial class Session : IAsyncDisposable
         _client = client;
         SshClient? jumpClient = _jumpClient;
         List<PrivateKeyFile>? jumpKeys = _jumpKeys;
-        _shared = new SharedClient(client, () => DisposeConnection(client, jumpClient, jumpKeys, keyFiles));
+        // A chain's earlier hops go with the connection too, after the last one.
+        List<(SshClient Client, List<PrivateKeyFile> Keys)> earlierHops = [.. _jumpLinks.Where(link => !ReferenceEquals(link.Client, jumpClient))];
+        _shared = new SharedClient(client, () =>
+        {
+            DisposeConnection(client, jumpClient, jumpKeys, keyFiles);
+            DisposeHops(earlierHops);
+        });
         _shell = shell;
         Host = host;
         Port = port;
@@ -1184,6 +1190,24 @@ public sealed partial class Session : IAsyncDisposable
                 : ex is SshException
                     ? "the server allows no more channels on this connection"
                     : "the connection is gone";
+
+    /// <summary>A jump chain's earlier hops, closed last first.</summary>
+    private static void DisposeHops(List<(SshClient Client, List<PrivateKeyFile> Keys)> hops)
+    {
+        for (int i = hops.Count - 1; i >= 0; i--)
+        {
+            try
+            {
+                hops[i].Client.Dispose();
+            }
+            catch (Exception ex) when (ex is SshException or SocketException or ObjectDisposedException or IOException or InvalidOperationException)
+            {
+                // Shutdown best effort.
+            }
+
+            DisposeKeys(hops[i].Keys);
+        }
+    }
 
     /// <summary>The last session on a connection: the client, the jump host and the keys go with it.</summary>
     private static void DisposeConnection(
@@ -1361,6 +1385,7 @@ public sealed partial class Session : IAsyncDisposable
         List<PrivateKeyFile>? keyFiles;
         SshClient? jump;
         List<PrivateKeyFile>? jumpKeys;
+        List<(SshClient Client, List<PrivateKeyFile> Keys)> earlierHops;
         lock (_gate)
         {
             shell = _shell;
@@ -1368,6 +1393,11 @@ public sealed partial class Session : IAsyncDisposable
             keyFiles = _keyFiles;
             jump = _jumpClient;
             jumpKeys = _jumpKeys;
+
+            // The hops before the last one (a chain): closed after it, last first.
+            earlierHops = [.. _jumpLinks.Where(link => !ReferenceEquals(link.Client, jump))];
+            _jumpLinks.Clear();
+            _jumpNames.Clear();
             _shell = null;
             _client = null;
             _keyFiles = null;
@@ -1398,6 +1428,7 @@ public sealed partial class Session : IAsyncDisposable
             else
             {
                 DisposeConnection(client, jump, jumpKeys, keyFiles);
+                DisposeHops(earlierHops);
             }
         });
 

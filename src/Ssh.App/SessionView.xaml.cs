@@ -1901,9 +1901,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _askedField = null;
         PasswordField.Clear();
         SetLinkedSession(session);
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ColourName)));
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ColourBrush)));
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasColour)));
         RecordChanged?.Invoke();
         _titleUser = SavedSession.EffectiveUserOf(session.User, session.AskUser);
         _titleHost = session.Host;

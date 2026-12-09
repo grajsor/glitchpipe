@@ -594,8 +594,22 @@ target, never the tunnel's `127.0.0.1` port.
   from GlitchPipe's own process (the SSH client and the RDP control); another
   program or another user on this PC is refused before anything reaches the
   jump host (fkshh.15).
-- **One hop.** The jump session's own jump host, proxy and advanced options
-  are not used; its target, user and auth are.
+- **A chain.** The jump session's own jump host is followed: opening `far`
+  (jump `mid`, whose jump is `near`) connects to `near`, through it to `mid`,
+  through that to `far`. Each hop is its own saved session: its target, user
+  and auth, its own host-key check under its own name and port, and its own
+  questions, asked nearest first. A hop's proxy and advanced options are not
+  used; the proxy setting applies to the first connection only. At most four
+  jump hosts in a chain: a fifth is refused at open with `jump hosts: at
+  most 4 in a chain (far → d → c → b → a → …)`. A loop is refused at open
+  with `jump hosts loop: far → mid → near → far`. The status line names the
+  chain, `via jump near → mid`. Every hop's connection is closed with the
+  tab, the last one first; tabs that share a connection (Duplicate) keep the
+  chain until the last of them closes. An RDP session through a jump host
+  uses the same chain; its certificate pin stays keyed by the hop it names.
+  From `~/.ssh/config`, `ProxyJump a,b` is imported as jump `b` when each
+  name is a plain alias of the file and each one's own `ProxyJump` is the
+  name before it; otherwise it stays a note.
 - **The jump host's own login asks in the tab,** before the target's: its
   lines come first, with its own host, in the terminal for an SSH target (and
   in the RDP dialog for an RDP target). A key without a passphrase, the agent,

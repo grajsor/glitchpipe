@@ -110,6 +110,10 @@ public partial class SessionDrawer : UserControl
         {
             SetMessage($"saved sessions could not be read · {_error}", "Bad");
         }
+
+        // Whatever changed the file (a move, a rename, a delete, a colour):
+        // the open tabs take their colour again.
+        AnnounceSessionsChanged();
     }
 
     /// <summary>A sheet or an action left a line for the drawer's message line.</summary>
@@ -481,7 +485,6 @@ public partial class SessionDrawer : UserControl
             }
 
             Reload();
-            AnnounceSessionsChanged();
         }
     }
 
