@@ -7269,10 +7269,20 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private Thickness _rdpCardPadding;
     private Thickness _rdpCardBorder;
     private Thickness _rdpCardMargin;
+    private GridLength _statusRowHeight;
 
     internal void SetFullScreen(bool on)
     {
-        StatusBar.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
+        if (on)
+        {
+            _statusRowHeight = Surface.RowDefinitions[1].Height;
+            Surface.RowDefinitions[1].Height = new GridLength(0);
+        }
+        else
+        {
+            Surface.RowDefinitions[1].Height = _statusRowHeight;
+        }
+
         if (on)
         {
             _rdpCardPadding = RdpCard.Padding;
