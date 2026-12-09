@@ -525,6 +525,8 @@ internal sealed class AppDriver : IAsyncDisposable
         ["BellToneHint"] = "SettingsPageTerminal",
         ["BellLengthField"] = "SettingsPageTerminal",
         ["PlayBellToneButton"] = "SettingsPageTerminal",
+        ["LogFolderField"] = "SettingsPageTerminal",
+        ["LogKeepDaysField"] = "SettingsPageTerminal",
         ["KeepAliveDefaultField"] = "SettingsPageConnections",
         ["CompressionDefaultCombo"] = "SettingsPageConnections",
         ["WakeProgramField"] = "SettingsPageConnections",

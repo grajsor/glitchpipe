@@ -45,6 +45,7 @@ public partial class App : Application, IDisposable
             args.SetObserved();
         };
         AppSettings settings = AppSettings.Load();
+        _ = LogSweep.SweepAsync(settings.EffectiveLogFolder, settings.LogKeepDays);
         settings.ApplyInterfaceFont();
         settings.ApplyTabFont();
 

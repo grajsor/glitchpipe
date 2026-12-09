@@ -776,7 +776,9 @@ wider than the connection form; the page keeps the form's 144 + 500 grid and
 its styles, so its labels and values line up with the form's. Only the chosen
 page shows: Appearance (the rows above), Terminal (`COPY AND PASTE`,
 `SCROLLBACK`, `BELL`, `LOGS`; `BELL` is `bell`, then `tone` (72 px, `Hz`) with
-a `Play` button 8 px after the hint, then `length` (72 px, `ms`)), Connections (`DEFAULTS`, `WAKE`, `AGENT FORWARDING`),
+a `Play` button 8 px after the hint, then `length` (72 px, `ms`); `LOGS` is
+the log folder with its note, `timestamp each line`, then `keep logs` (60 px,
+`days · 0 keeps them all` 8 px after it)), Connections (`DEFAULTS`, `WAKE`, `AGENT FORWARDING`),
 Files (the editor), Startup (`CONNECT AT STARTUP`: the `order` list in the
 drawer's row look with Up, Down and Remove under it, then the `add` row, then
 `reopen the tabs from last time` as a `FormCheck`) and Keyboard. The

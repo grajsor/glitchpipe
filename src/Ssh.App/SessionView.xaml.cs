@@ -7047,6 +7047,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             $"== {session.User}@{session.Host}:{session.Port} · started {DateTime.Now:yyyy-MM-dd HH:mm:ss} ==");
         try
         {
+            _ = LogSweep.SweepAsync(AppSettings.Current.EffectiveLogFolder, AppSettings.Current.LogKeepDays);
             SessionLog log = SessionLog.Start(
                 AppSettings.Current.EffectiveLogFolder, name, header, AppSettings.Current.LogTimestamps);
             log.Failed += reason => Dispatcher.BeginInvoke(DispatcherPriority.Normal, () =>

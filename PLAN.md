@@ -1046,7 +1046,9 @@ same second getting `-2`, `-3` and so on. Its first line is
 reads it: escape sequences and C0 controls except tab and line feed removed,
 CR removed, UTF-8 without a BOM; with `logTimestamps` each line starts with
 the time its first character arrived. Flushes when no text has come for a
-second. RDP and file tabs never log.
+second. At 100 MB a log ends with `== continued in <file> ==` and a new file
+starts, named as a new log is, whose second line is
+`== continued from <file> ==` before the output. RDP and file tabs never log.
 
 **Loading and saving:**
 
@@ -1517,6 +1519,7 @@ to `%APPDATA%\ssh\settings.json`:
 | `bellToneMilliseconds` | 120 | its length, 20–1000 ms; a bell rings at most once per 500 ms or once per tone, whichever is longer |
 | `logFolder` | (empty) | where session logs are written; empty is `Documents\GlitchPipe logs`, made at the first log; a wrong-typed value reads as empty and the rest of the file is kept; a character Windows cannot use is refused on save |
 | `logTimestamps` | false | whether each log line starts with the time its first character arrived |
+| `logKeepDays` | 0 | logs older than this many days are moved to the Recycle Bin when the app starts and when a log starts; 0 keeps them all; only `.log` files whose first line is the app's own log header, and only in a folder on a local fixed disk: elsewhere (a network share, a removable disk) there is no Recycle Bin, so nothing is removed |
 | `reopenTabs` | false | reopen the tabs recorded in `tabs.json` after the startup sessions (3.6); the file is kept either way |
 | `keys` | (empty) | the Keyboard page's changed keys only, setting name → key, e.g. `{ "closeTab": "Ctrl+Shift+Q" }`, so a default changed later still reaches everyone who did not change it; a key is written `Ctrl+Alt+Shift+Key` in that order (a digit as `1`, `Plus` and `Minus` for the main row's, `Enter`, `PageUp`/`PageDown`, `Backspace`, else WPF's key name; go to tab's is modifiers only, `Alt`; `none` is no key); an unknown name or an unreadable key is dropped, keys that still break a rule together are all dropped, and the rest of the file loads; a refused key on save says `keys: <the page's message>` |
 | `keepAliveSeconds` | 30 | 0–3600, 0 off |

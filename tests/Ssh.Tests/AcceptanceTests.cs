@@ -6261,6 +6261,24 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task Old_logs_are_removed_at_start()
+    {
+        string logs = Path.Combine(_directory, "logs");
+        Directory.CreateDirectory(logs);
+        string oldApp = Path.Combine(logs, "old-app.log");
+        string oldOther = Path.Combine(logs, "old-other.log");
+        File.WriteAllText(oldApp, "== sshtest@127.0.0.1:2222 · started 2020-01-01 00:00:00 ==\nold\n");
+        File.WriteAllText(oldOther, "hello\n");
+        DateTime tenDaysAgo = DateTime.UtcNow.AddDays(-10);
+        File.SetLastWriteTimeUtc(oldApp, tenDaysAgo);
+        File.SetLastWriteTimeUtc(oldOther, tenDaysAgo);
+        File.WriteAllText(Path.Combine(_directory, "settings.json"), JsonSerializer.Serialize(new { logFolder = logs, logKeepDays = 7 }));
+        await using AppDriver app = await StartAsync();
+        await AppDriver.WaitAsync(() => !File.Exists(oldApp), TimeSpan.FromSeconds(10), "the old app log is removed at start");
+        Assert.IsTrue(File.Exists(oldOther), "a file the app did not write stays");
+    }
+
+    [TestMethod]
     public async Task A_session_logs_its_output_to_a_file()
     {
         string logs = Path.Combine(_directory, "logs");

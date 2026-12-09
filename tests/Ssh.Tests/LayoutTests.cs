@@ -634,7 +634,7 @@ public sealed class LayoutTests
             "SettingsDialog",
             "BellCombo", "BellToneField", "BellLengthField", "WordDelimitersField", "ClickDriftField", "RightClickPastesCheck",
             "EditMultiLinePasteCheck", "ServerSetsClipboardCheck", "ScrollbackLinesField", "ScrollToBottomOnInputCheck",
-            "LogFolderField", "LogTimestampsCheck");
+            "LogFolderField", "LogKeepDaysField", "LogTimestampsCheck");
         AssertSameWidth(app, Choice, "BellCombo");
         AssertSameWidth(app, Number, "ClickDriftField", "ScrollbackLinesField", "BellToneField", "BellLengthField");
         AssertSameWidth(app, ValueColumn, "LogFolderField");
@@ -662,6 +662,11 @@ public sealed class LayoutTests
             Bounds(app, "ServerSetsClipboardCheck").Top - Bounds(app, "EditMultiLinePasteCheck").Top,
             scale,
             "the clipboard checkbox is a checkbox row below the paste one");
+        Assert.AreEqual(
+            CheckRow * scale,
+            Bounds(app, "LogKeepDaysField").Top - Bounds(app, "LogTimestampsCheck").Top,
+            scale,
+            "keep logs is a row below the timestamps checkbox");
         AssertLabelsNotClipped(app, "Cascadia Mono", "SettingsDialog", "WordDelimitersField", minLabels: 6);
 
         // Connections

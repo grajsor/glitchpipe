@@ -31,8 +31,8 @@ never starts (a locked desktop, where posted mouse input does not reach the
 app) is skipped (Inconclusive, with the reason). Once a drag starts, it is
 checked in full. The drags are on the "By hand" list either way.
 
-The whole suite is 1,085 tests (849 unit and live, 221 acceptance, 15 Windows
-RDP); `-Full` runs the 221 acceptance ones.
+The whole suite is 1,088 tests (851 unit and live, 222 acceptance, 15 Windows
+RDP); `-Full` runs the 222 acceptance ones.
 
 Without `SSH_ACCEPTANCE=1` they are skipped, so a plain `dotnet test` never
 opens a window. Each test gets its own `known_hosts`, `sessions.json`,
@@ -172,6 +172,9 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | A new default terminal size reaches a connected tab at once; a session's own size wins; the interface font is applied in place; a size of 99 is refused; `Ctrl`+wheel zooms | `Fonts_follow_the_settings_the_session_and_ctrl_wheel` |
 | The cursor's shape (block, underline, bar) and blink are settings; Apply changes a connected tab at once: a bar is a thin line at the cell's left, an underline a line at its bottom, steady with blink off; the two rows sit inside the card on the value column; a cursor reset from the server (ESC [ 0 q) brings back the setting's cursor | `The_cursor_follows_its_setting`, `TerminalBridgeTests.A_cursor_reset_brings_back_the_settings_cursor` |
 | A session marked `log`, or `Log to File` ticked on a connected SSH tab, writes one plain-text file per connection in the log folder, with the login header and the stop line; escape sequences and controls are gone, a second log is a second file, an unmarked session writes none | `A_session_logs_its_output_to_a_file`, `LogTextTests.Logs_are_plain_text_with_optional_timestamps` |
+| A log that reaches its size ends with `== continued in <file> ==` and continues in a new file whose header is followed by `== continued from <file> ==`; the output lines are whole and in order, and the last file ends with the stop line | `SessionLogTests.A_full_log_continues_in_a_new_file` |
+| Only the app's own `.log` files older than `logKeepDays` are old enough to go, never another program's file, a non-`.log`, a subfolder's, or anything on a UNC path; 0 keeps them all | `SessionLogTests.Only_this_apps_old_logs_are_removed` |
+| At start an old app log in the configured log folder is moved to the Recycle Bin, and a file the app did not write stays | `Old_logs_are_removed_at_start` |
 | With `reopenTabs` on, the tabs left at close come back after the startup sessions in their order, each session once (a duplicate's second shell is not a tab), the right-most is active and all connect; with it off only the startup tabs open | `The_last_tabs_reopen_when_asked` |
 | With `Send Input to All Tabs` on, typing in one connected SSH tab reaches every other one not left out (pastes through each tab's own filter), a left-out tab gets nothing, mouse/focus reports and the terminal's own answers stay home, the pills show the input mark and the status ` · input to N tabs`; leaving it out and turning sending off stop it | `Typed_input_goes_to_every_tab_not_left_out`, `TerminalBridgeTests.Only_typed_input_is_user_input` |
 | The connected SSH status line leads with the host (and port when not 22) and keeps warnings and details; its HelpText carries the kex, cipher, full fingerprint, terminal type and grid, and trims with `…` at the smallest window | `Host_key_prompt_and_every_key_type`, `Minimum_window_fits_the_connect_row_and_status_line` |

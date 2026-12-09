@@ -189,6 +189,7 @@ public partial class SettingsPage : UserControl
         ServerSetsClipboardCheck.IsChecked = settings.ServerSetsClipboard;
         LogFolderField.Text = settings.LogFolder;
         LogTimestampsCheck.IsChecked = settings.LogTimestamps;
+        LogKeepDaysField.Text = settings.LogKeepDays.ToString(CultureInfo.InvariantCulture);
         ReopenTabsCheck.IsChecked = settings.ReopenTabs;
         foreach (KeyRow row in _keyRows)
         {
@@ -315,6 +316,9 @@ public partial class SettingsPage : UserControl
             CursorBlink = CursorBlinkCheck.IsChecked == true,
             LogFolder = LogFolderField.Text.Trim(),
             LogTimestamps = LogTimestampsCheck.IsChecked == true,
+            LogKeepDays = int.TryParse(LogKeepDaysField.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int keepDays)
+                ? keepDays
+                : -1,
             ReopenTabs = ReopenTabsCheck.IsChecked == true,
             Keys = new KeyList(new KeyMap(ChangedKeys()).Write()),
         };
@@ -328,6 +332,7 @@ public partial class SettingsPage : UserControl
                 : error.StartsWith("bell tone", StringComparison.Ordinal) ? BellToneField
                 : error.StartsWith("bell length", StringComparison.Ordinal) ? BellLengthField
                 : error.StartsWith("log folder", StringComparison.Ordinal) ? LogFolderField
+                : error.StartsWith("keep logs", StringComparison.Ordinal) ? LogKeepDaysField
                 : error.StartsWith("keys", StringComparison.Ordinal) ? _keyRows[0].Field
                 : TerminalFontSizeField;
             ShowPageOf(field);

@@ -343,6 +343,20 @@
                                       Style="{StaticResource FormCheck}"
                                       Content="timestamp each line"
                                       automation:AutomationProperties.AutomationId="LogTimestampsCheck" />
+                            <DockPanel Style="{StaticResource FormRow}">
+                                <TextBlock Text="keep logs" Style="{StaticResource FormLabel}" />
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBox x:Name="LogKeepDaysField"
+                                             Width="60"
+                                             HorizontalAlignment="Left"
+                                             ToolTip="logs older than this many days are moved to the Recycle Bin when the app starts and when a log starts; 0 keeps them all"
+                                             automation:AutomationProperties.Name="Keep logs, days"
+                                             automation:AutomationProperties.AutomationId="LogKeepDaysField" />
+                                    <TextBlock Text="days · 0 keeps them all"
+                                               Style="{StaticResource FieldHint}"
+                                               Margin="8,0,0,0" />
+                                </StackPanel>
+                            </DockPanel>
                         </StackPanel>
 
                         <StackPanel x:Name="PageConnections"
