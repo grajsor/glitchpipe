@@ -1106,6 +1106,8 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
             catch
             {
                 // The server side failed: the part is what a later attempt continues.
+                // Closed before it is stamped, so the close cannot move its time.
+                partStream.Dispose();
                 KeepPart(part, before?.Changed);
                 throw;
             }
@@ -1122,6 +1124,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
                     }
                     catch
                     {
+                        partStream.Dispose();
                         KeepPart(part, before?.Changed);
                         throw;
                     }
