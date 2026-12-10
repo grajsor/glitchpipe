@@ -1417,12 +1417,14 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
         ConfirmingProgress progress = ProgressFor(entry.Name, toFolder, entry.Size, work);
         (long Size, DateTime Changed)? local = LocalSource(localPath);
         bool continued = false;
-        if (local is { } source && _continued.TryGet(destination, out (long Size, DateTime Changed, long PartLength) remembered) &&
-            remembered.Size == source.Size && remembered.Changed == source.Changed)
+        (long Size, DateTime Changed, long PartLength) remembered = default;
+        bool rememberedPart = local is { } source && _continued.TryGet(destination, out remembered) &&
+            remembered.Size == source.Size && remembered.Changed == source.Changed;
+        if (rememberedPart)
         {
             try
             {
-                continued = await ContinueUploadAsync(localPath, part, source.Size, remembered.PartLength, progress).ConfigureAwait(false);
+                continued = await ContinueUploadAsync(localPath, part, local!.Value.Size, remembered.PartLength, progress).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is not (IOException or UnauthorizedAccessException))
             {
@@ -1434,7 +1436,14 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
         if (!continued)
         {
             _continued.Forget(destination);
-            await DeleteRemoteFileAsync(part).ConfigureAwait(false);
+            if (rememberedPart)
+            {
+                // Starting over from a part a failed attempt left: remove it first,
+                // so the new upload creates the name afresh (2026-12-10). A plain
+                // new file keeps its four requests and needs no delete.
+                await DeleteRemoteFileAsync(part).ConfigureAwait(false);
+            }
+
             try
             {
                 // Created new: a stale part (a planted link included) is deleted and the
