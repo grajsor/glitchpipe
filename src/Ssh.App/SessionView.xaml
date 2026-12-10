@@ -660,6 +660,7 @@
                                                automation:AutomationProperties.AutomationId="PasteBoxTitle" />
                                     <TextBox x:Name="PasteBoxText"
                                              VerticalContentAlignment="Stretch"
+                                             VerticalScrollBarVisibility="Auto"
                                              AcceptsReturn="True"
                                              AcceptsTab="True"
                                              TextWrapping="Wrap"

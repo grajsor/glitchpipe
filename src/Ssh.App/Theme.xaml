@@ -635,13 +635,29 @@
                                       VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
                                       Focusable="False"
                                       HorizontalScrollBarVisibility="Hidden"
-                                      VerticalScrollBarVisibility="Hidden">
+                                      VerticalScrollBarVisibility="{TemplateBinding VerticalScrollBarVisibility}">
                             <!-- Just the content: the stock template keeps a row for the (hidden) horizontal bar, which made fields ~8 px taller than combos and buttons. -->
                             <ScrollViewer.Template>
                                 <ControlTemplate TargetType="ScrollViewer">
                                     <!-- Named and bound as in the stock template: without CanContentScroll a box of several
-                                         lines never scrolled, and text ran on under its bottom edge (the user, 2026-12-10). -->
-                                    <ScrollContentPresenter x:Name="PART_ScrollContentPresenter" CanContentScroll="{TemplateBinding CanContentScroll}" />
+                                         lines never scrolled, and text ran on under its bottom edge (the user, 2026-12-10).
+                                         A vertical bar only for a box that asks for one (VerticalScrollBarVisibility="Auto")
+                                         and only while its text is taller than the box; a one-line field never asks. -->
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <ScrollContentPresenter x:Name="PART_ScrollContentPresenter" CanContentScroll="{TemplateBinding CanContentScroll}" />
+                                        <ScrollBar x:Name="PART_VerticalScrollBar"
+                                                   Grid.Column="1"
+                                                   Orientation="Vertical"
+                                                   Margin="4,0,-3,0"
+                                                   Maximum="{TemplateBinding ScrollableHeight}"
+                                                   ViewportSize="{TemplateBinding ViewportHeight}"
+                                                   Value="{Binding VerticalOffset, RelativeSource={RelativeSource TemplatedParent}, Mode=OneWay}"
+                                                   Visibility="{TemplateBinding ComputedVerticalScrollBarVisibility}" />
+                                    </Grid>
                                 </ControlTemplate>
                             </ScrollViewer.Template>
                         </ScrollViewer>
