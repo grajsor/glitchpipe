@@ -774,8 +774,12 @@ these windows never overlap the acceptance tests. The build VM has the values
 as user environment variables of `build-vm\test` (`SSH_WINRDP_HOST`,
 `_USER`, `_PASSWORD`, `_DOMAIN_USER`), kept out of this public repository, and
 trusts the Windows VM's certificate for `RDP_VM_HOST` (its `CertHash` under
-`HKCU\Software\Microsoft\Terminal Server Client\Servers`). No jump host is set
-there, so the jump-host test skips. The gate's step is "Windows host tests";
+`HKCU\Software\Microsoft\Terminal Server Client\Servers`). Its jump host is the
+fixture container (`SSH_WINRDP_JUMP=root@FIXTURE_HOST`, `_JUMP_HOSTKEY` its
+ed25519 host key, `_JUMP_KEY` the fixture key the VM already holds in the
+checkout's `.fixture-host`), set the same way since 2026-12-10, so all 17 run
+there; if the container's host key is regenerated, `_JUMP_HOSTKEY` must be
+set again or the jump-host test fails at the host-key check. The gate's step is "Windows host tests";
 where the host isn't named, it says the phase did not run.
 
 **Where the RDP host is, through a jump.** The RDP host is always
