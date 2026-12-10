@@ -116,6 +116,9 @@ public static class JumpListBuilder
         app.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(ApplyPending));
     }
 
+    /// <summary>Applies a connection still waiting for the idle update; the window's close calls it.</summary>
+    public static void FlushPending() => ApplyPending();
+
     private static void ApplyPending()
     {
         string[] names;

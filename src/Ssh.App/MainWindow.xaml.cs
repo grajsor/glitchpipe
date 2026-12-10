@@ -3298,6 +3298,7 @@ public partial class MainWindow : Window
         LeaveFullScreen();
         RecordTabs();
         LastTabs.Flush();
+        JumpListBuilder.FlushPending();
         try
         {
             WindowPlacement current = WindowPlacement.Load() ?? WindowPlacement.FromWindow(this);

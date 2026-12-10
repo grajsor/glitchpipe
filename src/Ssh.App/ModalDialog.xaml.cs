@@ -101,8 +101,12 @@ public partial class ModalDialog : Window
     public void ShowOver()
     {
         _hidden = false;
-        ContentHost.Content = _content;
-        TitleText.Text = _contentTitle;
+        if (!ReferenceEquals(ContentHost.Content, _content))
+        {
+            ContentHost.Content = _content;
+            TitleText.Text = _contentTitle;
+        }
+
         _owner.IsEnabled = false;
         Show();
         UpdateHeight();
@@ -125,9 +129,18 @@ public partial class ModalDialog : Window
             return;
         }
 
+        // The page stays attached: detaching it made every open lay it out
+        // again. A suspension for a prompt ends with the hide, or the next
+        // prompt would find the dialog "already suspended" and stay behind it.
         _hidden = true;
-        _page = null;
-        ContentHost.Content = null;
+        _suspended = false;
+        if (_page is not null)
+        {
+            _page = null;
+            ContentHost.Content = _content;
+            TitleText.Text = _contentTitle;
+        }
+
         _owner.IsEnabled = true;
         _owner.Activate();
         Hide();

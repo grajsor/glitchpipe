@@ -118,10 +118,15 @@ public static class LastTabs
     /// </summary>
     public static void Flush()
     {
+        // The newest list is taken first, so the running write (an older list)
+        // finishes before it and the newest is always written last.
         Task? writer;
+        IReadOnlyList<LastTab>? pending;
         lock (PendingLock)
         {
             writer = _writer;
+            pending = _pending;
+            _pending = null;
         }
 
         if (writer is not null)
@@ -132,16 +137,8 @@ public static class LastTabs
             }
             catch (AggregateException)
             {
-                // A failed write never breaks the app; the last list is written below.
+                // A failed write never breaks the app; the newest list is written below.
             }
-        }
-
-        IReadOnlyList<LastTab>? pending;
-        lock (PendingLock)
-        {
-            _writer = null;
-            pending = _pending;
-            _pending = null;
         }
 
         if (pending is not null)
