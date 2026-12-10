@@ -639,7 +639,9 @@
                             <!-- Just the content: the stock template keeps a row for the (hidden) horizontal bar, which made fields ~8 px taller than combos and buttons. -->
                             <ScrollViewer.Template>
                                 <ControlTemplate TargetType="ScrollViewer">
-                                    <ScrollContentPresenter />
+                                    <!-- Named and bound as in the stock template: without CanContentScroll a box of several
+                                         lines never scrolled, and text ran on under its bottom edge (the user, 2026-12-10). -->
+                                    <ScrollContentPresenter x:Name="PART_ScrollContentPresenter" CanContentScroll="{TemplateBinding CanContentScroll}" />
                                 </ControlTemplate>
                             </ScrollViewer.Template>
                         </ScrollViewer>
