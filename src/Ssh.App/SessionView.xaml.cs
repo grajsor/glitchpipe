@@ -6849,6 +6849,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             if (session is not null)
             {
                 session.ForwardsChanged -= OnForwardsChanged;
+                session.AgentSignatureUsed -= OnAgentSignatureUsed;
             }
 
             _bridge.Session = null;

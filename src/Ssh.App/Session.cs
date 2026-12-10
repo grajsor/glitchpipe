@@ -394,17 +394,42 @@ public sealed partial class Session : IAsyncDisposable
     /// agent (agent message 13, refused ones included), its own count from zero
     /// (PLAN.md 3.10).
     /// </summary>
-    public int AgentSignatures => Volatile.Read(ref _agentSignatures);
+    public int AgentSignatures => Volatile.Read(ref (_agentCounter ?? this)._agentSignatures);
 
     /// <summary>Raised off the UI thread each time <see cref="AgentSignatures"/> rises.</summary>
-    public event Action? AgentSignatureUsed;
+    public event Action? AgentSignatureUsed
+    {
+        add
+        {
+            Session counter = _agentCounter ?? this;
+            lock (counter._agentUsedGate)
+            {
+                counter._agentSignatureUsed += value;
+            }
+        }
 
+        remove
+        {
+            Session counter = _agentCounter ?? this;
+            lock (counter._agentUsedGate)
+            {
+                counter._agentSignatureUsed -= value;
+            }
+        }
+    }
+
+    private readonly object _agentUsedGate = new();
+    private Action? _agentSignatureUsed;
     private int _agentSignatures;
+
+    // The session whose connection this one shares (a Duplicate): the agent
+    // handlers belong to the connection and count on the session that made it.
+    private Session? _agentCounter;
 
     private void CountAgentSignature()
     {
         _ = Interlocked.Increment(ref _agentSignatures);
-        AgentSignatureUsed?.Invoke();
+        Volatile.Read(ref _agentSignatureUsed)?.Invoke();
     }
 
     // The forwarding handlers belong to the client, not to one shell: a shared
@@ -971,6 +996,7 @@ public sealed partial class Session : IAsyncDisposable
         _writerFailed = false;
         ColorTermAdvertised = false;
         _agentSignatures = 0;
+        _agentCounter = null;
 
         string knownHosts = ExpandPath(knownHostsPath);
         if (knownHosts.Length == 0)
@@ -1127,6 +1153,7 @@ public sealed partial class Session : IAsyncDisposable
         var shared = new Session
         {
             _shared = owner,
+            _agentCounter = _agentCounter ?? this,
             _client = client,
             _options = _options,
             TerminalType = TerminalType,

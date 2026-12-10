@@ -1558,6 +1558,13 @@ public sealed partial class LiveTests
                     $"-o PreferredAuthentications=publickey -p {ModernPort} sshtest@127.0.0.1 'echo twice-$((3*9))'\r");
                 Assert.IsTrue(await output.WaitForAsync("twice-27", TimeSpan.FromSeconds(20)), output.Text);
                 Assert.AreEqual(2, session.AgentSignatures, "the second scoped signature counts too");
+                Session? copy = session.OpenSharedShell(80, 24, out string? refusal);
+                Assert.IsNotNull(copy, refusal);
+                await using (copy)
+                {
+                    Assert.AreEqual(2, copy.AgentSignatures, "a Duplicate shows its connection's count");
+                }
+
                 return true;
             }
         });

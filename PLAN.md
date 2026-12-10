@@ -2117,7 +2117,7 @@ a folder in it walks the whole tree alongside the copy (the copy starts at
 once) and, once the listing ends, counts from then on as a batch of files:
 `<name> → <folder> · file 37 of 412 · 1.2 GB of 3.4 GB · 2 min left`; until
 then it says `<name> → <folder> · file 12 · 1.2 GB so far · 11.0 MB/s` rather
-than inventing a total. A folder that cannot be listed is left out of the
+than inventing a total. Only files are counted: a link, which the copy skips, is not. A folder that cannot be listed is left out of the
 count, as the copy will report it; the listing stops at 200,000 files and
 leaves the so-far line. If the count is smaller than what is already copied,
 the total is shown as what is already copied and no time left is shown. A

@@ -1833,9 +1833,12 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
         catch (OperationCanceledException)
         {
         }
-        catch (Exception ex) when (ex is SshException or IOException or UnauthorizedAccessException or ObjectDisposedException or NotSupportedException)
+        catch (Exception ex) when (ex is SshException or IOException or UnauthorizedAccessException or ObjectDisposedException
+            or NotSupportedException or InvalidOperationException or System.Net.Sockets.SocketException or TimeoutException or ArgumentException)
         {
             // A listing that fails is not the copy's error: the line keeps today's form.
+            // Nothing may escape: this task is not awaited, and an unobserved
+            // exception is written as a crash report.
         }
         finally
         {
@@ -1881,8 +1884,9 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
             {
                 await CountLocalAsync(Path.Combine(path, entry.Name), counted, stop).ConfigureAwait(false);
             }
-            else
+            else if (entry.Kind == FileKind.File)
             {
+                // A link inside a copied folder is skipped by the copy, so it is not counted.
                 counted.Files++;
                 counted.Bytes += entry.Size;
             }
@@ -1915,14 +1919,18 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
                 return;
             }
 
-            if (child.IsDirectory)
+            if (child.IsSymbolicLink)
+            {
+                // Skipped by the copy, so not counted (and never followed).
+            }
+            else if (child.IsDirectory)
             {
                 await CountRemoteAsync(listing, server.Join(path, child.Name), counted, stop).ConfigureAwait(false);
             }
-            else
+            else if (child.IsRegularFile)
             {
                 counted.Files++;
-                counted.Bytes += child.IsRegularFile ? child.Length : 0;
+                counted.Bytes += child.Length;
             }
         }
     }

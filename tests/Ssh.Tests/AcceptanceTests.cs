@@ -6473,7 +6473,6 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Text("DrawerMessage") == "2,000 saved sessions is the limit", Short, "the limit");
     }
 
-    [TestCategory("Release")]
     [TestMethod]
     public async Task Two_thousand_saved_sessions_open_and_filter()
     {
