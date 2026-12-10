@@ -160,14 +160,27 @@ public sealed class Overlay
 
         if (_kind == OverlayKind.Drawer && SystemParameters.ClientAreaAnimation)
         {
+            // Off its edge until the popup window exists and has drawn once:
+            // the slide used to start here, while the window was still being
+            // made, laid out and given the filter's focus, so its first frames
+            // were lost and it slid in chopped (the user, 2026-12-10; the slide
+            // out, with nothing to build, was always smooth). Loaded runs after
+            // the render pass that first shows the popup.
             var slide = new TranslateTransform(-_content.Width, 0);
             _content.RenderTransform = slide;
-            slide.BeginAnimation(
-                TranslateTransform.XProperty,
-                new DoubleAnimation(0, SlideDuration)
+            int generation = _generation;
+            _ = _window.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+            {
+                if (generation == _generation && ReferenceEquals(_content.RenderTransform, slide))
                 {
-                    EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut },
-                });
+                    slide.BeginAnimation(
+                        TranslateTransform.XProperty,
+                        new DoubleAnimation(0, SlideDuration)
+                        {
+                            EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut },
+                        });
+                }
+            });
         }
 
         // A press already queued when the overlay opened belongs to what was
