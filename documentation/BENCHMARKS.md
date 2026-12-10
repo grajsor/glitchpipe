@@ -633,3 +633,37 @@ that did not appear again in any of the alternating runs above.
 - **CPU spread.** Client CPU for the same transfer moves by up to ~15 %
   between sessions, for both clients. Differences smaller than that need a
   separate measurement, like the `VtModes` one above.
+
+## File copies (2026-12-10, WSL box)
+
+Machine: the WSL box (locked desktop), fixture container `FIXTURE_HOST` at port 2222,
+key auth `sshtest` with `client_ed25519`. Link: the box's LAN to the container,
+unlimited in both cases (no relay); the jump-host rows make the app tunnel
+through the container (`FIXTURE_HOST:2222`) to itself, as the live jump test does.
+`sftp.exe`'s own `-J` hangs on this box (no bytes, no CPU, over 40 minutes,
+whether the jump is the container or the WSL fixture), so its jump cells are
+left out and marked so; only the app has jump numbers.
+Each cell is the median of 3 runs, the clients alternating: `this app` is
+`CopyQueue` over the connection's `RemoteFiles`, `sftp.exe` is
+`%SystemRoot%\System32\OpenSSH\sftp.exe -b <batch> -i <key> -P 2222
+-o BatchMode=yes -o UserKnownHostsFile=<fixture known_hosts> -o StrictHostKeyChecking=yes`,
+with `get`/`put` and `-r` for the folder. The wall
+time runs from the first byte asked to the last file closed; the target is
+cleaned between runs.
+
+case | way | link | this app | sftp.exe
+1 GiB file | down | direct | 167.8 MB/s | 102.3 MB/s
+1 GiB file | down | jump host | 195.0 MB/s | — (its -J hangs here)
+1 GiB file | up | direct | 96.3 MB/s | 116.8 MB/s
+1 GiB file | up | jump host | 130.1 MB/s | — (its -J hangs here)
+10,000 4 KiB files | down | direct | 667.4 files/s | 712.5 files/s
+10,000 4 KiB files | down | jump host | 661.5 files/s | — (its -J hangs here)
+10,000 4 KiB files | up | direct | 2102.2 files/s | 747.5 files/s
+10,000 4 KiB files | up | jump host | 1744.1 files/s | — (its -J hangs here)
+
+
+`Lanes = 6` and `ReadBlock = 64 KiB` are what these numbers measure: six small
+files at a time and 64 KiB requests. The small-file cases are round-trip bound
+(six lanes are where the app wins or loses against sftp.exe's serial loop) and
+the 1 GiB cases are bandwidth bound, where a jump host costs a second hop.
+Nothing was tuned from this table; the development machine decides.

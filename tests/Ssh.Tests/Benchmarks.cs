@@ -142,7 +142,8 @@ public sealed class Benchmarks
             Assert.Inconclusive("set SSH_BENCH=1 to run the benchmarks (they open windows and take minutes)");
         }
 
-        if (FixtureHost.Remote is not null && TestContext.TestName != nameof(Terminal_this_app))
+        if (FixtureHost.Remote is not null && TestContext.TestName != nameof(Terminal_this_app) &&
+            TestContext.TestName != nameof(Files_this_app_against_sftp))
         {
             Assert.Inconclusive("only Terminal_this_app runs against the fixture container; SSH_FIXTURE_REMOTE is set");
         }
@@ -1072,6 +1073,249 @@ public sealed class Benchmarks
             {
                 await app.DisposeAsync();
             }
+        }
+    }
+
+    /// <summary>
+    /// File copies: this app's CopyQueue against Windows' sftp.exe — one 1 GiB
+    /// file and 10,000 files of 4 KiB, each way, direct and through a jump host,
+    /// three runs each, medians (PLAN.md 7.1; documentation/BENCHMARKS.md).
+    /// SSH_BENCH=1 only, against the fixture container.
+    /// </summary>
+    [TestMethod]
+    public async Task Files_this_app_against_sftp()
+    {
+        const string user = "sshtest";
+        const int port = 2222;
+        string host = FixtureHost.Address;
+        string outDir = Path.Combine(RepoRoot, "tests", "sshd", "out");
+        string privateKey = Path.Combine(work, "copy_ed25519");
+        if (!File.Exists(privateKey))
+        {
+            File.Copy(Path.Combine(outDir, "client_ed25519"), privateKey, overwrite: true);
+        }
+
+        string knownHosts = Path.Combine(work, "copy_known_hosts");
+
+        File.WriteAllText(knownHosts, Keyscan(host));
+
+        static string Keyscan(string name)
+        {
+            var info = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "OpenSSH", "ssh-keyscan.exe"))
+            {
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                CreateNoWindow = true,
+            };
+            foreach (string argument in new[] { "-p", "2222", "-t", "ed25519", name })
+            {
+                info.ArgumentList.Add(argument);
+            }
+
+            using Process process = Process.Start(info)!;
+            string output = process.StandardOutput.ReadToEnd();
+            _ = process.StandardError.ReadToEnd();
+            process.WaitForExit();
+            return output;
+        }
+
+        const string remoteRoot = "/tmp/bench/copy";
+        string localRoot = Path.Combine(work, "copy");
+        string localBig = Path.Combine(localRoot, "one.bin");
+        string localMany = Path.Combine(localRoot, "many");
+        Directory.CreateDirectory(localRoot);
+        Sh($"mkdir -p {remoteRoot}/many {remoteRoot}/into && chmod 777 {remoteRoot}/into && ([ -s {remoteRoot}/one.bin ] || head -c 1073741824 /dev/urandom > {remoteRoot}/one.bin)");
+        Sh($"if [ ! -d {remoteRoot}/many/seed ]; then mkdir -p {remoteRoot}/many/seed; for i in $(seq -w 1 10000); do head -c 4096 /dev/urandom > {remoteRoot}/many/f$i.bin; done; touch {remoteRoot}/many/seed; fi");
+
+        if (!File.Exists(localBig))
+        {
+            RunSftp(upload: false, jump: false, remotePath: $"{remoteRoot}/one.bin", localPath: localBig, folder: false);
+        }
+
+        if (!Directory.Exists(localMany) || Directory.GetFiles(localMany).Length != 10000)
+        {
+            if (Directory.Exists(localMany))
+            {
+                Directory.Delete(localMany, recursive: true);
+            }
+
+            Directory.CreateDirectory(localMany);
+            for (int i = 1; i <= 10000; i++)
+            {
+                File.WriteAllBytes(Path.Combine(localMany, $"f{i:00000}.bin"), new byte[4096]);
+            }
+        }
+
+        var appRuns = new List<double>();
+        var sftpRuns = new List<double>();
+        var rows = new List<(string Case, string Way, string Link, double App, double Sftp)>();
+        foreach (string which in new[] { "1 GiB file", "10,000 4 KiB files" })
+        {
+            bool folder = which != "1 GiB file";
+            foreach (bool upload in new[] { false, true })
+            {
+                foreach (bool jump in new[] { false, true })
+                {
+                    appRuns.Clear();
+                    sftpRuns.Clear();
+                    for (int run = 0; run < Runs; run++)
+                    {
+                        Clean(folder);
+                        appRuns.Add(await AppCopyAsync(upload, jump, folder));
+                        if (!jump)
+                        {
+                            // sftp.exe's -J hangs on this box (no bytes, no CPU, > 40 min):
+                            // its jump rows are left out, and the app's are the jump measure.
+                            Clean(folder);
+                            sftpRuns.Add(RunSftp(upload, jump: false, folder ? $"{remoteRoot}/many" : $"{remoteRoot}/one.bin", folder ? Path.Combine(localRoot, "back") : Path.Combine(localRoot, "back", "one.bin"), folder));
+                        }
+                    }
+
+                    rows.Add((which, upload ? "up" : "down", jump ? "jump host" : "direct", Median(appRuns), jump ? double.NaN : Median(sftpRuns)));
+                }
+            }
+        }
+
+        var text = new StringBuilder();
+        _ = text.AppendLine("case | way | link | this app | sftp.exe");
+        foreach ((string which, string way, string link, double app, double sftp) in rows)
+        {
+            string Format(double seconds) => which.StartsWith("1 GiB", StringComparison.Ordinal)
+                ? string.Create(CultureInfo.InvariantCulture, $"{1024 / seconds:0.0} MB/s")
+                : string.Create(CultureInfo.InvariantCulture, $"{10000 / seconds:0.0} files/s");
+            string sftpCell = double.IsNaN(sftp) ? "— (its -J hangs here)" : Format(sftp);
+            _ = text.AppendLine(string.Create(CultureInfo.InvariantCulture, $"{which} | {way} | {link} | {Format(app)} | {sftpCell}"));
+        }
+
+        TestContext.WriteLine(text.ToString());
+        string doc = Path.Combine(RepoRoot, "documentation", "BENCHMARKS.md");
+        _ = text.AppendLine();
+        File.AppendAllText(
+            doc,
+            $"""
+
+            ## File copies (2026-12-10, WSL box)
+
+            Machine: the WSL box (locked desktop), fixture container `{host}` at port {port},
+            key auth `sshtest` with `client_ed25519`. Link: the box's LAN to the container,
+            unlimited in both cases (no relay); the jump-host rows make the app tunnel
+            through the container (`{host}:{port}`) to itself, as the live jump test does.
+            `sftp.exe`'s own `-J` hangs on this box (no bytes, no CPU, over 40 minutes,
+            whether the jump is the container or the WSL fixture), so its jump cells are
+            left out and marked so; only the app has jump numbers.
+            Each cell is the median of {Runs} runs, the clients alternating: `this app` is
+            `CopyQueue` over the connection's `RemoteFiles`, `sftp.exe` is
+            `%SystemRoot%\System32\OpenSSH\sftp.exe -b <batch> -i <key> -P {port}
+            -o BatchMode=yes -o UserKnownHostsFile=<fixture known_hosts> -o StrictHostKeyChecking=yes`,
+            with `get`/`put` and `-r` for the folder. The wall
+            time runs from the first byte asked to the last file closed; the target is
+            cleaned between runs.
+
+            {text.ToString().Replace("\n", "\n", StringComparison.Ordinal)}
+            `Lanes = 6` and `ReadBlock = 64 KiB` are what these numbers measure: six small
+            files at a time and 64 KiB requests. The small-file cases are round-trip bound
+            (six lanes are where the app wins or loses against sftp.exe's serial loop) and
+            the 1 GiB cases are bandwidth bound, where a jump host costs a second hop.
+            Nothing was tuned from this table; the development machine decides.
+            """);
+
+        void Clean(bool folder)
+        {
+            string localBack = Path.Combine(localRoot, "back");
+            Directory.CreateDirectory(localBack);
+            string localTarget = folder ? Path.Combine(localBack, "many") : Path.Combine(localBack, "one.bin");
+            if (Directory.Exists(localTarget))
+            {
+                Directory.Delete(localTarget, recursive: true);
+            }
+            else if (File.Exists(localTarget))
+            {
+                File.Delete(localTarget);
+            }
+
+            Sh(folder ? $"rm -rf {remoteRoot}/into/many" : $"rm -f {remoteRoot}/into/one.bin");
+        }
+
+        async Task<double> AppCopyAsync(bool upload, bool jump, bool folder)
+        {
+            var options = jump
+                ? new ConnectOptions { Jump = new JumpHost("jump", $"{user}@{host}:{port}", new AuthRequest { Kind = AuthKind.Key, KeyPath = privateKey }) }
+                : new ConnectOptions();
+            var session = new Session();
+            await session.ConnectAsync(
+                $"{user}@{host}:{port}",
+                new AuthRequest { Kind = AuthKind.Key, KeyPath = privateKey },
+                Columns,
+                Rows,
+                knownHosts,
+                _ => true,
+                options: options);
+            await using (session)
+            {
+                RemoteFiles files = session.OpenFiles(out string? refusal) ?? throw new AssertFailedException(refusal ?? "no files");
+                await using (files)
+                {
+                    var queue = new CopyQueue(new LocalFiles(), files);
+                    CopyItem item = folder
+                        ? upload
+                            ? new CopyItem(CopyDirection.ToServer, localRoot, new FileEntry("many", FileKind.Folder, 0, DateTime.UtcNow, false), $"{remoteRoot}/into")
+                            : new CopyItem(CopyDirection.ToHere, remoteRoot, new FileEntry("many", FileKind.Folder, 0, DateTime.UtcNow, false), Path.Combine(localRoot, "back"))
+                        : upload
+                            ? new CopyItem(CopyDirection.ToServer, localRoot, new FileEntry("one.bin", FileKind.File, 1073741824, DateTime.UtcNow, false), $"{remoteRoot}/into")
+                            : new CopyItem(CopyDirection.ToHere, remoteRoot, new FileEntry("one.bin", FileKind.File, 1073741824, DateTime.UtcNow, false), Path.Combine(localRoot, "back"));
+                    var watch = Stopwatch.StartNew();
+                    CopyReport report = await queue.Add([item]).WaitAsync(TimeSpan.FromMinutes(20));
+                    watch.Stop();
+                    Assert.AreEqual(folder ? 10000 : 1, report.Copied, report.Summary);
+                    return watch.Elapsed.TotalSeconds;
+                }
+            }
+        }
+
+        double RunSftp(bool upload, bool jump, string remotePath, string localPath, bool folder)
+        {
+            string batch = Path.Combine(work, $"copy-{Guid.NewGuid():N}.txt");
+            File.WriteAllText(batch, upload
+                ? (folder ? $"put -r \"{localMany}\" {remoteRoot}/into" : $"put \"{localBig}\" {remoteRoot}/into/one.bin")
+                : (folder ? $"get -r \"{remotePath}\" \"{localPath}\"" : $"get \"{remotePath}\" \"{localPath}\"") + "\n");
+            var info = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "OpenSSH", "sftp.exe"))
+            {
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                CreateNoWindow = true,
+            };
+            foreach (string argument in new[]
+            {
+                "-b", batch, "-i", privateKey, "-P", port.ToString(CultureInfo.InvariantCulture),
+                "-o", "BatchMode=yes", "-o", $"UserKnownHostsFile={knownHosts}", "-o", "StrictHostKeyChecking=yes",
+            })
+            {
+                info.ArgumentList.Add(argument);
+            }
+
+            if (jump)
+            {
+                info.ArgumentList.Add("-J");
+                info.ArgumentList.Add($"{user}@127.0.0.1:{port}");
+            }
+
+            info.ArgumentList.Add($"{user}@{host}");
+            var watch = Stopwatch.StartNew();
+            using Process process = Process.Start(info)!;
+            string error = process.StandardError.ReadToEnd();
+            _ = process.StandardOutput.ReadToEnd();
+            process.WaitForExit();
+            watch.Stop();
+            Assert.AreEqual(0, process.ExitCode, error);
+            return watch.Elapsed.TotalSeconds;
+        }
+
+        static double Median(List<double> values)
+        {
+            double[] sorted = [.. values.Order()];
+            return sorted[sorted.Length / 2];
         }
     }
 
