@@ -806,10 +806,18 @@ dotnet test tests/Ssh.Tests -c Release --filter TestCategory=Benchmark --logger 
 method and explanation are in
 [documentation/BENCHMARKS.md](documentation/BENCHMARKS.md).
 
-**The README's pictures.** `Screenshots.Readme_screenshots` (`TestCategory=Screenshots`)
+**The README's pictures.** The hero (`hero.png`) is taken straight on the build
+VM, no test: `tools/readme-shot/` has the made-up IRC client (`irc-demo.py`,
+every name invented), its tmux look, five coloured sessions whose login
+commands start a log loop, a bell and the client, and `shot.ps1`, which starts
+the exe and saves its window. Copy `irc-demo.py` and `tmux-demo.conf` to
+`sshtest`'s home on the fixture, the folder to `C:\Users\test\shot` on the VM,
+and run `shot.ps1` there as a scheduled task with `/it` (the desktop session).
+The others: `Screenshots.Readme_screenshots` (`TestCategory=Screenshots`)
 starts the exe with made-up saved sessions, three of them connecting to the
-fixture at startup, and takes `hero.png`, `send-to-all.png`, `drawer.png`,
-`settings.png`, `dialog.png`, `forwards.png` and `files.png`. On the build VM,
+fixture at startup, and takes `send-to-all.png`, `drawer.png`,
+`settings.png`, `dialog.png`, `forwards.png` and `files.png` (and a `hero.png`
+the README no longer uses). On the build VM,
 `.\ci\focus.ps1 -Ref <branch> -Filter "FullyQualifiedName~Readme_screenshots" -Catalogue`
 returns them in `artifacts\focus-<id>\catalogue\` (with the screen catalogue);
 copy the ones the README uses to `documentation/images/`. On a machine with the

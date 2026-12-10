@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A made-up IRC client screen for the README's hero picture (Screenshots.cs).
+"""A made-up IRC client screen for the README's hero picture (tools/readme-shot).
 
 Draws a static screen in the look of a terminal IRC client: a buffer list, a
 chat, a nick list, two status bars and an input line, sized to the terminal,
@@ -27,15 +27,16 @@ DIM = fg(244)
 SEP = fg(25) + "│" + RESET
 
 BUFFERS = [
-    ("1.", "weechat", 252), ("2.", "libera", 214), ("3.", "  #rust", 252), ("4.", "  #linux", 220),
-    ("5.", "  #homelab", 220), ("6.", "  #retro", 252), ("7.", "  #demoscene", 220), ("8.", "  #nixos", 252),
-    ("9.", "oftc", 214), ("10.", "  #debian", 252), ("11.", "  #kernel-dev", 220), ("12.", "  #c64", 252),
-    ("13.", "hackint", 214), ("14.", "  #ham-radio", 252), ("15.", "  #3dprint", 220), ("16.", "  #coffee", 252),
-    ("17.", "  #vim", 252), ("18.", "  #synth", 220), ("19.", "  #ctf", 252), ("20.", "  #selfhosted", 252),
+    ("1.", "weechat", 252), ("2.", "libera", 173), ("3.", "  #rust", 252), ("4.", "  #linux", 186),
+    ("5.", "  #homelab", 252), ("6.", "  #retro", 252), ("7.", "  #demoscene", 186), ("8.", "  #nixos", 252),
+    ("9.", "oftc", 173), ("10.", "  #debian", 252), ("11.", "  #kernel-dev", 186), ("12.", "  #c64", 252),
+    ("13.", "hackint", 173), ("14.", "  #ham-radio", 252), ("15.", "  #3dprint", 186), ("16.", "  #coffee", 252),
+    ("17.", "  #vim", 252), ("18.", "  #synth", 252), ("19.", "  #ctf", 252), ("20.", "  #selfhosted", 252),
     ("21.", "  #weather", 252),
 ]
 
-NICK_COLOURS = [39, 40, 170, 208, 43, 141, 203, 75, 178, 114]
+# Quiet nick colours: blues, teals and greens, as a default IRC client theme.
+NICK_COLOURS = [74, 73, 110, 108, 67, 72, 117, 109]
 
 WINDOWS = {
     "1": {
@@ -47,6 +48,11 @@ WINDOWS = {
         "topic": "home servers, racks and the wiring nobody admits to | rules: be kind, no pastes over 5 lines, use a pastebin",
         "me": "pipewalker",
         "lines": [
+            ("23:38:12", "rackmount", "", "finally labelled every cable in the cupboard", ""),
+            ("23:38:40", "uplink", "", "rackmount: pics or it didn't happen", "hl"),
+            ("23:39:05", "rackmount", "", "pics are in the wiki, page \"cable shame\"", ""),
+            ("23:39:51", "solderbot", "", "my switch fan died, ordered a new one", ""),
+            ("23:40:33", "zfsfan", "", "scrub done, 0 errors, 41 TB", ""),
             ("23:41:07", "--", "", "kernelkat (~kat@203.0.113.18) has joined #homelab", "join"),
             ("23:41:22", "@tinkerbelle", "", "anyone running the new low-power boards as a router yet?", ""),
             ("23:41:40", "byteblaster", "", "two of them, one as router, one as dns + backups", ""),
@@ -85,6 +91,13 @@ WINDOWS = {
         "topic": "Commodore 64: demos, hardware, emulators and SID tunes | party season is on",
         "me": "pipewalker",
         "lines": [
+            ("22:51:02", "tapeloader", "", "the datasette still loads after 40 years", ""),
+            ("22:51:40", "spriteman", "", "mine needs the head aligned every other week", ""),
+            ("22:52:18", "tapeloader", "", "spriteman: a tiny screwdriver and patience", "hl"),
+            ("22:53:47", "zeropage", "", "who has the fastest loader these days?", ""),
+            ("22:54:30", "bitplane", "", "depends if you count the ones that crash :)", ""),
+            ("22:56:09", "+rasterbar", "", "new raster split in my intro, finally no flicker", ""),
+            ("22:57:31", "spriteman", "", "rasterbar: link?", "hl"),
             ("22:58:14", "sidwizard", "", "new tune is up, 3 voices and one of them is drums", ""),
             ("22:58:14", "", "", "[ https://example.org/sid/night-drive.sid ]", "url"),
             ("22:59:02", "+rasterbar", "", "that bass line is lovely", ""),
@@ -125,6 +138,18 @@ def main():
     nick_width = 12
     text_width = max(10, middle - 9 - nick_width - 3)
 
+    import datetime
+    now = datetime.datetime.now()
+    last = datetime.datetime.strptime(window["lines"][-1][0], "%H:%M:%S")
+    shift = (now - datetime.timedelta(minutes=1)).replace(microsecond=0) - now.replace(
+        hour=last.hour, minute=last.minute, second=last.second, microsecond=0)
+    lines = []
+    for time, *rest in window["lines"]:
+        at = datetime.datetime.strptime(time, "%H:%M:%S")
+        moved = now.replace(hour=at.hour, minute=at.minute, second=at.second, microsecond=0) + shift
+        lines.append((moved.strftime("%H:%M:%S"), *rest))
+    window = dict(window, lines=lines, clock=now.strftime("%H:%M"))
+
     out = [ESC + "?25l", ESC + "2J", ESC + "H"]
 
     # The title bar: the channel's topic.
@@ -134,16 +159,16 @@ def main():
     for time, nick, _, text, kind in window["lines"]:
         stamp = DIM + time + RESET
         if kind in ("join", "nick"):
-            who = fg(40 if kind == "join" else 244) + "-->".rjust(nick_width) if kind == "join" else DIM + "--".rjust(nick_width)
-            body = (fg(40) if kind == "join" else DIM) + cut(text, text_width) + RESET
+            who = fg(71) + "-->".rjust(nick_width) if kind == "join" else DIM + "--".rjust(nick_width)
+            body = (fg(71) if kind == "join" else DIM) + cut(text, text_width) + RESET
         elif kind == "url":
             who = " " * nick_width
-            body = fg(203) + cut(text, text_width) + RESET
+            body = fg(167) + cut(text, text_width) + RESET
         else:
             mark = nick[0] if nick[0] in "@+" else ""
             name = nick.lstrip("@+")[: nick_width - len(mark)]
             pad = " " * (nick_width - len(mark) - len(name))
-            who = pad + (fg(214) + mark + RESET if mark else "") + fg(colour_of(name)) + name
+            who = pad + (fg(71 if mark == "@" else 178) + mark + RESET if mark else "") + fg(colour_of(name)) + name
             body = cut(text, text_width)
             if kind == "hl":
                 head, _, rest = text.partition(":")
@@ -159,7 +184,7 @@ def main():
             if row == window["current"]:
                 cell = bg(25) + fg(255) + (number + name).ljust(left)[:left] + RESET
             else:
-                cell = fg(40) + number + RESET + fg(colour) + name.ljust(left - len(number))[: left - len(number)] + RESET
+                cell = fg(71) + number + RESET + fg(colour) + name.ljust(left - len(number))[: left - len(number)] + RESET
         else:
             cell = " " * left
         # The nick list.
@@ -167,8 +192,7 @@ def main():
             nick = window["nicks"][row]
             mark = nick[0]
             name = nick[1:]
-            colour = 214 if mark == "@" else 40 if mark == "+" else colour_of(name)
-            nick_cell = fg(214 if mark != " " else 252) + mark + RESET + fg(colour) + name.ljust(right - 1)[: right - 1] + RESET
+            nick_cell = fg(71 if mark == "@" else 178 if mark == "+" else 252) + mark + RESET + fg(252) + name.ljust(right - 1)[: right - 1] + RESET
         else:
             nick_cell = " " * right
         line = chat[row]
@@ -176,7 +200,7 @@ def main():
         out.append(cell + SEP + line + " " * max(0, middle - visible) + SEP + nick_cell + "\r\n")
 
     # The status bar and the input line.
-    status = (f" [23:59] [21] [irc/{window['network']}] {window['current'] + 1}:{window['channel']}"
+    status = (f" [{window['clock']}] [21] [irc/{window['network']}] {window['current'] + 1}:{window['channel']}"
               f"({window['modes']}){{{window['count']}}} {window['hot']}")
     out.append(BAR + cut(status, width).ljust(width) + RESET + "\r\n")
     out.append(fg(39) + f"[{window['me']}(i)] " + RESET + ESC + "?25h")
