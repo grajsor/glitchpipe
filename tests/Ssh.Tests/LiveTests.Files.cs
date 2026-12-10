@@ -562,6 +562,54 @@ public sealed partial class LiveTests
         }
     }
 
+    /// <summary>
+    /// A download compares the bytes it wrote with the server's size at the
+    /// start and again at the end: a file cut short on the server fails as
+    /// changed, and its part is removed (2026-12-10).
+    /// </summary>
+    [TestMethod]
+    public async Task A_file_that_shrinks_during_a_download_fails()
+    {
+        RequireFixture();
+        await using var relay = new TcpRelay(ModernPort) { BytesPerSecond = 1024 * 1024 };
+        string remote = $"/tmp/shh-files-{Guid.NewGuid():N}";
+        RemoteRun($"mkdir -p '{remote}' && head -c 20000000 /dev/zero > '{remote}/big.bin'");
+        string target = Path.Combine(_directory, "target");
+        Directory.CreateDirectory(target);
+        try
+        {
+            string[] hostKey = File.ReadAllText(Path.Combine(OutDirectory, "host_ed25519.pub")).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            string knownHosts = NewKnownHostsPath($"[127.0.0.1]:{relay.Port} {hostKey[0]} {hostKey[1]}\n");
+            (Session session, _) = await OpenShellAsync(relay.Port, KeyAuth("client_ed25519"), knownHosts: knownHosts, host: "127.0.0.1");
+            await using (session)
+            {
+                RemoteFiles files = session.OpenFiles(out string? refusal) ?? throw new AssertFailedException(refusal ?? "no files");
+                await using (files)
+                {
+                    var queue = new CopyQueue(new LocalFiles(), files);
+                    var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    queue.Progressed += _ => started.TrySetResult();
+                    var finished = new TaskCompletionSource<CopyReport>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    queue.Finished += report => finished.TrySetResult(report);
+                    _ = queue.Add([new CopyItem(CopyDirection.ToHere, remote, new FileEntry("big.bin", FileKind.File, 20000000, DateTime.UtcNow, false), target)]);
+                    await started.Task.WaitAsync(TimeSpan.FromSeconds(30));
+                    RemoteRun($"truncate -s 10000000 '{remote}/big.bin'");
+                    CopyReport report = await finished.Task.WaitAsync(TimeSpan.FromSeconds(60));
+                    Assert.AreEqual(1, report.Failed.Count, report.Summary);
+                    StringAssert.Contains(report.Failed[0].Reason, "it changed during the copy");
+                    Assert.AreEqual(
+                        string.Empty,
+                        string.Join(",", Directory.GetFiles(target, "*", SearchOption.AllDirectories).Select(Path.GetFileName)),
+                        "no whole file and no part");
+                }
+            }
+        }
+        finally
+        {
+            RemoteRun($"rm -rf '{remote}'");
+        }
+    }
+
     [TestMethod]
     public async Task A_stopped_copy_leaves_nothing()
     {

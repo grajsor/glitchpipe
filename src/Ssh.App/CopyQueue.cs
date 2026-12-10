@@ -1023,7 +1023,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
             }
         }
 
-        (long Size, DateTime Changed)? before = work == FileWork.Move ? await RemoteSourceAsync(remotePath).ConfigureAwait(false) : null;
+        (long Size, DateTime Changed)? before = await RemoteSourceAsync(remotePath).ConfigureAwait(false);
         string part = destination + ".shh-part";
         DeleteLocal(part);
         long total = entry.Size;
@@ -1055,6 +1055,21 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
         {
             DeleteLocal(part);
             return;
+        }
+
+        // The server's file must be the one the copy started with: a file that
+        // shrank or grew, or was replaced, is a copy that changed under us, and
+        // its part is not a whole file (2026-12-10). A move keeps its own check
+        // after the rename, which keeps the copy and reports the original.
+        if (work != FileWork.Move)
+        {
+            (long Size, DateTime Changed)? after = await RemoteSourceAsync(remotePath).ConfigureAwait(false);
+            if (before is not { } from || after is not { } to || done != from.Size || done != to.Size || from.Changed != to.Changed)
+            {
+                DeleteLocal(part);
+                batch.Failed.Add(new CopyProblem(entry.Name, "it changed during the copy"));
+                return;
+            }
         }
 
         try

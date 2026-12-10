@@ -2141,7 +2141,10 @@ one-file copy keeps the line above. A new file is `<name>.shh-part` until it is 
 renamed into place; a replaced server file is written to the part file too,
 with the old file's permissions (and owner and group, where the server allows),
 and renamed over the old one, so a failed or stopped copy leaves the old file
-whole. A new file costs four requests (a check, the upload, its time, the
+whole. A download takes the server file's size when it starts and again when it
+ends; when the bytes written differ from either, the copy fails as `it changed
+during the copy` and its part file is removed. A move already checked this; a
+copy now does too (2026-12-10). A new file costs four requests (a check, the upload, its time, the
 rename); the rename itself refuses a name that appeared meanwhile; a stale part
 file is deleted and the upload made once more. A link, a folder that cannot take the part file, an owner the server will not
 set, or a rename the server refuses is written in place instead (decided
