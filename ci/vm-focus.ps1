@@ -65,9 +65,22 @@ try {
     $target = (git rev-parse -q --verify "origin/$ref^{commit}" 2>$null)
     if (-not $target) { $target = (git rev-parse -q --verify "$ref^{commit}" 2>$null) }
     if (-not $target) { throw "no such ref '$ref'" }
+    # The run before built exactly this commit (build.ps1 leaves its name in
+    # artifacts\built.txt): keep that build.
+    $builtMarker = Join-Path $repo 'artifacts\built.txt'
+    $sameCommit = (Test-Path $builtMarker) -and ((Get-Content $builtMarker -Raw).Trim() -eq $target)
     git checkout -q --force --detach $target 2>&1 | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "git checkout $ref failed" }
-    git clean -q -xfd -e .fixture-host -e artifacts/focus.status 2>&1 | Out-Null
+    if ($sameCommit) {
+        # Only the last run's own output goes: logs, TRX files, traces, zips.
+        Get-ChildItem (Join-Path $repo 'artifacts') -Force -Exclude 'publish', 'built.txt', 'gate.status', 'focus.status' |
+            Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    else {
+        # The SSH.NET package survives: its own build.ps1 checks it against
+        # the patch and rebuilds it when it is not the right one.
+        git clean -q -xfd -e .fixture-host -e artifacts/focus.status -e external/sshnet/packages 2>&1 | Out-Null
+    }
     Write-Status "commit $(git log --oneline -1)"
 
     $filter = [string]$request.filter
@@ -92,6 +105,8 @@ try {
     # (windows_rdp); otherwise build.ps1 forgets the host and they skip.
     $buildArgs = @{ Acceptance = $true; Only = $filter; NoUpdateCheck = $true }
     if ($request.PSObject.Properties['windowsRdp'] -and $request.windowsRdp) { $buildArgs.WindowsRdp = $true }
+    # Only a ref whose build.ps1 knows the switch (it also wrote the marker).
+    if ((Get-Command (Join-Path $repo 'build.ps1')).Parameters.ContainsKey('ReuseBuild')) { $buildArgs.ReuseBuild = $true }
 
     # A VM with VBS running is 3.5 times slower (the ref's own check, where it
     # has one).

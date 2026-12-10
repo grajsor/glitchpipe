@@ -36,6 +36,9 @@ $release = $Mode -eq 'full' -and $Version
 $buildArgs = if ($Mode -eq 'build-only') { @{ NoTest = $true } } elseif ($release) { @{ Acceptance = $true } } else { @{ Acceptance = $true; Full = $true } }
 if ($Mode -eq 'nightly') { $buildArgs.WindowsRdp = $true }
 if ($Version) { $buildArgs.Version = $Version }
+# The same commit built by the run before (a focus run, or a gate): build.ps1
+# checks that itself and builds as usual otherwise. A release never reuses.
+if (-not $Version -and $Mode -ne 'build-only') { $buildArgs.ReuseBuild = $true }
 
 # The foreground logger (C:\Users\test\fg.ps1, if present) records which window
 # had the focus, for a test that lost it.

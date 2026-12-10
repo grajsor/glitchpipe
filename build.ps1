@@ -4,6 +4,7 @@
 #   .\build.ps1              # build, the unit/live tests, then publish .\Ssh.App.exe
 #   .\build.ps1 -NoTest      # publish only
 #   .\build.ps1 -NoUpdateCheck     # skip the dependency report at the end
+#   .\build.ps1 -ReuseBuild        # CI: keep the build of this same commit from the last run (artifacts\built.txt)
 #   .\build.ps1 -Acceptance        # terminal-native, then the 57 release UI tests (opens windows)
 #   .\build.ps1 -Acceptance -Full  # all 233, as the nightly's gate runs them
 #   .\build.ps1 -Acceptance -Only "<filter>"  # build, publish, start the fixture, then only those tests
@@ -37,7 +38,12 @@ param(
     # WindowsRdp, against SSH_WINRDP_HOST). Only the nightly passes it; other
     # gates leave them out, the fixture's xrdp tests covering RDP (TOOLING.md
     # "Windows host tests").
-    [switch]$WindowsRdp
+    [switch]$WindowsRdp,
+    # CI on the build VM: when the exe and the test binaries of exactly this
+    # commit are still here from the last run (artifacts\built.txt names the
+    # commit), skip building and publishing again. Anything else builds as
+    # usual. Never with -Version: a release is always built from scratch.
+    [switch]$ReuseBuild
 )
 
 Set-StrictMode -Version Latest
@@ -170,14 +176,30 @@ function Invoke-DotnetTest {
     dotnet test $Target -c Release --filter $Filter @Rest | Format-TestLine -Total $total
 }
 
+# The commit whose build and publish are in this folder, written after a
+# publish and removed before the next build starts, so a failed or
+# interrupted build is never reused.
+$builtMarker = Join-Path $PSScriptRoot 'artifacts\built.txt'
+$headCommit = (git -C $PSScriptRoot rev-parse HEAD 2>$null)
+$reuse = $false
+if ($ReuseBuild -and -not $Version -and $headCommit -and (Test-Path $builtMarker)) {
+    $reuse = ((Get-Content $builtMarker -Raw).Trim() -eq $headCommit) -and
+        (Test-Path (Join-Path $PSScriptRoot 'Ssh.App.exe')) -and
+        (Test-Path (Join-Path $PSScriptRoot 'tests\Ssh.Tests\bin\Release\net11.0-windows\Ssh.Tests.dll')) -and
+        -not (git -C $PSScriptRoot status --porcelain --untracked-files=no)
+}
+if (-not $reuse) { Remove-Item $builtMarker -ErrorAction SilentlyContinue }
+
 try {
 Invoke-Phase 'ssh.net' {
+    if ($reuse) { Write-Host "reusing the build of $headCommit"; return }
     # SSH.NET with the Kerberos patch, built once into external/sshnet/packages.
     & (Join-Path $PSScriptRoot 'external\sshnet\build.ps1')
 }
 
 if (-not $NoTest) {
     Invoke-Phase 'build' {
+        if ($reuse) { Write-Host 'reused'; return }
         dotnet build ssh.slnx -c Release @versionArgs
         if ($LASTEXITCODE -ne 0) { throw "dotnet build failed ($LASTEXITCODE)" }
     }
@@ -196,6 +218,12 @@ if (-not $NoTest) {
 }
 
 Invoke-Phase 'publish' {
+    if ($reuse) {
+        $script:target = Join-Path $PSScriptRoot 'Ssh.App.exe'
+        Write-Host "reused $script:target"
+        return
+    }
+
     $publish = Join-Path $PSScriptRoot 'artifacts\publish'
     dotnet publish src\Ssh.App\Ssh.App.csproj -c Release -r win-x64 --self-contained true `
         -p:PublishSingleFile=true -p:IncludeAllContentForSelfExtract=true `
@@ -217,6 +245,13 @@ Invoke-Phase 'publish' {
 
     $size = (Get-Item $script:target).Length
     Write-Host ("built {0} ({1:N0} bytes, {2:N1} MiB)" -f $script:target, $size, ($size / 1MB))
+
+    # What -ReuseBuild looks for. Only for a whole build (the tests too) of a
+    # committed tree with no version stamp.
+    if (-not $NoTest -and -not $Version -and $headCommit -and
+        -not (git -C $PSScriptRoot status --porcelain --untracked-files=no)) {
+        Set-Content -Path $builtMarker -Value $headCommit -Encoding ascii
+    }
 }
 
 # What has moved since the pins were chosen: a newer SDK, a newer WindowsDesktop

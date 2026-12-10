@@ -60,10 +60,25 @@ try {
     $target = (git rev-parse -q --verify "origin/$ref^{commit}" 2>$null)
     if (-not $target) { $target = (git rev-parse -q --verify "$ref^{commit}" 2>$null) }
     if (-not $target) { throw "no such ref '$ref'" }
+    # The run before built exactly this commit (build.ps1 leaves its name in
+    # artifacts\built.txt): keep that build. Never for a release.
+    $builtMarker = Join-Path $repo 'artifacts\built.txt'
+    $sameCommit = -not [string]$request.version -and (Test-Path $builtMarker) -and
+        ((Get-Content $builtMarker -Raw).Trim() -eq $target)
     git checkout -q --force --detach $target 2>&1 | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "git checkout $ref failed" }
-    # Nothing from an earlier ref survives, except the fixture key and this status file.
-    git clean -q -xfd -e .fixture-host -e artifacts/gate.status 2>&1 | Out-Null
+    if ($sameCommit) {
+        # Only the last run's own output goes: logs, TRX files, traces, zips.
+        Get-ChildItem (Join-Path $repo 'artifacts') -Force -Exclude 'publish', 'built.txt', 'gate.status', 'focus.status' |
+            Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+        Write-Status "same commit as the last run: its build is kept"
+    }
+    else {
+        # Nothing from an earlier ref survives, except the fixture key, this
+        # status file and the SSH.NET package (its own build.ps1 checks it
+        # against the patch and rebuilds it when it is not the right one).
+        git clean -q -xfd -e .fixture-host -e artifacts/gate.status -e external/sshnet/packages 2>&1 | Out-Null
+    }
     Write-Status "commit $(git log --oneline -1)"
 
     $gate = Join-Path $repo 'ci\vm-gate.ps1'

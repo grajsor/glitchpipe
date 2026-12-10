@@ -1082,6 +1082,18 @@ is never the full gate; that is CI's, at milestones on `master`.
 .\ci\focus.ps1 -Ref ui-redo -Filter "FullyQualifiedName~Ssh.Tests.LayoutTests." -Catalogue
 ```
 
+**A commit is built once on the VM.** `build.ps1` writes the commit it built
+and published to `artifacts\built.txt`. When the next run (focused or a full
+gate) asks for the same commit, the VM keeps that build: it clears only the
+last run's output (logs, TRX files, traces, zips) instead of wiping the
+checkout, and `build.ps1 -ReuseBuild` reports its `ssh.net`, `build` and
+`publish` phases in no time, about 65 s saved. A different commit is wiped
+and built as before, except that the SSH.NET package
+(`external/sshnet/packages`) survives the wipe, about 20 s: its own
+`build.ps1` checks it against the patch. A release (a version tag) never
+reuses anything. To force a clean build of the same commit, delete
+`C:\Users\test\repos\shh\artifacts\built.txt` on the VM.
+
 `ci\focus.ps1` directly is the quicker way and the usual one for a small fix;
 check first that no Forgejo run is using the VM.
 
