@@ -1904,7 +1904,11 @@ the defaults; a bad one, as above.
   is only for a truly empty tab. `+` opens the launcher or the dialog; a tab is made only by Connect; × or middle-click closes one; the pill menu has
   `Close Tab` and `Duplicate Tab` (the same target, auth, key and terminal;
   the original's unlocked key and typed password are reused from memory, never
-  written, so the copy does not ask; RDP asks again). **On a connected SSH
+  written, so the copy does not ask; RDP asks again). A typed password or
+  passphrase that a tab keeps for Duplicate and reconnect is held encrypted
+  with Windows' `CryptProtectMemory` (this process only) and decrypted only
+  for the moment it is used; the plain text is never kept in a string field
+  (2026-12-11). **On a connected SSH
   tab, Duplicate opens a second shell on the same connection** (no login, no
   jump host crossed again): its status says `shared with <first title>` and
   the first's `shared with N more`; its `Forwards…` is disabled (`forwards

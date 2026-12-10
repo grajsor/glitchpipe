@@ -281,17 +281,17 @@ public sealed partial class Session : IAsyncDisposable
 
     public string User { get; private set; } = string.Empty;
 
-    /// <summary>The passphrase that opened the key; kept in memory, never stored.</summary>
-    public string? PassphraseUsed { get; private set; }
+    /// <summary>The passphrase that opened the key; encrypted in memory, never stored (PLAN.md 7).</summary>
+    public ProtectedSecret? PassphraseUsed { get; private set; }
 
-    /// <summary>The password the server accepted; null when none was used.</summary>
-    public string? PasswordUsed { get; private set; }
+    /// <summary>The password the server accepted; encrypted in memory; null when none was used.</summary>
+    public ProtectedSecret? PasswordUsed { get; private set; }
 
-    /// <summary>The passphrase that opened the jump host's key; kept in memory, never stored.</summary>
-    public string? JumpPassphraseUsed { get; private set; }
+    /// <summary>The passphrase that opened the jump host's key; encrypted in memory, never stored.</summary>
+    public ProtectedSecret? JumpPassphraseUsed { get; private set; }
 
-    /// <summary>The password the jump host accepted; null when none was used.</summary>
-    public string? JumpPasswordUsed { get; private set; }
+    /// <summary>The password the jump host accepted; encrypted in memory; null when none was used.</summary>
+    public ProtectedSecret? JumpPasswordUsed { get; private set; }
 
     public uint Columns { get; private set; } = 120;
 
@@ -992,10 +992,7 @@ public sealed partial class Session : IAsyncDisposable
         _hostKeyReject = null;
         _changedHostKey = null;
         _lastError = null;
-        PassphraseUsed = null;
-        PasswordUsed = null;
-        JumpPassphraseUsed = null;
-        JumpPasswordUsed = null;
+        DisposeSecrets();
         _handlerFailed = false;
         _writerFailed = false;
         ColorTermAdvertised = false;
@@ -1097,8 +1094,8 @@ public sealed partial class Session : IAsyncDisposable
         Host = host;
         Port = port;
         User = user;
-        PassphraseUsed = passphraseUsed;
-        PasswordUsed = passwordUsed;
+        PassphraseUsed = Protect(passphraseUsed);
+        PasswordUsed = Protect(passwordUsed);
         KeyExchangeAlgorithm = connectionInfo.CurrentKeyExchangeAlgorithm ?? string.Empty;
         CipherAlgorithm = connectionInfo.CurrentClientEncryption ?? string.Empty;
         MacAlgorithm = connectionInfo.CurrentClientHmacAlgorithm ?? string.Empty;
@@ -1173,8 +1170,8 @@ public sealed partial class Session : IAsyncDisposable
             Host = Host,
             Port = Port,
             User = User,
-            PassphraseUsed = PassphraseUsed,
-            PasswordUsed = PasswordUsed,
+            PassphraseUsed = CopyOf(PassphraseUsed),
+            PasswordUsed = CopyOf(PasswordUsed),
             JumpDisplay = JumpDisplay,
             Columns = Math.Max(columns, 1),
             Rows = Math.Max(rows, 1),
@@ -1513,7 +1510,29 @@ public sealed partial class Session : IAsyncDisposable
         _monitor = null;
         _tunnelMonitor?.Dispose();
         _tunnelMonitor = null;
+        DisposeSecrets();
     }
+
+    /// <summary>Drops the typed secrets: a close or a fresh connect does not keep them.</summary>
+    private void DisposeSecrets()
+    {
+        PassphraseUsed?.Dispose();
+        PasswordUsed?.Dispose();
+        JumpPassphraseUsed?.Dispose();
+        JumpPasswordUsed?.Dispose();
+        PassphraseUsed = null;
+        PasswordUsed = null;
+        JumpPassphraseUsed = null;
+        JumpPasswordUsed = null;
+    }
+
+    /// <summary>A secret for the tab to keep, or null for none; encrypted at once (PLAN.md 7).</summary>
+    private static ProtectedSecret? Protect(string? secret) =>
+        string.IsNullOrEmpty(secret) ? null : new ProtectedSecret(secret);
+
+    /// <summary>A Duplicate's own copy, so disposing one tab never empties another's.</summary>
+    private static ProtectedSecret? CopyOf(ProtectedSecret? secret) =>
+        secret is null ? null : new ProtectedSecret(secret.Reveal());
 
     /// <summary>
     /// ShellStream disposes itself when the session drops but does not raise
@@ -1792,8 +1811,8 @@ public sealed partial class Session : IAsyncDisposable
             _jumpClient = jumpClient;
             _jumpKeys = jumpKeys;
             _jumpNames.Add(jump.Name);
-            JumpPassphraseUsed = jumpPassphrase;
-            JumpPasswordUsed = jumpPassword;
+            JumpPassphraseUsed = Protect(jumpPassphrase);
+            JumpPasswordUsed = Protect(jumpPassword);
             return (int)tunnel.BoundPort;
         }
         catch (OperationCanceledException)

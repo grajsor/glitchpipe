@@ -69,12 +69,6 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
   every start. Worth another look when the WPF bug is fixed and the plain
   in-memory single file works.
 
-- **Typed passwords kept encrypted in memory.** A tab keeps the password and
-  passphrase it was given (and its jump host's) as plain strings for its whole
-  life, so Duplicate needn't ask again; a crash dump would hold them. Keep them
-  with `CryptProtectMemory` and forget them after a set time. From the
-  2026-12-06 review.
-
 - **Nested folders and host certificates**, if asked: the drawer has one
   level of folders, and `@cert-authority` lines in `known_hosts` are ignored
   (PLAN.md 1). Moved from PLAN.md's "Next".
@@ -95,6 +89,13 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
   Moved from PLAN.md's "Next".
 
 ## Done
+
+- **Typed passwords kept encrypted in memory** (nightly-1211, 2026-12-11). A
+  tab's typed password and passphrase (and its jump host's) are kept with
+  Windows' `CryptProtectMemory` (this process only) and revealed only for the
+  moment they are used, so Duplicate and reconnect needn't ask again and a
+  crash dump holds no plain text. "Forget them after a set time" is not built:
+  it would make Duplicate and reconnect ask again — a question for the user.
 
 - **A cut copy continues** (copy-round, 2026-12-10). A copy cut by a dropped
   connection or a server failure keeps its `.shh-part`; the next copy of the

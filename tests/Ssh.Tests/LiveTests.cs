@@ -1988,7 +1988,7 @@ public sealed partial class LiveTests
             Assert.AreEqual(2, seen.Count);
             Assert.AreEqual(("ssh-fixture", 0), seen[0]);
             Assert.AreEqual(("ssh-fixture", 1), seen[1]);
-            Assert.AreEqual(Passphrase, session.PassphraseUsed);
+            Assert.AreEqual(Passphrase, session.PassphraseUsed?.Reveal());
         }
     }
 
@@ -2018,7 +2018,7 @@ public sealed partial class LiveTests
         {
             Assert.AreEqual(1, asked);
             Assert.IsTrue(askedAfterHostKey, "the password is asked after the host key");
-            Assert.AreEqual(Password, session.PasswordUsed);
+            Assert.AreEqual(Password, session.PasswordUsed?.Reveal());
         }
     }
 
@@ -2061,7 +2061,7 @@ public sealed partial class LiveTests
         {
             Assert.AreEqual(1, attempts.Count);
             Assert.AreEqual(1, attempts[0]);
-            Assert.AreEqual(Password, session.PasswordUsed);
+            Assert.AreEqual(Password, session.PasswordUsed?.Reveal());
         }
     }
 

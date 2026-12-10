@@ -24,15 +24,79 @@ namespace Ssh.App;
 
 /// <summary>
 /// What a duplicated SSH tab reuses for its first connect: the target and the
-/// passphrase or password that logged its original on. Held in memory only.
+/// passphrase or password that logged its original on, encrypted in memory
+/// (PLAN.md 7). Each tab owns a copy and disposes it.
 /// </summary>
-public sealed record LoginReuse(
-    string Target,
-    string? Passphrase,
-    string? Password,
-    string? JumpTarget = null,
-    string? JumpPassphrase = null,
-    string? JumpPassword = null);
+public sealed class LoginReuse : IDisposable
+{
+    public LoginReuse(
+        string target,
+        ProtectedSecret? passphrase,
+        ProtectedSecret? password,
+        string? jumpTarget = null,
+        ProtectedSecret? jumpPassphrase = null,
+        ProtectedSecret? jumpPassword = null)
+    {
+        Target = target;
+        Passphrase = passphrase;
+        Password = password;
+        JumpTarget = jumpTarget;
+        JumpPassphrase = jumpPassphrase;
+        JumpPassword = jumpPassword;
+    }
+
+    public string Target { get; }
+
+    public ProtectedSecret? Passphrase { get; }
+
+    public ProtectedSecret? Password { get; }
+
+    public string? JumpTarget { get; }
+
+    public ProtectedSecret? JumpPassphrase { get; }
+
+    public ProtectedSecret? JumpPassword { get; }
+
+    /// <summary>A copy the receiver owns: disposing one tab never empties another's.</summary>
+    public LoginReuse Copy() => new(
+        Target,
+        CopyOf(Passphrase),
+        CopyOf(Password),
+        JumpTarget,
+        CopyOf(JumpPassphrase),
+        CopyOf(JumpPassword));
+
+    public void Dispose()
+    {
+        Passphrase?.Dispose();
+        Password?.Dispose();
+        JumpPassphrase?.Dispose();
+        JumpPassword?.Dispose();
+        GC.SuppressFinalize(this);
+    }
+
+    /// <summary>
+    /// A Duplicate's own copy of one secret. The original tab can close while
+    /// the copy is being prepared, which disposes its secrets: the copy then
+    /// goes without (and asks again) instead of throwing.
+    /// </summary>
+    internal static ProtectedSecret? CopyOf(ProtectedSecret? secret)
+    {
+        if (secret is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            return new ProtectedSecret(secret.Reveal());
+        }
+        catch (ObjectDisposedException)
+        {
+            return null;
+        }
+    }
+}
 
 /// <summary>
 /// Mouse messages the app posts itself: <c>PostPick</c>'s synthetic
@@ -188,7 +252,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private TypedSecretKind _typedSecret;
     private SshConnectException? _retryFailure;
     private string? _saveOfferTarget;
-    private string? _saveOfferPassword;
+    private ProtectedSecret? _saveOfferPassword;
     private string _passwordStateTarget = string.Empty;
     private RdpLoginPage? _rdpLoginPage;
     private ModalDialog? _rdpLoginDialog;
@@ -1345,7 +1409,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         // The copy keeps what logged its connection on, in memory, so its own
         // Duplicate never asks even when it must fall back to a new connection.
-        _loginReuse = reuse;
+        _loginReuse?.Dispose();
+        _loginReuse = reuse?.Copy();
         _session = shared;
         shared.AgentSignatureUsed += OnAgentSignatureUsed;
         _loginCommands = settings?.LoginCommands ?? string.Empty;
@@ -1460,7 +1525,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     public async Task OpenSavedSessionAsync(SavedSession session, LoginReuse? reuse = null)
     {
         _connectFromForm = false;
-        _pendingReuse = reuse;
+        _pendingReuse?.Dispose();
+        _pendingReuse = reuse?.Copy();
         ApplySavedSession(session);
         if (session.Name.Length == 0)
         {
@@ -2799,7 +2865,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         // A closed tab stops its AFTER LOGIN lines: nothing more is written (PLAN.md 3.4).
         _loginCommandsRun?.Cancel();
         _loginCommandsRun = null;
+        _loginReuse?.Dispose();
         _loginReuse = null;
+        _pendingReuse?.Dispose();
         _pendingReuse = null;
         _pendingRdpLogin = null;
         if (_rdpHostKeyRequest is { } hostKeyRequest)
@@ -3038,7 +3106,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return false;
         }
 
-        LoginReuse? pendingReuse = _pendingReuse;
+        using LoginReuse? pendingReuse = _pendingReuse;
         _pendingReuse = null;
 
         if (IsRdp)
@@ -3554,12 +3622,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         bool reusedPassword = false;
         if (pendingReuse is { } reuse && string.Equals(reuse.Target, target, StringComparison.OrdinalIgnoreCase))
         {
-            if (reuse.Passphrase is { Length: > 0 } passphrase && auth.Kind == AuthKind.Key)
+            if (reuse.Passphrase?.Reveal() is { Length: > 0 } passphrase && auth.Kind == AuthKind.Key)
             {
                 auth.Passphrase = passphrase;
             }
 
-            if (reuse.Password is { Length: > 0 } password && auth.Kind is AuthKind.Key or AuthKind.Password)
+            if (reuse.Password?.Reveal() is { Length: > 0 } password && auth.Kind is AuthKind.Key or AuthKind.Password)
             {
                 auth.Password = password;
                 reusedPassword = true;
@@ -3571,12 +3639,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             string.Equals(reusedJumpTarget, jump.Target, StringComparison.OrdinalIgnoreCase))
         {
             // A duplicate reuses the jump's typed secret too (spec goal 11).
-            if (jumpReuse.JumpPassphrase is { Length: > 0 } reusedJumpPassphrase && jump.Auth.Kind == AuthKind.Key)
+            if (jumpReuse.JumpPassphrase?.Reveal() is { Length: > 0 } reusedJumpPassphrase && jump.Auth.Kind == AuthKind.Key)
             {
                 jump.Auth.Passphrase = reusedJumpPassphrase;
             }
 
-            if (jumpReuse.JumpPassword is { Length: > 0 } reusedJumpPassword && jump.Auth.Kind == AuthKind.Password)
+            if (jumpReuse.JumpPassword?.Reveal() is { Length: > 0 } reusedJumpPassword && jump.Auth.Kind == AuthKind.Password)
             {
                 jump.Auth.Password = reusedJumpPassword;
             }
@@ -3820,15 +3888,16 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 : jumpTypedPassword ? TypedSecretKind.Password
                 : typedProxyPassword ? TypedSecretKind.ProxyPassword : TypedSecretKind.None;
         ShowSaveOfferIfNeeded(session, passwordAsked);
+        _loginReuse?.Dispose();
         _loginReuse = session.PassphraseUsed is not null || session.PasswordUsed is not null ||
                       session.JumpPassphraseUsed is not null || session.JumpPasswordUsed is not null
             ? new LoginReuse(
                 SavedSession.TargetOf(session.User, session.Host, session.Port),
-                session.PassphraseUsed,
-                session.PasswordUsed,
+                LoginReuse.CopyOf(session.PassphraseUsed),
+                LoginReuse.CopyOf(session.PasswordUsed),
                 jump?.Target,
-                session.JumpPassphraseUsed,
-                session.JumpPasswordUsed)
+                LoginReuse.CopyOf(session.JumpPassphraseUsed),
+                LoginReuse.CopyOf(session.JumpPasswordUsed))
             : null;
         ProxyPasswordField.Clear();
         return true;
@@ -3902,9 +3971,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// </summary>
     private void ShowSaveOfferIfNeeded(Session session, bool passwordAsked)
     {
-        if (!passwordAsked || _connectFromForm ||
-            session.PasswordUsed is not { Length: > 0 } password ||
-            session.User.Length == 0)
+        if (!passwordAsked || _connectFromForm || session.PasswordUsed is null || session.User.Length == 0)
+        {
+            return;
+        }
+
+        string password = session.PasswordUsed.Reveal();
+        if (password.Length == 0)
         {
             return;
         }
@@ -3916,7 +3989,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         _saveOfferTarget = target;
-        _saveOfferPassword = password;
+        _saveOfferPassword?.Dispose();
+        _saveOfferPassword = new ProtectedSecret(password);
         SaveOfferText.Text = $"save the password for {session.User}@{session.Host}?";
         SaveOffer.Visibility = Visibility.Visible;
         StatusLinks.Visibility = Visibility.Collapsed;
@@ -3925,6 +3999,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private void HideSaveOffer()
     {
         _saveOfferTarget = null;
+        _saveOfferPassword?.Dispose();
         _saveOfferPassword = null;
         SaveOffer.Visibility = Visibility.Collapsed;
     }
@@ -3933,9 +4008,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     {
         try
         {
-            if (_saveOfferTarget is { Length: > 0 } target && _saveOfferPassword is { Length: > 0 } secret)
+            if (_saveOfferTarget is { Length: > 0 } target && _saveOfferPassword is { } secret)
             {
-                SavedPasswords.Write(target, secret);
+                SavedPasswords.Write(target, secret.Reveal());
             }
         }
         catch (Win32Exception ex)
