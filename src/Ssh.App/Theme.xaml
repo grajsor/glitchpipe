@@ -618,6 +618,9 @@
         <Setter Property="FontSize" Value="13" />
         <Setter Property="Padding" Value="7,5" />
         <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <!-- A one-line field centres its text; a box of several lines says
+             Stretch, so its text starts at the top and the whole box takes clicks. -->
+        <Setter Property="VerticalContentAlignment" Value="Center" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="TextBox">
@@ -629,7 +632,7 @@
                             SnapsToDevicePixels="True">
                         <ScrollViewer x:Name="PART_ContentHost"
                                       Margin="{TemplateBinding Padding}"
-                                      VerticalAlignment="Center"
+                                      VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
                                       Focusable="False"
                                       HorizontalScrollBarVisibility="Hidden"
                                       VerticalScrollBarVisibility="Hidden">

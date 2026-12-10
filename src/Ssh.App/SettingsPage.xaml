@@ -635,7 +635,7 @@
                                      Width="{StaticResource FormValueWidth}"
                                      HorizontalAlignment="Left"
                                      VerticalAlignment="Stretch"
-                                     VerticalContentAlignment="Top"
+                                     VerticalContentAlignment="Stretch"
                                      AcceptsReturn="True"
                                      TextWrapping="NoWrap"
                                      VerticalScrollBarVisibility="Auto"
