@@ -67,13 +67,22 @@ public sealed class DispatcherStallTraceTests
         thread.Start();
         Assert.IsTrue(thread.Join(10_000), "the dispatcher thread ended");
 
-        string[] stalls = File.ReadAllLines(path)
-            .Where(line => line.Contains(" stall ", StringComparison.Ordinal))
-            .ToArray();
+        string[] stalls = [.. ReadShared(path).Where(line => line.Contains(" stall ", StringComparison.Ordinal))];
         Assert.AreEqual(
             1,
             stalls.Length,
             "only the blocked operation stalls; the timer's ticks on time do not: " + string.Join(" | ", stalls));
         StringAssert.Contains(stalls[0], "priority=Background");
+    }
+
+    /// <summary>
+    /// Reads a trace file its writer still holds open: <c>KeyTraceFile</c> keeps
+    /// one writer per path for the process, so a read shares write and delete.
+    /// </summary>
+    private static string[] ReadShared(string path)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var reader = new StreamReader(stream);
+        return [.. reader.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries)];
     }
 }

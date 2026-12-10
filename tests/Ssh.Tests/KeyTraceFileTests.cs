@@ -56,8 +56,32 @@ public sealed class KeyTraceFileTests
             thread.Join();
         }
 
-        string[] lines = [.. File.ReadAllLines(path).Where(line => line.Length > 0)];
+        // The writer stays open between appends, so every read shares its write
+        // and delete access, as the app's drivers do while the app runs.
+        string[] lines = ReadShared(path);
         Assert.AreEqual(8000, lines.Length, "every line of four concurrent writers is in the file");
         Assert.AreEqual(8000, lines.Distinct().Count(), "no line is written twice");
+
+        // The writer stays open between appends (one open per file, not one per
+        // line), so a reader must share its write and delete access: the
+        // drivers read the trace while the app is still writing it.
+        string[] whileOpen = ReadShared(path);
+        Assert.AreEqual(8000, whileOpen.Length, "the file reads while its writer is still open");
+        CollectionAssert.AreEquivalent(lines, whileOpen, "the open writer has every line on disk");
+
+        // A trace file deleted between appends is recreated by the next append,
+        // not written into the deleted file's stale handle.
+        File.Delete(path);
+        KeyTraceFile.Append(path, "after-delete");
+        string[] recreated = ReadShared(path);
+        Assert.AreEqual(1, recreated.Length, "one append after a delete leaves one line");
+        Assert.AreEqual("after-delete", recreated[0], "the deleted trace file is written again");
+    }
+
+    private static string[] ReadShared(string path)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var reader = new StreamReader(stream);
+        return [.. reader.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries)];
     }
 }

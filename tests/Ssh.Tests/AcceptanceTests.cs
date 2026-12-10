@@ -3183,7 +3183,7 @@ public sealed partial class AcceptanceTests
             TimeSpan.FromSeconds(30),
             "the chain connects");
         StringAssert.Contains(app.Text("StatusLine"), "via jump near → mid");
-        int connects = File.ReadAllLines(app.KeyTracePath).Count(line => line.Contains("ssh-connect", StringComparison.Ordinal));
+        int connects = CountTraceLines(app.KeyTracePath, "ssh-connect");
         Assert.AreEqual(3, connects, "one connection per hop and the target");
         Assert.AreEqual(1, File.ReadAllLines(app.KnownHostsPath).Where(line => line.Trim().Length > 0).Count(), "the server's key is trusted once");
         Term term = await app.ActiveTerminalAsync();
@@ -3200,7 +3200,7 @@ public sealed partial class AcceptanceTests
             Short,
             "the loop is refused in the second tab");
         await AppDriver.PauseAsync(1000); // a negative window: no connection may be made for a refused chain
-        Assert.AreEqual(connects, File.ReadAllLines(app.KeyTracePath).Count(line => line.Contains("ssh-connect", StringComparison.Ordinal)), "the refused chain connects nothing");
+        Assert.AreEqual(connects, CountTraceLines(app.KeyTracePath, "ssh-connect"), "the refused chain connects nothing");
     }
 
     [TestMethod]
@@ -13157,6 +13157,14 @@ public sealed partial class AcceptanceTests
     private static int TraceLineCount(string trace, string line) => trace
         .Split('\n')
         .Count(row => row.TrimEnd('\r').EndsWith(" " + line, StringComparison.Ordinal));
+
+    /// <summary>
+    /// How many lines of a trace file hold <paramref name="fragment"/>; the file
+    /// shares read with its open writer (see <see cref="TraceText"/>).
+    /// </summary>
+    private static int CountTraceLines(string path, string fragment) => TraceText(path)
+        .Split('\n')
+        .Count(line => line.Contains(fragment, StringComparison.Ordinal));
 
     private static int LastDisconnectReason(string trace)
     {
