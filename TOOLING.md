@@ -140,8 +140,8 @@ and [README.md](README.md) is for people using the app.
 .\build.ps1                    # build, the unit/live tests, then publish .\Ssh.App.exe into this folder
 .\build.ps1 -NoTest            # publish only
 .\build.ps1 -NoUpdateCheck     # skip the dependency report at the end
-.\build.ps1 -Acceptance        # then the 57 release UI acceptance tests (opens windows)
-.\build.ps1 -Acceptance -Full  # all 233, as the nightly's gate runs them
+.\build.ps1 -Acceptance        # then the 53 release UI acceptance tests (opens windows)
+.\build.ps1 -Acceptance -Full  # all 223, as the nightly's gate runs them
 ```
 
 `build.ps1`, in order: makes the patched SSH.NET package if it is missing
@@ -904,11 +904,11 @@ altogether, not just its dialog.
 
 Forgejo Actions runs the gate on the build VM: every acceptance test (`.\build.ps1
 -Acceptance -Full`) on the nightly and on a by-hand run of `master`, and the
-release set (`.\build.ps1 -Acceptance`, 57 tests, about 8 minutes) on a
+release set (`.\build.ps1 -Acceptance`, 53 tests, about 8 minutes) on a
 release. Branches and fix rounds run focused tests by hand.
 
 **The release set.** A test that a release must run has
-`[TestCategory("Release")]` (57 of the 233 acceptance tests). Every other
+`[TestCategory("Release")]` (53 of the 223 acceptance tests). Every other
 acceptance test is nightly-only, so **a new test never makes a release slower
 unless someone decides it should**: write it without the label, and add the
 label only when the plan says so. The unit, live and terminal-native tests run
@@ -935,7 +935,7 @@ nightly and a by-hand run without **publish** never publish.
 
 **An untested release** (your call, when the code was already seen green
 elsewhere):
-1. Push the tag. It starts the release gate (the 57 release tests, about 8
+1. Push the tag. It starts the release gate (the 53 release tests, about 8
    minutes), which holds the `gate` concurrency slot for that long.
 2. Cancel that run: Cancel in Forgejo, or `POST
    /api/v1/repos/bmr/shh/actions/runs/<run number>/cancel` with the release

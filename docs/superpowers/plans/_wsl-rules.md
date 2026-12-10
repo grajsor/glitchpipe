@@ -118,8 +118,11 @@ removed.
   task removes or rewrites a screen, the earlier tasks list the tests to
   skip ("Task N rewrites them").
 - **New or changed XAML:** the layout is in the plan (widths, columns,
-  wrapping), and a UI Automation geometry test checks it. The report gives
-  the exe's path for the user's look.
+  wrapping), and the report gives the exe's path for the user's look; the
+  look is the check. No test measures alignment, gaps, sizes, colours or
+  wording. A test is added only when a layout can lose the user something
+  (a button pushed out of reach, a field clipped at the smallest window),
+  and then by extending an existing one (the user, 2026-12-10).
 - **Docs and counts in step:** PLAN.md first (behaviour), DESIGNGUIDE,
   ACCEPTANCE (rows, "By hand"), and the test count in README, ACCEPTANCE
   "Run" and the `build.ps1` header.

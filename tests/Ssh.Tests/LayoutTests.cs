@@ -21,7 +21,6 @@ namespace Ssh.Tests;
 public sealed class LayoutTests
 {
     private const double Number = 72;
-    private const double Choice = 200;
     private const double Name = 336;
     private const double Line = 592;
     // The form's value column (UI redo design 2, revised 2026-12-01): the user
@@ -33,17 +32,7 @@ public sealed class LayoutTests
     /// <summary>The dialog, as the app's FormMetrics.Width: 16 padding and a 1 px border each side, the 144 + 500 form grid and the scroll bar's gutter.</summary>
     private static double Dialog => 34 + 144 + ValueColumn + SystemParameters.VerticalScrollBarWidth;
 
-    // A checkbox row is tighter than a field row (the user, 2026-11-30: the
-    // four rdp boxes "close together", between the old 19 and a field row's 33).
-    private const double CheckRow = 26;
     private static readonly TimeSpan Short = TimeSpan.FromSeconds(10);
-
-    /// <summary>The forwards line field's tooltip (stage 4, Task 1: it says what a line is).</summary>
-    private const string ForwardLineTooltip =
-        "a forward in OpenSSH's notation, as ssh -L, -R and -D take it: L 8080:host:80 (a port here to the server side), R 9000:localhost:22 (a port on the server to this side), D 1080 (a SOCKS proxy here); [bind:] first listens elsewhere than 127.0.0.1";
-
-    /// <summary>The note under the forwards line field.</summary>
-    private const string ForwardLineNote = "OpenSSH notation: L 8080:host:80 · R 9000:localhost:22 · D 1080";
 
     private string _directory = string.Empty;
 
@@ -338,82 +327,6 @@ public sealed class LayoutTests
         StringAssert.Contains(saved, "\"name\": \"WinCI-PF\"");
     }
 
-    [TestMethod]
-    public async Task The_forwards_editor_lines_up()
-    {
-        await using AppDriver app = await StartAsync();
-        await EditWithAdvancedAsync(app, "WinCI-PF");
-        app.Invoke("EditForwardsButton");
-        await AppDriver.WaitAsync(() => app.Find("ForwardRows") is not null, Short, "the editor");
-
-        AutomationElement[] rows = [];
-        await AppDriver.WaitAsync(() => (rows = app.CardRows()).Length == 2, Short, "the card's two rows");
-        Rect list = Bounds(app, "ForwardRows");
-        double scale = Scale(app);
-        foreach (AutomationElement row in rows)
-        {
-            AutomationElement remove = row.FindFirst(
-                TreeScope.Descendants,
-                new PropertyCondition(AutomationElement.AutomationIdProperty, "ForwardRemove"))
-                ?? throw new AssertFailedException("a row has no Remove button");
-            Rect bounds = remove.Current.BoundingRectangle;
-            Assert.IsTrue(
-                bounds.Left >= list.Left - scale && bounds.Right <= list.Right + scale &&
-                bounds.Top >= list.Top - scale && bounds.Bottom <= list.Bottom + scale,
-                $"Remove at {bounds} lies inside the list at {list}");
-        }
-
-        ScrollPattern scroll = ScrollOf(app, "ForwardRows");
-        Assert.IsFalse(scroll.Current.HorizontallyScrollable, "ForwardRows does not scroll sideways");
-
-        Rect line = Bounds(app, "ForwardLineField");
-        AutomationElement dialog = app.Get("ConnectDialog");
-        foreach (string label in new[] { "direction", "port", "or a line" })
-        {
-            AutomationElement text = dialog.FindFirst(
-                TreeScope.Descendants,
-                new AndCondition(
-                    new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text),
-                    new PropertyCondition(AutomationElement.NameProperty, label)))
-                ?? throw new AssertFailedException($"the {label} label is shown");
-            Rect bounds = text.Current.BoundingRectangle;
-            Assert.IsTrue(
-                bounds.Right <= line.Left + scale,
-                $"the {label} label fits its column: it ends {(bounds.Right - line.Left) / scale:0.#} past the value edge");
-        }
-
-        Assert.AreEqual(line.Right, Bounds(app, "ForwardTargetField").Right, scale, "the target and the line end at the value edge");
-
-        // The dialog's title names the page: the editor has no heading or card of its own (Task 1).
-        Assert.IsFalse(app.IsShown("ForwardsTitle"), "the dialog's title names the page; no heading");
-
-        // The editor's grid is the form's: its label column starts at the dialog's value edge.
-        double edge = DialogValueEdgeX(app, "ConnectDialog");
-        Assert.AreEqual(edge, line.Left, scale, "the editor's value edge is the form's");
-
-        // The direction choice says which side in the choice width (Task 1's shorter wording).
-        string[] directions = await ComboItemsAsync(app, "ForwardKindCombo");
-        var typeface = new Typeface(new FontFamily("Cascadia Mono"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
-        double comboWidth = Bounds(app, "ForwardKindCombo").Width / scale;
-        foreach (string direction in directions)
-        {
-            double natural = new FormattedText(direction, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, typeface, 13, Brushes.Black, 1).WidthIncludingTrailingWhitespace;
-            Assert.IsTrue(
-                natural + 30 <= comboWidth,
-                $"{direction} fits the direction choice: {natural:0.#} + 30 > {comboWidth:0.#}");
-        }
-
-        // The line field says what a line is, and the note under it spells the notation out.
-        Assert.AreEqual(
-            ForwardLineTooltip,
-            app.Get("ForwardLineField").Current.HelpText,
-            "the line field says what a line is");
-        Assert.AreEqual(ForwardLineNote, app.Text("ForwardLineNote"), "the note under the line");
-        Rect note = Bounds(app, "ForwardLineNote");
-        Assert.AreEqual(edge, note.Left, scale, "the note starts at the editor's value edge");
-        Assert.IsTrue(note.Top >= line.Bottom, $"the note is under the line field: {note.Top:0} above {line.Bottom:0}");
-    }
-
     /// <summary>
     /// A dialog's value edge: its 1 px border, its 16 px content margin and the
     /// 144 label column. Settings adds its 152 px category list and 12 px gap.
@@ -425,40 +338,6 @@ public sealed class LayoutTests
     /// <summary>Whether a list item is the selected one (the settings categories).</summary>
     private static bool IsSelectedItem(AppDriver app, string automationId) =>
         ((SelectionItemPattern)app.Get(automationId).GetCurrentPattern(SelectionItemPattern.Pattern)).Current.IsSelected;
-
-    /// <summary>A combo's item names, read by expanding it with its own arrow.</summary>
-    private static async Task<string[]> ComboItemsAsync(AppDriver app, string comboId)
-    {
-        AutomationElement combo = app.Get(comboId);
-        var expand = (ExpandCollapsePattern)combo.GetCurrentPattern(ExpandCollapsePattern.Pattern);
-        expand.Expand();
-        AutomationElement[] items = [];
-        await AppDriver.WaitAsync(
-            () => (items = [.. combo.FindAll(
-                TreeScope.Descendants,
-                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem))
-                .Cast<AutomationElement>()]).Length > 0,
-            Short,
-            $"{comboId}'s items");
-        expand.Collapse();
-        return [.. items.Select(item => item.Current.Name)];
-    }
-
-    /// <summary>The element of a list that scrolls, either the list itself or the scroller inside it.</summary>
-    private static ScrollPattern ScrollOf(AppDriver app, string automationId)
-    {
-        AutomationElement element = app.Get(automationId);
-        if (element.TryGetCurrentPattern(ScrollPattern.Pattern, out object? own))
-        {
-            return (ScrollPattern)own;
-        }
-
-        AutomationElement host = element.FindFirst(
-            TreeScope.Descendants,
-            new PropertyCondition(AutomationElement.IsScrollPatternAvailableProperty, true))
-            ?? throw new AssertFailedException($"{automationId} has no scroller");
-        return (ScrollPattern)host.GetCurrentPattern(ScrollPattern.Pattern);
-    }
 
 
     /// <summary>
@@ -588,376 +467,6 @@ public sealed class LayoutTests
         Assert.IsTrue(app.IsShown("SettingsCard"), "a click in the main window leaves Settings open");
     }
 
-    [TestCategory("Release")]
-    [TestMethod]
-    public async Task The_settings_form_lines_up()
-    {
-        await using AppDriver app = await StartAsync();
-        await app.OpenSettingsAsync();
-        double scale = Scale(app);
-        Assert.AreEqual(152, Bounds(app, "SettingsCategories").Width / scale, 1, "the category list is 152 wide");
-
-        Rect dialog = app.Get("SettingsDialog").Current.BoundingRectangle;
-        double listTop = Bounds(app, "SettingsCategories").Top;
-        void AssertSameDialog(string page)
-        {
-            Rect now = app.Get("SettingsDialog").Current.BoundingRectangle;
-            Assert.AreEqual(dialog.Top, now.Top, 1, $"the dialog does not move on {page}");
-            Assert.AreEqual(dialog.Height, now.Height, 1, $"the dialog keeps its height on {page}");
-            Assert.AreEqual(listTop, Bounds(app, "SettingsCategories").Top, 1, $"the list does not move on {page}");
-        }
-
-        // Appearance
-        await AppDriver.WaitAsync(() => app.IsShown("InterfaceFontCombo"), Short, "the Appearance page");
-        AssertSameDialog("Appearance");
-        AssertStartsAtValueEdgeIn(
-            app,
-            "SettingsDialog",
-            "InterfaceFontCombo", "TerminalFontCombo", "TabTitleCombo", "ColorSchemeCombo", "TabFontCombo");
-        AssertSameWidth(app, Name, "InterfaceFontCombo");
-        AssertSameWidth(app, Choice, "TabTitleCombo", "ColorSchemeCombo");
-        AssertSameWidth(app, Number, "TerminalFontSizeField");
-
-        double right = DialogValueEdgeX(app, "SettingsDialog") + (ValueColumn * scale);
-        Assert.AreEqual(DialogValueEdgeX(app, "SettingsDialog"), Bounds(app, "ColorSchemeSwatches").Left, scale, "the colours strip starts at the value edge");
-        Assert.IsTrue(Bounds(app, "ColorSchemeSwatches").Right <= right, "the colours strip ends inside the value column");
-        Assert.AreEqual(right, Bounds(app, "TerminalFontSizeField").Right, scale, "TerminalFontSizeField ends at the value edge");
-        Assert.AreEqual(right, Bounds(app, "TabFontWidthCombo").Right, scale, "TabFontWidthCombo ends at the value edge");
-        AssertLabelsNotClipped(app, "Cascadia Mono", "SettingsDialog", "InterfaceFontCombo", minLabels: 7);
-
-        // Terminal
-        app.Invoke("SettingsPageTerminal");
-        await AppDriver.WaitAsync(() => app.IsShown("BellCombo"), Short, "the Terminal page");
-        AssertSameDialog("Terminal");
-        AssertStartsAtValueEdgeIn(
-            app,
-            "SettingsDialog",
-            "BellCombo", "BellToneField", "BellLengthField", "WordDelimitersField", "ClickDriftField", "RightClickPastesCheck",
-            "EditMultiLinePasteCheck", "ServerSetsClipboardCheck", "ScrollbackLinesField", "ScrollToBottomOnInputCheck",
-            "LogFolderField", "LogKeepDaysField", "LogTimestampsCheck");
-        AssertSameWidth(app, Choice, "BellCombo");
-        AssertSameWidth(app, Number, "ClickDriftField", "ScrollbackLinesField", "BellToneField", "BellLengthField");
-        AssertSameWidth(app, ValueColumn, "LogFolderField");
-        Assert.AreEqual(right, Bounds(app, "DefaultDelimitersButton").Right, scale, "DefaultDelimitersButton ends at the value edge");
-        Rect toneField = Bounds(app, "BellToneField");
-        Rect lengthField = Bounds(app, "BellLengthField");
-        Rect toneHint = Bounds(app, "BellToneHint");
-        Rect play = Bounds(app, "PlayBellToneButton");
-        Assert.IsTrue(play.Left - toneHint.Right >= 8 * scale, $"Play sits 8 px right of the Hz hint: {play} after {toneHint}");
-        Assert.IsTrue(play.Right <= right, $"Play ends inside the value column: {play} in {right}");
-        Assert.IsTrue(lengthField.Top >= toneField.Bottom, $"the length sits below the tone: {lengthField} vs {toneField}");
-        Assert.AreEqual((toneField.Top + toneField.Bottom) / 2, (play.Top + play.Bottom) / 2, scale, $"Play is centred on the tone field: {play} on {toneField}");
-        Assert.AreEqual(
-            Bounds(app, "ClickDriftField").Top - Bounds(app, "WordDelimitersField").Top,
-            lengthField.Top - toneField.Top,
-            scale,
-            "the tone row is as tall as the other one-line rows");
-        Assert.AreEqual(
-            CheckRow * scale,
-            Bounds(app, "EditMultiLinePasteCheck").Top - Bounds(app, "RightClickPastesCheck").Top,
-            scale,
-            "the two copy checkboxes are a checkbox row apart");
-        Assert.AreEqual(
-            CheckRow * scale,
-            Bounds(app, "ServerSetsClipboardCheck").Top - Bounds(app, "EditMultiLinePasteCheck").Top,
-            scale,
-            "the clipboard checkbox is a checkbox row below the paste one");
-        Assert.AreEqual(
-            CheckRow * scale,
-            Bounds(app, "LogKeepDaysField").Top - Bounds(app, "LogTimestampsCheck").Top,
-            scale,
-            "keep logs is a row below the timestamps checkbox");
-        AssertLabelsNotClipped(app, "Cascadia Mono", "SettingsDialog", "WordDelimitersField", minLabels: 6);
-
-        // Connections
-        app.Invoke("SettingsPageConnections");
-        await AppDriver.WaitAsync(() => app.IsShown("KeepAliveDefaultField"), Short, "the Connections page");
-        AssertSameDialog("Connections");
-        AssertStartsAtValueEdgeIn(
-            app,
-            "SettingsDialog",
-            "KeepAliveDefaultField", "CompressionDefaultCombo", "WakeProgramField", "AgentForwardingCheck");
-        AssertSameWidth(app, Number, "KeepAliveDefaultField");
-        Assert.AreEqual(right, Bounds(app, "BrowseWakeProgramButton").Right, scale, "BrowseWakeProgramButton ends at the value edge");
-        AssertLabelsNotClipped(app, "Cascadia Mono", "SettingsDialog", "KeepAliveDefaultField", minLabels: 3);
-
-        // Files
-        app.Invoke("SettingsPageFiles");
-        await AppDriver.WaitAsync(() => app.IsShown("EditorField"), Short, "the Files page");
-        AssertSameDialog("Files");
-        AssertStartsAtValueEdgeIn(app, "SettingsDialog", "EditorField", "ViewerField");
-        Assert.AreEqual(right, Bounds(app, "BrowseEditorButton").Right, scale, "BrowseEditorButton ends at the value edge");
-        Assert.AreEqual(right, Bounds(app, "BrowseViewerButton").Right, scale, "BrowseViewerButton ends at the value edge");
-        Assert.AreEqual(Bounds(app, "BrowseEditorButton").Left, Bounds(app, "BrowseViewerButton").Left, scale, "the two Browse buttons line up");
-        Assert.IsTrue(Bounds(app, "ViewerField").Top > Bounds(app, "EditorField").Bottom, "viewer is the row below editor");
-        AssertLabelsNotClipped(app, "Cascadia Mono", "SettingsDialog", "EditorField", minLabels: 1);
-
-        // The keyboard skips a page that is not shown: Tab from the last field
-        // goes to its button, then to the footer, never into a hidden page.
-        app.Get("EditorField").SetFocus();
-        await app.ChordAsync(0x09);
-        await app.WaitFocusAsync("BrowseEditorButton", "Tab from the editor goes to its Browse button");
-        await app.ChordAsync(0x09);
-        await app.WaitFocusAsync("ViewerField", "Tab from the editor's Browse goes to the viewer");
-        await app.ChordAsync(0x09);
-        await app.WaitFocusAsync("BrowseViewerButton", "Tab from the viewer goes to its Browse button");
-        await app.ChordAsync(0x09);
-        await AppDriver.WaitAsync(
-            () => app.Find("DefaultsSettingsButton")?.Current.HasKeyboardFocus == true ||
-                app.Find("CancelSettingsButton")?.Current.HasKeyboardFocus == true ||
-                app.Find("ApplySettingsButton")?.Current.HasKeyboardFocus == true ||
-                app.Find("OkSettingsButton")?.Current.HasKeyboardFocus == true,
-            Short,
-            "Tab from Browse goes to the footer");
-
-        // Startup
-        app.Invoke("SettingsPageStartup");
-        await AppDriver.WaitAsync(() => app.IsShown("StartupList"), Short, "the Startup page");
-        AssertSameDialog("Startup");
-        AssertStartsAtValueEdgeIn(app, "SettingsDialog", "StartupList", "StartupAddCombo", "ReopenTabsCheck");
-        Assert.AreEqual(ValueColumn, Bounds(app, "StartupList").Width / scale, 1, "the list is the value column wide");
-        Assert.AreEqual(right, Bounds(app, "StartupAddButton").Right, scale, "StartupAddButton ends at the value edge");
-        Assert.AreEqual(
-            DialogValueEdgeX(app, "SettingsDialog"),
-            Bounds(app, "StartupUpButton").Left,
-            scale,
-            "the order buttons start at the value edge");
-        Assert.AreEqual(Bounds(app, "StartupUpButton").Top, Bounds(app, "StartupDownButton").Top, scale, "Up and Down share a top");
-        Assert.AreEqual(Bounds(app, "StartupUpButton").Top, Bounds(app, "StartupRemoveButton").Top, scale, "Up and Remove share a top");
-        AssertLabelsNotClipped(app, "Cascadia Mono", "SettingsDialog", "StartupList", minLabels: 2);
-
-        // Keyboard: as tall as the other pages, its list scrolling inside it,
-        // on the form grid: top, middle and bottom of the list, every label in
-        // the label column and whole, every key box across the value column.
-        app.Invoke("SettingsPageKeyboard");
-        await AppDriver.WaitAsync(() => app.IsShown("Key_sessions"), Short, "the Keyboard page");
-        AssertSameDialog("Keyboard");
-        Assert.IsTrue(app.IsShown("KeysPutBackButton"), "Put back every key shows below the list");
-        AutomationElement keys = app.Get("KeyboardScroll");
-        var scroll = (ScrollPattern)keys.GetCurrentPattern(ScrollPattern.Pattern);
-        Assert.IsTrue(scroll.Current.VerticallyScrollable, "the key list scrolls");
-        double edge = DialogValueEdgeX(app, "SettingsDialog");
-        AssertStartsAtValueEdgeIn(app, "SettingsDialog", "Key_sessions", "KeysPutBackButton");
-        Assert.AreEqual(right, Bounds(app, "Key_sessions").Right, scale, "a key box ends at the value column's end, as the other pages' values");
-        var typeface = new Typeface(new FontFamily("Cascadia Mono"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
-        var rowsSeen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (double percent in new[] { 0.0, 50.0, 100.0 })
-        {
-            scroll.SetScrollPercent(ScrollPattern.NoScroll, percent);
-            await Task.Delay(200);
-            Rect list = keys.Current.BoundingRectangle;
-            AutomationElement[] shown =
-            [
-                .. keys.FindAll(TreeScope.Descendants, System.Windows.Automation.Condition.TrueCondition).Cast<AutomationElement>()
-                    .Where(element => !element.Current.BoundingRectangle.IsEmpty && list.Contains(element.Current.BoundingRectangle)),
-            ];
-            AutomationElement[] fields = [.. shown.Where(element => element.Current.AutomationId.StartsWith("Key_", StringComparison.Ordinal))];
-            foreach (AutomationElement field in fields)
-            {
-                Rect box = field.Current.BoundingRectangle;
-                rowsSeen.Add(field.Current.AutomationId);
-                Assert.AreEqual(edge, box.Left, scale, $"{field.Current.AutomationId} starts at the value edge");
-                Assert.AreEqual(right, box.Right, scale, $"{field.Current.AutomationId} ends at the value column's end");
-                AutomationElement? label = shown.FirstOrDefault(text =>
-                    text.Current.ControlType == ControlType.Text && text.Current.AutomationId.Length == 0 &&
-                    text.Current.BoundingRectangle.Right <= box.Left &&
-                    Math.Abs(((text.Current.BoundingRectangle.Top + text.Current.BoundingRectangle.Bottom) / 2) - ((box.Top + box.Bottom) / 2)) < box.Height / 2);
-                Assert.IsNotNull(label, $"{field.Current.AutomationId} has its label beside it");
-                Rect words = label.Current.BoundingRectangle;
-                Assert.AreEqual(edge - (144 * scale), words.Left, scale, $"{label.Current.Name} starts where the other pages' labels start");
-                double natural = new FormattedText(label.Current.Name, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, typeface, 13, Brushes.Black, 1).WidthIncludingTrailingWhitespace;
-                Assert.IsTrue(words.Left + ((natural + 4) * scale) <= box.Left - (14 * scale), $"{label.Current.Name} is whole, clear of the mark: {words} vs {box}");
-            }
-        }
-
-        Assert.IsTrue(rowsSeen.Contains("Key_sessions") && rowsSeen.Contains("Key_pasteBoxPaste") && rowsSeen.Count >= 20, $"the rows were measured: {string.Join(", ", rowsSeen)}");
-
-        // Commands: the seventh page, a box down the value column, the dialog
-        // unchanged in size.
-        app.Invoke("SettingsPageCommands");
-        await AppDriver.WaitAsync(() => app.IsShown("SettingsCommands"), Short, "the Commands page");
-        AssertSameDialog("Commands");
-        Rect commands = Bounds(app, "SettingsCommands");
-        Assert.AreEqual(DialogValueEdgeX(app, "SettingsDialog"), commands.Left, scale, "commands start at the value edge");
-        Assert.AreEqual(right, commands.Right, scale, "commands end at the value column's edge");
-        Assert.IsTrue(commands.Height >= 200 * scale, $"commands fill the page: {commands}");
-        Assert.IsTrue(Bounds(app, "FormScroll").Contains(commands), "commands are inside the settings form");
-    }
-
-    [TestCategory("Release")]
-    [TestMethod]
-    public async Task The_drawer_lines_up()
-    {
-        await using AppDriver app = await StartAsync();
-
-        // A form field's height, measured on the connection form.
-        await app.OpenNewConnectionAsync();
-        await AppDriver.WaitAsync(() => app.Find("TargetField") is not null, Short, "the connection form");
-        double field = Bounds(app, "TargetField").Height;
-        await app.EscapeAsync();
-        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the form closed");
-
-        string coloured = Catalogue.SessionsJson().Replace("\"name\":\"pi5.local\"", "\"name\":\"pi5.local\",\"colour\":\"red\"", StringComparison.Ordinal);
-        File.WriteAllText(app.SessionsPath, coloured);
-        await app.ShowDrawerAsync();
-        await app.OpenContextMenuAsync(app.DrawerFolderRow("home")!);
-        ((ExpandCollapsePattern)(await app.WaitMenuItemAsync("Colour", Short)).GetCurrentPattern(ExpandCollapsePattern.Pattern)).Expand();
-        AppDriver.Click(await app.WaitMenuItemAsync("blue", Short));
-        await AppDriver.WaitAsync(() => app.DrawerFolderRow("home")!.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "DrawerFolderColour")) is not null, Short, "the folder's colour");
-        double scale = Scale(app);
-        Rect drawer = Bounds(app, "SessionDrawer");
-        Rect NameBounds(string name) => app.DrawerSessionRow(name)!
-            .FindFirst(
-                TreeScope.Descendants,
-                new AndCondition(
-                    new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text),
-                    new PropertyCondition(AutomationElement.NameProperty, name)))!
-            .Current.BoundingRectangle;
-        AutomationElement colouredRow = app.DrawerSessionRow("pi5.local")!;
-        AutomationElement stripe = colouredRow.FindFirst(
-            TreeScope.Descendants,
-            new PropertyCondition(AutomationElement.AutomationIdProperty, "DrawerRowColour"))!;
-        Assert.IsNotNull(stripe, "the coloured row has a stripe");
-        Rect stripeBounds = stripe.Current.BoundingRectangle;
-        Assert.AreEqual(2 * scale, stripeBounds.Width, 1, "the stripe is 2 wide");
-        Assert.AreEqual(14 * scale, stripeBounds.Height, 1, "the stripe is 14 high");
-        Assert.IsTrue(colouredRow.Current.BoundingRectangle.Contains(stripeBounds), "the stripe is inside its row");
-        Assert.IsTrue(stripeBounds.Left > NameBounds("pi5.local").Left, "the stripe is right of the name");
-        Assert.AreEqual(NameBounds("pi5.local").Left, NameBounds("home.host.test ++ home-PC (office)").Left, 1, "coloured and plain names share a left edge");
-        AutomationElement folderRow = app.DrawerFolderRow("home")!;
-        AutomationElement folderStripe = folderRow.FindFirst(
-            TreeScope.Descendants,
-            new PropertyCondition(AutomationElement.AutomationIdProperty, "DrawerFolderColour"))!;
-        Assert.IsNotNull(folderStripe, "the folder row has its colour");
-        Rect folderStripeBounds = folderStripe.Current.BoundingRectangle;
-        Assert.AreEqual(2 * scale, folderStripeBounds.Width, 1, "the folder stripe is 2 wide");
-        Assert.AreEqual(14 * scale, folderStripeBounds.Height, 1, "the folder stripe is 14 high");
-        Assert.IsTrue(folderRow.Current.BoundingRectangle.Contains(folderStripeBounds), "the folder stripe is inside its row");
-        Assert.AreEqual("blue", folderStripe.Current.Name, "the folder stripe is blue");
-        Assert.IsTrue(folderStripeBounds.Left > folderRow.Current.BoundingRectangle.Left + (20 * scale), "the folder stripe is right of the folder name");
-        double CountLeft(AutomationElement row) => row.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text))
-            .Cast<AutomationElement>()
-            .Where(item => item.Current.Name.Length > 0 && char.IsDigit(item.Current.Name[0]))
-            .Select(item => item.Current.BoundingRectangle.Left)
-            .DefaultIfEmpty(double.MaxValue)
-            .Min();
-        Assert.IsTrue(folderStripeBounds.Right <= CountLeft(folderRow) + 1, "the folder stripe is left of the count");
-        AutomationElement plainFolder = app.DrawerFolderRow("work")!;
-        double ColouredCountRight() => folderRow.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text))
-            .Cast<AutomationElement>()
-            .Where(item => item.Current.Name.Length > 0 && char.IsDigit(item.Current.Name[0]))
-            .Select(item => item.Current.BoundingRectangle.Right)
-            .DefaultIfEmpty(0)
-            .Max();
-        double PlainCountRight() => plainFolder.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text))
-            .Cast<AutomationElement>()
-            .Where(item => item.Current.Name.Length > 0 && char.IsDigit(item.Current.Name[0]))
-            .Select(item => item.Current.BoundingRectangle.Right)
-            .DefaultIfEmpty(0)
-            .Max();
-        Assert.AreEqual(PlainCountRight(), ColouredCountRight(), 1, "the count keeps its right edge");
-        Assert.AreEqual(field, Bounds(app, "DrawerFilter").Height, scale, "the filter is a form field's height");
-
-        string[] buttons = ["DrawerNewSession", "DrawerNewFolder", "DrawerImport", "DrawerExport", "DrawerSettings"];
-        double height = Bounds(app, "DrawerNewSession").Height;
-        foreach (string id in buttons)
-        {
-            Assert.AreEqual(height, Bounds(app, id).Height, scale, $"{id} is a footer button's height");
-        }
-
-        Assert.AreEqual(Bounds(app, "DrawerNewSession").Top, Bounds(app, "DrawerNewFolder").Top, scale, "New Session and New Folder share a top");
-        Assert.AreEqual(Bounds(app, "DrawerImport").Top, Bounds(app, "DrawerExport").Top, scale, "Import… and Export… share a top");
-        Assert.AreEqual(Bounds(app, "DrawerExport").Top, Bounds(app, "DrawerSettings").Top, scale, "Export… and ⚙ share a top");
-        Assert.AreEqual(
-            6 * scale,
-            Bounds(app, "DrawerImport").Top - Bounds(app, "DrawerNewSession").Bottom,
-            scale,
-            "the second footer row is 6 below the first");
-        Assert.AreEqual(drawer.Left + (14 * scale), Bounds(app, "DrawerNewSession").Left, scale, "New Session sits 14 from the drawer's left");
-        Assert.AreEqual(drawer.Right - ((1 + 14) * scale), Bounds(app, "DrawerSettings").Right, scale, "⚙ sits 14 from the drawer's border");
-        foreach (string id in buttons)
-        {
-            Rect bounds = Bounds(app, id);
-            Assert.IsTrue(drawer.Contains(bounds), $"{id} at {bounds} lies inside the drawer {drawer}");
-        }
-    }
-
-    [TestMethod]
-    public async Task Import_and_export_line_up()
-    {
-        await using AppDriver app = await StartAsync();
-        double scale = Scale(app);
-
-        await app.OpenImportAsync();
-        double importEdge = DialogValueEdgeX(app, "ImportSheet");
-        AssertHeaderHasNoBrightHandle(app, "ImportList", "import");
-        Assert.AreEqual(importEdge, Bounds(app, "ImportSourceCombo").Left, scale, "the import source starts at the value edge");
-        Assert.AreEqual(importEdge, Bounds(app, "ImportFolderField").Left, scale, "the import folder starts at the value edge");
-        Assert.AreEqual(Name, Bounds(app, "ImportSourceCombo").Width / scale, 1, "the source is a name field");
-        Assert.AreEqual(Choice, Bounds(app, "ImportFolderField").Width / scale, 1, "the folder is the form's folder class");
-        app.Invoke("ImportCancelButton");
-        await AppDriver.WaitAsync(() => !app.IsShown("ImportSheet"), Short, "the import sheet closed");
-
-        await app.OpenExportAsync();
-        double exportEdge = DialogValueEdgeX(app, "ExportSheet");
-        AssertHeaderHasNoBrightHandle(app, "ExportList", "export");
-        AssertPasswordsLabel(app, "ExportSheet", "ExportPasswordsCheck", "export");
-        Assert.AreEqual(exportEdge, Bounds(app, "ExportPasswordsCheck").Left, scale, "the export passwords box starts at the value edge");
-        Assert.AreEqual(exportEdge, Bounds(app, "ExportNote").Left, scale, "the export note starts at the value edge");
-        Toggle(app, "ExportPasswordsCheck");
-        await AppDriver.WaitAsync(() => app.IsShown("ExportPassphraseField"), Short, "the passphrase fields");
-        Assert.AreEqual(exportEdge, Bounds(app, "ExportPassphraseField").Left, scale, "the passphrase starts at the value edge");
-        Assert.AreEqual(Choice, Bounds(app, "ExportPassphraseField").Width / scale, 1, "the passphrase is a choice field");
-        Assert.AreEqual(Choice, Bounds(app, "ExportPassphraseAgainField").Width / scale, 1, "the repeat is a choice field");
-        Toggle(app, "ExportPasswordsCheck");
-    }
-
-    /// <summary>
-    /// The table's header strip has no bright pixel: a stock Thumb gripper
-    /// paints a white block at every column edge. The brightest thing a header
-    /// draws is its Dim text (#8A93A3), so 0xB0 leaves room for anti-aliasing
-    /// and none for white.
-    /// </summary>
-    private static void AssertHeaderHasNoBrightHandle(AppDriver app, string listId, string sheet)
-    {
-        BitmapSource shot = Catalogue.CaptureWindow(app);
-        AutomationElement list = app.Get(listId);
-        Rect strip = Rect.Empty;
-        foreach (AutomationElement header in list.FindAll(
-            TreeScope.Descendants,
-            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.HeaderItem)))
-        {
-            Rect bounds = header.Current.BoundingRectangle;
-            strip = strip.IsEmpty ? bounds : Rect.Union(strip, bounds);
-        }
-
-        Assert.IsFalse(strip.IsEmpty, $"the {sheet} table has header items");
-        Rect window = app.Window.Current.BoundingRectangle;
-        int left = (int)Math.Floor(strip.Left - window.Left);
-        int top = (int)Math.Floor(strip.Top - window.Top);
-        int right = (int)Math.Ceiling(strip.Right - window.Left);
-        int bottom = (int)Math.Ceiling(strip.Bottom - window.Top);
-        Assert.IsTrue(
-            left >= 0 && top >= 0 && right <= shot.PixelWidth && bottom <= shot.PixelHeight,
-            $"the {sheet} table's header lies in the capture: {strip} in {window}");
-
-        int stride = shot.PixelWidth * 4;
-        byte[] pixels = new byte[stride * shot.PixelHeight];
-        shot.CopyPixels(pixels, stride, 0);
-        for (int y = top; y < bottom; y++)
-        {
-            for (int x = left; x < right; x++)
-            {
-                int at = (y * stride) + (x * 4);
-                if (pixels[at] > 0xB0 || pixels[at + 1] > 0xB0 || pixels[at + 2] > 0xB0)
-                {
-                    Assert.Fail(
-                        $"the {sheet} table's header has no bright handle: {x},{y} is #{pixels[at + 2]:X2}{pixels[at + 1]:X2}{pixels[at]:X2}");
-                }
-            }
-        }
-    }
-
     private static AutomationElement Label(AppDriver app, string sheetId, string text)
     {
         AutomationElement sheet = app.Get(sheetId);
@@ -1014,133 +523,57 @@ public sealed class LayoutTests
         return (fresh[0], root, items);
     }
 
+    /// <summary>
+    /// An ended SSH tab's menu keeps every item, greys what needs a connection
+    /// and opens below the header; the resize grip sizes the window from its
+    /// corner and is gone while the window is maximized.
+    /// </summary>
     [TestMethod]
-    public async Task The_bars_are_slim()
+    public async Task An_ended_tab_greys_its_menu_and_the_grip_resizes()
     {
-        // The header, in the empty state.
+        // A sessions file, so a first start offers no import.
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), """{"version":4,"folders":[],"sessions":[]}""");
-        await using (AppDriver app = await StartAsync())
-        {
-            await AppDriver.WaitAsync(() => app.IsShown("EmptyState"), Short, "the empty state");
-            Assert.AreEqual("GLPi", app.Window.Current.Name, "the window's name");
-            double scale = Scale(app);
-            Rect maximize = Bounds(app, "MaximizeButton");
-            Assert.AreEqual(40, maximize.Height / scale, 1, "the header is 40, Windows Terminal's tab strip");
-            foreach (string id in new[] { "DrawerButton", "NewTabButton", "TabMenuButton" })
-            {
-                // The app's icon is centred in the header; ▾ and + (as Windows
-                // Terminal's ∨ and +) are the tabs' height on the header's bottom
-                // edge, so their glyphs line up with the tab titles.
-                Rect bounds = Bounds(app, id);
-                Assert.AreEqual(32, bounds.Height / scale, 1, $"{id} is as high as a tab: {bounds.Height / scale:0.#}");
-                if (id == "DrawerButton")
-                {
-                    Assert.AreEqual(maximize.Top + (maximize.Height / 2), bounds.Top + (bounds.Height / 2), scale, "the icon is centred in the header");
-                }
-                else
-                {
-                    Assert.AreEqual(maximize.Bottom, bounds.Bottom, scale, $"{id} stands on the header's bottom edge: {bounds} in {maximize}");
-                }
-
-                // The user's look at the 32 header: 30 px pills touched its top. Above
-                // the button, at least 2 px of air; below, it stands on the edge.
-                Assert.IsTrue(
-                    bounds.Top >= maximize.Top + (2 * scale),
-                    $"{id} has air above it in the header: {bounds} in {maximize}");
-            }
-
-            Rect window = app.Window.Current.BoundingRectangle;
-            Assert.IsTrue(Bounds(app, "NewTabButton").Top >= window.Top + (2 * scale), "the + is below the window's top edge");
-        }
-
-        // The status line, on an ended tab (the catalogue's 14-ended-tab shot).
-        await using (AppDriver app = await AppDriver.StartAsync(
+        await using AppDriver app = await AppDriver.StartAsync(
             Environment.GetEnvironmentVariable("SSH_ACCEPTANCE_EXE")!,
             _directory,
             args: ["sshtest@127.0.0.1:1"],
-            testName: TestContext.TestName))
+            testName: TestContext.TestName);
+        await AppDriver.WaitAsync(() => app.Pills().Length == 1 && app.IsShown("StatusReconnect"), Short, "the ended tab");
+        double scale = Scale(app);
+
+        Rect grip = Bounds(app, "ResizeGrip");
+        foreach ((double x, double y) in new[] { (grip.Left + 1, grip.Top + 1), (grip.Left + (grip.Width / 2), grip.Top + (grip.Height / 2)), (grip.Right - 1, grip.Bottom - 1) })
         {
-            await AppDriver.WaitAsync(() => app.Pills().Length == 1 && app.IsShown("StatusReconnect"), Short, "the ended tab");
-            double scale = Scale(app);
-            // The tab, shaped like Windows Terminal's: 32 high on the header's
-            // bottom edge (the title's 12 px font is checked by eye).
-            Rect header = Bounds(app, "MaximizeButton");
-            Rect tab = app.Pills()[0].Current.BoundingRectangle;
-            Assert.AreEqual(32, tab.Height / scale, 1, $"the tab is 32 high: {tab.Height / scale:0.#}");
-            Assert.AreEqual(header.Bottom, tab.Bottom, scale, $"the tab stands on the header's bottom edge: {tab} in {header}");
-
-            // The order the user asked for: the app's icon, the tabs close beside
-            // it, then + and the tab menu; no scroll arrows for one tab.
-            Rect window = app.Window.Current.BoundingRectangle;
-            Rect brand = Bounds(app, "DrawerButton");
-            Rect plus = Bounds(app, "NewTabButton");
-            Rect tabMenu = Bounds(app, "TabMenuButton");
-            Rect minimize = Bounds(app, "MinimizeButton");
-            Assert.IsTrue((tab.Left - brand.Right) / scale <= 14, $"the first tab sits close to the app's icon: {(tab.Left - brand.Right) / scale:0} apart");
-            Assert.IsTrue((tab.Left - window.Left) / scale <= 46, $"the first tab starts near the window's left edge: {(tab.Left - window.Left) / scale:0}");
-            Assert.IsTrue(tab.Right <= plus.Left, $"+ comes after the tab: {tab} then {plus}");
-            Assert.IsTrue((plus.Left - tab.Right) / scale <= 8, $"+ sits close to the last tab: {(plus.Left - tab.Right) / scale:0} apart");
-            Assert.IsTrue(plus.Right <= tabMenu.Left, $"the tab menu comes after +: {plus} then {tabMenu}");
-            Assert.IsTrue(tabMenu.Right <= minimize.Left, $"the tab menu is left of the caption buttons: {tabMenu}, {minimize}");
-            Assert.IsFalse(app.IsShown("TabScrollLeft") || app.IsShown("TabScrollRight"), "one tab needs no scroll arrows");
-
-            Rect reconnect = Bounds(app, "StatusReconnect");
-            Assert.IsTrue(reconnect.Height / scale <= 20, $"the bar's buttons fit 20: {reconnect.Height / scale:0.#}");
-            Assert.IsTrue(
-                window.Bottom - reconnect.Bottom <= ((6 + 1 + 2) * scale),
-                $"Reconnect sits at the window's bottom: {window.Bottom - reconnect.Bottom:0} px below it");
-            Rect line = Bounds(app, "StatusLine");
-            Assert.AreEqual(
-                line.Top + (line.Height / 2),
-                reconnect.Top + (reconnect.Height / 2),
-                scale,
-                "the status line and Reconnect are centred together");
-
-            // The resize grip: 14 square in the window's bottom-right corner, right
-            // of the status line's last button, and the system's bottom-right
-            // sizing border wherever a pointer lands on it.
-            Rect grip = Bounds(app, "ResizeGrip");
-            Assert.AreEqual(14, grip.Width / scale, 1, $"the grip is 14 wide: {grip.Width / scale:0.#}");
-            Assert.AreEqual(14, grip.Height / scale, 1, $"the grip is 14 high: {grip.Height / scale:0.#}");
-            Assert.AreEqual(window.Right, grip.Right, scale, $"the grip is at the window's right edge: {grip} in {window}");
-            Assert.AreEqual(window.Bottom, grip.Bottom, scale, $"the grip is at the window's bottom edge: {grip} in {window}");
-            Rect edit = Bounds(app, "StatusEditSession");
-            Assert.IsTrue(edit.Right <= grip.Left, $"the status line's last button ends before the grip: {edit} then {grip}");
-            foreach ((double x, double y) in new[] { (grip.Left + 1, grip.Top + 1), (grip.Left + (grip.Width / 2), grip.Top + (grip.Height / 2)), (grip.Right - 1, grip.Bottom - 1) })
-            {
-                Assert.AreEqual(17, app.HitTest(x, y), $"the grip at ({x:0},{y:0}) sizes from the bottom-right corner");
-            }
-
-            Assert.AreEqual(1, app.HitTest(grip.Left - (20 * scale), grip.Top + (2 * scale)), "left of the grip, the status line is the window's own");
-
-            // A maximized window has no grip; restored, it is back.
-            var visual = (WindowPattern)app.Window.GetCurrentPattern(WindowPattern.Pattern);
-            visual.SetWindowVisualState(WindowVisualState.Maximized);
-            await AppDriver.WaitAsync(() => !app.IsShown("ResizeGrip"), Short, "no grip while maximized");
-            visual.SetWindowVisualState(WindowVisualState.Normal);
-            await AppDriver.WaitAsync(() => app.IsShown("ResizeGrip"), Short, "the grip back after a restore");
-
-            // The tab menu opens below the header, never over the first tab's title.
-            (IntPtr menu, AutomationElement root, string[] menuItems) = await TabMenuAsync(app);
-            Assert.AreEqual(
-                "Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Log to File|Reset Screen and Scrollback|Send Command|Duplicate Tab|Edit Session…|Send Input to All Tabs|Leave This Tab Out|Close Tab|Settings|About",
-                string.Join('|', menuItems),
-                "an ended SSH tab keeps every item in place");
-            string[] greyed = ["Copy", "Paste", "Forwards…", "Files (SFTP)", "Log to File", "Send Command", "Send Input to All Tabs", "Leave This Tab Out"];
-            foreach (string name in greyed)
-            {
-                Assert.IsFalse((await app.WaitMenuItemAsync(name, Short)).Current.IsEnabled, $"an ended SSH tab greys what needs a connection: {name}");
-            }
-
-            foreach (string name in menuItems.Except(greyed))
-            {
-                Assert.IsTrue((await app.WaitMenuItemAsync(name, Short)).Current.IsEnabled, $"an ended SSH tab leaves this enabled: {name}");
-            }
-
-            Rect first = (await app.WaitMenuItemAsync("Copy", Short)).Current.BoundingRectangle;
-            Assert.IsTrue(first.Top >= header.Bottom, $"the tab menu opens below the header: its first item at {first.Top:0}, the header ends at {header.Bottom:0}");
-            await AppDriver.EscapeWindowAsync(menu);
+            Assert.AreEqual(17, app.HitTest(x, y), $"the grip at ({x:0},{y:0}) sizes from the bottom-right corner");
         }
+
+        Assert.AreEqual(1, app.HitTest(grip.Left - (20 * scale), grip.Top + (2 * scale)), "left of the grip, the status line is the window's own");
+        var visual = (WindowPattern)app.Window.GetCurrentPattern(WindowPattern.Pattern);
+        visual.SetWindowVisualState(WindowVisualState.Maximized);
+        await AppDriver.WaitAsync(() => !app.IsShown("ResizeGrip"), Short, "no grip while maximized");
+        visual.SetWindowVisualState(WindowVisualState.Normal);
+        await AppDriver.WaitAsync(() => app.IsShown("ResizeGrip"), Short, "the grip back after a restore");
+
+        Rect header = Bounds(app, "MaximizeButton");
+        (IntPtr menu, _, string[] menuItems) = await TabMenuAsync(app);
+        Assert.AreEqual(
+            "Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Log to File|Reset Screen and Scrollback|Send Command|Duplicate Tab|Edit Session…|Send Input to All Tabs|Leave This Tab Out|Close Tab|Settings|About",
+            string.Join('|', menuItems),
+            "an ended SSH tab keeps every item in place");
+        string[] greyed = ["Copy", "Paste", "Forwards…", "Files (SFTP)", "Log to File", "Send Command", "Send Input to All Tabs", "Leave This Tab Out"];
+        foreach (string name in greyed)
+        {
+            Assert.IsFalse((await app.WaitMenuItemAsync(name, Short)).Current.IsEnabled, $"an ended SSH tab greys what needs a connection: {name}");
+        }
+
+        foreach (string name in menuItems.Except(greyed))
+        {
+            Assert.IsTrue((await app.WaitMenuItemAsync(name, Short)).Current.IsEnabled, $"an ended SSH tab leaves this enabled: {name}");
+        }
+
+        Rect first = (await app.WaitMenuItemAsync("Copy", Short)).Current.BoundingRectangle;
+        Assert.IsTrue(first.Top >= header.Bottom, $"the tab menu opens below the header, not over the tabs: its first item at {first.Top:0}, the header ends at {header.Bottom:0}");
+        await AppDriver.EscapeWindowAsync(menu);
     }
 
     /// <summary>
@@ -1213,75 +646,6 @@ public sealed class LayoutTests
 
     [TestCategory("Release")]
     [TestMethod]
-    public async Task The_ssh_form_lines_up()
-    {
-        await using AppDriver app = await StartAsync();
-        // A known host key for the form's host, so its host-key row shows below.
-        File.WriteAllText(app.KnownHostsPath, $"BUILD_VM_HOST ssh-ed25519 {Convert.ToBase64String(new byte[32])}\n");
-        await EditWithAdvancedAsync(app, "WinCI-PF");
-
-        AssertStartsAtValueEdge(
-            app,
-            "ProtocolCombo", "TargetField", "UserField", "AuthCombo", "PasswordField",
-            "TerminalCombo", "FontCombo", "FormName", "FormFolder", "FormColour", "StartupCheck", "LogCheck", "JumpCombo",
-            "WakeMacField", "WakeWaitField",
-            "KeepAliveField", "CompressionCombo", "ProxyField", "ProxyPasswordField", "FormForwardsList",
-            "EditForwardsButton", "ForwardsExposure", "X11Field", "EnvironmentField", "LoginCommandsField", "SessionCommandsField");
-        AssertSameWidth(app, Choice, "ProtocolCombo", "UserField", "UserModeCombo", "AuthCombo", "TerminalCombo", "FormFolder", "FormColour", "CompressionCombo");
-        AssertSameWidth(app, Name, "PasswordField", "ProxyPasswordField", "FormName", "ProxyField", "JumpCombo", "EnvironmentField", "LoginCommandsField");
-        AssertSameWidth(app, Number, "PortField", "FontSizeField", "KeepAliveField", "WakeWaitField");
-        AssertSameWidth(app, ValueColumn, "FormForwardsList");
-
-        Rect loginCommands = Bounds(app, "LoginCommandsField");
-        Rect sessionCommands = Bounds(app, "SessionCommandsField");
-        Assert.AreEqual(loginCommands.Left, sessionCommands.Left, 1, "saved commands start at the login commands' left");
-        Assert.AreEqual(loginCommands.Width, sessionCommands.Width, 1, "saved commands have the login commands' width");
-        Assert.AreEqual(loginCommands.Height, sessionCommands.Height, 1, "saved commands have the login commands' height");
-        Assert.IsTrue(sessionCommands.Top > loginCommands.Bottom, "saved commands are below the login commands");
-        ((ScrollPattern)app.Get("ConnectScroll").GetCurrentPattern(ScrollPattern.Pattern)).SetScrollPercent(ScrollPattern.NoScroll, 100);
-        await AppDriver.WaitAsync(() => Bounds(app, "ConnectDialog").Contains(Bounds(app, "SessionCommandsField")), Short, "saved commands are inside the form");
-        ((ScrollPattern)app.Get("ConnectScroll").GetCurrentPattern(ScrollPattern.Pattern)).SetScrollPercent(ScrollPattern.NoScroll, 0);
-        Rect folderRow = Bounds(app, "FormFolder");
-        Rect colourRow = Bounds(app, "FormColour");
-        Assert.AreEqual(folderRow.Left, colourRow.Left, 1, "colour is left aligned with folder");
-        Assert.IsTrue(colourRow.Top > folderRow.Bottom, "colour is the row below folder");
-        Assert.IsTrue(Bounds(app, "ConnectScroll").Contains(colourRow), "colour is inside the form's scroll area");
-
-        double right = Bounds(app, "UserModeCombo").Right;
-        Assert.AreEqual(right, Bounds(app, "PortField").Right, 1, "host and port end at the value column's edge");
-        Assert.AreEqual(right, Bounds(app, "FontSizeField").Right, 1, "font and size end at the value column's edge");
-        Assert.AreEqual(right, Bounds(app, "FormForwardsList").Right, 1, "the forwards list is the value column");
-        Assert.AreEqual(DialogValueEdgeX(app, "ConnectDialog"), Bounds(app, "TargetField").Left, Scale(app), "the form's value edge");
-        app.SelectAuth("key");
-        await AppDriver.WaitAsync(() => app.Find("BrowseKeyButton") is not null, Short, "the key row");
-        Assert.AreEqual(right, Bounds(app, "BrowseKeyButton").Right, 1, "key and Browse… end at the value column's edge");
-        Assert.AreEqual(right, Bounds(app, "WakeLookupButton").Right, 1, "wake MAC and Look up end at the value column's edge");
-
-        // The host keys known for the host sit in the value column, under the host row.
-        Assert.AreEqual(
-            DialogValueEdgeX(app, "ConnectDialog"),
-            Bounds(app, "HostKeyState").Left,
-            Scale(app),
-            "the known host keys start at the value column's edge");
-        Assert.IsTrue(
-            Bounds(app, "ForgetHostKeysButton").Right <= Bounds(app, "TargetField").Right + 0.5,
-            "Forget host keys ends inside the value column");
-
-        AssertLabelsNotClipped(app, "Cascadia Mono");
-
-        // The if-empty choice shares the user field's row.
-        Rect user = Bounds(app, "UserField");
-        Rect mode = Bounds(app, "UserModeCombo");
-        Assert.AreEqual(
-            user.Top + (user.Height / 2),
-            mode.Top + (mode.Height / 2),
-            2 * Scale(app),
-            "the if empty choice is on the user field's row");
-        Assert.IsTrue(mode.Left >= user.Right, $"the if empty choice starts right of the user field: {mode.Left:0} in {user}");
-    }
-
-    [TestCategory("Release")]
-    [TestMethod]
     public async Task The_form_fits_the_smallest_window()
     {
         await using AppDriver app = await StartAsync();
@@ -1311,53 +675,6 @@ public sealed class LayoutTests
             bounds.Height <= (app.Window.Current.BoundingRectangle.Height - (48 * Scale(app))) + 1,
             $"the dialog fits the window's height less 48: {bounds.Height:0} in {app.Window.Current.BoundingRectangle.Height:0}");
         Assert.IsTrue(Bounds(app, "UserField").Right <= scroller.Current.BoundingRectangle.Right, "the widest field ends inside the form");
-    }
-
-    [TestMethod]
-    public async Task Labels_fit_with_a_wider_interface_font()
-    {
-        File.WriteAllText(
-            Path.Combine(_directory, "settings.json"),
-            JsonSerializer.Serialize(new { interfaceFont = "Courier New" }));
-        await using AppDriver app = await StartAsync();
-        await EditWithAdvancedAsync(app, "WinCI-PF");
-
-        AssertLabelsNotClipped(app, "Courier New");
-    }
-
-    [TestMethod]
-    public async Task A_long_jump_host_keeps_its_width()
-    {
-        string longName = "a-very-long-saved-session-name-for-the-jump-host-list-0123456"[..60];
-        string sessions = Catalogue.SessionsJson().Replace(
-            "\"name\":\"pi5.local\"",
-            $"\"name\":\"{longName}\"",
-            StringComparison.Ordinal);
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), sessions);
-        await using AppDriver app = await StartAsync();
-        await EditWithAdvancedAsync(app, "WinCI-PF");
-
-        AutomationElement combo = app.Get("JumpCombo");
-        var expand = (ExpandCollapsePattern)combo.GetCurrentPattern(ExpandCollapsePattern.Pattern);
-        expand.Expand();
-        AutomationElement? item = null;
-        await AppDriver.WaitAsync(
-            () => (item = combo.FindFirst(
-                TreeScope.Descendants,
-                new AndCondition(
-                    new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem),
-                    new PropertyCondition(AutomationElement.NameProperty, longName)))) is not null,
-            Short,
-            "the long name in the jump list");
-        ((SelectionItemPattern)item!.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
-        expand.Collapse();
-        await AppDriver.WaitAsync(
-            () => ((SelectionPattern)combo.GetCurrentPattern(SelectionPattern.Pattern)).Current.GetSelection() is [{ } chosen] &&
-                chosen.Current.Name == longName,
-            Short,
-            "the long name chosen");
-
-        AssertSameWidth(app, Name, "JumpCombo");
     }
 
     [TestMethod]
@@ -1409,50 +726,6 @@ public sealed class LayoutTests
             () => File.Exists(app.SessionsPath) && File.ReadAllText(app.SessionsPath).Contains("\"forwardAllAgentKeys\": true", StringComparison.Ordinal),
             Short,
             "the every-key choice saved");
-    }
-
-    [TestCategory("Release")]
-    [TestMethod]
-    public async Task The_rdp_form_lines_up()
-    {
-        await using AppDriver app = await StartAsync();
-        await EditWithAdvancedAsync(app, "winvm");
-
-        string[] boxes = ["RdpClipboardCheck", "RdpDrivesCheck", "RdpPrintersCheck", "RdpSmartCardsCheck"];
-        AssertStartsAtValueEdge(app, boxes);
-        Assert.IsTrue(app.IsShown("WakeMacField"), "the wake MAC is there for rdp too");
-        double row = (Bounds(app, "UserModeCombo").Top - Bounds(app, "UserField").Top) / Scale(app);
-        for (int i = 1; i < boxes.Length; i++)
-        {
-            double gap = (Bounds(app, boxes[i]).Top - Bounds(app, boxes[i - 1]).Top) / Scale(app);
-            Assert.AreEqual(CheckRow, gap, 1, $"{boxes[i]} is one checkbox row below {boxes[i - 1]}");
-        }
-
-        AssertSameWidth(app, Choice, "RdpAudioCombo", "RdpKeysCombo");
-    }
-
-    [TestMethod]
-    public async Task Protocol_switch_keeps_the_grid()
-    {
-        await using AppDriver app = await StartAsync();
-        app.Resize(1100, 900);
-        await app.HideDrawerAsync();
-        await app.EditSavedAsync("WinCI-PF");
-        string[] rdp = ["ProtocolCombo", "TargetField", "UserField", "PasswordField", "RdpClipboardCheck", "RdpDrivesCheck", "RdpPrintersCheck", "RdpSmartCardsCheck", "RdpAudioCombo", "RdpKeysCombo", "FormName"];
-        string[] ssh = ["ProtocolCombo", "TargetField", "UserField", "AuthCombo", "TerminalCombo", "FontCombo", "FormName"];
-
-        foreach ((string protocol, string shown, string[] rows) in new[] { ("rdp", "RdpAudioCombo", rdp), ("ssh", "TerminalCombo", ssh), ("rdp", "RdpAudioCombo", rdp) })
-        {
-            await ChooseAsync(app, "ProtocolCombo", protocol);
-            await AppDriver.WaitAsync(() => app.Find(shown) is not null, Short, $"the {protocol} fields");
-            AssertStartsAtValueEdge(app, rows);
-            double row = (Bounds(app, "UserModeCombo").Top - Bounds(app, "UserField").Top) / Scale(app);
-            double[] tops = [.. rows.Select(id => Bounds(app, id).Top / Scale(app)).Order()];
-            for (int i = 1; i < tops.Length; i++)
-            {
-                Assert.IsTrue(tops[i] - tops[i - 1] >= CheckRow - 1, $"{protocol}: no row closer than a checkbox row ({CheckRow}) to the one above: {string.Join(", ", tops.Select(top => top.ToString("0.#", CultureInfo.InvariantCulture)))}");
-            }
-        }
     }
 
     /// <summary>

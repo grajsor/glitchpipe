@@ -1242,24 +1242,12 @@ The current set: `01-new-form`, `02-new-advanced-a/b`, `03-ssh-edit-a/b`,
 
 ### The geometry tests
 
-`tests/Ssh.Tests/LayoutTests.cs` checks the grid through UI Automation
-bounding rectangles (they need the published exe, not the fixture):
+`tests/Ssh.Tests/LayoutTests.cs` checks, through UI Automation bounding
+rectangles, what a user could lose: a button out of reach, a dialog that is
+not one, a list that will not scroll. The grid itself (value edges, field
+widths, gaps, the header's sizes) is checked by eye at each look; no test
+measures it (the user, 2026-12-10).
 
-- **`The_ssh_form_lines_up`** — every value starts at the dialog's value edge;
-  the choice, name and number classes have one width; host + port, font + size
-  and the forwards list end at the value column; the user field, the inline
-  `if empty` label and its choice share one row; no label is clipped.
-- **`The_rdp_form_lines_up`** — the four RDP boxes start at the value edge and
-  are 26 px apart; audio and keys are choice fields.
-- **`Protocol_switch_keeps_the_grid`** — switching ssh → rdp → ssh keeps every
-  row at the edge and no row closer than a checkbox row.
-- **`The_settings_form_lines_up`** — Settings uses the same value edge and the
-  same classes on every page; its two copy checkboxes are a checkbox row
-  apart; the bell's Play sits beside its field; its labels fit.
-- **`Labels_fit_with_a_wider_interface_font`** — the labels still fit with
-  Courier New.
-- **`A_long_jump_host_keeps_its_width`** — a 60-character jump host keeps the
-  336 name width.
 - **`The_form_fits_the_smallest_window`** — at 900 × 520 the form does not
   scroll sideways, `Connect` is in the dialog, the widest field ends inside
   the form, and no field runs under the scroll bar.
@@ -1268,26 +1256,16 @@ bounding rectangles (they need the published exe, not the fixture):
 - **`Agent_options_are_hidden_not_disabled`** — the agent boxes appear only when
   they apply, and one box in under `forward agent`.
 - **`The_form_lists_its_forwards`**, **`Edit_forwards_opens_the_editor_in_the_dialog`**,
-  **`The_forwards_editor_lines_up`**,
   **`The_forwards_editor_keeps_its_buttons_at_the_smallest_window`** — the list,
   the one editor and its edge at both sizes.
 - **`Settings_is_a_dialog_over_the_window`** — Settings is the same modal
   dialog, its own id, centred, with the main window disabled.
-- **`The_drawer_lines_up`** — the filter is a form field's height, the footer's
-  buttons share a height and two rows 6 px apart, and the 14 px edges hold.
-- **`Import_and_export_line_up`** — both sheets start at the value edge, the
-  source and folder are the right classes, the export note and passphrase do
-  too, the table headers have no bright pixel (no white resize handle), and the
-  `passwords` label sits in the label column, centred on its checkbox.
-- **`The_bars_are_slim`** — the header is 40; the app's icon is 32 high and
-  centred, `+`, `▾` and a tab are 32 high on its bottom edge; the first tab is at
-  most 14 from the icon and at most 46 from the window's left edge, `+` at most 8
-  after the last tab, then `▾`; one tab shows no arrows; the tab menu opens below
-  the header;
+- **`An_ended_tab_greys_its_menu_and_the_grip_resizes`** — an ended tab's menu
+  keeps its items, greys what needs a connection and opens below the header; the
+  resize grip sizes from the corner and is gone while maximized.
 - **`Many_tabs_scroll_with_fixed_arrows`** — 16 tabs: `‹ › + ▾` in that order
   left of the caption buttons, the arrows walk to either end (dimmed there, still enabled)
-  and none of the four moves; the
-  status line's `Reconnect` fits 20 and sits at the window's bottom.
+  and none of the four moves.
 
 When a change moves a number, update the test with it in the same change; never
 widen a tolerance to make a failure pass, and never skip or mark a test
