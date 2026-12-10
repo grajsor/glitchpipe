@@ -1748,9 +1748,12 @@ the defaults; a bad one, as above.
   reaches the remote as `CSI Z`. A default moved away from reaches the remote
   again.
 - **Find:** `Ctrl+Shift+F` or the tab menu's `Find…` opens a bar in the
-  active tab's status row: a field, `↑`/`↓`, a count (`1 of 3` / `no match`)
-  and `×`. Typing searches after 150 ms of quiet, case-insensitively,
-  highlighting every match and scrolling the current one into view. Enter
+  active tab's status row: a field, `Aa` (match case), `↑`/`↓`, a count
+  (`1 of 3` / `no match`) and `×`. Typing searches after 150 ms of quiet,
+  highlighting every match and scrolling the current one into view. The find
+  bar has a case toggle, `Aa`, after the field: off matches any case (as
+  before), on matches the exact case. Alt+C toggles it while the field has
+  the keyboard. The choice stays for that tab (2026-12-11). Enter
   goes to the next older match (`forward=false`), Shift+Enter to the previous;
   a step past an end wraps. Escape or `×` calls `ClearFind` (no highlight, no
   selection) and gives the terminal the keyboard. An empty field clears the

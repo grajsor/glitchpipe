@@ -5966,6 +5966,26 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => !app.IsShown("FindField"), Short, "Escape closes the find bar");
         await AppDriver.WaitAsync(() => app.FocusedHwnd() == page.Hwnd, Short, "the terminal's keyboard");
         Assert.AreEqual(string.Empty, page.SelectionText(), "closing a find leaves no selection");
+
+        // The case toggle (Task 3): off matches any case, on the exact case.
+        // The tab already holds two "needle-a" rows from the loop above, so
+        // "needle" is five matches any case and three of the exact case. The
+        // typed line must not spell "needle" in any case either, or its echo
+        // adds matches: ${e} and ${E} build the printed words only.
+        await page.RunAsync("E=EE; e=ee; echo \"N${e}dle n${e}dle N${E}DLE\"");
+        await page.WaitForAsync("Needle needle NEEDLE");
+        await app.ChordAsync(0x46, ctrl: true, shift: true);
+        await AppDriver.WaitAsync(() => app.IsShown("FindField"), Short, "the find field again");
+        await app.WaitFocusAsync("FindField", "the find field's focus again");
+        app.SetValue("FindField", "needle");
+        await AppDriver.WaitAsync(() => app.Text("FindResult") == "1 of 5", Short, "five matches, any case");
+        await app.ChordAsync(0x43, alt: true); // Alt+C
+        await AppDriver.WaitAsync(() => app.Text("FindResult") == "1 of 3", Short, "three matches of the exact case");
+        ((TogglePattern)app.Get("FindCaseToggle").GetCurrentPattern(TogglePattern.Pattern)).Toggle();
+        await AppDriver.WaitAsync(
+            () => app.Text("FindResult").EndsWith("of 5", StringComparison.Ordinal),
+            Short,
+            "the toggle re-runs the search");
     }
 
     [TestCategory("Release")]

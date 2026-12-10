@@ -828,7 +828,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         (int total, int current) = (0, 0);
-        if (!TerminalCall(() => (total, current) = TerminalNative.Find(_terminal, text, forward, caseSensitive: false, step)))
+        if (!TerminalCall(() => (total, current) = TerminalNative.Find(_terminal, text, forward, caseSensitive: FindCaseToggle.IsChecked == true, step)))
         {
             FindResult.Text = "find failed";
             FindResult.Foreground = (Brush)FindResource("Bad");
@@ -878,6 +878,16 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return;
         }
 
+        // Alt+C toggles the case option while the field has the keyboard
+        // (PLAN.md 5); WPF reports an Alt chord's key as Key.System.
+        Key key = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (key == Key.C && Keyboard.Modifiers == ModifierKeys.Alt)
+        {
+            e.Handled = true;
+            FindCaseToggle.IsChecked = FindCaseToggle.IsChecked != true;
+            return;
+        }
+
         // Find next searches back up the scrollback; find previous comes down.
         KeyMap keys = AppSettings.Current.KeyMap;
         if (keys.Matches(KeyCommand.FindNext, e) || keys.Matches(KeyCommand.FindPrevious, e))
@@ -885,6 +895,18 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             e.Handled = true;
             RunFind(step: true, forward: keys.Matches(KeyCommand.FindPrevious, e));
         }
+    }
+
+    /// <summary>The case toggle re-runs the current search, as typing does (PLAN.md 5).</summary>
+    private void FindCaseToggle_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!_findOpen || FindField.Text.Length == 0)
+        {
+            return;
+        }
+
+        _findTimer.Stop();
+        RunFind(step: false, forward: false);
     }
 
     private void FindPrev_Click(object sender, RoutedEventArgs e) => RunFind(step: true, forward: true);

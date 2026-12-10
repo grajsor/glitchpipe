@@ -798,6 +798,15 @@
                          automation:AutomationProperties.AutomationId="FindField"
                          TextChanged="FindField_TextChanged"
                          PreviewKeyDown="FindField_PreviewKeyDown" />
+                <ToggleButton x:Name="FindCaseToggle"
+                              Content="Aa"
+                              Style="{StaticResource Toggle.Bar}"
+                              Margin="4,0,0,0"
+                              ToolTip="match case · Alt+C"
+                              automation:AutomationProperties.Name="Match case"
+                              automation:AutomationProperties.AutomationId="FindCaseToggle"
+                              Checked="FindCaseToggle_Changed"
+                              Unchecked="FindCaseToggle_Changed" />
                 <Button x:Name="FindPrev"
                         Content="↑"
                         Style="{StaticResource Button.Bar}"
