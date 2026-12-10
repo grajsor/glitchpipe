@@ -97,6 +97,17 @@ public partial class SettingsPage : UserControl
     /// <summary>Fills the page from the saved settings.</summary>
     public void Open(int? page = null)
     {
+        // The window and this page are reused, so clear what the last open left:
+        // its message, the keyboard (a key box would take the next press as its
+        // key), and its scroll offset. FillForm then resets every red mark from
+        // a refused Save by recomputing the rows from the saved settings.
+        ShowMessage(string.Empty, "Dim");
+        if (Keyboard.FocusedElement is TextBox { Tag: KeyRow })
+        {
+            Keyboard.ClearFocus();
+        }
+
+        FormScroll.ScrollToTop();
         FillForm(AppSettings.Current);
         LoadStartup();
         SelectPage(page ?? _lastPage);

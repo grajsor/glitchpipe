@@ -100,12 +100,37 @@ public partial class ModalDialog : Window
     /// <summary>Shows the modal form: the main window takes no input until it closes.</summary>
     public void ShowOver()
     {
+        _hidden = false;
+        ContentHost.Content = _content;
+        TitleText.Text = _contentTitle;
         _owner.IsEnabled = false;
         Show();
         UpdateHeight();
         Center();
         Activate();
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, Center);
+    }
+
+    private bool _hidden;
+
+    /// <summary>
+    /// Hides the form without closing it: the owner takes input again, and the
+    /// owner handlers stay subscribed so <see cref="ShowOver"/> shows the same
+    /// window and page again. Settings keeps its expensive window this way.
+    /// </summary>
+    public void HideForm()
+    {
+        if (_hidden || _closingForm)
+        {
+            return;
+        }
+
+        _hidden = true;
+        _page = null;
+        ContentHost.Content = null;
+        _owner.IsEnabled = true;
+        _owner.Activate();
+        Hide();
     }
 
     private bool _suspended;

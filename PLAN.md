@@ -1566,7 +1566,11 @@ which sounds the typed values without saving them), **Connections**
 (the sessions that connect at startup, in their order) and **Keyboard** (every
 command's key); only the chosen page shows. The first open in a run
 shows Appearance; later opens show the page that was showing when Settings last
-closed (this run only, never saved). The dialog keeps one size, the tallest
+closed (this run only, never saved). Settings keeps its window and page after it
+closes, hidden; each open fills every value from the saved settings again and
+clears any message left from before, so a cancelled edit never shows. Only the
+first open builds it (2026-12-10: each open used to build a new page and
+window, about 400 ms). The dialog keeps one size, the tallest
 form page's, whichever page shows; the Keyboard page is a list as tall as
 that, which scrolls. `Ctrl+Tab` and `Ctrl+Shift+Tab` move to the
 next and previous page, wrapping; a Save with a refused value selects that

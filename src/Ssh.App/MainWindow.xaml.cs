@@ -24,10 +24,12 @@ public partial class MainWindow : Window
     private readonly Overlay _drawer;
     private readonly SessionDrawer _drawerContent;
     private ModalDialog? _settingsDialog;
+    private ModalDialog? _settingsCache;
     private ModalDialog? _aboutDialog;
     private Overlay? _forwardsCard;
     private ForwardsCard? _forwardsContent;
     private SettingsPage? _settingsContent;
+    private SettingsPage? _settingsCachePage;
     private Overlay? _importSheet;
     private ImportSheet? _importContent;
     private Overlay? _exportSheet;
@@ -2393,21 +2395,37 @@ public partial class MainWindow : Window
         }
 
         CloseDrawer();
-        var content = new SettingsPage();
-        content.Saved += () =>
-        {
-            ShowKeys();
-            foreach (IAppTab tab in Tabs)
-            {
-                tab.SettingsChanged();
-            }
 
-            RequestStripLayout();
-        };
-        var dialog = new ModalDialog(this, content, "settings", "SettingsDialog");
-        dialog.Width = FormMetrics.Width + SettingsPage.CategoriesWidth + SettingsPage.CategoriesGap;
-        content.CloseRequested += dialog.RequestCancel;
-        dialog.Cancelled += () => CloseSettings(dialog);
+        // Only the first open builds the window and page (about 400 ms of window
+        // creation and layout, 2026-12-10); later opens show the hidden pair.
+        ModalDialog dialog;
+        SettingsPage content;
+        if (_settingsCache is { } cached && _settingsCachePage is { } cachedPage)
+        {
+            dialog = cached;
+            content = cachedPage;
+        }
+        else
+        {
+            content = new SettingsPage();
+            content.Saved += () =>
+            {
+                ShowKeys();
+                foreach (IAppTab tab in Tabs)
+                {
+                    tab.SettingsChanged();
+                }
+
+                RequestStripLayout();
+            };
+            dialog = new ModalDialog(this, content, "settings", "SettingsDialog");
+            dialog.Width = FormMetrics.Width + SettingsPage.CategoriesWidth + SettingsPage.CategoriesGap;
+            content.CloseRequested += dialog.RequestCancel;
+            dialog.Cancelled += () => CloseSettings(dialog);
+            _settingsCache = dialog;
+            _settingsCachePage = content;
+        }
+
         _settingsDialog = dialog;
         _settingsContent = content;
         dialog.ShowOver();
@@ -2424,7 +2442,7 @@ public partial class MainWindow : Window
 
         _settingsDialog = null;
         _settingsContent = null;
-        dialog.CloseForm();
+        dialog.HideForm();
         if (WindowState != WindowState.Minimized && IsActive)
         {
             _active?.RefreshFocus();
@@ -3274,6 +3292,9 @@ public partial class MainWindow : Window
             return;
         }
 
+        // The close really happens: the hidden Settings window must not outlive
+        // the main one, or the app would never exit.
+        _settingsCache?.CloseForm();
         LeaveFullScreen();
         RecordTabs();
         try

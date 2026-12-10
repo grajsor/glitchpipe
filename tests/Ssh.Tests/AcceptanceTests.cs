@@ -3501,6 +3501,13 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => !app.IsShown("SettingsCard"), Short, "the card to close after Cancel");
         Assert.AreEqual(40, SavedClickDrift(app), "Cancel writes nothing");
 
+        // The window is reused now: a reopen fills the saved values again, so
+        // the 5 that Defaults filled before Cancel never shows.
+        await app.OpenSettingsAsync();
+        Assert.AreEqual("40", app.Value("ClickDriftField"), "a reopened Settings shows the saved click drift, not the cancelled edit");
+        app.Invoke("CancelSettingsButton");
+        await AppDriver.WaitAsync(() => !app.IsShown("SettingsCard"), Short, "the card to close after the reopen");
+
         // A refused tone keeps the card open, switches to Terminal and focuses the field.
         await app.OpenSettingsAsync();
         // Play refuses a bad length as Save would: the message and the field.
@@ -3535,6 +3542,14 @@ public sealed partial class AcceptanceTests
         Assert.IsTrue(app.IsShown("SettingsCard"), "Apply leaves the card open");
         await app.EscapeAsync();
         await AppDriver.WaitAsync(() => !app.IsShown("SettingsCard"), Short, "Escape closes the card");
+
+        // Reopened after a close: the last open's message is cleared and the
+        // saved values are filled again.
+        await app.OpenSettingsAsync();
+        Assert.AreEqual(string.Empty, app.Text("SettingsMessage"), "no message from the last open is left");
+        Assert.AreEqual("10", app.Value("TerminalFontSizeField"), "the saved font size is filled again");
+        app.Invoke("CancelSettingsButton");
+        await AppDriver.WaitAsync(() => !app.IsShown("SettingsCard"), Short, "the card to close after the second reopen");
 
         static int SavedClickDrift(AppDriver app)
         {

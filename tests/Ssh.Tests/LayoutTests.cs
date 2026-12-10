@@ -465,6 +465,19 @@ public sealed class LayoutTests
         await AppDriver.PostClickAsync(window, app.Get("TabStrip"));
         await Task.Delay(1000); // the negative window: a press must not close a modal
         Assert.IsTrue(app.IsShown("SettingsCard"), "a click in the main window leaves Settings open");
+
+        // A reused window: the second open is the same modal dialog, and closing
+        // the main window after Settings was used leaves no hidden window behind.
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(() => app.Find("SettingsDialog") is null, Short, "Settings closes before the second open");
+        await app.OpenSettingsAsync();
+        Assert.AreEqual("SettingsDialog", app.Get("SettingsDialog").Current.AutomationId, "the second open is the same dialog");
+        Assert.AreEqual("settings", app.Text("SettingsDialogTitle"), "and its title");
+        Assert.IsFalse(app.Window.Current.IsEnabled, "the main window takes no input on the second open");
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(() => app.Find("SettingsDialog") is null, Short, "Settings closes again");
+        ((WindowPattern)app.Window.GetCurrentPattern(WindowPattern.Pattern)).Close();
+        await AppDriver.WaitAsync(() => app.HasExited, TimeSpan.FromSeconds(10), "the app exits with Settings closed");
     }
 
     private static AutomationElement Label(AppDriver app, string sheetId, string text)
