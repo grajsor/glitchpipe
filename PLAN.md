@@ -1187,6 +1187,11 @@ call.
 
 **Saved commands:** the app's live in `settings.json` as `commands`, edited on
 Settings' own **Commands** page (after Keyboard) as one `name = text` a line.
+The page says above its box what a line is and where it is sent, with two
+examples (`disk = df -h`, `logs = journalctl -f`); the box's tooltip and the
+form's own `commands` box carry an example too. A box of several lines
+(these two, the form's environment and after-login commands, and the paste
+editor) starts its text at the top.
 A tab's `Send Command` submenu lists the session's commands first, then the
 app's whose names it has not listed, then `Edit Commands…`, which opens that
 page with the keyboard in the box. An item sends its text and Enter as typed

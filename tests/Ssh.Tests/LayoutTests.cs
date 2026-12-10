@@ -782,6 +782,26 @@ public sealed class LayoutTests
         Assert.AreEqual(right, commands.Right, scale, "commands end at the value column's edge");
         Assert.IsTrue(commands.Height >= 200 * scale, $"commands fill the page: {commands}");
         Assert.IsTrue(Bounds(app, "FormScroll").Contains(commands), "commands are inside the settings form");
+
+        // What the box is for is said above it, in the value column.
+        Rect note = Bounds(app, "SettingsCommandsNote");
+        Assert.IsTrue(note.Bottom <= commands.Top + 1, $"the note is above the box: {note} then {commands}");
+        Assert.IsTrue(Bounds(app, "FormScroll").Contains(note), "the note is inside the settings form");
+        string noteText = string.Join(" ", app.Get("SettingsCommandsNote")
+            .FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text))
+            .Cast<AutomationElement>().Select(text => text.Current.Name));
+        StringAssert.Contains(noteText, "Send Command", "the note says where the commands go");
+        StringAssert.Contains(noteText, "disk = df -h", "the note has an example");
+        foreach (AutomationElement line in app.Get("SettingsCommandsNote").FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text)))
+        {
+            Rect lineRect = line.Current.BoundingRectangle;
+            Assert.IsTrue(lineRect.Left >= commands.Left - 1 && lineRect.Right <= commands.Right + 1, $"a note line stays in the value column: {line.Current.Name} at {lineRect}");
+        }
+
+        // Text typed into the box starts at its top, not in its middle.
+        app.SetValue("SettingsCommands", "disk = df -h");
+        Rect firstLine = ((TextPattern)app.Get("SettingsCommands").GetCurrentPattern(TextPattern.Pattern)).DocumentRange.GetBoundingRectangles()[0];
+        Assert.IsTrue(firstLine.Top - commands.Top < 16 * scale, $"the first line is at the top of the box: {firstLine} in {commands}");
     }
 
     [TestCategory("Release")]

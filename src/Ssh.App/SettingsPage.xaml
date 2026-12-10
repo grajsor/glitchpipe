@@ -601,6 +601,26 @@
                         <TextBlock DockPanel.Dock="Top"
                                    Text="COMMANDS"
                                    Style="{StaticResource SectionHeading}" />
+                        <!-- What the box is for, above it: nothing on this page
+                             shows a command being used (PLAN.md 4.1). -->
+                        <StackPanel DockPanel.Dock="Top"
+                                    Margin="0,0,0,8"
+                                    automation:AutomationProperties.AutomationId="SettingsCommandsNote">
+                            <TextBlock Style="{StaticResource FieldNote}"
+                                       Margin="144,0,0,4"
+                                       Text="one command a line: a name, =, then the text · right-click a tab, Send Command, and the text is typed there with Enter · a session's own commands, in its form, come first" />
+                            <TextBlock Style="{StaticResource FieldNote}"
+                                       Margin="144,0,0,0"
+                                       Text="for example:" />
+                            <TextBlock Style="{StaticResource FieldNote}"
+                                       Margin="160,0,0,0"
+                                       Foreground="{StaticResource Fg}"
+                                       Text="disk = df -h" />
+                            <TextBlock Style="{StaticResource FieldNote}"
+                                       Margin="160,0,0,0"
+                                       Foreground="{StaticResource Fg}"
+                                       Text="logs = journalctl -f" />
+                        </StackPanel>
                         <Grid Margin="0,0,0,12">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="144" />
@@ -615,12 +635,13 @@
                                      Width="{StaticResource FormValueWidth}"
                                      HorizontalAlignment="Left"
                                      VerticalAlignment="Stretch"
+                                     VerticalContentAlignment="Top"
                                      AcceptsReturn="True"
                                      TextWrapping="NoWrap"
                                      VerticalScrollBarVisibility="Auto"
                                      HorizontalScrollBarVisibility="Auto"
                                      FontFamily="{DynamicResource Mono}"
-                                     ToolTip="one per line: name = text · sent from the tab menu's Send Command"
+                                     ToolTip="one per line, name = text, for example: disk = df -h · right-click a tab, Send Command"
                                      automation:AutomationProperties.Name="Saved commands"
                                      automation:AutomationProperties.AutomationId="SettingsCommands" />
                         </Grid>

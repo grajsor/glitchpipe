@@ -499,6 +499,7 @@
                                                      Width="{StaticResource NameWidth}"
                                                      HorizontalAlignment="Left"
                                                      MinHeight="54"
+                                                     VerticalContentAlignment="Top"
                                                      AcceptsReturn="True"
                                                      VerticalScrollBarVisibility="Auto"
                                                      ToolTip="NAME=value, one per line; the server must accept them (AcceptEnv)"
@@ -513,6 +514,7 @@
                                                      Width="{StaticResource NameWidth}"
                                                      HorizontalAlignment="Left"
                                                      MinHeight="54"
+                                                     VerticalContentAlignment="Top"
                                                      AcceptsReturn="True"
                                                      VerticalScrollBarVisibility="Auto"
                                                      ToolTip="typed into the shell after login, one line each, in order"
@@ -527,9 +529,10 @@
                                                      Width="{StaticResource NameWidth}"
                                                      HorizontalAlignment="Left"
                                                      MinHeight="54"
+                                                     VerticalContentAlignment="Top"
                                                      AcceptsReturn="True"
                                                      VerticalScrollBarVisibility="Auto"
-                                                     ToolTip="this session's own: name = text, one per line · sent from the tab menu's Send Command"
+                                                     ToolTip="this session's own, one per line, name = text, for example: disk = df -h · right-click its tab, Send Command"
                                                      automation:AutomationProperties.Name="Saved commands"
                                                      automation:AutomationProperties.AutomationId="SessionCommandsField" />
                                         </DockPanel>
@@ -656,6 +659,7 @@
                                                Margin="0,0,0,6"
                                                automation:AutomationProperties.AutomationId="PasteBoxTitle" />
                                     <TextBox x:Name="PasteBoxText"
+                                             VerticalContentAlignment="Top"
                                              AcceptsReturn="True"
                                              AcceptsTab="True"
                                              TextWrapping="Wrap"
