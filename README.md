@@ -16,8 +16,6 @@
   <a href="PLAN.md">How it behaves</a>
 </p>
 
-![Five connected tabs in their sessions' colours, one with new output and one that rang its bell; the active one runs an IRC client in tmux](documentation/images/hero.png)
-
 ## Why it's different
 
 - **It keeps up.** Output goes straight from SSH into the Windows Terminal
@@ -30,6 +28,10 @@
   host.
 - **Modern only, on purpose.** ML-KEM key exchange, ed25519, AES-GCM and
   ChaCha20, SHA-2 signatures. Nothing older is ever offered.
+
+<p align="center">
+  <img src="documentation/images/hero.png" width="720" alt="Five connected tabs in their sessions' colours, one with new output and one that rang its bell; the active one runs an IRC client in tmux">
+</p>
 
 ## Features
 

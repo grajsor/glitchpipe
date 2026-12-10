@@ -19,7 +19,7 @@ public static class W { [DllImport("user32.dll")] public static extern bool SetW
 $p = Start-Process 'C:\Users\test\repos\shh\Ssh.App.exe' -PassThru
 for ($i = 0; $i -lt 60 -and $p.MainWindowHandle -eq 0; $i++) { Start-Sleep -Milliseconds 500; $p.Refresh() }
 $h = $p.MainWindowHandle
-[void][W]::SetWindowPos($h, [IntPtr]::Zero, 20, 20, 1440, 900, 0x0040)
+[void][W]::SetWindowPos($h, [IntPtr]::Zero, 20, 20, 1120, 700, 0x0040)
 Start-Sleep -Seconds 32
 [void][W]::SetForegroundWindow($h); Start-Sleep -Seconds 1
 $r = New-Object W+RECT; [void][W]::GetWindowRect($h, [ref]$r)

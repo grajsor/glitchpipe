@@ -14,33 +14,35 @@ ESC = "\x1b["
 RESET = ESC + "0m"
 
 
+# The terminal's own 16 colours, as weechat's defaults use them, so the screen
+# takes the terminal's colour scheme: 0-7 normal, 8-15 bright.
 def fg(n):
-    return f"{ESC}38;5;{n}m"
+    return f"{ESC}{30 + n if n < 8 else 82 + n}m"
 
 
 def bg(n):
-    return f"{ESC}48;5;{n}m"
+    return f"{ESC}{40 + n if n < 8 else 92 + n}m"
 
 
-BAR = bg(25) + fg(255)
-DIM = fg(244)
-SEP = fg(25) + "│" + RESET
+SEP = fg(4) + "│" + RESET
 
+# (number, name, colour): servers white, green or magenta (a highlight), a
+# channel with new messages yellow, the rest white.
 BUFFERS = [
-    ("1.", "weechat", 252), ("2.", "libera", 173), ("3.", "  #rust", 252), ("4.", "  #linux", 186),
-    ("5.", "  #homelab", 252), ("6.", "  #retro", 252), ("7.", "  #demoscene", 186), ("8.", "  #nixos", 252),
-    ("9.", "oftc", 173), ("10.", "  #debian", 252), ("11.", "  #kernel-dev", 186), ("12.", "  #c64", 252),
-    ("13.", "hackint", 173), ("14.", "  #ham-radio", 252), ("15.", "  #3dprint", 186), ("16.", "  #coffee", 252),
-    ("17.", "  #vim", 252), ("18.", "  #synth", 252), ("19.", "  #ctf", 252), ("20.", "  #selfhosted", 252),
-    ("21.", "  #weather", 252),
+    ("1.", "weechat", 7), ("2.", "libera", 13), ("3.", "  #rust", 7), ("4.", "  #linux", 3),
+    ("5.", "  #homelab", 7), ("6.", "  #retro", 7), ("7.", "  #demoscene", 3), ("8.", "  #nixos", 7),
+    ("9.", "oftc", 2), ("10.", "  #debian", 7), ("11.", "  #kernel-dev", 3), ("12.", "  #c64", 7),
+    ("13.", "hackint", 7), ("14.", "  #ham-radio", 7), ("15.", "  #3dprint", 3), ("16.", "  #coffee", 7),
+    ("17.", "  #vim", 7), ("18.", "  #synth", 3), ("19.", "  #ctf", 7), ("20.", "  #selfhosted", 7),
+    ("21.", "  #weather", 7),
 ]
 
-# Quiet nick colours: blues, teals and greens, as a default IRC client theme.
-NICK_COLOURS = [74, 73, 110, 108, 67, 72, 117, 109]
-
+# Nick colours: weechat's light blue, green and cyan.
+NICK_COLOURS = [12, 2, 6, 14, 10, 12, 2]
 WINDOWS = {
     "1": {
         "current": 4,
+        "active": True,
         "network": "libera",
         "channel": "#homelab",
         "modes": "+nt",
@@ -80,10 +82,11 @@ WINDOWS = {
         "nicks": ["@tinkerbelle", "@routerqueen", "+mossyrock", "+lowwatt", " byteblaster", " kernelkat",
                   " nullpointer", " pixelpusher", " quietstorm", " segfault", " rackmount", " solderbot",
                   " uplink", " vlan42", " zfsfan", " ziggy"],
-        "hot": "[H: 4:#linux, 7:#demoscene, 11(31,8), 15(12,4), 18(6,2)]",
+        "hot": [("4:#linux", None), ("7:#demoscene", None), ("11", ("31", "8")), ("15", ("12", "4")), ("18", ("6", "2"))],
     },
     "2": {
         "current": 11,
+        "active": False,
         "network": "oftc",
         "channel": "#c64",
         "modes": "+nt",
@@ -113,7 +116,7 @@ WINDOWS = {
         ],
         "nicks": ["@ChanBot", "+rasterbar", "+sidwizard", " bitplane", " loadstar", " pipewalker",
                   " spriteman", " tapeloader", " zeropage"],
-        "hot": "[H: 4:#linux, 7:#demoscene, 11(31,8), 15(12,4)]",
+        "hot": [("4:#linux", None), ("7:#demoscene", None), ("11", ("31", "8")), ("15", ("12", "4"))],
     },
 }
 
@@ -150,30 +153,44 @@ def main():
         lines.append((moved.strftime("%H:%M:%S"), *rest))
     window = dict(window, lines=lines, clock=now.strftime("%H:%M"))
 
+    # Bars: blue in the active window, grey in the other, as weechat draws them.
+    bar_bg, bar_fg = (4, 15) if window["active"] else (8, 7)
+
+    def bar(parts):
+        """A full-width bar from (colour, text) parts, the bar's background kept."""
+        text, used = [], 0
+        for colour, piece in parts:
+            piece = piece[: max(0, width - used)]
+            text.append(bg(bar_bg) + fg(colour if window["active"] else bar_fg) + piece)
+            used += len(piece)
+        return "".join(text) + bg(bar_bg) + " " * (width - used) + RESET
+
     out = [ESC + "?25l", ESC + "2J", ESC + "H"]
 
     # The title bar: the channel's topic.
-    out.append(BAR + cut(" " + window["topic"], width).ljust(width) + RESET + "\r\n")
+    out.append(bar([(bar_fg, " " + window["topic"])]) + "\r\n")
 
     chat = []
     for time, nick, _, text, kind in window["lines"]:
-        stamp = DIM + time + RESET
-        if kind in ("join", "nick"):
-            who = fg(71) + "-->".rjust(nick_width) if kind == "join" else DIM + "--".rjust(nick_width)
-            body = (fg(71) if kind == "join" else DIM) + cut(text, text_width) + RESET
+        if kind == "join":
+            who = fg(10) + "-->".rjust(nick_width)
+            body = cut(text, text_width)
+        elif kind == "nick":
+            who = fg(5) + "--".rjust(nick_width)
+            body = cut(text, text_width)
         elif kind == "url":
             who = " " * nick_width
-            body = fg(167) + cut(text, text_width) + RESET
+            body = fg(9) + cut(text, text_width) + RESET
         else:
             mark = nick[0] if nick[0] in "@+" else ""
             name = nick.lstrip("@+")[: nick_width - len(mark)]
             pad = " " * (nick_width - len(mark) - len(name))
-            who = pad + (fg(71 if mark == "@" else 178) + mark + RESET if mark else "") + fg(colour_of(name)) + name
+            who = pad + (fg(10 if mark == "@" else 11) + mark + RESET if mark else "") + fg(colour_of(name)) + name
             body = cut(text, text_width)
             if kind == "hl":
                 head, _, rest = text.partition(":")
                 body = fg(colour_of(head)) + head + RESET + ":" + cut(rest, text_width - len(head) - 1)
-        chat.append(f"{stamp} {who}{RESET} {fg(25)}│{RESET} {body}")
+        chat.append(f"{time} {who}{RESET} {fg(2)}│{RESET} {body}")
     chat = chat[-rows:]
     chat = [""] * (rows - len(chat)) + chat
 
@@ -182,9 +199,9 @@ def main():
         if row < len(BUFFERS):
             number, name, colour = BUFFERS[row]
             if row == window["current"]:
-                cell = bg(25) + fg(255) + (number + name).ljust(left)[:left] + RESET
+                cell = bg(4) + fg(15) + (number + name).ljust(left)[:left] + RESET
             else:
-                cell = fg(71) + number + RESET + fg(colour) + name.ljust(left - len(number))[: left - len(number)] + RESET
+                cell = fg(2) + number + RESET + fg(colour) + name.ljust(left - len(number))[: left - len(number)] + RESET
         else:
             cell = " " * left
         # The nick list.
@@ -192,18 +209,33 @@ def main():
             nick = window["nicks"][row]
             mark = nick[0]
             name = nick[1:]
-            nick_cell = fg(71 if mark == "@" else 178 if mark == "+" else 252) + mark + RESET + fg(252) + name.ljust(right - 1)[: right - 1] + RESET
+            nick_cell = fg(10 if mark == "@" else 11) + mark + RESET + name.ljust(right - 1)[: right - 1]
         else:
             nick_cell = " " * right
         line = chat[row]
         visible = len(strip(line))
         out.append(cell + SEP + line + " " * max(0, middle - visible) + SEP + nick_cell + "\r\n")
 
-    # The status bar and the input line.
-    status = (f" [{window['clock']}] [21] [irc/{window['network']}] {window['current'] + 1}:{window['channel']}"
-              f"({window['modes']}){{{window['count']}}} {window['hot']}")
-    out.append(BAR + cut(status, width).ljust(width) + RESET + "\r\n")
-    out.append(fg(39) + f"[{window['me']}(i)] " + RESET + ESC + "?25h")
+    # The status bar: brackets in cyan, the hotlist's counts in yellow.
+    parts = [(6, " ["), (bar_fg, window["clock"]), (6, "] ["), (bar_fg, "21"), (6, "] ["),
+             (bar_fg, "irc/" + window["network"]), (6, "] "),
+             (bar_fg, f"{window['current'] + 1}:{window['channel']}"), (6, "("), (bar_fg, window["modes"]),
+             (6, "){"), (bar_fg, str(window["count"])), (6, "} ["), (bar_fg, "H: ")]
+    for i, (number, counts) in enumerate(window["hot"]):
+        if ":" in number:
+            head, name = number.split(":", 1)
+            parts += [(13, head + ":"), (bar_fg, name)]
+        else:
+            parts += [(bar_fg, number)]
+        if counts:
+            first, second = counts
+            parts += [(6, "("), (11, first), (6, ","), (11, second), (6, ")")]
+        if i < len(window["hot"]) - 1:
+            parts += [(bar_fg, ", ")]
+    parts += [(6, "]")]
+    out.append(bar(parts) + "\r\n")
+    # The input line.
+    out.append(fg(6) + "[" + fg(14) + window["me"] + fg(6) + "(" + RESET + "i" + fg(6) + ")]" + RESET + " " + ESC + "?25h")
     sys.stdout.write("".join(out))
     sys.stdout.flush()
     signal.signal(signal.SIGINT, lambda *_: sys.exit(0))
