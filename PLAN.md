@@ -2404,7 +2404,9 @@ before the window records its own), the notice says
 to the right of what the start opens itself, each once, and only tabs that can
 open (a saved session that still exists, or a typed target) are counted.
 Escape dismisses it and reopens nothing. `SSH_TEST_CRASH=ui|task|thread` is a test
-seam that fails on purpose one second after the window appears.
+seam that fails on purpose one second after the window appears. Crash reports
+older than 30 days are moved to the Recycle Bin at start, after the crash
+notice has read them (2026-12-11).
 
 The `SSH_*` test variables (`SSH_KNOWN_HOSTS`, `SSH_SESSIONS`, `SSH_SETTINGS`,
 `SSH_RECENT`, `SSH_CONFIG`, `SSH_KEY_DIR`, `SSH_WINDOW`, `SSH_CRASH_DIR`,

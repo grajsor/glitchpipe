@@ -65,6 +65,46 @@ public static class CrashReport
         }
     }
 
+    /// <summary>
+    /// Moves every report older than <paramref name="age"/> to the Recycle Bin
+    /// (PLAN.md 7); one that cannot be moved is left for the next start. Never
+    /// throws: the start schedules it off the caller's thread.
+    /// </summary>
+    public static void RemoveOld(TimeSpan age)
+    {
+        if (age <= TimeSpan.Zero)
+        {
+            return;
+        }
+
+        try
+        {
+            if (!Directory.Exists(DirectoryPath))
+            {
+                return;
+            }
+
+            DateTime cutoff = DateTime.UtcNow - age;
+            foreach (string path in Directory.EnumerateFiles(DirectoryPath, "crash-*.txt", SearchOption.TopDirectoryOnly))
+            {
+                try
+                {
+                    if (File.GetLastWriteTimeUtc(path) < cutoff)
+                    {
+                        RecycleBin.SendAsync(path, IntPtr.Zero).GetAwaiter().GetResult();
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+                {
+                    // A report that cannot be moved is left; the next start tries again.
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DirectoryNotFoundException)
+        {
+        }
+    }
+
     private static string Describe(Exception exception)
     {
         var text = new System.Text.StringBuilder();

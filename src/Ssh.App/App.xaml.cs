@@ -162,6 +162,10 @@ public partial class App : Application, IDisposable
 
         _ = Task.Run(() => UnpackedCopies.Clean(AppContext.BaseDirectory, DateTime.UtcNow));
 
+        // The window's constructor has read the newest report for the notice;
+        // older ones go to the Recycle Bin (PLAN.md 7).
+        _ = Task.Run(() => CrashReport.RemoveOld(TimeSpan.FromDays(30)));
+
         // Test seam: fail on purpose after the window is up (TOOLING.md).
         if (Environment.GetEnvironmentVariable("SSH_TEST_CRASH") is { Length: > 0 } crashMode)
         {

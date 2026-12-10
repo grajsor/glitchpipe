@@ -3388,6 +3388,14 @@ public sealed partial class AcceptanceTests
         Assert.IsFalse(reportText.Contains(Password, StringComparison.Ordinal), "no password in the report");
 
         var noticeEnv = new Dictionary<string, string> { ["SSH_CRASH_DIR"] = crashDirectory };
+        // A report older than 30 days goes at the next start; a recent one and
+        // this start's own report stay (Task 2).
+        string oldReport = Path.Combine(crashDirectory, "crash-20250101-000000.txt");
+        File.WriteAllText(oldReport, "old report");
+        File.SetLastWriteTimeUtc(oldReport, DateTime.UtcNow.AddDays(-40));
+        string recentReport = Path.Combine(crashDirectory, "crash-20261210-000000.txt");
+        File.WriteAllText(recentReport, "recent report");
+        File.SetLastWriteTimeUtc(recentReport, DateTime.UtcNow.AddDays(-1));
         await using (AppDriver app = await StartAsync(noticeEnv))
         {
             await AppDriver.WaitAsync(() => app.IsShown("ConfirmText"), Short, "the crash notice");
@@ -3397,6 +3405,12 @@ public sealed partial class AcceptanceTests
             Assert.IsFalse(app.IsShown("ConfirmCancelButton"), "a notice has one action");
             await app.EscapeAsync();
             await AppDriver.WaitAsync(() => !app.IsShown("ConfirmText"), Short, "Escape dismisses the crash notice");
+            await AppDriver.WaitAsync(
+                () => !File.Exists(oldReport),
+                Short,
+                "the report older than 30 days is recycled at start");
+            Assert.IsTrue(File.Exists(recentReport), "a report younger than 30 days stays");
+            Assert.IsTrue(File.Exists(reports[0]), "the report this start noticed stays");
         }
 
         await using (AppDriver app = await StartAsync(noticeEnv))
