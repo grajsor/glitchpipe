@@ -669,8 +669,3 @@ files at a time and 64 KiB requests. The small-file cases are round-trip bound
 (six lanes are where the app wins or loses against sftp.exe's serial loop) and
 the 1 GiB cases are bandwidth bound, where a jump host costs a second hop.
 Nothing was tuned from this table; the development machine decides.
-
-The table above is the re-run. The first round of it was taken while its VM was
-memory-starved and swapping; the VM was given more memory before this run, which
-is why the bandwidth-bound 1 GiB rows moved the most (direct up 96.3 → 204.6 MB/s)
-and the round-trip-bound small-file rows changed little. Read these numbers.
