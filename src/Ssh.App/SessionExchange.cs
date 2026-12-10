@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
@@ -198,7 +199,7 @@ public static class SessionExchange
 
         if (file.Sessions.Count > SavedSessionStore.MaxSessions)
         {
-            throw new InvalidDataException($"the export file has more than {SavedSessionStore.MaxSessions} sessions");
+            throw new InvalidDataException($"the export file has more than {SavedSessionStore.MaxSessions.ToString("N0", CultureInfo.InvariantCulture)} sessions");
         }
 
         var candidates = new List<ImportCandidate>(file.Sessions.Count);

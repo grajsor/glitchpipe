@@ -153,6 +153,9 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
     /// <summary>The size of one read from the server: 64 KiB, half the requests of SSH.NET's 32.</summary>
     public const int ReadBlock = 64 * 1024;
 
+    /// <summary>A folder's listing stops here and the line keeps its so-far form (PLAN.md 7.1).</summary>
+    private const int ListingCap = 200_000;
+
     // True on the tasks of a small file copying beside others: it skips the
     // byte pacing and the per-file clock, which assume one upload at a time.
     private static readonly AsyncLocal<bool> InLane = new();
@@ -352,8 +355,17 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
         try
         {
             bool allFiles = batch.Items.All(item => item.Entry.Kind == FileKind.File);
-            batch.FileCount = allFiles ? batch.Items.Count : 0;
-            batch.FileTotal = allFiles ? batch.Items.Sum(item => item.Entry.Size) : 0;
+            if (allFiles)
+            {
+                batch.SetCount(batch.Items.Count, batch.Items.Sum(item => item.Entry.Size));
+            }
+            else if (batch.Items.Any(item => item.Work != FileWork.Delete))
+            {
+                // The copy starts at once; the tree is counted alongside it
+                // (PLAN.md 7.1), so the line can show a total once it is known.
+                batch.Listing = Task.Run(() => ListBatchAsync(batch, batch.ListingStop.Token));
+            }
+
             _batch = batch;
             if (!await CopyAllAsync(batch.Items, batch, asking.Token).ConfigureAwait(false))
             {
@@ -371,6 +383,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
         }
         finally
         {
+            batch.ListingStop.Cancel();
             _batch = null;
             lock (_gate)
             {
@@ -1729,9 +1742,15 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
         double seconds = _fileWatch.Elapsed.TotalSeconds;
         Batch? batch = _batch;
         int fileNumber = batch?.FileNumber ?? 1;
-        int? fileCount = batch is { FileCount: > 0 } ? batch.FileCount : null;
+        int? fileCount = null;
+        long? batchTotal = null;
+        if (batch?.Counted is { } counted && counted.Count > 0)
+        {
+            fileCount = counted.Count;
+            batchTotal = counted.Total;
+        }
+
         long batchDone = (batch?.DoneBefore ?? 0) + done;
-        long? batchTotal = batch is { FileCount: > 0 } ? batch.FileTotal : null;
         double batchSeconds = batch?.BatchWatch.Elapsed.TotalSeconds ?? 0;
         var progress = new CopyProgress(
             name,
@@ -1759,6 +1778,161 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
     {
         string line = message.Replace('\r', ' ').Replace('\n', ' ').Trim();
         return line.Length == 0 ? "the copy failed" : line;
+    }
+
+    /// <summary>How far a listing has got: files only, sizes as the copy counts them.</summary>
+    private sealed class Counted
+    {
+        public int Files;
+        public long Bytes;
+    }
+
+    /// <summary>
+    /// Walks the batch's folders beside its copy and records their file count and
+    /// byte total (PLAN.md 7.1). It is cancelled with the batch; a folder that
+    /// cannot be listed is left out; at <see cref="ListingCap"/> files it gives
+    /// up and the line keeps today's form.
+    /// </summary>
+    private async Task ListBatchAsync(Batch batch, CancellationToken stop)
+    {
+        var counted = new Counted();
+        SftpClient? listing = null;
+        try
+        {
+            foreach (CopyItem item in batch.Items)
+            {
+                stop.ThrowIfCancellationRequested();
+                if (item.Work == FileWork.Delete)
+                {
+                    continue;
+                }
+
+                if (item.Entry.Kind != FileKind.Folder)
+                {
+                    counted.Files++;
+                    counted.Bytes += item.Entry.Size;
+                }
+                else if (item.Direction == CopyDirection.ToServer)
+                {
+                    await CountLocalAsync(Path.Combine(item.FromFolder, item.Entry.Name), counted, stop).ConfigureAwait(false);
+                }
+                else
+                {
+                    listing ??= ListingChannel();
+                    await CountRemoteAsync(listing, server.Join(item.FromFolder, item.Entry.Name), counted, stop).ConfigureAwait(false);
+                }
+
+                if (counted.Files >= ListingCap)
+                {
+                    return;
+                }
+            }
+
+            batch.SetCount(counted.Files, counted.Bytes);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex) when (ex is SshException or IOException or UnauthorizedAccessException or ObjectDisposedException
+            or NotSupportedException or InvalidOperationException or System.Net.Sockets.SocketException or TimeoutException or ArgumentException)
+        {
+            // A listing that fails is not the copy's error: the line keeps today's form.
+            // Nothing may escape: this task is not awaited, and an unobserved
+            // exception is written as a crash report.
+        }
+        finally
+        {
+            try
+            {
+                listing?.Dispose();
+            }
+            catch (Exception ex) when (ex is SshException or ObjectDisposedException or IOException)
+            {
+                // The connection is already gone.
+            }
+        }
+    }
+
+    private SftpClient ListingChannel()
+    {
+        SftpClient listing = server.OpenCopyChannel();
+        listing.BufferSize = ReadBlock;
+        return listing;
+    }
+
+    private async Task CountLocalAsync(string path, Counted counted, CancellationToken stop)
+    {
+        IReadOnlyList<FileEntry> entries;
+        try
+        {
+            entries = await here.ListAsync(path).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return;
+        }
+
+        foreach (FileEntry entry in entries)
+        {
+            stop.ThrowIfCancellationRequested();
+            if (counted.Files >= ListingCap)
+            {
+                return;
+            }
+
+            if (entry.Kind == FileKind.Folder)
+            {
+                await CountLocalAsync(Path.Combine(path, entry.Name), counted, stop).ConfigureAwait(false);
+            }
+            else if (entry.Kind == FileKind.File)
+            {
+                // A link inside a copied folder is skipped by the copy, so it is not counted.
+                counted.Files++;
+                counted.Bytes += entry.Size;
+            }
+        }
+    }
+
+    private async Task CountRemoteAsync(SftpClient listing, string path, Counted counted, CancellationToken stop)
+    {
+        var children = new List<ISftpFile>();
+        try
+        {
+            await foreach (ISftpFile child in listing.ListDirectoryAsync(path, stop).ConfigureAwait(false))
+            {
+                if (child.Name is not ("." or ".."))
+                {
+                    children.Add(child);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is SshException or IOException or UnauthorizedAccessException)
+        {
+            return;
+        }
+
+        foreach (ISftpFile child in children)
+        {
+            stop.ThrowIfCancellationRequested();
+            if (counted.Files >= ListingCap)
+            {
+                return;
+            }
+
+            if (child.IsSymbolicLink)
+            {
+                // Skipped by the copy, so not counted (and never followed).
+            }
+            else if (child.IsDirectory)
+            {
+                await CountRemoteAsync(listing, server.Join(path, child.Name), counted, stop).ConfigureAwait(false);
+            }
+            else if (child.IsRegularFile)
+            {
+                counted.Files++;
+                counted.Bytes += child.Length;
+            }
+        }
     }
 
     private sealed class IncompleteCopyException(Exception inner)
@@ -1796,11 +1970,37 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
         /// <summary>The file being copied, 1-based, files only (PLAN.md 7.1); with small files at once, the last one started.</summary>
         public int FileNumber => Volatile.Read(ref _fileNumber);
 
-        /// <summary>The batch's file count when every item is a file; 0 when a folder is in it.</summary>
-        public int FileCount { get; set; }
+        private readonly object _countGate = new();
+        private int _fileCount;
+        private long _fileTotal;
 
-        /// <summary>The files' total size when <see cref="FileCount"/> is known.</summary>
-        public long FileTotal { get; set; }
+        /// <summary>The listing's cancellation: a batch that ends stops its walk (PLAN.md 7.1).</summary>
+        public CancellationTokenSource ListingStop { get; } = new();
+
+        /// <summary>The tree listing started beside the copy; null for a batch of files.</summary>
+        public Task? Listing { get; set; }
+
+        /// <summary>The file count and byte total, once known; null while the listing runs or when it was capped.</summary>
+        public (int Count, long Total)? Counted
+        {
+            get
+            {
+                lock (_countGate)
+                {
+                    return _fileCount > 0 ? (_fileCount, _fileTotal) : null;
+                }
+            }
+        }
+
+        /// <summary>Sets the count and the total together, so a report never sees one without the other.</summary>
+        public void SetCount(int count, long total)
+        {
+            lock (_countGate)
+            {
+                _fileCount = count;
+                _fileTotal = total;
+            }
+        }
 
         /// <summary>The bytes of this batch's files finished before the current one.</summary>
         public long DoneBefore => Interlocked.Read(ref _doneBefore);

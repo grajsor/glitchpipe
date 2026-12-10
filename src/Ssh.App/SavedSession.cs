@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Text.Json;
@@ -795,10 +796,10 @@ internal sealed class StartupOrderConverter : JsonConverter<int?>
 public sealed class SavedSessionStore
 {
     public const int CurrentVersion = 5;
-    public const int MaxSessions = 100;
+    public const int MaxSessions = 2000;
 
-    /// <summary>Larger than 100 sessions can need; a corrupt or synced file is refused before it is read.</summary>
-    public const long MaxFileBytes = 1024 * 1024;
+    /// <summary>Larger than 2,000 sessions can need; a corrupt or synced file is refused before it is read.</summary>
+    public const long MaxFileBytes = 8 * 1024 * 1024;
 
     internal static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -896,9 +897,48 @@ public sealed class SavedSessionStore
     private IReadOnlyList<string> _folders = [];
     private IReadOnlyList<SavedSession> _sessions = [];
 
+    private static readonly object SharedLock = new();
+    private static readonly Dictionary<string, SavedSessionStore> SharedStores = new(StringComparer.OrdinalIgnoreCase);
+
+    private readonly object _readLock = new();
+
     public SavedSessionStore(string? filePath = null)
     {
         FilePath = Path.GetFullPath(filePath ?? DefaultPath);
+    }
+
+    /// <summary>The one store every reader of the default file shares (PLAN.md 4.1).</summary>
+    public static SavedSessionStore Shared => SharedFor();
+
+    /// <summary>
+    /// The one store every reader of <paramref name="filePath"/> shares; the path
+    /// is looked up each time, so a test's own <c>SSH_SESSIONS</c> file is honoured.
+    /// </summary>
+    public static SavedSessionStore SharedFor(string? filePath = null)
+    {
+        string path = Path.GetFullPath(filePath ?? DefaultPath);
+        lock (SharedLock)
+        {
+            if (!SharedStores.TryGetValue(path, out SavedSessionStore? store))
+            {
+                store = new SavedSessionStore(path);
+                SharedStores[path] = store;
+            }
+
+            return store;
+        }
+    }
+
+    /// <summary>
+    /// The shared read: the cached result while the file's stamp is unchanged,
+    /// parsed once and safe from any thread (PLAN.md 4.1).
+    /// </summary>
+    public SavedSessionLoadResult Read()
+    {
+        lock (_readLock)
+        {
+            return LoadIfChanged();
+        }
     }
 
     public string FilePath { get; }
@@ -1025,7 +1065,7 @@ public sealed class SavedSessionStore
         {
             if (new FileInfo(FilePath).Length > MaxFileBytes)
             {
-                string tooLarge = $"{FileName} is too large (over 1 MiB)";
+                string tooLarge = $"{FileName} is too large (over 8 MiB)";
                 ResetState(before, tooLarge);
                 return new SavedSessionLoadResult([], tooLarge, FileExists: true);
             }
@@ -1144,7 +1184,7 @@ public sealed class SavedSessionStore
         ArgumentNullException.ThrowIfNull(sessions);
         if (sessions.Count > MaxSessions)
         {
-            throw new InvalidOperationException($"at most {MaxSessions} saved sessions are supported");
+            throw new InvalidOperationException($"at most {MaxSessions.ToString("N0", CultureInfo.InvariantCulture)} saved sessions are supported");
         }
 
         if (!TryPrepare(sessions, _folders, strictFolders: false, out IReadOnlyList<SavedSession> prepared, out IReadOnlyList<string> folders, out string? error))
@@ -1815,7 +1855,7 @@ public sealed class SavedSessionStore
         {
             prepared = [];
             folders = [];
-            error = $"more than {MaxSessions} sessions";
+            error = $"more than {MaxSessions.ToString("N0", CultureInfo.InvariantCulture)} sessions";
             return false;
         }
 

@@ -199,8 +199,10 @@ public sealed class SessionExchangeTests
     [TestMethod]
     public void More_than_100_sessions_are_refused()
     {
-        IReadOnlyList<SavedSession> many = Enumerable.Range(0, 101).Select(i => Full() with { Name = $"s{i}" }).ToList();
-        Assert.ThrowsExactly<InvalidDataException>(() => SessionExchange.Read(SessionExchange.Write(many, null, null, When)));
+        IReadOnlyList<SavedSession> many = Enumerable.Range(0, 2001).Select(i => Full() with { Name = $"s{i}" }).ToList();
+        InvalidDataException error = Assert.ThrowsExactly<InvalidDataException>(
+            () => SessionExchange.Read(SessionExchange.Write(many, null, null, When)));
+        StringAssert.Contains(error.Message, "more than 2,000 sessions");
     }
 
     [TestMethod]

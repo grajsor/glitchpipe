@@ -141,7 +141,7 @@ and [README.md](README.md) is for people using the app.
 .\build.ps1 -NoTest            # publish only
 .\build.ps1 -NoUpdateCheck     # skip the dependency report at the end
 .\build.ps1 -Acceptance        # then the 57 release UI acceptance tests (opens windows)
-.\build.ps1 -Acceptance -Full  # all 221, as the nightly's gate runs them
+.\build.ps1 -Acceptance -Full  # all 233, as the nightly's gate runs them
 ```
 
 `build.ps1`, in order: makes the patched SSH.NET package if it is missing
@@ -626,9 +626,10 @@ begun) and `first-idle` (right after it, in the same idle operation), where
 a test's first waits can be read against its app starting up. The ones after
 `window-shown` can come in another order, because the handler awaits; with
 `SSH_KEY_TRACE` unset not one is written and nothing is measured. It also carries `ui-load`, once a second while the
-trace is on: `ui-load uia-calls=<n> uia-ms=<ms> ui-ms=<ms>` is the UI Automation
-calls answered on the UI thread in that second (how many and how long), and the
-time spent in top-level dispatcher operations; raw window messages (input,
+trace is on: `ui-load uia-calls=<n> uia-ms=<ms> ui-ms=<ms> gen2=<n>` is the UI Automation
+calls answered on the UI thread in that second (how many and how long), the
+time spent in top-level dispatcher operations, and the process's gen 2
+collections so far (a running total, for the read-size benchmark); raw window messages (input,
 paint) are not counted, and a second with nothing to report writes no line. The
 two times overlap — a remembered call can itself be a top-level operation, and a
 nested call's time is already inside its parent's — so they are never added to
@@ -821,6 +822,8 @@ from the numbers in BENCHMARKS.md; redraw it when they change.
 | `SSH_RDP_TRACE=<file>` | appends a timestamped line for each RDP control event and resize attempt (PLAN.md 3.13); never a password, user or target |
 | `SSH_RDP_RESIZE=reconnect` | test hook: every RDP resize takes the reconnect path, as a server without in-place resize would |
 | `SSH_ECHO_TRACE=<file>` | appends the time from sending a key to the terminal having parsed its echo, in ms |
+| `SSH_READ_KIB=64` | measuring only: terminal reads of 64 KiB instead of the 32 KiB default, for the read-size comparison |
+| `SSH_BENCH_READ_AB=1` | with `SSH_BENCH=1`, `Benchmarks.Terminal_this_app` starts the exe twice (64 and 32 KiB reads) and alternates four runs of each file; it prints medians, every run's CPU and peak memory, and gen 2 collections. This one benchmark also runs against the fixture container (`SSH_FIXTURE_REMOTE`) |
 | `SSH_TRACE_BINDINGS=<file>` | WPF data-binding warnings |
 | `Ssh.App.exe --screenshot <png> [--size WxH]` | renders the window to a PNG and exits |
 | `SSH_CATALOGUE_OUT=<folder>` with `SSH_ACCEPTANCE=1` | `dotnet test --filter TestCategory=Catalogue` renders every screen and state of `SSH_ACCEPTANCE_EXE` (made-up sessions, each window and popup captured by its handle) to `<n>-<state>.png`; a form is shot at its top (`-a`) and scrolled to its bottom (`-b`). Every UI change is looked at through it |
@@ -901,7 +904,7 @@ release set (`.\build.ps1 -Acceptance`, 57 tests, about 8 minutes) on a
 release. Branches and fix rounds run focused tests by hand.
 
 **The release set.** A test that a release must run has
-`[TestCategory("Release")]` (57 of the 221 acceptance tests). Every other
+`[TestCategory("Release")]` (57 of the 233 acceptance tests). Every other
 acceptance test is nightly-only, so **a new test never makes a release slower
 unless someone decides it should**: write it without the label, and add the
 label only when the plan says so. The unit, live and terminal-native tests run

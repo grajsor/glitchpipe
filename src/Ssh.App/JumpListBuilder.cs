@@ -77,7 +77,7 @@ public static class JumpListBuilder
             return;
         }
 
-        SavedSessionLoadResult loaded = new SavedSessionStore().Load();
+        SavedSessionLoadResult loaded = SavedSessionStore.Shared.Read();
         Apply(RecentSessions.Load(), loaded.Sessions);
     }
 

@@ -1126,7 +1126,7 @@ public sealed class LayoutTests
                 "Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Log to File|Reset Screen and Scrollback|Send Command|Duplicate Tab|Edit Session…|Send Input to All Tabs|Leave This Tab Out|Close Tab|Settings|About",
                 string.Join('|', menuItems),
                 "an ended SSH tab keeps every item in place");
-            string[] greyed = ["Copy", "Paste", "Forwards…", "Files (SFTP)", "Log to File", "Send Input to All Tabs", "Leave This Tab Out"];
+            string[] greyed = ["Copy", "Paste", "Forwards…", "Files (SFTP)", "Log to File", "Send Command", "Send Input to All Tabs", "Leave This Tab Out"];
             foreach (string name in greyed)
             {
                 Assert.IsFalse((await app.WaitMenuItemAsync(name, Short)).Current.IsEnabled, $"an ended SSH tab greys what needs a connection: {name}");

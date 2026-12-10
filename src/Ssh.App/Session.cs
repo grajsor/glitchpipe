@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Globalization;
 using System.IO;
 using System.Net.Sockets;
@@ -197,7 +198,11 @@ public delegate void SessionDataHandler(ReadOnlySpan<byte> data);
 /// </summary>
 public sealed partial class Session : IAsyncDisposable
 {
-    private const int ShellBufferSize = 64 * 1024;
+    // 32 KiB keeps each read's string under the large-object threshold
+    // (documentation/BENCHMARKS.md). SSH_READ_KIB=64 is the measuring seam for
+    // comparing the two; anything else is the default.
+    private static readonly int ShellBufferSize =
+        (Environment.GetEnvironmentVariable("SSH_READ_KIB") == "64" ? 64 : 32) * 1024;
 
     /// <summary>The key trace, read once: null when SSH_KEY_TRACE is unset or empty, as StartupTrace.</summary>
     private static readonly string? KeyTrace =
@@ -387,6 +392,49 @@ public sealed partial class Session : IAsyncDisposable
     public bool AgentForwardedAllKeys { get; private set; }
 
     public bool AgentForwardedHasKey { get; private set; }
+
+    /// <summary>
+    /// Signature requests the server made through this connection's forwarded
+    /// agent (agent message 13, refused ones included), its own count from zero
+    /// (PLAN.md 3.10).
+    /// </summary>
+    public int AgentSignatures => Volatile.Read(ref (_agentCounter ?? this)._agentSignatures);
+
+    /// <summary>Raised off the UI thread each time <see cref="AgentSignatures"/> rises.</summary>
+    public event Action? AgentSignatureUsed
+    {
+        add
+        {
+            Session counter = _agentCounter ?? this;
+            lock (counter._agentUsedGate)
+            {
+                counter._agentSignatureUsed += value;
+            }
+        }
+
+        remove
+        {
+            Session counter = _agentCounter ?? this;
+            lock (counter._agentUsedGate)
+            {
+                counter._agentSignatureUsed -= value;
+            }
+        }
+    }
+
+    private readonly object _agentUsedGate = new();
+    private Action? _agentSignatureUsed;
+    private int _agentSignatures;
+
+    // The session whose connection this one shares (a Duplicate): the agent
+    // handlers belong to the connection and count on the session that made it.
+    private Session? _agentCounter;
+
+    private void CountAgentSignature()
+    {
+        _ = Interlocked.Increment(ref _agentSignatures);
+        Volatile.Read(ref _agentSignatureUsed)?.Invoke();
+    }
 
     // The forwarding handlers belong to the client, not to one shell: a shared
     // Duplicate registers them once with the first shell and then copies these
@@ -951,6 +999,8 @@ public sealed partial class Session : IAsyncDisposable
         _handlerFailed = false;
         _writerFailed = false;
         ColorTermAdvertised = false;
+        _agentSignatures = 0;
+        _agentCounter = null;
 
         string knownHosts = ExpandPath(knownHostsPath);
         if (knownHosts.Length == 0)
@@ -1107,6 +1157,7 @@ public sealed partial class Session : IAsyncDisposable
         var shared = new Session
         {
             _shared = owner,
+            _agentCounter = _agentCounter ?? this,
             _client = client,
             _options = _options,
             TerminalType = TerminalType,
@@ -1280,7 +1331,7 @@ public sealed partial class Session : IAsyncDisposable
     /// </summary>
     private void ReadLoop(ShellStream shell)
     {
-        byte[] buffer = new byte[64 * 1024];
+        byte[] buffer = new byte[ShellBufferSize];
         try
         {
             int count;
@@ -2624,7 +2675,9 @@ public sealed partial class Session : IAsyncDisposable
                     {
                         client.ForwardAgent(() =>
                         {
-                            _ = AgentChannels.TryOpen(SshAgent.OpenPipe, out Stream stream);
+                            _ = AgentChannels.TryOpen(
+                                () => new AgentCountStream(SshAgent.OpenPipe(), CountAgentSignature),
+                                out Stream stream);
                             return stream;
                         });
                         _agentAnswered = true;
@@ -2645,7 +2698,8 @@ public sealed partial class Session : IAsyncDisposable
                             _ = AgentChannels.TryOpen(
                                 () => new ScopedAgentStream(
                                     allowed,
-                                    request => SshAgent.ExchangeAsync(request, TimeSpan.FromSeconds(60))),
+                                    request => SshAgent.ExchangeAsync(request, TimeSpan.FromSeconds(60)),
+                                    CountAgentSignature),
                                 out Stream stream);
                             return stream;
                         });
@@ -2746,6 +2800,110 @@ public sealed partial class Session : IAsyncDisposable
         }
 
         public override bool VerifySignature(byte[] data, byte[] signature) => _inner.VerifySignature(data, signature);
+    }
+
+    /// <summary>
+    /// A pass-through for the "all keys" forwarded agent channel: it reads each
+    /// client-to-agent frame's length and type byte and counts a signature
+    /// request (13), changing nothing (PLAN.md 3.10).
+    /// </summary>
+    private sealed class AgentCountStream(Stream inner, Action signRequested) : Stream
+    {
+        private readonly byte[] _prefix = new byte[4];
+        private int _prefixHave;
+        private int _frameLength;
+        private int _remaining;
+        private bool _inBody;
+
+        public override bool CanRead => inner.CanRead;
+        public override bool CanSeek => inner.CanSeek;
+        public override bool CanWrite => inner.CanWrite;
+        public override long Length => inner.Length;
+        public override long Position { get => inner.Position; set => inner.Position = value; }
+
+        public override void Flush() => inner.Flush();
+        public override int Read(byte[] buffer, int offset, int count) => inner.Read(buffer, offset, count);
+        public override int Read(Span<byte> buffer) => inner.Read(buffer);
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            inner.ReadAsync(buffer, offset, count, cancellationToken);
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
+            inner.ReadAsync(buffer, cancellationToken);
+        public override long Seek(long offset, SeekOrigin origin) => inner.Seek(offset, origin);
+        public override void SetLength(long value) => inner.SetLength(value);
+
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            Count(new ReadOnlySpan<byte>(buffer, offset, count));
+            inner.Write(buffer, offset, count);
+        }
+
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            Count(buffer);
+            inner.Write(buffer);
+        }
+
+        public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+        {
+            Count(new ReadOnlySpan<byte>(buffer, offset, count));
+            return inner.WriteAsync(buffer, offset, count, cancellationToken);
+        }
+
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            Count(buffer.Span);
+            return inner.WriteAsync(buffer, cancellationToken);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                inner.Dispose();
+            }
+
+            base.Dispose(disposing);
+        }
+
+        /// <summary>Reads the 4-byte length and the type byte of each frame as it passes.</summary>
+        private void Count(ReadOnlySpan<byte> bytes)
+        {
+            foreach (byte value in bytes)
+            {
+                if (_inBody)
+                {
+                    if (_remaining == _frameLength && value == 13)
+                    {
+                        signRequested();
+                    }
+
+                    if (--_remaining == 0)
+                    {
+                        _inBody = false;
+                        _prefixHave = 0;
+                    }
+
+                    continue;
+                }
+
+                _prefix[_prefixHave++] = value;
+                if (_prefixHave < 4)
+                {
+                    continue;
+                }
+
+                _prefixHave = 0;
+                uint length = BinaryPrimitives.ReadUInt32BigEndian(_prefix);
+                if (length == 0 || length > ScopedAgentStream.MaxFrame)
+                {
+                    continue;
+                }
+
+                _frameLength = (int)length;
+                _remaining = _frameLength;
+                _inBody = true;
+            }
+        }
     }
 }
 

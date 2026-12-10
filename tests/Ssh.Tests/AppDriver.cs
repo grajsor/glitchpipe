@@ -121,6 +121,15 @@ internal sealed class AppDriver : IAsyncDisposable
     /// <summary>The app window's native handle, for RealInput's foreground check.</summary>
     public IntPtr MainWindowHandle => new(Window.Current.NativeWindowHandle);
 
+    /// <summary>
+    /// The main window as UI Automation finds it now. The element captured at
+    /// start can go stale after a modal dialog: its tree then answers with
+    /// unnamed placeholders and finds nothing, while this same HWND's fresh
+    /// element still holds the real content (round two: the drawer button was
+    /// there, at the same bounds, while the cached tree had lost it).
+    /// </summary>
+    private AutomationElement LiveWindow() => AutomationElement.FromHandle(MainWindowHandle);
+
     /// <summary>Starts the exe again with the same instance name and app data; returns its exit code.</summary>
     public async Task<int> StartSecondCopyAsync(params string[] args)
     {
@@ -400,7 +409,7 @@ internal sealed class AppDriver : IAsyncDisposable
         try
         {
             Query();
-            if (Window.FindFirst(TreeScope.Descendants, condition) is { } found)
+            if (LiveWindow().FindFirst(TreeScope.Descendants, condition) is { } found)
             {
                 return found;
             }
@@ -414,7 +423,7 @@ internal sealed class AppDriver : IAsyncDisposable
 
             foreach (IntPtr top in tops)
             {
-                if (top == new IntPtr(Window.Current.NativeWindowHandle))
+                if (top == MainWindowHandle)
                 {
                     continue;
                 }
@@ -801,7 +810,7 @@ internal sealed class AppDriver : IAsyncDisposable
     }
 
     public AutomationElement[] CloseTabButtons() =>
-        [.. Window.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "TabCloseButton")).Cast<AutomationElement>()];
+        [.. LiveWindow().FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "TabCloseButton")).Cast<AutomationElement>()];
 
     /// <summary>
     /// Opens an element's context menu with the Menu key, posted to the app's
@@ -1136,7 +1145,7 @@ internal sealed class AppDriver : IAsyncDisposable
         {
             foreach (IntPtr top in tops)
             {
-                if (top == new IntPtr(Window.Current.NativeWindowHandle))
+                if (top == MainWindowHandle)
                 {
                     continue;
                 }
@@ -1159,7 +1168,7 @@ internal sealed class AppDriver : IAsyncDisposable
 
         Query();
         return AutomationElement.RootElement.FindFirst(TreeScope.Children, condition)
-            ?? Window.FindFirst(TreeScope.Descendants, condition);
+            ?? LiveWindow().FindFirst(TreeScope.Descendants, condition);
     }
 
     /// <summary>
@@ -1767,7 +1776,7 @@ internal sealed class AppDriver : IAsyncDisposable
                 Query();
                 AutomationElement[] hits =
                 [
-                    .. Window.FindAll(TreeScope.Descendants, new OrCondition(
+                    .. LiveWindow().FindAll(TreeScope.Descendants, new OrCondition(
                         new PropertyCondition(AutomationElement.AutomationIdProperty, "StatusLine"),
                         new PropertyCondition(AutomationElement.AutomationIdProperty, "MessageLine"),
                         new PropertyCondition(AutomationElement.AutomationIdProperty, "ConnectButton"))).Cast<AutomationElement>()
@@ -2787,7 +2796,7 @@ internal sealed class AppDriver : IAsyncDisposable
                 try
                 {
                     Rect console = Get("FilesConsole").Current.BoundingRectangle;
-                    terminal = Window.FindAll(TreeScope.Descendants, TerminalCondition)
+                    terminal = LiveWindow().FindAll(TreeScope.Descendants, TerminalCondition)
                         .Cast<AutomationElement>()
                         .FirstOrDefault(element =>
                         {
@@ -2832,7 +2841,7 @@ internal sealed class AppDriver : IAsyncDisposable
 
                 AutomationElement[] all =
                 [
-                    .. Window.FindAll(TreeScope.Descendants, new OrCondition(TerminalCondition, TerminalCardCondition)).Cast<AutomationElement>()
+                    .. LiveWindow().FindAll(TreeScope.Descendants, new OrCondition(TerminalCondition, TerminalCardCondition)).Cast<AutomationElement>()
                 ];
                 AutomationElement[] terminals =
                     [.. all.Where(element => element.Current.ClassName == "WPFTermControl")];

@@ -77,20 +77,24 @@ public sealed class Benchmarks
     [ClassInitialize]
     public static void ClassInitialize(TestContext context)
     {
-        if (Environment.GetEnvironmentVariable("SSH_BENCH") != "1" || FixtureHost.Remote is not null)
+        if (Environment.GetEnvironmentVariable("SSH_BENCH") != "1")
         {
             return;
         }
 
-        string distro = Wsl("echo $WSL_DISTRO_NAME");
-        benchUnc = $@"\\wsl.localhost\{distro}\tmp\bench";
+        if (FixtureHost.Remote is null)
+        {
+            string distro = Wsl("echo $WSL_DISTRO_NAME");
+            benchUnc = $@"\\wsl.localhost\{distro}\tmp\bench";
+        }
 
         // Files are made once; run.sh marks the start and writes the server-side
         // time of `cat` when it is done, then waits so client CPU can be sampled.
-        Wsl("""
+        // On the fixture container the script runs as root, which has no sudo.
+        Sh((FixtureHost.Remote is null ? "sudo=sudo\n" : "sudo=\n") + """
             set -e
             mkdir -p /tmp/bench && chmod 1777 /tmp/bench
-            sudo rm -f /tmp/bench/*.start /tmp/bench/*.time /tmp/bench/*.tmp
+            $sudo rm -f /tmp/bench/*.start /tmp/bench/*.time /tmp/bench/*.tmp
             [ -s /tmp/bench/plain.txt ] || head -c 75000000 /dev/urandom | base64 -w 100 > /tmp/bench/plain.txt
             [ -s /tmp/bench/plain5.txt ] || head -c 5000000 /tmp/bench/plain.txt > /tmp/bench/plain5.txt
             [ -s /tmp/bench/color.txt ] || awk 'BEGIN{srand(1); for(i=0;i<60000;i++){l=""; for(j=0;j<10;j++) l=l sprintf("\033[38;5;%dmx\033[48;2;%d;%d;%dm word%02d", int(rand()*256), int(rand()*256), int(rand()*256), int(rand()*256), j); print l "\033[0m"}}' > /tmp/bench/color.txt
@@ -138,9 +142,9 @@ public sealed class Benchmarks
             Assert.Inconclusive("set SSH_BENCH=1 to run the benchmarks (they open windows and take minutes)");
         }
 
-        if (FixtureHost.Remote is not null)
+        if (FixtureHost.Remote is not null && TestContext.TestName != nameof(Terminal_this_app))
         {
-            Assert.Inconclusive("the benchmarks run against the WSL fixture only; SSH_FIXTURE_REMOTE is set");
+            Assert.Inconclusive("only Terminal_this_app runs against the fixture container; SSH_FIXTURE_REMOTE is set");
         }
     }
 
@@ -150,7 +154,36 @@ public sealed class Benchmarks
 
     private static string Remote(string label, string file) => $"bash /tmp/bench/run.sh {label}-{RunId} /tmp/bench/{file}.txt";
 
-    private static long FileMb(string file) => new FileInfo(Path.Combine(benchUnc, file + ".txt")).Length / (1024 * 1024);
+    private static long FileMb(string file) => FixtureHost.Remote is null
+        ? new FileInfo(Path.Combine(benchUnc, file + ".txt")).Length / (1024 * 1024)
+        : long.Parse(Sh($"stat -c %s /tmp/bench/{file}.txt"), CultureInfo.InvariantCulture) / (1024 * 1024);
+
+    /// <summary>A setup script on the fixture: WSL here, or the container over ssh.</summary>
+    private static string Sh(string script) => FixtureHost.Remote is null
+        ? Wsl(script)
+        : FixtureHost.RunRemoteBashAsync(script).GetAwaiter().GetResult();
+
+    /// <summary>
+    /// The content of one of run.sh's marker files once it is there. On the
+    /// container one ssh command waits for it on the server, so the client is
+    /// not busy polling while it is being measured.
+    /// </summary>
+    private static async Task<string> WhenThereAsync(string name)
+    {
+        if (FixtureHost.Remote is not null)
+        {
+            return await FixtureHost.RunRemoteBashAsync(
+                $"while [ ! -e /tmp/bench/{name} ]; do sleep 0.05; done; cat /tmp/bench/{name}").ConfigureAwait(false);
+        }
+
+        string path = Path.Combine(benchUnc, name);
+        while (!File.Exists(path))
+        {
+            await Task.Delay(50).ConfigureAwait(false);
+        }
+
+        return File.ReadAllText(path);
+    }
 
     /// <summary>
     /// Waits for run.sh's start marker, samples the client processes until the
@@ -159,10 +192,10 @@ public sealed class Benchmarks
     private static async Task<Run> MeasureAsync(string label, Func<IReadOnlyList<Process>> clients, Func<Process, string>? kind = null)
     {
         kind ??= p => p.ProcessName;
-        string start = Path.Combine(benchUnc, $"{label}-{RunId}.start");
-        string time = Path.Combine(benchUnc, $"{label}-{RunId}.time");
+        Task<string> start = WhenThereAsync($"{label}-{RunId}.start");
+        Task<string> time = WhenThereAsync($"{label}-{RunId}.time");
         var watch = Stopwatch.StartNew();
-        while (!File.Exists(start))
+        while (!start.IsCompleted)
         {
             Assert.IsTrue(watch.Elapsed < TimeSpan.FromSeconds(60), $"{label}: run.sh never started");
             await Task.Delay(50);
@@ -178,7 +211,7 @@ public sealed class Benchmarks
         double peak = 0;
         var peakByKind = new Dictionary<string, double>();
         watch.Restart();
-        while (!File.Exists(time))
+        while (!time.IsCompleted)
         {
             Assert.IsTrue(watch.Elapsed < TimeSpan.FromMinutes(10), $"{label}: did not finish in 10 minutes");
             IReadOnlyList<Process> now = clients();
@@ -198,7 +231,7 @@ public sealed class Benchmarks
             cpuByKind[k] = cpuByKind.GetValueOrDefault(k) + Cpu([p]) - atStart;
         }
 
-        double seconds = double.Parse(File.ReadAllText(time).Trim(), CultureInfo.InvariantCulture);
+        double seconds = double.Parse((await time).Trim(), CultureInfo.InvariantCulture);
         var byKind = cpuByKind.Keys.Union(peakByKind.Keys)
             .ToDictionary(k => k, k => (cpuByKind.GetValueOrDefault(k), peakByKind.GetValueOrDefault(k)));
         return new Run(seconds, cpuByKind.Values.Sum(), peak, byKind);
@@ -847,7 +880,7 @@ public sealed class Benchmarks
     /// </summary>
     private static async Task<Term> ConnectAppAsync(AppDriver app)
     {
-        app.SetValue("TargetField", "sshtest@127.0.0.1:2222");
+        app.SetValue("TargetField", $"sshtest@{FixtureHost.Address}:2222");
         app.SelectAuth("key");
         await app.PickKeyAsync(key);
         app.Invoke("ConnectButton");
@@ -938,6 +971,12 @@ public sealed class Benchmarks
     [TestMethod]
     public async Task Terminal_this_app()
     {
+        if (Environment.GetEnvironmentVariable("SSH_BENCH_READ_AB") == "1")
+        {
+            await ReadSizeAsync();
+            return;
+        }
+
         string directory = Path.Combine(work, "app-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         await using AppDriver app = await AppDriver.StartAsync(AppExe, directory);
@@ -969,5 +1008,86 @@ public sealed class Benchmarks
 
             Report("fkshh (native terminal)", file, runs);
         }
+    }
+
+    /// <summary>
+    /// SSH_BENCH_READ_AB=1: the same exe twice, one reading 64 KiB at a time
+    /// (SSH_READ_KIB=64) and one 32, side by side, their runs alternating so
+    /// drift on the machine or the network hits both. Four runs of each file
+    /// for each; gen 2 collections come from the app's own ui-load trace line.
+    /// </summary>
+    private async Task ReadSizeAsync()
+    {
+        const int Rounds = 4;
+        int[] sizes = [64, 32];
+        var apps = new List<(int Kib, AppDriver App, Term Page)>();
+        try
+        {
+            foreach (int kib in sizes)
+            {
+                string directory = Path.Combine(work, $"ab{kib}-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(directory);
+                AppDriver app = await AppDriver.StartAsync(AppExe, directory, new Dictionary<string, string>
+                {
+                    ["SSH_READ_KIB"] = kib.ToString(CultureInfo.InvariantCulture),
+                });
+                app.Resize(900, 700);
+                app.Move(apps.Count * 920, 0);
+                apps.Add((kib, app, await ConnectAppAsync(app)));
+            }
+
+            foreach (string file in Files)
+            {
+                var runs = sizes.ToDictionary(kib => kib, _ => new List<Run>());
+                var gen2Before = new Dictionary<int, int>();
+                foreach ((int kib, AppDriver app, _) in apps)
+                {
+                    gen2Before[kib] = await Gen2Async(app);
+                }
+
+                for (int round = 0; round < Rounds; round++)
+                {
+                    foreach ((int kib, AppDriver app, Term page) in apps)
+                    {
+                        string label = $"ab{kib}-{file}-{round}";
+                        await page.RunAsync(Remote(label, file));
+                        runs[kib].Add(await MeasureAsync(label, () => [Process.GetProcessById(app.ProcessId)], _ => "Ssh.App"));
+                        await Task.Delay(2500);
+                        await page.RunAsync("clear");
+                    }
+                }
+
+                foreach ((int kib, AppDriver app, _) in apps)
+                {
+                    Report($"read {kib} KiB", file, runs[kib]);
+                    int gen2 = await Gen2Async(app) - gen2Before[kib];
+                    TestContext.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                        $"BENCH |   read {kib} KiB {file}: gen2 {gen2} over {Rounds} runs | CPU per run {string.Join(" / ", runs[kib].Select(r => r.CpuSeconds.ToString("0.00", CultureInfo.InvariantCulture)))} s | peak per run {string.Join(" / ", runs[kib].Select(r => r.PeakMb.ToString("0", CultureInfo.InvariantCulture)))} MB"));
+                }
+            }
+        }
+        finally
+        {
+            foreach ((_, AppDriver app, _) in apps)
+            {
+                await app.DisposeAsync();
+            }
+        }
+    }
+
+    /// <summary>The app's gen 2 collections so far, from the newest ui-load line of its key trace.</summary>
+    private static async Task<int> Gen2Async(AppDriver app)
+    {
+        // The line is written for a second in which UI Automation was used.
+        _ = app.Text("StatusLine");
+        await Task.Delay(1300);
+        _ = app.Text("StatusLine");
+        await Task.Delay(1300);
+        using var stream = new FileStream(app.KeyTracePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var reader = new StreamReader(stream);
+        string text = await reader.ReadToEndAsync();
+        System.Text.RegularExpressions.Match last = System.Text.RegularExpressions.Regex.Matches(text, @"ui-load .* gen2=(\d+)").LastOrDefault()
+            ?? throw new InvalidOperationException("no ui-load line with gen2 in the key trace");
+        return int.Parse(last.Groups[1].Value, CultureInfo.InvariantCulture);
     }
 }

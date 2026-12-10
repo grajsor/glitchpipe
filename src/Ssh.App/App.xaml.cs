@@ -111,7 +111,7 @@ public partial class App : Application, IDisposable
             e.Args,
             name =>
             {
-                SavedSessionLoadResult loaded = new SavedSessionStore().Load();
+                SavedSessionLoadResult loaded = SavedSessionStore.Shared.Read();
                 return loaded.Sessions.FirstOrDefault(session =>
                     string.Equals(session.Name, name, StringComparison.OrdinalIgnoreCase));
             });

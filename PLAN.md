@@ -671,6 +671,16 @@ agent.
   refused` is unchanged (`AllowAgentForwarding no`). A channel that arrives
   before the success reply is refused with
   `SSH_OPEN_ADMINISTRATIVELY_PROHIBITED` and never reaches the agent.
+- **Counting:** a connected tab with forwarding on shows the signatures the
+  server asked the agent for through it — agent message 13
+  (`SSH2_AGENTC_SIGN_REQUEST`), refused or failed ones included — once the
+  count is above zero and after the clauses above: ` · agent used 3×`. The
+  count is the tab's own, starts at zero with each connection, and lasts while
+  the tab is connected; a Duplicate, which shares the connection, shows the
+  same count. Both modes count: the scoped stream, and a pass-through on the
+  "every key" stream that reads only each frame's length and type byte and
+  changes nothing. The status line is rebuilt at most four times a second
+  however fast the count rises, and the last value is always shown.
 - **A global switch:** Settings' `Allow agent forwarding`, off by default, is
   required before any session forwards. With it off the form's `forward agent`
   and `every key in the agent` are disabled and keep their saved values, with
@@ -1042,7 +1052,8 @@ no IPv4 ARP entry.
 ### 4.1 `sessions.json`
 
 `%APPDATA%\ssh\sessions.json`, version 5. It holds what was typed, never a
-secret.
+secret. The file is parsed once and again only when its size or time changes;
+every part of the app that only reads it shares that result.
 
 Before every save the file as it was is copied to `sessions.json.bak`,
 inside the save's lock and only if that file loaded, so the previous sessions
@@ -1144,11 +1155,11 @@ starts, named as a new log is, whose second line is
   serializes two app instances; every write then checks that the file is
   unchanged since it was loaded, and the loser says
   `sessions.json changed outside this window · reload to see it`.
-- A file larger than 1 MiB is refused before it is read
-  (`sessions.json is too large (over 1 MiB)`), and a `null` entry in
+- A file larger than 8 MiB is refused before it is read
+  (`sessions.json is too large (over 8 MiB)`), and a `null` entry in
   `sessions` is refused with one line (`sessions.json: session N is not a
   session`); neither is a crash and neither allows a save over the file.
-- At most 100 sessions. A folder exists once it is created and stays when its
+- At most 2,000 sessions. A folder exists once it is created and stays when its
   last session leaves it, so empty folders persist. Each of these is one
   write: creating a folder, renaming a folder (merging into an existing one
   and rewriting its sessions), moving a session to a folder or to no folder,
@@ -1431,7 +1442,7 @@ stops at 16 levels, and skips files over 1 MiB with one
   `IdentityFile` `default`.
 - **Preview,** in place of the table and editor: one row per alias with a
   checkbox, the resolved values and notes. A folder field (default `ssh config`), then
-  `Import N sessions` (off at 0 or past 100) and `Cancel`. The import is one
+  `Import N sessions` (off at 0 or past 2,000) and `Cancel`. The import is one
   write.
 
 #### shh export file
@@ -1442,7 +1453,7 @@ What `Export…` writes, picked with `Browse…`; sessions keep their folders
 - **Format:** `{"format":"shh-sessions","version":2,"exported":…,"sessions":[…],"secrets":{…}}`.
   `sessions` are the objects of `sessions.json` version 3 (`protocol` and
   `rdp` included). Version 1 files are still read; another format or version,
-  a file over 4 MB or over 100 sessions is refused whole; an invalid session
+  a file over 4 MB or over 2,000 sessions is refused whole; an invalid session
   is a refused row.
 - **Passwords** leave Credential Manager only inside `secrets`, and only when
   the user ticks `include saved passwords` and gives a passphrase (8 or more
@@ -2101,10 +2112,16 @@ question answered `Cancel` may already be copied. The progress row shows
 `<name> → <folder> · 61 % · 11 MB/s · 4 s left` with a × (Escape in a list also
 stops it), and when done `CopyReport.Summary`, with every skipped and failed
 name in its tooltip. A batch of files counts the whole batch:
-`<name> → <folder> · file 12 of 340 · 1.2 of 4 GB · 3 min left`; when the
-batch has a folder in it the total is not known up front, so it says
-`<name> → <folder> · file 12 · 1.2 GB so far · 11.0 MB/s` instead of inventing
-one. A one-file copy keeps the line above. A new file is `<name>.shh-part` until it is whole, then
+`<name> → <folder> · file 12 of 340 · 1.2 of 4 GB · 3 min left`. A batch with
+a folder in it walks the whole tree alongside the copy (the copy starts at
+once) and, once the listing ends, counts from then on as a batch of files:
+`<name> → <folder> · file 37 of 412 · 1.2 GB of 3.4 GB · 2 min left`; until
+then it says `<name> → <folder> · file 12 · 1.2 GB so far · 11.0 MB/s` rather
+than inventing a total. Only files are counted: a link, which the copy skips, is not. A folder that cannot be listed is left out of the
+count, as the copy will report it; the listing stops at 200,000 files and
+leaves the so-far line. If the count is smaller than what is already copied,
+the total is shown as what is already copied and no time left is shown. A
+one-file copy keeps the line above. A new file is `<name>.shh-part` until it is whole, then
 renamed into place; a replaced server file is written to the part file too,
 with the old file's permissions (and owner and group, where the server allows),
 and renamed over the old one, so a failed or stopped copy leaves the old file

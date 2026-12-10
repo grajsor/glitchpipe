@@ -1079,7 +1079,7 @@ public partial class SessionDrawer : UserControl
     {
         if (_sessions.Count >= SavedSessionStore.MaxSessions)
         {
-            SetMessage("100 saved sessions is the limit", "Bad");
+            SetMessage("2,000 saved sessions is the limit", "Bad");
             return;
         }
 

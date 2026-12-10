@@ -386,7 +386,7 @@ public partial class SettingsPage : UserControl
         _startupError = null;
         try
         {
-            SavedSessionLoadResult loaded = new SavedSessionStore().Load();
+            SavedSessionLoadResult loaded = SavedSessionStore.Shared.Read();
             _startupSessions = loaded.Sessions;
             _startupError = loaded.Error;
             _startupNames = [.. SavedSessionStore.InStartupOrder(loaded.Sessions).Select(session => session.Name)];

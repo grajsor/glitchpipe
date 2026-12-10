@@ -1516,18 +1516,58 @@ public sealed partial class LiveTests
             await using (session)
             {
                 Assert.IsTrue(session.AgentForwarded);
+                Assert.AreEqual(0, session.AgentSignatures, "nothing has signed yet");
                 // ssh on the server logs in to the server again with the forwarded key
                 // (client_rsa3072 is authorised; the session itself used client_ed25519).
                 await WriteAsync(session,
                     "ssh-add -l; ssh -F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null " +
                     $"-o PreferredAuthentications=publickey -p {ModernPort} sshtest@127.0.0.1 'echo hop-$((6*7))'\r");
                 Assert.IsTrue(await output.WaitForAsync("hop-42", TimeSpan.FromSeconds(20)), output.Text);
+                Assert.AreEqual(1, session.AgentSignatures, "one signature was asked for through the forwarded agent");
+                await WriteAsync(session,
+                    "ssh -F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null " +
+                    $"-o PreferredAuthentications=publickey -p {ModernPort} sshtest@127.0.0.1 'echo twice-$((3*9))'\r");
+                Assert.IsTrue(await output.WaitForAsync("twice-27", TimeSpan.FromSeconds(20)), output.Text);
+                Assert.AreEqual(2, session.AgentSignatures, "the second signature counts too");
                 return output.Text;
             }
         });
 
         StringAssert.Contains(text, "fixture (RSA)", "ssh-add -l lists the test agent's key");
         Assert.AreEqual("rsa-sha2-512", agent.Signed.Last(), "the server's ssh signed through the forwarded agent");
+
+        // The scoped mode counts the same: this agent holds the session's own key,
+        // so the forwarded channel offers exactly it.
+        using var scoped = new TestAgent(new Renci.SshNet.PrivateKeyFile(KeyPath("client_ed25519")));
+        await WithAgentPipeAsync(scoped.PipePath, async () =>
+        {
+            (Session session, ShellCapture output) = await OpenWithOptionsAsync(
+                new ConnectOptions { ForwardAgent = true });
+            await using (session)
+            {
+                Assert.IsTrue(session.AgentForwarded);
+                Assert.IsTrue(session.AgentForwardedHasKey, "the agent holds the session's key");
+                Assert.AreEqual(0, session.AgentSignatures);
+                await WriteAsync(session,
+                    "ssh -F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null " +
+                    $"-o PreferredAuthentications=publickey -p {ModernPort} sshtest@127.0.0.1 'echo hop-$((6*7))'\r");
+                Assert.IsTrue(await output.WaitForAsync("hop-42", TimeSpan.FromSeconds(20)), output.Text);
+                Assert.AreEqual(1, session.AgentSignatures, "the scoped agent counts its one signature");
+                await WriteAsync(session,
+                    "ssh -F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null " +
+                    $"-o PreferredAuthentications=publickey -p {ModernPort} sshtest@127.0.0.1 'echo twice-$((3*9))'\r");
+                Assert.IsTrue(await output.WaitForAsync("twice-27", TimeSpan.FromSeconds(20)), output.Text);
+                Assert.AreEqual(2, session.AgentSignatures, "the second scoped signature counts too");
+                Session? copy = session.OpenSharedShell(80, 24, out string? refusal);
+                Assert.IsNotNull(copy, refusal);
+                await using (copy)
+                {
+                    Assert.AreEqual(2, copy.AgentSignatures, "a Duplicate shows its connection's count");
+                }
+
+                return true;
+            }
+        });
     }
 
     [TestMethod]

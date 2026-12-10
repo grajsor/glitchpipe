@@ -15,6 +15,7 @@ public sealed class ScopedAgentStream : Stream
     public const int MaxFrame = 256 * 1024;
     private readonly byte[][] _allowed;
     private readonly Func<byte[], Task<byte[]>> _exchange;
+    private readonly Action? _signRequested;
     private readonly object _gate = new();
     private readonly List<byte> _incoming = [];
     private readonly List<byte[]> _outgoing = [];
@@ -25,10 +26,11 @@ public sealed class ScopedAgentStream : Stream
     // answers keep the order of the requests.
     private bool _processing;
 
-    public ScopedAgentStream(IEnumerable<byte[]> allowed, Func<byte[], Task<byte[]>> exchange)
+    public ScopedAgentStream(IEnumerable<byte[]> allowed, Func<byte[], Task<byte[]>> exchange, Action? signRequested = null)
     {
         ArgumentNullException.ThrowIfNull(allowed);
         _exchange = exchange ?? throw new ArgumentNullException(nameof(exchange));
+        _signRequested = signRequested;
         _allowed = [.. allowed.Select(blob => blob.ToArray())];
     }
 
@@ -238,6 +240,12 @@ public sealed class ScopedAgentStream : Stream
 
     private byte[] Answer(byte[] body)
     {
+        if (body.Length > 1 && body[0] == 13)
+        {
+            // Every request counts, including one this stream refuses (PLAN.md 3.10).
+            _signRequested?.Invoke();
+        }
+
         if (body.Length == 1 && body[0] == 11)
         {
             return Identities();

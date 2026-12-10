@@ -181,6 +181,27 @@ public sealed class FileRulesTests
         var tree = new CopyProgress("c.log", "/srv/logs", 0, 10, 1, FileWork.Copy, FileNumber: 12,
             BatchDone: 1288490189, BatchBytesPerSecond: 11 * 1024 * 1024);
         Assert.AreEqual("c.log → /srv/logs · file 12 · 1.2 GB so far · 11.0 MB/s", FileText.CopyLine(tree), "folders: no invented total");
+
+        var counted = new CopyProgress("d.log", "/srv/logs", 0, 10, 1, FileWork.Copy, FileNumber: 37, FileCount: 412,
+            BatchDone: 1288490189, BatchTotal: 4294967296, BatchBytesPerSecond: 20 * 1024 * 1024);
+        Assert.AreEqual(
+            "d.log → /srv/logs · file 37 of 412 · 1.2 of 4 GB · 2 min left",
+            FileText.CopyLine(counted),
+            "a folder's total is used once it arrives");
+
+        var grew = new CopyProgress("e.log", "/srv/logs", 0, 10, 1, FileWork.Copy, FileNumber: 37, FileCount: 412,
+            BatchDone: 2L * 1024 * 1024 * 1024, BatchTotal: 1024L * 1024 * 1024, BatchBytesPerSecond: 1024 * 1024);
+        Assert.AreEqual(
+            "e.log → /srv/logs · file 37 of 412 · 2 of 2 GB",
+            FileText.CopyLine(grew),
+            "the total is never below what is copied, and then no time is left");
+
+        var past = new CopyProgress("f.log", "/srv/logs", 0, 10, 1, FileWork.Copy, FileNumber: 40, FileCount: 37,
+            BatchDone: 1024 * 1024, BatchTotal: 2 * 1024 * 1024, BatchBytesPerSecond: 1024 * 1024);
+        Assert.AreEqual(
+            "f.log → /srv/logs · file 37 of 37 · 1 MB of 2 MB · 1 s left",
+            FileText.CopyLine(past),
+            "the number never passes the count");
     }
 
     private static string Names(IEnumerable<FileEntry> entries, FileSort by, bool descending) =>

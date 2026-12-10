@@ -563,6 +563,59 @@ earlier ~93 included about 3 MB of buffering. The other clients' November
 figures carry their own buffering (ssh.exe's window and the console host's
 buffers for Windows Terminal), which this method does not separate out.
 
+## Read size, 64 against 32 KiB (10 December 2026)
+
+The shell read loop's buffer and SSH.NET's shell buffer were both 64 KiB, so
+each read became a string of up to 131 KB, over the 85,000-byte large-object
+heap threshold. At 32 KiB the strings stay under it.
+
+Measured with `Benchmarks.Terminal_this_app` and `SSH_BENCH_READ_AB=1`: the
+same exe started twice, one with `SSH_READ_KIB=64` and one at the default 32,
+side by side, their runs alternating (64, 32, 64, 32, …), four runs of each
+file for each. Gen 2 collections are the app's own count, from the `gen2=`
+field of its `ui-load` trace line, over the four runs of a file.
+
+**The WSL machine, local WSL fixture** (the figure that counts for speed):
+
+| | 64 KiB | 32 KiB |
+|---|---|---|
+| plain runs | 1.71 / 1.67 / 1.75 / 1.83 s | 1.76 / 1.79 / 1.79 / 1.79 s |
+| **plain median** | **54.9 MB/s** | **53.7 MB/s** (−2 %) |
+| colour runs | 0.29 / 0.29 / 0.30 / 0.29 s | 0.29 / 0.28 / 0.26 / 0.25 s |
+| **colour median** | **71.7 MB/s** | **75.0 MB/s** (+5 %) |
+| gen 2 collections, plain / colour | 31 / 42 | 1 / 0 |
+| client CPU per run, plain | 1.66 / 1.11 / 1.08 / 1.22 s | 1.52 / 1.00 / 1.03 / 0.95 s |
+| client CPU per run, colour | 0.55 / 0.58 / 0.61 / 0.59 s | 0.48 / 0.53 / 0.44 / 0.52 s |
+| peak working set per run, plain | 270 / 269 / 268 / 270 MB | 275 / 279 / 280 / 274 MB |
+| peak working set per run, colour | 267 / 246 / 247 / 244 MB | 280 / 285 / 281 / 282 MB |
+
+**The build VM, fixture container on the same cluster** (run 405):
+
+| | 64 KiB | 32 KiB |
+|---|---|---|
+| plain runs | 1.95 / 1.33 / 1.24 / 1.24 s | 1.43 / 1.23 / 1.22 / 1.24 s |
+| **plain median** | **72.1 MB/s** | **77.5 MB/s** |
+| colour runs | 0.86 / 0.87 / 0.90 / 0.89 s | 0.84 / 0.88 / 0.86 / 0.88 s |
+| **colour median** | **23.7 MB/s** | **23.8 MB/s** |
+| gen 2 collections, plain / colour | 77 / 40 | 2 / 2 |
+| client CPU per run, plain | 4.94 / 3.80 / 3.73 / 3.59 s | 5.08 / 3.80 / 3.63 / 3.47 s |
+| client CPU per run, colour | 2.33 / 2.39 / 2.36 / 2.53 s | 2.23 / 2.41 / 2.28 / 2.30 s |
+| peak working set, plain / colour | 215–220 / 215–220 MB | 238–257 / 250–253 MB |
+
+**The development PC, the same container over a 250 Mbit line:** both sizes
+27.0 MB/s plain and about 26 MB/s colour, which is the line and not the app;
+gen 2 collections 10 / 24 against 2 / 1. Not a speed figure.
+
+**Decision: 32 KiB.** Throughput is the same within the spread of the runs
+on both machines that can show it (−2 % and +5 % on the WSL machine, level
+or ahead on the VM), client CPU is the same, and gen 2 collections fall from
+73 to 1 (WSL machine) and from 117 to 4 (VM). The cost is peak working set:
+10 to 35 MB higher, because garbage is collected less often.
+
+An earlier measurement the same day (two exes one after the other, three
+runs each, counters sampled once a second) gave the same direction with 34
+collections against 1, and a plain-run client CPU of 1.19 s against 2.53 s
+that did not appear again in any of the alternating runs above.
 ## Caveats
 
 - **One machine, localhost.** The server runs in WSL on the same PC and

@@ -29,7 +29,7 @@ public sealed class SessionLogTests
                 log.Stop();
             }
 
-            string[] files = [.. Directory.GetFiles(folder, "web-*.log").OrderBy(File.GetCreationTimeUtc)];
+            string[] files = [.. Directory.GetFiles(folder, "web-*.log").OrderBy(File.GetCreationTimeUtc).ThenBy(file => file.Length)];
             Assert.AreEqual(2, files.Length, "exactly two files");
             string[] first = File.ReadAllLines(files[0]);
             string[] second = File.ReadAllLines(files[1]);
