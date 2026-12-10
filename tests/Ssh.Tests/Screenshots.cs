@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text.Json;
+using Renci.SshNet;
 using System.Windows.Automation;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -7,7 +8,9 @@ namespace Ssh.Tests;
 
 /// <summary>
 /// The README's screenshots, taken from the real exe against the fixture with
-/// made-up saved sessions (no real hosts): three connected tabs, htop, input
+/// made-up saved sessions (no real hosts): five connected tabs with their
+/// colours, a made-up IRC client in tmux in the active one (tests/Ssh.Tests/
+/// Screenshots/irc-demo.py, every name invented), input
 /// sent to every tab, the drawer, the file tab, the Forwards card, the session
 /// form and Settings. Runs with SSH_SCREENSHOTS=1 (writes documentation/images)
 /// or with SSH_CATALOGUE_OUT set (writes there, so a focused run on the build VM
@@ -45,10 +48,10 @@ public sealed class Screenshots
         string[] hostKey = File.ReadAllText(Path.Combine(fixtureOut, "host_ed25519.pub")).Split(' ');
         File.WriteAllText(Path.Combine(directory, "known_hosts"), $"[{FixtureHost.Address}]:2222 {hostKey[0]} {hostKey[1]}\n");
 
-        object Live(string name, string folder, int order, string forwards = "") => new
+        object Live(string name, string folder, int order, string colour, string forwards = "") => new
         {
             name, folder, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = key,
-            terminal = "xterm-256color", startup = true, startupOrder = order, forwards,
+            terminal = "xterm-256color", startup = true, startupOrder = order, colour, forwards,
         };
         object Saved(string name, string folder, string host, string user, string auth, int port = 22) => new
         {
@@ -60,9 +63,11 @@ public sealed class Screenshots
             folders = Folders,
             sessions = new object[]
             {
-                Live("web-01", "prod", 1, "L 8080:127.0.0.1:80\nD 1080"),
-                Live("db-primary", "prod", 2),
-                Live("build-runner", "ci", 3),
+                Live("web-01", "prod", 1, "red", "L 8080:127.0.0.1:80\nD 1080"),
+                Live("db-primary", "prod", 2, "red"),
+                Live("build-runner", "ci", 3, "amber"),
+                Live("api-logs", "ci", 4, "violet"),
+                Live("irc", "home", 5, "blue"),
                 Saved("bastion", "prod", "bastion.example.com", "ops", "agent"),
                 Saved("pi5", "home", "pi5.lan", "pi", "key"),
                 Saved("nas", "home", "nas.lan", "admin", "password"),
@@ -81,15 +86,51 @@ public sealed class Screenshots
         File.WriteAllBytes(Path.Combine(home, "backup-2026-12-08.tar.gz"), new byte[3_400_000]);
         File.WriteAllText(Path.Combine(home, "notes.md"), "# notes\n");
 
+        // The made-up IRC client and tmux's look, in sshtest's home on the fixture.
+        string demo = Path.Combine(repo, "tests", "Ssh.Tests", "Screenshots");
+        using (var sftp = new SftpClient(FixtureHost.Address, 2222, "sshtest", new PrivateKeyFile(key)))
+        {
+            sftp.Connect();
+            foreach (string file in new[] { "irc-demo.py", "tmux-demo.conf" })
+            {
+                using FileStream stream = File.OpenRead(Path.Combine(demo, file));
+                sftp.UploadFile(stream, "/home/sshtest/" + file, canOverride: true);
+            }
+        }
+
         await using AppDriver app = await AppDriver.StartAsync(exe, directory);
         try
         {
-            app.Resize(1280, 760);
-            await AppDriver.WaitAsync(() => app.Pills().Length == 3, Wait, "the three startup tabs");
+            app.Resize(1440, 900);
+            await AppDriver.WaitAsync(() => app.Pills().Length == 5, Wait, "the five startup tabs");
             await AppDriver.WaitAsync(
                 () => app.Pills().All(pill => pill.Current.ItemStatus is "on" or "off"),
                 Wait,
-                "the three tabs connected");
+                "the five tabs connected");
+
+            // The hero: tabs that are doing something. api-logs keeps printing
+            // (its tab shows new output), db-primary rings its bell a moment
+            // after it is left, and irc runs the made-up client in tmux.
+            AppDriver.Click(app.Pills()[3]);
+            await AppDriver.WaitAsync(() => app.Pills()[3].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal), Wait, "api-logs in front");
+            Term logs = await app.ActiveTerminalAsync();
+            await logs.WaitForAsync("sshtest@");
+            await logs.RunAsync("while :; do echo \"$(date +%T) GET /api/health 200 3ms\"; sleep 1; done");
+            AppDriver.Click(app.Pills()[1]);
+            await AppDriver.WaitAsync(() => app.Pills()[1].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal), Wait, "db-primary in front");
+            Term db = await app.ActiveTerminalAsync();
+            await db.WaitForAsync("sshtest@");
+            await db.RunAsync("sleep 4; printf '\\a'");
+            AppDriver.Click(app.Pills()[4]);
+            await AppDriver.WaitAsync(() => app.Pills()[4].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal), Wait, "irc in front");
+            Term irc = await app.ActiveTerminalAsync();
+            await irc.WaitForAsync("sshtest@");
+            await irc.RunAsync("tmux -f ~/tmux-demo.conf new-session -s demo -n weechat \"python3 ~/irc-demo.py 1\" \\; split-window -v -p 42 \"python3 ~/irc-demo.py 2\" \\; select-pane -t 0");
+            await irc.WaitForAsync("#homelab");
+            await irc.WaitForAsync("#c64");
+            await Task.Delay(6000); // the bell and a few log lines land in the background tabs
+            Catalogue.CatalogueShot(app, Path.Combine(images, "hero.png"));
+            app.Resize(1280, 760);
 
             // Something on every server to look at. The startup tabs connect in
             // the background: give the right-most one the keyboard with a click,
@@ -100,15 +141,6 @@ public sealed class Screenshots
             await term.WaitForAsync("sshtest@");
             await term.ClickAsync(5, 2);
             await term.RunAsync("mkdir -p ~/site/assets ~/site/logs ~/site/conf && cd ~/site && printf 'hello' > index.html && printf '#!/bin/sh' > deploy.sh && chmod +x deploy.sh && head -c 4200 /dev/zero > conf/nginx.conf && head -c 2300000 /dev/zero > logs/access.log && head -c 840000 /dev/zero > assets/app.js && printf '# site' > README.md && cd ~ && clear");
-
-            // 1. The hero: three tabs, htop in the active one.
-            await term.RunAsync("htop -u sshtest");
-            await term.WaitForAsync("Tasks");
-            await Task.Delay(2500);
-            Catalogue.CatalogueShot(app, Path.Combine(images, "hero.png"));
-
-            await term.TypeAsync("q");
-            await term.RunAsync("clear");
 
             // The drawer over a still screen (htop redraws under a capture).
             await term.RunAsync("ls -l --color=always ~/site ~/site/*/");
@@ -121,7 +153,7 @@ public sealed class Screenshots
 
             // 2. Input sent to every tab: the pills' marks and the status line.
             await MenuAsync(app, "Send Input to All Tabs");
-            await AppDriver.WaitAsync(() => app.Text("StatusLine").Contains("input to 3 tabs", StringComparison.Ordinal), Wait, "input to 3 tabs");
+            await AppDriver.WaitAsync(() => app.Text("StatusLine").Contains("input to 5 tabs", StringComparison.Ordinal), Wait, "input to 5 tabs");
             await term.RunAsync("uname -srm && uptime && df -h / | tail -1");
             await term.WaitForAsync("load average");
             await Task.Delay(500);
@@ -176,6 +208,17 @@ public sealed class Screenshots
         }
         finally
         {
+            // The demo's tmux and the log loop end with the server's sessions; stop them anyway.
+            try
+            {
+                using var ssh = new SshClient(FixtureHost.Address, 2222, "sshtest", new PrivateKeyFile(key));
+                ssh.Connect();
+                _ = ssh.RunCommand("tmux kill-server; rm -f ~/irc-demo.py ~/tmux-demo.conf");
+            }
+            catch (Exception ex) when (ex is Renci.SshNet.Common.SshException or System.Net.Sockets.SocketException)
+            {
+            }
+
             Directory.Delete(directory, recursive: true);
             if (madeHome && Directory.Exists(home))
             {
