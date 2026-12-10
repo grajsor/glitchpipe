@@ -35,7 +35,7 @@ public static class SafeFile
                     stream.Flush(flushToDisk: true);
                 }
 
-                File.Move(temp, fullPath, overwrite: true);
+                Replace(temp, fullPath);
             }
             finally
             {
@@ -44,6 +44,50 @@ public static class SafeFile
                     File.Delete(temp);
                 }
             }
+        }
+    }
+
+    /// <summary>How long a replace waits for another program to let go of the file.</summary>
+    private static readonly TimeSpan HeldFileWait = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// The atomic replace. Windows refuses it while any other program has the
+    /// target open without sharing delete (a virus scanner, a sync or backup
+    /// tool, a reader that is slow to close): that passes in moments, so the
+    /// replace is tried again for up to a second. A read-only target will not
+    /// pass and fails at once.
+    /// </summary>
+    private static void Replace(string temp, string fullPath)
+    {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        while (true)
+        {
+            try
+            {
+                File.Move(temp, fullPath, overwrite: true);
+                return;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                if (watch.Elapsed >= HeldFileWait || IsReadOnly(fullPath))
+                {
+                    throw;
+                }
+
+                Thread.Sleep(50);
+            }
+        }
+    }
+
+    private static bool IsReadOnly(string path)
+    {
+        try
+        {
+            return File.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReadOnly) != 0;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
         }
     }
 

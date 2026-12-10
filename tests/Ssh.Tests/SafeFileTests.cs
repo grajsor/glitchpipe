@@ -103,6 +103,44 @@ public sealed class SafeFileTests
         {
             File.SetAttributes(path, FileAttributes.Normal);
         }
+
+        // Another program reading the file for a moment (a virus scanner, a
+        // sync tool, a test's poll) must not fail the save: Windows refuses
+        // the replace while the file is open, so the write waits it out.
+        using (var release = new ManualResetEventSlim())
+        {
+            var reader = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            Task holder = Task.Run(() =>
+            {
+                Thread.Sleep(300);
+                reader.Dispose();
+                release.Set();
+            });
+            SafeFile.WriteAllText(path, "after the reader");
+            Assert.IsTrue(release.IsSet, "the write waited for the reader to let go");
+            holder.Wait();
+            Assert.AreEqual("after the reader", File.ReadAllText(path));
+        }
+
+        // A file that stays held still fails, after about a second, and leaves
+        // the old text and no temp.
+        using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            try
+            {
+                SafeFile.WriteAllText(path, "never");
+                Assert.Fail("a file held open must fail the write in the end");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Assert.IsTrue(watch.Elapsed >= TimeSpan.FromMilliseconds(800), $"it waited before giving up: {watch.ElapsedMilliseconds} ms");
+                Assert.IsTrue(watch.Elapsed < TimeSpan.FromSeconds(5), $"it did not wait long: {watch.ElapsedMilliseconds} ms");
+            }
+        }
+
+        Assert.AreEqual("after the reader", File.ReadAllText(path));
+        Assert.AreEqual(0, Directory.GetFiles(_directory, "*.tmp").Length, "a held file leaves no temp");
     }
 
     [TestMethod]

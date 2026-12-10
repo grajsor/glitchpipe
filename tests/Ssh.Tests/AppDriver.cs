@@ -277,21 +277,29 @@ internal sealed class AppDriver : IAsyncDisposable
                     // The window's own handle first: the handle exists before UI
                     // Automation lists the window under the desktop, so a launch
                     // need not wait for the next 250 ms poll.
-                    process.Refresh();
-                    IntPtr handle = process.MainWindowHandle;
-                    if (handle != IntPtr.Zero && AutomationElement.FromHandle(handle) is { } byHandle && IsAppWindow(byHandle, strip))
+                    try
                     {
-                        window = byHandle;
-                        return true;
-                    }
-
-                    foreach (AutomationElement top in AutomationElement.RootElement.FindAll(TreeScope.Children, mine))
-                    {
-                        if (IsAppWindow(top, strip))
+                        process.Refresh();
+                        IntPtr handle = process.MainWindowHandle;
+                        if (handle != IntPtr.Zero && AutomationElement.FromHandle(handle) is { } byHandle && IsAppWindow(byHandle, strip))
                         {
-                            window = top;
+                            window = byHandle;
                             return true;
                         }
+
+                        foreach (AutomationElement top in AutomationElement.RootElement.FindAll(TreeScope.Children, mine))
+                        {
+                            if (IsAppWindow(top, strip))
+                            {
+                                window = top;
+                                return true;
+                            }
+                        }
+                    }
+                    catch (Exception ex) when (ex is COMException or ElementNotAvailableException)
+                    {
+                        // A window that is still being built, or one going away,
+                        // cannot answer: it is not the app's window yet.
                     }
 
                     return false;
@@ -328,8 +336,37 @@ internal sealed class AppDriver : IAsyncDisposable
             new PropertyCondition(AutomationElement.AutomationIdProperty, "TabPill"),
             new PropertyCondition(AutomationElement.AutomationIdProperty, "EmptyNewConnection"));
         await WaitAsync(
-            () => window!.FindFirst(TreeScope.Descendants, started) is not null ||
-                driver.FindAnywhere(new PropertyCondition(AutomationElement.AutomationIdProperty, "ConfirmText")) is not null,
+            () =>
+            {
+                // An app that has already ended (the crash seam ends it a second
+                // after its window is up) has no first screen to wait for.
+                if (process.HasExited)
+                {
+                    return true;
+                }
+
+                try
+                {
+                    return window!.FindFirst(TreeScope.Descendants, started) is not null ||
+                        driver.FindAnywhere(new PropertyCondition(AutomationElement.AutomationIdProperty, "ConfirmText")) is not null;
+                }
+                catch (Exception ex) when (ex is COMException or ElementNotAvailableException or InvalidOperationException)
+                {
+                    // Only a window that is going away with its process may fail
+                    // to answer; anything else is a real error.
+                    if (process.HasExited)
+                    {
+                        return true;
+                    }
+
+                    if (ex is InvalidOperationException)
+                    {
+                        throw;
+                    }
+
+                    return false;
+                }
+            },
             TimeSpan.FromSeconds(15),
             "the first screen");
 
@@ -827,10 +864,57 @@ internal sealed class AppDriver : IAsyncDisposable
 
     public async Task OpenContextMenuAsync(AutomationElement element)
     {
-        element.SetFocus();
-        await Task.Delay(50);
+        // The Menu key goes to whichever window has the keyboard, so the
+        // element must really have it first. A fixed pause was not enough
+        // under load, and with an RDP tab connected the key then went to
+        // another window and no menu opened (gate runs 375 and 407).
+        var watch = Stopwatch.StartNew();
+        while (true)
+        {
+            element.SetFocus();
+            await Task.Delay(50);
+            _contextMenuFocus = string.Empty;
+            bool focused;
+            try
+            {
+                focused = element.Current.HasKeyboardFocus ||
+                    element.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.HasKeyboardFocusProperty, true)) is not null;
+            }
+            catch (ElementNotAvailableException)
+            {
+                focused = false;
+            }
+
+            if (focused)
+            {
+                break;
+            }
+
+            if (watch.Elapsed > TimeSpan.FromSeconds(1))
+            {
+                // Some elements never report the keyboard although the key
+                // reaches them: press as before, and keep where the keyboard
+                // was for the menu wait's message if no menu opens.
+                IntPtr at = FocusedHwnd();
+                string className;
+                try
+                {
+                    className = at == IntPtr.Zero ? "none" : AutomationElement.FromHandle(at).Current.ClassName;
+                }
+                catch (Exception ex) when (ex is ElementNotAvailableException or COMException)
+                {
+                    className = "gone";
+                }
+
+                _contextMenuFocus = $"; the element had not taken the keyboard after 1 s, which was in 0x{at.ToInt64():X} ({className})";
+                break;
+            }
+        }
+
         await KeyAsync(0x5D); // VK_APPS
     }
+
+    private string _contextMenuFocus = string.Empty;
 
     /// <summary>A menu item that has a submenu opens it; one without a submenu is invoked.</summary>
     private static void Expand(AutomationElement item)
@@ -852,7 +936,7 @@ internal sealed class AppDriver : IAsyncDisposable
             new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.MenuItem),
             new PropertyCondition(AutomationElement.NameProperty, name));
         AutomationElement? item = null;
-        await WaitAsync(() => (item = AutomationElement.RootElement.FindFirst(TreeScope.Descendants, condition)) is not null, timeout, $"menu item {name}");
+        await WaitAsync(() => (item = AutomationElement.RootElement.FindFirst(TreeScope.Descendants, condition)) is not null, timeout, $"menu item {name}{_contextMenuFocus}");
         return item!;
     }
 
@@ -3304,7 +3388,10 @@ internal sealed class AppDriver : IAsyncDisposable
 
                 try
                 {
-                    using var document = System.Text.Json.JsonDocument.Parse(File.ReadAllText(SessionsPath));
+                    // Shared for everything, delete included: a poll that held
+                    // the file would make the app's own replace fail.
+                    using var stream = new FileStream(SessionsPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                    using var document = System.Text.Json.JsonDocument.Parse(stream);
                     bool found = document.RootElement.GetProperty("sessions").EnumerateArray().Any(
                         session => session.TryGetProperty("name", out System.Text.Json.JsonElement value) &&
                                    value.GetString() == name);

@@ -1150,7 +1150,10 @@ starts, named as a new log is, whose second line is
 - A malformed file or an unknown version shows one `Bad` sentence and saving
   stays off until it is fixed; the file is never overwritten.
 - Writes are atomic (a unique temporary file in the target folder, a flush
-  to disk, then replace), only on an explicit action. A failed write leaves
+  to disk, then replace), only on an explicit action. Windows refuses the
+  replace while another program has the file open (a virus scanner, a sync
+  or backup tool), so the replace is tried again for up to a second before
+  the save fails; a read-only file fails at once. A failed write leaves
   the old file intact and no temporary file behind. A named mutex per file
   serializes two app instances; every write then checks that the file is
   unchanged since it was loaded, and the loser says
