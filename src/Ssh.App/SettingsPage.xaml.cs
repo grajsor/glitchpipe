@@ -52,6 +52,7 @@ public partial class SettingsPage : UserControl
         _categoryItems = [.. SettingsCategories.Items.OfType<ListBoxItem>()];
         _pagePanels = [PageAppearance, PageTerminal, PageConnections, PageFiles, PageStartup, PageKeyboard, PageCommands];
         BuildKeyRows();
+        TabFontCombo.SelectionChanged += (_, _) => ShowTabFontWidths();
         Loaded += (_, _) => FitForm();
         SizeChanged += (_, _) => FitForm();
     }
@@ -187,6 +188,7 @@ public partial class SettingsPage : UserControl
         BellLengthField.Text = settings.BellToneMilliseconds.ToString(CultureInfo.InvariantCulture);
         Fill(TabFontCombo, settings.TabFont, InstalledFonts.All);
         TabFontWidthCombo.SelectedIndex = (int)settings.TabFontWidth;
+        ShowTabFontWidths();
         CursorShapeCombo.SelectedIndex = (int)settings.CursorShape;
         CursorBlinkCheck.IsChecked = settings.CursorBlink;
         TerminalFontSizeField.Text = settings.TerminalFontSize.ToString(CultureInfo.InvariantCulture);
@@ -215,6 +217,34 @@ public partial class SettingsPage : UserControl
 
         ShowMessage(string.Empty, "Dim");
         ShowKeys();
+    }
+
+    /// <summary>
+    /// The width choice only does something for a family with narrower faces
+    /// (Bahnschrift; most have one width, and WPF never narrows a font itself):
+    /// greyed, keeping its value, with a note otherwise (the user, 2026-12-10).
+    /// </summary>
+    private void ShowTabFontWidths()
+    {
+        bool widths = TabFontCombo.SelectedItem is string name && HasWidths(name);
+        TabFontWidthCombo.IsEnabled = widths;
+        TabFontWidthNote.Visibility = widths ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private static bool HasWidths(string family)
+    {
+        try
+        {
+            return new System.Windows.Media.FontFamily(family).FamilyTypefaces
+                .Select(face => face.Stretch)
+                .Distinct()
+                .Skip(1)
+                .Any();
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
     }
 
     private static void Fill(ComboBox combo, string selected) => Fill(combo, selected, MonospaceFonts.All);
