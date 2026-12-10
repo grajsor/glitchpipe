@@ -634,6 +634,7 @@ that did not appear again in any of the alternating runs above.
   between sessions, for both clients. Differences smaller than that need a
   separate measurement, like the `VtModes` one above.
 
+
 ## File copies (2026-12-10, WSL box)
 
 Machine: the WSL box (locked desktop), fixture container `FIXTURE_HOST` at port 2222,
@@ -649,17 +650,18 @@ Each cell is the median of 3 runs, the clients alternating: `this app` is
 -o BatchMode=yes -o UserKnownHostsFile=<fixture known_hosts> -o StrictHostKeyChecking=yes`,
 with `get`/`put` and `-r` for the folder. The wall
 time runs from the first byte asked to the last file closed; the target is
-cleaned between runs.
+cleaned between runs. A run that ends with a broken pipe under load is made
+once more (not a measurement), as one did on the re-run.
 
 case | way | link | this app | sftp.exe
-1 GiB file | down | direct | 167.8 MB/s | 102.3 MB/s
-1 GiB file | down | jump host | 195.0 MB/s | — (its -J hangs here)
-1 GiB file | up | direct | 96.3 MB/s | 116.8 MB/s
-1 GiB file | up | jump host | 130.1 MB/s | — (its -J hangs here)
-10,000 4 KiB files | down | direct | 667.4 files/s | 712.5 files/s
-10,000 4 KiB files | down | jump host | 661.5 files/s | — (its -J hangs here)
-10,000 4 KiB files | up | direct | 2102.2 files/s | 747.5 files/s
-10,000 4 KiB files | up | jump host | 1744.1 files/s | — (its -J hangs here)
+1 GiB file | down | direct | 197.8 MB/s | 163.1 MB/s
+1 GiB file | down | jump host | 185.3 MB/s | — (its -J hangs here)
+1 GiB file | up | direct | 204.6 MB/s | 194.2 MB/s
+1 GiB file | up | jump host | 219.5 MB/s | — (its -J hangs here)
+10,000 4 KiB files | down | direct | 661.5 files/s | 722.6 files/s
+10,000 4 KiB files | down | jump host | 648.0 files/s | — (its -J hangs here)
+10,000 4 KiB files | up | direct | 2356.8 files/s | 763.4 files/s
+10,000 4 KiB files | up | jump host | 1938.8 files/s | — (its -J hangs here)
 
 
 `Lanes = 6` and `ReadBlock = 64 KiB` are what these numbers measure: six small

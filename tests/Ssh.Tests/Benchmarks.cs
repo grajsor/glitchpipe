@@ -1210,7 +1210,8 @@ public sealed class Benchmarks
             -o BatchMode=yes -o UserKnownHostsFile=<fixture known_hosts> -o StrictHostKeyChecking=yes`,
             with `get`/`put` and `-r` for the folder. The wall
             time runs from the first byte asked to the last file closed; the target is
-            cleaned between runs.
+            cleaned between runs. A run that ends with a broken pipe under load is made
+            once more (not a measurement), as one did on the re-run.
 
             {text.ToString().Replace("\n", "\n", StringComparison.Ordinal)}
             `Lanes = 6` and `ReadBlock = 64 KiB` are what these numbers measure: six small
@@ -1302,14 +1303,28 @@ public sealed class Benchmarks
             }
 
             info.ArgumentList.Add($"{user}@{host}");
-            var watch = Stopwatch.StartNew();
-            using Process process = Process.Start(info)!;
-            string error = process.StandardError.ReadToEnd();
-            _ = process.StandardOutput.ReadToEnd();
-            process.WaitForExit();
-            watch.Stop();
-            Assert.AreEqual(0, process.ExitCode, error);
-            return watch.Elapsed.TotalSeconds;
+            for (int attempt = 1; ; attempt++)
+            {
+                var watch = Stopwatch.StartNew();
+                using Process process = Process.Start(info)!;
+                string error = process.StandardError.ReadToEnd();
+                _ = process.StandardOutput.ReadToEnd();
+                process.WaitForExit();
+                watch.Stop();
+                if (process.ExitCode == 0)
+                {
+                    return watch.Elapsed.TotalSeconds;
+                }
+
+                if (attempt >= 2)
+                {
+                    Assert.Fail(error);
+                }
+
+                // A broken pipe under load is not a measurement (2026-12-10: one
+                // run of the re-run hit it): the run is made once more.
+                Thread.Sleep(1000);
+            }
         }
 
         static double Median(List<double> values)
