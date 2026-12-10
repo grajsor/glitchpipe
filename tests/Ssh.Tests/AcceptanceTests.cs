@@ -10608,9 +10608,11 @@ public sealed partial class AcceptanceTests
             await RealInput.ClickAsync(taskbar, IntPtr.Zero, right: true);
 
             await AppDriver.WaitAsync(() => JumpListItem("Quick Connect") is not null, Short, "the jump list");
+            // The list is rebuilt once the app is idle after a connection, so
+            // wait for the connection's entries rather than read once.
             foreach (string name in new[] { "beta", "alpha", "Saved Sessions" })
             {
-                Assert.IsNotNull(JumpListItem(name), $"the jump list shows {name}");
+                await AppDriver.WaitAsync(() => JumpListItem(name) is not null, Short, $"the jump list shows {name}");
             }
 
             // The shell fills the list anew as it opens: take an item that stays.

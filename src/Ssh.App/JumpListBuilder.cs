@@ -1,6 +1,7 @@
 using System.Text;
 using System.Windows;
 using System.Windows.Shell;
+using System.Windows.Threading;
 
 namespace Ssh.App;
 
@@ -11,6 +12,10 @@ namespace Ssh.App;
 /// </summary>
 public static class JumpListBuilder
 {
+    private static readonly object PendingLock = new();
+    private static readonly List<string> Pending = [];
+    private static bool _updateQueued;
+
     /// <summary>The running app's taskbar ID.</summary>
     public static string AppId => AppIdFor(
         Environment.GetEnvironmentVariable(SingleInstance.NameVariable),
@@ -79,6 +84,60 @@ public static class JumpListBuilder
 
         SavedSessionLoadResult loaded = SavedSessionStore.Shared.Read();
         Apply(RecentSessions.Load(), loaded.Sessions);
+    }
+
+    /// <summary>
+    /// Takes a connected saved session for the recent lists and the jump list,
+    /// updated once the app is idle: the tab has its first frame before either
+    /// write runs (2026-12-10). Several connections before then make one update,
+    /// in order. With no application (unit tests) it runs at once, as before.
+    /// </summary>
+    public static void RecordConnected(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+
+        lock (PendingLock)
+        {
+            Pending.Add(name);
+            if (_updateQueued)
+            {
+                return;
+            }
+
+            _updateQueued = true;
+        }
+
+        if (Application.Current is not { } app)
+        {
+            ApplyPending();
+            return;
+        }
+
+        app.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(ApplyPending));
+    }
+
+    private static void ApplyPending()
+    {
+        string[] names;
+        lock (PendingLock)
+        {
+            names = [.. Pending];
+            Pending.Clear();
+            _updateQueued = false;
+        }
+
+        if (names.Length == 0)
+        {
+            return;
+        }
+
+        var recent = new RecentSessions();
+        foreach (string name in names)
+        {
+            recent.Connected(name);
+        }
+
+        Refresh();
     }
 
     /// <summary>

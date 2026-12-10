@@ -2069,7 +2069,9 @@ it. The drawer's filter waits
   exe file has its own list; `shh.ssh.test` with `SSH_INSTANCE_NAME`) holds `Saved Sessions`
   (`--drawer`), `Quick Connect` (`--new`) and the five latest connected saved
   sessions, newest first, each with its quoted name as the argument; a
-  session the user removes stays out until it is connected again.
+  session the user removes stays out until it is connected again. They are
+  updated just after a connection starts, once the app is idle, never before
+  the tab is ready (2026-12-10).
 - **The window comes first:** at start the window is drawn before anything is
   put in it. The crash notice, the startup tabs (or the drawer or the
   connection dialog) and the jump list's refresh begin after its first

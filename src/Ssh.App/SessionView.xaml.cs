@@ -7659,8 +7659,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         if (_linkedSession is { Name.Length: > 0 } savedSession)
         {
-            new RecentSessions().Connected(savedSession.Name);
-            JumpListBuilder.Refresh();
+            JumpListBuilder.RecordConnected(savedSession.Name);
         }
     }
 
