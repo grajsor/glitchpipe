@@ -56,11 +56,6 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
   folder in `%TEMP%` is also reused without checking its DLLs). Raised by the
   user on 2026-12-03.
 
-- **Continue an interrupted copy.** A failed copy deletes its `.shh-part`
-  file, so a 20 GB copy that drops at 95 % starts again from zero. Keep the
-  part file and continue from its length when the source's size and time are
-  unchanged; it fits the reconnect. From the 2026-12-06 review.
-
 - **A faster first start for a new build: measured, left as it is**
   (2026-12-09). Each new build unpacks about 176 MB into `%TEMP%` on its first
   start (`IncludeAllContentForSelfExtract`, needed for dotnet/wpf#11842;
@@ -100,6 +95,13 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
   Moved from PLAN.md's "Next".
 
 ## Done
+
+- **A cut copy continues** (copy-round, 2026-12-10). A copy cut by a dropped
+  connection or a server failure keeps its `.shh-part`; the next copy of the
+  same file to the same place continues it when the source's size and time are
+  unchanged, and starts over and replaces the part otherwise. A download's
+  part carries the source's time, so it continues after a restart; an upload's
+  part is remembered by its file tab, so it continues in the same run.
 
 - **Faster file tab** (file-tab-speed, merged 2026-12-08). Small files copy
   six at a time with 64 KiB reads; a big folder builds its list once and keeps

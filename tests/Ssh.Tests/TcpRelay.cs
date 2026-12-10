@@ -66,6 +66,15 @@ public sealed class TcpRelay : IAsyncDisposable
     /// <summary>Relayed pairs whose client side is still open.</summary>
     public int Open => Volatile.Read(ref _open);
 
+    private long _toUpstream;
+    private long _toClient;
+
+    /// <summary>Bytes relayed from the client to the server so far.</summary>
+    public long ToUpstream => Interlocked.Read(ref _toUpstream);
+
+    /// <summary>Bytes relayed from the server to the client so far.</summary>
+    public long ToClient => Interlocked.Read(ref _toClient);
+
     /// <summary>Resets every open pair (a TCP RST to the client) and keeps listening.</summary>
     public void Drop()
     {
@@ -281,6 +290,15 @@ public sealed class TcpRelay : IAsyncDisposable
                 if (read == 0)
                 {
                     return;
+                }
+
+                if (ReferenceEquals(from, pair.Client))
+                {
+                    Interlocked.Add(ref _toUpstream, read);
+                }
+                else
+                {
+                    Interlocked.Add(ref _toClient, read);
                 }
 
                 await target.WriteAsync(buffer.AsMemory(0, read)).ConfigureAwait(false);

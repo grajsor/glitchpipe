@@ -2144,7 +2144,14 @@ and renamed over the old one, so a failed or stopped copy leaves the old file
 whole. A download takes the server file's size when it starts and again when it
 ends; when the bytes written differ from either, the copy fails as `it changed
 during the copy` and its part file is removed. A move already checked this; a
-copy now does too (2026-12-10). A new file costs four requests (a check, the upload, its time, the
+copy now does too (2026-12-10). When a copy fails because the connection or the
+server failed, its part file is kept. The next copy of the same file to the same
+place continues from the part's length when the source's size and time are what
+they were; otherwise it starts again and replaces the part. Stop, Cancel and a
+failure on this PC's side (a full disk, a locked file) still remove the part. A
+download's part is marked with the source's time when it is kept, so it
+continues after a restart too; an upload's part is remembered by the queue, so
+it continues in the same run of the app (2026-12-10). A new file costs four requests (a check, the upload, its time, the
 rename); the rename itself refuses a name that appeared meanwhile; a stale part
 file is deleted and the upload made once more. A link, a folder that cannot take the part file, an owner the server will not
 set, or a rename the server refuses is written in place instead (decided

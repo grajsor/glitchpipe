@@ -22,6 +22,9 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     private FilePane _activePane;
     private CopyQueue? _queue;
     private RemoteFiles? _queueFiles;
+
+    // The uploads a dropped connection cut, kept across a reconnect's new queue (PLAN.md 7.1).
+    private readonly ContinuedUploads _continued = new();
     private ServerEdits? _edits;
     private string? _editStatus;
     private string _editSelection = string.Empty;
@@ -391,7 +394,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             }
 
             // The edits upload through this queue: a replaced one takes a new owner with it.
-            _queue = new CopyQueue(new LocalFiles(), _files)
+            _queue = new CopyQueue(new LocalFiles(), _files, _continued)
             {
                 Owner = new WindowInteropHelper(Window.GetWindow(this)).Handle,
                 AskExisting = AskExistingAsync,

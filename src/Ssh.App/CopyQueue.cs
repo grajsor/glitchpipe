@@ -54,6 +54,46 @@ public sealed record CopyProgress(
 
 public sealed record CopyProblem(string Name, string Reason);
 
+/// <summary>
+/// The uploads that failed on the server side and left a part there: the local
+/// source's size and time, and the part's length when it could be measured, so
+/// the next upload of that file to that place continues it (PLAN.md 7.1,
+/// 2026-12-10). One list belongs to a file tab and outlives its queues, which a
+/// reconnect replaces.
+/// </summary>
+public sealed class ContinuedUploads
+{
+    private readonly object _gate = new();
+    private readonly Dictionary<string, (long Size, DateTime Changed, long PartLength)> _pending = new(StringComparer.Ordinal);
+
+    /// <summary>The part length is 0 when the server's part could not be measured (a dead connection).</summary>
+    public void Remember(string destination, (long Size, DateTime Changed) source, long partLength)
+    {
+        lock (_gate)
+        {
+            _pending[destination] = (source.Size, source.Changed, partLength);
+        }
+    }
+
+    /// <summary>Forgets a place: its file was copied whole, or the next attempt starts over.</summary>
+    public void Forget(string destination)
+    {
+        lock (_gate)
+        {
+            _pending.Remove(destination);
+        }
+    }
+
+    internal bool TryGet(string destination, out (long Size, DateTime Changed, long PartLength) remembered)
+    {
+        lock (_gate)
+        {
+            return _pending.TryGetValue(destination, out remembered);
+        }
+    }
+}
+
+
 public sealed record CopyReport(int Copied, IReadOnlyList<CopyProblem> Skipped, IReadOnlyList<CopyProblem> Failed, bool Stopped)
 {
     public int Moved { get; init; }
@@ -119,8 +159,9 @@ public sealed record CopyReport(int Copied, IReadOnlyList<CopyProblem> Skipped, 
     "Design",
     "CA1001:Types that own disposable fields should be disposable",
     Justification = "The queue lives as long as the tab; CloseAsync stops the copy and releases the channel.")]
-public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
+public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUploads? continued = null)
 {
+    private readonly ContinuedUploads _continued = continued ?? new();
     /// <summary>The window a delete's Recycle Bin question belongs to.</summary>
     public IntPtr Owner { get; set; }
 
@@ -1025,30 +1066,89 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
 
         (long Size, DateTime Changed)? before = await RemoteSourceAsync(remotePath).ConfigureAwait(false);
         string part = destination + ".shh-part";
-        DeleteLocal(part);
+
+        // A part left by a connection or server failure continues when the
+        // server's file is the one it was cut from: the same size and time, a
+        // plain file, shorter than the source (PLAN.md 7.1, 2026-12-10).
+        long startAt = work != FileWork.Move && before is { } cutFrom && PartCanContinue(part, cutFrom)
+            ? new FileInfo(part).Length
+            : 0;
+        if (startAt == 0)
+        {
+            DeleteLocal(part);
+        }
+
         long total = entry.Size;
-        long done = 0;
+        long done = startAt;
         var fileWatch = Stopwatch.StartNew();
+        FileStream partStream;
         try
         {
-            using (SftpFileStream source = Channel().Open(remotePath, FileMode.Open, FileAccess.Read))
-            using (var target = new FileStream(part, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-            {
-                byte[] buffer = new byte[ReadBlock];
-                int read;
-                while (!_stopped && (read = await source.ReadAsync(buffer, CancellationToken.None).ConfigureAwait(false)) > 0)
-                {
-                    await target.WriteAsync(buffer.AsMemory(0, read), CancellationToken.None).ConfigureAwait(false);
-                    done += read;
-                    Report(entry.Name, toFolder, done, total, work, fileWatch);
-                    source.MaxReadAhead = Math.Max(2, _pace.Limit / ReadBlock);
-                }
-            }
+            partStream = new FileStream(part, startAt > 0 ? FileMode.Append : FileMode.CreateNew, FileAccess.Write, FileShare.None);
         }
         catch
         {
             DeleteLocal(part);
             throw;
+        }
+
+        using (partStream)
+        {
+            SftpFileStream source;
+            try
+            {
+                source = Channel().Open(remotePath, FileMode.Open, FileAccess.Read);
+                if (startAt > 0)
+                {
+                    source.Seek(startAt, SeekOrigin.Begin);
+                }
+            }
+            catch
+            {
+                // The server side failed: the part is what a later attempt continues.
+                KeepPart(part, before?.Changed);
+                throw;
+            }
+
+            using (source)
+            {
+                byte[] buffer = new byte[ReadBlock];
+                while (!_stopped)
+                {
+                    int read;
+                    try
+                    {
+                        read = await source.ReadAsync(buffer, CancellationToken.None).ConfigureAwait(false);
+                    }
+                    catch
+                    {
+                        KeepPart(part, before?.Changed);
+                        throw;
+                    }
+
+                    if (read == 0)
+                    {
+                        break;
+                    }
+
+                    try
+                    {
+                        await partStream.WriteAsync(buffer.AsMemory(0, read), CancellationToken.None).ConfigureAwait(false);
+                    }
+                    catch
+                    {
+                        // Writing here failed (a full disk, a locked file): no part.
+                        // The stream is closed first, or the delete could not run.
+                        partStream.Dispose();
+                        DeleteLocal(part);
+                        throw;
+                    }
+
+                    done += read;
+                    Report(entry.Name, toFolder, done, total, work, fileWatch);
+                    source.MaxReadAhead = Math.Max(2, _pace.Limit / ReadBlock);
+                }
+            }
         }
 
         if (_stopped)
@@ -1314,18 +1414,48 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
 
         (long Size, DateTime Changed)? before = work == FileWork.Move ? LocalSource(localPath) : null;
         string part = destination + ".shh-part";
-        IProgress<UploadFileProgressReport> progress = ProgressFor(entry.Name, toFolder, entry.Size, work);
-        try
+        ConfirmingProgress progress = ProgressFor(entry.Name, toFolder, entry.Size, work);
+        (long Size, DateTime Changed)? local = LocalSource(localPath);
+        bool continued = false;
+        if (local is { } source && _continued.TryGet(destination, out (long Size, DateTime Changed, long PartLength) remembered) &&
+            remembered.Size == source.Size && remembered.Changed == source.Changed)
         {
-            // Created new: a stale part (a planted link included) is deleted and the
-            // upload made once more, and a link's target is never written.
-            await UploadNewFileAsync(localPath, part, progress).ConfigureAwait(false);
+            try
+            {
+                continued = await ContinueUploadAsync(localPath, part, source.Size, remembered.PartLength, progress).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not (IOException or UnauthorizedAccessException))
+            {
+                await RememberUploadAsync(destination, local, part).ConfigureAwait(false);
+                throw;
+            }
         }
-        catch
+
+        if (!continued)
         {
+            _continued.Forget(destination);
             await DeleteRemoteFileAsync(part).ConfigureAwait(false);
-            throw;
+            try
+            {
+                // Created new: a stale part (a planted link included) is deleted and the
+                // upload made once more, and a link's target is never written.
+                await UploadNewFileAsync(localPath, part, progress).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not (IOException or UnauthorizedAccessException))
+            {
+                // The server or the connection failed: the part stays, and the next
+                // upload to this place continues it (2026-12-10).
+                await RememberUploadAsync(destination, local, part).ConfigureAwait(false);
+                throw;
+            }
+            catch
+            {
+                await DeleteRemoteFileAsync(part).ConfigureAwait(false);
+                throw;
+            }
         }
+
+        _continued.Forget(destination);
         if (_stopped)
         {
             await DeleteRemoteFileAsync(part).ConfigureAwait(false);
@@ -1588,6 +1718,84 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
     /// included — fails before a byte of the source is read. The part is then
     /// removed by its own name (never a link's target) and the upload made once more.
     /// </summary>
+    /// <summary>
+    /// Copies the rest of a local file into a server part a failed attempt left
+    /// (PLAN.md 7.1, 2026-12-10); false when the part cannot be used and the
+    /// upload starts over.
+    /// </summary>
+    private async Task<bool> ContinueUploadAsync(string localPath, string part, long sourceSize, long remembered, ConfirmingProgress progress)
+    {
+        SftpFileAttributes? attributes = await RemoteAttributesAsync(part).ConfigureAwait(false);
+        if (attributes is null || attributes.IsDirectory || attributes.IsSymbolicLink)
+        {
+            return false;
+        }
+
+        long start = (long)attributes.Size;
+        if (start < remembered || start <= 0 || start >= sourceSize)
+        {
+            return false;
+        }
+
+        using var local = new FileStream(localPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+        local.Seek(start, SeekOrigin.Begin);
+        SftpFileStream remote;
+        try
+        {
+            remote = Channel().Open(part, FileMode.Open, FileAccess.Write);
+        }
+        catch (SftpPathNotFoundException)
+        {
+            return false;
+        }
+
+        long done = start;
+        using (remote)
+        {
+            remote.Seek(start, SeekOrigin.Begin);
+            byte[] buffer = new byte[ReadBlock];
+            while (!_stopped)
+            {
+                int read = await local.ReadAsync(buffer, CancellationToken.None).ConfigureAwait(false);
+                if (read == 0)
+                {
+                    break;
+                }
+
+                await remote.WriteAsync(buffer.AsMemory(0, read), CancellationToken.None).ConfigureAwait(false);
+                done += read;
+                progress.Report(done);
+            }
+        }
+
+        return !_stopped && done == sourceSize;
+    }
+
+    /// <summary>Remembers an upload the server or the connection cut, for the next attempt.</summary>
+    private async Task RememberUploadAsync(string destination, (long Size, DateTime Changed)? source, string part)
+    {
+        if (source is not { } value)
+        {
+            return;
+        }
+
+        long partLength = 0;
+        try
+        {
+            if (await RemoteAttributesAsync(part).ConfigureAwait(false) is { IsDirectory: false, IsSymbolicLink: false } attributes)
+            {
+                partLength = (long)attributes.Size;
+            }
+        }
+        catch (Exception ex) when (ex is SshException or SshConnectionException or ObjectDisposedException or IOException or InvalidOperationException)
+        {
+            // A dead connection cannot measure the part; the next attempt's own
+            // lstat gives its length.
+        }
+
+        _continued.Remember(destination, value, partLength);
+    }
+
     private async Task UploadNewFileAsync(string localPath, string part, IProgress<UploadFileProgressReport> progress)
     {
         using var source = new FileStream(localPath, FileMode.Open, FileAccess.Read, FileShare.Read);
@@ -1618,13 +1826,12 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
         if (InLane.Value)
         {
             // A small file beside others: its bytes move the line, never the pace.
-            return new ConfirmingProgress(report => Report(name, toFolder, (long)report.TotalBytesUploaded, total, work, fileWatch));
+            return new ConfirmingProgress(uploaded => Report(name, toFolder, uploaded, total, work, fileWatch));
         }
 
         _confirmed = 0;
-        return new ConfirmingProgress(report =>
+        return new ConfirmingProgress(uploaded =>
         {
-            long uploaded = (long)report.TotalBytesUploaded;
             long previous = Interlocked.Read(ref _confirmed);
             if (uploaded <= previous)
             {
@@ -1724,9 +1931,15 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
     }
 
     /// <summary>Reports on the upload's own thread, in order, not on the thread pool.</summary>
-    private sealed class ConfirmingProgress(Action<UploadFileProgressReport> report) : IProgress<UploadFileProgressReport>
+    /// <summary>
+    /// Reports on the upload's own thread, in order, not on the thread pool. A
+    /// continued upload counts its bytes itself (2026-12-10).
+    /// </summary>
+    private sealed class ConfirmingProgress(Action<long> report) : IProgress<UploadFileProgressReport>
     {
-        public void Report(UploadFileProgressReport value) => report(value);
+        public void Report(UploadFileProgressReport value) => Report((long)value.TotalBytesUploaded);
+
+        public void Report(long uploaded) => report(uploaded);
     }
 
     private static void DeleteLocal(string path)
@@ -1745,6 +1958,35 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // A part that cannot be deleted is not the copy's failure.
+        }
+    }
+
+    /// <summary>A part a connection or server failure left, cut from this source.</summary>
+    private static bool PartCanContinue(string part, (long Size, DateTime Changed) source)
+    {
+        var info = new FileInfo(part);
+        return info.Exists &&
+            !info.Attributes.HasFlag(FileAttributes.ReparsePoint) &&
+            info.LastWriteTimeUtc == source.Changed &&
+            info.Length > 0 &&
+            info.Length < source.Size;
+    }
+
+    /// <summary>
+    /// Keeps the part of a copy the connection or the server cut, marked with the
+    /// source's time so the next attempt recognises it (PLAN.md 7.1).
+    /// </summary>
+    private static void KeepPart(string part, DateTime? changed)
+    {
+        try
+        {
+            if (changed is { } value)
+            {
+                File.SetLastWriteTimeUtc(part, value);
+            }
+        }
+        catch (IOException)
+        {
         }
     }
 

@@ -532,6 +532,7 @@ public sealed partial class LiveTests
         RemoteRun($"mkdir -p '{remote}' && head -c 20000000 /dev/zero > '{remote}/big.bin'");
         string target = Path.Combine(_directory, "target");
         Directory.CreateDirectory(target);
+        long partLength = 0;
         try
         {
             string[] hostKey = File.ReadAllText(Path.Combine(OutDirectory, "host_ed25519.pub")).Split(' ', StringSplitOptions.RemoveEmptyEntries);
@@ -544,7 +545,13 @@ public sealed partial class LiveTests
                 {
                     var queue = new CopyQueue(new LocalFiles(), files);
                     var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                    queue.Progressed += _ => started.TrySetResult();
+                    queue.Progressed += p =>
+                    {
+                        if (p.Done >= 2_000_000)
+                        {
+                            started.TrySetResult();
+                        }
+                    };
                     var finished = new TaskCompletionSource<CopyReport>(TaskCreationOptions.RunContinuationsAsynchronously);
                     queue.Finished += report => finished.TrySetResult(report);
                     _ = queue.Add([new CopyItem(CopyDirection.ToHere, remote, new FileEntry("big.bin", FileKind.File, 20000000, DateTime.UtcNow, false), target)]);
@@ -552,13 +559,99 @@ public sealed partial class LiveTests
                     relay.Drop();
                     CopyReport report = await finished.Task.WaitAsync(TimeSpan.FromSeconds(60));
                     Assert.AreEqual(1, report.Failed.Count, report.Summary);
-                    Assert.AreEqual(string.Empty, string.Join(",", Directory.GetFiles(target, "*", SearchOption.AllDirectories).Select(Path.GetFileName)), "no whole file");
+                    Assert.AreEqual(
+                        string.Empty,
+                        string.Join(",", Directory.GetFiles(target, "*", SearchOption.AllDirectories)
+                            .Where(path => !path.EndsWith(".shh-part", StringComparison.Ordinal))
+                            .Select(Path.GetFileName)),
+                        "no whole file");
+                    string[] parts = Directory.GetFiles(target, "*.shh-part", SearchOption.AllDirectories);
+                    Assert.AreEqual(1, parts.Length, "the cut part is kept");
+                    Assert.AreEqual("big.bin.shh-part", Path.GetFileName(parts[0]), "the target holds the part");
+                    partLength = new FileInfo(parts[0]).Length;
+                    Assert.IsTrue(partLength is > 0 and < 20000000, $"the part is cut short: {partLength} bytes");
                 }
             }
+
+            // Through a slow link again, the same file continues from the part.
+            CopyProgress resumed = await CopySlowAsync();
+            Assert.IsTrue(resumed.Done >= partLength, $"it continued: the first event had {resumed.Done} bytes, the part {partLength}");
+            string whole = Path.Combine(target, "big.bin");
+            Assert.AreEqual(20000000, new FileInfo(whole).Length, "the whole file");
+            Assert.AreEqual(RemoteRun($"sha256sum '{remote}/big.bin' | cut -d' ' -f1").Trim().ToUpperInvariant(), Sha(whole), "the bytes are the server's");
+            Assert.AreEqual(0, Directory.GetFiles(target, "*.shh-part", SearchOption.AllDirectories).Length, "no part is left");
+
+            // A cut whose source changed on the server starts over and replaces the part.
+            File.Delete(whole);
+            await CutAsync();
+            string[] cutParts = Directory.GetFiles(target, "*.shh-part", SearchOption.AllDirectories);
+            Assert.AreEqual(1, cutParts.Length, "the second cut keeps its part");
+            long cutLength = new FileInfo(cutParts[0]).Length;
+            RemoteRun($"touch '{remote}/big.bin'");
+            CopyProgress restarted = await CopySlowAsync();
+            Assert.IsTrue(restarted.Done < cutLength, $"it started over: the first event had {restarted.Done} bytes, the part {cutLength}");
+            Assert.AreEqual(20000000, new FileInfo(whole).Length, "the whole file after a restart");
+            Assert.AreEqual(RemoteRun($"sha256sum '{remote}/big.bin' | cut -d' ' -f1").Trim().ToUpperInvariant(), Sha(whole), "the bytes after a restart");
+            Assert.AreEqual(0, Directory.GetFiles(target, "*.shh-part", SearchOption.AllDirectories).Length, "no part after a restart");
         }
         finally
         {
             RemoteRun($"rm -rf '{remote}'");
+        }
+
+        async Task<CopyProgress> CopySlowAsync()
+        {
+            await using var copyRelay = new TcpRelay(ModernPort) { BytesPerSecond = 1024 * 1024 };
+            string[] copyKey = File.ReadAllText(Path.Combine(OutDirectory, "host_ed25519.pub")).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            string copyHosts = NewKnownHostsPath($"[127.0.0.1]:{copyRelay.Port} {copyKey[0]} {copyKey[1]}\n");
+            (Session copySession, _) = await OpenShellAsync(copyRelay.Port, KeyAuth("client_ed25519"), knownHosts: copyHosts, host: "127.0.0.1");
+            await using (copySession)
+            {
+                RemoteFiles copyFiles = copySession.OpenFiles(out string? refusal) ?? throw new AssertFailedException(refusal ?? "no files");
+                await using (copyFiles)
+                {
+                    var queue = new CopyQueue(new LocalFiles(), copyFiles);
+                    var first = new TaskCompletionSource<CopyProgress>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    queue.Progressed += p => first.TrySetResult(p);
+                    CopyReport copy = await RunCopyAsync(
+                        queue,
+                        [new CopyItem(CopyDirection.ToHere, remote, new FileEntry("big.bin", FileKind.File, 20000000, DateTime.UtcNow, false), target)],
+                        TimeSpan.FromSeconds(120));
+                    Assert.AreEqual(1, copy.Copied, copy.Summary);
+                    return await first.Task.WaitAsync(TimeSpan.FromSeconds(30));
+                }
+            }
+        }
+
+        async Task CutAsync()
+        {
+            await using var cutRelay = new TcpRelay(ModernPort) { BytesPerSecond = 1024 * 1024 };
+            string[] key = File.ReadAllText(Path.Combine(OutDirectory, "host_ed25519.pub")).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            string hosts = NewKnownHostsPath($"[127.0.0.1]:{cutRelay.Port} {key[0]} {key[1]}\n");
+            (Session cutSession, _) = await OpenShellAsync(cutRelay.Port, KeyAuth("client_ed25519"), knownHosts: hosts, host: "127.0.0.1");
+            await using (cutSession)
+            {
+                RemoteFiles cutFiles = cutSession.OpenFiles(out string? refusal) ?? throw new AssertFailedException(refusal ?? "no files");
+                await using (cutFiles)
+                {
+                    var queue = new CopyQueue(new LocalFiles(), cutFiles);
+                    var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    queue.Progressed += p =>
+                    {
+                        if (p.Done >= 2_000_000)
+                        {
+                            started.TrySetResult();
+                        }
+                    };
+                    var finished = new TaskCompletionSource<CopyReport>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    queue.Finished += r => finished.TrySetResult(r);
+                    _ = queue.Add([new CopyItem(CopyDirection.ToHere, remote, new FileEntry("big.bin", FileKind.File, 20000000, DateTime.UtcNow, false), target)]);
+                    await started.Task.WaitAsync(TimeSpan.FromSeconds(30));
+                    cutRelay.Drop();
+                    CopyReport cut = await finished.Task.WaitAsync(TimeSpan.FromSeconds(60));
+                    Assert.AreEqual(1, cut.Failed.Count, cut.Summary);
+                }
+            }
         }
     }
 
@@ -601,6 +694,89 @@ public sealed partial class LiveTests
                         string.Empty,
                         string.Join(",", Directory.GetFiles(target, "*", SearchOption.AllDirectories).Select(Path.GetFileName)),
                         "no whole file and no part");
+                }
+            }
+        }
+        finally
+        {
+            RemoteRun($"rm -rf '{remote}'");
+        }
+    }
+
+    /// <summary>
+    /// An upload cut by a dropped connection keeps its server part, and the next
+    /// upload of the same file through the same remembered list continues it
+    /// (2026-12-10).
+    /// </summary>
+    [TestMethod]
+    public async Task A_cut_upload_continues_where_it_stopped()
+    {
+        RequireFixture();
+        await using var relay = new TcpRelay(ModernPort) { BytesPerSecond = 1024 * 1024 };
+        string remote = $"/tmp/shh-files-{Guid.NewGuid():N}";
+        RemoteRun($"mkdir -p '{remote}'");
+        string local = Path.Combine(_directory, "big.bin");
+        File.WriteAllBytes(local, new byte[20000000]);
+        var continued = new ContinuedUploads();
+        try
+        {
+            string[] hostKey = File.ReadAllText(Path.Combine(OutDirectory, "host_ed25519.pub")).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            string knownHosts = NewKnownHostsPath($"[127.0.0.1]:{relay.Port} {hostKey[0]} {hostKey[1]}\n");
+            (Session session, _) = await OpenShellAsync(relay.Port, KeyAuth("client_ed25519"), knownHosts: knownHosts, host: "127.0.0.1");
+            await using (session)
+            {
+                RemoteFiles files = session.OpenFiles(out string? refusal) ?? throw new AssertFailedException(refusal ?? "no files");
+                await using (files)
+                {
+                    var queue = new CopyQueue(new LocalFiles(), files, continued);
+                    var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    queue.Progressed += p =>
+                    {
+                        if (p.Done >= 10_000_000)
+                        {
+                            started.TrySetResult();
+                        }
+                    };
+                    var finished = new TaskCompletionSource<CopyReport>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    queue.Finished += r => finished.TrySetResult(r);
+                    _ = queue.Add([new CopyItem(CopyDirection.ToServer, _directory, new FileEntry("big.bin", FileKind.File, 20000000, DateTime.UtcNow, false), remote)]);
+                    await started.Task.WaitAsync(TimeSpan.FromSeconds(30));
+                    relay.Drop();
+                    CopyReport cut = await finished.Task.WaitAsync(TimeSpan.FromSeconds(60));
+                    Assert.AreEqual(1, cut.Failed.Count, cut.Summary);
+                }
+            }
+
+            Assert.AreEqual("big.bin.shh-part", RemoteRun($"ls '{remote}'").Trim(), "the part stays on the server");
+            long partLength = long.Parse(
+                RemoteRun($"stat -c %s '{remote}/big.bin.shh-part'").Trim(),
+                System.Globalization.CultureInfo.InvariantCulture);
+            Assert.IsTrue(partLength is > 0 and < 20000000, $"the part is cut short: {partLength} bytes");
+
+            await using var resumeRelay = new TcpRelay(ModernPort) { BytesPerSecond = 1024 * 1024 };
+            string[] resumeKey = File.ReadAllText(Path.Combine(OutDirectory, "host_ed25519.pub")).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            string resumeHosts = NewKnownHostsPath($"[127.0.0.1]:{resumeRelay.Port} {resumeKey[0]} {resumeKey[1]}\n");
+            (Session direct, _) = await OpenShellAsync(resumeRelay.Port, KeyAuth("client_ed25519"), knownHosts: resumeHosts, host: "127.0.0.1");
+            await using (direct)
+            {
+                RemoteFiles files = direct.OpenFiles(out string? refusal) ?? throw new AssertFailedException(refusal ?? "no files");
+                await using (files)
+                {
+                    var queue = new CopyQueue(new LocalFiles(), files, continued);
+                    var first = new TaskCompletionSource<CopyProgress>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    queue.Progressed += p => first.TrySetResult(p);
+                    CopyReport copy = await RunCopyAsync(
+                        queue,
+                        [new CopyItem(CopyDirection.ToServer, _directory, new FileEntry("big.bin", FileKind.File, 20000000, DateTime.UtcNow, false), remote)],
+                        TimeSpan.FromSeconds(120));
+                    Assert.AreEqual(1, copy.Copied, copy.Summary);
+                    CopyProgress resumed = await first.Task.WaitAsync(TimeSpan.FromSeconds(30));
+                    Assert.IsTrue(resumed.Done >= partLength, $"it continued: the first event had {resumed.Done} bytes, the part {partLength}");
+                    Assert.IsTrue(
+                        resumeRelay.ToUpstream < 20000000,
+                        $"only the rest of the file went up: {resumeRelay.ToUpstream} bytes for a 20,000,000-byte file after a {partLength}-byte part");
+                    Assert.AreEqual(Sha(local), RemoteRun($"sha256sum '{remote}/big.bin' | cut -d' ' -f1").Trim().ToUpperInvariant(), "the bytes are the local file's");
+                    Assert.AreEqual(string.Empty, RemoteRun($"find '{remote}' -name '*.shh-part'"), "no part is left");
                 }
             }
         }
