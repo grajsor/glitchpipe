@@ -27,12 +27,14 @@ public partial class App : Application, IDisposable
         _ = SetCurrentProcessExplicitAppUserModelID(JumpListBuilder.AppId);
         DispatcherUnhandledException += (_, args) =>
         {
+            FlushTabsBeforeCrash();
             _ = CrashReport.Write(args.Exception);
             args.Handled = true;
             Environment.Exit(3);
         };
         AppDomain.CurrentDomain.UnhandledException += (_, args) =>
         {
+            FlushTabsBeforeCrash();
             if (args.ExceptionObject is Exception exception)
             {
                 _ = CrashReport.Write(exception);
@@ -219,6 +221,22 @@ public partial class App : Application, IDisposable
         window.WindowStartupLocation = WindowStartupLocation.Manual;
         window.Left = work.Left + Math.Max(0, (work.Width - window.Width) / 2);
         window.Top = work.Top + Math.Max(0, (work.Height - window.Height) / 2);
+    }
+
+    /// <summary>
+    /// The last tabs.json write runs on a background task; a crash ends the
+    /// process before it can finish, so the report and the next start would see
+    /// fewer tabs. The crash report still gets written if the flush fails.
+    /// </summary>
+    private static void FlushTabsBeforeCrash()
+    {
+        try
+        {
+            LastTabs.Flush();
+        }
+        catch (IOException)
+        {
+        }
     }
 
     protected override void OnExit(ExitEventArgs e)

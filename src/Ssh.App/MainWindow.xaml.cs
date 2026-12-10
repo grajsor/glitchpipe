@@ -1060,7 +1060,7 @@ public partial class MainWindow : Window
             }
         }
 
-        LastTabs.Write(records);
+        LastTabs.WriteLater(records);
     }
 
     /// <summary>Tabs appear on Connect: the pending form's view becomes a tab, then connects.</summary>
@@ -3297,6 +3297,7 @@ public partial class MainWindow : Window
         _settingsCache?.CloseForm();
         LeaveFullScreen();
         RecordTabs();
+        LastTabs.Flush();
         try
         {
             WindowPlacement current = WindowPlacement.Load() ?? WindowPlacement.FromWindow(this);

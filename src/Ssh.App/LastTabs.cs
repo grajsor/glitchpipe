@@ -27,6 +27,10 @@ public static class LastTabs
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
 
+    private static readonly object PendingLock = new();
+    private static IReadOnlyList<LastTab>? _pending;
+    private static Task? _writer;
+
     public static string FilePath =>
         Path.Combine(Path.GetDirectoryName(AppSettings.FilePath) ?? AppContext.BaseDirectory, "tabs.json");
 
@@ -89,6 +93,80 @@ public static class LastTabs
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+        }
+    }
+
+    /// <summary>
+    /// Writes the tabs on a background task, latest list wins: a list replaced
+    /// before its write began is never written. The UI thread does not wait
+    /// (about 15 ms per tab change, 2026-12-10); exit and a crash flush with
+    /// <see cref="Flush"/>.
+    /// </summary>
+    public static void WriteLater(IReadOnlyList<LastTab> tabs)
+    {
+        ArgumentNullException.ThrowIfNull(tabs);
+        lock (PendingLock)
+        {
+            _pending = tabs;
+            _writer ??= Task.Run(WritePending);
+        }
+    }
+
+    /// <summary>
+    /// Waits for the writer, then writes any list still pending, on the calling
+    /// thread: the window's close and a crash must not lose the last tabs.
+    /// </summary>
+    public static void Flush()
+    {
+        Task? writer;
+        lock (PendingLock)
+        {
+            writer = _writer;
+        }
+
+        if (writer is not null)
+        {
+            try
+            {
+                writer.Wait();
+            }
+            catch (AggregateException)
+            {
+                // A failed write never breaks the app; the last list is written below.
+            }
+        }
+
+        IReadOnlyList<LastTab>? pending;
+        lock (PendingLock)
+        {
+            _writer = null;
+            pending = _pending;
+            _pending = null;
+        }
+
+        if (pending is not null)
+        {
+            Write(pending);
+        }
+    }
+
+    private static void WritePending()
+    {
+        while (true)
+        {
+            IReadOnlyList<LastTab>? next;
+            lock (PendingLock)
+            {
+                next = _pending;
+                _pending = null;
+                if (next is null)
+                {
+                    _writer = null;
+                    return;
+                }
+            }
+
+            Write(next);
         }
     }
 
