@@ -43,6 +43,8 @@ public sealed class Overlay
     private int _generation;
     private double _nudge;
     private uint _openedAt;
+    private IntPtr _mouseHook;
+    private readonly MouseHookProc _mouseHookProc;
 
     public Overlay(Window window, FrameworkElement area, FrameworkElement content, OverlayKind kind)
     {
@@ -65,6 +67,7 @@ public sealed class Overlay
         };
         content.PreviewKeyDown += OnContentPreviewKeyDown;
         content.KeyDown += OnContentKeyDown;
+        _mouseHookProc = OnMouseHook;
     }
 
     public bool IsOpen => _open;
@@ -152,6 +155,7 @@ public sealed class Overlay
         if (_kind != OverlayKind.Sheet)
         {
             ComponentDispatcher.ThreadFilterMessage += OnThreadMessage;
+            _mouseHook = SetWindowsHookExW(WhMouseLowLevel, _mouseHookProc, GetModuleHandleW(null), 0);
         }
 
         if (_kind == OverlayKind.Drawer && SystemParameters.ClientAreaAnimation)
@@ -235,6 +239,12 @@ public sealed class Overlay
         _window.Deactivated -= OnWindowDeactivated;
         _window.PreviewMouseDown -= OnWindowPress;
         ComponentDispatcher.ThreadFilterMessage -= OnThreadMessage;
+        if (_mouseHook != IntPtr.Zero)
+        {
+            _ = UnhookWindowsHookEx(_mouseHook);
+            _mouseHook = IntPtr.Zero;
+        }
+
         Closed?.Invoke();
     }
 
@@ -486,6 +496,83 @@ public sealed class Overlay
             Close($"press in the terminal ({PressName(msg.message)} hwnd 0x{msg.hwnd:X})");
         }
     }
+
+    /// <summary>
+    /// A real press anywhere on the desktop, while a drawer or card is open.
+    /// The thread filter above sees only the presses this thread's queue
+    /// gets; the remote desktop's input window (IHWindowClass) runs on the
+    /// control's own thread, so a click on the remote desktop never reached it
+    /// and left the drawer open (the user, 2026-12-10). A press on a native
+    /// child of the main window, whichever thread owns it, is outside the
+    /// overlay. The window's own WPF content stays with <see cref="OnWindowPress"/>
+    /// (it knows the drawer's button), and the app's popups are top-level
+    /// windows, not children. The press is never swallowed; it still acts.
+    /// </summary>
+    private IntPtr OnMouseHook(int code, IntPtr wParam, IntPtr lParam)
+    {
+        int message = (int)wParam.ToInt64();
+        if (code >= 0 && _open && message is 0x0201 or 0x0204 or 0x0207)
+        {
+            MouseHookData data = Marshal.PtrToStructure<MouseHookData>(lParam);
+            IntPtr main = new WindowInteropHelper(_window).Handle;
+            IntPtr hit = WindowFromPoint(new NativePoint { X = data.X, Y = data.Y });
+            if (main != IntPtr.Zero && hit != IntPtr.Zero && hit != main && GetAncestor(hit, GetAncestorRoot) == main)
+            {
+                int generation = _generation;
+                _ = _window.Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+                {
+                    if (generation == _generation)
+                    {
+                        Close($"press in the terminal ({PressName(message)} hwnd 0x{hit:X}, a real press)");
+                    }
+                });
+            }
+        }
+
+        return CallNextHookEx(_mouseHook, code, wParam, lParam);
+    }
+
+    private const int WhMouseLowLevel = 14;
+    private const uint GetAncestorRoot = 2;
+
+    private delegate IntPtr MouseHookProc(int code, IntPtr wParam, IntPtr lParam);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativePoint
+    {
+        public int X;
+        public int Y;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MouseHookData
+    {
+        public int X;
+        public int Y;
+        public uint MouseData;
+        public uint Flags;
+        public uint Time;
+        public IntPtr ExtraInfo;
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern IntPtr SetWindowsHookExW(int hook, MouseHookProc callback, IntPtr module, uint thread);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool UnhookWindowsHookEx(IntPtr hook);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr CallNextHookEx(IntPtr hook, int code, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr WindowFromPoint(NativePoint point);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr GetModuleHandleW(string? name);
 
     private static string PressName(int message) => message switch
     {

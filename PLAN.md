@@ -1227,8 +1227,10 @@ delete, and `window.json` remembers the pending removal as `ForgetAtStart` so
 a crash in between is cleaned up at the next start. If the file changed since
 the delete, Undo says `saved sessions changed · nothing to undo`.
 
-It closes with the corner's button, Escape, a click outside it (the window or
-the terminal), opening a session or starting an edit or New Session, a tab
+It closes with the corner's button, Escape, a click outside it (the window, the
+terminal or the remote desktop: a real click there closes it whichever thread
+draws that window; the remote desktop's input runs on a thread of its own, and a
+click there used to leave the drawer open, fixed 2026-12-10), opening a session or starting an edit or New Session, a tab
 selection or a new or closed tab, Settings, Import… or Export… opening, and the
 window moving, resizing, minimizing or losing activation. None of these changes
 a session: no SSH window-change, no RDP resize. A click in its own row or folder

@@ -234,6 +234,19 @@ public sealed class WindowsRdpTests
             Log($"round {round}, rdp tab: focus in {FocusedClass(app)} after {watch.ElapsedMilliseconds} ms");
             Assert.AreEqual(InputWindowClass, FocusedClass(app), $"round {round}: the remote desktop has the keyboard after the switch");
         }
+
+        // A real click on the remote desktop closes the drawer: its input
+        // window runs on the control's own thread, and the drawer used to stay
+        // open (the user, 2026-12-10). Real input runs only on the build VM.
+        if (RealInput.Available)
+        {
+            RealInput.BringToForeground(new IntPtr(app.Window.Current.NativeWindowHandle));
+            await app.ShowDrawerAsync();
+            IntPtr input = FindChild(new IntPtr(app.Window.Current.NativeWindowHandle), InputWindowClass);
+            await RealInput.ClickAsync(AutomationElement.FromHandle(input), IntPtr.Zero);
+            await AppDriver.WaitAsync(() => !app.IsShown("SessionDrawer"), TimeSpan.FromSeconds(5), $"a real click on the remote desktop to close the drawer; last close: {app.LastOverlayCloseReason()}");
+            StringAssert.Contains(app.LastOverlayCloseReason(), "press in the terminal");
+        }
     }
 
     private const string InputWindowClass = "IHWindowClass";

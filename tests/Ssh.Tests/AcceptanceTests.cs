@@ -9066,6 +9066,17 @@ public sealed partial class AcceptanceTests
             Assert.AreEqual("off", app.Get("DrawerButton").Current.ItemStatus);
             await AppDriver.WaitAsync(() => app.FocusedHwnd() == page.Hwnd, Short, "the terminal's keyboard focus");
 
+            // A real click on the terminal closes it (the user, 2026-12-10: it
+            // stayed open). Real input runs only on the build VM.
+            if (RealInput.Available)
+            {
+                RealInput.BringToForeground(app.MainWindowHandle);
+                await app.ShowDrawerAsync();
+                await RealInput.ClickAsync(AutomationElement.FromHandle(page.Hwnd), IntPtr.Zero);
+                await AppDriver.WaitAsync(() => !app.IsShown("SessionDrawer"), Short, $"a real click on the terminal to close the drawer; last close: {app.LastOverlayCloseReason()}");
+                StringAssert.Contains(app.LastOverlayCloseReason(), "press in the terminal");
+            }
+
             // The header button toggles it; + closes it and the new tab's ×
             // closes that tab (no saved sessions, so nothing reopens it).
             app.Invoke("DrawerButton");
