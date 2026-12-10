@@ -153,11 +153,14 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
     /// <summary>The size of one read from the server: 64 KiB, half the requests of SSH.NET's 32.</summary>
     public const int ReadBlock = 64 * 1024;
 
+    /// <summary>At most one report per this much of a file's own time (PLAN.md 7.1).</summary>
+    private static readonly TimeSpan ReportInterval = TimeSpan.FromMilliseconds(200);
+
     /// <summary>A folder's listing stops here and the line keeps its so-far form (PLAN.md 7.1).</summary>
     private const int ListingCap = 200_000;
 
     // True on the tasks of a small file copying beside others: it skips the
-    // byte pacing and the per-file clock, which assume one upload at a time.
+    // byte pacing, which assumes one upload at a time.
     private static readonly AsyncLocal<bool> InLane = new();
 
     private readonly Lock _channelGate = new();
@@ -178,7 +181,6 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
     private Batch? _batch;
     private long _confirmed;
     private DateTime _lastReport;
-    private Stopwatch _fileWatch = Stopwatch.StartNew();
     private SynchronizationContext? _caller;
     private RunTotals _totals = new();
     private CancellationTokenSource? _asking;
@@ -680,7 +682,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
 
     private async Task DeleteEntryAsync(CopyItem item, Batch batch, CancellationToken stop)
     {
-        Report(item.Entry.Name, string.Empty, 0, 0, FileWork.Delete);
+        Report(item.Entry.Name, string.Empty, 0, 0, FileWork.Delete, Stopwatch.StartNew());
         bool remote = item.Direction == CopyDirection.ToHere;
         string path = remote ? server.Join(item.FromFolder, item.Entry.Name) : Path.Combine(item.FromFolder, item.Entry.Name);
         if (remote)
@@ -1026,7 +1028,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
         DeleteLocal(part);
         long total = entry.Size;
         long done = 0;
-        _fileWatch = Stopwatch.StartNew();
+        var fileWatch = Stopwatch.StartNew();
         try
         {
             using (SftpFileStream source = Channel().Open(remotePath, FileMode.Open, FileAccess.Read))
@@ -1038,7 +1040,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
                 {
                     await target.WriteAsync(buffer.AsMemory(0, read), CancellationToken.None).ConfigureAwait(false);
                     done += read;
-                    Report(entry.Name, toFolder, done, total, work);
+                    Report(entry.Name, toFolder, done, total, work, fileWatch);
                     source.MaxReadAhead = Math.Max(2, _pace.Limit / ReadBlock);
                 }
             }
@@ -1595,14 +1597,16 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
 
     private ConfirmingProgress ProgressFor(string name, string toFolder, long total, FileWork work)
     {
+        // One clock per file: a file beside others must not be timed from its
+        // neighbour's start (2026-12-10).
+        var fileWatch = Stopwatch.StartNew();
         if (InLane.Value)
         {
             // A small file beside others: its bytes move the line, never the pace.
-            return new ConfirmingProgress(report => Report(name, toFolder, (long)report.TotalBytesUploaded, total, work));
+            return new ConfirmingProgress(report => Report(name, toFolder, (long)report.TotalBytesUploaded, total, work, fileWatch));
         }
 
         _confirmed = 0;
-        _fileWatch = Stopwatch.StartNew();
         return new ConfirmingProgress(report =>
         {
             long uploaded = (long)report.TotalBytesUploaded;
@@ -1614,7 +1618,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
 
             Interlocked.Exchange(ref _confirmed, uploaded);
             _confirmedSignal.Release();
-            Report(name, toFolder, uploaded, total, work);
+            Report(name, toFolder, uploaded, total, work, fileWatch);
         });
     }
 
@@ -1729,17 +1733,21 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
         }
     }
 
-    private void Report(string name, string toFolder, long done, long total, FileWork work)
+    private void Report(string name, string toFolder, long done, long total, FileWork work, Stopwatch fileWatch)
     {
         DateTime now = DateTime.UtcNow;
         bool last = total > 0 && done == total;
-        if (!last && now - _lastReport < TimeSpan.FromMilliseconds(200))
+
+        // The line's gate is the file's own too: a lane's first read can arrive
+        // 10 ms after its clock started, read ahead of the wire, and done over
+        // 10 ms is many times the link (2026-12-10).
+        if (!last && (now - _lastReport < ReportInterval || fileWatch.Elapsed < ReportInterval))
         {
             return;
         }
 
         _lastReport = now;
-        double seconds = _fileWatch.Elapsed.TotalSeconds;
+        double seconds = fileWatch.Elapsed.TotalSeconds;
         Batch? batch = _batch;
         int fileNumber = batch?.FileNumber ?? 1;
         int? fileCount = null;

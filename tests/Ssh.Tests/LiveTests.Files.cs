@@ -342,6 +342,104 @@ public sealed partial class LiveTests
         }
     }
 
+    /// <summary>
+    /// Small files copying side by side each measure their own speed: a file's
+    /// clock starts when that file starts, not when its neighbour does
+    /// (2026-12-10).
+    /// </summary>
+    [TestMethod]
+    public async Task Small_files_report_their_own_speed()
+    {
+        RequireFixture();
+        await using var relay = new TcpRelay(ModernPort) { BytesPerSecond = 1024 * 1024 };
+        string remote = $"/tmp/shh-files-{Guid.NewGuid():N}";
+        RemoteRun($"mkdir -p '{remote}/source' && for i in $(seq 1 30); do head -c 200000 /dev/zero > {remote}/source/f$i.bin; done");
+        string here = Path.Combine(_directory, "here");
+        Directory.CreateDirectory(here);
+        try
+        {
+            string[] hostKey = File.ReadAllText(Path.Combine(OutDirectory, "host_ed25519.pub")).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            string knownHosts = NewKnownHostsPath($"[127.0.0.1]:{relay.Port} {hostKey[0]} {hostKey[1]}\n");
+            (Session session, _) = await OpenShellAsync(relay.Port, KeyAuth("client_ed25519"), knownHosts: knownHosts, host: "127.0.0.1");
+            await using (session)
+            {
+                RemoteFiles files = session.OpenFiles(out string? refusal) ?? throw new AssertFailedException(refusal ?? "no files");
+                await using (files)
+                {
+                    var down = new CopyQueue(new LocalFiles(), files);
+                    var downReports = new List<CopyProgress>();
+                    down.Progressed += p =>
+                    {
+                        lock (downReports)
+                        {
+                            downReports.Add(p);
+                        }
+                    };
+                    CopyReport downReport = await RunCopyAsync(
+                        down,
+                        [new CopyItem(CopyDirection.ToHere, remote, new FileEntry("source", FileKind.Folder, 0, DateTime.UtcNow, false), here)],
+                        TimeSpan.FromSeconds(120));
+                    Assert.AreEqual(30, downReport.Copied, downReport.Summary);
+                    AssertSpeeds(downReports, download: true, "down");
+
+                    RemoteRun($"mkdir -p '{remote}/uploaded'");
+                    var up = new CopyQueue(new LocalFiles(), files);
+                    var upReports = new List<CopyProgress>();
+                    up.Progressed += p =>
+                    {
+                        lock (upReports)
+                        {
+                            upReports.Add(p);
+                        }
+                    };
+                    CopyReport upReport = await RunCopyAsync(
+                        up,
+                        [new CopyItem(CopyDirection.ToServer, here, new FileEntry("source", FileKind.Folder, 0, DateTime.UtcNow, false), $"{remote}/uploaded")],
+                        TimeSpan.FromSeconds(120));
+                    Assert.AreEqual(30, upReport.Copied, upReport.Summary);
+                    AssertSpeeds(upReports, download: false, "up");
+                }
+            }
+        }
+        finally
+        {
+            RemoteRun($"rm -rf '{remote}'");
+        }
+
+        static void AssertSpeeds(List<CopyProgress> reports, bool download, string direction)
+        {
+            CopyProgress[] withBytes;
+            lock (reports)
+            {
+                withBytes = [.. reports.Where(p => p.Done > 0)];
+            }
+
+            Assert.IsTrue(withBytes.Length >= 30, $"{direction}: {withBytes.Length} reports with bytes");
+            foreach (CopyProgress p in withBytes)
+            {
+                if (download)
+                {
+                    // Reads wait for the wire, which the relay holds at 1 MiB/s, so
+                    // a file's own average cannot be many times that; a file timed
+                    // from a neighbour's start is.
+                    Assert.IsTrue(
+                        p.BytesPerSecond <= 3 * 1024 * 1024,
+                        $"{direction} {p.Name}: done={p.Done} speed={p.BytesPerSecond:F0} B/s");
+                    continue;
+                }
+
+                // An upload's bytes reach the connection faster than the wire (they
+                // are buffered), so its own average can exceed the link; what holds
+                // is the clock: a file cannot have been copying for longer than its
+                // batch, and a file timed from the queue's start is (2026-12-10).
+                double batchSeconds = p.BatchBytesPerSecond > 0 ? p.BatchDone / p.BatchBytesPerSecond : 0;
+                Assert.IsTrue(
+                    batchSeconds <= 0 || p.BytesPerSecond >= p.Done / batchSeconds,
+                    $"{direction} {p.Name}: done={p.Done} speed={p.BytesPerSecond:F0} B/s against the batch's {p.BatchBytesPerSecond:F0} B/s over {batchSeconds:F2} s");
+            }
+        }
+    }
+
     [TestMethod]
     public async Task Copying_skips_what_it_must()
     {
