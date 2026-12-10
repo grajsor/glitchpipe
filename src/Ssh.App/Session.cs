@@ -198,7 +198,11 @@ public delegate void SessionDataHandler(ReadOnlySpan<byte> data);
 /// </summary>
 public sealed partial class Session : IAsyncDisposable
 {
-    private const int ShellBufferSize = 32 * 1024;
+    // 32 KiB keeps each read's string under the large-object threshold
+    // (documentation/BENCHMARKS.md). SSH_READ_KIB=64 is the measuring seam for
+    // comparing the two; anything else is the default.
+    private static readonly int ShellBufferSize =
+        (Environment.GetEnvironmentVariable("SSH_READ_KIB") == "64" ? 64 : 32) * 1024;
 
     /// <summary>The key trace, read once: null when SSH_KEY_TRACE is unset or empty, as StartupTrace.</summary>
     private static readonly string? KeyTrace =
@@ -1327,7 +1331,7 @@ public sealed partial class Session : IAsyncDisposable
     /// </summary>
     private void ReadLoop(ShellStream shell)
     {
-        byte[] buffer = new byte[32 * 1024];
+        byte[] buffer = new byte[ShellBufferSize];
         try
         {
             int count;

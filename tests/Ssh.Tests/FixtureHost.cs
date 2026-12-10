@@ -76,6 +76,20 @@ internal static class FixtureHost
         return StartRemote(RemoteScript(script, arguments));
     }
 
+    /// <summary>Runs a bash script on the container, given on stdin; returns its stdout.</summary>
+    public static async Task<string> RunRemoteBashAsync(string script)
+    {
+        ArgumentNullException.ThrowIfNull(script);
+        using Process process = Process.Start(StartRemote("bash -s")) ?? throw new InvalidOperationException("ssh did not start");
+        Task<string> stdout = process.StandardOutput.ReadToEndAsync();
+        Task<string> stderr = process.StandardError.ReadToEndAsync();
+        await process.StandardInput.WriteAsync(script.Replace("\r\n", "\n", StringComparison.Ordinal)).ConfigureAwait(false);
+        process.StandardInput.Close();
+        await process.WaitForExitAsync().ConfigureAwait(false);
+        _ = await stderr.ConfigureAwait(false);
+        return (await stdout.ConfigureAwait(false)).Trim();
+    }
+
     /// <summary>Runs a fixture script and returns its stdout and stderr together, as before.</summary>
     public static string Run(string script)
     {

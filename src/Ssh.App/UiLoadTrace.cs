@@ -157,7 +157,7 @@ internal static class UiLoadTrace
 
         string line = string.Create(
             CultureInfo.InvariantCulture,
-            $"{DateTime.Now:O} ui-load uia-calls={calls} uia-ms={uiaMilliseconds} ui-ms={uiMilliseconds}");
+            $"{DateTime.Now:O} ui-load uia-calls={calls} uia-ms={uiaMilliseconds} ui-ms={uiMilliseconds} gen2={GC.CollectionCount(2)}");
         KeyTraceFile.Append(path, line);
     }
 }
