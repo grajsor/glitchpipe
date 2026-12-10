@@ -832,6 +832,39 @@ from the numbers in BENCHMARKS.md; redraw it when they change.
 | `Ssh.App.exe --screenshot <png> [--size WxH]` | renders the window to a PNG and exits |
 | `SSH_CATALOGUE_OUT=<folder>` with `SSH_ACCEPTANCE=1` | `dotnet test --filter TestCategory=Catalogue` renders every screen and state of `SSH_ACCEPTANCE_EXE` (made-up sessions, each window and popup captured by its handle) to `<n>-<state>.png`; a form is shot at its top (`-a`) and scrolled to its bottom (`-b`). Every UI change is looked at through it |
 
+### Profiling the app
+
+Where the UI thread spends its time, per action, on the build VM. Kept for a
+screen that feels slow, a gate that grows, or a heavy screen before it merges
+(first used 2026-12-10, run 451: it found Settings rebuilding its window on
+every open). Numbers compare only with another run made the same way on the
+VM.
+
+1. On a throwaway branch, copy `tools/profile/AcceptanceTests.ProfileProbe.cs`
+   into `tests/Ssh.Tests/`; add or change the actions it traces (each
+   `TracedAsync(name, seconds, action)` is one trace of 20 rounds; `seconds`
+   must outlast the rounds, the test fails if they outrun it). Push it, and
+   delete the branch afterwards; the probe never merges.
+2. Dispatch the `focus` workflow with that ref and the filter
+   `Name=Probe_profile_actions`. The VM attaches `dotnet-trace` (installed for
+   the `test` account) to the running app; the run's zip holds
+   `traces\<name>.nettrace` and the test output a median per action.
+3. On this machine (`dotnet tool install -g dotnet-trace`, Python 3):
+
+```powershell
+dotnet-trace convert <name>.nettrace --format Speedscope -o <name>.speedscope
+python -I tools\profile\uithread.py <name>.speedscope.speedscope.json 60
+python -I tools\profile\uifocus.py <name>.speedscope.speedscope.json "MainWindow.OpenSettings" "Window.Show("
+```
+
+`uithread.py` lists the UI thread's busy time (time not in `GetMessage`) by
+method, total and own; `uifocus.py` shows one method's callers and what it
+spends its time in. `dotnet-trace report <file> topN` mixes all threads, and
+most of them only wait, so it hides the UI thread.
+
+The acceptance tests set `SSH_KEY_TRACE`, which also turns on the dispatcher
+stall trace: their writes show up in a test run's profile, never in a user's.
+
 ### Hangs
 
 An unhandled exception writes the app's own report,
