@@ -1154,6 +1154,15 @@ public sealed partial class Session : IAsyncDisposable
             return null;
         }
 
+        // Count the new user before the shell opens: once the last other user
+        // releases (count 0) the connection is disposed, so a shell opened
+        // after that would sit on a connection that is going away (Task 1).
+        if (!owner.TryAdd())
+        {
+            refusal = "the connection is gone";
+            return null;
+        }
+
         var shared = new Session
         {
             _shared = owner,
@@ -1185,11 +1194,11 @@ public sealed partial class Session : IAsyncDisposable
         {
             shared._shell = shared.OpenShell(client);
             shared.StartShell(shared._shell);
-            owner.Add();
             return shared;
         }
         catch (Exception ex) when (ex is SshException or SshConnectionException or SocketException or ObjectDisposedException or InvalidOperationException or IOException)
         {
+            owner.Release();
             refusal = OneLine(ex.Message);
             return null;
         }
@@ -1214,7 +1223,11 @@ public sealed partial class Session : IAsyncDisposable
 
         // The file tab counts as a user of the connection before its channel
         // opens, so the last tab on it cannot close it under us.
-        owner.Add();
+        if (!owner.TryAdd())
+        {
+            refusal = "the connection is gone";
+            return null;
+        }
         SftpClient? browsing = null;
         try
         {
@@ -2924,6 +2937,28 @@ internal sealed class SharedClient
     public int Count => Volatile.Read(ref _count);
 
     public void Add() => Interlocked.Increment(ref _count);
+
+    /// <summary>
+    /// Counts one more user only while the connection has one left; false once
+    /// the last release is disposing it. <see cref="Add"/> is for callers that
+    /// already hold a user.
+    /// </summary>
+    public bool TryAdd()
+    {
+        while (true)
+        {
+            int count = Volatile.Read(ref _count);
+            if (count <= 0)
+            {
+                return false;
+            }
+
+            if (Interlocked.CompareExchange(ref _count, count + 1, count) == count)
+            {
+                return true;
+            }
+        }
+    }
 
     /// <summary>One session left; true when it was the last and the connection was disposed.</summary>
     public bool Release()

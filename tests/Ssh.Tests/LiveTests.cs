@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Reflection;
 using Ssh.App;
 using System.Net.Sockets;
 using System.Text;
@@ -191,6 +192,47 @@ public sealed partial class LiveTests
         {
             await second.DisposeAsync();
         }
+
+        // The race (Task 1): the last user has released, so the count is 0,
+        // but the connection is not disposed yet and still answers as
+        // connected. A new shell must be refused, never opened on a
+        // connection that is about to go.
+        (Session fresh, _) = await OpenShellAsync(ModernPort, PasswordAuth());
+        try
+        {
+            int logOffset = FixtureHost.ReadLog("modern.log").Length;
+            SetSharedUsers(fresh, 0);
+            Session? refused = fresh.OpenSharedShell(120, 40, out string? gone);
+            Assert.IsNull(refused, $"a shell opens after the last user left: {gone}");
+            Assert.AreEqual("the connection is gone", gone, "the refusal");
+            // A negative window: a shell wrongly opened would reach the
+            // server's DEBUG1 log, which lags the call that opened it.
+            await Task.Delay(250);
+            string tail = FixtureHost.ReadLog("modern.log")[logOffset..];
+            Assert.IsFalse(
+                tail.Contains("session 1: link with channel 1", StringComparison.Ordinal),
+                "the server opened a second session channel:\n" + tail);
+        }
+        finally
+        {
+            SetSharedUsers(fresh, 1);
+            await fresh.DisposeAsync();
+        }
+    }
+
+    /// <summary>
+    /// Puts a connection in the window a test cannot otherwise stand in: its
+    /// last user has released (0) but it is not disposed yet. <see cref="SharedClient.Release"/>
+    /// would dispose it, so the count is set directly; restore 1 before disposing the session.
+    /// </summary>
+    private static void SetSharedUsers(Session session, int count)
+    {
+        object owner = typeof(Session)
+            .GetField("_shared", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .GetValue(session)!;
+        owner.GetType()
+            .GetField("_count", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .SetValue(owner, count);
     }
 
     [TestMethod]
