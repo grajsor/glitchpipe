@@ -7967,7 +7967,7 @@ public sealed partial class AcceptanceTests
         // goes into the field and the question asks; it does not open it
         // (2026-12-11: the click opened the layout).
         app.SetValue("DrawerLayoutNameField", "other");
-        await AppDriver.PostClickAsync(app.MainWindowHandle, app.DrawerLayoutRow("pair")!);
+        await app.PostClickInItsWindowAsync(app.DrawerLayoutRow("pair")!);
         await AppDriver.WaitAsync(() => app.IsShown("DrawerLayoutCancel"), Short, "the replace question after the row click");
         Assert.AreEqual("replace the layout pair?", app.Text("DrawerLayoutMessage"), "the clicked layout is the one asked about");
         Assert.AreEqual("pair", app.Value("DrawerLayoutNameField"), "the click put its name in the field");

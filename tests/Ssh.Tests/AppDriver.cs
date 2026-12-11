@@ -440,6 +440,12 @@ internal sealed class AppDriver : IAsyncDisposable
         return new IntPtr(Window.Current.NativeWindowHandle);
     }
 
+    /// <summary>
+    /// A posted click on an element in whatever top-level window holds it
+    /// (the drawer and the other overlays are windows of their own).
+    /// </summary>
+    public Task PostClickInItsWindowAsync(AutomationElement element) => PostClickAsync(WindowOf(element), element);
+
     public AutomationElement? FindAnywhere(System.Windows.Automation.Condition condition)
     {
         ArgumentNullException.ThrowIfNull(condition);
