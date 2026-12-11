@@ -73,13 +73,8 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
   level of folders, and `@cert-authority` lines in `known_hosts` are ignored
   (PLAN.md 1). Moved from PLAN.md's "Next".
 
-- **A full-screen mode for RDP tabs — Done (2026-12-09).** The window covers
-  the monitor with a 520 × 28 strip; Ctrl+Alt+Break raises the control's
-  `OnRequestGoFullScreen` and, pressed again, `OnRequestLeaveFullScreen`.
-  The control's own `FullScreen` stays off: it brings the control's
-  connection bar, whose "connection information" ends the process in this
-  host. So `keys = fullScreen` still behaves as `here` (PLAN.md 3.13); giving
-  it a meaning needs another way to tell the control.
+- **`keys = fullScreen` has no meaning yet.** It still behaves as `here`
+  (PLAN.md 3.13); giving it a meaning needs another way to tell the control.
 
 ## Questions
 
@@ -103,6 +98,14 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
   unchanged, and starts over and replaces the part otherwise. A download's
   part carries the source's time, so it continues after a restart; an upload's
   part is remembered by its file tab, so it continues in the same run.
+
+- **A full-screen mode for RDP tabs** (2026-12-09). The window covers the
+  monitor with a 520 × 28 strip; Ctrl+Alt+Break raises the control's
+  `OnRequestGoFullScreen` and, pressed again, `OnRequestLeaveFullScreen`.
+  The control's own `FullScreen` stays off: it brings the control's
+  connection bar, whose "connection information" ends the process in this
+  host. So `keys = fullScreen` still behaves as `here` (PLAN.md 3.13); giving
+  it a meaning needs another way to tell the control.
 
 - **Faster file tab** (file-tab-speed, merged 2026-12-08). Small files copy
   six at a time with 64 KiB reads; a big folder builds its list once and keeps
