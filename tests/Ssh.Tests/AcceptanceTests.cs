@@ -3210,19 +3210,14 @@ public sealed partial class AcceptanceTests
         // The state changes before the window has moved back: the drawer's row
         // is clicked where it will be.
         await AppDriver.WaitAsync(() => SameRect(app.Window.Current.BoundingRectangle, before, 1), Short, "the normal window is back in place");
-        try
-        {
-            await app.OpenSavedInNewTabAsync("ssh");
-        }
-        catch (TimeoutException)
-        {
-            // Just after full screen the remote desktop's control can still hold
-            // the keyboard, so the Menu key misses the row (gate runs 375 and
-            // 407, focus run 500: no key reached the app). As a user would: close
-            // what opened, and open the row's menu again, once.
-            await app.EscapeAsync();
-            await app.OpenSavedInNewTabAsync("ssh");
-        }
+        // A double click on the row opens it in a new tab beside the connected
+        // RDP tab. Just after full screen the remote desktop's control can still
+        // hold the keyboard, so the row menu's Menu key missed it (gate runs 375
+        // and 407, focus runs 500 and 502); a mouse double click does not depend
+        // on the keyboard. Open in New Tab is Drawer_row_menu_acts's.
+        await app.ShowDrawerAsync();
+        await app.DoubleClickInPlaceAsync(app.DrawerSessionRow("ssh") ?? throw new InvalidOperationException("the ssh row is not in the drawer"));
+        await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the double click opens ssh in a new tab");
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the SSH tab connects");
         (menu, _, _) = await TabMenuAsync(app);
         AutomationElement? sshItem = app.Find("TabMenuFullScreen");
