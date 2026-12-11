@@ -3143,13 +3143,13 @@ public sealed partial class AcceptanceTests
         app.BringToFront();
         await AppDriver.PauseAsync(300);
 
+        await WaitRdpReadyAsync(app, "the first menu");
         (IntPtr menu, _, _) = await TabMenuAsync(app);
         AutomationElement normalItem = await app.WaitMenuItemAsync("Full Screen", Short);
         Assert.IsFalse(normalItem.Current.IsOffscreen, "a connected RDP tab offers Full Screen");
         await CloseTabMenuAsync(app, menu);
 
-        (menu, _, _) = await TabMenuAsync(app);
-        AppDriver.Click(await app.WaitMenuItemAsync("Full Screen", Short));
+        menu = await ClickFullScreenAsync(app);
         await AppDriver.WaitAsync(() => SameRect(app.Window.Current.BoundingRectangle, monitor, 1), TimeSpan.FromSeconds(15), "the window covers the monitor");
 
         Assert.IsFalse(app.IsShown("DrawerButton"), "the header is gone");
@@ -3194,8 +3194,7 @@ public sealed partial class AcceptanceTests
             () => ((WindowPattern)app.Window.GetCurrentPattern(WindowPattern.Pattern)).Current.WindowVisualState == WindowVisualState.Maximized,
             Short,
             "the window is maximised");
-        (menu, _, _) = await TabMenuAsync(app);
-        AppDriver.Click(await app.WaitMenuItemAsync("Full Screen", Short));
+        menu = await ClickFullScreenAsync(app);
         await AppDriver.WaitAsync(() => SameRect(app.Window.Current.BoundingRectangle, monitor, 1), TimeSpan.FromSeconds(15), "maximised, then full screen");
         app.Invoke("RdpExitFullScreen");
         await AppDriver.WaitAsync(
@@ -3236,8 +3235,7 @@ public sealed partial class AcceptanceTests
             () => ((WindowPattern)app.Window.GetCurrentPattern(WindowPattern.Pattern)).Current.WindowVisualState == WindowVisualState.Maximized,
             Short,
             "maximised before the last full screen");
-        (menu, _, _) = await TabMenuAsync(app);
-        AppDriver.Click(await app.WaitMenuItemAsync("Full Screen", Short));
+        menu = await ClickFullScreenAsync(app);
         await AppDriver.WaitAsync(() => SameRect(app.Window.Current.BoundingRectangle, monitor, 1), TimeSpan.FromSeconds(15), "full screen for the close");
         await AppDriver.WaitAsync(
             () => SameRect(app.Get("RdpSurface").Current.BoundingRectangle, monitor, 1),
@@ -3289,8 +3287,7 @@ public sealed partial class AcceptanceTests
 
         Rect before = app.Window.Current.BoundingRectangle;
         Rect monitor = MonitorPixels(app);
-        (IntPtr menu, _, _) = await TabMenuAsync(app);
-        AppDriver.Click(await app.WaitMenuItemAsync("Full Screen", Short));
+        IntPtr menu = await ClickFullScreenAsync(app);
         await AppDriver.WaitAsync(() => SameRect(app.Window.Current.BoundingRectangle, monitor, 1), TimeSpan.FromSeconds(15), "the window covers the monitor");
 
         ((WindowPattern)app.Window.GetCurrentPattern(WindowPattern.Pattern)).SetWindowVisualState(WindowVisualState.Minimized);
@@ -3299,8 +3296,7 @@ public sealed partial class AcceptanceTests
         Assert.IsTrue(app.IsShown("DrawerButton"), "the header is back after minimising");
         Assert.IsTrue(app.IsShown("StatusLine"), "the status line is back after minimising");
 
-        (menu, _, _) = await TabMenuAsync(app);
-        AppDriver.Click(await app.WaitMenuItemAsync("Full Screen", Short));
+        menu = await ClickFullScreenAsync(app);
         await AppDriver.WaitAsync(() => SameRect(app.Window.Current.BoundingRectangle, monitor, 1), TimeSpan.FromSeconds(15), "full screen again");
 
         var watch = Stopwatch.StartNew();
@@ -4510,6 +4506,39 @@ public sealed partial class AcceptanceTests
     }
 
     /// <summary>The window's tab menu, opened from its header button.</summary>
+    /// <summary>
+    /// The tab menu shows Full Screen only while the RDP tab is connected when
+    /// it opens. A resize (maximising) makes the fixture's server reconnect a
+    /// moment later, so the menu may open in that moment without the item
+    /// (full gate 499: the VM's trace shows the menu opening ~1 s after the
+    /// maximise). The menu opens once the RDP pill says "on"; a menu without
+    /// the item is closed and opened again once the tab is back, as a user
+    /// would, and a second miss fails with what the menu had.
+    /// </summary>
+    private static async Task WaitRdpReadyAsync(AppDriver app, string what) =>
+        await AppDriver.WaitAsync(
+            () => app.Pills()[0].Current.ItemStatus == "on",
+            TimeSpan.FromSeconds(30),
+            $"the RDP tab connected, with the keyboard, before {what}");
+
+    private static async Task<IntPtr> ClickFullScreenAsync(AppDriver app)
+    {
+        await WaitRdpReadyAsync(app, "Full Screen");
+        (IntPtr menu, _, string[] items) = await TabMenuAsync(app);
+        if (!items.Contains("Full Screen"))
+        {
+            string first = $"[{string.Join(" | ", items)}], pill '{app.Pills()[0].Current.ItemStatus}'";
+            await CloseTabMenuAsync(app, menu);
+            await AppDriver.PauseAsync(1000); // the resize's reconnect starts a moment later: let it begin
+            await WaitRdpReadyAsync(app, "Full Screen, again");
+            (menu, _, items) = await TabMenuAsync(app);
+            Assert.IsTrue(items.Contains("Full Screen"), $"the tab menu offers Full Screen once the RDP tab is back: first {first}, then [{string.Join(" | ", items)}], pill '{app.Pills()[0].Current.ItemStatus}'");
+        }
+
+        AppDriver.Click(await app.WaitMenuItemAsync("Full Screen", Short));
+        return menu;
+    }
+
     private static async Task<(IntPtr Handle, AutomationElement Root, string[] Items)> TabMenuAsync(AppDriver app)
     {
         IntPtr[] before = app.TopLevelWindows();
