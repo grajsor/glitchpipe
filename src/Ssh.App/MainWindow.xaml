@@ -271,7 +271,7 @@
         <Popup x:Name="ArrangePopup"
                Placement="Relative"
                PlacementTarget="{Binding ElementName=TabMenuButton}"
-               StaysOpen="True"
+               StaysOpen="False"
                AllowsTransparency="True"
                PopupAnimation="None"
                HorizontalOffset="0"
@@ -486,11 +486,12 @@
                  a terminal or RDP window never changes parent. The panel puts
                  each group's front tab where the layout says. -->
             <local:TabGroupsPanel x:Name="TabHostsGrid" />
-            <!-- Each group below the first has its 32 px strip (and the
-                 dividers between groups) here, over the tab surfaces. -->
-            <Canvas x:Name="GroupStripsLayer"
-                    ClipToBounds="True"
-                    Background="{StaticResource Bg}" />
+            <!-- A group below the top row has its 32 px strip here, and the
+                 dividers between groups are here, over the tab surfaces. No
+                 background: the layer covers the whole area, and a file tab's
+                 list under it must show and take clicks; the gaps between
+                 groups show the window's Bg. -->
+            <Canvas x:Name="GroupStripsLayer" ClipToBounds="True" />
             <Grid x:Name="EmptyState"
                   HorizontalAlignment="Center"
                   VerticalAlignment="Center"

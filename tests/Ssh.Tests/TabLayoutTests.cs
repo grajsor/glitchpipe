@@ -131,6 +131,16 @@ public sealed class TabLayoutTests
         AssertTabs(["b"], layout.Groups[1]);
         AssertTabs(["c", "d", "e"], layout.Groups[2]);
         Assert.AreEqual("c", layout.Groups[2].Front, "the first extra tab fronts the last slot");
+
+        // A shape with an unmade slot, and a closed column, leave no blank space:
+        // the shares that are left fill the area.
+        Size area = new(1000, 600);
+        layout.Apply(LayoutPreset.ThreeColumns, ["a", "b"], "a");
+        Assert.AreEqual(497, layout.Arrange(area)[layout.GroupOf("b")].Width, Delta, "two tabs in three columns fill the width");
+        layout.Apply(LayoutPreset.ThreeColumns, ["a", "b", "c"], "a");
+        layout.Remove("b");
+        Assert.AreEqual(503, layout.Arrange(area)[layout.GroupOf("c")].X, Delta, "a closed column's share goes to the others");
+        Assert.AreEqual(497, layout.Arrange(area)[layout.GroupOf("c")].Width, Delta, "the columns left fill the width");
     }
 
     [TestMethod]
@@ -153,6 +163,20 @@ public sealed class TabLayoutTests
         Assert.AreEqual(b, layout.Neighbour(a, DropSide.Right, area), "right of a is b");
         Assert.AreEqual(a, layout.Neighbour(c, DropSide.Left, area), "left of c is a");
         Assert.IsNull(layout.Neighbour(a, DropSide.Left, area), "nothing is left of a");
+
+        // The nearest group wins over a farther one that shares more edge.
+        TabLayout<string> four = LayoutOf("p", "q", "r", "s");
+        four.SplitOff("s", four.Groups[0], DropSide.Right);
+        four.SplitOff("q", four.GroupOf("p"), DropSide.Right);
+        four.SplitOff("r", four.GroupOf("q"), DropSide.Bottom);
+        Assert.AreEqual(four.GroupOf("q"), four.Neighbour(four.GroupOf("p"), DropSide.Right, area), "right of p is the stacked pair, not s beyond it");
+
+        // A divider whose sides are both under the minimum (a window made
+        // smaller) does not move, and does not fail.
+        TabLayout<string> narrow = LayoutOf("x", "y");
+        narrow.SplitOff("y", narrow.Groups[0], DropSide.Right);
+        Size small = new(300, 600);
+        Assert.AreEqual(0, narrow.DragDivider(narrow.Dividers(small)[0], 50, small), Delta, "a divider between two too-small groups stays");
 
         LayoutDivider between = layout.Dividers(area).Single(divider => divider.Direction == SplitDirection.Columns);
         Assert.AreEqual(497, between.Bounds.Left, Delta, "the divider sits in the gap between the columns");

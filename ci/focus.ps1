@@ -4,7 +4,7 @@
 # unlocked console session. Never the full gate (that is CI's, TOOLING.md "CI").
 #
 #   .\ci\focus.ps1 -Install                      # once, and after changing ci\vm-focus.ps1
-#   .\ci\focus.ps1 -Ref ui-redo -Filter "FullyQualifiedName~Ssh.Tests.LayoutTests." [-Catalogue]
+#   .\ci\focus.ps1 -Ref ui-redo -Filter "FullyQualifiedName~Ssh.Tests.LayoutTests." [-Catalogue] [-WindowsRdp]
 #
 # The ref must be pushed. It refuses to start while shh-gate or shh-focus runs,
 # waits for the verdict (at most 30 minutes), and unpacks the run's zip (log,
@@ -15,6 +15,8 @@ param(
     [Parameter(ParameterSetName = 'Run', Mandatory)][string]$Ref,
     [Parameter(ParameterSetName = 'Run', Mandatory)][string]$Filter,
     [Parameter(ParameterSetName = 'Run')][switch]$Catalogue,
+    # Also allow the real-Windows RDP tests (TestCategory=WindowsRdp), as the workflow's windows_rdp.
+    [Parameter(ParameterSetName = 'Run')][switch]$WindowsRdp,
     [Parameter(ParameterSetName = 'Run')][string]$Out
 )
 
@@ -56,7 +58,7 @@ $busy = Invoke-Vm "(Get-ScheduledTask -TaskName shh-gate).State; (Get-ScheduledT
 if ($busy -contains 'Running') { throw "the build VM is busy (shh-gate or shh-focus is running): $($busy -join ', ')" }
 
 $id = 'f' + (Get-Date -Format 'yyyyMMddHHmmss')
-$request = ConvertTo-Base64 (@{ id = $id; ref = $Ref; filter = $Filter; catalogue = [bool]$Catalogue } | ConvertTo-Json -Compress)
+$request = ConvertTo-Base64 (@{ id = $id; ref = $Ref; filter = $Filter; catalogue = [bool]$Catalogue; windowsRdp = [bool]$WindowsRdp } | ConvertTo-Json -Compress)
 Invoke-Vm "[IO.File]::WriteAllBytes('C:\Users\test\focus-request.json', [Convert]::FromBase64String('$request')); Start-ScheduledTask -TaskName shh-focus" | Out-Null
 Write-Host "focus $id started on the build VM: $Ref, $Filter"
 

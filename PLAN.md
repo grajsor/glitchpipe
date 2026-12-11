@@ -532,7 +532,8 @@ group — then the layout is restored, then the recorded keyboard tab is
 selected, and only then do the connections start, together. Each terminal is
 prepared while its tab is selected, as above, and an entry that can no longer
 open (a deleted session) leaves its place empty. Typed targets come back as
-their prefilled forms. With the setting off the file is still kept but not
+their prefilled forms. A crash's reopen (setting off) brings its tabs back as
+one strip, without the layout. With the setting off the file is still kept but not
 read.
 
 Every `ConnectionInfo` the app makes sets SSH.NET's `MaxSessions` to 100: its
@@ -1957,7 +1958,8 @@ the defaults; a bad one, as above.
     takes the group with it and its neighbour takes the space; a split left
     with one child is replaced by it. If the closed tab had the keyboard, the
     keyboard goes to its group's next front tab, else to the front tab of the
-    group that took its place.
+    group that took its place; a tab closed in another group leaves the
+    keyboard where it is.
   - **Shown is watched:** a shown tab gets no new-output or bell mark, and
     becoming shown clears them (`IsShown` replaces `IsActive` in
     `ResetActivity`, the output and bell paths and `ShowsBellMark`). A shown
@@ -1965,9 +1967,11 @@ the defaults; a bad one, as above.
     keyboard (`IsActive`), with `asks` on the pill.
   - **Dragging.** A pill dragged along its strip reorders as today. Once the
     pointer is more than the strip's height away, the drag becomes a group
-    drop: over a group, `TabLayout<TTab>.DropZone` names the target — the
-    middle or the strip is a drop into that group (in its strip: the slot under
-    the pointer, else the strip's end), a side is half of the group when the
+    drop (also once it is that far past either end of its strip, as the title
+    bar's segments sit side by side): over any group's strip, the title bar's
+    segments included, it is a drop into that group at the slot under the
+    pointer; over a group, `TabLayout<TTab>.DropZone` names the target — the
+    middle is a drop at the group's strip end, a side is half of the group when the
     layout's minimum allows it, and a side that would go under the minimum
     shows nothing. The landing place is drawn over the window in a `Popup` of
     its own (`Acc` at 0.2 with a 1 px `Acc` border, no radius); releasing moves
@@ -1978,15 +1982,16 @@ the defaults; a bad one, as above.
     drag ends (its own 300 ms resize debounce), and a double-click on a
     divider equalizes its two sides.
   - **The title bar holds the top row's tabs.** Its strip area is cut into one
-    segment per group in the top row, each spanning its group's x-range (window
-    coordinates) minus 4 px at its right; the right-most segment ends before
+    segment per group in the top row, each taking its group's share of the
+    content's width laid over the bar's usable width (the bar is narrower: the
+    mark and the caption buttons), minus 4 px at its right; the right-most segment ends before
     `+`, `▾` and the join button, which stay fixed at the bar's right end in
     that order. Each segment scrolls its own pills with its own `‹ ›` and
     sizes its own pill titles (`TabStripLayout.TitleWidth` per strip); a group
     lower down has a 32 px strip at the top of its rectangle, with the same
     look and its own `‹ ›`. A group's rectangle in the content area has no
-    strip row while its strip is in the title bar. The first strip keeps
-    `TabStrip`, `TabStripScroller`, `TabScrollLeft` and `TabScrollRight`; the
+    strip row while its strip is in the title bar. The first group's strip keeps
+    `TabStrip` (now the scroller itself), `TabScrollLeft` and `TabScrollRight`; the
     others are `GroupTabStrip` (`group 2 tabs`, … in reading order) with
     `GroupScrollLeft` and `GroupScrollRight`; dividers are `GroupDivider`. The
     tab menu's `Join All Tabs` is `TabMenuJoin`, the title bar's button

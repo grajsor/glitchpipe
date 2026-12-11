@@ -415,8 +415,7 @@ public partial class MainWindow : Window, ITabDragSink
         int retried = 0;
         foreach (GroupStrip strip in AllStrips())
         {
-            double width = strip.TitleBar ? Math.Max(0, strip.Width) : Math.Max(0, strip.Width);
-            if (LayoutStrip(strip, width) == StripFit.NotYet)
+            if (LayoutStrip(strip, Math.Max(0, strip.Width)) == StripFit.NotYet)
             {
                 retried++;
             }
@@ -453,9 +452,8 @@ public partial class MainWindow : Window, ITabDragSink
         // both arrow states, so the arrows' own visibility cannot change the
         // decision that shows them (VM run 265: the two states each chose the
         // other and the strip re-laid itself out ~100 times a second).
-        bool arrowShown = strip.Left.Visibility == Visibility.Visible;
         double arrowSpace = strip.Left.Width + strip.Right.Width;
-        double withoutArrows = Math.Max(0, arrowShown ? available : available);
+        double withoutArrows = available;
 
         var chrome = new List<double>(strip.Infos.Count);
         foreach (TabInfo info in strip.Infos)
@@ -718,21 +716,12 @@ public partial class MainWindow : Window, ITabDragSink
             opens.Add((record, session));
         }
 
-        // A crash's reopen adds its tabs to the startup ones, as it always did.
-        if (_reopenAfterCrash is not null)
+        // A connect-at-startup session that is not in the record joins at the end.
+        foreach (SavedSession session in startup)
         {
-            List<(LastTab, SavedSession?)> merged = [.. startup.Select(session => (LastTab.OfSession(session.Name), (SavedSession?)session))];
-            merged.AddRange(opens);
-            opens = merged;
-        }
-        else
-        {
-            foreach (SavedSession session in startup)
+            if (!opens.Exists(open => string.Equals(open.Record.Session, session.Name, StringComparison.OrdinalIgnoreCase)))
             {
-                if (!opens.Exists(open => string.Equals(open.Record.Session, session.Name, StringComparison.OrdinalIgnoreCase)))
-                {
-                    opens.Add((LastTab.OfSession(session.Name), session));
-                }
+                opens.Add((LastTab.OfSession(session.Name), session));
             }
         }
 
@@ -760,7 +749,8 @@ public partial class MainWindow : Window, ITabDragSink
 
                 if (original is null)
                 {
-                    continue; // its original could not open: no place to share from
+                    tabsByIndex.Add(null); // its original could not open: no place to share from
+                    continue;
                 }
 
                 if (AddTab() is { } copy)
@@ -819,7 +809,9 @@ public partial class MainWindow : Window, ITabDragSink
             return;
         }
 
-        if (recorded.Layout is not null)
+        // The recorded groups, when the record's tabs are the whole window (a
+        // command line's tabs opened first keep the one strip they are in).
+        if (recorded.Layout is not null && created == 0)
         {
             Layout = TabLayout<IAppTab>.FromRecord(recorded.Layout, tabsByIndex);
             SyncGroups();
@@ -1037,7 +1029,13 @@ public partial class MainWindow : Window, ITabDragSink
         /// <summary>The width the strip is given in this pass.</summary>
         public double Width { get; set; }
 
-        public bool IsFirst { get; init; }
+        public required TabStripDrag Drag { get; init; }
+
+        /// <summary>True while the strip is the first group's (it carries <c>TabStrip</c>).</summary>
+        public bool IsFirst { get; set; }
+
+        /// <summary>The group's number in reading order, as its name says.</summary>
+        public int Number { get; set; }
     }
 
     private SessionView? AddTab(bool focusTarget = false, bool launcher = false)
@@ -1165,76 +1163,46 @@ public partial class MainWindow : Window, ITabDragSink
             return;
         }
 
+        // The layout names tabs by their place in the record, so only a tab
+        // that is recorded has one: a file tab, or a form with nothing typed,
+        // is left out, and a leaf left with nothing is dropped on reading.
         List<LastTab> records = [];
+        Dictionary<IAppTab, int> recorded = [];
         foreach (TabGroup<IAppTab> group in Layout.Groups)
         {
             foreach (IAppTab tab in group.Tabs)
             {
-                if (tab is not SessionView view)
+                if (tab is SessionView view && RecordOf(view) is { } record)
                 {
-                    continue;
-                }
-
-                string name = view.RecordSessionName;
-                if (name.Length > 0)
-                {
-                    records.Add(LastTab.OfSession(name));
-                    continue;
-                }
-
-                // A Duplicate's second shell is recorded, marked, right where it
-                // sits: it comes back sharing its original's connection.
-                if (view.IsSharedShell && view.LinkedSessionName is { Length: > 0 } shared)
-                {
-                    records.Add(LastTab.OfSession(shared) with { Duplicate = true });
-                    continue;
-                }
-
-                string target = view.RecordTarget;
-                if (target.Length > 0)
-                {
-                    records.Add(LastTab.OfTarget(target, view.RecordRdp));
+                    recorded[tab] = records.Count;
+                    records.Add(record);
                 }
             }
         }
 
-        LastTabs.WriteLater(new LastTabsFile(records, Layout.ToRecord(TabIndexOf), KeyboardIndex()));
+        int? keyboard = _active is not null && recorded.TryGetValue(_active, out int at) ? at : null;
+        LastTabs.WriteLater(new LastTabsFile(
+            records,
+            Layout.ToRecord(tab => recorded.TryGetValue(tab, out int index) ? index : -1),
+            keyboard));
 
-        int TabIndexOf(IAppTab tab)
+        static LastTab? RecordOf(SessionView view)
         {
-            // A file tab is not recorded, and a leaf that held only file tabs is
-            // dropped when the record is read back.
-            int index = 0;
-            foreach (TabGroup<IAppTab> group in Layout.Groups)
+            string name = view.RecordSessionName;
+            if (name.Length > 0)
             {
-                foreach (IAppTab candidate in group.Tabs)
-                {
-                    if (candidate is not SessionView)
-                    {
-                        continue;
-                    }
-
-                    if (ReferenceEquals(candidate, tab))
-                    {
-                        return index;
-                    }
-
-                    index++;
-                }
+                return LastTab.OfSession(name);
             }
 
-            return -1;
-        }
-
-        int? KeyboardIndex()
-        {
-            if (_active is null)
+            // A Duplicate's second shell is recorded, marked, right where it
+            // sits: it comes back sharing its original's connection.
+            if (view.IsSharedShell && view.LinkedSessionName is { Length: > 0 } shared)
             {
-                return null;
+                return LastTab.OfSession(shared) with { Duplicate = true };
             }
 
-            int index = TabIndexOf(_active);
-            return index >= 0 ? index : null;
+            string target = view.RecordTarget;
+            return target.Length > 0 ? LastTab.OfTarget(target, view.RecordRdp) : null;
         }
     }
 
@@ -1673,13 +1641,6 @@ public partial class MainWindow : Window, ITabDragSink
     }
 
     /// <summary>
-    /// The title bar's strip is group 1's, so its drags reorder group 1 (PLAN.md
-    /// 7); <c>Ctrl+Tab</c> and <c>Alt+1…9</c> go by the keyboard group. The
-    /// active tab stays active, and only the order changes.
-    /// </summary>
-    private void MoveTab(int from, int to) => MoveWithinGroup(Layout.Groups[0], from, to);
-
-    /// <summary>
     /// Closes a tab, asking first when it asks. The last tab is replaced by a
     /// fresh one (<see cref="RemoveTab"/>): only the window's own close quits
     /// the app, as in SecureCRT.
@@ -1715,6 +1676,8 @@ public partial class MainWindow : Window, ITabDragSink
         bool hadKeyboard = ReferenceEquals(view, _active);
         TabGroup<IAppTab>? group = TryGroupOf(view);
         int groupIndex = group is null ? 0 : GroupNumber(group) - 1;
+        int slot = group?.IndexOf(view) ?? -1;
+        bool keyboardGroup = _active is not null && group is not null && ReferenceEquals(TryGroupOf(_active), group);
         Tabs.Remove(view);
         TabInfo? info = _infos.TryGetValue(view, out TabInfo? known) ? known : null;
         if (info is not null)
@@ -1764,7 +1727,16 @@ public partial class MainWindow : Window, ITabDragSink
             return;
         }
 
-        SelectTab(Tabs[Math.Min(index, Tabs.Count - 1)]);
+        // A tab of the keyboard's own group: its neighbour is selected, as
+        // closing a background tab always did. A tab of another group leaves
+        // the keyboard where it is (PLAN.md 7).
+        if (keyboardGroup && group is { Tabs.Count: > 0 } same && slot >= 0)
+        {
+            SelectTab(same.Tabs[Math.Min(slot, same.Tabs.Count - 1)]);
+            return;
+        }
+
+        SelectTab(_active is { } active && Tabs.Contains(active) ? active : Tabs[Math.Min(index, Tabs.Count - 1)]);
     }
 
     // --------------------------------------------------------------- groups
@@ -1804,6 +1776,10 @@ public partial class MainWindow : Window, ITabDragSink
     /// <summary>What a split or a drop measures against: the content area's size.</summary>
     internal Size ContentSize => new(Math.Max(0, TabHostsGrid.ActualWidth), Math.Max(0, TabHostsGrid.ActualHeight));
 
+    /// <summary>The strip scroller a pill sits in.</summary>
+    private ScrollViewer? ScrollerOf(FrameworkElement pill) =>
+        _strips.Values.FirstOrDefault(strip => strip.Items.IsAncestorOf(pill))?.Scroller;
+
     /// <summary>The pill of a tab, in whatever strip it lives in (PLAN.md 7).</summary>
     internal FrameworkElement? PillOf(IAppTab view)
     {
@@ -1820,46 +1796,23 @@ public partial class MainWindow : Window, ITabDragSink
     }
 
     /// <summary>
-    /// Keeps one strip per group: group 1's tabs are <see cref="TabInfos"/>
-    /// (the strip that was the title bar before groups), every other group has
-    /// a strip and collection of its own. A strip is created once and reused;
-    /// a group that is gone takes its strip with it.
+    /// Keeps one strip per group, each with its own list of pills (every tab
+    /// stays in <see cref="TabInfos"/>, whatever its group). A strip is created
+    /// once and reused; a group that is gone takes its strip with it, and the
+    /// first group's strip carries the ids the single strip always had.
     /// </summary>
     private void SyncGroups()
     {
-        TabGroup<IAppTab> first = Layout.Groups[0];
-        for (int i = 0; i < first.Tabs.Count; i++)
+        for (int index = 0; index < Layout.Groups.Count; index++)
         {
-            TabInfo info = InfoOf(first.Tabs[i]);
-            int at = TabInfos.IndexOf(info);
-            if (at < 0)
-            {
-                TabInfos.Insert(i, info);
-            }
-            else if (at != i)
-            {
-                TabInfos.Move(at, i);
-            }
-        }
-
-        while (TabInfos.Count > first.Tabs.Count)
-        {
-            TabInfos.RemoveAt(TabInfos.Count - 1);
-        }
-
-        if (!_strips.TryGetValue(first, out GroupStrip? firstStrip))
-        {
-            firstStrip = BuildStrip(first, isFirst: true);
-            _strips[first] = firstStrip;
-        }
-
-        foreach (TabGroup<IAppTab> group in Layout.Groups.Skip(1).ToList())
-        {
+            TabGroup<IAppTab> group = Layout.Groups[index];
             if (!_strips.TryGetValue(group, out GroupStrip? strip))
             {
-                strip = BuildStrip(group, isFirst: false);
+                strip = BuildStrip(group);
                 _strips[group] = strip;
             }
+
+            NameStrip(strip, index);
         }
 
         foreach ((TabGroup<IAppTab> group, GroupStrip strip) in _strips.ToList())
@@ -1892,17 +1845,39 @@ public partial class MainWindow : Window, ITabDragSink
         }
     }
 
-    /// <summary>Takes a strip out of whichever layer it is in.</summary>
+    /// <summary>Takes a strip out of whichever layer it is in, and lets go of its pills and its drag.</summary>
     private void Detach(GroupStrip strip)
     {
         TitleStripsLayer.Children.Remove(strip.Container);
         GroupStripsLayer.Children.Remove(strip.Container);
+        strip.Items.ItemsSource = null;
+        _ = _drags.Remove(strip.Drag);
+    }
+
+    /// <summary>
+    /// The first group's strip is the one the window always had: <c>TabStrip</c>
+    /// and its arrows; every other strip is <c>group n tabs</c> in reading order.
+    /// </summary>
+    private static void NameStrip(GroupStrip strip, int index)
+    {
+        bool first = index == 0;
+        if (strip.IsFirst == first && strip.Number == index + 1)
+        {
+            return;
+        }
+
+        strip.IsFirst = first;
+        strip.Number = index + 1;
+        AutomationProperties.SetAutomationId(strip.Scroller, first ? "TabStrip" : "GroupTabStrip");
+        AutomationProperties.SetName(strip.Scroller, first ? "tab strip" : $"group {index + 1} tabs");
+        AutomationProperties.SetAutomationId(strip.Left, first ? "TabScrollLeft" : "GroupScrollLeft");
+        AutomationProperties.SetAutomationId(strip.Right, first ? "TabScrollRight" : "GroupScrollRight");
     }
 
     /// <summary>One group's strip: its pills, its scroller, its own ‹ › arrows and its 1 px bottom edge.</summary>
-    private GroupStrip BuildStrip(TabGroup<IAppTab> group, bool isFirst)
+    private GroupStrip BuildStrip(TabGroup<IAppTab> group)
     {
-        ObservableCollection<TabInfo> infos = isFirst ? TabInfos : new ObservableCollection<TabInfo>(group.Tabs.Select(InfoOf));
+        ObservableCollection<TabInfo> infos = new(group.Tabs.Select(InfoOf));
         var items = new ItemsControl
         {
             ItemsSource = infos,
@@ -1921,27 +1896,12 @@ public partial class MainWindow : Window, ITabDragSink
             VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
             Content = items,
         };
-        int number = GroupNumber(group);
-        AutomationProperties.SetAutomationId(scroller, isFirst ? "TabStrip" : "GroupTabStrip");
-        AutomationProperties.SetName(scroller, isFirst ? "tab strip" : $"group {number} tabs");
         scroller.PreviewMouseWheel += StripWheel;
 
-        var left = new Button { Style = (Style)FindResource("HeaderButton"), Width = 24, Visibility = Visibility.Collapsed };
-        left.Content = new System.Windows.Shapes.Path
-        {
-            Data = Geometry.Parse("M4,0 L0,4 L4,8"),
-            StrokeThickness = 1.2,
-            Stroke = (Brush)FindResource("Dim"),
-        };
+        Button left = StripArrow("M4,0 L0,4 L4,8", "scroll the tabs left");
         left.Click += (_, _) => scroller.ScrollToHorizontalOffset(Math.Max(0, scroller.HorizontalOffset - TabScrollStep));
 
-        var right = new Button { Style = (Style)FindResource("HeaderButton"), Width = 24, Visibility = Visibility.Collapsed };
-        right.Content = new System.Windows.Shapes.Path
-        {
-            Data = Geometry.Parse("M0,0 L4,4 L0,8"),
-            StrokeThickness = 1.2,
-            Stroke = (Brush)FindResource("Dim"),
-        };
+        Button right = StripArrow("M0,0 L4,4 L0,8", "scroll the tabs right");
         right.Click += (_, _) => scroller.ScrollToHorizontalOffset(Math.Min(scroller.ScrollableWidth, scroller.HorizontalOffset + TabScrollStep));
 
         scroller.ScrollChanged += (_, _) =>
@@ -1951,8 +1911,6 @@ public partial class MainWindow : Window, ITabDragSink
             RequestQuestionCardPlacement();
         };
 
-        AutomationProperties.SetAutomationId(left, isFirst ? "TabScrollLeft" : "GroupScrollLeft");
-        AutomationProperties.SetAutomationId(right, isFirst ? "TabScrollRight" : "GroupScrollRight");
         AutomationProperties.SetName(left, "Scroll tabs left");
         AutomationProperties.SetName(right, "Scroll tabs right");
 
@@ -1976,7 +1934,8 @@ public partial class MainWindow : Window, ITabDragSink
         Grid.SetColumnSpan(edge, 3);
         grid.Children.Add(edge);
 
-        _drags.Add(new TabStripDrag(items, (from, to) => MoveWithinGroup(group, from, to), index => group.Tabs[index], this));
+        var drag = new TabStripDrag(items, (from, to) => MoveWithinGroup(group, from, to), index => group.Tabs[index], this);
+        _drags.Add(drag);
 
         return new GroupStrip
         {
@@ -1987,8 +1946,28 @@ public partial class MainWindow : Window, ITabDragSink
             Scroller = scroller,
             Left = left,
             Right = right,
-            IsFirst = isFirst,
+            Drag = drag,
         };
+    }
+
+    /// <summary>
+    /// A strip's scroll arrow, as the single strip's were: its glyph takes the
+    /// button's foreground, so the "end" dimming and the hover show (PLAN.md 7).
+    /// </summary>
+    private Button StripArrow(string glyph, string tip)
+    {
+        var path = new System.Windows.Shapes.Path { Data = Geometry.Parse(glyph), StrokeThickness = 1.2 };
+        var button = new Button
+        {
+            Style = (Style)FindResource("HeaderButton"),
+            Width = 24,
+            Visibility = Visibility.Collapsed,
+            ToolTip = tip,
+            Content = path,
+        };
+        _ = path.SetBinding(System.Windows.Shapes.Shape.StrokeProperty, new System.Windows.Data.Binding(nameof(Foreground)) { Source = button });
+        WindowChrome.SetIsHitTestVisibleInChrome(button, true);
+        return button;
     }
 
     /// <summary>
@@ -2030,7 +2009,7 @@ public partial class MainWindow : Window, ITabDragSink
             {
                 if (ReferenceEquals(tab, group.Front))
                 {
-        TabGroupsPanel.SetBounds(tab.Element, content);
+                    TabGroupsPanel.SetBounds(tab.Element, content);
                     tab.Element.Visibility = Visibility.Visible;
                 }
                 else
@@ -2045,17 +2024,12 @@ public partial class MainWindow : Window, ITabDragSink
             }
 
             strip.TitleBar = titleBar;
-            if (!strip.IsFirst)
-            {
-                AutomationProperties.SetName(strip.Scroller, $"group {index + 1} tabs");
-            }
-
             if (titleBar)
             {
-                // Over the group's own columns, 4 px short of its right edge;
-                // the right-most one ends before the fixed buttons.
                 // The group's share of the content area, laid over the bar's
-                // usable width; the last one ends before the fixed buttons.
+                // usable width (the bar is narrower than the content: the mark
+                // and the caption buttons), 4 px short of its right edge; the
+                // last one ends before the fixed buttons.
                 double usable = Math.Max(0, barWidth - buttons);
                 double share = area.Width > 0 ? rect.Width / area.Width : 1;
                 double startShare = area.Width > 0 ? rect.X / area.Width : 0;
@@ -2133,12 +2107,17 @@ public partial class MainWindow : Window, ITabDragSink
             Canvas.SetLeft(area, divider.Bounds.X);
             Canvas.SetTop(area, divider.Bounds.Y);
             area.Cursor = divider.Direction == SplitDirection.Columns ? Cursors.SizeWE : Cursors.SizeNS;
-            var line = new System.Windows.Shapes.Line
+            if (area.Children.Count == 0)
             {
-                Stroke = (Brush)FindResource("Line"),
-                StrokeThickness = 1,
-                IsHitTestVisible = false,
-            };
+                _ = area.Children.Add(new System.Windows.Shapes.Line
+                {
+                    Stroke = (Brush)FindResource("Line"),
+                    StrokeThickness = 1,
+                    IsHitTestVisible = false,
+                });
+            }
+
+            var line = (System.Windows.Shapes.Line)area.Children[0];
             if (divider.Direction == SplitDirection.Columns)
             {
                 line.X1 = line.X2 = TabLayout<IAppTab>.Gap / 2;
@@ -2150,11 +2129,6 @@ public partial class MainWindow : Window, ITabDragSink
                 line.Y1 = line.Y2 = TabLayout<IAppTab>.Gap / 2;
                 line.X1 = 0;
                 line.X2 = Math.Max(0, divider.Bounds.Width);
-            }
-
-            if (area.Children.Count == 0)
-            {
-                _ = area.Children.Add(line);
             }
         }
     }
@@ -2179,7 +2153,7 @@ public partial class MainWindow : Window, ITabDragSink
         }
 
         _dragging = divider;
-        _dividerStart = TabHostsGrid.PointFromScreen(PointToScreen(e.GetPosition(this)));
+        _dividerStart = e.GetPosition(TabHostsGrid);
         _ = area.CaptureMouse();
         e.Handled = true;
     }
@@ -2191,10 +2165,18 @@ public partial class MainWindow : Window, ITabDragSink
             return;
         }
 
-        Point now = TabHostsGrid.PointFromScreen(PointToScreen(e.GetPosition(this)));
-        double delta = divider.Direction == SplitDirection.Columns ? now.X - _dividerStart.X : now.Y - _dividerStart.Y;
-        _dividerStart = now;
-        Layout.DragDivider(divider, delta, ContentSize);
+        // Only the distance the divider moved is taken from the pointer, so past
+        // a group's minimum the pointer has to come back before it moves again.
+        Point now = e.GetPosition(TabHostsGrid);
+        bool columns = divider.Direction == SplitDirection.Columns;
+        double delta = columns ? now.X - _dividerStart.X : now.Y - _dividerStart.Y;
+        double moved = Layout.DragDivider(divider, delta, ContentSize);
+        if (moved == 0)
+        {
+            return;
+        }
+
+        _dividerStart = columns ? new Point(_dividerStart.X + moved, _dividerStart.Y) : new Point(_dividerStart.X, _dividerStart.Y + moved);
         LayoutGroups();
     }
 
@@ -2224,6 +2206,19 @@ public partial class MainWindow : Window, ITabDragSink
         ArgumentNullException.ThrowIfNull(tab);
         Point at = TabHostsGrid.PointFromScreen(screenPoint);
         IReadOnlyDictionary<TabGroup<IAppTab>, Rect> rects = Layout.Arrange(ContentSize);
+
+        // Over a strip — a top-row group's segment in the title bar too: into
+        // that group, at the slot under the pointer.
+        foreach (GroupStrip strip in AllStrips())
+        {
+            if (strip.Container.IsVisible && Contains(strip.Container, screenPoint) && rects.TryGetValue(strip.Group, out Rect over))
+            {
+                _dropTarget = (strip.Group, DropSide.Into, PillSlot(strip, tab, screenPoint));
+                ShowDropHighlight(over, DropSide.Into);
+                return true;
+            }
+        }
+
         foreach (TabGroup<IAppTab> group in Layout.Groups)
         {
             Rect rect = rects[group];
@@ -2235,7 +2230,7 @@ public partial class MainWindow : Window, ITabDragSink
             DropSide side = TabLayout<IAppTab>.DropZone(rect, at);
             if (side == DropSide.Into)
             {
-                _dropTarget = (group, side, DropIndex(group, at, rect));
+                _dropTarget = (group, side, group.Tabs.Count);
                 ShowDropHighlight(rect, side);
                 return true;
             }
@@ -2255,31 +2250,36 @@ public partial class MainWindow : Window, ITabDragSink
         return false;
     }
 
-    /// <summary>A drop in a group's strip lands at the slot under the pointer, else at the strip's end.</summary>
-    private int DropIndex(TabGroup<IAppTab> group, Point at, Rect rect)
+    private static bool Contains(FrameworkElement element, Point screenPoint)
     {
-        double stripBottom = rect.Top + TabLayout<IAppTab>.StripHeight;
-        if (at.Y > stripBottom)
-        {
-            return group.Tabs.Count;
-        }
+        Point local = element.PointFromScreen(screenPoint);
+        return local.X >= 0 && local.Y >= 0 && local.X <= element.ActualWidth && local.Y <= element.ActualHeight;
+    }
 
+    /// <summary>
+    /// The slot under the pointer in a strip: how many of its other pills lie
+    /// left of it, which is the place the tab ends up in (a reorder's reading
+    /// of <see cref="TabLayout{TTab}.Move"/>, and an insert for another group's).
+    /// </summary>
+    private static int PillSlot(GroupStrip strip, IAppTab dragged, Point screenPoint)
+    {
+        double x = strip.Items.PointFromScreen(screenPoint).X;
         int index = 0;
-        Point screen = TabHostsGrid.PointToScreen(at);
-        foreach (IAppTab tab in group.Tabs)
+        foreach (TabInfo info in strip.Infos)
         {
-            if (PillOf(tab) is { } pill)
+            if (ReferenceEquals(info.View, dragged) ||
+                strip.Items.ItemContainerGenerator.ContainerFromItem(info) is not FrameworkElement pill)
             {
-                Point corner = pill.PointToScreen(new Point(0, 0));
-                double centre = corner.X + (pill.ActualWidth / 2);
-                if (centre < screen.X)
-                {
-                    index++;
-                }
+                continue;
+            }
+
+            if (pill.TranslatePoint(new Point(pill.ActualWidth / 2, 0), strip.Items).X < x)
+            {
+                index++;
             }
         }
 
-        return Math.Min(index, group.Tabs.Count);
+        return index;
     }
 
     void ITabDragSink.Drop(IAppTab tab)
@@ -2415,12 +2415,19 @@ public partial class MainWindow : Window, ITabDragSink
 
     internal void OpenArrangePicker()
     {
-        if (Layout.Groups.Count == 0 || Layout.Groups.Sum(group => group.Tabs.Count) == 0)
+        if (Tabs.Count == 0)
         {
             return;
         }
 
-        ArrangePopup.IsOpen = true;
+        // Opened once the tab menu that asked has closed, so its closing cannot
+        // take the picker's capture; an outside click closes it, and the
+        // keyboard is on its first shape, so Escape and the arrows reach it.
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+        {
+            ArrangePopup.IsOpen = true;
+            _ = ArrangeOneStrip.Focus();
+        });
     }
 
     /// <summary>
@@ -2809,8 +2816,19 @@ public partial class MainWindow : Window, ITabDragSink
         double left;
         if (current.Tab is IAppTab view && PillOf(view) is { } pill)
         {
-            // The pill scrolls into view in its own strip; the card follows it.
-            pill.BringIntoView();
+            // The pill scrolls into view in its own strip, only when it is out
+            // of view: a scroll asks for this placement again, and the arrows
+            // must still scroll the strip while a question is open.
+            if (ScrollerOf(pill) is { } scroller)
+            {
+                double at = pill.TranslatePoint(new Point(0, 0), scroller).X;
+                if (at < -0.5 || at + pill.ActualWidth > scroller.ViewportWidth + 0.5)
+                {
+                    pill.BringIntoView();
+                    scroller.UpdateLayout();
+                }
+            }
+
             left = pill.TranslatePoint(new Point(0, 0), Root).X;
         }
         else
@@ -3072,7 +3090,7 @@ public partial class MainWindow : Window, ITabDragSink
 
         if (ended is not null)
         {
-            MoveTab(Tabs.Count - 1, Tabs.IndexOf(ended) + 1);
+            PlaceAfter(view, ended);
             RemoveTab(ended);
         }
 
@@ -3196,7 +3214,9 @@ public partial class MainWindow : Window, ITabDragSink
             ShowCancel = false,
             Source = QuestionSource.App,
             More = [new QuestionChoice("Open Folder", () => ExplorerOpener.SelectFile(report))],
-            OnYes = () => _reopenAfterCrash = recorded with { Tabs = openable },
+            // Only the tabs that can open are kept, so the layout's indexes
+            // would point past them: a crashed window's tabs come back as one strip.
+            OnYes = () => _reopenAfterCrash = new LastTabsFile(openable, null, null),
         });
     }
 
@@ -3932,15 +3952,33 @@ public partial class MainWindow : Window, ITabDragSink
     /// <summary>A Duplicate opens right after its original, in its group (PLAN.md 7).</summary>
     private void PlaceDuplicate(IAppTab copy, IAppTab original)
     {
-        if (TryGroupOf(original) is not { } group || TryGroupOf(copy) is null)
+        if (!PlaceAfter(copy, original))
         {
             return;
         }
 
-        Layout.Move(copy, group, group.IndexOf(original) + 1);
         SelectTab(copy);
         RequestStripLayout();
         RecordTabs();
+    }
+
+    /// <summary>Puts a new tab right after another, in that tab's group.</summary>
+    private bool PlaceAfter(IAppTab tab, IAppTab after)
+    {
+        if (TryGroupOf(after) is not { } group || TryGroupOf(tab) is null)
+        {
+            return false;
+        }
+
+        int at = group.IndexOf(after) + 1;
+        if (ReferenceEquals(TryGroupOf(tab), group) && group.IndexOf(tab) < at)
+        {
+            at--; // a reorder names the place the tab ends up in
+        }
+
+        Layout.Move(tab, group, at);
+        SyncGroups();
+        return true;
     }
 
     // ------------------------------------------------------------- keyboard

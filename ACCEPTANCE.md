@@ -430,7 +430,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | Item | Test |
 |---|---|
 | The layout's rules: splits and groups, reading order, a split left with one child, `Remove` of a last tab, the ready-made shapes, the rectangles and the 6 px gap, dividers stopping at the minimum, neighbours, drop zones, and the record's round trip (JSON, camelCase) with a missing index falling back to one strip | `TabLayoutTests.Groups_split_join_and_take_presets`, `Rectangles_neighbours_and_drop_zones`, `The_layout_round_trips_through_its_record` |
-| Keys make a group: the keyboard tab moves to a group of its own, both groups' front terminals are on screen and do not overlap, `Ctrl+Alt` with an arrow gives the other group the keyboard, the shown tab takes no new-output mark, sending to all tabs reaches every group, closing a group's last tab leaves no empty group and gives the keyboard to the next, and `Join All Tabs` puts them back in reading order | `Tabs_split_into_groups_and_join_again` |
+| Keys make a group: the keyboard tab moves to a group of its own, both groups' front terminals are on screen and do not overlap, `Ctrl+Alt` with an arrow gives the other group the keyboard, the shown tab takes no new-output mark, sending to all tabs reaches every group, closing a group's last tab leaves no empty group and gives the keyboard to the next, and `Join All Tabs` puts them back in reading order, and a split on group 1's left keeps each strip's own tabs | `Tabs_split_into_groups_and_join_again` |
 | A shown tab is watched: output that lands while it is the group's front, without the keyboard, raises no mark, and the output is there when it takes the keyboard | `A_background_tab_shows_new_output` |
 | A shown RDP tab keeps its login question waiting (`shown · asks`) and opens nothing; the question opens when it has the keyboard | `A_background_rdp_tab_asks_when_shown` |
 | At 900 × 520 with three groups, the top row's strips are title-bar segments and each strip brings its last pill into view with its own `‹ ›`; `+` and `▾` stay inside the window, left of the caption buttons | `Many_tabs_scroll_with_fixed_arrows` |
@@ -468,7 +468,7 @@ paths under `tests\sshd\out\` (they are not in the `~/.ssh/id_*` list). To
 keep your own `known_hosts` untouched, start the exe with
 `$env:SSH_KNOWN_HOSTS = "$env:TEMP\ssh-manual-known_hosts"`.
 
-- [ ] **Drag a tab to another group (7.12):** with two groups, drag a pill onto the other group's strip: the highlight covers that group and the tab lands at the slot under the pointer; onto the middle of a group it lands at the strip's end; onto a side the highlight covers that half and the group splits there; onto a side too small for the minimum nothing shows and the tab goes back.
+- [ ] **Drag a tab to another group (7.12):** with two groups, drag a pill onto the other group's strip (a title-bar segment too): the highlight covers that group and the tab lands at the slot under the pointer; onto the middle of a group it lands at the strip's end; onto a side the highlight covers that half and the group splits there; onto a side too small for the minimum nothing shows and the tab goes back.
 - [ ] **Escape during a drag:** the tab goes back where it was, and no group changes.
 - [ ] **A divider drag with an RDP tab beside it:** the surfaces re-fit live and the remote screen resizes once, on release.
 - [ ] **A double-click on a divider:** both sides become equal, and the tab in each keeps its own size.

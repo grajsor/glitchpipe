@@ -352,7 +352,7 @@ Catalogue: `08-tab-menu.png`, `09-pill-menu.png`, `14-ended-tab.png`.
   44 × 30 `Button.Small` buttons under `▾`, 2 px apart, each drawing its shape
   in 1 px `Dim` lines (one strip, two columns, three columns, two rows, 2 × 2,
   one big and two small), tooltip and accessible name equal to the shape's.
-  Escape or a pick closes it.
+  Escape, a pick or a click outside closes it.
 - Questions hang in a card below this row, under the pill they are about; the
   window's hangs at the right, under the caption buttons (7.10).
 

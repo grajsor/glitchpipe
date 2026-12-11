@@ -1294,9 +1294,11 @@ public sealed partial class AcceptanceTests
     /// <summary>
     /// Tab groups (design 2026-12-11, PLAN.md 7): a tab moves to a group of its
     /// own by keys, both front terminals are on screen and do not overlap, the
-    /// keyboard goes between groups, a shown tab takes no new-output mark,
-    /// sending to all tabs reaches every group's tabs, closing the last tab of
-    /// a group leaves no empty group, and Join All Tabs puts them back.
+    /// keyboard goes between groups, sending to all tabs reaches every group's
+    /// tabs, closing the last tab of a group leaves no empty group, Join All
+    /// Tabs puts them back, Arrange Tabs… spreads them, and a split on group
+    /// 1's left keeps each strip's own tabs. (A shown tab's marks are
+    /// A_background_tab_shows_new_output's.)
     /// </summary>
     [TestMethod]
     public async Task Tabs_split_into_groups_and_join_again()
@@ -1422,6 +1424,18 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.AllStrips().Length == 1, Short, "one strip again");
         Assert.AreEqual(4, app.Pills().Length, "the four tabs in the one strip");
         Assert.IsTrue(app.Pills().Any(pill => pill.Current.Name == keyboard.Current.Name && pill.Current.ItemStatus.StartsWith("on", StringComparison.Ordinal)), "the keyboard tab is on");
+
+        // A split on group 1's left: the new group is the first, and each strip
+        // shows its own group's tabs (the first strip is not the old one's list).
+        string[] joined = [.. app.Pills().Select(pill => pill.Current.Name)];
+        int on = Array.FindIndex(app.Pills(), pill => pill.Current.ItemStatus.StartsWith("on", StringComparison.Ordinal));
+        await app.ChordAsync(0x25, ctrl: true, alt: true, shift: true);
+        await WaitChordAsync(app, () => app.Find("GroupTabStrip") is not null, "a group split off on the left");
+        Assert.AreEqual(joined[on], string.Join(',', app.GroupPills(0).Select(pill => pill.Current.Name)), "the keyboard tab alone in the new left group");
+        Assert.AreEqual(
+            string.Join(',', joined.Where((_, index) => index != on)),
+            string.Join(',', app.GroupPills(1).Select(pill => pill.Current.Name)),
+            "the other tabs stay in their group, in order");
     }
 
     [TestMethod]

@@ -191,12 +191,38 @@ public sealed class TabStripDrag
         }
     }
 
-    /// <summary>True when the pointer is more than the strip's height away from it.</summary>
+    /// <summary>
+    /// True when the pointer is more than the strip's height above or below it,
+    /// or that far past either end of the part of the strip on screen: the
+    /// strips of the title bar's groups sit side by side (PLAN.md 7).
+    /// </summary>
     private bool LeavesTheStrip(MouseEventArgs e)
     {
         Point at = e.GetPosition(_strip);
         double slack = Math.Max(_strip.ActualHeight, 32);
-        return at.Y < -slack || at.Y > _strip.ActualHeight + slack;
+        if (at.Y < -slack || at.Y > _strip.ActualHeight + slack)
+        {
+            return true;
+        }
+
+        FrameworkElement shown = _viewport ??= FindViewport(_strip);
+        Point along = e.GetPosition(shown);
+        return along.X < -slack || along.X > shown.ActualWidth + slack;
+    }
+
+    private FrameworkElement? _viewport;
+
+    private static FrameworkElement FindViewport(FrameworkElement strip)
+    {
+        for (DependencyObject? node = strip; node is not null; node = VisualTreeHelper.GetParent(node))
+        {
+            if (node is ScrollViewer viewer)
+            {
+                return viewer;
+            }
+        }
+
+        return strip;
     }
 
     private void OnRelease(object sender, MouseButtonEventArgs e)

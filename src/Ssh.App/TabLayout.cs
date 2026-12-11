@@ -69,7 +69,7 @@ public sealed class TabGroup<TTab> where TTab : class
         Front ??= tab;
     }
 
-    internal void SetFront(TTab tab) => Front = tab;
+    internal void SetFront(TTab? tab) => Front = tab;
 
     /// <summary>The item if it is in this group, else -1.</summary>
     internal int IndexOf(TTab tab)
@@ -383,6 +383,11 @@ public sealed class TabLayout<TTab> where TTab : class
             }
         }
 
+        if (joined.Tabs.Count == 0)
+        {
+            return;
+        }
+
         joined.SetFront(joined.IndexOf(front) >= 0 ? front : joined.Items[0]);
         _root = new LeafNode(joined);
         Rebuild();
@@ -443,13 +448,17 @@ public sealed class TabLayout<TTab> where TTab : class
         return dividers;
     }
 
-    /// <summary>Move one divider by <paramref name="delta"/> pixels, stopping at the group minimum either side.</summary>
-    public void DragDivider(LayoutDivider divider, double delta, Size area)
+    /// <summary>
+    /// Move one divider by <paramref name="delta"/> pixels, stopping at the
+    /// group minimum either side; returns how far it moved. A side already under
+    /// the minimum (a window made smaller) may only grow.
+    /// </summary>
+    public double DragDivider(LayoutDivider divider, double delta, Size area)
     {
         ArgumentNullException.ThrowIfNull(divider);
         if (divider.Split is not SplitNode split || divider.Index < 0 || divider.Index + 1 >= split.Children.Count)
         {
-            return;
+            return 0;
         }
 
         Rect rect = RectOf(split, new Rect(0, 0, Math.Max(0, area.Width), Math.Max(0, area.Height)));
@@ -457,16 +466,19 @@ public sealed class TabLayout<TTab> where TTab : class
         double usable = extent - (Gap * (split.Children.Count - 1));
         if (usable <= 0)
         {
-            return;
+            return 0;
         }
 
         double minimum = split.Direction == SplitDirection.Columns ? MinGroupWidth : MinGroupHeight;
         int index = divider.Index;
         double first = split.Sizes[index] * usable;
         double second = split.Sizes[index + 1] * usable;
-        double moved = Math.Clamp(delta, -(first - minimum), second - minimum);
+        double lowest = Math.Min(0, -(first - minimum));
+        double highest = Math.Max(0, second - minimum);
+        double moved = Math.Clamp(delta, lowest, highest);
         split.Sizes[index] = (first + moved) / usable;
         split.Sizes[index + 1] = (second - moved) / usable;
+        return moved;
     }
 
     /// <summary>Make the two sides of <paramref name="divider"/> equal.</summary>
@@ -499,6 +511,7 @@ public sealed class TabLayout<TTab> where TTab : class
         }
 
         TabGroup<TTab>? best = null;
+        double bestDistance = double.MaxValue;
         double bestOverlap = 0;
         foreach (TabGroup<TTab> group in _groups)
         {
@@ -509,33 +522,43 @@ public sealed class TabLayout<TTab> where TTab : class
 
             Rect candidate = rects[group];
             double overlap;
-            bool beside;
+            double distance;
             switch (direction)
             {
                 case DropSide.Right:
-                    beside = candidate.Left >= source.Right - 0.001;
+                    distance = candidate.Left - source.Right;
                     overlap = Math.Min(candidate.Bottom, source.Bottom) - Math.Max(candidate.Top, source.Top);
                     break;
                 case DropSide.Left:
-                    beside = candidate.Right <= source.Left + 0.001;
+                    distance = source.Left - candidate.Right;
                     overlap = Math.Min(candidate.Bottom, source.Bottom) - Math.Max(candidate.Top, source.Top);
                     break;
                 case DropSide.Bottom:
-                    beside = candidate.Top >= source.Bottom - 0.001;
+                    distance = candidate.Top - source.Bottom;
                     overlap = Math.Min(candidate.Right, source.Right) - Math.Max(candidate.Left, source.Left);
                     break;
                 default:
-                    beside = candidate.Bottom <= source.Top + 0.001;
+                    distance = source.Top - candidate.Bottom;
                     overlap = Math.Min(candidate.Right, source.Right) - Math.Max(candidate.Left, source.Left);
                     break;
             }
 
-            if (!beside || overlap <= 0 || overlap <= bestOverlap)
+            // The nearest group on that side wins; among equally near ones,
+            // the one sharing the most edge (a split's columns are all one gap away).
+            if (distance < -0.001 || overlap <= 0)
+            {
+                continue;
+            }
+
+            bool nearer = distance < bestDistance - 0.5;
+            bool asNear = Math.Abs(distance - bestDistance) <= 0.5;
+            if (!nearer && !(asNear && overlap > bestOverlap))
             {
                 continue;
             }
 
             best = group;
+            bestDistance = distance;
             bestOverlap = overlap;
         }
 
@@ -643,7 +666,7 @@ public sealed class TabLayout<TTab> where TTab : class
             }
         }
 
-        group.SetFront(group.Items[0]);
+        group.SetFront(group.Items.Count > 0 ? group.Items[0] : null);
         _root = new LeafNode(group);
         _groups.Clear();
         _groups.Add(group);
@@ -764,6 +787,7 @@ public sealed class TabLayout<TTab> where TTab : class
 
     private void Rebuild()
     {
+        Normalize(_root);
         _groups.Clear();
         CollectGroups(_root, _groups);
         if (_groups.Count == 0)
@@ -785,6 +809,47 @@ public sealed class TabLayout<TTab> where TTab : class
         foreach (Node child in ((SplitNode)node).Children)
         {
             CollectGroups(child, into);
+        }
+    }
+
+    /// <summary>
+    /// Every split's sizes sum to one: a removed child's share goes to its
+    /// siblings in proportion, and a size that is not a positive number (a
+    /// hand-edited record) makes the split's children equal.
+    /// </summary>
+    private static void Normalize(Node node)
+    {
+        if (node is not SplitNode split)
+        {
+            return;
+        }
+
+        while (split.Sizes.Count < split.Children.Count)
+        {
+            split.Sizes.Add(1.0 / split.Children.Count);
+        }
+
+        if (split.Sizes.Count > split.Children.Count)
+        {
+            split.Sizes.RemoveRange(split.Children.Count, split.Sizes.Count - split.Children.Count);
+        }
+
+        double sum = 0;
+        bool usable = true;
+        foreach (double size in split.Sizes)
+        {
+            usable &= double.IsFinite(size) && size > 0;
+            sum += size;
+        }
+
+        for (int i = 0; i < split.Sizes.Count; i++)
+        {
+            split.Sizes[i] = usable && sum > 0 ? split.Sizes[i] / sum : 1.0 / split.Sizes.Count;
+        }
+
+        foreach (Node child in split.Children)
+        {
+            Normalize(child);
         }
     }
 

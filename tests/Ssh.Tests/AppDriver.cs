@@ -965,11 +965,11 @@ internal sealed class AppDriver : IAsyncDisposable
         }
     }
 
-    /// <summary>The pills of every group's strip, group 1 first, then reading order.</summary>
+    /// <summary>Every group's strip, group 1 first, then reading order.</summary>
     private AutomationElement[] Strips()
     {
         List<AutomationElement> strips = [];
-        if (Find("TabStrip") is { } titleRow)
+        if (FirstStrip() is { } titleRow)
         {
             strips.Add(titleRow);
         }
@@ -978,16 +978,60 @@ internal sealed class AppDriver : IAsyncDisposable
         return [.. strips];
     }
 
-    /// <summary>Every strip on screen, the first group's title-bar strip first.</summary>
+    /// <summary>
+    /// The first group's strip, kept: a whole-window search costs ~35 ms
+    /// (measured under a locked desktop) and waits ask for the pills over and
+    /// over. A strip that went (Join, a new first group) or that is now another
+    /// group's (a split on group 1's left) is looked up again.
+    /// </summary>
+    private AutomationElement? FirstStrip()
+    {
+        if (_tabStrip is { } kept)
+        {
+            try
+            {
+                if (kept.Current.AutomationId == "TabStrip")
+                {
+                    return kept;
+                }
+            }
+            catch (ElementNotAvailableException)
+            {
+                // Gone with its group; look it up again.
+            }
+
+            _tabStrip = null;
+        }
+
+        try
+        {
+            return _tabStrip = Find("TabStrip");
+        }
+        catch (InvalidOperationException)
+        {
+            return null; // the window is between layouts; the caller asks again
+        }
+    }
+
+    private AutomationElement? _tabStrip;
+
+    /// <summary>Every strip on screen, the first group's strip first.</summary>
     public AutomationElement[] AllStrips() => Strips();
 
-    /// <summary>Every group strip below the first, in reading order.</summary>
+    /// <summary>
+    /// Every group strip after the first, in reading order. The strips sit in
+    /// panels that have no automation element, so they are the window's own
+    /// children: one level, not the whole tree.
+    /// </summary>
     private AutomationElement[] GroupStrips() =>
     [
-        .. Window.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "GroupTabStrip"))
+        .. Window.FindAll(TreeScope.Children, GroupStripCondition)
             .Cast<AutomationElement>()
             .OrderBy(strip => GroupNumberOf(strip))
     ];
+
+    private static readonly PropertyCondition GroupStripCondition =
+        new(AutomationElement.AutomationIdProperty, "GroupTabStrip");
 
     private static int GroupNumberOf(AutomationElement strip)
     {
@@ -1015,7 +1059,7 @@ internal sealed class AppDriver : IAsyncDisposable
     {
         if (group == 0)
         {
-            return PillsIn(Get("TabStrip"));
+            return FirstStrip() is { } first ? PillsIn(first) : [];
         }
 
         AutomationElement[] strips = GroupStrips();
