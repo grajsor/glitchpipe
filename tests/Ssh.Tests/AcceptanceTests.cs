@@ -4960,7 +4960,7 @@ public sealed partial class AcceptanceTests
         // crash, 2026-12-11).
         await term.EnterAsync();
         await AppDriver.WaitAsync(
-            () => Regex.Matches(term.Text(), "Enter passphrase for ssh-fixture:").Count >= 2,
+            () => Regex.Count(term.Text(), "Enter passphrase for ssh-fixture:") >= 2,
             Short,
             "Enter alone asks again");
         await term.TypeAsync("fixture-passphrase");
