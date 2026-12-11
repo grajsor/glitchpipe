@@ -1,7 +1,8 @@
 # PLAN.md
 
 What GlitchPipe (GLPi) is and how it behaves: the decisions every change is
-held to. The look is [DESIGNGUIDE.md](DESIGNGUIDE.md), the tests that prove
+held to. The look is [DESIGNGUIDE.md](DESIGNGUIDE.md) (the design system) and
+[SCREENS.md](SCREENS.md) (this app's screens), the tests that prove
 each item are in [ACCEPTANCE.md](ACCEPTANCE.md), how it is built and tested is
 [TOOLING.md](TOOLING.md), and ideas not planned yet are in
 [FUTURE.md](FUTURE.md). Changing what the app does means changing this file
@@ -1623,6 +1624,7 @@ under the list, puts every default back; it and `↺` write nothing until Apply
 or OK, and `Defaults` puts the keys back too. Navigation keys are not on the
 page and keep their meaning: Escape, Enter in forms, the arrows, Backspace,
 Home/End, the Page keys in the panes, Tab in forms and the command line's Tab,
+the Menu key and `Shift+F10` (a drawer row's menu),
 typing to jump to a name, Ctrl and Shift selecting rows, Alt+Up/Down moving a
 drawer row; so are the mouse's (Ctrl+wheel, right-click paste). The eight tab
 menu commands act on the active tab as its menu item does, and only when that
@@ -1965,7 +1967,9 @@ the defaults; a bad one, as above.
   counting itself). Mouse reports, focus reports and the terminal's own
   answers to a program are never relayed. Sending is off at start, and a tab
   that disconnects stops receiving until it connects again.
-  Escape closes either menu and gives the active terminal the keyboard. These
+  Escape closes either menu and gives the active terminal the keyboard.
+  Escape closes the question card, the dialog, a card or the find bar, in
+  that order of what is open. These
   keys are the Keyboard page's defaults (5): `Ctrl+Shift+T/W`,
   `Ctrl+Shift+D` to duplicate the active tab (nothing on a file tab),
   `Ctrl+Tab`, `Ctrl+Shift+Tab`, `Ctrl+Shift+PageUp/PageDown` to move the
@@ -2361,8 +2365,12 @@ drive list says `a drive cannot be copied`.
 
 ## 8. Look
 
-DESIGNGUIDE.md is the design system: sections 1–5 its rules, colour, type,
-metrics and grid, section 6 its components, section 7 its screens. In short:
+DESIGNGUIDE.md is the design system, written for any app: sections 1–5 its
+rules, colour, type, metrics and grid, section 6 its components, section 8
+interaction and accessibility, section 9 do and don't, section 10 how it is
+kept (the catalogue and layout tests are TOOLING.md's). SCREENS.md is this
+app's side of it, numbered the same: its chrome, its own components and words,
+and section 7 its screens. In short:
 dark only, monospace throughout, lowercase labels and Title Case actions,
 inline messages (no toasts), every colour a named token in `Theme.xaml`. The
 header's right cluster is the caption buttons alone; `Settings` and the saved

@@ -192,7 +192,8 @@ cd shh
 | | |
 |---|---|
 | [PLAN.md](PLAN.md) | what the app does, in detail |
-| [DESIGNGUIDE.md](DESIGNGUIDE.md) | how it looks |
+| [DESIGNGUIDE.md](DESIGNGUIDE.md) | how it looks: the design system |
+| [SCREENS.md](SCREENS.md) | the app's screens |
 | [ACCEPTANCE.md](ACCEPTANCE.md) | every behaviour and the test that proves it |
 | [TOOLING.md](TOOLING.md) | building, testing, CI and releases; how it works inside |
 | [FUTURE.md](FUTURE.md) | ideas not planned yet |

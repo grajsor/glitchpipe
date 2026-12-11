@@ -629,8 +629,8 @@ keep your own `known_hosts` untouched, start the exe with
       the tab's card to trust the certificate the app read through the tunnel,
       and Windows shows no warning after `Trust`; a changed certificate asks
       to replace it; the tunnel closes with the tab (`netstat -ano | findstr`).
-- [ ] **The look** against DESIGNGUIDE.md: header, pills and badges, the
-      connection dialog, the empty state, the drawer, the Settings dialog and the sheets, the busy line.
+- [ ] **The look** against DESIGNGUIDE.md and SCREENS.md: header, pills and
+      badges, the connection dialog, the empty state, the drawer, the Settings dialog and the sheets, the busy line.
 - [ ] **A folder copy of a real tree** of a few thousand files in each
       direction: the progress line says `file N · <size> so far · <speed>` at
       first, then `file N of M · <size> of <size> · <time> left` once the

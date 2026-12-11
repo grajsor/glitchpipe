@@ -54,7 +54,7 @@ public sealed record AppSettings
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
     };
 
-    /// <summary>The interface's monospace family (DESIGNGUIDE 3).</summary>
+    /// <summary>The interface's monospace family (DESIGNGUIDE 3, SCREENS.md 3).</summary>
     public string InterfaceFont { get; init; } = DefaultFont;
 
     /// <summary>The terminal font of every session that has none of its own.</summary>
@@ -121,7 +121,7 @@ public sealed record AppSettings
 
     /// <summary>
     /// The tab pills' title font: any installed family, not only monospace
-    /// (DESIGNGUIDE 3), so a narrow one fits more of each title.
+    /// (SCREENS.md 3), so a narrow one fits more of each title.
     /// </summary>
     public string TabFont { get; init; } = DefaultTabFont;
 

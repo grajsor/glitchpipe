@@ -418,7 +418,7 @@
             </Grid>
         </Grid>
 
-        <!-- The resize grip (DESIGNGUIDE 4, Window): the bottom-right corner is the
+        <!-- The resize grip (SCREENS.md 4, Window): the bottom-right corner is the
              system's sizing border, a bigger target than the thin edge. It sits
              over the status line's free right end; the transparent fill takes
              the hit test, the lines don't. Hidden while maximized. -->
@@ -439,7 +439,7 @@
         </local:ExposedBorder>
 
         <!-- A question hangs in this card under the pill it is about, or at the
-             window's right under the caption buttons (DESIGNGUIDE 7.10). It is
+             window's right under the caption buttons (SCREENS.md 7.10). It is
              a popup of its own, so it can hang over the native terminal, which
              WPF cannot draw on; it never covers the pills. For the system
              double-click time after it appears it ignores mouse presses. -->

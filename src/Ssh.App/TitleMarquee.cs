@@ -1,7 +1,7 @@
 namespace Ssh.App;
 
 /// <summary>
-/// Where a truncated tab title is in its hover scroll (DESIGNGUIDE.md 8): out
+/// Where a truncated tab title is in its hover scroll (PLAN.md 7): out
 /// at <see cref="Speed"/>, a pause at the end, back, a pause at the start, and
 /// around again. <see cref="OffsetAt"/> starts counting after
 /// <see cref="Delay"/>, which the caller waits for on hover.

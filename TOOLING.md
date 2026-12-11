@@ -4,7 +4,8 @@ How to work on GlitchPipe: the machines, shells and toolchain, building and
 publishing, running each kind of test, the diagnostics the app and the tests
 offer, and the release checklist. This file is the workshop, not the product:
 behaviour lives in [PLAN.md](PLAN.md), every behaviour's test in
-[ACCEPTANCE.md](ACCEPTANCE.md), the look in [DESIGNGUIDE.md](DESIGNGUIDE.md),
+[ACCEPTANCE.md](ACCEPTANCE.md), the look in [DESIGNGUIDE.md](DESIGNGUIDE.md)
+(the design system) and [SCREENS.md](SCREENS.md) (the app's screens),
 and [README.md](README.md) is for people using the app.
 
 ## Machines
@@ -420,6 +421,65 @@ timeout names any new or changed file in the target folder, the user's
 Documents and the repo's `tests\sshd\out`, plus the folder the dialog was
 showing when that could be read. `PickKeyAsync` fails unless the app shows the
 picked path.
+
+### The screen catalogue and the layout tests
+
+They keep the screens of [SCREENS.md](SCREENS.md) fixed.
+
+`Catalogue` (`TestCategory=Catalogue`) renders every screen and state of the
+published exe to PNGs, each window captured by its handle so popups are in the
+picture. It runs only with `SSH_ACCEPTANCE=1` and `SSH_CATALOGUE_OUT` set:
+
+```powershell
+$env:SSH_CATALOGUE_OUT = 'C:\path\to\shots'
+.\build.ps1 -Acceptance -Only "TestCategory=Catalogue"
+```
+
+The PNGs are scratch: keep them out of git. On the build VM, run the `focus`
+workflow with `catalogue` ticked.
+
+Every UI change in a future round ships its catalogue, and the vet looks at it.
+The current set: `01-new-form`, `02-new-advanced-a/b`, `03-ssh-edit-a/b`,
+`05-rdp-edit-a/b`, `06-settings-appearance`, `06-settings-terminal`,
+`06-settings-connections`, `06-settings-files`, `06-settings-startup`,
+`07-drawer`, `08-tab-menu`,
+`09-pill-menu`,
+`10-import`, `11-export`, `12-smallest-window-a/b`, `13-empty-state`,
+`14-ended-tab`, `15-form-forwards`, `16-forwards-editor`,
+`17-terminal-question`, `18-rdp-login`.
+
+`tests/Ssh.Tests/LayoutTests.cs` checks, through UI Automation bounding
+rectangles, what a user could lose: a button out of reach, a dialog that is
+not one, a list that will not scroll. The grid itself (value edges, field
+widths, gaps, the header's sizes) is checked by eye at each look; no test
+measures it (the user, 2026-12-10).
+
+- **`The_form_fits_the_smallest_window`** — at 900 × 520 the form does not
+  scroll sideways, `Connect` is in the dialog, the widest field ends inside
+  the form, and no field runs under the scroll bar.
+- **`The_form_is_a_dialog_over_the_window`**, **`A_new_tab_opens_the_drawer_as_a_launcher`**,
+  **`The_form_lists_its_forwards`** — the dialog is the form's only home and behaves as one.
+- **`Agent_options_hide_with_the_switch_and_grey_under_forward_agent`** — the
+  agent boxes are hidden while Settings forbids forwarding; `every key` sits one
+  box in under `forward agent`, greyed while it is off.
+- **`The_form_lists_its_forwards`**, **`Edit_forwards_opens_the_editor_in_the_dialog`**,
+  **`The_forwards_editor_keeps_its_buttons_at_the_smallest_window`** — the list,
+  the one editor and its edge at both sizes.
+- **`Settings_is_a_dialog_over_the_window`** — Settings is the same modal
+  dialog, its own id, centred, with the main window disabled.
+- **`An_ended_tab_greys_its_menu_and_the_grip_resizes`** — an ended tab's menu
+  keeps its items, greys what needs a connection and opens below the header; the
+  resize grip sizes from the corner and is gone while maximized.
+- **`Many_tabs_scroll_with_fixed_arrows`** — 16 tabs: `‹ › + ▾` in that order
+  left of the caption buttons, the arrows walk to either end (dimmed there, still enabled)
+  and none of the four moves.
+
+When a change moves a number, update the test with it in the same change; never
+widen a tolerance to make a failure pass, and never skip or mark a test
+inconclusive. A check that no machine can drive (posted input never reaches the
+Import sheet's popup, so a column drag) is not kept as a test: it is removed by
+a ruling recorded in that round's report, and the user checks it by hand at the
+next look.
 
 ### Gate timings
 

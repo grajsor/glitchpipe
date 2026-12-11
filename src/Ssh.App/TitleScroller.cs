@@ -11,7 +11,7 @@ namespace Ssh.App;
 
 /// <summary>
 /// Scrolls a truncated tab title back and forth while the pointer rests on its
-/// pill (DESIGNGUIDE.md 8). The title stays in the template's clipping box; the
+/// pill (PLAN.md 7). The title stays in the template's clipping box; the
 /// move is a translation driven by <see cref="TitleMarquee"/>. A title that
 /// fits never moves, and reduced motion leaves the tooltip in place.
 /// </summary>

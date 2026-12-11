@@ -124,8 +124,8 @@ removed.
   (a button pushed out of reach, a field clipped at the smallest window),
   and then by extending an existing one (the user, 2026-12-10).
 - **Docs and counts in step:** PLAN.md first (behaviour), DESIGNGUIDE,
-  ACCEPTANCE (rows, "By hand"), and the test count in README, ACCEPTANCE
-  "Run" and the `build.ps1` header.
+  SCREENS, ACCEPTANCE (rows, "By hand"), and the test count in README,
+  ACCEPTANCE "Run" and the `build.ps1` header.
 
 ## Dependencies
 

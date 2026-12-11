@@ -12,7 +12,7 @@ namespace Ssh.App;
 
 /// <summary>
 /// The saved sessions that slide out of the header's <c>&gt;_ ssh</c> corner
-/// (PLAN.md 4.2, DESIGNGUIDE 7.6): the folder tree, its filter, the drawer's
+/// (PLAN.md 4.2, SCREENS.md 7.6): the folder tree, its filter, the drawer's
 /// own message line and questions, and the folder actions on the saved sessions.
 /// </summary>
 public partial class SessionDrawer : UserControl

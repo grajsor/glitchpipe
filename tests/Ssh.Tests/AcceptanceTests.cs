@@ -3479,7 +3479,7 @@ public sealed partial class AcceptanceTests
         Assert.IsFalse(
             message.IntersectsWith(form),
             $"the saved message {message} overlaps the form {form} (Apply is {apply})");
-        // DESIGNGUIDE 7.5: the message line sits above the action row, under the rule.
+        // SCREENS.md 7.5: the message line sits above the action row, under the rule.
         Assert.IsTrue(
             message.Bottom <= apply.Top,
             $"the saved message {message} is not above the action row (Apply is {apply})");
@@ -9117,7 +9117,7 @@ public sealed partial class AcceptanceTests
     /// <summary>
     /// The drawer opens over the running session and closes again; neither
     /// opening nor closing it resizes the session, so the server sees no WINCH
-    /// (PLAN.md 4.2, DESIGNGUIDE 7.6).
+    /// (PLAN.md 4.2, SCREENS.md 7.6).
     /// </summary>
     [TestMethod]
     public async Task Drawer_opens_over_a_session_without_resizing_it()
@@ -10427,7 +10427,7 @@ public sealed partial class AcceptanceTests
     /// every pill stays visible, the card is below the header and inside the
     /// window, the clicked × is not inside it, and it follows the window. The
     /// window's own question hangs at the right, under the caption buttons
-    /// (DESIGNGUIDE 7.10). Needs the fixture.
+    /// (SCREENS.md 7.10). Needs the fixture.
     /// </summary>
     [TestCategory("Release")]
     [TestMethod]

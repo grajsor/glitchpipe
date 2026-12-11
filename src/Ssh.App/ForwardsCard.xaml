@@ -7,7 +7,7 @@
              Focusable="True"
              automation:AutomationProperties.Name="Forwards"
              automation:AutomationProperties.AutomationId="ForwardsCard">
-    <!-- PLAN.md 3.5, DESIGNGUIDE 6 and 7.4, UI redo design 4 and 9: the one
+    <!-- PLAN.md 3.5, DESIGNGUIDE 6, SCREENS.md 7.4, UI redo design 4 and 9: the one
          forwards editor, on a live tab or on the form's saved list. The scroller
          keeps the buttons reachable when the dialog or the overlay caps the
          card's height (the smallest window with several forwards). -->

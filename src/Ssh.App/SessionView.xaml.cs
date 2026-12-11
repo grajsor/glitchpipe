@@ -5377,7 +5377,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             }
         }
 
-        // DESIGNGUIDE: Cascadia Mono at 13 px (10 pt) unless the session or
+        // SCREENS.md 2, 3: Cascadia Mono at 13 px (10 pt) unless the session or
         // the settings say otherwise; colours are the scheme's real ANSI.
         _appliedFont = TerminalFont();
         _appliedScheme = AppSettings.Current.ColorScheme;
