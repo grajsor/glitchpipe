@@ -3216,7 +3216,10 @@ public sealed partial class AcceptanceTests
         // and 407, focus runs 500 and 502); a mouse double click does not depend
         // on the keyboard. Open in New Tab is Drawer_row_menu_acts's.
         await app.ShowDrawerAsync();
-        await app.DoubleClickInPlaceAsync(app.DrawerSessionRow("ssh") ?? throw new InvalidOperationException("the ssh row is not in the drawer"));
+        AutomationElement sshRow = app.DrawerSessionRow("ssh") ?? throw new InvalidOperationException("the ssh row is not in the drawer");
+        System.Windows.Rect rowRect = sshRow.Current.BoundingRectangle;
+        string shotBefore = AppDriver.ScreenShot("before-double-click");
+        await app.DoubleClickInPlaceAsync(sshRow);
         try
         {
             await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the double click opens ssh in a new tab");
@@ -3224,7 +3227,8 @@ public sealed partial class AcceptanceTests
         catch (TimeoutException ex)
         {
             string trace = TraceText(tracePath);
-            throw new TimeoutException($"{ex.Message}; status '{app.Text("StatusLine")}', pill '{app.Pills()[0].Current.ItemStatus}'; rdp trace tail:\n{trace[Math.Max(0, trace.Length - 4000)..]}", ex);
+            string shotAfter = AppDriver.ScreenShot("after-double-click");
+            throw new TimeoutException($"{ex.Message}; row at {rowRect}, screenshots '{shotBefore}' and '{shotAfter}'; status '{app.Text("StatusLine")}', pill '{app.Pills()[0].Current.ItemStatus}'; rdp trace tail:\n{trace[Math.Max(0, trace.Length - 4000)..]}", ex);
         }
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the SSH tab connects");
         (menu, _, _) = await TabMenuAsync(app);

@@ -1207,6 +1207,39 @@ internal sealed class AppDriver : IAsyncDisposable
     }
 
     /// <summary>
+    /// The whole primary screen as a PNG in <c>SSH_KEY_TRACE_DIR</c>, named
+    /// after the test and <paramref name="what"/>; returns the path, or a note
+    /// when the variable is unset or the capture fails. For a failure no trace
+    /// explains: what was on screen where the test clicked.
+    /// </summary>
+    public static string ScreenShot(string what)
+    {
+        if (Environment.GetEnvironmentVariable("SSH_KEY_TRACE_DIR") is not { Length: > 0 } traceDir)
+        {
+            return "(no screenshot: SSH_KEY_TRACE_DIR is not set)";
+        }
+
+        try
+        {
+            Directory.CreateDirectory(traceDir);
+            string path = Path.Combine(traceDir, $"screen-{what}-{DateTime.Now:HHmmss.fff}.png");
+            System.Drawing.Rectangle bounds = System.Windows.Forms.Screen.PrimaryScreen!.Bounds;
+            using var bitmap = new System.Drawing.Bitmap(bounds.Width, bounds.Height);
+            using (var graphics = System.Drawing.Graphics.FromImage(bitmap))
+            {
+                graphics.CopyFromScreen(bounds.Left, bounds.Top, 0, 0, bounds.Size);
+            }
+
+            bitmap.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+            return path;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ExternalException or ArgumentException)
+        {
+            return $"(no screenshot: {ex.Message})";
+        }
+    }
+
+    /// <summary>
     /// A double click at an element's centre, posted to the window under it:
     /// two presses within the double-click time, as a hand makes. Unlike the
     /// Menu key, it does not depend on which window holds the keyboard.
