@@ -428,12 +428,16 @@
                                       Style="{StaticResource FormCheck}"
                                       Content="allow agent forwarding"
                                       automation:AutomationProperties.AutomationId="AgentForwardingCheck" />
-                            <CheckBox x:Name="AskBeforeAgentSignsCheck"
-                                      Style="{StaticResource FormCheck}"
-                                      Content="ask before the forwarded agent signs"
-                                      automation:AutomationProperties.AutomationId="AskBeforeAgentSignsCheck" />
                             <TextBlock Style="{StaticResource FieldNote}"
                                        Text="a server you forward to can sign with your agent's keys" />
+                            <!-- Belongs to the switch above: indented under it, and
+                                 greyed while forwarding is off (PLAN.md 3.10). -->
+                            <CheckBox x:Name="AskBeforeAgentSignsCheck"
+                                      Style="{StaticResource FormCheck}"
+                                      Margin="164,6,0,2"
+                                      Content="ask before each signature"
+                                      IsEnabled="{Binding IsChecked, ElementName=AgentForwardingCheck}"
+                                      automation:AutomationProperties.AutomationId="AskBeforeAgentSignsCheck" />
                         </StackPanel>
 
                         <StackPanel x:Name="PageFiles"

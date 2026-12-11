@@ -687,8 +687,9 @@ agent.
   `agent forwarding is off in Settings`; a session whose own option is on
   says `agent forwarding off in settings` in `Warn` and never asks the server.
   The scope applies only when both the switch and the session option are on.
-- **Ask before it signs:** Settings → Connections' `ask before the forwarded
-  agent signs` (off by default). When on, each signature the server asks the
+- **Ask before it signs:** Settings → Connections' `ask before each
+  signature` (off by default), indented under `allow agent forwarding` and
+  greyed while that is off. When on, each signature the server asks the
   forwarded agent for shows a question in the tab: `<server> asks your agent to
   sign with <key>` (the key's comment when the agent lists it, else its
   fingerprint) with `Allow`, `Allow for this connection` and `Deny` (Cancel).
