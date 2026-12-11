@@ -7614,39 +7614,59 @@ public sealed partial class AcceptanceTests
                 Short,
                 "tabs.json lists c once it connects");
 
-            // A duplicate's second shell is not a tab of its own for the record.
+            // A Duplicate is a second shell of its session, and it is recorded
+            // as one, right where it sits (PLAN.md 3.6, the spec's "record every
+            // terminal tab"): b|a|a*|c. The old "each session once" line is
+            // replaced on purpose.
             await app.OpenContextMenuAsync(app.Pills()[1]);
             AppDriver.Click(await app.WaitMenuItemAsync("Duplicate Tab", Short));
             await AppDriver.WaitAsync(() => app.Pills().Length == 4 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the duplicate connects");
 
-            Assert.AreEqual("b|a|c", RecordedSessions(tabsPath), "the tabs left to right, each once");
+            await AppDriver.WaitAsync(
+                () => RecordedSessions(tabsPath) == "b|a|a*|c",
+                Short,
+                "the record keeps the duplicate where it sits");
+
+            // c goes into a group of its own on the right before the window closes.
+            AppDriver.Click(app.Pills().First(pill => pill.Current.Name == "c tab"));
+            await AppDriver.WaitAsync(() => app.Pills().First(pill => pill.Current.Name == "c tab").Current.ItemStatus.StartsWith("on", StringComparison.Ordinal), Short, "c has the keyboard");
+            await app.ChordAsync(0x27, ctrl: true, alt: true, shift: true);
+            await AppDriver.WaitAsync(() => app.Find("GroupTabStrip") is not null, Short, "c in a group of its own");
+            await AppDriver.WaitAsync(() => RecordedSessions(tabsPath) == "b|a|a*|c", Short, "the record after the split");
         }
 
         await using (AppDriver app = await StartAsync())
         {
             await AppDriver.WaitAsync(
-                () => app.Pills().Length == 3 && app.Pills()[2].Current.ItemStatus == "on",
+                () => app.Pills().Length == 4 && app.GroupPills(1).Length == 1,
                 Short,
-                "the last tabs came back");
-            Assert.AreEqual(3, app.Pills().Length, "the last tabs came back");
-            Assert.AreEqual("b tab", app.Pills()[0].Current.Name, "b first");
-            Assert.AreEqual("a tab", app.Pills()[1].Current.Name, "then a");
-            Assert.AreEqual("c tab", app.Pills()[2].Current.Name, "then c");
+                "the four tabs came back, c in its own group");
+            Assert.AreEqual(4, app.Pills().Length, "every terminal tab came back");
+            Assert.AreEqual("b tab,a tab,a tab", string.Join(',', app.GroupPills(0).Select(pill => pill.Current.Name)), "the first group's tabs, in order");
+            Assert.AreEqual("c tab", string.Join(',', app.GroupPills(1).Select(pill => pill.Current.Name)), "c came back in its group");
+            Assert.IsTrue(app.Pills()[3].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal), "c has the keyboard again");
             for (int index = 0; index < 3; index++)
             {
-                AppDriver.Click(app.Pills()[index]);
-                await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, $"tab {index} connects");
+                AppDriver.Click(app.GroupPills(0)[index]);
+                await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, $"group 1's tab {index} connects");
             }
+
+            // The duplicate came back as a second shell on the first a's connection.
+            AppDriver.Click(app.GroupPills(0)[2]);
+            await AppDriver.WaitAsync(
+                () => app.Text("StatusLine").Contains("shared with a", StringComparison.Ordinal),
+                TimeSpan.FromSeconds(15),
+                "the duplicate shares a's connection");
         }
 
         // Opening the recorded tabs again does not shorten the record.
         await using (AppDriver app = await StartAsync())
         {
             await AppDriver.WaitAsync(
-                () => app.Pills().Length == 3 && app.Pills()[2].Current.ItemStatus == "on",
+                () => app.Pills().Length == 4 && app.Pills()[3].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal),
                 Short,
                 "the record survives a start that reopens it");
-            Assert.AreEqual("b|a|c", RecordedSessions(Path.Combine(_directory, "tabs.json")), "a start does not shorten the record");
+            Assert.AreEqual("b|a|a*|c", RecordedSessions(Path.Combine(_directory, "tabs.json")), "a start does not shorten the record");
         }
 
         File.WriteAllText(Path.Combine(_directory, "settings.json"), JsonSerializer.Serialize(new { reopenTabs = false }));
@@ -7712,7 +7732,10 @@ public sealed partial class AcceptanceTests
         {
             using JsonDocument document = JsonDocument.Parse(File.ReadAllText(path));
             return string.Join('|', document.RootElement.GetProperty("tabs").EnumerateArray().Select(entry =>
-                entry.TryGetProperty("session", out JsonElement session) ? session.GetString()! : entry.GetProperty("target").GetString()!));
+            {
+                string name = entry.TryGetProperty("session", out JsonElement session) ? session.GetString()! : entry.GetProperty("target").GetString()!;
+                return entry.TryGetProperty("duplicate", out JsonElement duplicate) && duplicate.GetBoolean() ? name + "*" : name;
+            }));
         }
     }
 

@@ -512,17 +512,28 @@ sessions exist (else the connection dialog over the empty state). **With
 positional targets on the command line, the startup sessions are skipped**
 (3.1).
 
-**Reopen the last tabs:** `reopenTabs` (off by default) brings back the window's tabs after the startup sessions. The window writes `tabs.json`
-beside `settings.json` whenever a tab connects, is linked to a session, closes
-or moves (after the startup tabs have opened, however the app started), and
-when the window closes: each tab is `{ "session": "<name>" }` or, for a typed target,
-`{ "target": "<user@host[:port]>", "protocol": "ssh" | "rdp" }`; a file tab
-and a Duplicate's second shell are not recorded, and each session or target
-appears once. On start with the setting on, the startup sessions open as
-above, then each recorded session that is not already open, in recorded
-order, and each typed target as its prefilled form; a recorded session that
-no longer exists is skipped without a message. The right-most tab is active.
-With the setting off the file is still kept but not read.
+**Reopen the last tabs:** `reopenTabs` (off by default) brings back every
+terminal tab in its place. The window writes `tabs.json` beside
+`settings.json` whenever a tab connects, is linked to a session, closes or
+moves (after the startup tabs have opened, however the app started), and when
+the window closes: `{ "version": 2, "tabs": [...], "layout": {...},
+"keyboard": <tab index> }`. Each tab is `{ "session": "<name>" }` or, for a
+typed target, `{ "target": "<user@host[:port]>", "protocol": "ssh" | "rdp" }`;
+the same session may appear more than once, and a **Duplicate**'s second shell
+is recorded where it sits with `"duplicate": true` (it comes back sharing its
+original's connection, or connecting anew when the server refuses another
+shell). A file tab is still not recorded, and a group left with nothing to
+restore is dropped. `layout` is the groups and their sizes (7), `keyboard` the
+tab that had the keyboard. **Version 1** (tabs only) reads as one strip.
+On start with the setting on, the tabs are built in the recorded order — a
+connect-at-startup session that is in the record opens in its recorded place,
+its first entry, and one that is not is added at the end of the keyboard
+group — then the layout is restored, then the recorded keyboard tab is
+selected, and only then do the connections start, together. Each terminal is
+prepared while its tab is selected, as above, and an entry that can no longer
+open (a deleted session) leaves its place empty. Typed targets come back as
+their prefilled forms. With the setting off the file is still kept but not
+read.
 
 Every `ConnectionInfo` the app makes sets SSH.NET's `MaxSessions` to 100: its
 default of 10 makes the 11th channel wait for ever, while the server's own

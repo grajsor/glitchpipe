@@ -7,15 +7,33 @@ namespace Ssh.App;
 /// <summary>One tab as <c>tabs.json</c> records it: a saved session's name, or a typed target.</summary>
 public sealed record LastTab(string Session, string Target, string Protocol)
 {
+    /// <summary>
+    /// A Duplicate's second shell (PLAN.md 3.6): it reopens on the nearest
+    /// earlier tab of the same session, sharing its connection. Written only
+    /// when true, so an old or plain entry stays short.
+    /// </summary>
+    public bool Duplicate { get; init; }
+
     public static LastTab OfSession(string name) => new(name, string.Empty, "ssh");
 
     public static LastTab OfTarget(string target, bool rdp) => new(string.Empty, target, rdp ? "rdp" : "ssh");
 }
 
 /// <summary>
-/// The window's tabs, left to right, in <c>tabs.json</c> beside settings.json
-/// (PLAN.md 3.6). A file tab and a Duplicate's second shell are not recorded,
-/// and each session or target appears once.
+/// <c>tabs.json</c>: every terminal tab in reading order, the layout and the
+/// tab that had the keyboard (PLAN.md 3.6). Version 1 had tabs only, and reads
+/// as one strip.
+/// </summary>
+public sealed record LastTabsFile(IReadOnlyList<LastTab> Tabs, LayoutRecord? Layout, int? Keyboard)
+{
+    public static LastTabsFile Empty { get; } = new([], null, null);
+}
+
+/// <summary>
+/// The window's tabs, in reading order, in <c>tabs.json</c> beside
+/// settings.json (PLAN.md 3.6): every terminal tab, the same session more than
+/// once and a Duplicate included, with the layout and the keyboard's tab. A
+/// file tab is not recorded.
 /// </summary>
 public static class LastTabs
 {
@@ -28,26 +46,26 @@ public static class LastTabs
     };
 
     private static readonly object PendingLock = new();
-    private static IReadOnlyList<LastTab>? _pending;
+    private static LastTabsFile? _pending;
     private static Task? _writer;
 
     public static string FilePath =>
         Path.Combine(Path.GetDirectoryName(AppSettings.FilePath) ?? AppContext.BaseDirectory, "tabs.json");
 
-    /// <summary>The recorded tabs; a missing or unreadable file is no tabs.</summary>
-    public static IReadOnlyList<LastTab> Read()
+    /// <summary>The recorded tabs, layout and keyboard tab; a missing or unreadable file is nothing.</summary>
+    public static LastTabsFile Read()
     {
         List<LastTab> tabs = [];
         try
         {
             if (!File.Exists(FilePath) || new FileInfo(FilePath).Length > 64 * 1024)
             {
-                return tabs;
+                return LastTabsFile.Empty;
             }
 
             if (JsonSerializer.Deserialize<TabFile>(File.ReadAllText(FilePath), Options) is not { } file)
             {
-                return tabs;
+                return LastTabsFile.Empty;
             }
 
             foreach (TabEntry entry in file.Tabs ?? [])
@@ -56,40 +74,45 @@ public static class LastTabs
                 string? target = entry.Target?.Trim();
                 if (session is { Length: > 0 })
                 {
-                    Add(tabs, LastTab.OfSession(session));
+                    tabs.Add(LastTab.OfSession(session) with { Duplicate = entry.Duplicate == true });
                 }
                 else if (target is { Length: > 0 })
                 {
-                    Add(tabs, LastTab.OfTarget(target, string.Equals(entry.Protocol, "rdp", StringComparison.OrdinalIgnoreCase)));
+                    tabs.Add(LastTab.OfTarget(target, string.Equals(entry.Protocol, "rdp", StringComparison.OrdinalIgnoreCase))
+                        with { Duplicate = entry.Duplicate == true });
                 }
             }
+
+            // Version 1 had no layout: one strip, the last tab in front.
+            return file.Version >= 2
+                ? new LastTabsFile(tabs, file.Layout, file.Keyboard)
+                : new LastTabsFile(tabs, null, null);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
-            return [];
+            return LastTabsFile.Empty;
         }
-
-        return tabs;
     }
 
-    /// <summary>Writes the tabs, each session or target once; a write failure never breaks the app.</summary>
-    public static void Write(IEnumerable<LastTab> tabs)
+    /// <summary>Writes the tabs, the layout and the keyboard tab; a write failure never breaks the app.</summary>
+    public static void Write(LastTabsFile file)
     {
-        List<LastTab> unique = [];
-        foreach (LastTab tab in tabs)
+        ArgumentNullException.ThrowIfNull(file);
+        var written = new TabFile
         {
-            Add(unique, tab);
-        }
-
-        var file = new TabFile
-        {
-            Tabs = [.. unique.Select(tab => tab.Session.Length > 0
-                ? new TabEntry { Session = tab.Session }
-                : new TabEntry { Target = tab.Target, Protocol = tab.Protocol })],
+            Version = 2,
+            Layout = file.Layout,
+            Keyboard = file.Keyboard,
+            Tabs =
+            [
+                .. file.Tabs.Select(tab => tab.Session.Length > 0
+                    ? new TabEntry { Session = tab.Session, Duplicate = tab.Duplicate ? true : null }
+                    : new TabEntry { Target = tab.Target, Protocol = tab.Protocol, Duplicate = tab.Duplicate ? true : null }),
+            ],
         };
         try
         {
-            SafeFile.WriteAllText(FilePath, JsonSerializer.Serialize(file, Options));
+            SafeFile.WriteAllText(FilePath, JsonSerializer.Serialize(written, Options));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -102,12 +125,12 @@ public static class LastTabs
     /// (about 15 ms per tab change, 2026-12-10); exit and a crash flush with
     /// <see cref="Flush"/>.
     /// </summary>
-    public static void WriteLater(IReadOnlyList<LastTab> tabs)
+    public static void WriteLater(LastTabsFile file)
     {
-        ArgumentNullException.ThrowIfNull(tabs);
+        ArgumentNullException.ThrowIfNull(file);
         lock (PendingLock)
         {
-            _pending = tabs;
+            _pending = file;
             _writer ??= Task.Run(WritePending);
         }
     }
@@ -121,7 +144,7 @@ public static class LastTabs
         // The newest list is taken first, so the running write (an older list)
         // finishes before it and the newest is always written last.
         Task? writer;
-        IReadOnlyList<LastTab>? pending;
+        LastTabsFile? pending;
         lock (PendingLock)
         {
             writer = _writer;
@@ -151,7 +174,7 @@ public static class LastTabs
     {
         while (true)
         {
-            IReadOnlyList<LastTab>? next;
+            LastTabsFile? next;
             lock (PendingLock)
             {
                 next = _pending;
@@ -167,22 +190,15 @@ public static class LastTabs
         }
     }
 
-    private static void Add(List<LastTab> tabs, LastTab tab)
-    {
-        bool duplicate = tab.Session.Length > 0
-            ? tabs.Any(existing => string.Equals(existing.Session, tab.Session, StringComparison.OrdinalIgnoreCase))
-            : tabs.Any(existing => string.Equals(existing.Target, tab.Target, StringComparison.OrdinalIgnoreCase));
-        if (!duplicate)
-        {
-            tabs.Add(tab);
-        }
-    }
-
     private sealed class TabFile
     {
-        public int Version { get; init; } = 1;
+        public int Version { get; init; } = 2;
 
         public List<TabEntry>? Tabs { get; init; }
+
+        public LayoutRecord? Layout { get; init; }
+
+        public int? Keyboard { get; init; }
     }
 
     private sealed class TabEntry
@@ -192,5 +208,7 @@ public static class LastTabs
         public string? Target { get; init; }
 
         public string? Protocol { get; init; }
+
+        public bool? Duplicate { get; init; }
     }
 }

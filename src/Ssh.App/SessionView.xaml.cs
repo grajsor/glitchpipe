@@ -1432,6 +1432,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     {
         ArgumentNullException.ThrowIfNull(shared);
         _sharedWith = firstTitle;
+        // The window's record marks a Duplicate: it now shares a connection.
+        RecordChanged?.Invoke();
         // The copy's form holds the original's settings, as a Duplicate's
         // does: its own Duplicate, Reconnect and Edit Session need them.
         if (settings is not null)
@@ -7244,6 +7246,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>The saved session's name for tabs.json; empty for a typed tab or a shared shell.</summary>
     public string RecordSessionName =>
         !IsSharedShell && _linkedSession is { Name.Length: > 0 } linked ? linked.Name : string.Empty;
+
+    /// <summary>
+    /// The saved session a tab is linked to, a shared shell too: the record
+    /// marks a Duplicate with it (PLAN.md 3.6).
+    /// </summary>
+    internal string LinkedSessionName =>
+        _linkedSession is { Name.Length: > 0 } linked ? linked.Name : string.Empty;
 
     /// <summary>A typed tab's target for tabs.json; empty for a saved session, a shared shell or an empty form.</summary>
     public string RecordTarget

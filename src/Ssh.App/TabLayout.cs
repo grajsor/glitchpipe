@@ -958,14 +958,20 @@ public sealed class TabLayout<TTab> where TTab : class
     {
         if (node is LeafNode leaf)
         {
-            int[] tabs = new int[leaf.Group.Tabs.Count];
-            for (int i = 0; i < tabs.Length; i++)
+            // A negative index is a tab the record does not keep (a file tab):
+            // it is left out, and a leaf left with nothing is dropped on reading.
+            List<int> tabs = [];
+            foreach (TTab tab in leaf.Group.Tabs)
             {
-                tabs[i] = indexOf(leaf.Group.Tabs[i]);
+                int index = indexOf(tab);
+                if (index >= 0)
+                {
+                    tabs.Add(index);
+                }
             }
 
-            int? front = leaf.Group.Front is null ? null : indexOf(leaf.Group.Front);
-            return new LayoutRecord(null, null, null, tabs, front);
+            int front = leaf.Group.Front is null ? -1 : indexOf(leaf.Group.Front);
+            return new LayoutRecord(null, null, null, [.. tabs], tabs.Contains(front) ? front : null);
         }
 
         SplitNode split = (SplitNode)node;
