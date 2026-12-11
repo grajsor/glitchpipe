@@ -2006,16 +2006,47 @@ public sealed partial class LiveTests
             Assert.IsTrue(session.IsConnected, "the connection is still up");
         }
 
-        (Session second, ShellCapture secondOut) = await OpenShellAsync(ModernPort, KeyAuth("client_ed25519"));
-        await WriteAsync(second, "stty raw -echo; echo raw-$((1+1)); sleep 600\r");
-        Assert.IsTrue(await secondOut.WaitForAsync("raw-2", TimeSpan.FromSeconds(10)), secondOut.Text);
-        WriteBytes(second, 4_000_000);
-        // The writer has sent past the 2 MB window and waits for it.
-        await AppDriver.WaitAsync(() => second.Backlog.Bytes < 2_100_000, TimeSpan.FromSeconds(20), "the writer reached the window");
-        Assert.IsTrue(second.Backlog.Bytes > 0, "input is still queued behind the window");
-        var watch = Stopwatch.StartNew();
-        await second.DisposeAsync();
-        Assert.IsTrue(watch.Elapsed < TimeSpan.FromSeconds(7), $"closing waited {watch.Elapsed} for a send that waits for the window");
+        // Closing a Duplicate whose send waits for the window: its connection
+        // stays up for the first tab, so only the channel's close can end the
+        // wait, and the writer must end, not wait for ever (fkshh.17/18).
+        (Session first, _) = await OpenShellAsync(ModernPort, KeyAuth("client_ed25519"));
+        try
+        {
+            Session? copy = first.OpenSharedShell(120, 40, out string? refusal);
+            Assert.IsNotNull(copy, refusal);
+            var copyOut = new ShellCapture();
+            copy.DataReceived += data => copyOut.Append(data.ToArray());
+            copy.StartSharedShell();
+            try
+            {
+                await WriteAsync(copy, "stty raw -echo; echo raw-$((1+1)); sleep 600\r");
+                Assert.IsTrue(await copyOut.WaitForAsync("raw-2", TimeSpan.FromSeconds(10)), copyOut.Text);
+                WriteBytes(copy, 4_000_000);
+                // The writer has sent past the 2 MB window and waits for it.
+                await AppDriver.WaitAsync(() => copy.Backlog.Bytes < 2_100_000, TimeSpan.FromSeconds(20), "the writer reached the window");
+                Assert.IsTrue(copy.Backlog.Bytes > 0, "input is still queued behind the window");
+                Assert.IsFalse(copy.WriteLoop!.IsCompleted, "the writer waits for the window");
+            }
+            finally
+            {
+                await copy.DisposeAsync();
+            }
+
+            try
+            {
+                await copy.WriteLoop!.WaitAsync(TimeSpan.FromSeconds(5));
+            }
+            catch (TimeoutException)
+            {
+                Assert.Fail("the closed Duplicate's writer still waits for the window");
+            }
+
+            Assert.IsTrue(first.IsConnected, "the first tab's connection stays up");
+        }
+        finally
+        {
+            await first.DisposeAsync();
+        }
     }
 
     [TestMethod]

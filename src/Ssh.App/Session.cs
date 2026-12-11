@@ -246,6 +246,9 @@ public sealed partial class Session : IAsyncDisposable
 
     /// <summary>1 once a shared shell's reader, writer and monitor have started.</summary>
     private int _shellStarted;
+
+    /// <summary>The shell's writer, once started; tests wait for it to end after a close.</summary>
+    private Task? _writeLoop;
     private CancellationTokenSource? _tunnelMonitor;
     private int _tunnelLostRaised;
     private int _closedRaised;
@@ -1128,26 +1131,38 @@ public sealed partial class Session : IAsyncDisposable
         ServerVersion = connectionInfo.ServerVersion ?? string.Empty;
         CompressionAlgorithm = connectionInfo.CurrentClientCompressionAlgorithm ?? string.Empty;
 
+        WatchShell(shell);
         StartShell(shell);
     }
 
-    /// <summary>Wires a shell: backpressure, errors, close, the reader, the writer and the monitor.</summary>
+    /// <summary>
+    /// Listens for a shell's errors and its close. A shared shell does this as
+    /// soon as it opens: it may exit before its tab starts reading it, and that
+    /// close must still read as an exit, not a loss.
+    /// </summary>
+    private void WatchShell(ShellStream shell)
+    {
+        shell.ErrorOccurred += (_, e) => _lastError = OneLine(e.Exception.Message);
+        // SSH.NET raises this only for the server's channel close, never for a
+        // broken connection: it is what tells an exit from a loss.
+        shell.Closed += (_, _) => _shellExited.Set();
+    }
+
+    /// <summary>Starts a watched shell: backpressure, the reader, the writer and the monitor.</summary>
     private void StartShell(ShellStream shell)
     {
         // Backpressure is the shell channel's window, paced by the reader
         // (fkshh.14): SSH.NET's receive thread never stops, so the connection's
         // other channels keep running while the terminal is behind.
-        shell.ErrorOccurred += (_, e) => _lastError = OneLine(e.Exception.Message);
-        // SSH.NET raises this only for the server's channel close, never for a
-        // broken connection: it is what tells an exit from a loss.
-        shell.Closed += (_, _) => _shellExited.Set();
-
         _ = Task.Factory.StartNew(() => ReadLoop(shell), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
-        _ = Task.Run(() => WriteLoopAsync(shell), CancellationToken.None);
+        _writeLoop = Task.Run(() => WriteLoopAsync(shell), CancellationToken.None);
 
         _monitor = new CancellationTokenSource();
         _ = MonitorConnectionAsync(_monitor.Token);
     }
+
+    /// <summary>The shell's writer task, null before the shell starts (tests).</summary>
+    internal Task? WriteLoop => _writeLoop;
 
     /// <summary>
     /// Starts a shared shell's reader, writer and monitor, once. A shared shell
@@ -1230,6 +1245,7 @@ public sealed partial class Session : IAsyncDisposable
         try
         {
             shared._shell = shared.OpenShell(client);
+            shared.WatchShell(shared._shell);
             return shared;
         }
         catch (Exception ex) when (ex is SshException or SshConnectionException or SocketException or ObjectDisposedException or InvalidOperationException or IOException)

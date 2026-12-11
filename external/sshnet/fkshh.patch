@@ -230,15 +230,9 @@ index 0000000..c450b2a
 +    }
 +}
 diff --git a/src/Renci.SshNet/Channels/Channel.cs b/src/Renci.SshNet/Channels/Channel.cs
-index 36fc69f..b6cd160 100644
+index 36fc69f..b5b6059 100644
 --- a/src/Renci.SshNet/Channels/Channel.cs
 +++ b/src/Renci.SshNet/Channels/Channel.cs
-@@ -1,4 +1,4 @@
--﻿using System;
-+using System;
- using System.Net.Sockets;
- using System.Threading;
- 
 @@ -18,9 +18,10 @@ internal abstract class Channel : IChannel
          private readonly Lock _serverWindowSizeLock = new Lock();
          private readonly Lock _messagingLock = new Lock();
@@ -402,12 +396,19 @@ index 36fc69f..b6cd160 100644
          /// <summary>
          /// Determines the length of data that currently can be sent in a single message.
          /// </summary>
-@@ -808,8 +911,16 @@ private int GetDataLengthThatCanBeSentInMessage(int messageLength)
+@@ -808,8 +911,23 @@ private int GetDataLengthThatCanBeSentInMessage(int messageLength)
                      }
                  }
  
 -                // Wait for remote window size to change
 -                WaitOnHandle(_channelServerWindowAdjustWaitHandle);
++                // fkshh.18: a close that came before the Reset above set the
++                // handle too early to wake the wait below: look before waiting.
++                if (!IsOpen)
++                {
++                    throw CreateChannelClosedException();
++                }
++
 +                // fkshh.17: wait for the server's window with no time limit; a
 +                // program that stops reading keeps the tab (vetting D-1). The wait
 +                // ends on a window adjust, the channel's close or a session error.
@@ -421,7 +422,7 @@ index 36fc69f..b6cd160 100644
              }
              while (true);
          }
-@@ -868,6 +979,9 @@ protected virtual void Dispose(bool disposing)
+@@ -868,6 +986,9 @@ protected virtual void Dispose(bool disposing)
                  var channelServerWindowAdjustWaitHandle = _channelServerWindowAdjustWaitHandle;
                  if (channelServerWindowAdjustWaitHandle is not null)
                  {
@@ -2890,14 +2891,14 @@ index 9985e16..e411505 100644
  
          private static readonly Dictionary<string, MessageMetadata> MessagesByName = CreateMessagesByNameMapping();
 diff --git a/version.json b/version.json
-index 47fd8a1..762e9ba 100644
+index 47fd8a1..0e25b42 100644
 --- a/version.json
 +++ b/version.json
 @@ -1,6 +1,6 @@
  {
    "$schema": "https://raw.githubusercontent.com/dotnet/Nerdbank.GitVersioning/main/src/NerdBank.GitVersioning/version.schema.json",
 -  "version": "2026.0.1",
-+  "version": "2026.0.1-fkshh.17",
++  "version": "2026.0.1-fkshh.18",
    "assemblyVersion": {
      "precision": "revision"
    },

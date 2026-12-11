@@ -971,6 +971,11 @@ public sealed class TerminalBridge : ITerminalConnection
     {
         lock (_showGate)
         {
+            if (_detached)
+            {
+                return;
+            }
+
             ShowCore("\u001bc\u001b[3J");
         }
     }

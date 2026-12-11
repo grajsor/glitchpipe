@@ -199,7 +199,8 @@ first run a plain `dotnet build ssh.slnx -c Release` works too.
   the window a paced channel's extended data uses, and a window adjust from a
   read never throws; fkshh.17 waits for a channel's window without a time
   limit (a program that stops reading no longer ends the tab after 10 s) and
-  opens an SFTP client on a connection with a handshake time limit). Changing the patch
+  opens an SFTP client on a connection with a handshake time limit; fkshh.18
+  also ends that wait when the channel closed just before it began). Changing the patch
   means a new package version in three places (the
   script's `$Version`, `version.json` in the patch, `Ssh.App.csproj`), because
   NuGet caches by id and version. When the script packs, it also writes
@@ -1300,7 +1301,7 @@ connected tabs running `top` use about 264 MB, all in one process.
 **SSH.NET with a patch.** SSH.NET has neither GSS-API nor agent or X11
 forwarding, and keeps what they would need internal.
 `external/sshnet/build.ps1` fetches upstream's 2026.0.1 tag by commit, applies
-`external/sshnet/fkshh.patch` and packs `SSH.NET 2026.0.1-fkshh.17` into
+`external/sshnet/fkshh.patch` and packs `SSH.NET 2026.0.1-fkshh.18` into
 `external/sshnet/packages` (gitignored), which `nuget.config` makes the only
 source for SSH.NET. The patch's parts are listed under [Build](#build). A
 change to the patch needs a new version there and in `Ssh.App.csproj`, because
