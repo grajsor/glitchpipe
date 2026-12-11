@@ -8449,6 +8449,50 @@ public sealed partial class AcceptanceTests
             Short,
             "two signatures");
 
+        // Ask before each forwarded signature (Task 5): Deny makes the
+        // server's ssh fail, Allow lets the hop through, and both count.
+        await app.OpenSettingsAsync();
+        await AppDriver.WaitAsync(() => app.IsShown("SettingsCard"), Short, "the settings card");
+        if (ToggleOf(app, "AskBeforeAgentSignsCheck") != ToggleState.On)
+        {
+            Toggle(app, "AskBeforeAgentSignsCheck");
+        }
+
+        app.Invoke("ApplySettingsButton");
+        await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "saved", Short, "the sign question saved");
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(() => !app.IsShown("SettingsCard"), Short, "the settings card closed");
+
+        await term.RunAsync(sign + "'echo denied-$((5*5))'");
+        await AppDriver.WaitAsync(() => app.IsShown("ConfirmText"), Short, "the sign question");
+        StringAssert.Contains(app.Text("ConfirmText"), "asks your agent to sign");
+        app.Invoke("ConfirmCancelButton");
+        await term.WaitForAsync("Permission denied");
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").Contains("agent used 3×", StringComparison.Ordinal),
+            Short,
+            "a refused signature counts");
+        await AppDriver.WaitAsync(() => !app.IsShown("ConfirmText"), Short, "the denied question closes");
+
+        await term.RunAsync(sign + "'echo allowed-$((6*7))'");
+        await AppDriver.WaitAsync(() => app.IsShown("ConfirmText"), Short, "the second sign question");
+        StringAssert.Contains(app.Text("ConfirmText"), "asks your agent to sign");
+        app.Invoke("ConfirmYesButton");
+        await term.WaitForAsync("allowed-42");
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").Contains("agent used 4×", StringComparison.Ordinal),
+            Short,
+            "an allowed signature counts");
+
+        // Off again, as it was.
+        await app.OpenSettingsAsync();
+        await AppDriver.WaitAsync(() => app.IsShown("SettingsCard"), Short, "the settings card again");
+        Toggle(app, "AskBeforeAgentSignsCheck");
+        app.Invoke("ApplySettingsButton");
+        await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "saved", Short, "the sign question off");
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(() => !app.IsShown("SettingsCard"), Short, "the settings card closed again");
+
         StringAssert.Contains(File.ReadAllText(app.SessionsPath), "\"forwardAgent\": true");
     }
 

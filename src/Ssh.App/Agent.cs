@@ -99,6 +99,42 @@ public static class SshAgent
         return matching.Length == 0 ? null : new AgentKeys(matching);
     }
 
+    /// <summary>
+    /// The agent's comment for a public-key blob, when it lists the key; null
+    /// otherwise (no agent, no such key, or a malformed answer). Best effort:
+    /// the sign question falls back to the key's fingerprint.
+    /// </summary>
+    public static string? CommentFor(byte[] blob)
+    {
+        ArgumentNullException.ThrowIfNull(blob);
+        try
+        {
+            byte[] answer = ExchangeAsync([RequestIdentities], TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+            if (answer.Length < 5 || answer[0] != IdentitiesAnswer)
+            {
+                return null;
+            }
+
+            var reader = new Reader(answer, 1);
+            uint count = reader.UInt32();
+            for (uint i = 0; i < count; i++)
+            {
+                byte[] listed = reader.Bytes();
+                byte[] comment = reader.Bytes();
+                if (listed.AsSpan().SequenceEqual(blob))
+                {
+                    return Encoding.UTF8.GetString(comment);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or TimeoutException or UnauthorizedAccessException or SshConnectException or ArgumentException or OverflowException)
+        {
+            return null;
+        }
+
+        return null;
+    }
+
     /// <summary>Whether the agent's pipe is there, without the connect timeout a missing one costs.</summary>
     private static bool PipeExists()
     {

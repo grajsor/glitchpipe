@@ -428,6 +428,10 @@
                                       Style="{StaticResource FormCheck}"
                                       Content="allow agent forwarding"
                                       automation:AutomationProperties.AutomationId="AgentForwardingCheck" />
+                            <CheckBox x:Name="AskBeforeAgentSignsCheck"
+                                      Style="{StaticResource FormCheck}"
+                                      Content="ask before the forwarded agent signs"
+                                      automation:AutomationProperties.AutomationId="AskBeforeAgentSignsCheck" />
                             <TextBlock Style="{StaticResource FieldNote}"
                                        Text="a server you forward to can sign with your agent's keys" />
                         </StackPanel>

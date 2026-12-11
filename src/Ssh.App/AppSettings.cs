@@ -96,6 +96,9 @@ public sealed record AppSettings
     /// <summary>The master switch for agent forwarding; off by default.</summary>
     public bool AgentForwarding { get; init; }
 
+    /// <summary>Ask before each signature the forwarded agent is asked for; off by default.</summary>
+    public bool AskBeforeAgentSigns { get; init; }
+
     /// <summary>A plain right-click pastes; off means only Shift+right-click does.</summary>
     public bool RightClickPastes { get; init; } = true;
 

@@ -687,6 +687,15 @@ agent.
   `agent forwarding is off in Settings`; a session whose own option is on
   says `agent forwarding off in settings` in `Warn` and never asks the server.
   The scope applies only when both the switch and the session option are on.
+- **Ask before it signs:** Settings → Connections' `ask before the forwarded
+  agent signs` (off by default). When on, each signature the server asks the
+  forwarded agent for shows a question in the tab: `<server> asks your agent to
+  sign with <key>` (the key's comment when the agent lists it, else its
+  fingerprint) with `Allow`, `Allow for this connection` and `Deny` (Cancel).
+  Deny, or no answer within 60 s, refuses that one signature — the server's
+  program sees the agent fail; `Allow for this connection` stops asking until
+  the tab's connection ends. The `agent used N×` count includes refused
+  signatures, as before (2026-12-11).
 - `forwardAgent` and `forwardAllAgentKeys` in `sessions.json`; per session.
   The second is written only when true, so an old file loads scoped and
   round-trips unchanged. Imports map a source's forwarding to the session
@@ -1562,7 +1571,8 @@ main window takes no input while it is open. The categories are **Appearance**
 tab font and width, cursor shape and blink), **Terminal** (`COPY AND PASTE`,
 `SCROLLBACK`, `BELL` — the bell, its tone's pitch and length, and `Play`,
 which sounds the typed values without saving them), **Connections**
-(`DEFAULTS`, `WAKE`, `AGENT FORWARDING`), **Files** (the editor), **Startup**
+(`DEFAULTS`, `WAKE`, `AGENT FORWARDING` — the master switch and the option to
+ask before each forwarded signature), **Files** (the editor), **Startup**
 (the sessions that connect at startup, in their order) and **Keyboard** (every
 command's key); only the chosen page shows. The first open in a run
 shows Appearance; later opens show the page that was showing when Settings last

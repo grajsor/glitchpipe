@@ -16,6 +16,7 @@ public sealed class ScopedAgentStream : Stream
     private readonly byte[][] _allowed;
     private readonly Func<byte[], Task<byte[]>> _exchange;
     private readonly Action? _signRequested;
+    private readonly Func<SignQuestion, bool>? _ask;
     private readonly object _gate = new();
     private readonly List<byte> _incoming = [];
     private readonly List<byte[]> _outgoing = [];
@@ -26,11 +27,16 @@ public sealed class ScopedAgentStream : Stream
     // answers keep the order of the requests.
     private bool _processing;
 
-    public ScopedAgentStream(IEnumerable<byte[]> allowed, Func<byte[], Task<byte[]>> exchange, Action? signRequested = null)
+    public ScopedAgentStream(
+        IEnumerable<byte[]> allowed,
+        Func<byte[], Task<byte[]>> exchange,
+        Action? signRequested = null,
+        Func<SignQuestion, bool>? ask = null)
     {
         ArgumentNullException.ThrowIfNull(allowed);
         _exchange = exchange ?? throw new ArgumentNullException(nameof(exchange));
         _signRequested = signRequested;
+        _ask = ask;
         _allowed = [.. allowed.Select(blob => blob.ToArray())];
     }
 
@@ -244,6 +250,10 @@ public sealed class ScopedAgentStream : Stream
         {
             // Every request counts, including one this stream refuses (PLAN.md 3.10).
             _signRequested?.Invoke();
+            if (_ask is not null && !_ask(new SignQuestion(KeyBlob(body))))
+            {
+                return [AgentFailure];
+            }
         }
 
         if (body.Length == 1 && body[0] == 11)
@@ -257,6 +267,13 @@ public sealed class ScopedAgentStream : Stream
         }
 
         return [5];
+    }
+
+    /// <summary>The sign request's key blob (a length-prefixed string after the type).</summary>
+    private static byte[] KeyBlob(byte[] body)
+    {
+        int position = 1;
+        return TryReadString(body, ref position, out byte[]? blob) ? blob : [];
     }
 
     private byte[] Identities()

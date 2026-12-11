@@ -3765,6 +3765,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         auth.ProxyPassword = proxyPassword;
         _delegationAsked = auth is { Kind: AuthKind.Kerberos, DelegateKerberos: true };
         var session = new Session();
+        session.AgentSignQuestion = question => AskAgentSign(session, question);
         _firstOutput = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         session.DataReceived += _bridge.Output;
         session.DataReceived += NoteShellFirstOutput;
@@ -7366,6 +7367,69 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// signatures; a pending rebuild reads the newest count, so the last value
     /// is what is shown (PLAN.md 3.10).
     /// </summary>
+    /// <summary>
+    /// Asks before a forwarded signature (PLAN.md 3.10): the question is posted
+    /// in this tab's card from the agent channel's thread, which waits for the
+    /// answer; 60 s without one is a deny. "Allow for this connection" stops
+    /// the asking until the connection ends.
+    /// </summary>
+    private bool AskAgentSign(Session session, SignQuestion question)
+    {
+        // The setting is read at each signature, so turning it on (or off)
+        // applies to a connection that is already up.
+        if (!AppSettings.Current.AskBeforeAgentSigns || session.AgentSigningAllowed)
+        {
+            return true;
+        }
+
+        string key = SshAgent.CommentFor(question.KeyBlob) is { Length: > 0 } comment
+            ? comment
+            : KnownHosts.Fingerprint(question.KeyBlob);
+        var answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var asked = new Question
+        {
+            Text = $"{session.Host} asks your agent to sign with {key}",
+            Action = "Allow",
+            Tab = this,
+            Source = QuestionSource.App,
+            OnYes = () => answer.TrySetResult(true),
+            OnCancel = () => answer.TrySetResult(false),
+            More =
+            [
+                new QuestionChoice("Allow for this connection", () =>
+                {
+                    session.AllowAgentSigning();
+                    answer.TrySetResult(true);
+                }),
+            ],
+        };
+
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (Window.GetWindow(this) is MainWindow window && window.Ask(asked))
+            {
+                return;
+            }
+
+            // The same question is already on screen, or the window is gone: deny.
+            answer.TrySetResult(false);
+        });
+
+        if (!answer.Task.Wait(TimeSpan.FromSeconds(60)))
+        {
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (Window.GetWindow(this) is MainWindow window)
+                {
+                    window.RemoveQuestion(asked);
+                }
+            });
+            return false;
+        }
+
+        return answer.Task.Result;
+    }
+
     private void OnAgentSignatureUsed()
     {
         lock (_agentStatusGate)

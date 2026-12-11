@@ -200,6 +200,7 @@ public partial class SettingsPage : UserControl
         ScrollbackLinesField.Text = settings.ScrollbackLines.ToString(CultureInfo.InvariantCulture);
         ScrollToBottomOnInputCheck.IsChecked = settings.ScrollToBottomOnInput;
         AgentForwardingCheck.IsChecked = settings.AgentForwarding;
+        AskBeforeAgentSignsCheck.IsChecked = settings.AskBeforeAgentSigns;
         WordDelimitersField.Text = settings.WordDelimiters;
         ClickDriftField.Text = settings.ClickDriftPixels.ToString(CultureInfo.InvariantCulture);
         RightClickPastesCheck.IsChecked = settings.RightClickPastes;
@@ -346,6 +347,7 @@ public partial class SettingsPage : UserControl
                 : -1,
             ScrollToBottomOnInput = ScrollToBottomOnInputCheck.IsChecked == true,
             AgentForwarding = AgentForwardingCheck.IsChecked == true,
+            AskBeforeAgentSigns = AskBeforeAgentSignsCheck.IsChecked == true,
             RightClickPastes = RightClickPastesCheck.IsChecked == true,
             EditMultiLinePaste = EditMultiLinePasteCheck.IsChecked == true,
             ServerSetsClipboard = ServerSetsClipboardCheck.IsChecked == true,
