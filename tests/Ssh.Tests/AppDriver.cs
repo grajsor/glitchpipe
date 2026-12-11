@@ -961,6 +961,8 @@ internal sealed class AppDriver : IAsyncDisposable
                 return [.. all];
             }
 
+            _tabStrip = null; // no pills: the kept strip may be one that went
+
             Thread.Sleep(50);
         }
     }
@@ -990,7 +992,9 @@ internal sealed class AppDriver : IAsyncDisposable
         {
             try
             {
-                if (kept.Current.AutomationId == "TabStrip")
+                // A strip taken out of the window (its group gone: Join, the last
+                // tab closed) can still answer, offscreen.
+                if (kept.Current.AutomationId == "TabStrip" && !kept.Current.IsOffscreen)
                 {
                     return kept;
                 }

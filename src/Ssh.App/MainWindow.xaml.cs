@@ -2076,7 +2076,7 @@ public partial class MainWindow : Window, ITabDragSink
             {
                 if (!GroupStripsLayer.Children.Contains(strip.Container))
                 {
-                    Detach(strip);
+                    TitleStripsLayer.Children.Remove(strip.Container);
                     GroupStripsLayer.Children.Add(strip.Container);
                 }
 
