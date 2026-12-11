@@ -32,6 +32,9 @@ public interface IAppTab : INotifyPropertyChanged
 
     bool ShowsQuestionMark { get; }
 
+    /// <summary>The tab asks (a question waits for it): the pill shows a Warn "!" instead of a badge (PLAN.md 7).</summary>
+    bool ShowsAsksMark { get; }
+
     bool ShowsActivityMark { get; }
 
     bool HasBadge { get; }

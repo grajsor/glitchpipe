@@ -149,7 +149,7 @@ public sealed class Catalogue
             await TwoShotsAsync(app, "12-smallest-window");
             await app.EscapeAsync();
             await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, TimeSpan.FromSeconds(5), "the dialog closed");
-            AppDriver.Click(app.CloseTabButtons()[0]);
+            await app.ClosePillAsync(0);
             await AppDriver.WaitAsync(
                 () => app.Pills().Length == 0 && app.IsShown("EmptyNewConnection"),
                 TimeSpan.FromSeconds(5),
@@ -164,7 +164,7 @@ public sealed class Catalogue
             await term.WaitForAsync("Username:", TimeSpan.FromSeconds(10));
             await Task.Delay(300);
             Shot(app, "17-terminal-question");
-            AppDriver.Click(app.CloseTabButtons()[0]);
+            await app.ClosePillAsync(0);
             if (app.IsShown("ConfirmCancelButton"))
             {
                 _ = await app.WaitConfirmAsync();
@@ -186,7 +186,7 @@ public sealed class Catalogue
                 () => app.Text("StatusLine").Contains("login cancelled", StringComparison.Ordinal),
                 TimeSpan.FromSeconds(10),
                 "the cancelled RDP login");
-            AppDriver.Click(app.CloseTabButtons()[0]);
+            await app.ClosePillAsync(0);
             if (app.IsShown("ConfirmCancelButton"))
             {
                 _ = await app.WaitConfirmAsync();

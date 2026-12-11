@@ -1116,7 +1116,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     }
 
     /// <summary>The bell mark shows on a background connected SSH tab that rang.</summary>
-    public bool ShowsBellMark => ShowsActivityMark && HasBell && !IsShown;
+    public bool ShowsBellMark => ShowsActivityMark && HasBell && !IsShown && !ShowsAsksMark;
+
+    /// <summary>The tab asks: a Warn "!" in the mark's slot, over the other marks, and no badge (PLAN.md 7).</summary>
+    public bool ShowsAsksMark => _stateWord == "asks";
 
     private string _colourName = string.Empty;
 
@@ -1188,7 +1191,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     }
 
     /// <summary>The activity mark is hidden while the bell mark takes its 10 px slot.</summary>
-    public bool ShowsActivityMarkNow => ShowsActivityMark && !ShowsBellMark;
+    public bool ShowsActivityMarkNow => ShowsActivityMark && !ShowsBellMark && !ShowsAsksMark;
 
     /// <summary>The area a bell's flash covers: the terminal's own surface.</summary>
     internal FrameworkElement BellArea => TerminalHost;
@@ -7726,9 +7729,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     {
         BadgeText = text;
         BadgeBrush = brush;
-        HasBadge = true;
         _stateWord = text is "asks" or "retrying" or "closed" or "failed" ? text : string.Empty;
+        HasBadge = !ShowsAsksMark; // asking is the "!" mark, not a word
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PillStatus)));
+        RaiseMarks();
         AnnounceState(_stateWord);
     }
 
@@ -7739,6 +7743,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _stateWord = string.Empty;
         _announcedState = string.Empty;
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PillStatus)));
+        RaiseMarks();
+    }
+
+    private void RaiseMarks()
+    {
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ShowsAsksMark)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ShowsBellMark)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ShowsActivityMarkNow)));
     }
 
     /// <summary>A state transition is announced once; never per output chunk.</summary>

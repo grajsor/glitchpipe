@@ -774,7 +774,7 @@ instead of stretched: a resize sets the remote resolution. A saved RDP
 session opened outside the form with no stored password asks in a centred
 dialog over the window: the target, `User` (pre-filled when known), `Password`,
 `save password` when the session is saved with a user, and Connect/Cancel. It
-opens when its tab is shown; a background RDP tab waits with `asks` on its pill.
+opens when its tab is shown; a background RDP tab waits with the `Warn` `!` on its pill.
 Cancel, Escape and × all end the tab as `login cancelled` with Reconnect
 (Edit Session… opens the form); the password is written under the `rdp:` credential target only after
 the RDP login succeeds. A Connect pressed in the form keeps the form's password
@@ -1967,7 +1967,7 @@ the defaults; a bad one, as above.
     becoming shown clears them (`IsShown` replaces `IsActive` in
     `ResetActivity`, the output and bell paths and `ShowsBellMark`). A shown
     tab's RDP login, host-key and jump-host questions still wait for the
-    keyboard (`IsActive`), with `asks` on the pill.
+    keyboard (`IsActive`), with the `Warn` `!` on the pill.
   - **Dragging.** A pill dragged along its strip reorders as today. Once the
     pointer is more than the strip's height away, the drag becomes a group
     drop (also once it is that far past either end of its strip, as the title
@@ -2018,9 +2018,12 @@ the defaults; a bad one, as above.
   with a 2 × 14 vertical colour mark before everything else in the pill
   when its session has a colour on screen, active or not (a file tab shows
   its session's),
-  and a state word (`connecting`, `asks`, `retrying`, `closed`, `failed`); a
+  and a state word (`connecting`, `retrying`, `closed`, `failed`; a tab that
+  asks shows the `Warn` `!` mark instead of a word); a
   tab linked to a saved session shows its name before it connects, and `new`
-  is only for a truly empty tab. `+` opens the launcher or the dialog; a tab is made only by Connect; × or middle-click closes one; the pill menu has
+  is only for a truly empty tab. `+` opens the launcher or the dialog; a tab is made only by Connect; the active tab's × (only the active pill
+  shows one, which keeps the others narrow), middle-click or the pill menu's
+  `Close Tab` closes one; the pill menu has
   `Close Tab` and `Duplicate Tab` (the same target, auth, key and terminal;
   the original's unlocked key and typed password are reused from memory, never
   written, so the copy does not ask; RDP asks again). A typed password or
@@ -2116,7 +2119,11 @@ the defaults; a bad one, as above.
   and its `ItemStatus` says ` · bell` instead of ` · new output`; making it
   active clears it. A BEL that ends a title, an OSC 8 link or a DCS/SOS/PM/APC
   string does not ring. A new, connecting, closed or
-  failed tab, and an RDP tab, have no mark (their state word is enough). The
+  failed tab, and an RDP tab, have no mark (their state word is enough). A
+  tab that **asks** (a login, host-key or jump-host question waiting for it,
+  RDP included) shows a `Warn` exclamation point in that slot instead, over
+  any other mark, and no `asks` badge; its `ItemStatus` still says ` · asks`.
+  The
   pill's `ItemStatus` carries the state word and the mark: `on`, `off`,
   `off · new output`, `off · bell`, `off · asks`, `on · retrying`,
   `off · asks · new output`.

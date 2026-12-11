@@ -515,7 +515,7 @@ public sealed partial class AcceptanceTests
             // The ended tab keeps its terminal (UI redo stage 2); the next target
             // starts as a user would: close the tab, then New Connection in the
             // empty window. Its tab is again the only one, so Pills()[0] is it.
-            AppDriver.Click(app.CloseTabButtons()[0]);
+            await app.ClosePillAsync(0);
             await AppDriver.WaitAsync(() => app.Pills().Length == 0, Short, "the ended tab closed");
             app.Invoke("EmptyNewConnection");
             await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null, Short, "the dialog from New Connection");
@@ -4667,7 +4667,7 @@ public sealed partial class AcceptanceTests
         // dialog, and a tab is only made by Connect. Closing the last tab
         // leaves the empty state, where the tab menu has no tab to act on.
         string lastTitle = app.PillTitle(0);
-        AppDriver.Click(app.CloseTabButtons()[0]);
+        await app.ClosePillAsync(0);
         Assert.AreEqual($"close {lastTitle}?", await app.WaitConfirmAsync());
         app.ConfirmYes();
         await AppDriver.WaitAsync(() => app.Pills().Length == 0, Short, "the last tab closed");
@@ -4729,7 +4729,7 @@ public sealed partial class AcceptanceTests
         StringAssert.EndsWith(LastTraceLine(rdpTrace, " connect ").TrimEnd(), " clipboard=off", "the reconnect used the form's clipboard setting");
         Assert.IsTrue(TraceLineCount(TraceText(rdpTrace), "clipboard=on") >= 1, $"the first connect had it on:\n{TraceText(rdpTrace)}");
 
-        AppDriver.Click(app.CloseTabButtons()[0]);
+        await app.ClosePillAsync(0);
         Assert.AreEqual($"close {rdpTitle}?", await app.WaitConfirmAsync());
         app.ConfirmYes();
         await AppDriver.WaitAsync(() => app.Pills().Length == 0, Short, "the RDP tab closed");
@@ -5666,7 +5666,7 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => TraceText(tracePath).Contains("logon assumed", StringComparison.Ordinal), Short, "the assumed xrdp logon");
         Assert.IsNull(app.SavedPassword($"rdp:sshtest@{FixtureHost.Address}:3390"), "xrdp never confirms the logon, so nothing is saved");
         StringAssert.Contains(app.Text("StatusLine"), "password not saved yet: the server has not confirmed the logon");
-        AppDriver.Click(app.CloseTabButtons()[0]);
+        await app.ClosePillAsync(0);
         _ = await app.WaitConfirmAsync();
         app.ConfirmYes();
         await AppDriver.WaitAsync(() => app.Pills().Length == 0 && app.IsShown("EmptyNewConnection"), Short, "the tab closes");
@@ -5739,7 +5739,7 @@ public sealed partial class AcceptanceTests
         // The second tab was waiting without ever being shown; closing it
         // must not open a dialog for a tab that is gone.
         int waiting = Array.FindLastIndex(app.Pills(), pill => pill.Current.ItemStatus.Contains("asks", StringComparison.Ordinal));
-        AppDriver.Click(app.CloseTabButtons()[waiting]);
+        await app.ClosePillAsync(waiting);
         await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the waiting tab closes");
         await AppDriver.PauseAsync(1000);
         Assert.IsNull(app.Find("RdpLoginDialog"), "a tab closed while it waits opens nothing");
@@ -5961,7 +5961,7 @@ public sealed partial class AcceptanceTests
             RestoreClipboard(clipboard);
         }
 
-        AppDriver.Click(app.CloseTabButtons()[^1]);
+        await app.ClosePillAsync(^1);
         _ = await app.WaitConfirmAsync();
         app.ConfirmYes();
         await AppDriver.WaitAsync(() => app.Pills().Length == 0, Short, "the reconnected tab to close");
@@ -7078,7 +7078,7 @@ public sealed partial class AcceptanceTests
         await app.OpenSavedAsync("held");
         await AppDriver.WaitAsync(() => relay.Accepted == 2, Short, "the held relay connection");
         Assert.AreEqual(1, app.Pills().Length, "the opened tab");
-        AppDriver.Click(app.CloseTabButtons()[0]);
+        await app.ClosePillAsync(0);
         Assert.IsNull(app.Dialog(), "closing a connecting tab asks nothing");
         Assert.IsFalse(app.IsShown("ConfirmCancelButton"), "no header question either");
         await AppDriver.WaitAsync(() => app.Pills().Length == 0, Short, "the connecting tab closed");
@@ -7140,7 +7140,7 @@ public sealed partial class AcceptanceTests
                     TimeSpan.FromSeconds(5),
                     "the flood to fill the screen");
                 string floodTitle = app.PillTitle(app.Pills().Length - 1);
-                AppDriver.Click(app.CloseTabButtons()[^1]);
+                await app.ClosePillAsync(^1);
                 Assert.AreEqual($"close {floodTitle}?", await app.WaitConfirmAsync());
                 app.ConfirmYes();
                 await AppDriver.PauseAsync(3000);
@@ -7180,7 +7180,7 @@ public sealed partial class AcceptanceTests
         for (int remaining = 2; remaining >= 1; remaining--)
         {
             string title = app.PillTitle(app.Pills().Length - 1);
-            AppDriver.Click(app.CloseTabButtons()[^1]);
+            await app.ClosePillAsync(^1);
             Assert.AreEqual($"close {title}?", await app.WaitConfirmAsync());
             var watch = Stopwatch.StartNew();
             app.ConfirmYes();
@@ -9246,11 +9246,15 @@ public sealed partial class AcceptanceTests
             await copy.RunAsync("echo copy-$((1+1))");
             await copy.WaitForAsync("copy-2");
 
-            // Every pill has a close button; a connected tab asks first.
+            // Only the active pill has a close button (PLAN.md 7: the others
+            // stay narrow); a connected tab asks first.
             AutomationElement[] closers = app.CloseTabButtons();
-            Assert.AreEqual(2, closers.Length);
+            Assert.AreEqual(1, closers.Length, "only the active tab shows its ×");
+            Rect copyPill = app.Pills()[1].Current.BoundingRectangle;
+            Rect closer = closers[0].Current.BoundingRectangle;
+            Assert.IsTrue(copyPill.Contains(new Point(closer.Left + (closer.Width / 2), closer.Top + (closer.Height / 2))), $"the × is the active copy's: {closer} in {copyPill}");
             string copyTitle = app.PillTitle(1);
-            AppDriver.Click(closers[1]);
+            AppDriver.Click(closers[0]);
             Assert.AreEqual($"close {copyTitle}?", await app.WaitConfirmAsync());
             app.ConfirmYes();
             await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "the closed tab");
@@ -9318,7 +9322,7 @@ public sealed partial class AcceptanceTests
         // A copy of the copy works after the original has gone (stage 1's
         // rule, restored after four-features removed it): it never asks.
         string originalTitle = app.PillTitle(0);
-        AppDriver.Click(app.CloseTabButtons()[0]);
+        await app.ClosePillAsync(0);
         Assert.AreEqual($"close {originalTitle}?", await app.WaitConfirmAsync());
         app.ConfirmYes();
         await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "the original closed");
@@ -9361,7 +9365,7 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), Short, "the failed tab's links");
         Assert.IsFalse(app.Find("ConnectDialog") is not null, "a command-line failure opens no dialog");
 
-        AppDriver.Click(app.CloseTabButtons()[0]);
+        await app.ClosePillAsync(0);
         Assert.IsNull(app.Dialog(), "closing a failed tab asks nothing");
         Assert.IsFalse(app.IsShown("ConfirmCancelButton"), "no header question either");
         await AppDriver.WaitAsync(
@@ -10564,7 +10568,7 @@ public sealed partial class AcceptanceTests
             AppDriver.Click(app.Pills()[1]);
             await AppDriver.PauseAsync(200);
             string middleTitle = app.PillTitle(1);
-            AppDriver.Click(app.CloseTabButtons()[1]);
+            await app.ClosePillAsync(1);
             Assert.AreEqual($"close {middleTitle}?", await app.WaitConfirmAsync());
             app.ConfirmYes();
             await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the middle tab to close");
@@ -10622,7 +10626,7 @@ public sealed partial class AcceptanceTests
                         }
 
                         string draggedTitle = app.PillTitle(2);
-                        AppDriver.Click(app.CloseTabButtons()[2]);
+                        await app.ClosePillAsync(2);
                         if (app.IsShown("ConfirmCancelButton"))
                         {
                             Assert.AreEqual($"close {draggedTitle}?", await app.WaitConfirmAsync());
@@ -10713,11 +10717,14 @@ public sealed partial class AcceptanceTests
         double headerBottom = app.Get("MinimizeButton").Current.BoundingRectangle.Bottom / scale;
 
         // The left-most pill: the card hangs under it, names it, and leaves
-        // every pill visible; the × that was clicked is not in the card.
+        // every pill visible; the × that was clicked is not in the card. Only
+        // the active pill shows a × (PLAN.md 7), so the pill is selected first.
+        AppDriver.Click(app.Pills()[0]);
+        await AppDriver.WaitAsync(() => app.Pills()[0].Current.ItemStatus == "on" && app.CloseTabButtons().Length == 1, Short, "the first tab selected, with its ×");
         string title = app.PillTitle(0);
         Rect pill = Dip(app.Pills()[0].Current.BoundingRectangle, scale);
         Rect close = Dip(app.CloseTabButtons()[0].Current.BoundingRectangle, scale);
-        AppDriver.Click(app.CloseTabButtons()[0]);
+        await app.ClosePillAsync(0);
         Assert.AreEqual($"close {title}?", await app.WaitConfirmAsync());
         Assert.IsTrue(app.Pills().All(shown => !shown.Current.IsOffscreen), "every pill stays visible while the question is up");
         Rect card = Card(app);
@@ -10741,9 +10748,11 @@ public sealed partial class AcceptanceTests
 
         // The right-most pill: its card is pushed left to stay in the window.
         int last = app.Pills().Length - 1;
+        AppDriver.Click(app.Pills()[last]);
+        await AppDriver.WaitAsync(() => app.Pills()[last].Current.ItemStatus == "on", Short, "the last tab selected");
         string lastTitle = app.PillTitle(last);
-        Rect lastX = Dip(app.CloseTabButtons()[last].Current.BoundingRectangle, scale);
-        AppDriver.Click(app.CloseTabButtons()[last]);
+        Rect lastX = Dip(app.CloseTabButtons()[0].Current.BoundingRectangle, scale);
+        await app.ClosePillAsync(last);
         Assert.AreEqual($"close {lastTitle}?", await app.WaitConfirmAsync());
         Assert.IsTrue(app.Pills().All(shown => !shown.Current.IsOffscreen), "every pill stays visible while the question is up");
         card = Card(app);
@@ -10758,7 +10767,7 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Pills()[2].Current.ItemStatus == "on", Short, "the third tab selected");
         string chordTitle = app.PillTitle(2);
         Rect chordPill = Dip(app.Pills()[2].Current.BoundingRectangle, scale);
-        Rect chordX = Dip(app.CloseTabButtons()[2].Current.BoundingRectangle, scale);
+        Rect chordX = Dip(app.CloseTabButtons()[0].Current.BoundingRectangle, scale);
         await app.ChordAsync(0x57, ctrl: true, shift: true);
         Assert.AreEqual($"close {chordTitle}?", await app.WaitConfirmAsync());
         Assert.IsTrue(app.Pills().All(shown => !shown.Current.IsOffscreen), "every pill stays visible while the question is up");
@@ -10846,7 +10855,8 @@ public sealed partial class AcceptanceTests
         app.BringToFront();
         RealInput.BringToForeground(app.MainWindowHandle);
 
-        string firstTitle = app.PillTitle(0);
+        // Only the active pill shows its × (PLAN.md 7): the right-most startup tab's.
+        string firstTitle = app.PillTitle(Array.FindIndex(app.Pills(), pill => pill.Current.ItemStatus == "on"));
         await RealInput.DoubleClickAsync(app.CloseTabButtons()[0], app.MainWindowHandle);
         await AppDriver.WaitAsync(
             () => app.Text("ConfirmText") == $"close {firstTitle}?", Short, "the close question");
@@ -11089,7 +11099,7 @@ public sealed partial class AcceptanceTests
             "three connected tabs");
 
         string firstTitle = app.PillTitle(0);
-        AppDriver.Click(app.CloseTabButtons()[0]);
+        await app.ClosePillAsync(0);
         Assert.AreEqual($"close {firstTitle}?", await app.WaitConfirmAsync());
         Assert.AreEqual("question open", PillHelpText(app, 0), "the first tab's question is on the card");
 
@@ -11136,7 +11146,7 @@ public sealed partial class AcceptanceTests
             "one connected tab");
 
         string title = app.PillTitle(0);
-        AppDriver.Click(app.CloseTabButtons()[0]);
+        await app.ClosePillAsync(0);
         Assert.AreEqual($"close {title}?", await app.WaitConfirmAsync());
 
         // Settings' modal disables the window: the card waits behind it.
@@ -12069,7 +12079,7 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => !app.IsShown("ConfirmText"), Short, "Escape dismisses the notice");
 
         string rdpTitle = app.PillTitle(0);
-        AppDriver.Click(app.CloseTabButtons()[0]);
+        await app.ClosePillAsync(0);
         Assert.AreEqual($"close {rdpTitle}?", await app.WaitConfirmAsync());
         app.ConfirmYes();
         await AppDriver.WaitAsync(() => app.IsShown("EmptyNewConnection"), Short, "the empty state after the last tab");
@@ -12234,7 +12244,7 @@ public sealed partial class AcceptanceTests
         // app stays up (PLAN.md 7).
         Assert.AreEqual(1, app.Pills().Length);
         string rdpTitle = app.PillTitle(0);
-        AppDriver.Click(app.CloseTabButtons()[0]);
+        await app.ClosePillAsync(0);
         Assert.AreEqual($"close {rdpTitle}?", await app.WaitConfirmAsync());
         app.ConfirmYes();
         await AppDriver.WaitAsync(() => app.IsShown("EmptyNewConnection") && app.Pills().Length == 0, Short, "the empty state after the last tab");
@@ -12389,7 +12399,7 @@ public sealed partial class AcceptanceTests
 
         // Closing the connected tab leaves the app up in its empty state.
         string rdpTitle = app.PillTitle(0);
-        AppDriver.Click(app.CloseTabButtons()[0]);
+        await app.ClosePillAsync(0);
         Assert.AreEqual($"close {rdpTitle}?", await app.WaitConfirmAsync());
         app.ConfirmYes();
         await AppDriver.WaitAsync(() => app.Pills().Length == 0 && app.IsShown("EmptyNewConnection"), Short, "the rdp tab closed");
@@ -12846,7 +12856,7 @@ public sealed partial class AcceptanceTests
 
         // Closing the rdp tab closes its tunnel; the empty state keeps the app up.
         string rdpTitle = app.PillTitle(0);
-        AppDriver.Click(app.CloseTabButtons()[0]);
+        await app.ClosePillAsync(0);
         Assert.AreEqual($"close {rdpTitle}?", await app.WaitConfirmAsync());
         app.ConfirmYes();
         await AppDriver.WaitAsync(() => app.Pills().Length == 0 && app.IsShown("EmptyNewConnection"), Short, "the rdp tab closed");
@@ -13094,7 +13104,7 @@ public sealed partial class AcceptanceTests
 
         // The other tab keeps the app up. The connecting tab may not ask.
         string rdpTitle = app.PillTitle(0);
-        AppDriver.Click(app.CloseTabButtons()[0]);
+        await app.ClosePillAsync(0);
         if (app.IsShown("ConfirmCancelButton"))
         {
             Assert.AreEqual($"close {rdpTitle}?", await app.WaitConfirmAsync());
@@ -14053,14 +14063,14 @@ public sealed partial class AcceptanceTests
         await app.HideDrawerAsync();
 
         AppDriver.Click(app.Pills()[0]);
-        AppDriver.Click(app.CloseTabButtons()[0]);
+        await app.ClosePillAsync(0);
         if (app.IsShown("ConfirmCancelButton"))
         {
             app.ConfirmYes();
         }
 
         await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "the first coloured tab closed");
-        AppDriver.Click(app.CloseTabButtons()[0]);
+        await app.ClosePillAsync(0);
         if (app.IsShown("ConfirmCancelButton"))
         {
             app.ConfirmYes();

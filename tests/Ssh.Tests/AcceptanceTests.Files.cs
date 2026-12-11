@@ -77,7 +77,7 @@ public sealed partial class AcceptanceTests
             Assert.AreEqual("on", app.Pills()[1].Current.ItemStatus, "the file tab is active");
 
             string title = app.PillTitle(0);
-            AppDriver.Click(app.CloseTabButtons()[0]);
+            await app.ClosePillAsync(0);
             Assert.AreEqual($"close {title}?", await app.WaitConfirmAsync(), "the terminal tab asks");
             app.ConfirmYes();
             await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "the terminal tab closes");
@@ -87,7 +87,7 @@ public sealed partial class AcceptanceTests
             await app.KeyAsync(0x0D);
             await AppDriver.WaitAsync(() => app.Value("RemotePath") == folder + "/sub", Short, "the server's pane still opens a folder");
 
-            AppDriver.Click(app.CloseTabButtons()[0]);
+            await app.ClosePillAsync(0);
             await AppDriver.WaitAsync(() => app.Pills().Length == 0, Short, "the file tab closes");
             Assert.IsFalse(app.IsShown("ConfirmText"), "the file tab closes without a question");
         }
@@ -547,7 +547,7 @@ public sealed partial class AcceptanceTests
             // 4. Closing the tab stops `rm`: the files stop going.
             await console.TypeAsync("rm -r big\r");
             await AppDriver.WaitAsync(() => 20000 - Left(ssh, $"{remote}/big") >= 20, TimeSpan.FromSeconds(30), "the files going");
-            AppDriver.Click(app.CloseTabButtons()[^1]);
+            await app.ClosePillAsync(^1);
             await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "one pill is left");
             Assert.IsFalse(app.IsShown("ConfirmText"), "no question: rm is not a copy");
             await page.TypeAsync("echo still-$((5+5))\r");
@@ -1144,7 +1144,7 @@ public sealed partial class AcceptanceTests
             await app.WaitConfirmAsync("the changed question before the close");
             app.ConfirmCancel();
             await AppDriver.WaitAsync(() => !app.IsShown("ConfirmCancelButton"), Short, "nothing uploaded");
-            AppDriver.Click(app.CloseTabButtons()[1]);
+            await app.ClosePillAsync(1);
             await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "the file tab closed");
             Assert.IsTrue(File.Exists(copy), "a copy that was not uploaded stays when the tab closes");
             Assert.AreEqual("local", File.ReadAllText(copy), "with the user's bytes");

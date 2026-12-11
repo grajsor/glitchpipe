@@ -185,7 +185,8 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     public string PillLook => IsActive ? "on" : IsShown ? "shown" : "off";
 
-    public string PillStatus => PillLook;
+    /// <summary>on/shown/off, and " · asks" while a question waits for the tab (its "!" mark).</summary>
+    public string PillStatus => _asks > 0 ? $"{PillLook} · asks" : PillLook;
 
 
     private void Terminal_PropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
@@ -240,11 +241,12 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     public bool ShowsActivityMark => false;
 
-    public bool HasBadge => _copying || _drags.Count > 0 || _asks > 0;
+    public bool HasBadge => _copying || _drags.Count > 0;
 
-    public string BadgeText => _asks > 0
-        ? "asks"
-        : _copying
+    /// <summary>A question waits for this tab: the Warn "!" mark, not a badge (PLAN.md 7).</summary>
+    public bool ShowsAsksMark => _asks > 0;
+
+    public string BadgeText => _copying
             ? _work switch
             {
                 FileWork.Move => "moving",
@@ -904,7 +906,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     private void RaiseCopyState()
     {
-        foreach (string name in new[] { nameof(HasBadge), nameof(BadgeText), nameof(BadgeBrush), nameof(CloseQuestion), nameof(PillStatus) })
+        foreach (string name in new[] { nameof(HasBadge), nameof(BadgeText), nameof(BadgeBrush), nameof(CloseQuestion), nameof(PillStatus), nameof(ShowsAsksMark) })
         {
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
         }

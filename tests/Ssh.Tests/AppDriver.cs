@@ -847,8 +847,34 @@ internal sealed class AppDriver : IAsyncDisposable
         ((SelectionItemPattern)item.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
     }
 
+    /// <summary>The × buttons on screen: only the active tab's pill shows one (PLAN.md 7).</summary>
     public AutomationElement[] CloseTabButtons() =>
-        [.. LiveWindow().FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "TabCloseButton")).Cast<AutomationElement>()];
+    [
+        .. LiveWindow().FindAll(TreeScope.Descendants, CloseButtonCondition)
+            .Cast<AutomationElement>()
+            .Where(button => !button.Current.IsOffscreen),
+    ];
+
+    private static readonly PropertyCondition CloseButtonCondition =
+        new(AutomationElement.AutomationIdProperty, "TabCloseButton");
+
+    /// <summary>
+    /// Closes a pill's tab as a user does: the active tab by its ×; any other
+    /// by its pill menu's Close Tab, which closes it without switching to it
+    /// (only the active pill shows a ×, PLAN.md 7).
+    /// </summary>
+    public async Task ClosePillAsync(Index index)
+    {
+        AutomationElement pill = Pills()[index];
+        if (pill.FindFirst(TreeScope.Descendants, CloseButtonCondition) is { } close && !close.Current.IsOffscreen)
+        {
+            Click(close);
+            return;
+        }
+
+        await OpenContextMenuAsync(pill);
+        Click(await WaitMenuItemAsync("Close Tab", TimeSpan.FromSeconds(5)));
+    }
 
     /// <summary>
     /// Opens an element's context menu with the Menu key, posted to the app's

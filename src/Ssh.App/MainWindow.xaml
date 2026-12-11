@@ -138,6 +138,9 @@
                                                VerticalAlignment="Center"
                                                Visibility="{Binding View.ShowsQuestionMark, Converter={StaticResource BoolToVis}}"
                                                automation:AutomationProperties.AutomationId="TabQuestionMark" />
+                                    <Image Style="{StaticResource TabAsksMark}"
+                                           Visibility="{Binding View.ShowsAsksMark, Converter={StaticResource BoolToVis}}"
+                                           automation:AutomationProperties.AutomationId="TabAsksMark" />
                                     <Image Style="{StaticResource TabBellMark}"
                                            Visibility="{Binding View.ShowsBellMark, Converter={StaticResource BoolToVis}}"
                                            automation:AutomationProperties.AutomationId="TabBellMark" />
@@ -169,7 +172,10 @@
                                                    Text="{Binding View.BadgeText}"
                                                    Foreground="{Binding View.BadgeBrush}" />
                                     </Border>
+                                    <!-- Only the active tab shows its ×: the others stay
+                                         narrow (PLAN.md 7). -->
                                     <Button Style="{StaticResource TabClose}"
+                                            Visibility="{Binding View.IsActive, Converter={StaticResource BoolToVis}}"
                                             shell:WindowChrome.IsHitTestVisibleInChrome="True"
                                             ToolTip="Close tab"
                                             Click="TabClose_Click"

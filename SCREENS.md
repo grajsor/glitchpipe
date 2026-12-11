@@ -339,7 +339,8 @@ Catalogue: `08-tab-menu.png`, `09-pill-menu.png`, `14-ended-tab.png`.
   `Bright`; the group with the keyboard is `Bright`. With one group the title
   bar is exactly as it was.
 - Pills: a title (at most 120 px, shrinking to 40 with the strip), an optional
-  activity mark, a badge and a `×`; active `Bg`/`Bright` (joined to the
+  activity mark (a `Warn` `!` in its place while the tab asks), a badge, and
+  on the active pill only a `×`; active `Bg`/`Bright` (joined to the
   content), others transparent/`Dim`; the pill whose question is on the card
   has a `Warn` border, and a waiting question shows a small `?` in `Warn`
   before the title. The strip scrolls sideways once the titles are at
