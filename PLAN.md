@@ -184,8 +184,10 @@ channel, so a forward can report a refused target; fkshh.14 paces a shell
 channel's window by what the app has read; fkshh.15 lets a local forward
 refuse a connection (`ForwardedPortLocal.AcceptFilter`); fkshh.16 gives back
 at once the window a paced channel's extended data uses, and a window adjust
-from a read never throws), as package
-`SSH.NET 2026.0.1-fkshh.16`, the only source for SSH.NET
+from a read never throws; fkshh.17 waits for a channel's window without a
+time limit (a program that stops reading no longer ends the tab after 10 s)
+and opens an SFTP client on a connection with a handshake time limit), as package
+`SSH.NET 2026.0.1-fkshh.17`, the only source for SSH.NET
 (`nuget.config`). The patch is written to be offered upstream; what upstream
 takes leaves it.
 

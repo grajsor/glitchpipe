@@ -422,6 +422,20 @@ public sealed partial class LiveTests
         return Task.CompletedTask;
     }
 
+    /// <summary>Queue <paramref name="count"/> 'x' bytes in 64 KiB writes.</summary>
+    private static void WriteBytes(Session session, int count)
+    {
+        int written = 0;
+        for (int i = 0; written < count; i++)
+        {
+            int take = Math.Min(64 * 1024, count - written);
+            byte[] chunk = new byte[take];
+            Array.Fill(chunk, (byte)'x');
+            Assert.IsTrue(session.Write(chunk, takeOwnership: true), $"chunk {i} queued");
+            written += take;
+        }
+    }
+
     // --------------------------------------------------------------- tests
 
     [TestMethod]
@@ -1919,6 +1933,45 @@ public sealed partial class LiveTests
             Assert.IsTrue(resize.Elapsed < TimeSpan.FromMilliseconds(300), $"a resize waited {resize.Elapsed} for the stalled connection");
             Assert.AreEqual(100u, session.Columns, "the new size is the session's at once");
         }
+    }
+
+    [TestMethod]
+    public async Task A_program_that_stops_reading_keeps_its_tab()
+    {
+        RequireFixture();
+        (Session session, ShellCapture output) = await OpenShellAsync(ModernPort, KeyAuth("client_ed25519"));
+        await using (session)
+        {
+            string? closed = null;
+            session.Closed += reason => closed = reason;
+            // The user's case: a paste into something busy. Raw mode first, so the
+            // tty keeps every byte; then 15 s of not reading; then exactly what was sent.
+            await WriteAsync(session, "stty raw -echo; echo raw-$((1+1)); sleep 15; head -c 4000000 >/dev/null; stty sane; echo drained-$((40+2))\r");
+            Assert.IsTrue(await output.WaitForAsync("raw-2", TimeSpan.FromSeconds(10)), output.Text);
+            WriteBytes(session, 4_000_000);
+            // A negative window: the program does not read for longer than the
+            // connection timeout (10 s), so the tab must still be up afterwards.
+            DateTime deadline = DateTime.UtcNow + TimeSpan.FromSeconds(12);
+            while (DateTime.UtcNow < deadline && closed is null)
+            {
+                await Task.Delay(50);
+            }
+
+            Assert.IsNull(closed, $"the tab ended while the program was not reading: {closed}");
+            Assert.IsTrue(await output.WaitForAsync("drained-42", TimeSpan.FromSeconds(60)), output.Text);
+            Assert.IsTrue(session.IsConnected, "the connection is still up");
+        }
+
+        (Session second, ShellCapture secondOut) = await OpenShellAsync(ModernPort, KeyAuth("client_ed25519"));
+        await WriteAsync(second, "stty raw -echo; echo raw-$((1+1)); sleep 600\r");
+        Assert.IsTrue(await secondOut.WaitForAsync("raw-2", TimeSpan.FromSeconds(10)), secondOut.Text);
+        WriteBytes(second, 4_000_000);
+        // The writer has sent past the 2 MB window and waits for it.
+        await AppDriver.WaitAsync(() => second.Backlog.Bytes < 2_100_000, TimeSpan.FromSeconds(20), "the writer reached the window");
+        Assert.IsTrue(second.Backlog.Bytes > 0, "input is still queued behind the window");
+        var watch = Stopwatch.StartNew();
+        await second.DisposeAsync();
+        Assert.IsTrue(watch.Elapsed < TimeSpan.FromSeconds(7), $"closing waited {watch.Elapsed} for a send that waits for the window");
     }
 
     [TestMethod]

@@ -1,5 +1,5 @@
 diff --git a/src/Renci.SshNet/BaseClient.cs b/src/Renci.SshNet/BaseClient.cs
-index 243d83d..f86e40a 100644
+index 243d83d..f6ab901 100644
 --- a/src/Renci.SshNet/BaseClient.cs
 +++ b/src/Renci.SshNet/BaseClient.cs
 @@ -1,4 +1,4 @@
@@ -22,116 +22,10 @@ index 243d83d..f86e40a 100644
          private readonly ILogger _logger;
          private readonly IServiceFactory _serviceFactory;
          private readonly object _keepAliveLock = new object();
-@@ -196,6 +203,26 @@ private protected BaseClient(ConnectionInfo connectionInfo, bool ownsConnectionI
-             _keepAliveInterval = Timeout.InfiniteTimeSpan;
-         }
- 
-+        /// <summary>
-+        /// Initializes a new instance of the <see cref="BaseClient"/> class on
-+        /// another client's connected session (fkshh): the SFTP client that runs on
-+        /// an open SSH connection. Disposing this client never disposes that session.
-+        /// </summary>
-+        /// <param name="other">The connected client whose session is borrowed.</param>
-+        /// <exception cref="ArgumentNullException"><paramref name="other"/> is <see langword="null"/>.</exception>
-+        private protected BaseClient(BaseClient other)
-+        {
-+            ArgumentNullException.ThrowIfNull(other);
-+
-+            _connectionInfo = other._connectionInfo;
-+            _serviceFactory = other._serviceFactory;
-+            _logger = (_connectionInfo.LoggerFactory ?? SshNetLoggingConfiguration.LoggerFactory).CreateLogger(GetType());
-+            _ownsConnectionInfo = false;
-+            _ownsSession = false;
-+            _keepAliveInterval = Timeout.InfiniteTimeSpan;
-+            Session = other.Session;
-+        }
-+
-         /// <summary>
-         /// Connects client to the server.
-         /// </summary>
-@@ -236,6 +263,11 @@ public void Connect()
-             var session = Session;
-             if (session is null || !session.IsConnected)
-             {
-+                if (!_ownsSession)
-+                {
-+                    throw new SshConnectionException("Client not connected.");
-+                }
-+
-                 if (session is not null)
-                 {
-                     DisposeSession(session);
-@@ -253,8 +285,12 @@ public void Connect()
-             catch
-             {
-                 // Only dispose the session as Disconnect() would have side-effects (such as remove forwarded
--                // ports in SshClient).
--                DisposeSession();
-+                // ports in SshClient). A borrowed session is not ours to dispose.
-+                if (_ownsSession)
-+                {
-+                    DisposeSession();
-+                }
-+
-                 throw;
-             }
- 
-@@ -305,6 +341,11 @@ public async Task ConnectAsync(CancellationToken cancellationToken)
-             var session = Session;
-             if (session is null || !session.IsConnected)
-             {
-+                if (!_ownsSession)
-+                {
-+                    throw new SshConnectionException("Client not connected.");
-+                }
-+
-                 if (session is not null)
-                 {
-                     DisposeSession(session);
-@@ -332,8 +373,12 @@ public async Task ConnectAsync(CancellationToken cancellationToken)
-             catch
-             {
-                 // Only dispose the session as Disconnect() would have side-effects (such as remove forwarded
--                // ports in SshClient).
--                DisposeSession();
-+                // ports in SshClient). A borrowed session is not ours to dispose.
-+                if (_ownsSession)
-+                {
-+                    DisposeSession();
-+                }
-+
-                 throw;
-             }
- 
-@@ -398,7 +443,10 @@ protected virtual void OnConnected()
-         /// </summary>
-         protected virtual void OnDisconnecting()
-         {
--            Session?.OnDisconnecting();
-+            if (_ownsSession)
-+            {
-+                Session?.OnDisconnecting();
-+            }
-         }
- 
-         /// <summary>
-@@ -608,7 +656,10 @@ private void DisposeSession()
-             if (session != null)
-             {
-                 Session = null;
--                DisposeSession(session);
-+                if (_ownsSession)
-+                {
-+                    DisposeSession(session);
-+                }
-             }
-         }
- 
-@@ -36,6 +36,68 @@
-         /// The current session.
+@@ -37,6 +44,68 @@ public abstract class BaseClient : IBaseClient
          /// </value>
          internal ISession? Session { get; private set; }
-+
+ 
 +        /// <summary>
 +        /// Gets the network round trip Windows measures on this client's
 +        /// connection (<c>SIO_TCP_INFO</c>), or <see langword="null"/> when it
@@ -193,10 +87,115 @@ index 243d83d..f86e40a 100644
 +
 +            return TimeSpan.FromMicroseconds(BitConverter.ToUInt32(info, offset));
 +        }
- 
++
          /// <summary>
          /// Gets the factory for creating new services.
-
+         /// </summary>
+@@ -196,6 +265,26 @@ private protected BaseClient(ConnectionInfo connectionInfo, bool ownsConnectionI
+             _keepAliveInterval = Timeout.InfiniteTimeSpan;
+         }
+ 
++        /// <summary>
++        /// Initializes a new instance of the <see cref="BaseClient"/> class on
++        /// another client's connected session (fkshh): the SFTP client that runs on
++        /// an open SSH connection. Disposing this client never disposes that session.
++        /// </summary>
++        /// <param name="other">The connected client whose session is borrowed.</param>
++        /// <exception cref="ArgumentNullException"><paramref name="other"/> is <see langword="null"/>.</exception>
++        private protected BaseClient(BaseClient other)
++        {
++            ArgumentNullException.ThrowIfNull(other);
++
++            _connectionInfo = other._connectionInfo;
++            _serviceFactory = other._serviceFactory;
++            _logger = (_connectionInfo.LoggerFactory ?? SshNetLoggingConfiguration.LoggerFactory).CreateLogger(GetType());
++            _ownsConnectionInfo = false;
++            _ownsSession = false;
++            _keepAliveInterval = Timeout.InfiniteTimeSpan;
++            Session = other.Session;
++        }
++
+         /// <summary>
+         /// Connects client to the server.
+         /// </summary>
+@@ -236,6 +325,11 @@ public void Connect()
+             var session = Session;
+             if (session is null || !session.IsConnected)
+             {
++                if (!_ownsSession)
++                {
++                    throw new SshConnectionException("Client not connected.");
++                }
++
+                 if (session is not null)
+                 {
+                     DisposeSession(session);
+@@ -253,8 +347,12 @@ public void Connect()
+             catch
+             {
+                 // Only dispose the session as Disconnect() would have side-effects (such as remove forwarded
+-                // ports in SshClient).
+-                DisposeSession();
++                // ports in SshClient). A borrowed session is not ours to dispose.
++                if (_ownsSession)
++                {
++                    DisposeSession();
++                }
++
+                 throw;
+             }
+ 
+@@ -305,6 +403,11 @@ public async Task ConnectAsync(CancellationToken cancellationToken)
+             var session = Session;
+             if (session is null || !session.IsConnected)
+             {
++                if (!_ownsSession)
++                {
++                    throw new SshConnectionException("Client not connected.");
++                }
++
+                 if (session is not null)
+                 {
+                     DisposeSession(session);
+@@ -332,8 +435,12 @@ public async Task ConnectAsync(CancellationToken cancellationToken)
+             catch
+             {
+                 // Only dispose the session as Disconnect() would have side-effects (such as remove forwarded
+-                // ports in SshClient).
+-                DisposeSession();
++                // ports in SshClient). A borrowed session is not ours to dispose.
++                if (_ownsSession)
++                {
++                    DisposeSession();
++                }
++
+                 throw;
+             }
+ 
+@@ -398,7 +505,10 @@ protected virtual void OnConnected()
+         /// </summary>
+         protected virtual void OnDisconnecting()
+         {
+-            Session?.OnDisconnecting();
++            if (_ownsSession)
++            {
++                Session?.OnDisconnecting();
++            }
+         }
+ 
+         /// <summary>
+@@ -608,7 +718,10 @@ private void DisposeSession()
+             if (session != null)
+             {
+                 Session = null;
+-                DisposeSession(session);
++                if (_ownsSession)
++                {
++                    DisposeSession(session);
++                }
+             }
+         }
+ 
 diff --git a/src/Renci.SshNet/ChannelLimits.cs b/src/Renci.SshNet/ChannelLimits.cs
 new file mode 100644
 index 0000000..c450b2a
@@ -231,9 +230,15 @@ index 0000000..c450b2a
 +    }
 +}
 diff --git a/src/Renci.SshNet/Channels/Channel.cs b/src/Renci.SshNet/Channels/Channel.cs
-index 36fc69f..36754ce 100644
+index 36fc69f..b6cd160 100644
 --- a/src/Renci.SshNet/Channels/Channel.cs
 +++ b/src/Renci.SshNet/Channels/Channel.cs
+@@ -1,4 +1,4 @@
+-﻿using System;
++using System;
+ using System.Net.Sockets;
+ using System.Threading;
+ 
 @@ -18,9 +18,10 @@ internal abstract class Channel : IChannel
          private readonly Lock _serverWindowSizeLock = new Lock();
          private readonly Lock _messagingLock = new Lock();
@@ -279,7 +284,37 @@ index 36fc69f..36754ce 100644
              ExtendedDataReceived?.Invoke(this, new ChannelExtendedDataEventArgs(LocalChannelNumber, data, dataTypeCode));
          }
  
-@@ -769,6 +789,19 @@ private void OnChannelFailure(object sender, MessageEventArgs<ChannelFailureMess
+@@ -413,6 +433,9 @@ protected virtual void OnClose()
+         {
+             _closeMessageReceived = true;
+ 
++            // fkshh.17: a send that waits for the window must wake and stop.
++            _ = _channelServerWindowAdjustWaitHandle.Set();
++
+             // Signal that SSH_MSG_CHANNEL_CLOSE message was received from server.
+             // We need to signal this before invoking Close() as it may very well
+             // be blocked waiting for this signal.
+@@ -524,6 +547,9 @@ protected void WaitOnHandle(WaitHandle waitHandle)
+         /// </summary>
+         protected virtual void Close()
+         {
++            // fkshh.17: wake a send that waits for the server's window; it sees
++            // the channel is no longer open and stops waiting (vetting D-1).
++            _ = _channelServerWindowAdjustWaitHandle.Set();
+             /*
+              * Synchronize sending SSH_MSG_CHANNEL_EOF and SSH_MSG_CHANNEL_CLOSE to ensure that these messages
+              * are sent in that other; when both the client and the server attempt to close the channel at the
+@@ -572,6 +598,9 @@ protected virtual void Close()
+                     // this also ensures don't raise the Closed event more than once
+                     IsOpen = false;
+ 
++                    // fkshh.17: a send that waits for the window must see the close.
++                    _ = _channelServerWindowAdjustWaitHandle.Set();
++
+                     if (_closeMessageReceived)
+                     {
+                         // raise event signaling that both ends of the channel have been closed
+@@ -769,6 +798,19 @@ private void OnChannelFailure(object sender, MessageEventArgs<ChannelFailureMess
  
          private void AdjustDataWindow(int count)
          {
@@ -299,7 +334,7 @@ index 36fc69f..36754ce 100644
              LocalWindowSize -= (uint)count;
  
              // Adjust window if window size is too low
-@@ -779,6 +812,67 @@ private void AdjustDataWindow(int count)
+@@ -779,6 +821,67 @@ private void AdjustDataWindow(int count)
              }
          }
  
@@ -367,6 +402,35 @@ index 36fc69f..36754ce 100644
          /// <summary>
          /// Determines the length of data that currently can be sent in a single message.
          /// </summary>
+@@ -808,8 +911,16 @@ private int GetDataLengthThatCanBeSentInMessage(int messageLength)
+                     }
+                 }
+ 
+-                // Wait for remote window size to change
+-                WaitOnHandle(_channelServerWindowAdjustWaitHandle);
++                // fkshh.17: wait for the server's window with no time limit; a
++                // program that stops reading keeps the tab (vetting D-1). The wait
++                // ends on a window adjust, the channel's close or a session error.
++                _session.WaitOnHandle(_channelServerWindowAdjustWaitHandle, Timeout.InfiniteTimeSpan);
++
++                // fkshh.17: a send woken by the channel's close must not wait again.
++                if (!IsOpen)
++                {
++                    throw CreateChannelClosedException();
++                }
+             }
+             while (true);
+         }
+@@ -868,6 +979,9 @@ protected virtual void Dispose(bool disposing)
+                 var channelServerWindowAdjustWaitHandle = _channelServerWindowAdjustWaitHandle;
+                 if (channelServerWindowAdjustWaitHandle is not null)
+                 {
++                    // fkshh.17: wake a send that waits for the window before the
++                    // handle it waits on is disposed.
++                    _ = channelServerWindowAdjustWaitHandle.Set();
+                     _channelServerWindowAdjustWaitHandle = null;
+                     channelServerWindowAdjustWaitHandle.Dispose();
+                 }
 diff --git a/src/Renci.SshNet/Channels/ChannelDirectTcpip.cs b/src/Renci.SshNet/Channels/ChannelDirectTcpip.cs
 index d14e027..50d0e32 100644
 --- a/src/Renci.SshNet/Channels/ChannelDirectTcpip.cs
@@ -1858,10 +1922,29 @@ index 0000000..58286ac
 +    }
 +}
 diff --git a/src/Renci.SshNet/Session.cs b/src/Renci.SshNet/Session.cs
-index ac548b2..932ef7c 100644
+index ac548b2..830a21f 100644
 --- a/src/Renci.SshNet/Session.cs
 +++ b/src/Renci.SshNet/Session.cs
-@@ -402,6 +402,11 @@ public string ClientVersion
+@@ -211,6 +211,18 @@ private uint InboundPacketSequence
+         /// </summary>
+         private Socket _socket;
+ 
++        /// <summary>
++        /// Gets the connection socket, for the round-trip reader (fkshh); null
++        /// before the first connect and after a disconnect.
++        /// </summary>
++        internal Socket Socket
++        {
++            get
++            {
++                return _socket;
++            }
++        }
++
+         private ArrayBuffer _receiveBuffer = new(4 * 1024);
+         private byte[] _sendBuffer = new byte[4 * 1024];
+ 
+@@ -402,6 +414,11 @@ public string ClientVersion
          /// </summary>
          internal event EventHandler<MessageEventArgs<PublicKeyMessage>> UserAuthenticationPublicKeyReceived;
  
@@ -1873,7 +1956,7 @@ index ac548b2..932ef7c 100644
          /// <summary>
          /// Occurs when <see cref="KeyExchangeDhGroupExchangeGroup"/> message is received from the server.
          /// </summary>
-@@ -610,7 +615,7 @@ public void Connect()
+@@ -610,7 +627,7 @@ public void Connect()
                  _ = ThreadAbstraction.ExecuteThreadLongRunning(MessageListener);
  
                  // Wait for key exchange to be completed
@@ -1882,7 +1965,7 @@ index ac548b2..932ef7c 100644
  
                  // If sessionId is not set then its not connected
                  if (SessionId is null)
-@@ -735,7 +740,7 @@ public async Task ConnectAsync(CancellationToken cancellationToken)
+@@ -735,7 +752,7 @@ public async Task ConnectAsync(CancellationToken cancellationToken)
                  _ = ThreadAbstraction.ExecuteThreadLongRunning(MessageListener);
  
                  // Wait for key exchange to be completed
@@ -1891,7 +1974,7 @@ index ac548b2..932ef7c 100644
  
                  // If sessionId is not set then its not connected
                  if (SessionId is null)
-@@ -1665,6 +1670,11 @@ internal void OnUserAuthenticationPublicKeyReceived(PublicKeyMessage message)
+@@ -1665,6 +1682,11 @@ internal void OnUserAuthenticationPublicKeyReceived(PublicKeyMessage message)
              UserAuthenticationPublicKeyReceived?.Invoke(this, new MessageEventArgs<PublicKeyMessage>(message));
          }
  
@@ -1903,7 +1986,7 @@ index ac548b2..932ef7c 100644
          /// <summary>
          /// Called when <see cref="GlobalRequestMessage"/> message received.
          /// </summary>
-@@ -1796,7 +1806,49 @@ internal void OnChannelFailureReceived(ChannelFailureMessage message)
+@@ -1796,7 +1818,49 @@ internal void OnChannelFailureReceived(ChannelFailureMessage message)
  
          private void KeyExchange_HostKeyReceived(object sender, HostKeyEventArgs e)
          {
@@ -1954,7 +2037,7 @@ index ac548b2..932ef7c 100644
          }
  
          /// <summary>
-@@ -2184,6 +2236,29 @@ IChannelDirectTcpip ISession.CreateChannelDirectTcpip()
+@@ -2184,6 +2248,29 @@ IChannelDirectTcpip ISession.CreateChannelDirectTcpip()
              return new ChannelDirectTcpip(this, NextChannelNumber, InitialLocalWindowSize, LocalChannelDataPacketSize);
          }
  
@@ -1984,26 +2067,6 @@ index ac548b2..932ef7c 100644
          /// <summary>
          /// Creates a "forwarded-tcpip" SSH channel.
          /// </summary>
-@@ -210,6 +210,18 @@
-         /// Holds connection socket.
-         /// </summary>
-         private Socket _socket;
-+
-+        /// <summary>
-+        /// Gets the connection socket, for the round-trip reader (fkshh); null
-+        /// before the first connect and after a disconnect.
-+        /// </summary>
-+        internal Socket Socket
-+        {
-+            get
-+            {
-+                return _socket;
-+            }
-+        }
- 
-         private ArrayBuffer _receiveBuffer = new(4 * 1024);
-         private byte[] _sendBuffer = new byte[4 * 1024];
-
 diff --git a/src/Renci.SshNet/Sftp/Responses/SftpNameResponse.cs b/src/Renci.SshNet/Sftp/Responses/SftpNameResponse.cs
 index a7e6b8e..f9ab527 100644
 --- a/src/Renci.SshNet/Sftp/Responses/SftpNameResponse.cs
@@ -2014,7 +2077,7 @@ index a7e6b8e..f9ab527 100644
  using System.Collections.Generic;
  using System.Globalization;
  using System.Text;
-@@ -44,12 +48,19 @@ protected override void LoadData()
+@@ -44,12 +44,19 @@ protected override void LoadData()
              for (var i = 0; i < Count; i++)
              {
                  var fileName = ReadString(Encoding);
@@ -2653,24 +2716,25 @@ index 2c7c52b..612ab4d 100644
                  return bytesRead;
              }
 diff --git a/src/Renci.SshNet/SshClient.cs b/src/Renci.SshNet/SshClient.cs
-index 331ccaf..4f17cc1 100644
+index 331ccaf..82f7fbf 100644
 --- a/src/Renci.SshNet/SshClient.cs
 +++ b/src/Renci.SshNet/SshClient.cs
-@@ -1,4 +1,4 @@
+@@ -1,11 +1,13 @@
 -﻿#nullable enable
 +#nullable enable
  using System;
  using System.Collections.Generic;
  using System.IO;
-@@ -6,6 +6,7 @@
+ using System.Net;
  using System.Text;
++using System.Threading;
  
  using Renci.SshNet.Common;
 +using Renci.SshNet.Messages.Connection;
  
  namespace Renci.SshNet
  {
-@@ -148,6 +149,117 @@ protected override void OnDisconnecting()
+@@ -148,6 +150,137 @@ protected override void OnDisconnecting()
              }
          }
  
@@ -2764,6 +2828,24 @@ index 331ccaf..4f17cc1 100644
 +        /// <exception cref="SshException">The server refused the SFTP subsystem.</exception>
 +        public SftpClient OpenSftpClient()
 +        {
++            return OpenSftpClient(Timeout.InfiniteTimeSpan);
++        }
++
++        /// <summary>
++        /// Opens an SFTP client on this client's connection (fkshh): it runs on the
++        /// session this client already has, and disposing it leaves that session open.
++        /// </summary>
++        /// <param name="handshakeTimeout">
++        /// The time the SFTP handshake (the version exchange and the first
++        /// realpath) may take before it throws
++        /// <see cref="SshOperationTimeoutException"/>.
++        /// </param>
++        /// <returns>The connected SFTP client.</returns>
++        /// <exception cref="SshConnectionException">The client is not connected.</exception>
++        /// <exception cref="SshException">The server refused the SFTP subsystem.</exception>
++        /// <exception cref="SshOperationTimeoutException">The handshake did not finish in time.</exception>
++        public SftpClient OpenSftpClient(TimeSpan handshakeTimeout)
++        {
 +            CheckDisposed();
 +
 +            var session = Session;
@@ -2772,7 +2854,9 @@ index 331ccaf..4f17cc1 100644
 +                throw new SshConnectionException("Client not connected.");
 +            }
 +
-+            var client = new SftpClient(this);
++            // fkshh.17: the timeout is in force before Connect(), so the SFTP
++            // version exchange waits at most that long (vetting E-7).
++            var client = new SftpClient(this) { OperationTimeout = handshakeTimeout };
 +            try
 +            {
 +                client.Connect();
@@ -2806,14 +2890,14 @@ index 9985e16..e411505 100644
  
          private static readonly Dictionary<string, MessageMetadata> MessagesByName = CreateMessagesByNameMapping();
 diff --git a/version.json b/version.json
-index 47fd8a1..11d3d46 100644
+index 47fd8a1..762e9ba 100644
 --- a/version.json
 +++ b/version.json
 @@ -1,6 +1,6 @@
  {
    "$schema": "https://raw.githubusercontent.com/dotnet/Nerdbank.GitVersioning/main/src/NerdBank.GitVersioning/version.schema.json",
 -  "version": "2026.0.1",
-+  "version": "2026.0.1-fkshh.16",
++  "version": "2026.0.1-fkshh.17",
    "assemblyVersion": {
      "precision": "revision"
    },

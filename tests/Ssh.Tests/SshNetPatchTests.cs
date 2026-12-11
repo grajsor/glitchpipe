@@ -40,7 +40,7 @@ public sealed class SshNetPatchTests
         string section = end < 0 ? patch[start..] : patch[start..end];
         StringAssert.Contains(section, "public bool Cancelled");
         StringAssert.Contains(section, "public int Attempts");
-        StringAssert.Contains(patch, "\"version\": \"2026.0.1-fkshh.16\"");
+        StringAssert.Contains(patch, "\"version\": \"2026.0.1-fkshh.17\"");
         StringAssert.Contains(patch, "0xD8000027"); // the round-trip reader (SIO_TCP_INFO)
         StringAssert.Contains(patch, "LowestRoundTrip"); // the lowest round trip (MinRttUs)
     }
