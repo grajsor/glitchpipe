@@ -7807,7 +7807,6 @@ public sealed partial class AcceptanceTests
         }
     }
 
-    [TestCategory("Release")]
     [TestMethod]
     public async Task A_saved_layout_opens_its_sessions_in_their_places()
     {
