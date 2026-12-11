@@ -1341,6 +1341,16 @@ public sealed partial class AcceptanceTests
         Rect right = shown[1].Current.BoundingRectangle;
         Assert.IsFalse(left.IntersectsWith(right), $"the two terminals do not overlap ({left} and {right})");
 
+        // Each group's tabs sit in the title bar over that group, and the bar
+        // around them still drags the window (HTCAPTION, 2).
+        Rect cPill = app.GroupPills(1)[0].Current.BoundingRectangle;
+        Assert.IsTrue(Math.Abs(cPill.Left - right.Left) <= 12, $"c's pill starts over its group: pill {cPill}, group {right}");
+        Rect bPill = app.GroupPills(0)[^1].Current.BoundingRectangle;
+        double gapX = bPill.Right + 20;
+        double gapY = bPill.Top + (bPill.Height / 2);
+        Assert.IsTrue(gapX < cPill.Left - 20, $"an empty stretch of the bar after b's pill: {bPill} then {cPill}");
+        Assert.AreEqual(2, app.HitTest(gapX, gapY), $"the empty title bar after b's pill drags the window ({gapX:0},{gapY:0})");
+
         // Ctrl+Alt+Left gives the other group the keyboard and shows b.
         await app.ChordAsync(0x25, ctrl: true, alt: true);
         await WaitChordAsync(

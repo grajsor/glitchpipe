@@ -1907,7 +1907,7 @@ public partial class MainWindow : Window, ITabDragSink
         AutomationProperties.SetName(right, "Scroll tabs right");
 
         // The strip is the title bar's tab look: the panel's background, a 1 px bottom edge.
-        var grid = new Grid { Background = (Brush)FindResource("Panel"), ClipToBounds = true };
+        var grid = new Grid { ClipToBounds = true };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -2042,20 +2042,23 @@ public partial class MainWindow : Window, ITabDragSink
             strip.TitleBar = titleBar;
             if (titleBar)
             {
-                // The group's share of the content area, laid over the bar's
-                // usable width (the bar is narrower than the content: the mark
-                // and the caption buttons), 4 px short of its right edge; the
-                // last one ends before the fixed buttons.
+                // Right over the group's own columns, 4 px short of its right
+                // edge, clipped to the bar: the first starts after the mark,
+                // the last ends before the fixed buttons.
                 double usable = Math.Max(0, barWidth - buttons);
-                double share = area.Width > 0 ? rect.Width / area.Width : 1;
-                double startShare = area.Width > 0 ? rect.X / area.Width : 0;
-                double x = startShare * usable;
-                double width = Math.Max(0, (share * usable) - 4);
+                double left = TabHostsGrid.TranslatePoint(new Point(rect.Left, 0), TitleStripsLayer).X;
+                double right = TabHostsGrid.TranslatePoint(new Point(rect.Right, 0), TitleStripsLayer).X;
+                double x = Math.Clamp(left, 0, usable);
+                double width = Math.Max(0, Math.Min(right, usable) - x - 4);
                 if (!TitleStripsLayer.Children.Contains(strip.Container))
                 {
                     GroupStripsLayer.Children.Remove(strip.Container);
                     TitleStripsLayer.Children.Add(strip.Container);
                 }
+
+                // No background in the title bar: only the pills take the
+                // pointer, and the rest of the bar still drags the window.
+                strip.Container.Background = null;
 
                 Canvas.SetLeft(strip.Container, x);
                 Canvas.SetTop(strip.Container, 0);
@@ -2070,6 +2073,8 @@ public partial class MainWindow : Window, ITabDragSink
                     TitleStripsLayer.Children.Remove(strip.Container);
                     GroupStripsLayer.Children.Add(strip.Container);
                 }
+
+                strip.Container.Background = (Brush)FindResource("Panel");
 
                 Canvas.SetLeft(strip.Container, rect.X);
                 Canvas.SetTop(strip.Container, rect.Y);
