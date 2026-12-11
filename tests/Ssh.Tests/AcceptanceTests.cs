@@ -3180,6 +3180,10 @@ public sealed partial class AcceptanceTests
         await app.ChordAsync(0x27, ctrl: true, alt: true, shift: true);
         await AppDriver.WaitAsync(() => app.Find("GroupTabStrip") is not null, Short, "the SSH tab in a group of its own");
         AppDriver.Click(app.Pills()[0]);
+
+        // The RDP tab is half the width now: its remote screen follows before
+        // the next full screen is asked for.
+        _ = await WaitForRdpSizeAsync(app, (Width, Height), TimeSpan.FromSeconds(30));
         await AppDriver.PauseAsync(300);
         ((WindowPattern)app.Window.GetCurrentPattern(WindowPattern.Pattern)).SetWindowVisualState(WindowVisualState.Maximized);
         await AppDriver.WaitAsync(
