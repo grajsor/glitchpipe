@@ -2039,7 +2039,7 @@ public partial class MainWindow : Window, ITabDragSink
         JoinTabsButton.Visibility = oneGroup ? Visibility.Collapsed : Visibility.Visible;
         GroupStripsLayer.Visibility = oneGroup ? Visibility.Collapsed : Visibility.Visible;
 
-        // The title bar's room, and how much + ▾ ⊟ take at its right end.
+        // The title bar's room, and how much + ≡ ⊟ take at its right end.
         double barWidth = Math.Max(0, StripArea.ActualWidth);
         double buttons = StripButtons.ActualWidth > 0
             ? StripButtons.ActualWidth
@@ -2489,7 +2489,7 @@ public partial class MainWindow : Window, ITabDragSink
 
     private void TabMenuJoin_Click(object sender, RoutedEventArgs e) => JoinAllTabs();
 
-    /// <summary>Arrange Tabs…: the layout picker under ▾ (PLAN.md 7).</summary>
+    /// <summary>Arrange Tabs…: the layout picker under ≡ (PLAN.md 7).</summary>
     private void TabMenuArrange_Click(object sender, RoutedEventArgs e) => OpenArrangePicker();
 
     internal void OpenArrangePicker()

@@ -470,7 +470,7 @@ measures it (the user, 2026-12-10).
 - **`An_ended_tab_greys_its_menu_and_the_grip_resizes`** — an ended tab's menu
   keeps its items, greys what needs a connection and opens below the header; the
   resize grip sizes from the corner and is gone while maximized.
-- **`Many_tabs_scroll_with_fixed_arrows`** — 16 tabs: `‹ › + ▾` in that order
+- **`Many_tabs_scroll_with_fixed_arrows`** — 16 tabs: `‹ › + ≡` in that order
   left of the caption buttons, the arrows walk to either end (dimmed there, still enabled)
   and none of the four moves.
 

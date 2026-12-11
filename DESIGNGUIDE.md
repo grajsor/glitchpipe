@@ -190,7 +190,7 @@ There are no 16, 18, 20 or 24 px headings. If something needs emphasis, use
 - **Actions are Title Case:** `Save`, `Cancel`.
 - **Section eyebrows are uppercase:** `GENERAL`.
 - **No exclamation marks and no emoji.** Unicode glyphs are controls: `×`
-  close, `▾` menu, `+` new, `·` separators, `…` for something that opens or
+  close, `≡` the main menu, `▾` a drop-down, `+` new, `·` separators, `…` for something that opens or
   truncates.
 - **A `·` joins status parts:** `saved · 3 files`.
 - **An item that opens something ends in `…`:** `Import…`.
@@ -412,7 +412,7 @@ dialog (section 4, Sheets).
 
 ### Menus
 
-A menu that a `▾` button opens and that a right-click or the menu key opens on
+A menu that a `≡` or `▾` button opens and that a right-click or the menu key opens on
 the thing it acts on is one menu, the same in both places. A menu always lists
 the same items for the same kind of thing; one that can't be used now is shown
 greyed, and only items that never apply to that kind are hidden. A checked

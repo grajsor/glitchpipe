@@ -416,16 +416,19 @@
                                 Style="{StaticResource HeaderButton}"
                                 Focusable="True"
                                 IsTabStop="True"
-                                ToolTip="tab menu"
+                                ToolTip="menu"
                                 Click="TabMenuButton_Click"
                                 automation:AutomationProperties.Name="Tab menu"
                                 automation:AutomationProperties.AutomationId="TabMenuButton"
                                 shell:WindowChrome.IsHitTestVisibleInChrome="True">
-                            <TextBlock Text="▾"
-                                       Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                                       FontSize="13"
-                                       HorizontalAlignment="Center"
-                                       VerticalAlignment="Center" />
+                            <!-- ≡, as browsers draw their menu: the tab's items
+                                 and the app's (Settings, About) are both here. -->
+                            <Path Data="M0,0.5 H12 M0,4.5 H12 M0,8.5 H12"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                  StrokeThickness="1"
+                                  SnapsToDevicePixels="True"
+                                  HorizontalAlignment="Center"
+                                  VerticalAlignment="Center" />
                         </Button>
                         <!-- Join every tab back into one strip (PLAN.md 7).
                              Two stacked rectangles, 1 px; hidden while there

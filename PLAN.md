@@ -1945,7 +1945,7 @@ the defaults; a bad one, as above.
     becoming active. `Ctrl+Alt+Shift` and an arrow (`moveTabToGroup`) move the
     keyboard tab to the neighbouring group's strip end and keep the keyboard;
     with no neighbour it splits its group on that side when the result stays
-    at the minimum. `joinAllTabs` (no key), the `⊟` button beside `▾` and the
+    at the minimum. `joinAllTabs` (no key), the `⊟` button beside `≡` and the
     tab menu's `Join All Tabs` put every tab back in one strip in reading
     order (left to right, top to bottom), the keyboard tab in front; all three
     are absent or greyed while there is one group (rule 11).
@@ -1990,7 +1990,7 @@ the defaults; a bad one, as above.
     the fixed buttons would leave narrower than a group's minimum (200) moves
     left to keep that width, without overlapping its neighbour. Only the pills
     take the pointer: the rest of the bar drags the window. The right-most segment ends before
-    `+`, `▾` and the join button, which stay fixed at the bar's right end in
+    `+`, `≡` and the join button, which stay fixed at the bar's right end in
     that order. Each segment scrolls its own pills with its own `‹ ›` and
     sizes its own pill titles (`TabStripLayout.TitleWidth` per strip); a group
     lower down has a 32 px strip at the top of its rectangle, with the same
@@ -2002,7 +2002,7 @@ the defaults; a bad one, as above.
     tab menu's `Join All Tabs` is `TabMenuJoin`, the title bar's button
     `JoinTabsButton`. With one group the title bar is exactly as it was.
   - **Arrange Tabs…** (`arrangeTabs`, no key; the tab menu's `Arrange Tabs…`,
-    `TabMenuArrange`) opens the layout picker under `▾`: six 44 × 30 buttons
+    `TabMenuArrange`) opens the layout picker under `≡`: six 44 × 30 buttons
     drawing their shape in 1 px `Dim` lines — one strip, two columns, three
     columns, two rows, 2 × 2, one big and two small (`ArrangeOneStrip`,
     `ArrangeTwoColumns`, `ArrangeThreeColumns`, `ArrangeTwoRows`,
@@ -2037,7 +2037,7 @@ the defaults; a bad one, as above.
   refuses another shell (`SSH_MAX_SHARED_SHELLS` forces it) makes the copy
   connect anew with `new connection: …`. An unconnected SSH tab and every RDP
   tab keep the old Duplicate. **The tab menu** is one menu,
-  not one per pill: `▾` left of the strip opens it for the active tab,
+  not one per pill: `≡` left of the strip opens it for the active tab,
   and a pill's right-click or menu key opens the same menu for that pill's tab
   (whether or not it is active). An SSH tab's menu always lists Copy, Paste,
   Select All, Find…, Forwards…, Files (SFTP), Log to File, Reset Screen and
@@ -2090,7 +2090,7 @@ the defaults; a bad one, as above.
   evenly with the space available, down to 40 px. Below that the strip scrolls
   sideways — the wheel over it, the `‹` `›` arrows, the selected tab's pill
   brought into view, no scroll bar drawn. The arrows show only while the tabs
-  overflow, each dimmed (never disabled, so a double-click on it never reaches the title bar) at its end; they, `+` and the `▾` tab menu sit fixed
+  overflow, each dimmed (never disabled, so a double-click on it never reaches the title bar) at its end; they, `+` and the `≡` tab menu sit fixed
   at the strip's right end in that order, so they stay reachable however many
   tabs are open. A truncated title scrolls on hover: after 0.7 s it moves
   left at 60 px/s until its end shows, pauses 1 s, returns at 60 px/s and

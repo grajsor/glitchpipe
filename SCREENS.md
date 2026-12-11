@@ -117,7 +117,7 @@ of the pill (badge, close) stays in the interface font.
   `AFTER LOGIN`, `COPY AND PASTE`, `SCROLLBACK`, `BELL`, `LOGS`, `DEFAULTS`,
   `WAKE`, `AGENT FORWARDING`, `CONNECT AT STARTUP`, `EVERYWHERE`,
   `SESSIONS DRAWER`, `FILE TAB`, `FIND BAR`, `PASTE BOX`, `IMPORT`, `EXPORT`, `ADD`.
-- **Glyphs that are controls:** `×` close, `▾` menu, `+` new tab, `⚡` connect
+- **Glyphs that are controls:** `×` close, `≡` the tab menu, `▾` a drop-down, `+` new tab, `⚡` connect
   at startup, `⤒` no folder, `↑`/`↓` find, `·` separators, `…` for something
   that opens or truncates.
 - **Status parts joined by `·`:** `pi · closed`, `connected · BUILD_VM_HOST`.
@@ -233,7 +233,7 @@ margin right 2. Hover `RowHover` + `Fg`; active `Bg` (the content's colour, so
 it joins the terminal below) + `Bright`. No focus outline on anything in the
 header (the user: no box around what is clicked in the bar).
 
-**Header button** (`HeaderButton`), `‹` `›`, `+` and the `▾` tab menu: 32 × 32
+**Header button** (`HeaderButton`), `‹` `›`, `+` and the `≡` tab menu: 32 × 32
 (the arrows 24 wide) on the header's bottom edge, a tab's height, so the glyphs
 line up with the tab titles and the menu opens below the header. The visible
 box is 26 high (inset 3 top and bottom), radius 5, a subtle 1 px `Line` border,
@@ -276,7 +276,7 @@ close it; the main window takes no input while it shows. Import and Export are
 ### Menus
 
 The tab menu is one `ContextMenu` (`TabMenu`, `x:Shared="False"`) opened by
-`▾` and by a pill's right-click or menu key. An SSH tab's items: `Copy`
+`≡` and by a pill's right-click or menu key. An SSH tab's items: `Copy`
 (`Ctrl+Shift+C`), `Paste` (`Ctrl+Shift+V`), `Select All`, `Find…`
 (`Ctrl+Shift+F`), `Forwards…`, `Files (SFTP)`, `Log to File`, a separator,
 `Reset Screen and Scrollback`, a separator, `Duplicate Tab` (`Ctrl+Shift+D`),
@@ -284,7 +284,7 @@ The tab menu is one `ContextMenu` (`TabMenu`, `x:Shared="False"`) opened by
 (`Ctrl+Shift+W`), then a separator, `Settings` and `About` (PLAN.md 7). An SSH
 tab's menu always lists the same items; one that can't be used now is shown
 greyed, and only items that never apply to the tab's kind are hidden. About is
-on `▾` only, not a pill's menu, and is alone when there is no tab. Escape
+on `≡` only, not a pill's menu, and is alone when there is no tab. Escape
 closes it and returns the keyboard to the terminal.
 
 The drawer's row menus are the same kind; their items are PLAN.md 4.2's (a
@@ -319,7 +319,7 @@ Catalogue: `08-tab-menu.png`, `09-pill-menu.png`, `14-ended-tab.png`.
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────────┐
-│ [▣] [bmr@nas ×] [pi · closed ×] [new ×] [+][▾]              – □ ×          │
+│ [▣] [bmr@nas ×] [pi · closed ×] [new ×] [+][≡]              – □ ×          │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -327,7 +327,7 @@ Catalogue: `08-tab-menu.png`, `09-pill-menu.png`, `14-ended-tab.png`.
   centred, and the tabs and the buttons are 32 high on its bottom edge.
 - Left: the brand button (`AppMark` 24 × 24, no text, 32 high and centred), then
   the tabs right beside it, then, fixed at the strip's right end: `‹` `›` (only
-  while the tabs overflow), `+`, the `▾` tab menu and `⊟` (join all tabs, only
+  while the tabs overflow), `+`, the `≡` tab menu and `⊟` (join all tabs, only
   while there are groups). The buttons never scroll away.
 - **Tab groups (7.12):** the title bar holds one strip segment per group in the
   top row — each over its group's columns, 4 px short of its right edge, the
@@ -349,14 +349,14 @@ Catalogue: `08-tab-menu.png`, `09-pill-menu.png`, `14-ended-tab.png`.
 - Right: the caption buttons (minimize, maximize, close). Double-clicking the
   header, outside a button, maximizes.
 - **Arrange Tabs…** (the tab menu's item, or its key): a `Card` strip of six
-  44 × 30 `Button.Small` buttons under `▾`, 2 px apart, each drawing its shape
+  44 × 30 `Button.Small` buttons under `≡`, 2 px apart, each drawing its shape
   in 1 px `Dim` lines (one strip, two columns, three columns, two rows, 2 × 2,
   one big and two small), tooltip and accessible name equal to the shape's.
   Escape, a pick or a click outside closes it.
 - Questions hang in a card below this row, under the pill they are about; the
   window's hangs at the right, under the caption buttons (7.10).
 
-The `▾` and a pill's right-click open the same tab menu (section 6); `▾` acts
+The `≡` and a pill's right-click open the same tab menu (section 6); `≡` acts
 on the active tab, a pill's menu on that pill's tab. A connected SSH tab's menu
 adds `Files (SFTP)` after `Forwards…` (7.13), then `Log to File` (ticked while
 a log runs).
