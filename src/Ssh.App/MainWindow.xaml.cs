@@ -1503,7 +1503,7 @@ public partial class MainWindow : Window, ITabDragSink
         {
             TabHostsGrid.InvalidateMeasure();
             LayoutGroups();
-            leaving?.ResizeRdpNow();
+            leaving?.ResizeRdpSoon();
         });
 
         // The tab's size is the layout's, so the restored window gets one more
