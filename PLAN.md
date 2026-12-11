@@ -549,14 +549,27 @@ refusal should decide (7.1).
   `Edit Session…`; `r` in that terminal reconnects, as after a loss. SSH.NET raises
   `ShellStream.Closed` only for the server's channel close, so a loss is "no
   channel close within 500 ms of the end".
-- **The tab keeps its terminal and scrollback** and writes
-  `[connection lost: reason · reconnecting every 15 s · r retries now]`.
-  Every 15 s it connects again with the tab's settings; success writes
-  `[reconnected after N attempts]` below the old output.
-- **After 5 minutes** of failures:
-  `[could not reconnect for 5 minutes: reason · press r to retry]`, and the
-  tab waits with `Reconnect` and `Edit Session…`. `r` or Reconnect tries at
-  once and starts another 5 minutes; Escape gives up to the same ended tab.
+- **The tab keeps its terminal and scrollback** and says how it will retry.
+  With `reconnect automatically` on (Settings → Connections' `RECONNECT`, the
+  default) it writes
+  `[connection lost: reason · reconnecting in 5 s · r retries now]` and
+  connects again after the first delay; after each failed attempt the status
+  line says `disconnected · why · attempt k · next in <delay>`. The delays are
+  `reconnectDelaysSeconds` — 5 s, 15 s, 30 s, then every 60 s by default, the
+  last repeating — and success writes `[reconnected after N attempts]` below
+  the old output.
+- **After `reconnectGiveUpMinutes`** (10 by default; 0 never gives up) of
+  failures: `[could not reconnect for 10 minutes: reason · press r to retry]`,
+  and the tab waits with `Reconnect` and `Edit Session…`. `r` or Reconnect
+  tries at once and starts the schedule and the give-up time again; Escape
+  gives up to the same ended tab.
+- **Off:** a loss writes `[connection lost: reason · press r to reconnect]`,
+  the status line `disconnected · reason · press r to reconnect`, the pill
+  says `closed`, and nothing retries until `r` or Reconnect.
+- **When the values apply:** each loss reads them from the saved settings; a
+  tab already retrying keeps the schedule it started with. The tests'
+  `SSH_RECONNECT_INTERVAL` and `SSH_RECONNECT_GIVEUP` seconds replace every
+  delay and the give-up time.
 - **Only what can work later is retried:** an unreachable server, a timeout,
   a cut connection. A refusal (auth, host key, algorithms) stops at once and
   ends the tab with the reason on the status line and `Reconnect`/`Edit
@@ -1661,8 +1674,10 @@ main window takes no input while it is open. The categories are **Appearance**
 tab font and width, cursor shape and blink), **Terminal** (`COPY AND PASTE`,
 `SCROLLBACK`, `BELL` — the bell, its tone's pitch and length, and `Play`,
 which sounds the typed values without saving them), **Connections**
-(`DEFAULTS`, `WAKE`, `AGENT FORWARDING` — the master switch and the option to
-ask before each forwarded signature), **Files** (the editor), **Startup**
+(`DEFAULTS`, `RECONNECT` — `reconnect automatically` and, under it, the retry
+delays and the give-up time — `WAKE`, `AGENT FORWARDING` — the master switch
+and the option to ask before each forwarded signature), **Files** (the editor),
+**Startup**
 (the sessions that connect at startup, in their order) and **Keyboard** (every
 command's key); only the chosen page shows. The first open in a run
 shows Appearance; later opens show the page that was showing when Settings last
@@ -1767,6 +1782,9 @@ to `%APPDATA%\ssh\settings.json`:
 | `keys` | (empty) | the Keyboard page's changed keys only, setting name → key, e.g. `{ "closeTab": "Ctrl+Shift+Q" }`, so a default changed later still reaches everyone who did not change it; a key is written `Ctrl+Alt+Shift+Key` in that order (a digit as `1`, `Plus` and `Minus` for the main row's, `Enter`, `PageUp`/`PageDown`, `Backspace`, else WPF's key name; go to tab's is modifiers only, `Alt`; `none` is no key); an unknown name or an unreadable key is dropped, keys that still break a rule together are all dropped, and the rest of the file loads; a refused key on save says `keys: <the page's message>` |
 | `keepAliveSeconds` | 30 | 0–3600, 0 off |
 | `compression` | false | |
+| `reconnectAutomatically` | true | retry a lost SSH connection on its own (3.7); off leaves it waiting for `r` or `Reconnect` |
+| `reconnectDelaysSeconds` | `[5, 15, 30, 60]` | the delays between the attempts, in seconds: 1 to 10 whole numbers of 1–3600, the last repeating; read with or without spaces; a bad list reads as the default and the rest of the file is kept |
+| `reconnectGiveUpMinutes` | 10 | minutes before a lost connection stops retrying, 0–1440, 0 never; a bad value reads as 10 and the rest of the file is kept |
 | `wakeProgram` | (empty) | a program that wakes a host (gowake); it gets `-mac`, `-check-host`, `-check-port` and `-skip-check`; empty sends the packet on this network |
 | `editor` | (empty) | the program a server file opens in with `F4 Edit`; empty opens it in Windows' app for its type, and in Notepad when there is none; a type Windows would run is edited (its `edit` action, else Notepad), never run (7.1) |
 | `viewer` | (empty) | the program a file opens in with `F3 View`; empty shows it in the app's own viewer (7.1) |

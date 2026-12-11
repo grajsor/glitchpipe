@@ -115,7 +115,7 @@ of the pill (badge, close) stays in the interface font.
 - **Section eyebrows:** `CONNECTION`, `AUTHENTICATION`,
   `TERMINAL`, `RDP`, `SAVED SESSION`, `NETWORK`, `FORWARDING`, `ENVIRONMENT`,
   `AFTER LOGIN`, `COPY AND PASTE`, `SCROLLBACK`, `BELL`, `LOGS`, `DEFAULTS`,
-  `WAKE`, `AGENT FORWARDING`, `CONNECT AT STARTUP`, `EVERYWHERE`,
+  `RECONNECT`, `WAKE`, `AGENT FORWARDING`, `CONNECT AT STARTUP`, `EVERYWHERE`,
   `SESSIONS DRAWER`, `FILE TAB`, `FIND BAR`, `PASTE BOX`, `IMPORT`, `EXPORT`, `ADD`.
 - **Glyphs that are controls:** `×` close, `≡` the tab menu, `▾` a drop-down, `+` new tab, `⚡` connect
   at startup, `⤒` no folder, `↑`/`↓` find, `·` separators, `…` for something
@@ -525,7 +525,11 @@ page shows: Appearance (the rows above), Terminal (`COPY AND PASTE`,
 `SCROLLBACK`, `BELL`, `LOGS`; `BELL` is `bell`, then `tone` (72 px, `Hz`) with
 a `Play` button 8 px after the hint, then `length` (72 px, `ms`); `LOGS` is
 the log folder with its note, `timestamp each line`, then `keep logs` (60 px,
-`days · 0 keeps them all` 8 px after it)), Connections (`DEFAULTS`, `WAKE`, `AGENT FORWARDING`),
+`days · 0 keeps them all` 8 px after it)), Connections (`DEFAULTS`, `RECONNECT`
+— `reconnect automatically` as a `FormCheck`, then `retry after` (the delays
+field at `ChoiceWidth`, `seconds; the last repeats` 8 px after it) and
+`give up after` (`NumberWidth`, `minutes, 0 for never`), both greyed while the
+switch is off — `WAKE`, `AGENT FORWARDING`),
 Files (the editor, then the viewer), Startup (`CONNECT AT STARTUP`: the `order` list in the
 drawer's row look with Up, Down and Remove under it, then the `add` row, then
 `reopen the tabs from last time` as a `FormCheck`) and Keyboard. The

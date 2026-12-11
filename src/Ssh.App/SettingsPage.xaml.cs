@@ -194,6 +194,9 @@ public partial class SettingsPage : UserControl
         TerminalFontSizeField.Text = settings.TerminalFontSize.ToString(CultureInfo.InvariantCulture);
         KeepAliveDefaultField.Text = settings.KeepAliveSeconds.ToString(CultureInfo.InvariantCulture);
         CompressionDefaultCombo.SelectedIndex = settings.Compression ? 1 : 0;
+        ReconnectCheck.IsChecked = settings.ReconnectAutomatically;
+        ReconnectDelaysField.Text = ReconnectSchedule.Format(settings.ReconnectDelaysSeconds);
+        ReconnectGiveUpField.Text = settings.ReconnectGiveUpMinutes.ToString(CultureInfo.InvariantCulture);
         WakeProgramField.Text = settings.WakeProgram;
         EditorField.Text = settings.Editor;
         ViewerField.Text = settings.Viewer;
@@ -335,6 +338,13 @@ public partial class SettingsPage : UserControl
                 ? seconds
                 : -1,
             Compression = CompressionDefaultCombo.SelectedIndex == 1,
+            ReconnectAutomatically = ReconnectCheck.IsChecked == true,
+            ReconnectDelaysSeconds = ReconnectSchedule.TryParseDelays(ReconnectDelaysField.Text, out int[] reconnectDelays)
+                ? new DelayList(reconnectDelays)
+                : new DelayList([0]),
+            ReconnectGiveUpMinutes = int.TryParse(ReconnectGiveUpField.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int giveUpMinutes)
+                ? giveUpMinutes
+                : -1,
             WakeProgram = WakeProgramField.Text.Trim(),
             Editor = EditorField.Text.Trim(),
             Viewer = ViewerField.Text.Trim(),
@@ -377,6 +387,8 @@ public partial class SettingsPage : UserControl
         {
             ShowMessage(error, "Bad");
             Control field = error.StartsWith("keepalive", StringComparison.Ordinal) ? KeepAliveDefaultField
+                : error.StartsWith("retry delays", StringComparison.Ordinal) ? ReconnectDelaysField
+                : error.StartsWith("give up", StringComparison.Ordinal) ? ReconnectGiveUpField
                 : error.StartsWith("scrollback", StringComparison.Ordinal) ? ScrollbackLinesField
                 : error.StartsWith("word", StringComparison.Ordinal) ? WordDelimitersField
                 : error.StartsWith("click drift", StringComparison.Ordinal) ? ClickDriftField

@@ -229,10 +229,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private string _keyPath = string.Empty;
     private const string DefaultFontItem = "default";
 
-    // PLAN.md 3.7: a lost connection is retried every 15 s for 5 minutes, then
-    // waits for r. SSH_RECONNECT_INTERVAL / SSH_RECONNECT_GIVEUP (seconds) are for tests.
-    private static readonly TimeSpan RetryInterval = SecondsFromEnvironment("SSH_RECONNECT_INTERVAL", 15);
-    private static readonly TimeSpan RetryGiveUp = SecondsFromEnvironment("SSH_RECONNECT_GIVEUP", 300);
+    // PLAN.md 3.7: the settings say the schedule; SSH_RECONNECT_INTERVAL /
+    // SSH_RECONNECT_GIVEUP (seconds) are for tests and replace every delay and
+    // the give-up time.
+    private static readonly TimeSpan? RetryInterval = SecondsFromEnvironment("SSH_RECONNECT_INTERVAL");
+    private static readonly TimeSpan? RetryGiveUp = SecondsFromEnvironment("SSH_RECONNECT_GIVEUP");
+    private IReadOnlyList<int> _retryDelays = ReconnectSchedule.DefaultDelays;
+    private TimeSpan _retryGiveUp = TimeSpan.FromMinutes(ReconnectSchedule.DefaultGiveUpMinutes);
     private DispatcherTimer? _retryTimer;
 
     // The status line's round-trip figure: every 5 s for every connected SSH
@@ -7059,17 +7062,19 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     // ---------------------------------------------------------------- reconnect
 
-    private static TimeSpan SecondsFromEnvironment(string name, int fallback) =>
-        TimeSpan.FromSeconds(int.TryParse(Environment.GetEnvironmentVariable(name), NumberStyles.None, CultureInfo.InvariantCulture, out int seconds) && seconds > 0
-            ? seconds
-            : fallback);
+    private static TimeSpan? SecondsFromEnvironment(string name) =>
+        int.TryParse(Environment.GetEnvironmentVariable(name), NumberStyles.None, CultureInfo.InvariantCulture, out int seconds) && seconds > 0
+            ? TimeSpan.FromSeconds(seconds)
+            : null;
 
     private static string Describe(TimeSpan span) =>
         span.TotalMinutes >= 1 && span.Seconds == 0 ? $"{span.TotalMinutes:0} minutes" : $"{span.TotalSeconds:0} s";
 
     /// <summary>
     /// The connection broke (not exit, not Disconnect): the terminal stays with
-    /// its scrollback and says so. Without a typed secret it retries on its own.
+    /// its scrollback and says so. Without a typed secret, and with automatic
+    /// reconnect on, it retries on its own; the delays and the give-up time are
+    /// the settings' at this loss (PLAN.md 3.7).
     /// </summary>
     private void StartReconnect(string reason)
     {
@@ -7079,25 +7084,29 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _lostAt = DateTime.UtcNow;
         _retryAttempt = 0;
         ShowStatusLinks(true);
-        SetBadge(
-            _typedSecret != TypedSecretKind.None ? "closed" : "retrying",
-            _typedSecret != TypedSecretKind.None ? BadBrush : AccBrush);
-        if (_typedSecret != TypedSecretKind.None)
+        AppSettings settings = AppSettings.Current;
+        _retryDelays = settings.ReconnectDelaysSeconds;
+        _retryGiveUp = RetryGiveUp ?? TimeSpan.FromMinutes(settings.ReconnectGiveUpMinutes);
+        if (_typedSecret != TypedSecretKind.None || !settings.ReconnectAutomatically)
         {
+            SetBadge("closed", BadBrush);
             _bridge.Show($"\r\n[connection lost: {reason} · press r to reconnect]\r\n");
             SetStatus($"disconnected · {reason} · press r to reconnect", BadBrush);
             return;
         }
 
-        _bridge.Show($"\r\n[connection lost: {reason} · reconnecting every {Describe(RetryInterval)} · r retries now]\r\n");
-        SetStatus($"disconnected · {reason} · reconnecting in {Describe(RetryInterval)}", BadBrush);
+        TimeSpan first = RetryInterval ?? ReconnectSchedule.DelayFor(1, _retryDelays);
+        SetBadge("retrying", AccBrush);
+        _bridge.Show($"\r\n[connection lost: {reason} · reconnecting in {Describe(first)} · r retries now]\r\n");
+        SetStatus($"disconnected · {reason} · reconnecting in {Describe(first)}", BadBrush);
         ScheduleRetry();
     }
 
     private void ScheduleRetry()
     {
         _retryTimer?.Stop();
-        _retryTimer = new DispatcherTimer(DispatcherPriority.Normal, Dispatcher) { Interval = RetryInterval };
+        TimeSpan delay = RetryInterval ?? ReconnectSchedule.DelayFor(_retryAttempt + 1, _retryDelays);
+        _retryTimer = new DispatcherTimer(DispatcherPriority.Normal, Dispatcher) { Interval = delay };
         _retryTimer.Tick += async (_, _) =>
         {
             _retryTimer?.Stop();
@@ -7139,14 +7148,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return;
         }
 
-        if (DateTime.UtcNow - _lostAt >= RetryGiveUp)
+        if (ReconnectSchedule.GiveUpReached(DateTime.UtcNow - _lostAt, _retryGiveUp))
         {
-            _bridge.Show($"[could not reconnect for {Describe(RetryGiveUp)}: {why} · press r to retry]\r\n");
+            _bridge.Show($"[could not reconnect for {Describe(_retryGiveUp)}: {why} · press r to retry]\r\n");
             ShowEnded(why, "closed", BadBrush);
             return; // waits for r
         }
 
-        SetStatus($"disconnected · {why} · attempt {_retryAttempt} · next in {Describe(RetryInterval)}", BadBrush);
+        TimeSpan next = RetryInterval ?? ReconnectSchedule.DelayFor(_retryAttempt + 1, _retryDelays);
+        SetStatus($"disconnected · {why} · attempt {_retryAttempt} · next in {Describe(next)}", BadBrush);
         ScheduleRetry();
     }
 
@@ -7157,7 +7167,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _awaitingReconnect = false;
     }
 
-    /// <summary><c>r</c> reconnects now (and starts another five minutes); Escape gives up.</summary>
+    /// <summary><c>r</c> reconnects now (and starts the schedule and the give-up time again); Escape gives up.</summary>
     private void OnInputWithoutSession(string text)
     {
         if (_login.Feed(text))
@@ -7183,6 +7193,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             {
                 _retryTimer?.Stop();
                 _lostAt = DateTime.UtcNow;
+                _retryAttempt = 0;
                 _bridge.Show("[reconnecting]\r\n");
                 await RetryAsync();
             }

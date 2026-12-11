@@ -401,6 +401,41 @@
                                 </ComboBox>
                             </DockPanel>
 
+                            <TextBlock Text="RECONNECT" Style="{StaticResource SectionHeading}" />
+                            <CheckBox x:Name="ReconnectCheck"
+                                      Style="{StaticResource FormCheck}"
+                                      Content="reconnect automatically"
+                                      automation:AutomationProperties.AutomationId="ReconnectCheck" />
+                            <!-- The two values belong to the switch above: greyed while it is off. -->
+                            <DockPanel Style="{StaticResource FormRow}"
+                                       IsEnabled="{Binding IsChecked, ElementName=ReconnectCheck}">
+                                <TextBlock Text="retry after" Style="{StaticResource FormLabel}" />
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBox x:Name="ReconnectDelaysField"
+                                             Width="{StaticResource ChoiceWidth}"
+                                             ToolTip="the delays between retries, in seconds, separated by commas; the last one repeats"
+                                             automation:AutomationProperties.Name="Retry delays in seconds"
+                                             automation:AutomationProperties.AutomationId="ReconnectDelaysField" />
+                                    <TextBlock Text="seconds; the last repeats"
+                                               Style="{StaticResource FieldHint}"
+                                               Margin="8,0,0,0" />
+                                </StackPanel>
+                            </DockPanel>
+                            <DockPanel Style="{StaticResource FormRow}"
+                                       IsEnabled="{Binding IsChecked, ElementName=ReconnectCheck}">
+                                <TextBlock Text="give up after" Style="{StaticResource FormLabel}" />
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBox x:Name="ReconnectGiveUpField"
+                                             Width="{StaticResource NumberWidth}"
+                                             ToolTip="minutes before a lost connection stops retrying; 0 retries until it comes back"
+                                             automation:AutomationProperties.Name="Give up after minutes"
+                                             automation:AutomationProperties.AutomationId="ReconnectGiveUpField" />
+                                    <TextBlock Text="minutes, 0 for never"
+                                               Style="{StaticResource FieldHint}"
+                                               Margin="8,0,0,0" />
+                                </StackPanel>
+                            </DockPanel>
+
                             <TextBlock Text="WAKE" Style="{StaticResource SectionHeading}" />
                             <DockPanel Style="{StaticResource FormRow}">
                                 <TextBlock Text="wake program" Style="{StaticResource FormLabel}" />
