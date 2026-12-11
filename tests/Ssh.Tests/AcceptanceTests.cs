@@ -3168,6 +3168,9 @@ public sealed partial class AcceptanceTests
             () => ((WindowPattern)app.Window.GetCurrentPattern(WindowPattern.Pattern)).Current.WindowVisualState == WindowVisualState.Normal,
             Short,
             "the window is normal before the SSH tab");
+        // The state changes before the window has moved back: the drawer's row
+        // is clicked where it will be.
+        await AppDriver.WaitAsync(() => SameRect(app.Window.Current.BoundingRectangle, before, 1), Short, "the normal window is back in place");
         await app.OpenSavedInNewTabAsync("ssh");
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the SSH tab connects");
         (menu, _, _) = await TabMenuAsync(app);
