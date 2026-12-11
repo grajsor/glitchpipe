@@ -522,7 +522,8 @@ typed target, `{ "target": "<user@host[:port]>", "protocol": "ssh" | "rdp" }`;
 the same session may appear more than once, and a **Duplicate**'s second shell
 is recorded where it sits with `"duplicate": true` (it comes back sharing its
 original's connection, or connecting anew when the server refuses another
-shell). A file tab is still not recorded, and a group left with nothing to
+shell); it waits only for its own original, never for another tab that is
+still asking. A file tab is still not recorded, and a group left with nothing to
 restore is dropped. `layout` is the groups and their sizes (7), `keyboard` the
 tab that had the keyboard. **Version 1** (tabs only) reads as one strip.
 On start with the setting on, the tabs are built in the recorded order — a
@@ -1614,14 +1615,19 @@ menu's `Open` opens it. Enter in the filter still opens the first matching
 session; it opens the first matching layout only when no session matches and
 the text is not a typed target.
 
-**Opening.** With no tab open, the layout becomes the window's arrangement,
-exactly as a restart's restore does. With tabs open, its arrangement becomes a
-new right-hand column half the width of the content area: nothing that was open
-moves between groups or closes, and the layout's keyboard tab takes the
+**Opening.** A layout replaces what is open (the user, 2026-12-11: opening one
+beside the startup tabs "looks very strange"). The open tabs close first; when
+any of them would ask before closing (a connected session, a running copy) one
+question asks for all of them, as the window's close does, with `Open`:
+`1 session open · close it and open <name>?`, `<n> sessions open · close them
+and open <name>?`, `1 copy running · stop it and open <name>?`, `<n> copies
+running · stop them and open <name>?`, or `<sessions>, <copies> · close all and
+open <name>?`. Cancel keeps everything. Then the layout becomes the window's
+arrangement, exactly as a restart's restore does, and its keyboard tab takes the
 keyboard. The drawer closes. Each tab connects as a restored tab does. A layout
-none of whose tabs can open leaves the window as it was and says `nothing in
-<name> could open` in the drawer's message line. A layout opened while full
-screen ends full screen first.
+none of whose tabs can open leaves the empty window and says `nothing in <name>
+could open` in the drawer's message line. A layout opened while full screen
+ends full screen first.
 
 **The row menu.** `Open`, `Rename…` (the name in the same inline field and under
 the same rules as saving, refusing a name another layout has) and `Delete`
@@ -2001,7 +2007,7 @@ the defaults; a bad one, as above.
     becoming active. `Ctrl+Alt+Shift` and an arrow (`moveTabToGroup`) move the
     keyboard tab to the neighbouring group's strip end and keep the keyboard;
     with no neighbour it splits its group on that side when the result stays
-    at the minimum. `joinAllTabs` (no key), the `⊟` button beside `≡` and the
+    at the minimum. `joinAllTabs` (no key), the `⊟` button left of `≡` (`≡` never moves) and the
     tab menu's `Join All Tabs` put every tab back in one strip in reading
     order (left to right, top to bottom), the keyboard tab in front; all three
     are absent or greyed while there is one group (rule 11).
@@ -2218,7 +2224,7 @@ the defaults; a bad one, as above.
   drawer, on its own line): a small window of its own under the header, never over the tab
   strip, with the question in `Warn`, an action (`Close`, `Close
   All`, `Paste`, `OK`) and `Cancel`, the default (Escape too). A tab's
-  question hangs under that tab's pill and names it (`close db-2?`), so every
+  question hangs under that tab's pill, in whichever strip it is, and names it (`close db-2?`), so every
   pill stays visible and a fast double click on the × hits no button: for the
   system double-click time after the card appears, it ignores mouse presses;
   the keyboard is never blocked. The window's own questions hang at the right,

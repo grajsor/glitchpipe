@@ -327,8 +327,8 @@ Catalogue: `08-tab-menu.png`, `09-pill-menu.png`, `14-ended-tab.png`.
   centred, and the tabs and the buttons are 32 high on its bottom edge.
 - Left: the brand button (`AppMark` 24 × 24, no text, 32 high and centred), then
   the tabs right beside it, then `‹` `›` (only while the tabs overflow) and `+`
-  right after the last tab; fixed at the bar's right end, the `≡` tab menu and
-  `⊟` (join all tabs, only while there are groups). The buttons never scroll
+  right after the last tab; fixed at the bar's right end, `⊟` (join all tabs,
+  only while there are groups) and then the `≡` tab menu, which never moves. The buttons never scroll
   away. In a split window each strip has its own `+` after its tabs.
 - **Tab groups (7.12):** the title bar holds one strip segment per group in the
   top row — each over its group's columns, 4 px short of its right edge, the

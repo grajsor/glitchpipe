@@ -117,7 +117,7 @@ public partial class MainWindow : Window, ITabDragSink
         _drawer.Closed += ShowCurrentQuestion;
         _drawer.Closed += () => RememberCloseReason(_drawer);
         _drawerContent.OpenRequested += OpenSaved;
-        _drawerContent.LayoutOpenRequested += layout => _ = OpenLayoutAsync(layout);
+        _drawerContent.LayoutOpenRequested += OpenLayout;
         _drawerContent.QuickConnectRequested += QuickConnect;
         _drawerContent.OpenInNewTabRequested += OpenSavedInNewTab;
         _drawerContent.EditRequested += EditSaved;
@@ -712,8 +712,8 @@ public partial class MainWindow : Window, ITabDragSink
     /// in the record in its recorded place and one that is not at the end of the
     /// keyboard group, then the recorded layout, then the keyboard's tab, and
     /// only then the connects, together. A layout's record (<paramref name="fromLayout"/>)
-    /// joins beside the open tabs, adds no startup tabs and opens no launcher;
-    /// the answer is how many tabs it made.
+    /// adds no startup tabs and opens no launcher; the answer is how many tabs
+    /// it made.
     /// </summary>
     private async Task<int> OpenRecordedTabsAsync(LastTabsFile recorded, IReadOnlyList<SavedSession> sessions, IReadOnlyList<SavedSession> startup, bool fromLayout = false)
     {
@@ -827,21 +827,11 @@ public partial class MainWindow : Window, ITabDragSink
         }
 
         // The recorded groups, when the record's tabs are the whole window (a
-        // command line's tabs opened first keep the one strip they are in). A
-        // layout opened while tabs are open becomes the right half of a new
-        // side-by-side split: nothing that was open moves or closes.
-        bool opened = tabsByIndex.Exists(tab => tab is not null);
-        if (recorded.Layout is not null && opened && (created == 0 || fromLayout))
+        // command line's tabs opened first keep the one strip they are in; a
+        // layout closes what was open first).
+        if (recorded.Layout is not null && created == 0)
         {
-            if (fromLayout && created > 0)
-            {
-                Layout.AddBeside(recorded.Layout, tabsByIndex);
-            }
-            else
-            {
-                Layout = TabLayout<IAppTab>.FromRecord(recorded.Layout, tabsByIndex);
-            }
-
+            Layout = TabLayout<IAppTab>.FromRecord(recorded.Layout, tabsByIndex);
             SyncGroups();
         }
 
@@ -853,28 +843,53 @@ public partial class MainWindow : Window, ITabDragSink
             SelectTab(keyboard ?? Tabs[^1]);
         }
 
-        var starts = pending.Select(pair => StartupTabAsync(pair.View, pair.Session)).ToList();
-        await Task.WhenAll(starts);
-
-        // The duplicates come after their originals are connected, and share the
-        // connection when it allows it (PLAN.md 3.6).
-        foreach ((SessionView copy, SessionView original) in duplicates)
+        Dictionary<SessionView, Task> starts = [];
+        foreach ((SessionView view, SavedSession session) in pending)
         {
-            await FillDuplicateAsync(copy, original);
+            starts[view] = StartupTabAsync(view, session);
         }
+
+        // A duplicate comes after its own original is connected, and shares the
+        // connection when it allows it (PLAN.md 3.6). It waits for that tab
+        // only: another tab still asking must not hold it (2026-12-11).
+        List<Task> copies = [.. duplicates.Select(pair => FillAfterAsync(pair.Copy, pair.Original, starts.GetValueOrDefault(pair.Original)))];
+        await Task.WhenAll(starts.Values.Concat(copies));
 
         return Tabs.Count - created;
     }
 
     /// <summary>
-    /// Opens a saved layout: with nothing open it is the window's arrangement,
-    /// with tabs open it goes beside them (design 2026-12-11). A layout none of
-    /// whose tabs could open says so in the drawer's message line.
+    /// Opens a saved layout in place of what is open (PLAN.md 4.5): one
+    /// question when anything open would ask before closing, then every tab
+    /// closes and the layout is the window's arrangement.
     /// </summary>
-    private async Task OpenLayoutAsync(SavedLayout layout)
+    private void OpenLayout(SavedLayout layout)
     {
         CloseDrawer();
         LeaveFullScreen();
+        int connected = Tabs.OfType<SessionView>().Count(tab => tab.CloseQuestion is not null);
+        int copies = TabInfos.Select(info => info.View).OfType<FileView>().Count(view => view.IsCopying);
+        if (CloseQuestions.ForLayout(connected, copies, layout.Name) is { } question)
+        {
+            Ask(question.Text, question.Action, () => _ = OpenLayoutAsync(layout));
+            return;
+        }
+
+        _ = OpenLayoutAsync(layout);
+    }
+
+    /// <summary>
+    /// Closes every open tab, then opens the layout into the empty window. A
+    /// layout none of whose tabs could open says so in the drawer's message line.
+    /// </summary>
+    private async Task OpenLayoutAsync(SavedLayout layout)
+    {
+        foreach (IAppTab tab in Tabs.ToArray())
+        {
+            RemoveTab(tab);
+        }
+
+        CloseDrawer();
         int created = await OpenRecordedTabsAsync(
             layout.Tabs,
             SavedSessionStore.Shared.Read().Sessions,
@@ -888,6 +903,17 @@ public partial class MainWindow : Window, ITabDragSink
             _drawerContent.ShowStatus($"nothing in {layout.Name} could open");
             _drawerContent.FocusFilter();
         }
+    }
+
+    /// <summary>A recorded Duplicate, once its own original's connect (<paramref name="start"/>) is done.</summary>
+    private static async Task FillAfterAsync(SessionView copy, SessionView original, Task? start)
+    {
+        if (start is not null)
+        {
+            await start;
+        }
+
+        await FillDuplicateAsync(copy, original);
     }
 
     /// <summary>
@@ -2991,6 +3017,7 @@ public partial class MainWindow : Window, ITabDragSink
         double windowWidth = Root.ActualWidth;
         double maximum = windowWidth - 10 - card.ActualWidth;
         double left;
+        double top = Root.RowDefinitions[0].ActualHeight;
         if (current.Tab is IAppTab view && PillOf(view) is { } pill)
         {
             // The pill scrolls into view in its own strip, only when it is out
@@ -3007,6 +3034,10 @@ public partial class MainWindow : Window, ITabDragSink
             }
 
             left = pill.TranslatePoint(new Point(0, 0), Root).X;
+
+            // Under its pill in whichever strip it is: a lower group's strip is
+            // below the title bar, and the card must not hang at the top.
+            top = Math.Max(top, pill.TranslatePoint(new Point(0, pill.ActualHeight), Root).Y);
         }
         else
         {
@@ -3016,7 +3047,7 @@ public partial class MainWindow : Window, ITabDragSink
         double placed = Math.Clamp(left, 10, Math.Max(10, maximum));
         bool unchanged = Math.Abs(QuestionPopup.HorizontalOffset - placed) < 0.5;
         QuestionPopup.HorizontalOffset = placed;
-        QuestionPopup.VerticalOffset = Root.RowDefinitions[0].ActualHeight + 4;
+        QuestionPopup.VerticalOffset = top + 4;
 
         // A Relative popup keeps its screen place when the window moves; the
         // same offsets do not make WPF re-position it, so nudge them once. Only

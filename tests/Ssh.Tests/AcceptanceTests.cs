@@ -7796,6 +7796,37 @@ public sealed partial class AcceptanceTests
             }
         }
 
+        // A Duplicate waits only for its own original: pw, still asking for a
+        // password nobody types, must not hold it (2026-12-11: a layout's
+        // Duplicate stayed "new" while another tab asked).
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 4,
+            folders = Array.Empty<string>(),
+            sessions = new object[]
+            {
+                new { name = "pw", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password", keyPath = string.Empty, terminal = "xterm-256color" },
+                new { name = "a", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+            },
+        }));
+        File.WriteAllText(noStartupTabsPath, JsonSerializer.Serialize(new
+        {
+            version = 2,
+            tabs = new object[] { new { session = "pw" }, new { session = "a" }, new { session = "a", duplicate = true } },
+            keyboard = 1,
+        }));
+        await using (AppDriver app = await StartAsync())
+        {
+            await AppDriver.WaitAsync(() => app.Pills().Length == 3, Short, "pw, a and a's duplicate");
+            await AppDriver.WaitAsync(() => app.Pills()[0].Current.ItemStatus.Contains("asks", StringComparison.Ordinal), Short, "pw asks in the background");
+            AppDriver.Click(app.Pills()[2]);
+            await AppDriver.WaitAsync(
+                () => app.Text("StatusLine").Contains("shared with a", StringComparison.Ordinal),
+                TimeSpan.FromSeconds(15),
+                "the duplicate shares a's connection while pw still asks");
+            Assert.IsTrue(app.Pills()[0].Current.ItemStatus.Contains("asks", StringComparison.Ordinal), "pw is still asking");
+        }
+
         static string RecordedSessions(string path)
         {
             using JsonDocument document = JsonDocument.Parse(File.ReadAllText(path));
@@ -7834,8 +7865,9 @@ public sealed partial class AcceptanceTests
             () => app.Pills().First(pill => pill.Current.Name == "b tab").Current.ItemStatus.StartsWith("on", StringComparison.Ordinal),
             Short,
             "b has the keyboard");
-        await app.ChordAsync(0x27, ctrl: true, alt: true, shift: true);
-        await AppDriver.WaitAsync(() => app.Find("GroupTabStrip") is not null, Short, "b in a group of its own");
+        // b goes into a group below a: its strip is under the title bar.
+        await app.ChordAsync(0x28, ctrl: true, alt: true, shift: true);
+        await AppDriver.WaitAsync(() => app.Find("GroupTabStrip") is not null, Short, "b in a group of its own below");
 
         // ≡ → Save Layout…: the suggested name, the rule for an empty one, then pair.
         app.Invoke("TabMenuButton");
@@ -7858,14 +7890,20 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual("a, b", pair.Current.HelpText, "the tooltip lists the tabs");
         await AppDriver.WaitAsync(() => LayoutNames(layoutsPath) == "pair" && LayoutTabs(layoutsPath, "pair") == 2, Short, "layouts.json holds pair with two tabs");
 
-        // Close both tabs: the layout opens into an empty window.
-        foreach (int left in new[] { 2, 1 })
-        {
-            await app.ClosePillAsync(0);
-            await app.WaitConfirmAsync();
-            app.ConfirmYes();
-            await AppDriver.WaitAsync(() => app.Pills().Length == left - 1, Short, $"{left - 1} tabs left");
-        }
+        // Close both tabs: the layout opens into an empty window. b's question
+        // hangs under b's own pill in the lower strip, not under the title bar.
+        Rect bPill = app.GroupPills(1)[0].Current.BoundingRectangle;
+        await app.ClosePillAsync(1);
+        Assert.AreEqual("close b?", await app.WaitConfirmAsync());
+        double scale = GetDpiForWindow(new IntPtr(app.Window.Current.NativeWindowHandle)) / 96.0;
+        Rect bCard = Card(app);
+        Assert.IsTrue(bCard.Top >= (bPill.Bottom / scale) - 1, $"the question hangs under b's pill in the lower strip: card top {bCard.Top:0}, pill bottom {bPill.Bottom / scale:0}");
+        app.ConfirmYes();
+        await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "1 tab left");
+        await app.ClosePillAsync(0);
+        await app.WaitConfirmAsync();
+        app.ConfirmYes();
+        await AppDriver.WaitAsync(() => app.Pills().Length == 0, Short, "no tabs left");
 
         await app.DrawerLayoutMenuAsync("pair", "Open");
         await AppDriver.WaitAsync(() => app.Pills().Length == 2 && app.GroupPills(1).Length == 1, Short, "pair opens in its places");
@@ -7878,25 +7916,35 @@ public sealed partial class AcceptanceTests
             await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, $"the layout's tab {index} connects");
         }
 
-        // A second open goes beside: nothing that was open moves or closes.
+        // A second open, with tabs open, asks once and replaces them (PLAN.md 4.5,
+        // the user 2026-12-11): the beside column is replaced on purpose.
         await app.DrawerLayoutMenuAsync("pair", "Open");
-        await AppDriver.WaitAsync(() => app.Pills().Length == 4, Short, "the layout goes beside");
-        Assert.AreEqual("a tab", string.Join(',', app.GroupPills(0).Select(pill => pill.Current.Name)), "what was open stays");
-        Assert.AreEqual("b tab", string.Join(',', app.GroupPills(1).Select(pill => pill.Current.Name)), "what was open stays");
-        Assert.AreEqual("a tab", string.Join(',', app.GroupPills(2).Select(pill => pill.Current.Name)), "the layout's a");
-        Assert.AreEqual("b tab", string.Join(',', app.GroupPills(3).Select(pill => pill.Current.Name)), "the layout's b");
-        Assert.IsTrue(app.Pills()[3].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal), "the layout's keyboard tab has it");
-        Assert.IsTrue(
-            app.GroupPills(2)[0].Current.BoundingRectangle.Left > app.GroupPills(1)[0].Current.BoundingRectangle.Right,
-            "the layout is right of what was open");
+        Assert.AreEqual("2 sessions open · close them and open pair?", await app.WaitConfirmAsync());
+        Assert.AreEqual("Open", app.Text("ConfirmYesButton"));
+        app.ConfirmCancel();
+        await AppDriver.WaitAsync(() => !app.IsShown("ConfirmCancelButton"), Short, "the question gone after Cancel");
+        Assert.AreEqual(2, app.Pills().Length, "Cancel keeps the open tabs");
+        AutomationElement before = app.Pills()[0];
+        await app.DrawerLayoutMenuAsync("pair", "Open");
+        await app.WaitConfirmAsync();
+        app.ConfirmYes();
+        await AppDriver.WaitAsync(
+            () => app.Pills() is { Length: 2 } pills && !pills.Any(pill => Automation.Compare(pill, before)) && app.GroupPills(1).Length == 1,
+            Short,
+            "the layout replaces the open tabs");
+        Assert.AreEqual("a tab", string.Join(',', app.GroupPills(0).Select(pill => pill.Current.Name)), "a in group 1 again");
+        Assert.AreEqual("b tab", string.Join(',', app.GroupPills(1).Select(pill => pill.Current.Name)), "b in its group again");
+        Assert.IsTrue(app.Pills()[1].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal), "the layout's keyboard tab has it");
 
-        // Saving over pair asks, and Replace keeps four tabs.
+        // Saving over pair asks, and Replace writes the joined window: one group.
+        await app.ChordAsync(0x26, ctrl: true, alt: true, shift: true); // b back up into a's group
+        await AppDriver.WaitAsync(() => app.Find("GroupTabStrip") is null, Short, "one group again");
         await app.SaveLayoutAsync("pair");
         await AppDriver.WaitAsync(() => app.IsShown("DrawerQuestionCancel"), Short, "the replace question");
         Assert.AreEqual("replace the layout pair?", app.Text("DrawerMessage"));
         Assert.AreEqual("Replace", app.Text("DrawerQuestionYes"));
         app.Invoke("DrawerQuestionYes");
-        await AppDriver.WaitAsync(() => LayoutTabs(layoutsPath, "pair") == 4, Short, "pair holds four tabs");
+        await AppDriver.WaitAsync(() => LayoutIsOneGroup(layoutsPath, "pair"), Short, "pair holds one group now");
 
         // Rename through the row menu, then delete: the last one hides the section.
         await app.DrawerLayoutMenuAsync("pair", "Rename…");
@@ -7938,6 +7986,21 @@ public sealed partial class AcceptanceTests
             catch (Exception ex) when (ex is IOException or JsonException or KeyNotFoundException or InvalidOperationException)
             {
                 return -1;
+            }
+        }
+
+        static bool LayoutIsOneGroup(string path, string name)
+        {
+            try
+            {
+                using JsonDocument document = JsonDocument.Parse(File.ReadAllText(path));
+                JsonElement layout = document.RootElement.GetProperty("layouts").EnumerateArray()
+                    .First(item => item.GetProperty("name").GetString() == name).GetProperty("layout");
+                return !layout.TryGetProperty("split", out _) && layout.GetProperty("tabs").GetArrayLength() == 2;
+            }
+            catch (Exception ex) when (ex is IOException or JsonException or KeyNotFoundException or InvalidOperationException)
+            {
+                return false;
             }
         }
     }

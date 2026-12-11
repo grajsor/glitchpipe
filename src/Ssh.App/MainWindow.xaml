@@ -414,6 +414,22 @@
                                 HorizontalAlignment="Right"
                                 VerticalAlignment="Stretch"
                                 Margin="4,0,8,0">
+                        <!-- Join every tab back into one strip (PLAN.md 7).
+                             Two stacked rectangles, 1 px; hidden while there
+                             is one group, so one group looks as it did. Left of
+                             ≡, so ≡ never moves when it shows. -->
+                        <Button x:Name="JoinTabsButton"
+                                Style="{StaticResource HeaderButton}"
+                                Visibility="Collapsed"
+                                ToolTip="join all tabs"
+                                Click="JoinTabsButton_Click"
+                                automation:AutomationProperties.Name="Join all tabs"
+                                automation:AutomationProperties.AutomationId="JoinTabsButton"
+                                shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                            <Path Data="M1,1 L9,1 L9,6 L1,6 Z M1,9 L9,9"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                  StrokeThickness="1" />
+                        </Button>
                         <Button x:Name="TabMenuButton"
                                 Style="{StaticResource HeaderButton}"
                                 Focusable="True"
@@ -431,21 +447,6 @@
                                   SnapsToDevicePixels="True"
                                   HorizontalAlignment="Center"
                                   VerticalAlignment="Center" />
-                        </Button>
-                        <!-- Join every tab back into one strip (PLAN.md 7).
-                             Two stacked rectangles, 1 px; hidden while there
-                             is one group, so one group looks as it did. -->
-                        <Button x:Name="JoinTabsButton"
-                                Style="{StaticResource HeaderButton}"
-                                Visibility="Collapsed"
-                                ToolTip="join all tabs"
-                                Click="JoinTabsButton_Click"
-                                automation:AutomationProperties.Name="Join all tabs"
-                                automation:AutomationProperties.AutomationId="JoinTabsButton"
-                                shell:WindowChrome.IsHitTestVisibleInChrome="True">
-                            <Path Data="M1,1 L9,1 L9,6 L1,6 Z M1,9 L9,9"
-                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                                  StrokeThickness="1" />
                         </Button>
                     </StackPanel>
                 </Grid>

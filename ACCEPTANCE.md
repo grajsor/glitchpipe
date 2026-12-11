@@ -31,7 +31,7 @@ never starts (a locked desktop, where posted mouse input does not reach the
 app) is skipped (Inconclusive, with the reason). Once a drag starts, it is
 checked in full. The drags are on the "By hand" list either way.
 
-The whole suite is 1,115 tests (873 unit and live, 225 acceptance, 17 Windows
+The whole suite is 1,114 tests (872 unit and live, 225 acceptance, 17 Windows
 RDP); `-Full` runs the 225 acceptance ones.
 
 Without `SSH_ACCEPTANCE=1` they are skipped, so a plain `dotnet test` never
@@ -442,7 +442,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 
 | Item | Test |
 |---|---|
-| A layout saved from the tab menu (its row, tab count and tooltip) opens into an empty window in its places, or beside the open tabs without moving or closing what was open; saving over it, renaming it and deleting it show their questions, and deleting the last one hides the drawer's `layouts` section | `A_saved_layout_opens_its_sessions_in_their_places` |
+| A layout saved from the tab menu (its row, tab count and tooltip) opens into an empty window in its places; opened with tabs open it asks once (`2 sessions open · close them and open pair?`) and replaces them; a lower group's close question hangs under its pill; saving over it, renaming it and deleting it show their questions, and deleting the last one hides the drawer's `layouts` section | `A_saved_layout_opens_its_sessions_in_their_places` |
 
 ## Against a real Windows host
 
@@ -481,7 +481,7 @@ keep your own `known_hosts` untouched, start the exe with
 - [ ] **A double-click on a divider:** both sides become equal, and the tab in each keeps its own size.
 - [ ] **A double-click on `‹` or `›` at its end** (a small window, many tabs): the window does not maximize. Posted clicks do not reach WPF's buttons, so this is checked by hand; the test checks the arrow stays enabled.
 - [ ] **+ twice fast** (about 0.2 s apart) with saved sessions: the drawer stays open against the window's left edge, never halfway across the window. A posted press does not reproduce the old fault (a reopen during the slide-out), so this is checked by hand.
-- [ ] **A layout opened while full screen** (PLAN.md 4.5): save one, enter full screen, then open it from the drawer: full screen ends first and the layout opens in the window, never a blank surface; with tabs open it lands in a new right-hand column.
+- [ ] **A layout opened while full screen** (PLAN.md 4.5): save one, enter full screen, then open it from the drawer: full screen ends first and the layout opens in the window, never a blank surface; with tabs open it asks once and replaces them.
 - [ ] **The drawer's `layouts` section** (SCREENS.md 7.6): the heading, the dimmed tab count and the tooltip read right, five rows fit and the sixth scrolls, and the separator sits between the list and the sessions tree.
 - [ ] **An RDP jump host's unknown key up while another tab asks:** the question opens after the dialog is answered.
 - [ ] **The RDP host-key page on a real jump host:** an RDP session through a jump host whose key is unknown opens the page in the RDP tab with the authenticity line, Cancel the default, and `Accept and save` appends one `known_hosts` line for the jump host.
