@@ -96,7 +96,8 @@ public sealed class TabGroup<TTab> where TTab : class
         _tabs.RemoveAt(index);
         if (ReferenceEquals(Front, tab))
         {
-            Front = _tabs.Count > 0 ? _tabs[0] : null;
+            // The front goes to the tab that took its place, else the last one.
+            Front = _tabs.Count > 0 ? _tabs[Math.Min(index, _tabs.Count - 1)] : null;
         }
 
         return true;
@@ -218,10 +219,10 @@ public sealed class TabLayout<TTab> where TTab : class
         ArgumentNullException.ThrowIfNull(target);
         if (target.IndexOf(tab) >= 0)
         {
-            int from = target.IndexOf(tab);
-            target.Items.RemoveAt(from);
-            target.Insert(tab, index > from ? index - 1 : index);
-            target.SetFront(tab);
+            // A reorder names the place the tab ends up in, as the strip's drag does.
+            int at = target.IndexOf(tab);
+            target.Items.RemoveAt(at);
+            target.Insert(tab, index);
             return;
         }
 
@@ -254,7 +255,6 @@ public sealed class TabLayout<TTab> where TTab : class
         }
 
         target.Insert(tab, index);
-        target.SetFront(tab);
         Rebuild();
     }
 

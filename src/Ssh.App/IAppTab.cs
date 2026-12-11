@@ -13,9 +13,20 @@ public interface IAppTab : INotifyPropertyChanged
 
     string TabAutomationName { get; }
 
+    /// <summary>Has the keyboard: the keyboard group's front tab (PLAN.md 7, tab groups).</summary>
     bool IsActive { get; set; }
 
+    /// <summary>
+    /// Its group's front tab, so it is on screen (PLAN.md 7). Shown is not the
+    /// same as having the keyboard: a shown tab takes no new-output mark.
+    /// </summary>
+    bool IsShown { get; set; }
+
+    /// <summary>The pill's look: "on" with the keyboard, "shown" without it, else "off".</summary>
+    string PillLook { get; }
+
     string PillStatus { get; }
+
 
     string PillQuestion { get; set; }
 

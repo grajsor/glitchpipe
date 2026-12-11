@@ -758,6 +758,7 @@ public partial class SettingsPage : UserControl
     private static string Text(KeyCommand command, KeyChord chord) =>
         chord.IsNone ? "none"
         : command == KeyCommand.GoToTab ? $"{chord}+1…9"
+        : command is KeyCommand.FocusGroup or KeyCommand.MoveTabToGroup ? $"{chord}+arrows"
         : chord.ToString();
 
     private KeyRow RowOf(KeyCommand command) => _keyRows[(int)command];

@@ -14,6 +14,8 @@ public enum KeyCommand
     GoToTab,
     MoveTabLeft,
     MoveTabRight,
+    FocusGroup,
+    MoveTabToGroup,
     Find,
     Copy,
     Paste,
@@ -30,6 +32,7 @@ public enum KeyCommand
     ResetTerminal,
     EditSession,
     InputToAllTabs,
+    JoinAllTabs,
     Settings,
     FullScreen,
     SendCommand,
@@ -80,6 +83,8 @@ public static class KeyCommands
         new(KeyCommand.GoToTab, KeyPlace.Everywhere, "goToTab", "go to tab 1–9", new(ModifierKeys.Alt, Key.None)),
         new(KeyCommand.MoveTabLeft, KeyPlace.Everywhere, "moveTabLeft", "move tab left", new(ModifierKeys.Control | ModifierKeys.Shift, Key.PageUp)),
         new(KeyCommand.MoveTabRight, KeyPlace.Everywhere, "moveTabRight", "move tab right", new(ModifierKeys.Control | ModifierKeys.Shift, Key.PageDown)),
+        new(KeyCommand.FocusGroup, KeyPlace.Everywhere, "focusGroup", "focus group (arrows)", new(ModifierKeys.Control | ModifierKeys.Alt, Key.None)),
+        new(KeyCommand.MoveTabToGroup, KeyPlace.Everywhere, "moveTabToGroup", "move tab to group (arrows)", new(ModifierKeys.Control | ModifierKeys.Alt | ModifierKeys.Shift, Key.None)),
         new(KeyCommand.Find, KeyPlace.Everywhere, "find", "find", new(ModifierKeys.Control | ModifierKeys.Shift, Key.F)),
         new(KeyCommand.Copy, KeyPlace.Everywhere, "copy", "copy", new(ModifierKeys.Control | ModifierKeys.Shift, Key.C)),
         new(KeyCommand.Paste, KeyPlace.Everywhere, "paste", "paste", new(ModifierKeys.Control | ModifierKeys.Shift, Key.V)),
@@ -96,6 +101,7 @@ public static class KeyCommands
         new(KeyCommand.ResetTerminal, KeyPlace.Everywhere, "resetTerminal", "reset screen", KeyChord.None),
         new(KeyCommand.EditSession, KeyPlace.Everywhere, "editSession", "edit session", KeyChord.None),
         new(KeyCommand.InputToAllTabs, KeyPlace.Everywhere, "inputToAllTabs", "send to all tabs", KeyChord.None),
+        new(KeyCommand.JoinAllTabs, KeyPlace.Everywhere, "joinAllTabs", "join all tabs", KeyChord.None),
         new(KeyCommand.Settings, KeyPlace.Everywhere, "settings", "settings", KeyChord.None),
         new(KeyCommand.FullScreen, KeyPlace.Everywhere, "fullScreen", "full screen", KeyChord.None),
         new(KeyCommand.SendCommand, KeyPlace.Everywhere, "sendCommand", "send command", KeyChord.None),
@@ -164,6 +170,7 @@ public sealed class KeyMap
     public string Text(KeyCommand command) =>
         this[command].IsNone ? string.Empty
         : command == KeyCommand.GoToTab ? $"{this[command]}+1…9"
+        : command is KeyCommand.FocusGroup or KeyCommand.MoveTabToGroup ? $"{this[command]}+arrows"
         : this[command].ToString();
 
     /// <summary>A WPF key press is this command's (go to tab: its modifiers with a digit).</summary>
@@ -189,7 +196,28 @@ public sealed class KeyMap
 
     /// <summary>The key is one of the window's: a terminal lets it through to the window.</summary>
     public bool IsEverywhere(int virtualKey, ModifierKeys modifiers) =>
+        IsGroupKey(virtualKey, modifiers) ||
         KeyCommands.All.Any(info => info.Place == KeyPlace.Everywhere && Matches(info.Command, virtualKey, modifiers));
+
+    /// <summary>
+    /// The press is focus group's or move tab to group's: their chords are
+    /// modifiers alone with an arrow (PLAN.md 7), so <see cref="Matches(KeyCommand, int, ModifierKeys)"/>
+    /// cannot say so.
+    /// </summary>
+    public bool IsGroupKey(int virtualKey, ModifierKeys modifiers)
+    {
+        Key key = KeyInterop.KeyFromVirtualKey(virtualKey);
+        if (key is not (Key.Left or Key.Right or Key.Up or Key.Down))
+        {
+            return false;
+        }
+
+        ModifierKeys used = modifiers & KeyChord.Used;
+        KeyChord move = this[KeyCommand.MoveTabToGroup];
+        KeyChord focus = this[KeyCommand.FocusGroup];
+        return (!move.IsNone && move.Key == Key.None && used == move.Modifiers) ||
+            (!focus.IsNone && focus.Key == Key.None && used == focus.Modifiers);
+    }
 
     /// <summary>settings.json's <c>keys</c>: the changed commands only, name → key.</summary>
     public Dictionary<string, string> Write() =>
@@ -288,7 +316,12 @@ public sealed class KeyMap
         if (one == KeyCommand.GoToTab || two == KeyCommand.GoToTab)
         {
             (KeyChord goTo, KeyChord other) = one == KeyCommand.GoToTab ? (a, b) : (b, a);
-            return other.Key is >= Key.D1 and <= Key.D9 && other.Modifiers == goTo.Modifiers ? other.ToString() : null;
+            return other.Key switch
+            {
+                >= Key.D1 and <= Key.D9 when other.Modifiers == goTo.Modifiers => other.ToString(),
+                Key.None when other.Modifiers == goTo.Modifiers => other.ToString(),
+                _ => null,
+            };
         }
 
         return a == b ? a.ToString() : null;
@@ -296,7 +329,7 @@ public sealed class KeyMap
 
     private static string? Never(KeyCommandInfo info, KeyChord chord)
     {
-        if (info.Command == KeyCommand.GoToTab)
+        if (info.Command is KeyCommand.GoToTab or KeyCommand.FocusGroup or KeyCommand.MoveTabToGroup)
         {
             return chord.Key != Key.None ? chord.ToString() : null;
         }
@@ -317,7 +350,7 @@ public sealed class KeyMap
     private static bool TakesTyping(KeyCommandInfo info, KeyChord chord)
     {
         bool ctrlOrAlt = (chord.Modifiers & (ModifierKeys.Control | ModifierKeys.Alt)) != 0;
-        if (info.Command == KeyCommand.GoToTab)
+        if (info.Command is KeyCommand.GoToTab or KeyCommand.FocusGroup or KeyCommand.MoveTabToGroup)
         {
             return !ctrlOrAlt;
         }

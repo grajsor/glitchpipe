@@ -174,6 +174,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private bool _showsQuestionMark;
     private string _pillQuestion = string.Empty;
     private bool _isActive;
+
+    private bool _isShown;
     private string _stateWord = string.Empty;
     private string _announcedState = string.Empty;
     private bool _connected;
@@ -257,6 +259,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private RdpLoginPage? _rdpLoginPage;
     private ModalDialog? _rdpLoginDialog;
     private RdpLoginRequest? _pendingRdpLogin;
+
+    /// <summary>The login page that is open, kept so it can wait again (PLAN.md 7, tab groups).</summary>
+    private RdpLoginRequest? _shownRdpLogin;
     private string? _rdpLoginPassword;
     private bool _rdpLoginSave;
     private Window? _rdpLoginWaitOwner;
@@ -466,6 +471,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 {
                     PasteBox.IsOpen = false;
                     ClearHover();
+                    DeferRdpLogin();
                 }
                 else
                 {
@@ -479,11 +485,42 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 ResetActivity();
 
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PillStatus)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PillLook)));
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ShowsBellMark)));
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ShowsActivityMarkNow)));
             }
         }
     }
+
+    /// <summary>
+    /// Its group's front tab, so it is on screen (PLAN.md 7, tab groups).
+    /// Becoming shown clears its marks, as becoming active does: a tab being
+    /// looked at raises nothing.
+    /// </summary>
+    public bool IsShown
+    {
+        get => _isShown;
+        set
+        {
+            if (!Set(ref _isShown, value))
+            {
+                return;
+            }
+
+            if (value)
+            {
+                ResetActivity();
+            }
+
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PillStatus)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PillLook)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ShowsBellMark)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ShowsActivityMarkNow)));
+        }
+    }
+
+    /// <summary>The pill's look: "on" with the keyboard, "shown" without it, else "off".</summary>
+    public string PillLook => IsActive ? "on" : IsShown ? "shown" : "off";
 
     public bool IsConnected => _connected;
 
@@ -1079,7 +1116,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     }
 
     /// <summary>The bell mark shows on a background connected SSH tab that rang.</summary>
-    public bool ShowsBellMark => ShowsActivityMark && HasBell && !IsActive;
+    public bool ShowsBellMark => ShowsActivityMark && HasBell && !IsShown;
 
     private string _colourName = string.Empty;
 
@@ -1180,22 +1217,22 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         private set => Set(ref _showsQuestionMark, value);
     }
 
-    /// <summary>The pill's UI Automation status (PLAN.md 7): on/off, a state word, then new output.</summary>
+    /// <summary>The pill's UI Automation status (PLAN.md 7): on/shown/off, a state word, then new output.</summary>
     public string PillStatus
     {
         get
         {
-            string status = IsActive ? "on" : "off";
+            string status = PillLook;
             if (_stateWord.Length > 0)
             {
                 status += $" · {_stateWord}";
             }
 
-            if (!IsActive && HasBell)
+            if (!IsShown && HasBell)
             {
                 status += " · bell";
             }
-            else if (!IsActive && HasActivity)
+            else if (!IsShown && HasActivity)
             {
                 status += " · new output";
             }
@@ -4111,6 +4148,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         StopWaitingForRdpLoginOwner();
+        _shownRdpLogin = new RdpLoginRequest(session, message, canSave, save);
         var page = new RdpLoginPage(
             SavedSession.TargetOf(session.User, session.Host, session.Port),
             session.User,
@@ -4150,6 +4188,22 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             _ = ConnectRdpAsync(session with { User = user });
         };
         dialog.ShowOver();
+    }
+
+    /// <summary>
+    /// The tab lost the keyboard: its login page waits again, so a dialog never
+    /// takes the keyboard from the group being typed in (PLAN.md 7).
+    /// </summary>
+    private void DeferRdpLogin()
+    {
+        if (_rdpLoginDialog is null || _shownRdpLogin is not { } request)
+        {
+            return;
+        }
+
+        _pendingRdpLogin = request;
+        CloseRdpLogin();
+        SetBadge("asks", WarnBrush);
     }
 
     private void CloseRdpLogin()
@@ -6835,7 +6889,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
             // Raised just before the tab became active: it is seen now, and
             // stays seen (no further events) while it is watched.
-            if (IsActive)
+            if (IsShown)
             {
                 _bridge.MarkActivitySeen();
             }
@@ -6888,14 +6942,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 return;
             }
 
-            if (!IsActive)
+            if (!IsShown)
             {
                 HasBell = true;
             }
 
             if ((Window.GetWindow(this) ?? OwnerWindow) is { } window)
             {
-                BellSignal.Ring(window, this, IsActive);
+                BellSignal.Ring(window, this, IsShown);
             }
         });
     }
@@ -6909,7 +6963,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     {
         HasActivity = false;
         HasBell = false;
-        if (IsActive)
+        if (IsShown)
         {
             _bridge.MarkActivitySeen();
         }

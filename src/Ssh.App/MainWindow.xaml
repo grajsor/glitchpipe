@@ -85,6 +85,9 @@
                       IsCheckable="True"
                       Click="TabMenuSendInput_Click"
                       automation:AutomationProperties.AutomationId="TabMenuSendInput" />
+            <MenuItem Header="Join All Tabs"
+                      Click="TabMenuJoin_Click"
+                      automation:AutomationProperties.AutomationId="TabMenuJoin" />
             <MenuItem Header="Leave This Tab Out"
                       IsCheckable="True"
                       Click="TabMenuLeaveOut_Click"
@@ -100,6 +103,84 @@
                       Click="AboutMenu_Click"
                       automation:AutomationProperties.AutomationId="TabMenuAbout" />
         </ContextMenu>
+        <!-- Every strip shares the pill: group 1's in the title bar and each
+             other group's strip in its own rectangle (PLAN.md 7). -->
+        <DataTemplate x:Key="TabPillTemplate">
+            <Button Style="{StaticResource HeaderTab}"
+                    ContextMenu="{DynamicResource TabMenu}"
+                    shell:WindowChrome.IsHitTestVisibleInChrome="True"
+                    Tag="{Binding View.PillLook}"
+                    Click="TabPill_Click"
+                    MouseDown="TabPill_MouseDown"
+                    automation:AutomationProperties.Name="{Binding View.TabAutomationName}"
+                    automation:AutomationProperties.ItemStatus="{Binding View.PillStatus}"
+                    automation:AutomationProperties.HelpText="{Binding View.PillQuestion}"
+                    automation:AutomationProperties.AutomationId="TabPill">
+                                <StackPanel Orientation="Horizontal">
+                                    <!-- The session's colour (PLAN.md 7): a thin vertical
+                                         mark before everything else in the pill. A TextBlock
+                                         so UI Automation sees it. -->
+                                    <TextBlock Width="2"
+                                               Height="14"
+                                               Margin="0,0,6,0"
+                                               VerticalAlignment="Center"
+                                               Background="{Binding View.ColourBrush}"
+                                               Visibility="{Binding View.HasColour, Converter={StaticResource BoolToVis}}"
+                                               automation:AutomationProperties.Name="{Binding View.ColourName}"
+                                               automation:AutomationProperties.AutomationId="TabColour" />
+                                    <TextBlock Text="?"
+                                               Foreground="{StaticResource Warn}"
+                                               FontSize="12"
+                                               Margin="0,0,4,0"
+                                               VerticalAlignment="Center"
+                                               Visibility="{Binding View.ShowsQuestionMark, Converter={StaticResource BoolToVis}}"
+                                               automation:AutomationProperties.AutomationId="TabQuestionMark" />
+                                    <Image Style="{StaticResource TabBellMark}"
+                                           Visibility="{Binding View.ShowsBellMark, Converter={StaticResource BoolToVis}}"
+                                           automation:AutomationProperties.AutomationId="TabBellMark" />
+                                    <Image Style="{StaticResource TabActivityMark}"
+                                           Visibility="{Binding View.ShowsActivityMarkNow, Converter={StaticResource BoolToVis}}"
+                                           automation:AutomationProperties.AutomationId="TabActivityMark" />
+                                    <Image Style="{StaticResource TabInputMark}"
+                                           Visibility="{Binding View.ReceivesInput, Converter={StaticResource BoolToVis}}"
+                                           automation:AutomationProperties.AutomationId="TabInputMark" />
+                                    <Grid x:Name="TabTitleClip"
+                                          MaxWidth="{Binding PillTitleWidth, RelativeSource={RelativeSource AncestorType=Window}}"
+                                          ClipToBounds="True"
+                                          VerticalAlignment="Center">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="{Binding View.TabTitle}"
+                                                       FontFamily="{DynamicResource TabFont}"
+                                                       FontStretch="{DynamicResource TabFontStretch}"
+                                                       MaxWidth="{Binding PillTitleWidth, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                       ToolTip="{Binding View.TabTitle}"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       VerticalAlignment="Center"
+                                                       local:TitleScroller.Enabled="True"
+                                                       automation:AutomationProperties.AutomationId="TabTitleText" />
+                                        </StackPanel>
+                                    </Grid>
+                                    <Border Style="{StaticResource Badge}"
+                                            Visibility="{Binding View.HasBadge, Converter={StaticResource BoolToVis}}">
+                                        <TextBlock Style="{StaticResource BadgeText}"
+                                                   Text="{Binding View.BadgeText}"
+                                                   Foreground="{Binding View.BadgeBrush}" />
+                                    </Border>
+                                    <Button Style="{StaticResource TabClose}"
+                                            shell:WindowChrome.IsHitTestVisibleInChrome="True"
+                                            ToolTip="Close tab"
+                                            Click="TabClose_Click"
+                                            automation:AutomationProperties.Name="{Binding View.TabAutomationName, StringFormat=Close {0}}"
+                                            automation:AutomationProperties.AutomationId="TabCloseButton">
+                                        <Path Data="M1,1 L7,7 M7,1 L1,7"
+                                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                              StrokeThickness="1" />
+                                    </Button>
+                                </StackPanel>
+                            </Button>
+
+        </DataTemplate>
+
     </Window.Resources>
 
     <Grid x:Name="Root">
@@ -209,90 +290,14 @@
                                       VerticalScrollBarVisibility="Hidden"
                                       PreviewMouseWheel="TabStripScroller_PreviewMouseWheel"
                                       automation:AutomationProperties.AutomationId="TabStripScroller">
-                            <ItemsControl x:Name="TabStrip" ItemsSource="{Binding TabInfos}">
+                            <ItemsControl x:Name="TabStrip"
+                                          ItemsSource="{Binding TabInfos}"
+                                          ItemTemplate="{StaticResource TabPillTemplate}">
                                 <ItemsControl.ItemsPanel>
                                     <ItemsPanelTemplate>
                                         <StackPanel Orientation="Horizontal" />
                                     </ItemsPanelTemplate>
                                 </ItemsControl.ItemsPanel>
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <Button Style="{StaticResource HeaderTab}"
-                                                ContextMenu="{DynamicResource TabMenu}"
-                                                shell:WindowChrome.IsHitTestVisibleInChrome="True"
-                                                Tag="{Binding View.IsActive, Converter={StaticResource OnOff}}"
-                                                Click="TabPill_Click"
-                                                MouseDown="TabPill_MouseDown"
-                                                automation:AutomationProperties.Name="{Binding View.TabAutomationName}"
-                                                automation:AutomationProperties.ItemStatus="{Binding View.PillStatus}"
-                                                automation:AutomationProperties.HelpText="{Binding View.PillQuestion}"
-                                                automation:AutomationProperties.AutomationId="TabPill">
-
-                                            <StackPanel Orientation="Horizontal">
-                                                <!-- The session's colour (PLAN.md 7): a thin vertical
-                                                     mark before everything else in the pill. A TextBlock
-                                                     so UI Automation sees it. -->
-                                                <TextBlock Width="2"
-                                                           Height="14"
-                                                           Margin="0,0,6,0"
-                                                           VerticalAlignment="Center"
-                                                           Background="{Binding View.ColourBrush}"
-                                                           Visibility="{Binding View.HasColour, Converter={StaticResource BoolToVis}}"
-                                                           automation:AutomationProperties.Name="{Binding View.ColourName}"
-                                                           automation:AutomationProperties.AutomationId="TabColour" />
-                                                <TextBlock Text="?"
-                                                           Foreground="{StaticResource Warn}"
-                                                           FontSize="12"
-                                                           Margin="0,0,4,0"
-                                                           VerticalAlignment="Center"
-                                                           Visibility="{Binding View.ShowsQuestionMark, Converter={StaticResource BoolToVis}}"
-                                                           automation:AutomationProperties.AutomationId="TabQuestionMark" />
-                                                <Image Style="{StaticResource TabBellMark}"
-                                                       Visibility="{Binding View.ShowsBellMark, Converter={StaticResource BoolToVis}}"
-                                                       automation:AutomationProperties.AutomationId="TabBellMark" />
-                                                <Image Style="{StaticResource TabActivityMark}"
-                                                       Visibility="{Binding View.ShowsActivityMarkNow, Converter={StaticResource BoolToVis}}"
-                                                       automation:AutomationProperties.AutomationId="TabActivityMark" />
-                                                <Image Style="{StaticResource TabInputMark}"
-                                                       Visibility="{Binding View.ReceivesInput, Converter={StaticResource BoolToVis}}"
-                                                       automation:AutomationProperties.AutomationId="TabInputMark" />
-                                                <Grid x:Name="TabTitleClip"
-                                                      MaxWidth="{Binding PillTitleWidth, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                      ClipToBounds="True"
-                                                      VerticalAlignment="Center">
-                                                    <StackPanel Orientation="Horizontal">
-                                                        <TextBlock Text="{Binding View.TabTitle}"
-                                                                   FontFamily="{DynamicResource TabFont}"
-                                                                   FontStretch="{DynamicResource TabFontStretch}"
-                                                                   MaxWidth="{Binding PillTitleWidth, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                                   ToolTip="{Binding View.TabTitle}"
-                                                                   TextTrimming="CharacterEllipsis"
-                                                                   VerticalAlignment="Center"
-                                                                   local:TitleScroller.Enabled="True"
-                                                                   automation:AutomationProperties.AutomationId="TabTitleText" />
-                                                    </StackPanel>
-                                                </Grid>
-                                                <Border Style="{StaticResource Badge}"
-                                                        Visibility="{Binding View.HasBadge, Converter={StaticResource BoolToVis}}">
-                                                    <TextBlock Style="{StaticResource BadgeText}"
-                                                               Text="{Binding View.BadgeText}"
-                                                               Foreground="{Binding View.BadgeBrush}" />
-                                                </Border>
-                                                <Button Style="{StaticResource TabClose}"
-                                                        shell:WindowChrome.IsHitTestVisibleInChrome="True"
-                                                        ToolTip="Close tab"
-                                                        Click="TabClose_Click"
-                                                        automation:AutomationProperties.Name="{Binding View.TabAutomationName, StringFormat=Close {0}}"
-                                                        automation:AutomationProperties.AutomationId="TabCloseButton">
-                                                    <Path Data="M1,1 L7,7 M7,1 L1,7"
-                                                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                                                          StrokeThickness="1" />
-                                                </Button>
-                                            </StackPanel>
-                                        </Button>
-
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
                             </ItemsControl>
                         </ScrollViewer>
 
@@ -350,6 +355,21 @@
                                            HorizontalAlignment="Center"
                                            VerticalAlignment="Center" />
                             </Button>
+                            <!-- Join every tab back into one strip (PLAN.md 7).
+                                 Two stacked rectangles, 1 px; hidden while there
+                                 is one group, so one group looks as it did. -->
+                            <Button x:Name="JoinTabsButton"
+                                    Style="{StaticResource HeaderButton}"
+                                    Visibility="Collapsed"
+                                    ToolTip="join all tabs"
+                                    Click="JoinTabsButton_Click"
+                                    automation:AutomationProperties.Name="Join all tabs"
+                                    automation:AutomationProperties.AutomationId="JoinTabsButton"
+                                    shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                                <Path Data="M1,1 L9,1 L9,6 L1,6 Z M1,9 L9,9"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                      StrokeThickness="1" />
+                            </Button>
                         </StackPanel>
                     </StackPanel>
                 </Grid>
@@ -390,7 +410,16 @@
 
         <!-- ================================ content ================================ -->
         <Grid x:Name="ContentArea" Grid.Row="1" Margin="2">
-            <Grid x:Name="TabHostsGrid" />
+            <!-- Every tab surface is a child of this one panel for its whole
+                 life (PLAN.md 7): switching a tab only changes visibility, so
+                 a terminal or RDP window never changes parent. The panel puts
+                 each group's front tab where the layout says. -->
+            <local:TabGroupsPanel x:Name="TabHostsGrid" />
+            <!-- Each group below the first has its 32 px strip (and the
+                 dividers between groups) here, over the tab surfaces. -->
+            <Canvas x:Name="GroupStripsLayer"
+                    ClipToBounds="True"
+                    Background="{StaticResource Bg}" />
             <Grid x:Name="EmptyState"
                   HorizontalAlignment="Center"
                   VerticalAlignment="Center"

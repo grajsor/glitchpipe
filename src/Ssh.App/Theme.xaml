@@ -281,6 +281,12 @@
                             <Setter TargetName="Bd" Property="Background" Value="{StaticResource Bg}" />
                             <Setter Property="Foreground" Value="{StaticResource Bright}" />
                         </Trigger>
+                        <!-- A group's front tab that does not have the keyboard
+                             (PLAN.md 7): the active pill's shape in Fg, not Bright. -->
+                        <Trigger Property="Tag" Value="shown">
+                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource Bg}" />
+                            <Setter Property="Foreground" Value="{StaticResource Fg}" />
+                        </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>

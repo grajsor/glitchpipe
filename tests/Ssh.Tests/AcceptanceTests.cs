@@ -1291,6 +1291,109 @@ public sealed partial class AcceptanceTests
         return (greenRight >= 0, blueRight >= 0, greenLeft > greenRight ? 0 : greenRight - greenLeft + 1, blueLeft > blueRight ? 0 : blueRight - blueLeft + 1);
     }
 
+    /// <summary>
+    /// Tab groups (design 2026-12-11, PLAN.md 7): a tab moves to a group of its
+    /// own by keys, both front terminals are on screen and do not overlap, the
+    /// keyboard goes between groups, a shown tab takes no new-output mark,
+    /// sending to all tabs reaches every group's tabs, closing the last tab of
+    /// a group leaves no empty group, and Join All Tabs puts them back.
+    /// </summary>
+    [TestMethod]
+    public async Task Tabs_split_into_groups_and_join_again()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 4,
+            folders = Array.Empty<string>(),
+            sessions = new object[]
+            {
+                new { name = "a", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+                new { name = "b", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+                new { name = "c", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+            },
+        }));
+
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("a");
+        await AppDriver.WaitAsync(() => app.Pills().Length == 1 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "a opens");
+        await app.OpenSavedInNewTabAsync("b");
+        await AppDriver.WaitAsync(() => app.Pills().Length == 2 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "b opens");
+        await app.OpenSavedInNewTabAsync("c");
+        await AppDriver.WaitAsync(() => app.Pills().Length == 3 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "c opens");
+
+        // c has the keyboard; Ctrl+Alt+Shift+Right moves it into a group of its own on the right.
+        await app.ChordAsync(0x27, ctrl: true, alt: true, shift: true);
+        await WaitChordAsync(app, () => app.Find("GroupTabStrip") is not null, "a second group strip");
+        Assert.AreEqual("a tab,b tab", string.Join(',', app.GroupPills(0).Select(pill => pill.Current.Name)), "the first group keeps a and b");
+        Assert.AreEqual("c tab", string.Join(',', app.GroupPills(1).Select(pill => pill.Current.Name)), "the moved tab has a group of its own");
+        Assert.IsTrue(app.Pills()[2].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal), "c has the keyboard");
+        Assert.IsTrue(app.Pills()[1].Current.ItemStatus.StartsWith("shown", StringComparison.Ordinal), "b is its group's front tab");
+        Assert.IsTrue(app.Pills()[0].Current.ItemStatus.StartsWith("off", StringComparison.Ordinal), "a is behind b");
+
+        // Both front tabs are on screen, and side by side.
+        await AppDriver.WaitAsync(() => app.ShownTerminals().Length == 2, Short, "both groups' front terminals on screen");
+        AutomationElement[] shown = app.ShownTerminals();
+        Assert.AreEqual(2, shown.Length, "both groups' front terminals are on screen");
+        Rect left = shown[0].Current.BoundingRectangle;
+        Rect right = shown[1].Current.BoundingRectangle;
+        Assert.IsFalse(left.IntersectsWith(right), $"the two terminals do not overlap ({left} and {right})");
+
+        // Ctrl+Alt+Left gives the other group the keyboard and shows b.
+        await app.ChordAsync(0x25, ctrl: true, alt: true);
+        await WaitChordAsync(
+            app,
+            () => app.Pills()[1].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal) &&
+                  app.Pills()[2].Current.ItemStatus.StartsWith("shown", StringComparison.Ordinal),
+            "the keyboard goes left, leaving c shown");
+        Term b = await app.ActiveTerminalAsync();
+        await b.RunAsync("echo left-$((2*21))");
+        await b.WaitForAsync("left-42");
+
+        // The keyboard group's terminal takes typing; the other one is not told.
+        await app.ChordAsync(0x27, ctrl: true, alt: true);
+        await WaitChordAsync(app, () => app.Pills()[2].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal), "the keyboard goes right");
+        Term c = await app.ActiveTerminalAsync();
+        Assert.IsFalse(c.Text().Contains("left-42", StringComparison.Ordinal), "c did not receive b's typing");
+
+        // Sending to all tabs reaches the tabs of every group, shown or not.
+        (IntPtr sendMenu, _, _) = await TabMenuAsync(app);
+        AppDriver.Click(await app.WaitMenuItemAsync("Send Input to All Tabs", Short));
+        await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(sendMenu), Short, "the send menu closed");
+        await c.RunAsync("echo all-$((3*3))");
+        await c.WaitForAsync("all-9");
+        foreach (string tab in new[] { "a", "b" })
+        {
+            AppDriver.Click(app.Pills().First(pill => pill.Current.Name == tab + " tab"));
+            Term reader = await app.ActiveTerminalAsync();
+            await reader.WaitForAsync("all-9");
+        }
+
+        (IntPtr offMenu, _, _) = await TabMenuAsync(app);
+        AppDriver.Click(await app.WaitMenuItemAsync("Send Input to All Tabs", Short));
+        await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(offMenu), Short, "sending is off again");
+
+        // Closing the last tab of c's group leaves one group, and the keyboard goes to b.
+        AppDriver.Click(app.Pills().First(pill => pill.Current.Name == "c tab"));
+        await AppDriver.WaitAsync(() => app.Pills().First(pill => pill.Current.Name == "c tab").Current.ItemStatus.StartsWith("on", StringComparison.Ordinal), Short, "c has the keyboard");
+        await app.ChordAsync(0x57, ctrl: true, shift: true); // Ctrl+Shift+W
+        Assert.AreEqual("close c?", await app.WaitConfirmAsync(step: "closing a connected tab"));
+        app.Invoke("ConfirmYesButton");
+        await AppDriver.WaitAsync(() => app.Find("GroupTabStrip") is null, Short, "the emptied group is gone");
+        Assert.AreEqual(2, app.Pills().Length, "two tabs are left");
+        Assert.IsTrue(app.Pills()[1].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal), "b took the keyboard");
+
+        // Split again and join: one strip, in reading order, b in front.
+        await app.ChordAsync(0x27, ctrl: true, alt: true, shift: true);
+        await WaitChordAsync(app, () => app.Find("GroupTabStrip") is not null, "a second group again");
+        Assert.IsTrue(app.IsShown("JoinTabsButton"), "the join button shows while there are groups");
+        app.Invoke("JoinTabsButton");
+        await AppDriver.WaitAsync(() => app.Find("GroupTabStrip") is null, Short, "joining leaves one strip");
+        Assert.AreEqual("a tab,b tab", string.Join(',', app.Pills().Select(pill => pill.Current.Name)), "the tabs join in reading order");
+        Assert.IsTrue(app.Pills()[1].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal), "b keeps the keyboard");
+        Assert.IsFalse(app.IsShown("JoinTabsButton"), "the join button hides with one group");
+    }
+
     [TestMethod]
     public async Task A_background_tab_shows_new_output()
     {
@@ -1407,6 +1510,37 @@ public sealed partial class AcceptanceTests
             Assert.AreEqual(2, app.Pills().Length, "no third tab before Connect");
             app.Invoke("CancelDialogButton");
             await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the dialog closed");
+
+            // Tab groups (PLAN.md 7): a tab that is shown, without the
+            // keyboard, is being looked at, so output that lands while it is
+            // shown raises no mark. B prints on a delay; A moves to a group of
+            // its own, which leaves B as group 1's front and shown.
+            AppDriver.Click(app.Pills()[1]);
+            await WaitActiveAsync(app, second);
+            await second.RunAsync("sleep 3; echo shown-out");
+            await second.WaitForAsync("sleep 3; echo shown-out");
+            AppDriver.Click(app.Pills()[0]);
+            await WaitActiveAsync(app, first);
+            await app.ChordAsync(0x27, ctrl: true, alt: true, shift: true);
+            await WaitChordAsync(app, () => app.Find("GroupTabStrip") is not null, "A's group of its own");
+            await AppDriver.WaitAsync(
+                () => app.Pills()[0].Current.ItemStatus.StartsWith("shown", StringComparison.Ordinal) &&
+                      app.Pills()[1].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal),
+                Short,
+                "B shown beside the keyboard's group");
+            await AppDriver.PauseAsync(5000); // negative window: the delayed output lands in it
+            (bool shownGreen, bool shownBlue, _, _) = await PixelsAsync(() => MarkColours(app, app.Pills()[0]), m => m.Green || m.Blue, "the shown tab's mark is painted");
+            Assert.IsTrue(shownGreen, "the shown tab's mark is the quiet checkmark");
+            Assert.IsFalse(shownBlue, "a shown tab takes no new-output mark");
+            Assert.IsFalse(
+                app.Pills()[0].Current.ItemStatus.Contains("new output", StringComparison.Ordinal),
+                $"a shown tab's status has no new output ({string.Join(" | ", app.Pills().Select(p => p.Current.Name + "=" + p.Current.ItemStatus))})");
+
+            // The output did arrive while it was shown: its terminal has it.
+            await app.ChordAsync(0x25, ctrl: true, alt: true);
+            await WaitChordAsync(app, () => app.Pills()[0].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal), "B takes the keyboard");
+            Term shownAgain = await app.ActiveTerminalAsync();
+            await shownAgain.WaitForAsync("shown-out");
         }
     }
 
@@ -4374,7 +4508,7 @@ public sealed partial class AcceptanceTests
             .Cast<AutomationElement>()
             .Select(item => item.Current.Name)];
         Assert.AreEqual(
-            "Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Log to File|Reset Screen and Scrollback|Send Command|Duplicate Tab|Edit Session…|Send Input to All Tabs|Leave This Tab Out|Close Tab",
+            "Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Log to File|Reset Screen and Scrollback|Send Command|Duplicate Tab|Edit Session…|Send Input to All Tabs|Join All Tabs|Leave This Tab Out|Close Tab",
             string.Join('|', items),
             "a pill's menu is the tab menu");
         int separators = root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Separator)).Count;
@@ -4383,9 +4517,10 @@ public sealed partial class AcceptanceTests
         // Duplicate Tab acts on a's tab without switching to it.
         AppDriver.Click(await app.WaitMenuItemAsync("Duplicate Tab", Short));
         await AppDriver.WaitAsync(() => app.Pills().Length == 3, Short, "Duplicate Tab adds a third tab");
+        // A Duplicate opens right after its original, in its group (PLAN.md 7).
         Assert.IsTrue(
-            AppDriver.PillText(app.Pills()[2]).StartsWith('a'),
-            $"the third pill's title starts with a: {AppDriver.PillText(app.Pills()[2])}");
+            AppDriver.PillText(app.Pills()[1]).StartsWith('a'),
+            $"the pill after a's is the duplicate: {AppDriver.PillText(app.Pills()[1])}");
         await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "the menu closes");
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the duplicate connects");
 
@@ -4417,10 +4552,10 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
 
         (IntPtr menu, AutomationElement root, string[] items) = await TabMenuAsync(app);
-        Assert.AreEqual("Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Log to File|Reset Screen and Scrollback|Send Command|Duplicate Tab|Edit Session…|Send Input to All Tabs|Leave This Tab Out|Close Tab|Settings|About", string.Join('|', items), "an SSH tab's items are the same in the same places");
+        Assert.AreEqual("Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Log to File|Reset Screen and Scrollback|Send Command|Duplicate Tab|Edit Session…|Send Input to All Tabs|Join All Tabs|Leave This Tab Out|Close Tab|Settings|About", string.Join('|', items), "an SSH tab's items are the same in the same places");
         Assert.IsFalse((await app.WaitMenuItemAsync("Copy", Short)).Current.IsEnabled, "Copy is greyed without a selection");
         Assert.IsFalse((await app.WaitMenuItemAsync("Leave This Tab Out", Short)).Current.IsEnabled, "leave-out is greyed while sending is off");
-        string[] greyedBeforeSelection = ["Copy", "Leave This Tab Out"];
+        string[] greyedBeforeSelection = ["Copy", "Leave This Tab Out", "Join All Tabs"];
         foreach (string name in items.Except(greyedBeforeSelection))
         {
             Assert.IsTrue((await app.WaitMenuItemAsync(name, Short)).Current.IsEnabled, $"{name} is enabled");
@@ -4435,7 +4570,7 @@ public sealed partial class AcceptanceTests
         (double x, double y) = page.CellCenter("MenuCopyWord", 3);
         await page.DoubleClickAsync(x, y);
         (menu, _, items) = await TabMenuAsync(app);
-        Assert.AreEqual("Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Log to File|Reset Screen and Scrollback|Send Command|Duplicate Tab|Edit Session…|Send Input to All Tabs|Leave This Tab Out|Close Tab|Settings|About", string.Join('|', items), "a selection adds Copy");
+        Assert.AreEqual("Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Log to File|Reset Screen and Scrollback|Send Command|Duplicate Tab|Edit Session…|Send Input to All Tabs|Join All Tabs|Leave This Tab Out|Close Tab|Settings|About", string.Join('|', items), "a selection adds Copy");
         Assert.IsTrue((await app.WaitMenuItemAsync("Copy", Short)).Current.IsEnabled, "a selection enables Copy");
         await CloseTabMenuAsync(app, menu);
 
@@ -4477,7 +4612,7 @@ public sealed partial class AcceptanceTests
             "the RDP tab connects");
         string rdpTitle = app.PillTitle(0);
         (menu, _, items) = await TabMenuAsync(app);
-        Assert.AreEqual("Duplicate Tab|Edit Session…|Full Screen|Close Tab|Settings|About", string.Join('|', items), "an RDP tab has only the tab items");
+        Assert.AreEqual("Duplicate Tab|Edit Session…|Full Screen|Join All Tabs|Close Tab|Settings|About", string.Join('|', items), "an RDP tab has only the tab items");
         await CloseTabMenuAsync(app, menu);
 
         // Edit Session on the connected RDP tab: Reconnect uses the form, so
@@ -5474,6 +5609,23 @@ public sealed partial class AcceptanceTests
 
         await AppDriver.PauseAsync(1000); // negative window: a tab that is not shown must not open a dialog
         Assert.IsNull(app.Find("RdpLoginDialog"), "no dialog for a background tab");
+
+        // Tab groups (PLAN.md 7): a tab that is shown but does not have the
+        // keyboard keeps its question waiting. The key tab moves to a group of
+        // its own; the RDP tab left as group 1's front is shown, and still asks.
+        await app.ChordAsync(0x27, ctrl: true, alt: true, shift: true);
+        await WaitChordAsync(app, () => app.Find("GroupTabStrip") is not null, "the key tab's own group");
+        await AppDriver.WaitAsync(
+            () => app.Pills().Any(pill => pill.Current.ItemStatus.StartsWith("shown", StringComparison.Ordinal) && pill.Current.ItemStatus.Contains("asks", StringComparison.Ordinal)),
+            Short,
+            "a shown RDP tab keeps asks");
+        string statuses = string.Join(" | ", app.Pills().Select(pill => pill.Current.Name + "=" + pill.Current.ItemStatus));
+        Assert.IsTrue(
+            app.Pills()[1].Current.ItemStatus.StartsWith("shown", StringComparison.Ordinal) &&
+            app.Pills()[1].Current.ItemStatus.Contains("asks", StringComparison.Ordinal),
+            $"the second RDP tab is shown and still asks: {statuses}");
+        await AppDriver.PauseAsync(1000); // negative window: a shown tab without the keyboard opens nothing
+        Assert.IsNull(app.Find("RdpLoginDialog"), "no dialog while the RDP tab is only shown");
 
         AppDriver.Click(app.Pills()[0]);
         await AppDriver.WaitAsync(() => app.IsShown("RdpLoginDialog"), Short, "the shown RDP tab asks");

@@ -1601,7 +1601,7 @@ place's own key), `SESSIONS DRAWER`, `FILE TAB`, `FIND BAR` and `PASTE BOX`:
 
 | Place | Commands (setting name, default) |
 |---|---|
-| everywhere | sessions (`sessions`, Shift+Tab), new tab (`newTab`, Ctrl+Shift+T), close tab (`closeTab`, Ctrl+Shift+W), duplicate tab (`duplicateTab`, Ctrl+Shift+D), next tab (`nextTab`, Ctrl+Tab), previous tab (`previousTab`, Ctrl+Shift+Tab), go to tab 1–9 (`goToTab`, Alt), move tab left / right (`moveTabLeft`, `moveTabRight`, Ctrl+Shift+PageUp / PageDown), find (`find`, Ctrl+Shift+F), copy (`copy`, Ctrl+Shift+C), paste (`paste`, Ctrl+Shift+V), second paste (`pasteAlso`, Shift+Insert), zoom in (`zoomIn`, Ctrl+Plus; Shift may be added), zoom in, numpad (`zoomInNumpad`, Ctrl+Add), zoom out (`zoomOut`, Ctrl+Minus), zoom out, numpad (`zoomOutNumpad`, Ctrl+Subtract), zoom back (`zoomReset`, Ctrl+0; with Ctrl+0 the numpad's 0 too), select all (`selectAll`, no key), forwards (`forwards`, no key), files (sftp) (`files`, no key), log to file (`logToFile`, no key), reset screen (`resetTerminal`, no key), edit session (`editSession`, no key), send to all tabs (`inputToAllTabs`, no key), full screen (`fullScreen`, no key), settings (`settings`, no key) |
+| everywhere | sessions (`sessions`, Shift+Tab), new tab (`newTab`, Ctrl+Shift+T), close tab (`closeTab`, Ctrl+Shift+W), duplicate tab (`duplicateTab`, Ctrl+Shift+D), next tab (`nextTab`, Ctrl+Tab), previous tab (`previousTab`, Ctrl+Shift+Tab), go to tab 1–9 (`goToTab`, Alt), move tab left / right (`moveTabLeft`, `moveTabRight`, Ctrl+Shift+PageUp / PageDown), find (`find`, Ctrl+Shift+F), copy (`copy`, Ctrl+Shift+C), paste (`paste`, Ctrl+Shift+V), second paste (`pasteAlso`, Shift+Insert), zoom in (`zoomIn`, Ctrl+Plus; Shift may be added), zoom in, numpad (`zoomInNumpad`, Ctrl+Add), zoom out (`zoomOut`, Ctrl+Minus), zoom out, numpad (`zoomOutNumpad`, Ctrl+Subtract), zoom back (`zoomReset`, Ctrl+0; with Ctrl+0 the numpad's 0 too), select all (`selectAll`, no key), forwards (`forwards`, no key), files (sftp) (`files`, no key), log to file (`logToFile`, no key), reset screen (`resetTerminal`, no key), edit session (`editSession`, no key), send to all tabs (`inputToAllTabs`, no key), focus group (`focusGroup`, Ctrl+Alt with the arrows), move tab to group (`moveTabToGroup`, Ctrl+Alt+Shift with the arrows), join all tabs (`joinAllTabs`, no key), full screen (`fullScreen`, no key), settings (`settings`, no key) |
 | sessions drawer | filter (`drawerFilter`, Ctrl+F), edit or rename (`drawerEdit`, F2), delete (`drawerDelete`, Delete) |
 | file tab | rename (`fileRename`, F2), view (`fileView`, F3), edit (`fileEdit`, F4), copy (`fileCopy`, F5), move (`fileMove`, F6), new folder (`fileNewFolder`, F7), delete (`fileDelete`, F8), read again (`fileReload`, Ctrl+R), mark a row (`fileMark`, Insert), other pane (`fileOtherPane`, Tab), to the panes (`filePanes`, Ctrl+Up), to command line (`fileCommandLine`, Ctrl+Down) |
 | find bar | find next (`findNext`, Enter), find previous (`findPrevious`, Shift+Enter) |
@@ -1913,6 +1913,52 @@ the defaults; a bad one, as above.
   cannot grow the parser's memory with an endless parameter run.
 
 ## 7. Tabs and questions
+
+- **Tab groups (2026-12-11):** several tabs on screen at once. The window
+  holds one or more groups; a group is a full tab strip with one tab in front.
+  With one group the window looks and behaves exactly as today. Groups nest
+  freely: side by side (`Columns`) or stacked (`Rows`), any depth. Every tab
+  surface stays a child of the one content panel — switching a tab changes
+  visibility, a group's front tab is placed in the group's rectangle and the
+  others are hidden, so no terminal or RDP window ever changes parent. The
+  gap between groups is 6 DIP with a 1 px `Line` in it; a group is at least
+  200 × 140 DIP including its strip, and a split that would go under it is not
+  offered. Empty space stays `Bg`.
+  - **The keyboard is one group's:** `IsActive` keeps its meaning and now says
+    *the keyboard group's front tab*, while `IsShown` says *a group's front
+    tab*, visible but maybe not the keyboard's. A shown tab's pill looks like
+    the active one in `Fg` text (no `Bright`, no accent) and its `ItemStatus`
+    starts `shown`; a tab that is neither says `off`. `Ctrl+Alt` and an arrow
+    (`focusGroup`) give the neighbouring group the keyboard, its front tab
+    becoming active. `Ctrl+Alt+Shift` and an arrow (`moveTabToGroup`) move the
+    keyboard tab to the neighbouring group's strip end and keep the keyboard;
+    with no neighbour it splits its group on that side when the result stays
+    at the minimum. `joinAllTabs` (no key), the `⊟` button beside `▾` and the
+    tab menu's `Join All Tabs` put every tab back in one strip in reading
+    order (left to right, top to bottom), the keyboard tab in front; all three
+    are absent or greyed while there is one group (rule 11).
+  - **New tabs** go to the end of the keyboard group (the drawer, `+`,
+    `Ctrl+Shift+T`, the command line); a Duplicate opens right after its
+    original in that group. `Ctrl+Tab`, `Ctrl+Shift+Tab`, `Alt+1…9` and
+    `Ctrl+Shift+PageUp/PageDown` act within the keyboard group.
+    `Send Input to All Tabs` still means every tab of every group.
+  - **Closing** a tab removes it from the layout; the last tab of a group
+    takes the group with it and its neighbour takes the space; a split left
+    with one child is replaced by it. If the closed tab had the keyboard, the
+    keyboard goes to its group's next front tab, else to the front tab of the
+    group that took its place.
+  - **Shown is watched:** a shown tab gets no new-output or bell mark, and
+    becoming shown clears them (`IsShown` replaces `IsActive` in
+    `ResetActivity`, the output and bell paths and `ShowsBellMark`). A shown
+    tab's RDP login, host-key and jump-host questions still wait for the
+    keyboard (`IsActive`), with `asks` on the pill.
+  - **Chrome:** group 1's strip is the title bar's own (as today, with
+    `TabStrip`, `TabStripScroller`, `TabScrollLeft` and `TabScrollRight`);
+    every other group's strip is a 32 px `GroupTabStrip` (`group 2 tabs`, … in
+    reading order) inside its rectangle with `GroupScrollLeft` and
+    `GroupScrollRight`; dividers are `GroupDivider`. The tab menu's
+    `Join All Tabs` is `TabMenuJoin`, the title bar's button `JoinTabsButton`.
+    With one group none of the extras is shown.
 
 - **Tab pills** show the tab title (5: the saved session's name by default),
   with a 2 × 14 vertical colour mark before everything else in the pill

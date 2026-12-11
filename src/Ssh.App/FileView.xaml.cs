@@ -35,6 +35,8 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     private int _asks;
     private TaskCompletionSource _active = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private volatile bool _isActive;
+
+    private bool _isShown;
     private bool _consoleHadFocus;
     private bool _disposed;
     private bool _terminalClosed;
@@ -159,11 +161,32 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             }
 
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsActive)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PillLook)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PillStatus)));
         }
     }
 
-    public string PillStatus => IsActive ? "on" : "off";
+    public bool IsShown
+    {
+        get => _isShown;
+        set
+        {
+            if (_isShown == value)
+            {
+                return;
+            }
+
+            _isShown = value;
+            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsShown)));
+            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(PillLook)));
+            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(PillStatus)));
+        }
+    }
+
+    public string PillLook => IsActive ? "on" : IsShown ? "shown" : "off";
+
+    public string PillStatus => PillLook;
+
 
     private void Terminal_PropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {

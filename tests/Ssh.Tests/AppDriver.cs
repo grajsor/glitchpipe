@@ -941,8 +941,6 @@ internal sealed class AppDriver : IAsyncDisposable
     }
 
     /// <summary>The tab pills. The window always has one, so an empty answer
-    /// means the tree was being rebuilt: ask again.</summary>
-    /// <summary>The tab pills. The window always has one, so an empty answer
     /// means the tree was being rebuilt: ask again. The search is scoped to the
     /// tab strip, whose element never changes: a whole-window FindAll costs
     /// ~35 ms (measured under a locked desktop) against ~2 ms in the strip, and
@@ -951,42 +949,83 @@ internal sealed class AppDriver : IAsyncDisposable
     {
         for (int attempt = 0; ; attempt++)
         {
-            AutomationElement? strip = _tabStrip;
-            if (strip is null)
+            List<AutomationElement> all = [];
+            foreach (AutomationElement strip in Strips())
             {
-                try
-                {
-                    strip = _tabStrip = Get("TabStrip");
-                }
-                catch (InvalidOperationException)
-                {
-                    // The window is between layouts; the retry below asks again.
-                }
+                all.AddRange(PillsIn(strip));
             }
 
-            AutomationElement[] pills = [];
-            if (strip is not null)
+            if (all.Count > 0 || attempt == 40)
             {
-                try
-                {
-                    pills = [.. strip.FindAll(TreeScope.Descendants, TabPillCondition).Cast<AutomationElement>()];
-                }
-                catch (ElementNotAvailableException)
-                {
-                    _tabStrip = null;
-                }
-            }
-
-            if (pills.Length > 0 || attempt == 40)
-            {
-                return pills;
+                return [.. all];
             }
 
             Thread.Sleep(50);
         }
     }
 
-    private AutomationElement? _tabStrip;
+    /// <summary>The pills of every group's strip, group 1 first, then reading order.</summary>
+    private AutomationElement[] Strips()
+    {
+        List<AutomationElement> strips = [];
+        if (Find("TabStrip") is { } titleRow)
+        {
+            strips.Add(titleRow);
+        }
+
+        strips.AddRange(GroupStrips());
+        return [.. strips];
+    }
+
+    /// <summary>Every group strip below the first, in reading order.</summary>
+    private AutomationElement[] GroupStrips() =>
+    [
+        .. Window.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "GroupTabStrip"))
+            .Cast<AutomationElement>()
+            .OrderBy(strip => GroupNumberOf(strip))
+    ];
+
+    private static int GroupNumberOf(AutomationElement strip)
+    {
+        // The name is "group <n> tabs", n counting from 2 in reading order.
+        string name = strip.Current.Name;
+        int at = name.IndexOf(' ', StringComparison.Ordinal) + 1;
+        int end = name.IndexOf(' ', at);
+        return at > 0 && end > at && int.TryParse(name[at..end], out int number) ? number : int.MaxValue;
+    }
+
+    private static AutomationElement[] PillsIn(AutomationElement strip)
+    {
+        try
+        {
+            return [.. strip.FindAll(TreeScope.Descendants, TabPillCondition).Cast<AutomationElement>()];
+        }
+        catch (ElementNotAvailableException)
+        {
+            return [];
+        }
+    }
+
+    /// <summary>One group's pills (0 is group 1, the title bar's strip).</summary>
+    public AutomationElement[] GroupPills(int group)
+    {
+        if (group == 0)
+        {
+            return PillsIn(Get("TabStrip"));
+        }
+
+        AutomationElement[] strips = GroupStrips();
+        return group > strips.Length ? [] : PillsIn(strips[group - 1]);
+    }
+
+    /// <summary>Every visible terminal surface: one per group's front tab.</summary>
+    public AutomationElement[] ShownTerminals() =>
+    [
+        .. LiveWindow()
+            .FindAll(TreeScope.Descendants, TerminalCondition)
+            .Cast<AutomationElement>()
+            .Where(terminal => !terminal.Current.IsOffscreen),
+    ];
 
     private static readonly PropertyCondition TabPillCondition =
         new(AutomationElement.AutomationIdProperty, "TabPill");
