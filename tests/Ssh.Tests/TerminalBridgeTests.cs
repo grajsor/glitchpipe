@@ -124,6 +124,14 @@ public sealed class TerminalBridgeTests
 
         Assert.AreEqual("漢\u001b[?2004h", string.Concat(shown));
         Assert.IsTrue(bridge.Modes.BracketedPaste);
+
+        // A closed tab's bridge delivers nothing more (vetting I-1/A-6): a
+        // delivery already inside the gate finishes, then Detach returns.
+        int raised = shown.Count;
+        bridge.Detach();
+        bridge.Output("after"u8);
+        bridge.Show("after");
+        Assert.AreEqual(raised, shown.Count, "a detached bridge still reached the terminal");
     }
 
     [TestMethod]

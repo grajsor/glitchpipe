@@ -739,6 +739,7 @@ public sealed class TerminalBridge : ITerminalConnection
     private readonly Decoder _decoder = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetDecoder();
     private readonly Lock _gate = new();
     private readonly Lock _showGate = new();
+    private bool _detached;
     private long _echoSent;
     private char _echoKey;
     private int _activity;
@@ -878,6 +879,11 @@ public sealed class TerminalBridge : ITerminalConnection
         bool blocked = false;
         lock (_showGate)
         {
+            if (_detached)
+            {
+                return;
+            }
+
             if (!ServerSetsClipboard)
             {
                 text = _clipboardGuard.Filter(text, out blocked);
@@ -925,6 +931,19 @@ public sealed class TerminalBridge : ITerminalConnection
     /// </summary>
     public void MarkActivitySeen() => Interlocked.Exchange(ref _activity, 1);
 
+    /// <summary>
+    /// The tab this bridge belongs to is gone: no delivery reaches the terminal
+    /// from now on (vetting I-1/A-6). A delivery already inside the gate
+    /// finishes before this returns.
+    /// </summary>
+    public void Detach()
+    {
+        lock (_showGate)
+        {
+            _detached = true;
+        }
+    }
+
     /// <summary>Text for the terminal that did not come from the remote.</summary>
     public void Show(string text)
     {
@@ -935,6 +954,11 @@ public sealed class TerminalBridge : ITerminalConnection
 
         lock (_showGate)
         {
+            if (_detached)
+            {
+                return;
+            }
+
             ShowCore(text);
         }
     }

@@ -2967,6 +2967,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         // background and a session that is still receiving (a tab closed
         // mid-flood) kept feeding a terminal whose window was gone, which
         // ended the app.
+        _bridge.Detach();
         if (_session is { } live)
         {
             live.DataReceived -= _bridge.Output;
