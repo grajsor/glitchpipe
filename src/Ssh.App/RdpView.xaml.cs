@@ -248,11 +248,22 @@ public sealed partial class RdpView : UserControl, IDisposable
     }
 
     /// <summary>
-    /// Fit the remote screen once the debounce has passed: the window came back
-    /// from full screen (PLAN.md 3.13). Not at once: leaving by minimising
-    /// leaves the surface at nothing until the window is restored.
+    /// Fit the remote screen after leaving full screen (PLAN.md 3.13): at once
+    /// when the window is back at its size (a resize through the debounce there
+    /// ended in a reconnect on xrdp, VM runs 2026-12-11), through the debounce
+    /// when it was left by minimising and the surface has no size yet.
     /// </summary>
-    internal void ResizeSoon() => ScheduleResize();
+    internal void FitAfterFullScreen(bool minimized)
+    {
+        if (minimized)
+        {
+            ScheduleResize();
+            return;
+        }
+
+        _resize?.Stop();
+        OnResizeTick(null, EventArgs.Empty);
+    }
 
     private void ScheduleResize()
     {
