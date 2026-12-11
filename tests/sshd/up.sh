@@ -85,6 +85,24 @@ GA_FILE=/home/sshtest2fa/.google_authenticator
 sudo install -o sshtest2fa -g sshtest2fa -m 400 "$OUT/google_authenticator" "$GA_FILE"
 rm -f "$OUT/google_authenticator"
 
+# The user whose SFTP never answers (vetting E-7): the subsystem request runs a
+# program that writes text as an SFTP start-up would and then stops.
+if ! id sshtestnosftp >/dev/null 2>&1; then
+  say "creating user sshtestnosftp"
+  sudo useradd -m -s /bin/bash sshtestnosftp
+fi
+printf 'sshtestnosftp:%s\n' "$PASS" | sudo chpasswd
+NOT_SFTP=$(mktemp)
+cat >"$NOT_SFTP" <<'SCRIPT'
+#!/bin/sh
+# An SFTP server that never answers: its first bytes are text, as when a
+# chatty shell start-up file runs before sftp-server (fkshh vetting E-7).
+echo "this is not sftp"
+exec sleep 600
+SCRIPT
+sudo install -m 755 "$NOT_SFTP" /usr/local/bin/shh-not-sftp
+rm -f "$NOT_SFTP"
+
 PAM_MARK='# fkshh sshtest2fa'
 if ! sudo grep -qF "$PAM_MARK" /etc/pam.d/sshd; then
   say "adding the PAM rule for sshtest2fa"

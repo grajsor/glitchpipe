@@ -1250,11 +1250,11 @@ public sealed partial class Session : IAsyncDisposable
         SftpClient? browsing = null;
         try
         {
-            browsing = client.OpenSftpClient();
+            browsing = client.OpenSftpClient(client.ConnectionInfo.Timeout);
             browsing.OperationTimeout = TimeSpan.FromSeconds(30);
             return new RemoteFiles(this, owner, client, browsing);
         }
-        catch (Exception ex) when (ex is SshException or SshConnectionException or SocketException or ObjectDisposedException or InvalidOperationException or IOException)
+        catch (Exception ex) when (ex is SshException or SshConnectionException or SocketException or ObjectDisposedException or InvalidOperationException or IOException or NotSupportedException)
         {
             browsing?.Dispose();
             owner.Release();
@@ -1266,13 +1266,17 @@ public sealed partial class Session : IAsyncDisposable
     private static string DescribeFilesRefusal(Exception ex) =>
         ex is SshConnectionException
             ? "the connection is gone"
-            : ex is SshException ssh &&
-                (ssh.Message.Contains("Subsystem", StringComparison.Ordinal) ||
-                 ssh.Message.Contains("Channel was closed", StringComparison.Ordinal))
-                ? "the server does not offer file transfer (SFTP)"
-                : ex is SshException
-                    ? "the server allows no more channels on this connection"
-                    : "the connection is gone";
+            : ex is SshOperationTimeoutException
+                ? "the server's file transfer (SFTP) did not answer"
+                : ex is NotSupportedException
+                    ? "the server's file transfer (SFTP) is a version this app does not speak"
+                    : ex is SshException ssh &&
+                        (ssh.Message.Contains("Subsystem", StringComparison.Ordinal) ||
+                         ssh.Message.Contains("Channel was closed", StringComparison.Ordinal))
+                        ? "the server does not offer file transfer (SFTP)"
+                        : ex is SshException
+                            ? "the server allows no more channels on this connection"
+                            : "the connection is gone";
 
     /// <summary>A jump chain's earlier hops, closed last first.</summary>
     private static void DisposeHops(List<(SshClient Client, List<PrivateKeyFile> Keys)> hops)

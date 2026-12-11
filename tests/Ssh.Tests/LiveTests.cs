@@ -356,7 +356,8 @@ public sealed partial class LiveTests
         Func<HostKeyQuestion, bool>? ask = null,
         string terminal = TerminalTypes.Default,
         ConnectOptions? options = null,
-        string? host = null)
+        string? host = null,
+        string? user = null)
     {
         var session = new Session();
         var output = new ShellCapture();
@@ -364,7 +365,7 @@ public sealed partial class LiveTests
         try
         {
             await session.ConnectAsync(
-                $"{PasswordUser}@{host ?? TestHost}:{port}",
+                $"{user ?? PasswordUser}@{host ?? TestHost}:{port}",
                 auth,
                 120,
                 40,

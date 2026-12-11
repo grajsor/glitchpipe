@@ -195,7 +195,7 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
     /// <summary>A channel of its own for a copy; the caller disposes it.</summary>
     public SftpClient OpenCopyChannel()
     {
-        SftpClient channel = _client.OpenSftpClient();
+        SftpClient channel = _client.OpenSftpClient(_client.ConnectionInfo.Timeout);
         channel.LiteralPaths = true;
         channel.OperationTimeout = TimeSpan.FromSeconds(60);
         return channel;

@@ -136,6 +136,32 @@ public sealed partial class LiveTests
             await WriteAsync(session, "echo still-$((2+2))\r");
             Assert.IsTrue(await output.WaitForAsync("still-4", TimeSpan.FromSeconds(10)), output.Text);
         }
+
+        // A server whose SFTP start writes text and then stops (vetting E-7):
+        // the open must give up and say so instead of waiting for ever. The
+        // connection's timeout is 10 s, so 20 s is past it twice.
+        (Session stuck, _) = await OpenShellAsync(ModernPort, PasswordAuth(), user: "sshtestnosftp");
+        await using (stuck)
+        {
+            Task<(RemoteFiles? Files, string? Refusal)> open = Task.Run(() =>
+            {
+                RemoteFiles? files = stuck.OpenFiles(out string? refusal);
+                return (files, refusal);
+            });
+            (RemoteFiles? opened, string? filesRefusal) = (null, null);
+            try
+            {
+                (opened, filesRefusal) = await open.WaitAsync(TimeSpan.FromSeconds(20));
+            }
+            catch (TimeoutException)
+            {
+                Assert.Fail("the files waited for an SFTP server that never answers");
+            }
+
+            Assert.IsNull(opened);
+            Assert.AreEqual("the server's file transfer (SFTP) did not answer", filesRefusal);
+            Assert.AreEqual(1, stuck.SharedCount, "the file tab's channel count was released");
+        }
     }
 
     [TestMethod]

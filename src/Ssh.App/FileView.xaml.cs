@@ -1254,16 +1254,17 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         string folder = Path.Combine(ViewRoot, Guid.NewGuid().ToString("N")[..8]);
         Directory.CreateDirectory(folder);
         string target = Path.Combine(folder, entry.Name);
+        string remotePath = _files.Join(pane.Folder, entry.Name);
         try
         {
-            using Renci.SshNet.SftpClient channel = _files.OpenCopyChannel();
             await Task.Run(() =>
             {
+                using Renci.SshNet.SftpClient channel = _files.OpenCopyChannel();
                 using FileStream stream = File.Create(target);
-                channel.DownloadFile(_files.Join(pane.Folder, entry.Name), stream);
+                channel.DownloadFile(remotePath, stream);
             }).ConfigureAwait(true);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Renci.SshNet.Common.SshException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or Renci.SshNet.Common.SshException)
         {
             ShowStatus($"{entry.Name}: {ex.Message}", "Bad");
             return;

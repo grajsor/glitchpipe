@@ -2510,7 +2510,10 @@ tab is closed or now reaches another server, the file tab says `connection lost
 · open Files (SFTP) from a connected tab` and does not follow it.
 
 **Refusals:** `the connection is gone`, `the server does not offer file transfer
-(SFTP)` (the subsystem was refused or its channel closed), or `the server allows
+(SFTP)` (the subsystem was refused or its channel closed), `the server's file
+transfer (SFTP) did not answer` (its start wrote text and then stopped), `the
+server's file transfer (SFTP) is a version this app does not speak` (a version
+outside 0–3), or `the server allows
 no more channels on this connection`; a refusal opens no tab and shows
 `<title>: <refusal>` as a notice under the terminal's pill.
 
