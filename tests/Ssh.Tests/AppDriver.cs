@@ -3387,6 +3387,31 @@ internal sealed class AppDriver : IAsyncDisposable
         new PropertyCondition(AutomationElement.AutomationIdProperty, "DrawerSession"),
         new PropertyCondition(AutomationElement.NameProperty, name)));
 
+    /// <summary>A saved layout's row in the drawer, by the layout's name.</summary>
+    public AutomationElement? DrawerLayoutRow(string name) => FindAnywhere(new AndCondition(
+        new PropertyCondition(AutomationElement.AutomationIdProperty, "DrawerLayoutRow"),
+        new PropertyCondition(AutomationElement.NameProperty, $"{name} layout")));
+
+    /// <summary>The drawer, a layout row's menu and one of its items (PLAN.md 4.5).</summary>
+    public async Task DrawerLayoutMenuAsync(string name, string item)
+    {
+        await ShowDrawerAsync();
+        AutomationElement row = DrawerLayoutRow(name)
+            ?? throw new InvalidOperationException($"layout {name} not found in the drawer");
+        await OpenContextMenuAsync(row);
+        Click(await WaitMenuItemAsync(item, TimeSpan.FromSeconds(5)));
+    }
+
+    /// <summary>≡ → Save Layout…, then the name typed into the field and Enter.</summary>
+    public async Task SaveLayoutAsync(string name)
+    {
+        Invoke("TabMenuButton");
+        Click(await WaitMenuItemAsync("Save Layout…", TimeSpan.FromSeconds(5)));
+        await WaitAsync(() => IsShown("DrawerLayoutNameField"), TimeSpan.FromSeconds(10), "the layout name field");
+        await WaitFocusAsync("DrawerLayoutNameField", "the layout name field's focus");
+        await TypeIntoFocusAsync(name, enter: true);
+    }
+
     /// <summary>A folder row of the drawer, by the folder's name.</summary>
     public AutomationElement? DrawerFolderRow(string name) => FindAnywhere(new AndCondition(
         new PropertyCondition(AutomationElement.AutomationIdProperty, "DrawerFolder"),

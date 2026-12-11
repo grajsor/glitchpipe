@@ -38,6 +38,13 @@
             <MenuItem Header="Delete" Click="RowDelete_Click" />
         </ContextMenu>
 
+        <!-- A saved layout row's menu (PLAN.md 4.5). -->
+        <ContextMenu x:Key="DrawerLayoutMenu" x:Shared="False">
+            <MenuItem Header="Open" Click="LayoutOpen_Click" />
+            <MenuItem Header="Rename…" Click="LayoutRename_Click" />
+            <MenuItem Header="Delete" Click="LayoutDelete_Click" />
+        </ContextMenu>
+
         <!-- A folder row's menu (PLAN.md 4.2). -->
         <ContextMenu x:Key="DrawerFolderMenu" x:Shared="False" Opened="FolderMenu_Opened">
             <MenuItem Header="Rename" Click="FolderRename_Click" />
@@ -100,10 +107,102 @@
             <Grid Grid.Row="2" Margin="6,0,6,6">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
+                <!-- The saved layouts (PLAN.md 4.5, SCREENS.md 7.6): their own
+                     list above the tree, so the tree's drag, filter and folders
+                     are untouched. Hidden while there is no layout and no name
+                     field. -->
+                <StackPanel x:Name="DrawerLayoutsSection"
+                            Grid.Row="0"
+                            Visibility="Collapsed"
+                            automation:AutomationProperties.Name="layouts">
+                    <TextBlock Text="layouts"
+                               FontSize="11"
+                               Foreground="{StaticResource Dim}"
+                               Margin="8,2,8,4"
+                               automation:AutomationProperties.AutomationId="DrawerLayoutsSection" />
+                    <TextBox x:Name="DrawerLayoutNameField"
+                             Margin="8,0,8,6"
+                             Visibility="Collapsed"
+                             PreviewKeyDown="DrawerLayoutNameField_PreviewKeyDown"
+                             LostKeyboardFocus="DrawerLayoutNameField_LostKeyboardFocus"
+                             automation:AutomationProperties.Name="Layout name"
+                             automation:AutomationProperties.AutomationId="DrawerLayoutNameField" />
+                    <ListBox x:Name="DrawerLayouts"
+                             BorderThickness="0"
+                             Background="Transparent"
+                             MaxHeight="140"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             ScrollViewer.VerticalScrollBarVisibility="Auto"
+                             PreviewKeyDown="DrawerLayouts_PreviewKeyDown"
+                             MouseLeftButtonUp="DrawerLayouts_MouseLeftButtonUp"
+                             automation:AutomationProperties.Name="Saved layouts"
+                             automation:AutomationProperties.AutomationId="DrawerLayouts">
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem">
+                                <Setter Property="Height" Value="28" />
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                <Setter Property="Padding" Value="0" />
+                                <Setter Property="Background" Value="Transparent" />
+                                <Setter Property="AutomationProperties.AutomationId" Value="DrawerLayoutRow" />
+                                <Setter Property="AutomationProperties.Name" Value="{Binding RowName}" />
+                                <Setter Property="AutomationProperties.HelpText" Value="{Binding Tip}" />
+                                <Setter Property="ToolTip" Value="{Binding Tip}" />
+                                <Setter Property="ContextMenu" Value="{StaticResource DrawerLayoutMenu}" />
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="ListBoxItem">
+                                            <Border x:Name="Row"
+                                                    Background="{TemplateBinding Background}"
+                                                    BorderBrush="Transparent"
+                                                    BorderThickness="1"
+                                                    CornerRadius="4">
+                                                <ContentPresenter />
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="Row" Property="Background" Value="{StaticResource RowHover}" />
+                                                </Trigger>
+                                                <Trigger Property="IsSelected" Value="True">
+                                                    <Setter TargetName="Row" Property="Background" Value="{StaticResource RowSel}" />
+                                                </Trigger>
+                                                <Trigger Property="IsKeyboardFocused" Value="True">
+                                                    <Setter TargetName="Row" Property="BorderBrush" Value="{StaticResource Acc}" />
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </ListBox.ItemContainerStyle>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <Grid Margin="4,0,8,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="{Binding Name}"
+                                               Foreground="{StaticResource Fg}"
+                                               TextTrimming="CharacterEllipsis"
+                                               VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="1"
+                                               Text="{Binding Count}"
+                                               FontSize="11"
+                                               Foreground="{StaticResource Dim}"
+                                               Margin="8,0,0,0"
+                                               VerticalAlignment="Center"
+                                               automation:AutomationProperties.AutomationId="DrawerLayoutCount" />
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                    <Rectangle Height="1" Fill="{StaticResource Line}" Margin="8,6,8,6" />
+                </StackPanel>
                 <TextBox x:Name="DrawerNewFolderField"
-                         Grid.Row="0"
+                         Grid.Row="1"
                          Margin="8,0,8,6"
                          Visibility="Collapsed"
                          PreviewKeyDown="DrawerNewFolderField_PreviewKeyDown"
@@ -111,7 +210,7 @@
                          automation:AutomationProperties.Name="New folder name"
                          automation:AutomationProperties.AutomationId="DrawerNewFolderField" />
                 <ListBox x:Name="DrawerTree"
-                         Grid.Row="1"
+                         Grid.Row="2"
                          BorderThickness="0"
                          Background="Transparent"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled"
@@ -261,7 +360,7 @@
                 </ListBox>
 
                 <TextBlock x:Name="DrawerEmpty"
-                           Grid.Row="1"
+                           Grid.Row="2"
                            Style="{StaticResource EmptyState}"
                            Margin="8,2,0,0"
                            TextWrapping="Wrap"

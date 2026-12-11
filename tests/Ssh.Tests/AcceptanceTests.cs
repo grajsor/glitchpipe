@@ -4597,7 +4597,7 @@ public sealed partial class AcceptanceTests
             .Cast<AutomationElement>()
             .Select(item => item.Current.Name)];
         Assert.AreEqual(
-            "Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Log to File|Reset Screen and Scrollback|Send Command|Duplicate Tab|Edit Session…|Send Input to All Tabs|Join All Tabs|Arrange Tabs…|Leave This Tab Out|Close Tab",
+            "Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Log to File|Reset Screen and Scrollback|Send Command|Duplicate Tab|Edit Session…|Send Input to All Tabs|Join All Tabs|Arrange Tabs…|Save Layout…|Leave This Tab Out|Close Tab",
             string.Join('|', items),
             "a pill's menu is the tab menu");
         int separators = root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Separator)).Count;
@@ -4641,7 +4641,7 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
 
         (IntPtr menu, AutomationElement root, string[] items) = await TabMenuAsync(app);
-        Assert.AreEqual("Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Log to File|Reset Screen and Scrollback|Send Command|Duplicate Tab|Edit Session…|Send Input to All Tabs|Join All Tabs|Arrange Tabs…|Leave This Tab Out|Close Tab|Settings|About", string.Join('|', items), "an SSH tab's items are the same in the same places");
+        Assert.AreEqual("Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Log to File|Reset Screen and Scrollback|Send Command|Duplicate Tab|Edit Session…|Send Input to All Tabs|Join All Tabs|Arrange Tabs…|Save Layout…|Leave This Tab Out|Close Tab|Settings|About", string.Join('|', items), "an SSH tab's items are the same in the same places");
         Assert.IsFalse((await app.WaitMenuItemAsync("Copy", Short)).Current.IsEnabled, "Copy is greyed without a selection");
         Assert.IsFalse((await app.WaitMenuItemAsync("Leave This Tab Out", Short)).Current.IsEnabled, "leave-out is greyed while sending is off");
         string[] greyedBeforeSelection = ["Copy", "Leave This Tab Out", "Join All Tabs"];
@@ -4659,7 +4659,7 @@ public sealed partial class AcceptanceTests
         (double x, double y) = page.CellCenter("MenuCopyWord", 3);
         await page.DoubleClickAsync(x, y);
         (menu, _, items) = await TabMenuAsync(app);
-        Assert.AreEqual("Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Log to File|Reset Screen and Scrollback|Send Command|Duplicate Tab|Edit Session…|Send Input to All Tabs|Join All Tabs|Arrange Tabs…|Leave This Tab Out|Close Tab|Settings|About", string.Join('|', items), "a selection adds Copy");
+        Assert.AreEqual("Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Log to File|Reset Screen and Scrollback|Send Command|Duplicate Tab|Edit Session…|Send Input to All Tabs|Join All Tabs|Arrange Tabs…|Save Layout…|Leave This Tab Out|Close Tab|Settings|About", string.Join('|', items), "a selection adds Copy");
         Assert.IsTrue((await app.WaitMenuItemAsync("Copy", Short)).Current.IsEnabled, "a selection enables Copy");
         await CloseTabMenuAsync(app, menu);
 
@@ -4701,7 +4701,7 @@ public sealed partial class AcceptanceTests
             "the RDP tab connects");
         string rdpTitle = app.PillTitle(0);
         (menu, _, items) = await TabMenuAsync(app);
-        Assert.AreEqual("Duplicate Tab|Edit Session…|Full Screen|Join All Tabs|Arrange Tabs…|Close Tab|Settings|About", string.Join('|', items), "an RDP tab has only the tab items");
+        Assert.AreEqual("Duplicate Tab|Edit Session…|Full Screen|Join All Tabs|Arrange Tabs…|Save Layout…|Close Tab|Settings|About", string.Join('|', items), "an RDP tab has only the tab items");
         await CloseTabMenuAsync(app, menu);
 
         // Edit Session on the connected RDP tab: Reconnect uses the form, so
@@ -7804,6 +7804,142 @@ public sealed partial class AcceptanceTests
                 string name = entry.TryGetProperty("session", out JsonElement session) ? session.GetString()! : entry.GetProperty("target").GetString()!;
                 return entry.TryGetProperty("duplicate", out JsonElement duplicate) && duplicate.GetBoolean() ? name + "*" : name;
             }));
+        }
+    }
+
+    [TestCategory("Release")]
+    [TestMethod]
+    public async Task A_saved_layout_opens_its_sessions_in_their_places()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 4,
+            folders = Array.Empty<string>(),
+            sessions = new object[]
+            {
+                new { name = "a", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+                new { name = "b", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+            },
+        }));
+        string layoutsPath = Path.Combine(_directory, "layouts.json");
+
+        await using AppDriver app = await StartAsync();
+        await AppDriver.WaitAsync(() => app.Find("SessionDrawer") is not null || app.Find("ConnectDialog") is not null, Short, "the launcher");
+        await app.OpenSavedAsync("a");
+        await AppDriver.WaitAsync(() => app.Pills().Length == 1 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "a connects");
+        await app.OpenSavedInNewTabAsync("b");
+        await AppDriver.WaitAsync(() => app.Pills().Length == 2 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "b connects");
+        AppDriver.Click(app.Pills().First(pill => pill.Current.Name == "b tab"));
+        await AppDriver.WaitAsync(
+            () => app.Pills().First(pill => pill.Current.Name == "b tab").Current.ItemStatus.StartsWith("on", StringComparison.Ordinal),
+            Short,
+            "b has the keyboard");
+        await app.ChordAsync(0x27, ctrl: true, alt: true, shift: true);
+        await AppDriver.WaitAsync(() => app.Find("GroupTabStrip") is not null, Short, "b in a group of its own");
+
+        // ≡ → Save Layout…: the suggested name, the rule for an empty one, then pair.
+        app.Invoke("TabMenuButton");
+        AppDriver.Click(await app.WaitMenuItemAsync("Save Layout…", Short));
+        await AppDriver.WaitAsync(() => app.IsShown("DrawerLayoutNameField"), Short, "the layout name field");
+        Assert.AreEqual("layout 1", app.Value("DrawerLayoutNameField"), "the suggested name");
+        await app.WaitFocusAsync("DrawerLayoutNameField", "the layout name field");
+        app.SetValue("DrawerLayoutNameField", string.Empty);
+        await app.TypeIntoFocusAsync(string.Empty, enter: true);
+        Assert.AreEqual(SavedLayouts.NameRule, app.Text("DrawerMessage"), "an empty name is refused");
+        Assert.IsTrue(app.IsShown("DrawerLayoutNameField"), "the field keeps the bad name");
+        app.SetValue("DrawerLayoutNameField", "pair");
+        await app.TypeIntoFocusAsync(string.Empty, enter: true);
+        await AppDriver.WaitAsync(() => app.DrawerLayoutRow("pair") is not null, Short, "the pair layout");
+
+        AutomationElement pair = app.DrawerLayoutRow("pair")!;
+        AutomationElement count = pair.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "DrawerLayoutCount"))
+            ?? throw new InvalidOperationException("the pair row has no tab count");
+        Assert.AreEqual("2", count.Current.Name, "the row counts its tabs");
+        Assert.AreEqual("a, b", pair.Current.HelpText, "the tooltip lists the tabs");
+        await AppDriver.WaitAsync(() => LayoutNames(layoutsPath) == "pair" && LayoutTabs(layoutsPath, "pair") == 2, Short, "layouts.json holds pair with two tabs");
+
+        // Close both tabs: the layout opens into an empty window.
+        foreach (int left in new[] { 2, 1 })
+        {
+            await app.ClosePillAsync(0);
+            await app.WaitConfirmAsync();
+            app.ConfirmYes();
+            await AppDriver.WaitAsync(() => app.Pills().Length == left - 1, Short, $"{left - 1} tabs left");
+        }
+
+        await app.DrawerLayoutMenuAsync("pair", "Open");
+        await AppDriver.WaitAsync(() => app.Pills().Length == 2 && app.GroupPills(1).Length == 1, Short, "pair opens in its places");
+        Assert.AreEqual("a tab", string.Join(',', app.GroupPills(0).Select(pill => pill.Current.Name)), "a came back in group 1");
+        Assert.AreEqual("b tab", string.Join(',', app.GroupPills(1).Select(pill => pill.Current.Name)), "b came back in its group");
+        Assert.IsTrue(app.Pills()[1].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal), "b has the keyboard again");
+        for (int index = 0; index < 2; index++)
+        {
+            AppDriver.Click(app.Pills()[index]);
+            await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, $"the layout's tab {index} connects");
+        }
+
+        // A second open goes beside: nothing that was open moves or closes.
+        await app.DrawerLayoutMenuAsync("pair", "Open");
+        await AppDriver.WaitAsync(() => app.Pills().Length == 4, Short, "the layout goes beside");
+        Assert.AreEqual("a tab", string.Join(',', app.GroupPills(0).Select(pill => pill.Current.Name)), "what was open stays");
+        Assert.AreEqual("b tab", string.Join(',', app.GroupPills(1).Select(pill => pill.Current.Name)), "what was open stays");
+        Assert.AreEqual("a tab", string.Join(',', app.GroupPills(2).Select(pill => pill.Current.Name)), "the layout's a");
+        Assert.AreEqual("b tab", string.Join(',', app.GroupPills(3).Select(pill => pill.Current.Name)), "the layout's b");
+        Assert.IsTrue(app.Pills()[3].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal), "the layout's keyboard tab has it");
+        Assert.IsTrue(
+            app.GroupPills(2)[0].Current.BoundingRectangle.Left > app.GroupPills(1)[0].Current.BoundingRectangle.Right,
+            "the layout is right of what was open");
+
+        // Saving over pair asks, and Replace keeps four tabs.
+        await app.SaveLayoutAsync("pair");
+        await AppDriver.WaitAsync(() => app.IsShown("DrawerQuestionCancel"), Short, "the replace question");
+        Assert.AreEqual("replace the layout pair?", app.Text("DrawerMessage"));
+        Assert.AreEqual("Replace", app.Text("DrawerQuestionYes"));
+        app.Invoke("DrawerQuestionYes");
+        await AppDriver.WaitAsync(() => LayoutTabs(layoutsPath, "pair") == 4, Short, "pair holds four tabs");
+
+        // Rename through the row menu, then delete: the last one hides the section.
+        await app.DrawerLayoutMenuAsync("pair", "Rename…");
+        await AppDriver.WaitAsync(() => app.IsShown("DrawerLayoutNameField"), Short, "the rename field");
+        Assert.AreEqual("pair", app.Value("DrawerLayoutNameField"), "the name is in the field");
+        await app.WaitFocusAsync("DrawerLayoutNameField", "the rename field");
+        await app.TypeIntoFocusAsync("quad", enter: true);
+        await AppDriver.WaitAsync(() => app.DrawerLayoutRow("quad") is not null && app.DrawerLayoutRow("pair") is null, Short, "renamed to quad");
+
+        await app.DrawerLayoutMenuAsync("quad", "Delete");
+        await AppDriver.WaitAsync(() => app.IsShown("DrawerQuestionCancel"), Short, "the delete question");
+        Assert.AreEqual("delete the layout quad?", app.Text("DrawerMessage"));
+        app.Invoke("DrawerQuestionYes");
+        await AppDriver.WaitAsync(() => !app.IsShown("DrawerLayoutsSection"), Short, "the section goes with the last layout");
+        await AppDriver.WaitAsync(() => LayoutNames(layoutsPath) == string.Empty, Short, "layouts.json has no layouts");
+
+        static string LayoutNames(string path)
+        {
+            try
+            {
+                using JsonDocument document = JsonDocument.Parse(File.ReadAllText(path));
+                return string.Join(',', document.RootElement.GetProperty("layouts").EnumerateArray().Select(layout => layout.GetProperty("name").GetString()));
+            }
+            catch (Exception ex) when (ex is IOException or JsonException or KeyNotFoundException)
+            {
+                return "<none>";
+            }
+        }
+
+        static int LayoutTabs(string path, string name)
+        {
+            try
+            {
+                using JsonDocument document = JsonDocument.Parse(File.ReadAllText(path));
+                JsonElement layout = document.RootElement.GetProperty("layouts").EnumerateArray()
+                    .First(item => item.GetProperty("name").GetString() == name);
+                return layout.GetProperty("tabs").GetArrayLength();
+            }
+            catch (Exception ex) when (ex is IOException or JsonException or KeyNotFoundException or InvalidOperationException)
+            {
+                return -1;
+            }
         }
     }
 

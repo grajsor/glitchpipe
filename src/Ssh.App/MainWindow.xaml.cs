@@ -117,6 +117,7 @@ public partial class MainWindow : Window, ITabDragSink
         _drawer.Closed += ShowCurrentQuestion;
         _drawer.Closed += () => RememberCloseReason(_drawer);
         _drawerContent.OpenRequested += OpenSaved;
+        _drawerContent.LayoutOpenRequested += layout => _ = OpenLayoutAsync(layout);
         _drawerContent.QuickConnectRequested += QuickConnect;
         _drawerContent.OpenInNewTabRequested += OpenSavedInNewTab;
         _drawerContent.EditRequested += EditSaved;
@@ -710,9 +711,11 @@ public partial class MainWindow : Window, ITabDragSink
     /// recorded terminal tab where it was, a connect-at-startup session that is
     /// in the record in its recorded place and one that is not at the end of the
     /// keyboard group, then the recorded layout, then the keyboard's tab, and
-    /// only then the connects, together.
+    /// only then the connects, together. A layout's record (<paramref name="fromLayout"/>)
+    /// joins beside the open tabs, adds no startup tabs and opens no launcher;
+    /// the answer is how many tabs it made.
     /// </summary>
-    private async Task OpenRecordedTabsAsync(LastTabsFile recorded, IReadOnlyList<SavedSession> sessions, IReadOnlyList<SavedSession> startup)
+    private async Task<int> OpenRecordedTabsAsync(LastTabsFile recorded, IReadOnlyList<SavedSession> sessions, IReadOnlyList<SavedSession> startup, bool fromLayout = false)
     {
         List<(LastTab Record, SavedSession? Session)> opens = [];
         foreach (LastTab record in recorded.Tabs)
@@ -724,11 +727,14 @@ public partial class MainWindow : Window, ITabDragSink
         }
 
         // A connect-at-startup session that is not in the record joins at the end.
-        foreach (SavedSession session in startup)
+        if (!fromLayout)
         {
-            if (!opens.Exists(open => string.Equals(open.Record.Session, session.Name, StringComparison.OrdinalIgnoreCase)))
+            foreach (SavedSession session in startup)
             {
-                opens.Add((LastTab.OfSession(session.Name), session));
+                if (!opens.Exists(open => string.Equals(open.Record.Session, session.Name, StringComparison.OrdinalIgnoreCase)))
+                {
+                    opens.Add((LastTab.OfSession(session.Name), session));
+                }
             }
         }
 
@@ -812,15 +818,30 @@ public partial class MainWindow : Window, ITabDragSink
 
         if (tabsByIndex.Count == 0 && Tabs.Count == created)
         {
-            OpenLauncherOrDialog();
-            return;
+            if (!fromLayout)
+            {
+                OpenLauncherOrDialog();
+            }
+
+            return Tabs.Count - created;
         }
 
         // The recorded groups, when the record's tabs are the whole window (a
-        // command line's tabs opened first keep the one strip they are in).
-        if (recorded.Layout is not null && created == 0)
+        // command line's tabs opened first keep the one strip they are in). A
+        // layout opened while tabs are open becomes the right half of a new
+        // side-by-side split: nothing that was open moves or closes.
+        bool opened = tabsByIndex.Exists(tab => tab is not null);
+        if (recorded.Layout is not null && opened && (created == 0 || fromLayout))
         {
-            Layout = TabLayout<IAppTab>.FromRecord(recorded.Layout, tabsByIndex);
+            if (fromLayout && created > 0)
+            {
+                Layout.AddBeside(recorded.Layout, tabsByIndex);
+            }
+            else
+            {
+                Layout = TabLayout<IAppTab>.FromRecord(recorded.Layout, tabsByIndex);
+            }
+
             SyncGroups();
         }
 
@@ -840,6 +861,32 @@ public partial class MainWindow : Window, ITabDragSink
         foreach ((SessionView copy, SessionView original) in duplicates)
         {
             await FillDuplicateAsync(copy, original);
+        }
+
+        return Tabs.Count - created;
+    }
+
+    /// <summary>
+    /// Opens a saved layout: with nothing open it is the window's arrangement,
+    /// with tabs open it goes beside them (design 2026-12-11). A layout none of
+    /// whose tabs could open says so in the drawer's message line.
+    /// </summary>
+    private async Task OpenLayoutAsync(SavedLayout layout)
+    {
+        CloseDrawer();
+        LeaveFullScreen();
+        int created = await OpenRecordedTabsAsync(
+            layout.Tabs,
+            SavedSessionStore.Shared.Read().Sessions,
+            [],
+            fromLayout: true);
+        if (created == 0)
+        {
+            _drawerContent.Reload();
+            _drawer.Open();
+            SetDrawerOpen(true);
+            _drawerContent.ShowStatus($"nothing in {layout.Name} could open");
+            _drawerContent.FocusFilter();
         }
     }
 
@@ -1172,6 +1219,15 @@ public partial class MainWindow : Window, ITabDragSink
             return;
         }
 
+        LastTabs.WriteLater(CurrentRecord());
+    }
+
+    /// <summary>
+    /// The window's tabs as the restart record would hold them now, whether or
+    /// not recording is on: what a saved layout is (design 2026-12-11).
+    /// </summary>
+    private LastTabsFile CurrentRecord()
+    {
         // The layout names tabs by their place in the record, so only a tab
         // that is recorded has one: a file tab, or a form with nothing typed,
         // is left out, and a leaf left with nothing is dropped on reading.
@@ -1190,10 +1246,10 @@ public partial class MainWindow : Window, ITabDragSink
         }
 
         int? keyboard = _active is not null && recorded.TryGetValue(_active, out int at) ? at : null;
-        LastTabs.WriteLater(new LastTabsFile(
+        return new LastTabsFile(
             records,
             Layout.ToRecord(tab => recorded.TryGetValue(tab, out int index) ? index : -1),
-            keyboard));
+            keyboard);
 
         static LastTab? RecordOf(SessionView view)
         {
@@ -2523,6 +2579,17 @@ public partial class MainWindow : Window, ITabDragSink
     /// <summary>Arrange Tabs…: the layout picker under ≡ (PLAN.md 7).</summary>
     private void TabMenuArrange_Click(object sender, RoutedEventArgs e) => OpenArrangePicker();
 
+    /// <summary>Save Layout… opens the drawer's name field with what tabs.json would record now.</summary>
+    private void TabMenuSaveLayout_Click(object sender, RoutedEventArgs e)
+    {
+        LastTabsFile record = CurrentRecord();
+        LeaveFullScreen();
+        _drawerContent.Reload();
+        _drawer.Open();
+        SetDrawerOpen(true);
+        _drawerContent.StartSaveLayout(record);
+    }
+
     internal void OpenArrangePicker()
     {
         if (Tabs.Count == 0)
@@ -3765,6 +3832,7 @@ public partial class MainWindow : Window, ITabDragSink
             ShowTabItem(menu, "TabMenuSendInput", false);
             ShowTabItem(menu, "TabMenuJoin", false);
             ShowTabItem(menu, "TabMenuArrange", false);
+            ShowTabItem(menu, "TabMenuSaveLayout", false);
             ShowTabItem(menu, "TabMenuLeaveOut", false);
             ShowTabItem(menu, "TabMenuClose", true);
             ShowTabItem(menu, "TabMenuSeparator3", menuButton && hasTab);
@@ -3803,6 +3871,10 @@ public partial class MainWindow : Window, ITabDragSink
         SetTabItem(menu, "TabMenuJoin", Layout.Groups.Count > 1, null);
         ShowTabItem(menu, "TabMenuArrange", tab);
         SetTabItem(menu, "TabMenuArrange", tab, null);
+        // Save Layout… needs a tab whose place and session can be recorded; a
+        // file tab's menu above has already hidden it (PLAN.md 4.5).
+        ShowTabItem(menu, "TabMenuSaveLayout", tab);
+        SetTabItem(menu, "TabMenuSaveLayout", CurrentRecord().Tabs.Count > 0, null);
         SetTabItemCheck(menu, "TabMenuSendInput", _sendToAll);
         ShowTabItem(menu, "TabMenuLeaveOut", ssh);
         SetTabItem(menu, "TabMenuLeaveOut", sendsInput && _sendToAll, null);

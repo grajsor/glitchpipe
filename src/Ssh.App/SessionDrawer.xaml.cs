@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Automation;
@@ -35,6 +36,10 @@ public partial class SessionDrawer : UserControl
     private TextBox? _renameField;
     private TextBlock? _renameName;
     private readonly DispatcherTimer _filterTimer = new() { Interval = TimeSpan.FromMilliseconds(150) };
+    private readonly SavedLayouts _layouts = new();
+    private List<LayoutRow> _layoutRows = [];
+    private LastTabsFile? _savingLayout;
+    private string _renamingLayout = string.Empty;
 
     public SessionDrawer()
     {
@@ -57,6 +62,7 @@ public partial class SessionDrawer : UserControl
             if (!IsVisible)
             {
                 EndUndo();
+                HideLayoutNameField();
             }
         };
     }
@@ -72,6 +78,9 @@ public partial class SessionDrawer : UserControl
     public event Action<CommandTarget>? QuickConnectRequested;
 
     public event Action<SavedSession>? OpenInNewTabRequested;
+
+    /// <summary>Open was asked for a saved layout (design 2026-12-11).</summary>
+    public event Action<SavedLayout>? LayoutOpenRequested;
 
     public event Action<SavedSession>? EditRequested;
 
@@ -94,6 +103,7 @@ public partial class SessionDrawer : UserControl
         _drag.Cancel();
         CancelRename();
         CancelQuestion();
+        HideLayoutNameField();
         SavedSessionLoadResult result = _store.Load();
         _sessions = result.Sessions;
         _error = result.Error;
@@ -141,6 +151,7 @@ public partial class SessionDrawer : UserControl
             ? (current.Kind, current.Folder, current.Session?.Name ?? string.Empty)
             : null;
         string filter = DrawerFilter.Text;
+        ShowLayouts();
         _rows = [.. SessionTree.Build(_sessions, _store.Folders, filter, _collapsed)
             .Select(row => row.Kind == SessionTreeRowKind.Session && row.Session is { } session
                 ? row with { Colour = _store.ColourOf(session) }
@@ -240,6 +251,11 @@ public partial class SessionDrawer : UserControl
                 // No matching session, but the text is a target: connect to it.
                 // A refused one stays here with its message (PLAN.md 4.2).
                 QuickConnectRequested?.Invoke(typed);
+            }
+            else if (_layoutRows.Count > 0)
+            {
+                // No session and no target: Enter opens the first matching layout.
+                LayoutOpenRequested?.Invoke(_layoutRows[0].Layout);
             }
         }
         else if (e.Key == Key.Down)
@@ -1311,6 +1327,252 @@ public partial class SessionDrawer : UserControl
         {
             SetMessage($"saved sessions could not be written · {ex.Message}", "Bad");
         }
+    }
+
+    // -------------------------------------------------------------- layouts
+
+    /// <summary>
+    /// Save Layout… was chosen: the name field at the top of the layouts
+    /// section, filled with the suggested name and selected (PLAN.md 4.5).
+    /// </summary>
+    public void StartSaveLayout(LastTabsFile record)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        CancelRename();
+        CancelQuestion();
+        _savingLayout = record;
+        _renamingLayout = string.Empty;
+        ShowLayouts();
+        ShowLayoutNameField(_layouts.NextName());
+    }
+
+    /// <summary>
+    /// The layouts list above the tree: the saved layouts in name order, the
+    /// ones the filter matches while it has text. It shows while a row shows or
+    /// the name field is open, and hides otherwise (PLAN.md 4.5).
+    /// </summary>
+    private void ShowLayouts()
+    {
+        string filter = DrawerFilter.Text.Trim();
+        List<LayoutRow> rows = [];
+        foreach (SavedLayout layout in _layouts.Read())
+        {
+            if (filter.Length > 0 && !layout.Name.Contains(filter, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            rows.Add(new LayoutRow(layout, layout.Tabs.Tabs.Count.ToString(CultureInfo.InvariantCulture), LayoutTip(layout)));
+        }
+
+        _layoutRows = rows;
+        DrawerLayouts.ItemsSource = rows;
+        bool field = DrawerLayoutNameField.Visibility == Visibility.Visible;
+        DrawerLayoutsSection.Visibility = rows.Count > 0 || field ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>The row's tooltip: its tabs in reading order, a Duplicate marked as such.</summary>
+    private static string LayoutTip(SavedLayout layout) => string.Join(", ", layout.Tabs.Tabs.Select(tab =>
+    {
+        string name = tab.Session.Length > 0 ? tab.Session : tab.Target;
+        return tab.Duplicate ? $"{name} (duplicate)" : name;
+    }));
+
+    private void ShowLayoutNameField(string name)
+    {
+        DrawerLayoutNameField.Text = name;
+        DrawerLayoutNameField.Visibility = Visibility.Visible;
+        ShowLayouts();
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+        {
+            DrawerLayoutNameField.Focus();
+            DrawerLayoutNameField.SelectAll();
+        });
+    }
+
+    private void HideLayoutNameField()
+    {
+        DrawerLayoutNameField.Text = string.Empty;
+        DrawerLayoutNameField.Visibility = Visibility.Collapsed;
+        _savingLayout = null;
+        _renamingLayout = string.Empty;
+        ShowLayouts();
+    }
+
+    private void DrawerLayoutNameField_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            CommitLayoutName();
+        }
+        else if (e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            HideLayoutNameField();
+        }
+    }
+
+    private void DrawerLayoutNameField_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        // A question takes the keyboard to answer it; the field stays for
+        // Cancel to keep, as the replace question says (PLAN.md 4.5).
+        if (DrawerLayoutNameField.Visibility == Visibility.Visible && DrawerQuestion.Visibility != Visibility.Visible)
+        {
+            HideLayoutNameField();
+        }
+    }
+
+    /// <summary>Enter in the name field: save, rename, or ask before replacing.</summary>
+    private void CommitLayoutName()
+    {
+        string name = DrawerLayoutNameField.Text.Trim();
+        if (SavedLayouts.NameError(name) is { } error)
+        {
+            SetMessage(error, "Bad");
+            return; // the field keeps the bad name
+        }
+
+        if (_renamingLayout.Length > 0)
+        {
+            RenameLayout(_renamingLayout, name);
+            return;
+        }
+
+        if (_savingLayout is not { } record)
+        {
+            HideLayoutNameField();
+            return;
+        }
+
+        if (_layouts.Contains(name))
+        {
+            Ask($"replace the layout {name}?", "Replace", () => WriteLayout(name, record));
+            return;
+        }
+
+        WriteLayout(name, record);
+    }
+
+    private void WriteLayout(string name, LastTabsFile record)
+    {
+        try
+        {
+            _layouts.Save(new SavedLayout(name, record));
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
+        {
+            SetMessage(ex.Message, "Bad");
+            return; // the field keeps the name
+        }
+
+        HideLayoutNameField();
+        SetMessage($"saved {name}", "Dim");
+    }
+
+    private void RenameLayout(string from, string to)
+    {
+        if (string.Equals(from, to, StringComparison.Ordinal))
+        {
+            HideLayoutNameField();
+            return;
+        }
+
+        try
+        {
+            _layouts.Rename(from, to);
+        }
+        catch (ArgumentException ex)
+        {
+            SetMessage(ex.Message, "Bad");
+            return; // the field keeps the name
+        }
+
+        HideLayoutNameField();
+        SetMessage($"renamed {from} to {to}", "Dim");
+    }
+
+    private void StartRenameLayout(SavedLayout layout)
+    {
+        CancelQuestion();
+        CancelRename();
+        _savingLayout = null;
+        _renamingLayout = layout.Name;
+        ShowLayouts();
+        ShowLayoutNameField(layout.Name);
+    }
+
+    private void AskDeleteLayout(SavedLayout layout) =>
+        Ask($"delete the layout {layout.Name}?", "Delete", () => DeleteLayout(layout.Name));
+
+    private void DeleteLayout(string name)
+    {
+        _layouts.Delete(name);
+        ShowLayouts();
+        SetMessage($"deleted {name}", "Dim");
+    }
+
+    private static LayoutRow? LayoutOf(object sender) => (sender as FrameworkElement)?.DataContext as LayoutRow;
+
+    private void LayoutOpen_Click(object sender, RoutedEventArgs e)
+    {
+        if (LayoutOf(sender) is { } row)
+        {
+            LayoutOpenRequested?.Invoke(row.Layout);
+        }
+    }
+
+    private void LayoutRename_Click(object sender, RoutedEventArgs e)
+    {
+        if (LayoutOf(sender) is { } row)
+        {
+            StartRenameLayout(row.Layout);
+        }
+    }
+
+    private void LayoutDelete_Click(object sender, RoutedEventArgs e)
+    {
+        if (LayoutOf(sender) is { } row)
+        {
+            AskDeleteLayout(row.Layout);
+        }
+    }
+
+    private void DrawerLayouts_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter && DrawerLayouts.SelectedItem is LayoutRow row)
+        {
+            e.Handled = true;
+            LayoutOpenRequested?.Invoke(row.Layout);
+        }
+    }
+
+    private void DrawerLayouts_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        // The first press of a double click already opened it.
+        if (e.ClickCount > 1)
+        {
+            return;
+        }
+
+        if (ItemsControl.ContainerFromElement(DrawerLayouts, e.OriginalSource as DependencyObject) is ListBoxItem { DataContext: LayoutRow row })
+        {
+            LayoutOpenRequested?.Invoke(row.Layout);
+        }
+    }
+
+    /// <summary>One layout row: its name, its tab count, and the record Open hands over.</summary>
+    private sealed class LayoutRow(SavedLayout layout, string count, string tip)
+    {
+        public SavedLayout Layout { get; } = layout;
+
+        public string Name { get; } = layout.Name;
+
+        public string RowName { get; } = layout.Name + " layout";
+
+        public string Count { get; } = count;
+
+        public string Tip { get; } = tip;
     }
 
     private void SetMessage(string text, string tone)

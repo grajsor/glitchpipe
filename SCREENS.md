@@ -355,6 +355,9 @@ Catalogue: `08-tab-menu.png`, `09-pill-menu.png`, `14-ended-tab.png`.
   in 1 px `Dim` lines (one strip, two columns, three columns, two rows, 2 × 2,
   one big and two small), tooltip and accessible name equal to the shape's.
   Escape, a pick or a click outside closes it.
+- **Save Layout…** (the tab menu's item, after `Arrange Tabs…`): opens the
+  drawer with its `layouts` name field filled, selected and focused (7.6), and
+  is greyed while no open tab could be recorded.
 - Questions hang in a card below this row, under the pill they are about; the
   window's hangs at the right, under the caption buttons (7.10).
 
@@ -594,6 +597,12 @@ Catalogue: `07-drawer.png`.
   (`Button.Small`, 8 px apart, one at a time, never beside a question), right
   of its text.
 - Rename is in place (a field in the row); the row menus are section 6's.
+- **`layouts` (above the tree):** a `layouts` heading (`Dim`, 11 px, margin
+  `8,2,8,4`), the inline name field while saving or renaming (margin
+  `8,0,8,6`), then the list: 28 px rows, `RowHover`/`RowSel`, the name in `Fg`
+  trimmed, its tab count in `Dim` at 11 px at the row's right; `MaxHeight` 140
+  (five rows, then it scrolls), and a 1 px `Line` under it. The section shows
+  only while a layout shows or the name field is open.
 - A dragged row shows a `RowSel` ghost; the drop target is lit `RowSel`. A
   `Between` drop shows a 2 px `Acc` line on the edge it means: 10 px inside
   the row at the left (26 px for a place inside a folder) and 8 px at the

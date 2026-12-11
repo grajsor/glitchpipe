@@ -1582,6 +1582,61 @@ light-dismissed, follows the window and hides with it minimized; closing it
 reloads the drawer, which says `exported N session(s) … to <file>` when the
 file was written.
 
+### 4.5 Saved layouts
+
+A **layout** is a named copy of what `tabs.json` records at that moment (3.6):
+every terminal tab (saved sessions, Duplicates marked, typed targets), the
+groups and their sizes, and the keyboard tab. File tabs are left out, so a
+layout opens through the restart's own restore, with its rules: a session
+deleted since leaves its place empty, a Duplicate shares its original's
+connection once that is connected, and a typed target comes back as a
+filled-in form.
+
+**Saving.** The tab menu's `Save Layout…` (`TabMenuSaveLayout`) sits after
+`Arrange Tabs…` and is greyed while no open tab could be recorded (only file
+tabs or an empty form). It opens the drawer with a name field at the top of the
+drawer's `layouts` section, filled with `layout <n>` — the lowest n ≥ 1 not
+taken, case ignored — and selected. Enter saves, Escape or leaving the field
+cancels. A name is 1 to 40 characters with no control characters, trimmed; a
+bad name keeps the field open and puts the rule (`a layout name is 1 to 40
+characters, no control characters`) in the drawer's message line. Saving under
+an existing name asks `replace the layout <name>?` with `Replace`; Cancel keeps
+the field.
+
+**Where they show.** A `layouts` section in the drawer, above the saved
+sessions tree, in a list of its own (not part of the tree: no drag, no
+folders). It shows only while at least one layout exists — and, while the
+filter has text, only when a layout's name contains it — or while the name
+field is open. Rows are in name order; each shows the name and, dimmed, its tab
+count, and its tooltip lists the tabs in reading order (`name`, a typed target
+as typed, a Duplicate as `name (duplicate)`). Clicking a row, Enter on it or its
+menu's `Open` opens it. Enter in the filter still opens the first matching
+session; it opens the first matching layout only when no session matches and
+the text is not a typed target.
+
+**Opening.** With no tab open, the layout becomes the window's arrangement,
+exactly as a restart's restore does. With tabs open, its arrangement becomes a
+new right-hand column half the width of the content area: nothing that was open
+moves between groups or closes, and the layout's keyboard tab takes the
+keyboard. The drawer closes. Each tab connects as a restored tab does. A layout
+none of whose tabs can open leaves the window as it was and says `nothing in
+<name> could open` in the drawer's message line. A layout opened while full
+screen ends full screen first.
+
+**The row menu.** `Open`, `Rename…` (the name in the same inline field and under
+the same rules as saving, refusing a name another layout has) and `Delete`
+(asks `delete the layout <name>?` with `Delete`).
+
+**Storage.** `layouts.json` beside `settings.json`:
+`{ "version": 1, "layouts": [ { "name", "tabs", "layout", "keyboard" } ] }`,
+with `tabs`/`layout`/`keyboard` in `tabs.json`'s shape (3.6). At most 50
+layouts — a 51st save says `at most 50 layouts: delete one first` — and the
+file is capped at 256 KB. An unreadable or over-size file reads as no layouts
+and is kept as `layouts.json.bad` before the next save replaces it. Writes go
+through `SafeFile`, as every other file does. Nothing else changes: startup
+sessions, `reopenTabs`, the crash reopen, `tabs.json`, the jump list and the
+command line behave exactly as before.
+
 ## 5. Settings
 
 `⚙` in the drawer closes it and opens the **Settings dialog**: the same modal
@@ -2047,8 +2102,9 @@ the defaults; a bad one, as above.
   and a pill's right-click or menu key opens the same menu for that pill's tab
   (whether or not it is active). An SSH tab's menu always lists Copy, Paste,
   Select All, Find…, Forwards…, Files (SFTP), Log to File, Reset Screen and
-  Scrollback, Duplicate Tab, Edit Session…, Send Input to All Tabs, Leave This
-  Tab Out and Close Tab. Each is greyed when it can't be used now: Copy
+  Scrollback, Duplicate Tab, Edit Session…, Send Input to All Tabs, Arrange
+  Tabs…, Save Layout…, Leave This Tab Out and Close Tab. Each is greyed when
+  it can't be used now: Copy
   without a selection; Paste, Forwards…, Files, Log to File and Send Input
   when the tab isn't connected; Leave This Tab Out while sending is off; Edit
   Session… during the first connect. An RDP tab lists only the tab items. It

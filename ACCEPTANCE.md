@@ -438,6 +438,12 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | RDP full screen from a split window still covers the monitor, and the other group's terminal is hidden | `Rdp_full_screen_covers_the_monitor_and_the_strip_leaves_it` |
 | The restart brings every terminal tab back: a Duplicate where it sat (`b\|a\|a\|c`, the second marked), `c` in its own group, the recorded keyboard tab, and the duplicate sharing `a`'s connection | `The_last_tabs_reopen_when_asked` |
 
+### Saved layouts (PLAN.md 4.5)
+
+| Item | Test |
+|---|---|
+| A layout saved from the tab menu (its row, tab count and tooltip) opens into an empty window in its places, or beside the open tabs without moving or closing what was open; saving over it, renaming it and deleting it show their questions, and deleting the last one hides the drawer's `layouts` section | `A_saved_layout_opens_its_sessions_in_their_places` |
+
 ## Against a real Windows host
 
 `WindowsRdpTests` (`TestCategory=WindowsRdp`) check what only a real Windows
@@ -475,6 +481,8 @@ keep your own `known_hosts` untouched, start the exe with
 - [ ] **A double-click on a divider:** both sides become equal, and the tab in each keeps its own size.
 - [ ] **A double-click on `‹` or `›` at its end** (a small window, many tabs): the window does not maximize. Posted clicks do not reach WPF's buttons, so this is checked by hand; the test checks the arrow stays enabled.
 - [ ] **+ twice fast** (about 0.2 s apart) with saved sessions: the drawer stays open against the window's left edge, never halfway across the window. A posted press does not reproduce the old fault (a reopen during the slide-out), so this is checked by hand.
+- [ ] **A layout opened while full screen** (PLAN.md 4.5): save one, enter full screen, then open it from the drawer: full screen ends first and the layout opens in the window, never a blank surface; with tabs open it lands in a new right-hand column.
+- [ ] **The drawer's `layouts` section** (SCREENS.md 7.6): the heading, the dimmed tab count and the tooltip read right, five rows fit and the sixth scrolls, and the separator sits between the list and the sessions tree.
 - [ ] **An RDP jump host's unknown key up while another tab asks:** the question opens after the dialog is answered.
 - [ ] **The RDP host-key page on a real jump host:** an RDP session through a jump host whose key is unknown opens the page in the RDP tab with the authenticity line, Cancel the default, and `Accept and save` appends one `known_hosts` line for the jump host.
 - [ ] **Wake MAC Look up on the same LAN:** a saved session for a host on this LAN that is awake: `Look up` fills the wake MAC from Windows' ARP table; a host on another subnet (or asleep) leaves the field and says `not in the ARP table; connect once while it is awake`. Needs a real LAN, which the fixture does not have.
