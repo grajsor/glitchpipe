@@ -977,6 +977,9 @@ internal sealed class AppDriver : IAsyncDisposable
         return [.. strips];
     }
 
+    /// <summary>Every strip on screen, the first group's title-bar strip first.</summary>
+    public AutomationElement[] AllStrips() => Strips();
+
     /// <summary>Every group strip below the first, in reading order.</summary>
     private AutomationElement[] GroupStrips() =>
     [

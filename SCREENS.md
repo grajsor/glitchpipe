@@ -327,7 +327,16 @@ Catalogue: `08-tab-menu.png`, `09-pill-menu.png`, `14-ended-tab.png`.
   centred, and the tabs and the buttons are 32 high on its bottom edge.
 - Left: the brand button (`AppMark` 24 × 24, no text, 32 high and centred), then
   the tabs right beside it, then, fixed at the strip's right end: `‹` `›` (only
-  while the tabs overflow), `+` and the `▾` tab menu. The four never scroll away.
+  while the tabs overflow), `+`, the `▾` tab menu and `⊟` (join all tabs, only
+  while there are groups). The buttons never scroll away.
+- **Tab groups (7.12):** the title bar holds one strip segment per group in the
+  top row — each over its group's columns, 4 px short of its right edge, the
+  right-most one ending before the fixed buttons — and each segment scrolls its
+  own pills with its own `‹` `›`. A group lower down has a 32 px strip of its
+  own at the top of its rectangle (the same look). A group's front tab that
+  does not have the keyboard is the active pill's shape in `Fg` instead of
+  `Bright`; the group with the keyboard is `Bright`. With one group the title
+  bar is exactly as it was.
 - Pills: a title (at most 120 px, shrinking to 40 with the strip), an optional
   activity mark, a badge and a `×`; active `Bg`/`Bright` (joined to the
   content), others transparent/`Dim`; the pill whose question is on the card

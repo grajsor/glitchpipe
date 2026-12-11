@@ -308,9 +308,17 @@ public sealed class TabLayout<TTab> where TTab : class
         bool before = side is DropSide.Left or DropSide.Top;
         LeafNode? targetLeaf = FindLeafIn(target);
 
-        if (targetLeaf is null)
+        if (targetLeaf is null || target.Tabs.Count == 0)
         {
-            // The target group was emptied by the move itself: its rectangle is the new group's.
+            // The target group was emptied by the move itself: its rectangle is
+            // the new group's, and no empty group is left behind.
+            if (targetLeaf is not null)
+            {
+                Replace(targetLeaf, new LeafNode(group));
+                Rebuild();
+                return group;
+            }
+
             _root = new LeafNode(group);
             Rebuild();
             return group;

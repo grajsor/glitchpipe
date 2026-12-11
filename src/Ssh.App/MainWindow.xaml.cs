@@ -68,14 +68,22 @@ public partial class MainWindow : Window
     internal ParsedCommandLine? StartupCommand { get; set; }
 
     /// <summary>
-    /// Every pill title's width, set from <see cref="TabStripLayout.TitleWidth"/>
-    /// whenever the strip's width or the pills change (PLAN.md 7).
+    /// Every pill title's width for one strip, set from
+    /// <see cref="TabStripLayout.TitleWidth"/> on the strip's container; it is
+    /// inheritable, so the strip's pills and their titles read their own
+    /// value (PLAN.md 7: pill title width is worked out per strip).
     /// </summary>
-    public static readonly DependencyProperty PillTitleWidthProperty = DependencyProperty.Register(
-        nameof(PillTitleWidth),
+    public static readonly DependencyProperty PillTitleWidthProperty = DependencyProperty.RegisterAttached(
+        "PillTitleWidth",
         typeof(double),
         typeof(MainWindow),
-        new PropertyMetadata(TabStripLayout.MaxTitle));
+        new FrameworkPropertyMetadata(TabStripLayout.MaxTitle, FrameworkPropertyMetadataOptions.Inherits));
+
+    public static double GetPillTitleWidth(DependencyObject element) =>
+        (double)element.GetValue(PillTitleWidthProperty);
+
+    public static void SetPillTitleWidth(DependencyObject element, double value) =>
+        element.SetValue(PillTitleWidthProperty, value);
 
     public MainWindow()
         : this([])
@@ -90,12 +98,10 @@ public partial class MainWindow : Window
         DataContext = this;
         TraceKeys();
         ClipboardWatch.Start(this);
-        _ = new TabStripDrag(TabStrip, MoveTab);
         _questions.Changed += ShowCurrentQuestion;
         IsEnabledChanged += (_, _) => ShowCurrentQuestion();
         ContentRendered += OnFirstContentRendered;
         TabHostsGrid.SizeChanged += (_, _) => LayoutGroups();
-        TabStrip.SizeChanged += (_, _) => { RequestStripLayout(); RequestQuestionCardPlacement(); };
         StripArea.SizeChanged += (_, _) => { RequestStripLayout(); RequestQuestionCardPlacement(); };
         LocationChanged += (_, _) => RequestQuestionCardPlacement(moved: true);
         SizeChanged += (_, _) => RequestQuestionCardPlacement();
@@ -347,16 +353,11 @@ public partial class MainWindow : Window
         return false;
     }
 
-    public double PillTitleWidth
-    {
-        get => (double)GetValue(PillTitleWidthProperty);
-        private set => SetValue(PillTitleWidthProperty, value);
-    }
 
     /// <summary>
-    /// Sizes the pill titles to the strip: they shrink evenly down to
-    /// <see cref="TabStripLayout.MinTitle"/>, then the strip scrolls and
-    /// <c>+</c> stays pinned at its right end (PLAN.md 7).
+    /// Gives every strip one pass in the layout burst: each pill's title is
+    /// sized from its own strip (PLAN.md 7, one strip per group), and a strip
+    /// scrolls, with its own ‹ ›, once its pills cannot fit at the minimum.
     /// </summary>
     private bool _stripLayoutPending;
     private int _stripLayoutRetries;
@@ -398,49 +399,72 @@ public partial class MainWindow : Window
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
         {
             _stripLayoutPending = false;
-            UpdateStripLayout();
+            LayoutGroups();
+            UpdateStrips();
         });
     }
 
-    private void UpdateStripLayout()
+    /// <summary>The strips on screen: the top row's in the title bar, the rest in their groups.</summary>
+    private IEnumerable<GroupStrip> AllStrips() =>
+        Layout.Groups.Select(group => _strips.TryGetValue(group, out GroupStrip? strip) ? strip : null).OfType<GroupStrip>();
+
+    /// <summary>One pass over every strip: sizes its titles and decides its arrows.</summary>
+    private void UpdateStrips()
     {
-        double available = StripArea.ActualWidth;
-        if (available <= 0)
+        int retried = 0;
+        foreach (GroupStrip strip in AllStrips())
+        {
+            double width = strip.TitleBar ? Math.Max(0, strip.Width) : Math.Max(0, strip.Width);
+            if (LayoutStrip(strip, width) == StripFit.NotYet)
+            {
+                retried++;
+            }
+        }
+
+        if (retried > 0)
         {
             RetryStripLayout();
             return;
         }
 
+        _stripLayoutRetries = 0;
+    }
 
-        // The fixed buttons at the strip's right end: + and the tab menu, and
-        // the scroll arrows while they are shown.
-        bool arrowShown = TabScrollLeft.Visibility == Visibility.Visible;
-        double arrowSpace = TabScrollLeft.Width + TabScrollLeft.Margin.Left + TabScrollLeft.Margin.Right +
-            TabScrollRight.Width + TabScrollRight.Margin.Left + TabScrollRight.Margin.Right;
-        double plus = StripButtons.ActualWidth + StripButtons.Margin.Left + StripButtons.Margin.Right;
-        if (plus <= 0)
+    private enum StripFit
+    {
+        Fits,
+        NotYet,
+    }
+
+    /// <summary>
+    /// Sizes one strip's pill titles and shows its arrows only while they cannot
+    /// fit at <see cref="TabStripLayout.MinTitle"/>; <c>+</c> and the tab menu
+    /// never scroll (PLAN.md 7).
+    /// </summary>
+    private static StripFit LayoutStrip(GroupStrip strip, double available)
+    {
+        if (available <= 0)
         {
-            plus = StripButtons.DesiredSize.Width + StripButtons.Margin.Left + StripButtons.Margin.Right;
+            return StripFit.NotYet;
         }
 
         // The room the pills would have without the arrows. It is the same in
         // both arrow states, so the arrows' own visibility cannot change the
-        // decision that shows them: with "the strip is scrollable" as the test,
-        // the two states differed by the arrows' 52 DIP, each one chose the
-        // other, and the strip re-laid itself out ~100 times a second while a
-        // question was open (VM run 265).
-        double withoutArrows = Math.Max(0, available - (arrowShown ? plus - arrowSpace : plus));
+        // decision that shows them (VM run 265: the two states each chose the
+        // other and the strip re-laid itself out ~100 times a second).
+        bool arrowShown = strip.Left.Visibility == Visibility.Visible;
+        double arrowSpace = strip.Left.Width + strip.Right.Width;
+        double withoutArrows = Math.Max(0, arrowShown ? available : available);
 
-        var chrome = new List<double>(TabInfos.Count);
-        foreach (TabInfo info in TabInfos)
+        var chrome = new List<double>(strip.Infos.Count);
+        foreach (TabInfo info in strip.Infos)
         {
-            if (TabStrip.ItemContainerGenerator.ContainerFromItem(info) is not FrameworkElement container ||
+            if (strip.Items.ItemContainerGenerator.ContainerFromItem(info) is not FrameworkElement container ||
                 FirstText(container) is not { } title ||
                 container.ActualWidth <= 0 ||
                 title.ActualWidth <= 0)
             {
-                RetryStripLayout(); // not laid out yet: try again after this pass
-                return;
+                return StripFit.NotYet;
             }
 
             // While a title scrolls it is arranged at its natural width
@@ -454,23 +478,25 @@ public partial class MainWindow : Window
         // couple of pixels of rounding were enough to make "scrollable" true.
         bool scrolls = TabStripLayout.Overflows(withoutArrows, chrome);
         Visibility arrows = scrolls ? Visibility.Visible : Visibility.Collapsed;
-        TabScrollLeft.Visibility = arrows;
-        TabScrollRight.Visibility = arrows;
+        if (strip.Left.Visibility != arrows)
+        {
+            strip.Left.Visibility = arrows;
+            strip.Right.Visibility = arrows;
+        }
 
         double forPills = scrolls ? Math.Max(0, withoutArrows - arrowSpace) : withoutArrows;
-        if (Math.Abs(TabStripScroller.MaxWidth - forPills) > 0.5)
+        if (Math.Abs(strip.Scroller.MaxWidth - forPills) > 0.5)
         {
-            TabStripScroller.MaxWidth = forPills;
+            strip.Scroller.MaxWidth = forPills;
         }
 
-        double width = TabStripLayout.TitleWidth(forPills, chrome);
-        if (Math.Abs(PillTitleWidth - width) > 0.01)
+        double titleWidth = TabStripLayout.TitleWidth(forPills, chrome);
+        if (Math.Abs(GetPillTitleWidth(strip.Container) - titleWidth) > 0.01)
         {
-            PillTitleWidth = width;
+            SetPillTitleWidth(strip.Container, titleWidth);
         }
 
-        // A complete pass: the next "not laid out yet" starts with a fresh budget.
-        _stripLayoutRetries = 0;
+        return StripFit.Fits;
     }
 
     /// <summary>
@@ -562,24 +588,6 @@ public partial class MainWindow : Window
     private const double TabScrollStep = 120;
 
     /// <summary>
-    /// The scroll arrows show while the tabs overflow the strip and go once
-    /// they would fit without them (so showing them never makes them go);
-    /// each is dimmed while there is nowhere to scroll its way.
-    /// </summary>
-    private void TabStripScroller_ScrollChanged(object sender, ScrollChangedEventArgs e)
-    {
-        // The arrows' visibility is decided by UpdateStripLayout from the room
-        // the pills have at MinTitle, not from here: this event fires on every
-        // layout change, including the ones the arrows themselves cause.
-        SetArrowAtEnd(TabScrollLeft, TabStripScroller.HorizontalOffset <= 0.5);
-        SetArrowAtEnd(TabScrollRight, TabStripScroller.HorizontalOffset >= TabStripScroller.ScrollableWidth - 0.5);
-        if (e.HorizontalChange != 0 || e.ExtentWidthChange != 0 || e.ViewportWidthChange != 0)
-        {
-            RequestQuestionCardPlacement();
-        }
-    }
-
-    /// <summary>
     /// An arrow at its end is dimmed (Tag "end", ItemStatus "end") but stays
     /// enabled: a disabled button passes its clicks to the header, whose
     /// double-click maximizes the window (the user's look). A press there
@@ -592,14 +600,8 @@ public partial class MainWindow : Window
         AutomationProperties.SetItemStatus(arrow, state);
     }
 
-    private void TabScrollLeft_Click(object sender, RoutedEventArgs e) =>
-        TabStripScroller.ScrollToHorizontalOffset(Math.Max(0, TabStripScroller.HorizontalOffset - TabScrollStep));
-
-    private void TabScrollRight_Click(object sender, RoutedEventArgs e) =>
-        TabStripScroller.ScrollToHorizontalOffset(
-            Math.Min(TabStripScroller.ScrollableWidth, TabStripScroller.HorizontalOffset + TabScrollStep));
-
-    private void TabStripScroller_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    /// <summary>The wheel over a strip scrolls it (PLAN.md 7).</summary>
+    private static void StripWheel(object sender, MouseWheelEventArgs e)
     {
         if (sender is ScrollViewer scroller && e.Delta != 0 && scroller.ScrollableWidth > 0)
         {
@@ -923,7 +925,7 @@ public partial class MainWindow : Window
 
     private readonly List<UIElement> _dividers = [];
 
-    /// <summary>A group below the first: its strip's controls and where it sits.</summary>
+    /// <summary>One group's strip: its pills, its scroller, its own ‹ › and where it sits.</summary>
     private sealed class GroupStrip
     {
         public required TabGroup<IAppTab> Group { get; init; }
@@ -939,6 +941,14 @@ public partial class MainWindow : Window
         public required Button Left { get; init; }
 
         public required Button Right { get; init; }
+
+        /// <summary>True while the strip is a segment in the title bar (its group is in the top row).</summary>
+        public bool TitleBar { get; set; }
+
+        /// <summary>The width the strip is given in this pass.</summary>
+        public double Width { get; set; }
+
+        public bool IsFirst { get; init; }
     }
 
     private SessionView? AddTab(bool focusTarget = false, bool launcher = false)
@@ -1655,16 +1665,16 @@ public partial class MainWindow : Window
         }
 
         TabGroup<IAppTab>? group = TryGroupOf(view);
-        ItemsControl? strip = group is null ? null
-            : ReferenceEquals(group, Layout.Groups[0]) ? TabStrip
-            : _strips.TryGetValue(group, out GroupStrip? found) ? found.Items
+        return group is not null && _strips.TryGetValue(group, out GroupStrip? strip)
+            ? strip.Items.ItemContainerGenerator.ContainerFromItem(info) as FrameworkElement
             : null;
-        return strip?.ItemContainerGenerator.ContainerFromItem(info) as FrameworkElement;
     }
 
     /// <summary>
-    /// Group 1's tabs are the title bar's strip and every other group has a
-    /// strip of its own; this keeps both in step with the layout.
+    /// Keeps one strip per group: group 1's tabs are <see cref="TabInfos"/>
+    /// (the strip that was the title bar before groups), every other group has
+    /// a strip and collection of its own. A strip is created once and reused;
+    /// a group that is gone takes its strip with it.
     /// </summary>
     private void SyncGroups()
     {
@@ -1688,13 +1698,18 @@ public partial class MainWindow : Window
             TabInfos.RemoveAt(TabInfos.Count - 1);
         }
 
+        if (!_strips.TryGetValue(first, out GroupStrip? firstStrip))
+        {
+            firstStrip = BuildStrip(first, isFirst: true);
+            _strips[first] = firstStrip;
+        }
+
         foreach (TabGroup<IAppTab> group in Layout.Groups.Skip(1).ToList())
         {
-            if (!_strips.ContainsKey(group))
+            if (!_strips.TryGetValue(group, out GroupStrip? strip))
             {
-                GroupStrip strip = BuildStrip(group);
+                strip = BuildStrip(group, isFirst: false);
                 _strips[group] = strip;
-                _ = GroupStripsLayer.Children.Add(strip.Container);
             }
         }
 
@@ -1702,7 +1717,7 @@ public partial class MainWindow : Window
         {
             if (!Layout.Groups.Contains(group))
             {
-                GroupStripsLayer.Children.Remove(strip.Container);
+                Detach(strip);
                 _strips.Remove(group);
                 continue;
             }
@@ -1728,10 +1743,17 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>One group's 32 px strip: its pills, scroller and its own ‹ › arrows.</summary>
-    private GroupStrip BuildStrip(TabGroup<IAppTab> group)
+    /// <summary>Takes a strip out of whichever layer it is in.</summary>
+    private void Detach(GroupStrip strip)
     {
-        var infos = new ObservableCollection<TabInfo>(group.Tabs.Select(InfoOf));
+        TitleStripsLayer.Children.Remove(strip.Container);
+        GroupStripsLayer.Children.Remove(strip.Container);
+    }
+
+    /// <summary>One group's strip: its pills, its scroller, its own ‹ › arrows and its 1 px bottom edge.</summary>
+    private GroupStrip BuildStrip(TabGroup<IAppTab> group, bool isFirst)
+    {
+        ObservableCollection<TabInfo> infos = isFirst ? TabInfos : new ObservableCollection<TabInfo>(group.Tabs.Select(InfoOf));
         var items = new ItemsControl
         {
             ItemsSource = infos,
@@ -1751,8 +1773,9 @@ public partial class MainWindow : Window
             Content = items,
         };
         int number = GroupNumber(group);
-        AutomationProperties.SetAutomationId(scroller, "GroupTabStrip");
-        AutomationProperties.SetName(scroller, $"group {number} tabs");
+        AutomationProperties.SetAutomationId(scroller, isFirst ? "TabStrip" : "GroupTabStrip");
+        AutomationProperties.SetName(scroller, isFirst ? "tab strip" : $"group {number} tabs");
+        scroller.PreviewMouseWheel += StripWheel;
 
         var left = new Button { Style = (Style)FindResource("HeaderButton"), Width = 24, Visibility = Visibility.Collapsed };
         left.Content = new System.Windows.Shapes.Path
@@ -1761,8 +1784,6 @@ public partial class MainWindow : Window
             StrokeThickness = 1.2,
             Stroke = (Brush)FindResource("Dim"),
         };
-        AutomationProperties.SetAutomationId(left, "GroupScrollLeft");
-        AutomationProperties.SetName(left, "Scroll tabs left");
         left.Click += (_, _) => scroller.ScrollToHorizontalOffset(Math.Max(0, scroller.HorizontalOffset - TabScrollStep));
 
         var right = new Button { Style = (Style)FindResource("HeaderButton"), Width = 24, Visibility = Visibility.Collapsed };
@@ -1772,13 +1793,22 @@ public partial class MainWindow : Window
             StrokeThickness = 1.2,
             Stroke = (Brush)FindResource("Dim"),
         };
-        AutomationProperties.SetAutomationId(right, "GroupScrollRight");
-        AutomationProperties.SetName(right, "Scroll tabs right");
         right.Click += (_, _) => scroller.ScrollToHorizontalOffset(Math.Min(scroller.ScrollableWidth, scroller.HorizontalOffset + TabScrollStep));
+
+        scroller.ScrollChanged += (_, _) =>
+        {
+            SetArrowAtEnd(left, scroller.HorizontalOffset <= 0.5);
+            SetArrowAtEnd(right, scroller.HorizontalOffset >= scroller.ScrollableWidth - 0.5);
+            RequestQuestionCardPlacement();
+        };
+
+        AutomationProperties.SetAutomationId(left, isFirst ? "TabScrollLeft" : "GroupScrollLeft");
+        AutomationProperties.SetAutomationId(right, isFirst ? "TabScrollRight" : "GroupScrollRight");
+        AutomationProperties.SetName(left, "Scroll tabs left");
+        AutomationProperties.SetName(right, "Scroll tabs right");
 
         // The strip is the title bar's tab look: the panel's background, a 1 px bottom edge.
         var grid = new Grid { Background = (Brush)FindResource("Panel"), ClipToBounds = true };
-        grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -1799,25 +1829,24 @@ public partial class MainWindow : Window
 
         _ = new TabStripDrag(items, (from, to) => MoveWithinGroup(group, from, to));
 
-        // The strip's arrows follow its own overflow (the per-strip title width
-        // is Task 3's); they are re-decided whenever the strip lays itself out.
-        scroller.ScrollChanged += (_, _) => UpdateGroupArrows(left, right, scroller);
-        scroller.SizeChanged += (_, _) => UpdateGroupArrows(left, right, scroller);
-
-        return new GroupStrip { Group = group, Infos = infos, Container = grid, Items = items, Scroller = scroller, Left = left, Right = right };
-    }
-
-    private static void UpdateGroupArrows(Button left, Button right, ScrollViewer scroller)
-    {
-        bool overflows = scroller.ScrollableWidth > 0.5;
-        left.Visibility = overflows ? Visibility.Visible : Visibility.Collapsed;
-        right.Visibility = overflows ? Visibility.Visible : Visibility.Collapsed;
+        return new GroupStrip
+        {
+            Group = group,
+            Infos = infos,
+            Container = grid,
+            Items = items,
+            Scroller = scroller,
+            Left = left,
+            Right = right,
+            IsFirst = isFirst,
+        };
     }
 
     /// <summary>
-    /// Places every group's front tab in its rectangle and every other group's
-    /// strip at the top of its own (PLAN.md 7). Group 1's strip is the title
-    /// bar's, so its rectangle has no strip row.
+    /// Places every group's front tab in its rectangle, and its strip where it
+    /// belongs (PLAN.md 7): a group in the top row has its strip as a segment
+    /// of the title bar and its whole rectangle for its tab; a group lower down
+    /// keeps a 32 px strip inside its rectangle.
     /// </summary>
     internal void LayoutGroups()
     {
@@ -1833,11 +1862,19 @@ public partial class MainWindow : Window
         JoinTabsButton.Visibility = oneGroup ? Visibility.Collapsed : Visibility.Visible;
         GroupStripsLayer.Visibility = oneGroup ? Visibility.Collapsed : Visibility.Visible;
 
+        // The title bar's room, and how much + ▾ ⊟ take at its right end.
+        double barWidth = Math.Max(0, StripArea.ActualWidth);
+        double buttons = StripButtons.ActualWidth > 0
+            ? StripButtons.ActualWidth
+            : StripButtons.DesiredSize.Width;
+        buttons += StripButtons.Margin.Left + StripButtons.Margin.Right;
+
         for (int index = 0; index < Layout.Groups.Count; index++)
         {
             TabGroup<IAppTab> group = Layout.Groups[index];
             Rect rect = rects[group];
-            Rect content = index == 0
+            bool titleBar = rect.Top <= 0.5;
+            Rect content = titleBar
                 ? rect
                 : new Rect(rect.X, rect.Y + TabLayout<IAppTab>.StripHeight, rect.Width, Math.Max(0, rect.Height - TabLayout<IAppTab>.StripHeight));
             foreach (IAppTab tab in group.Tabs)
@@ -1853,16 +1890,53 @@ public partial class MainWindow : Window
                 }
             }
 
-            if (index > 0 && _strips.TryGetValue(group, out GroupStrip? strip))
+            if (!_strips.TryGetValue(group, out GroupStrip? strip))
             {
+                continue;
+            }
+
+            strip.TitleBar = titleBar;
+            if (!strip.IsFirst)
+            {
+                AutomationProperties.SetName(strip.Scroller, $"group {index + 1} tabs");
+            }
+
+            if (titleBar)
+            {
+                // Over the group's own columns, 4 px short of its right edge;
+                // the right-most one ends before the fixed buttons.
+                // The group's share of the content area, laid over the bar's
+                // usable width; the last one ends before the fixed buttons.
+                double usable = Math.Max(0, barWidth - buttons);
+                double share = area.Width > 0 ? rect.Width / area.Width : 1;
+                double startShare = area.Width > 0 ? rect.X / area.Width : 0;
+                double x = startShare * usable;
+                double width = Math.Max(0, (share * usable) - 4);
+                if (!TitleStripsLayer.Children.Contains(strip.Container))
+                {
+                    GroupStripsLayer.Children.Remove(strip.Container);
+                    TitleStripsLayer.Children.Add(strip.Container);
+                }
+
+                Canvas.SetLeft(strip.Container, x);
+                Canvas.SetTop(strip.Container, 0);
+                strip.Container.Width = width;
+                strip.Container.Height = Math.Max(0, rect.Height > 0 ? Math.Min(StripArea.ActualHeight, rect.Height) : StripArea.ActualHeight);
+                strip.Width = width;
+            }
+            else
+            {
+                if (!GroupStripsLayer.Children.Contains(strip.Container))
+                {
+                    Detach(strip);
+                    GroupStripsLayer.Children.Add(strip.Container);
+                }
+
                 Canvas.SetLeft(strip.Container, rect.X);
                 Canvas.SetTop(strip.Container, rect.Y);
                 strip.Container.Width = rect.Width;
                 strip.Container.Height = TabLayout<IAppTab>.StripHeight;
-                if (strip.Scroller.ViewportWidth > 0)
-                {
-                    UpdateGroupArrows(strip.Left, strip.Right, strip.Scroller);
-                }
+                strip.Width = rect.Width;
             }
         }
 
@@ -2336,17 +2410,10 @@ public partial class MainWindow : Window
         double windowWidth = Root.ActualWidth;
         double maximum = windowWidth - 10 - card.ActualWidth;
         double left;
-        if (current.Tab is IAppTab view &&
-            PillOf(view) is { } pill)
+        if (current.Tab is IAppTab view && PillOf(view) is { } pill)
         {
-            double at = pill.TranslatePoint(new Point(0, 0), TabStrip).X;
-            if (at < TabStripScroller.HorizontalOffset ||
-                at + pill.ActualWidth > TabStripScroller.HorizontalOffset + TabStripScroller.ViewportWidth)
-            {
-                pill.BringIntoView();
-                TabStripScroller.UpdateLayout();
-            }
-
+            // The pill scrolls into view in its own strip; the card follows it.
+            pill.BringIntoView();
             left = pill.TranslatePoint(new Point(0, 0), Root).X;
         }
         else

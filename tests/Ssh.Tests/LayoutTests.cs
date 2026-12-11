@@ -570,10 +570,10 @@ public sealed class LayoutTests
         Rect header = Bounds(app, "MaximizeButton");
         (IntPtr menu, _, string[] menuItems) = await TabMenuAsync(app);
         Assert.AreEqual(
-            "Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Log to File|Reset Screen and Scrollback|Send Command|Duplicate Tab|Edit Session…|Send Input to All Tabs|Leave This Tab Out|Close Tab|Settings|About",
+            "Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Log to File|Reset Screen and Scrollback|Send Command|Duplicate Tab|Edit Session…|Send Input to All Tabs|Join All Tabs|Leave This Tab Out|Close Tab|Settings|About",
             string.Join('|', menuItems),
             "an ended SSH tab keeps every item in place");
-        string[] greyed = ["Copy", "Paste", "Forwards…", "Files (SFTP)", "Log to File", "Send Command", "Send Input to All Tabs", "Leave This Tab Out"];
+        string[] greyed = ["Copy", "Paste", "Forwards…", "Files (SFTP)", "Log to File", "Send Command", "Send Input to All Tabs", "Join All Tabs", "Leave This Tab Out"];
         foreach (string name in greyed)
         {
             Assert.IsFalse((await app.WaitMenuItemAsync(name, Short)).Current.IsEnabled, $"an ended SSH tab greys what needs a connection: {name}");
@@ -635,6 +635,87 @@ public sealed class LayoutTests
         foreach ((string id, Rect before) in new[] { ("TabScrollLeft", left), ("TabScrollRight", right), ("NewTabButton", plus), ("TabMenuButton", tabMenu) })
         {
             Assert.AreEqual(before, Bounds(app, id), $"{id} stays put while the tabs scroll");
+        }
+
+        // Tab groups (PLAN.md 7): at the smallest window, three groups put two
+        // strips in the title bar over their groups' columns and one inside
+        // its group; every strip brings each of its pills into view with its
+        // own arrows, and + ▾ stay in reach left of the caption buttons.
+        app.Resize(900, 520);
+        await AppDriver.WaitAsync(() => Math.Abs(app.Window.Current.BoundingRectangle.Width - (900 * scale)) <= 2, Short, "the smallest window again");
+        await app.ChordAsync(0x27, ctrl: true, alt: true, shift: true);
+        await AppDriver.WaitAsync(() => app.Find("GroupTabStrip") is not null, Short, "a second group");
+
+        // Five more tabs into the right group, so both top-row strips overflow.
+        for (int moved = 0; moved < 5; moved++)
+        {
+            AppDriver.Click(app.Pills()[0]);
+            await AppDriver.WaitAsync(() => app.Pills()[0].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal), Short, "the left group's first tab has the keyboard");
+            await app.ChordAsync(0x27, ctrl: true, alt: true, shift: true);
+            await AppDriver.WaitAsync(() => app.GroupPills(1).Length == moved + 2, Short, "another tab in the right group");
+        }
+
+        AppDriver.Click(app.Pills()[0]);
+        await AppDriver.WaitAsync(() => app.Pills()[0].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal), Short, "the left group's first tab has the keyboard");
+        await app.ChordAsync(0x28, ctrl: true, alt: true, shift: true);
+        await AppDriver.WaitAsync(
+            () => app.AllStrips().Length == 3,
+            Short,
+            $"three strips ({string.Join(", ", app.AllStrips().Select(strip => strip.Current.Name))})");
+
+        Rect window = app.Window.Current.BoundingRectangle;
+        Rect menuButton = Bounds(app, "TabMenuButton");
+        Rect plusButton = Bounds(app, "NewTabButton");
+        Rect minimizeButton = Bounds(app, "MinimizeButton");
+        Assert.IsTrue(window.Contains(plusButton), $"the + is inside the window: {plusButton} in {window}");
+        Assert.IsTrue(window.Contains(menuButton), $"the tab menu is inside the window: {menuButton} in {window}");
+        Assert.IsTrue(plusButton.Right <= menuButton.Left && menuButton.Right <= minimizeButton.Left,
+            $"the buttons are + then menu, left of the caption buttons: {plusButton} {menuButton} {minimizeButton}");
+
+        foreach (AutomationElement strip in app.AllStrips())
+        {
+            Rect bounds = strip.Current.BoundingRectangle;
+            // The strip's arrows sit just right of its pills, inside the segment.
+            Rect around = new(bounds.Left, bounds.Top, bounds.Width + 64, bounds.Height);
+            AutomationElement[] pills = [.. strip.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "TabPill")).Cast<AutomationElement>()];
+            string report = string.Join(" · ", app.AllStrips().Select(one =>
+                $"{one.Current.Name} {one.Current.BoundingRectangle} pills={one.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "TabPill")).Count}"));
+            Assert.IsTrue(pills.Length > 0, $"the strip {strip.Current.Name} holds pills: {report}");
+
+            // The arrows sit inside the segment, just right of the pills.
+            AutomationElement? arrow = app.Window
+                .FindAll(
+                    TreeScope.Descendants,
+                    new OrCondition(
+                        new PropertyCondition(AutomationElement.AutomationIdProperty, "GroupScrollRight"),
+                        new PropertyCondition(AutomationElement.AutomationIdProperty, "TabScrollRight")))
+                .Cast<AutomationElement>()
+                .FirstOrDefault(candidate => around.Contains(new Point(
+                    candidate.Current.BoundingRectangle.Left + (candidate.Current.BoundingRectangle.Width / 2),
+                    candidate.Current.BoundingRectangle.Top + (candidate.Current.BoundingRectangle.Height / 2))));
+
+            bool fits = pills.All(pill => pill.Current.BoundingRectangle.Right <= bounds.Right + 1 &&
+                                          pill.Current.BoundingRectangle.Left >= bounds.Left - 1);
+            if (fits)
+            {
+                // A strip whose tabs fit shows no arrows: there is nothing to scroll.
+                Assert.IsTrue(
+                    arrow is null || arrow.Current.IsOffscreen,
+                    $"a strip that fits shows no arrows: {strip.Current.Name} {bounds}; pills {string.Join(",", pills.Select(pill => pill.Current.BoundingRectangle.ToString(CultureInfo.InvariantCulture)))}; arrow {arrow?.Current.AutomationId} {arrow?.Current.BoundingRectangle} offscreen={arrow?.Current.IsOffscreen}");
+                continue;
+            }
+
+            Assert.IsNotNull(arrow, $"the overflowing strip {strip.Current.Name} shows its arrows: {report}");
+            AutomationElement furthest = pills[^1];
+            for (int press = 0; press < 40 && furthest.Current.BoundingRectangle.Right > bounds.Right + 1; press++)
+            {
+                ((InvokePattern)arrow.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+                await AppDriver.PauseAsync(40);
+            }
+
+            Rect lastBounds = furthest.Current.BoundingRectangle;
+            Assert.IsTrue(lastBounds.Right <= bounds.Right + 1 && lastBounds.Left >= bounds.Left - 1,
+                $"the last pill of {strip.Current.Name} comes into view: {lastBounds} in {bounds}");
         }
     }
 

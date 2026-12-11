@@ -1952,13 +1952,20 @@ the defaults; a bad one, as above.
     `ResetActivity`, the output and bell paths and `ShowsBellMark`). A shown
     tab's RDP login, host-key and jump-host questions still wait for the
     keyboard (`IsActive`), with `asks` on the pill.
-  - **Chrome:** group 1's strip is the title bar's own (as today, with
-    `TabStrip`, `TabStripScroller`, `TabScrollLeft` and `TabScrollRight`);
-    every other group's strip is a 32 px `GroupTabStrip` (`group 2 tabs`, … in
-    reading order) inside its rectangle with `GroupScrollLeft` and
-    `GroupScrollRight`; dividers are `GroupDivider`. The tab menu's
-    `Join All Tabs` is `TabMenuJoin`, the title bar's button `JoinTabsButton`.
-    With one group none of the extras is shown.
+  - **The title bar holds the top row's tabs.** Its strip area is cut into one
+    segment per group in the top row, each spanning its group's x-range (window
+    coordinates) minus 4 px at its right; the right-most segment ends before
+    `+`, `▾` and the join button, which stay fixed at the bar's right end in
+    that order. Each segment scrolls its own pills with its own `‹ ›` and
+    sizes its own pill titles (`TabStripLayout.TitleWidth` per strip); a group
+    lower down has a 32 px strip at the top of its rectangle, with the same
+    look and its own `‹ ›`. A group's rectangle in the content area has no
+    strip row while its strip is in the title bar. The first strip keeps
+    `TabStrip`, `TabStripScroller`, `TabScrollLeft` and `TabScrollRight`; the
+    others are `GroupTabStrip` (`group 2 tabs`, … in reading order) with
+    `GroupScrollLeft` and `GroupScrollRight`; dividers are `GroupDivider`. The
+    tab menu's `Join All Tabs` is `TabMenuJoin`, the title bar's button
+    `JoinTabsButton`. With one group the title bar is exactly as it was.
 
 - **Tab pills** show the tab title (5: the saved session's name by default),
   with a 2 × 14 vertical colour mark before everything else in the pill
