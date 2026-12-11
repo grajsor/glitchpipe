@@ -16,8 +16,6 @@
   <a href="PLAN.md">How it behaves</a>
 </p>
 
-![Three connected tabs, htop in the active one](documentation/images/hero.png)
-
 ## Why it's different
 
 - **It keeps up.** Output goes straight from SSH into the Windows Terminal
@@ -31,6 +29,10 @@
 - **Modern only, on purpose.** ML-KEM key exchange, ed25519, AES-GCM and
   ChaCha20, SHA-2 signatures. Nothing older is ever offered.
 
+<p align="center">
+  <img src="documentation/images/hero.png" width="720" alt="Five connected tabs in their sessions' colours, one with new output and one that rang its bell; the active one runs an IRC client in tmux">
+</p>
+
 ## Features
 
 <table>
@@ -40,10 +42,12 @@
 
 ### Tabs that work for you
 
-Each tab reconnects on its own and keeps its scrollback. **Duplicate** opens a
-second shell on the same connection, without logging in again. **Send Input
-to All Tabs** types into every server at once, and any tab can sit it out. A
-background tab shows when it has new output or rang its bell.
+Each tab reconnects on its own and keeps its scrollback. Give a session or a
+folder a colour and its tabs carry it, so production looks like production. A
+background tab shows when it has new output or rang its bell. **Duplicate**
+opens a second shell on the same connection, without logging in again. **Send
+Input to All Tabs** types into every server at once, and any tab can sit it
+out; **Send Command** types one of your saved commands.
 
 </td>
 </tr>
@@ -55,7 +59,9 @@ background tab shows when it has new output or rang its bell.
 **Files (SFTP)** opens this PC and the server side by side, over the
 connection the tab already has: no second login, no second 2FA prompt. F5
 copies, F4 edits a server file in your own editor and saves it back, and
-files drag to and from Explorer. An `sftp`-style command line sits underneath.
+files drag to and from Explorer. A copy cut off by a dropped connection
+continues where it stopped, and a file never lands half-written. An
+`sftp`-style command line sits underneath.
 
 </td>
 <td width="50%"><img src="documentation/images/files.png" alt="The file tab"></td>
@@ -114,18 +120,22 @@ The same 96 MB of plain text and 21 MB of colour-heavy output, streamed from
 the same server through each client's own window, timed on the server.
 
 <p align="center">
-  <img src="documentation/images/speed.svg" width="800" alt="Throughput in MB/s: GlitchPipe 53.5 plain and 78.7 colour; Windows Terminal with ssh.exe 52.5 and 76.1; SecureCRT 4.9 and 8.8; PuTTY 2.1 and 6.3; MobaXterm 1.9 and 5.7">
+  <img src="documentation/images/speed.svg" width="800" alt="Throughput in MB/s: GlitchPipe 53.7 plain and 75.0 colour; Windows Terminal with ssh.exe 52.5 and 76.1; SecureCRT 4.9 and 8.8; PuTTY 2.1 and 6.3; MobaXterm 1.9 and 5.7">
 </p>
 
 - **Level with Windows Terminal + `ssh.exe`** on plain text, where the
-  server's pseudo-terminal is the limit for both, and a little ahead on colour.
+  server's pseudo-terminal is the limit for both, and on colour, with about
+  half its CPU.
 - **11–28× faster than SecureCRT, PuTTY and MobaXterm** on plain text and
-  9–14× on colour, with a fraction of their CPU.
-- **0.53 ms** from a keystroke to its echo on screen.
+  8–13× on colour.
+- **0.53 ms** from a keystroke to its echo in the terminal, on the same
+  machine.
+- **Files at about 200 MB/s** each way for one big file, ahead of `sftp.exe`;
+  10,000 small files upload three times as fast as it, six at a time.
 - **Where it loses:** memory. .NET, WPF and the Windows Terminal renderer in one
   process take about 280 MB, where PuTTY needs 28.
 
-GlitchPipe measured in December 2026, the other clients in November, all on
+GlitchPipe measured in December 2026, the other clients in November 2026, on
 one machine; the method and every number are in
 [BENCHMARKS.md](documentation/BENCHMARKS.md).
 

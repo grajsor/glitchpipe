@@ -1,0 +1,105 @@
+{
+  "version": 5,
+  "folders": [
+    "prod",
+    "ci",
+    "home"
+  ],
+  "sessions": [
+    {
+      "name": "web-01",
+      "folder": "prod",
+      "host": "FIXTURE_HOST",
+      "port": 2222,
+      "user": "sshtest",
+      "auth": "key",
+      "keyPath": "C:\\Users\\test\\repos\\shh\\tests\\sshd\\out\\client_ed25519",
+      "terminal": "xterm-256color",
+      "startup": true,
+      "startupOrder": 1,
+      "colour": "red",
+      "loginCommands": "clear; uptime",
+      "forwards": "L 8080:127.0.0.1:80\nD 1080"
+    },
+    {
+      "name": "db-primary",
+      "folder": "prod",
+      "host": "FIXTURE_HOST",
+      "port": 2222,
+      "user": "sshtest",
+      "auth": "key",
+      "keyPath": "C:\\Users\\test\\repos\\shh\\tests\\sshd\\out\\client_ed25519",
+      "terminal": "xterm-256color",
+      "startup": true,
+      "startupOrder": 2,
+      "colour": "red",
+      "loginCommands": "clear; sleep 25; printf '\\a'",
+      "forwards": ""
+    },
+    {
+      "name": "build-runner",
+      "folder": "ci",
+      "host": "FIXTURE_HOST",
+      "port": 2222,
+      "user": "sshtest",
+      "auth": "key",
+      "keyPath": "C:\\Users\\test\\repos\\shh\\tests\\sshd\\out\\client_ed25519",
+      "terminal": "xterm-256color",
+      "startup": true,
+      "startupOrder": 3,
+      "colour": "amber",
+      "loginCommands": "clear",
+      "forwards": ""
+    },
+    {
+      "name": "api-logs",
+      "folder": "ci",
+      "host": "FIXTURE_HOST",
+      "port": 2222,
+      "user": "sshtest",
+      "auth": "key",
+      "keyPath": "C:\\Users\\test\\repos\\shh\\tests\\sshd\\out\\client_ed25519",
+      "terminal": "xterm-256color",
+      "startup": true,
+      "startupOrder": 4,
+      "colour": "violet",
+      "loginCommands": "while :; do echo \"$(date +%T) GET /api/health 200 3ms\"; sleep 1; done",
+      "forwards": ""
+    },
+    {
+      "name": "irc",
+      "folder": "home",
+      "host": "FIXTURE_HOST",
+      "port": 2222,
+      "user": "sshtest",
+      "auth": "key",
+      "keyPath": "C:\\Users\\test\\repos\\shh\\tests\\sshd\\out\\client_ed25519",
+      "terminal": "xterm-256color",
+      "startup": true,
+      "startupOrder": 5,
+      "colour": "blue",
+      "loginCommands": "tmux kill-server 2>/dev/null; tmux -f ~/tmux-demo.conf new-session -s demo -n weechat \"python3 ~/irc-demo.py 1\" \\; split-window -v -p 42 \"python3 ~/irc-demo.py 2\" \\; select-pane -t 0",
+      "forwards": ""
+    },
+    {
+      "name": "bastion",
+      "folder": "prod",
+      "host": "bastion.example.com",
+      "port": 22,
+      "user": "ops",
+      "auth": "agent",
+      "keyPath": "",
+      "terminal": "xterm-256color"
+    },
+    {
+      "name": "pi5",
+      "folder": "home",
+      "host": "pi5.lan",
+      "port": 22,
+      "user": "pi",
+      "auth": "key",
+      "keyPath": "",
+      "terminal": "xterm-256color"
+    }
+  ]
+}

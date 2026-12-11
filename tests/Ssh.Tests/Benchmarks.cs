@@ -1189,37 +1189,9 @@ public sealed class Benchmarks
         }
 
         TestContext.WriteLine(text.ToString());
-        string doc = Path.Combine(RepoRoot, "documentation", "BENCHMARKS.md");
-        _ = text.AppendLine();
-        File.AppendAllText(
-            doc,
-            $"""
-
-            ## File copies (2026-12-10, WSL box)
-
-            Machine: the WSL box (locked desktop), fixture container `{host}` at port {port},
-            key auth `sshtest` with `client_ed25519`. Link: the box's LAN to the container,
-            unlimited in both cases (no relay); the jump-host rows make the app tunnel
-            through the container (`{host}:{port}`) to itself, as the live jump test does.
-            `sftp.exe`'s own `-J` hangs on this box (no bytes, no CPU, over 40 minutes,
-            whether the jump is the container or the WSL fixture), so its jump cells are
-            left out and marked so; only the app has jump numbers.
-            Each cell is the median of {Runs} runs, the clients alternating: `this app` is
-            `CopyQueue` over the connection's `RemoteFiles`, `sftp.exe` is
-            `%SystemRoot%\System32\OpenSSH\sftp.exe -b <batch> -i <key> -P {port}
-            -o BatchMode=yes -o UserKnownHostsFile=<fixture known_hosts> -o StrictHostKeyChecking=yes`,
-            with `get`/`put` and `-r` for the folder. The wall
-            time runs from the first byte asked to the last file closed; the target is
-            cleaned between runs. A run that ends with a broken pipe under load is made
-            once more (not a measurement), as one did on the re-run.
-
-            {text.ToString().Replace("\n", "\n", StringComparison.Ordinal)}
-            `Lanes = 6` and `ReadBlock = 64 KiB` are what these numbers measure: six small
-            files at a time and 64 KiB requests. The small-file cases are round-trip bound
-            (six lanes are where the app wins or loses against sftp.exe's serial loop) and
-            the 1 GiB cases are bandwidth bound, where a jump host costs a second hop.
-            Nothing was tuned from this table; the development machine decides.
-            """);
+        // The table goes to the test output only: documentation/BENCHMARKS.md keeps
+        // the current figures and is updated by hand (2026-12-11: appended runs
+        // had piled up there).
 
         void Clean(bool folder)
         {

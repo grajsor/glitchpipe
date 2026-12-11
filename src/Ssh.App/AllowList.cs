@@ -34,7 +34,7 @@ public static class AllowList
     /// <summary>
     /// Same three AEAD ciphers everywhere; the order follows the CPU. With AES
     /// instructions AES-GCM costs both ends less CPU than ChaCha20 (SSH.NET:
-    /// 0.48 s against 0.80 s for 96 MB, documentation/BENCHMARKS.md), so it
+    /// 0.69 s against 1.06 s for 96 MB, documentation/BENCHMARKS.md), so it
     /// goes first; without them ChaCha20 is the faster one.
     /// </summary>
     public static readonly string[] Cipher =

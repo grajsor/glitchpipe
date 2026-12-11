@@ -1,37 +1,37 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="800" height="236" viewBox="0 0 800 236" role="img" aria-label="Throughput in MB/s, higher is better">
   <text x="0" y="22" font-family="Cascadia Mono, Consolas, 'Courier New', monospace" font-size="14" font-weight="bold" fill="#6E7781">plain text, 96 MB · MB/s</text>
   <text x="140" y="58" font-family="Cascadia Mono, Consolas, 'Courier New', monospace" font-size="13" text-anchor="end" fill="#6E7781" font-weight="bold">GlitchPipe</text>
-  <path d="M150,46 H314.0 Q318.0,46 318.0,50 V56 Q318.0,60 314.0,60 H150 Z" fill="#2F6FF0"><title>GlitchPipe: 53.5 MB/s</title></path>
-  <text x="326.0" y="58" font-family="Cascadia Mono, Consolas, 'Courier New', monospace" font-size="13" fill="#6E7781" font-weight="bold">53.5</text>
+  <path d="M150,46 H314.0 Q318.0,46 318.0,50 V56 Q318.0,60 314.0,60 H150 Z" fill="#2F6FF0"><title>GlitchPipe: 53.7 MB/s</title></path>
+  <text x="326.0" y="58" font-family="Cascadia Mono, Consolas, 'Courier New', monospace" font-size="13" fill="#6E7781" font-weight="bold">53.7</text>
   <text x="140" y="92" font-family="Cascadia Mono, Consolas, 'Courier New', monospace" font-size="13" text-anchor="end" fill="#6E7781">Windows Terminal</text>
-  <path d="M150,80 H310.85981308411215 Q314.85981308411215,80 314.85981308411215,84 V90 Q314.85981308411215,94 310.85981308411215,94 H150 Z" fill="#9AA4B2"><title>Windows Terminal: 52.5 MB/s</title></path>
-  <text x="322.85981308411215" y="92" font-family="Cascadia Mono, Consolas, 'Courier New', monospace" font-size="13" fill="#6E7781">52.5</text>
-  <text x="140" y="126" font-family="Cascadia Mono, Consolas, 'Courier New', monospace" font-size="13" text-anchor="end" fill="#6E7781">SecureCRT 9.7</text>
-  <path d="M150,114 H161.38691588785048 Q165.38691588785048,114 165.38691588785048,118 V124 Q165.38691588785048,128 161.38691588785048,128 H150 Z" fill="#9AA4B2"><title>SecureCRT 9.7: 4.9 MB/s</title></path>
-  <text x="173.38691588785048" y="126" font-family="Cascadia Mono, Consolas, 'Courier New', monospace" font-size="13" fill="#6E7781">4.9</text>
-  <text x="140" y="160" font-family="Cascadia Mono, Consolas, 'Courier New', monospace" font-size="13" text-anchor="end" fill="#6E7781">PuTTY 0.85</text>
-  <path d="M150,148 H152.5943925233645 Q156.5943925233645,148 156.5943925233645,152 V158 Q156.5943925233645,162 152.5943925233645,162 H150 Z" fill="#9AA4B2"><title>PuTTY 0.85: 2.1 MB/s</title></path>
-  <text x="164.5943925233645" y="160" font-family="Cascadia Mono, Consolas, 'Courier New', monospace" font-size="13" fill="#6E7781">2.1</text>
-  <text x="140" y="194" font-family="Cascadia Mono, Consolas, 'Courier New', monospace" font-size="13" text-anchor="end" fill="#6E7781">MobaXterm 26.6</text>
-  <path d="M150,182 H151.96635514018692 Q155.96635514018692,182 155.96635514018692,186 V192 Q155.96635514018692,196 151.96635514018692,196 H150 Z" fill="#9AA4B2"><title>MobaXterm 26.6: 1.9 MB/s</title></path>
-  <text x="163.96635514018692" y="194" font-family="Cascadia Mono, Consolas, 'Courier New', monospace" font-size="13" fill="#6E7781">1.9</text>
+  <path d="M150,80 H310.24581005586595 Q314.24581005586595,80 314.24581005586595,84 V90 Q314.24581005586595,94 310.24581005586595,94 H150 Z" fill="#9AA4B2"><title>Windows Terminal: 52.5 MB/s</title></path>
+  <text x="322.24581005586595" y="92" font-family="Cascadia Mono, Consolas, 'Courier New', monospace" font-size="13" fill="#6E7781">52.5</text>
+  <text x="140" y="126" font-family="Cascadia Mono, Consolas, 'Courier New', monospace" font-size="13" text-anchor="end" fill="#6E7781">SecureCRT</text>
+  <path d="M150,114 H161.3296089385475 Q165.3296089385475,114 165.3296089385475,118 V124 Q165.3296089385475,128 161.3296089385475,128 H150 Z" fill="#9AA4B2"><title>SecureCRT: 4.9 MB/s</title></path>
+  <text x="173.3296089385475" y="126" font-family="Cascadia Mono, Consolas, 'Courier New', monospace" font-size="13" fill="#6E7781">4.9</text>
+  <text x="140" y="160" font-family="Cascadia Mono, Consolas, 'Courier New', monospace" font-size="13" text-anchor="end" fill="#6E7781">PuTTY</text>
+  <path d="M150,148 H152.56983240223462 Q156.56983240223462,148 156.56983240223462,152 V158 Q156.56983240223462,162 152.56983240223462,162 H150 Z" fill="#9AA4B2"><title>PuTTY: 2.1 MB/s</title></path>
+  <text x="164.56983240223462" y="160" font-family="Cascadia Mono, Consolas, 'Courier New', monospace" font-size="13" fill="#6E7781">2.1</text>
+  <text x="140" y="194" font-family="Cascadia Mono, Consolas, 'Courier New', monospace" font-size="13" text-anchor="end" fill="#6E7781">MobaXterm</text>
+  <path d="M150,182 H151.9441340782123 Q155.9441340782123,182 155.9441340782123,186 V192 Q155.9441340782123,196 151.9441340782123,196 H150 Z" fill="#9AA4B2"><title>MobaXterm: 1.9 MB/s</title></path>
+  <text x="163.9441340782123" y="194" font-family="Cascadia Mono, Consolas, 'Courier New', monospace" font-size="13" fill="#6E7781">1.9</text>
   <line x1="150" y1="40" x2="150" y2="204" stroke="#9AA4B2" stroke-width="1"/>
   <text x="420" y="22" font-family="Cascadia Mono, Consolas, 'Courier New', monospace" font-size="14" font-weight="bold" fill="#6E7781">colour output, 21 MB · MB/s</text>
   <text x="560" y="58" font-family="Cascadia Mono, Consolas, 'Courier New', monospace" font-size="13" text-anchor="end" fill="#6E7781" font-weight="bold">GlitchPipe</text>
-  <path d="M570,46 H734.0 Q738.0,46 738.0,50 V56 Q738.0,60 734.0,60 H570 Z" fill="#2F6FF0"><title>GlitchPipe: 78.7 MB/s</title></path>
-  <text x="746.0" y="58" font-family="Cascadia Mono, Consolas, 'Courier New', monospace" font-size="13" fill="#6E7781" font-weight="bold">78.7</text>
+  <path d="M570,46 H731.5716162943495 Q735.5716162943495,46 735.5716162943495,50 V56 Q735.5716162943495,60 731.5716162943495,60 H570 Z" fill="#2F6FF0"><title>GlitchPipe: 75 MB/s</title></path>
+  <text x="743.5716162943495" y="58" font-family="Cascadia Mono, Consolas, 'Courier New', monospace" font-size="13" fill="#6E7781" font-weight="bold">75</text>
   <text x="560" y="92" font-family="Cascadia Mono, Consolas, 'Courier New', monospace" font-size="13" text-anchor="end" fill="#6E7781">Windows Terminal</text>
-  <path d="M570,80 H728.4498094027954 Q732.4498094027954,80 732.4498094027954,84 V90 Q732.4498094027954,94 728.4498094027954,94 H570 Z" fill="#9AA4B2"><title>Windows Terminal: 76.1 MB/s</title></path>
-  <text x="740.4498094027954" y="92" font-family="Cascadia Mono, Consolas, 'Courier New', monospace" font-size="13" fill="#6E7781">76.1</text>
-  <text x="560" y="126" font-family="Cascadia Mono, Consolas, 'Courier New', monospace" font-size="13" text-anchor="end" fill="#6E7781">SecureCRT 9.7</text>
-  <path d="M570,114 H584.7852604828463 Q588.7852604828463,114 588.7852604828463,118 V124 Q588.7852604828463,128 584.7852604828463,128 H570 Z" fill="#9AA4B2"><title>SecureCRT 9.7: 8.8 MB/s</title></path>
-  <text x="596.7852604828463" y="126" font-family="Cascadia Mono, Consolas, 'Courier New', monospace" font-size="13" fill="#6E7781">8.8</text>
-  <text x="560" y="160" font-family="Cascadia Mono, Consolas, 'Courier New', monospace" font-size="13" text-anchor="end" fill="#6E7781">PuTTY 0.85</text>
-  <path d="M570,148 H579.448538754765 Q583.448538754765,148 583.448538754765,152 V158 Q583.448538754765,162 579.448538754765,162 H570 Z" fill="#9AA4B2"><title>PuTTY 0.85: 6.3 MB/s</title></path>
-  <text x="591.448538754765" y="160" font-family="Cascadia Mono, Consolas, 'Courier New', monospace" font-size="13" fill="#6E7781">6.3</text>
-  <text x="560" y="194" font-family="Cascadia Mono, Consolas, 'Courier New', monospace" font-size="13" text-anchor="end" fill="#6E7781">MobaXterm 26.6</text>
-  <path d="M570,182 H578.1677255400255 Q582.1677255400255,182 582.1677255400255,186 V192 Q582.1677255400255,196 578.1677255400255,196 H570 Z" fill="#9AA4B2"><title>MobaXterm 26.6: 5.7 MB/s</title></path>
-  <text x="590.1677255400255" y="194" font-family="Cascadia Mono, Consolas, 'Courier New', monospace" font-size="13" fill="#6E7781">5.7</text>
+  <path d="M570,80 H734.0 Q738.0,80 738.0,84 V90 Q738.0,94 734.0,94 H570 Z" fill="#9AA4B2"><title>Windows Terminal: 76.1 MB/s</title></path>
+  <text x="746.0" y="92" font-family="Cascadia Mono, Consolas, 'Courier New', monospace" font-size="13" fill="#6E7781">76.1</text>
+  <text x="560" y="126" font-family="Cascadia Mono, Consolas, 'Courier New', monospace" font-size="13" text-anchor="end" fill="#6E7781">SecureCRT</text>
+  <path d="M570,114 H585.4270696452037 Q589.4270696452037,114 589.4270696452037,118 V124 Q589.4270696452037,128 585.4270696452037,128 H570 Z" fill="#9AA4B2"><title>SecureCRT: 8.8 MB/s</title></path>
+  <text x="597.4270696452037" y="126" font-family="Cascadia Mono, Consolas, 'Courier New', monospace" font-size="13" fill="#6E7781">8.8</text>
+  <text x="560" y="160" font-family="Cascadia Mono, Consolas, 'Courier New', monospace" font-size="13" text-anchor="end" fill="#6E7781">PuTTY</text>
+  <path d="M570,148 H579.9080157687254 Q583.9080157687254,148 583.9080157687254,152 V158 Q583.9080157687254,162 579.9080157687254,162 H570 Z" fill="#9AA4B2"><title>PuTTY: 6.3 MB/s</title></path>
+  <text x="591.9080157687254" y="160" font-family="Cascadia Mono, Consolas, 'Courier New', monospace" font-size="13" fill="#6E7781">6.3</text>
+  <text x="560" y="194" font-family="Cascadia Mono, Consolas, 'Courier New', monospace" font-size="13" text-anchor="end" fill="#6E7781">MobaXterm</text>
+  <path d="M570,182 H578.5834428383706 Q582.5834428383706,182 582.5834428383706,186 V192 Q582.5834428383706,196 578.5834428383706,196 H570 Z" fill="#9AA4B2"><title>MobaXterm: 5.7 MB/s</title></path>
+  <text x="590.5834428383706" y="194" font-family="Cascadia Mono, Consolas, 'Courier New', monospace" font-size="13" fill="#6E7781">5.7</text>
   <line x1="570" y1="40" x2="570" y2="204" stroke="#9AA4B2" stroke-width="1"/>
   <text x="0" y="230" font-family="Cascadia Mono, Consolas, 'Courier New', monospace" font-size="11" fill="#6E7781">higher is better · timed on the server (time cat), median of three</text>
 </svg>
