@@ -1057,7 +1057,10 @@ public sealed partial class AcceptanceTests
             // Wide characters take two cells. Ask the terminal where the cursor
             // ended up (DSR 6): after W, :, A, two cells for the emoji, B, two
             // for the CJK character and C, it must be on column 10.
-            await page.RunAsync("printf '\\rW%s:A\\U0001F642B\\u6F22C\\e[6n' ''; read -s -d R pos; echo \" col-${pos##*;}\"");
+            // The word is split in the command ("co""l-"), so only the answer,
+            // not the echoed command line, can satisfy the wait (full gate 492
+            // read the screen before the answer had come).
+            await page.RunAsync("printf '\\rW%s:A\\U0001F642B\\u6F22C\\e[6n' ''; read -s -d R pos; echo \" co\"\"l-${pos##*;}\"");
             await page.WaitForAsync(" col-");
             StringAssert.Contains(page.Text(), " col-10", "the emoji and the CJK character take two cells each");
 
