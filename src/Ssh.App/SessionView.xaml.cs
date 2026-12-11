@@ -2418,7 +2418,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return null;
         }
 
-        if (await Session.ProbeAsync(host, port, TimeSpan.FromSeconds(3), cancellationToken) is null)
+        string? firstProbe = await Session.ProbeAsync(host, port, TimeSpan.FromSeconds(3), cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (firstProbe is null)
         {
             return null;
         }
@@ -4301,7 +4303,29 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// Opens an rdp session in this tab. It uses the session's saved password;
     /// the form's user/password asking is added with the rdp form fields.
     /// </summary>
+    /// <summary>
+    /// An RDP connect that threw must not leave the tab "connecting" for good:
+    /// the guard inside refuses every later attempt then, with no way out but
+    /// closing the tab (vetting A-8).
+    /// </summary>
     private async Task<bool> ConnectRdpAsync(SavedSession session)
+    {
+        try
+        {
+            return await ConnectRdpAsyncCore(session).ConfigureAwait(true);
+        }
+        catch (Exception)
+        {
+            if (!_connected)
+            {
+                SetConnecting(false);
+            }
+
+            throw;
+        }
+    }
+
+    private async Task<bool> ConnectRdpAsyncCore(SavedSession session)
     {
         ArgumentNullException.ThrowIfNull(session);
         if (_connecting || IsConnected)

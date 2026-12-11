@@ -44,12 +44,22 @@ public sealed class RdpPins(string path)
             return null;
         }
 
-        foreach (string line in File.ReadLines(path))
+        try
         {
-            if (TryParse(line, out Line entry) && entry.Is(host, port, jumpHost, jumpPort))
+            foreach (string line in File.ReadLines(path))
             {
-                return new RdpServerCertificate(entry.Fingerprint, entry.KeyFingerprint);
+                if (TryParse(line, out Line entry) && entry.Is(host, port, jumpHost, jumpPort))
+                {
+                    return new RdpServerCertificate(entry.Fingerprint, entry.KeyFingerprint);
+                }
             }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Another window replacing the file, a scanner's lock, an ACL: no
+            // pin is a first connection, never an exception out of a connect
+            // (vetting A-8).
+            return null;
         }
 
         return null;

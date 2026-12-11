@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Ssh.App;
@@ -9,7 +10,7 @@ namespace Ssh.Tests;
 public sealed class WakeTests
 {
     [TestMethod]
-    public void The_magic_packet_and_the_wake_arguments()
+    public async Task The_magic_packet_and_the_wake_arguments()
     {
         Assert.IsTrue(Wake.TryParseMac("9C-6B-00-86-08-9E", out string dashed), dashed);
         Assert.AreEqual("9c:6b:00:86:08:9e", dashed, "dashes are canonicalised");
@@ -43,6 +44,18 @@ public sealed class WakeTests
             "wake MAC is not a MAC address (aa:bb:cc:dd:ee:ff)",
             Wake.SendAsync("9c:6b:00", "192.168.0.9", 3389, CancellationToken.None).GetAwaiter().GetResult(),
             "a bad MAC is a message");
+
+        // A cancel during the port wait is a cancel, not "the host answered"
+        // (vetting A-3). The port is one nothing listens on, so the only way
+        // the wait can end without an exception is the bug: the cancelled
+        // probe's null is read as an answer.
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        var started = Stopwatch.StartNew();
+        await Assert.ThrowsExactlyAsync<OperationCanceledException>(
+            () => Wake.WaitForPortAsync("127.0.0.1", 1, 30, cancelled.Token),
+            "a cancelled wake wait is a cancel, not an answer");
+        Assert.IsTrue(started.Elapsed < TimeSpan.FromSeconds(2), "a cancelled wake wait ends at once");
     }
 
     [TestMethod]
