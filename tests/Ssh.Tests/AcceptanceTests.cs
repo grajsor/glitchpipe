@@ -7954,8 +7954,16 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => !app.IsShown("DrawerLayoutCancel"), Short, "the question gone after Cancel");
         Assert.AreEqual("pair", app.Value("DrawerLayoutNameField"), "Cancel keeps the field and its name");
         await app.WaitFocusAsync("DrawerLayoutNameField", "the field has the keyboard again");
-        await app.TypeIntoFocusAsync(string.Empty, enter: true);
-        await AppDriver.WaitAsync(() => app.IsShown("DrawerLayoutCancel"), Short, "the replace question again");
+
+        // Clicking the layout's row while saving picks it to save over: its name
+        // goes into the field and the question asks; it does not open it
+        // (2026-12-11: the click opened the layout).
+        app.SetValue("DrawerLayoutNameField", "other");
+        await AppDriver.PostClickAsync(app.MainWindowHandle, app.DrawerLayoutRow("pair")!);
+        await AppDriver.WaitAsync(() => app.IsShown("DrawerLayoutCancel"), Short, "the replace question after the row click");
+        Assert.AreEqual("replace the layout pair?", app.Text("DrawerLayoutMessage"), "the clicked layout is the one asked about");
+        Assert.AreEqual("pair", app.Value("DrawerLayoutNameField"), "the click put its name in the field");
+        Assert.IsFalse(app.IsShown("ConfirmText"), "the click did not open the layout");
         app.Invoke("DrawerLayoutYes");
         await AppDriver.WaitAsync(() => LayoutIsOneGroup(layoutsPath, "pair"), Short, "pair holds one group now");
 

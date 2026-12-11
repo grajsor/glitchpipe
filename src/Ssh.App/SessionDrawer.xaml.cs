@@ -1492,7 +1492,10 @@ public partial class SessionDrawer : UserControl
     {
         // A question takes the keyboard to answer it; the field stays for
         // Cancel to keep, as the replace question says (PLAN.md 4.5).
-        if (DrawerLayoutNameField.Visibility == Visibility.Visible && !LayoutQuestionOpen)
+        // A click on a layout row picks that layout (PickLayout): the field
+        // stays while the keyboard goes into the list.
+        bool intoList = e.NewFocus is DependencyObject next && (ReferenceEquals(next, DrawerLayouts) || DrawerLayouts.IsAncestorOf(next));
+        if (DrawerLayoutNameField.Visibility == Visibility.Visible && !LayoutQuestionOpen && !intoList)
         {
             HideLayoutNameField();
         }
@@ -1642,7 +1645,10 @@ public partial class SessionDrawer : UserControl
         if (e.Key == Key.Enter && DrawerLayouts.SelectedItem is LayoutRow row)
         {
             e.Handled = true;
-            LayoutOpenRequested?.Invoke(row.Layout);
+            if (!PickLayout(row))
+            {
+                LayoutOpenRequested?.Invoke(row.Layout);
+            }
         }
     }
 
@@ -1654,10 +1660,35 @@ public partial class SessionDrawer : UserControl
             return;
         }
 
-        if (ItemsControl.ContainerFromElement(DrawerLayouts, e.OriginalSource as DependencyObject) is ListBoxItem { DataContext: LayoutRow row })
+        if (ItemsControl.ContainerFromElement(DrawerLayouts, e.OriginalSource as DependencyObject) is ListBoxItem { DataContext: LayoutRow row } &&
+            !PickLayout(row))
         {
             LayoutOpenRequested?.Invoke(row.Layout);
         }
+    }
+
+    /// <summary>
+    /// A row clicked (or Enter on it) while the name field is open: a save
+    /// takes that layout's name and asks to replace it; a rename keeps its
+    /// field. True when the click was taken here, so the layout does not open
+    /// (PLAN.md 4.5).
+    /// </summary>
+    private bool PickLayout(LayoutRow row)
+    {
+        if (DrawerLayoutNameField.Visibility != Visibility.Visible)
+        {
+            return false;
+        }
+
+        if (_savingLayout is not null && _renamingLayout.Length == 0)
+        {
+            DrawerLayoutNameField.Text = row.Name;
+            CommitLayoutName();
+            return true;
+        }
+
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () => DrawerLayoutNameField.Focus());
+        return true;
     }
 
     /// <summary>One layout row: its name, its tab count, and the record Open hands over.</summary>

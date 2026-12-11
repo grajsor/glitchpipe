@@ -1602,7 +1602,10 @@ cancels. A name is 1 to 40 characters with no control characters, trimmed; a
 bad name keeps the field open and shows the rule (`a layout name is 1 to 40
 characters, no control characters`). Saving under an existing name asks
 `replace the layout <name>?` with `Replace` and `Cancel` (Cancel, the default,
-keeps the field). Every layout question and message — the rule, these
+keeps the field). While the field is open for a save, clicking a layout's row
+(or Enter on it) picks that layout to save over: its name goes into the field
+and the replace question asks; it does not open it (2026-12-11: the click
+opened the layout). While renaming, a row click leaves the field as it is. Every layout question and message — the rule, these
 questions, `saved <name>`, `could not save layouts.json: <reason>` — shows in
 the layouts section's own line, right under the name field, never at the
 drawer's foot (2026-12-11: the replace question there went unseen, and a
