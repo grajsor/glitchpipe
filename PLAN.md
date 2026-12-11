@@ -1985,9 +1985,11 @@ the defaults; a bad one, as above.
     drag ends (its own 300 ms resize debounce), and a double-click on a
     divider equalizes its two sides.
   - **The title bar holds the top row's tabs.** Its strip area is cut into one
-    segment per group in the top row, each taking its group's share of the
-    content's width laid over the bar's usable width (the bar is narrower: the
-    mark and the caption buttons), minus 4 px at its right; the right-most segment ends before
+    segment per group in the top row, each right over its group's columns,
+    minus 4 px at its right, inside the bar's room (after the mark); a segment
+    the fixed buttons would leave narrower than a group's minimum (200) moves
+    left to keep that width, without overlapping its neighbour. Only the pills
+    take the pointer: the rest of the bar drags the window. The right-most segment ends before
     `+`, `▾` and the join button, which stay fixed at the bar's right end in
     that order. Each segment scrolls its own pills with its own `‹ ›` and
     sizes its own pill titles (`TabStripLayout.TitleWidth` per strip); a group

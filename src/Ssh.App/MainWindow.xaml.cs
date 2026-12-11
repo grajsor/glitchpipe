@@ -1887,6 +1887,10 @@ public partial class MainWindow : Window, ITabDragSink
             HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
             VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
             Content = items,
+
+            // As wide as its pills: a ScrollViewer takes the pointer over its
+            // whole area, and the title bar beside the pills must drag the window.
+            HorizontalAlignment = HorizontalAlignment.Left,
         };
         scroller.PreviewMouseWheel += StripWheel;
 
@@ -2013,6 +2017,7 @@ public partial class MainWindow : Window, ITabDragSink
             : StripButtons.DesiredSize.Width;
         buttons += StripButtons.Margin.Left + StripButtons.Margin.Right;
 
+        List<(GroupStrip Strip, double Left, double Right)> segments = [];
         for (int index = 0; index < Layout.Groups.Count; index++)
         {
             TabGroup<IAppTab> group = Layout.Groups[index];
@@ -2042,14 +2047,10 @@ public partial class MainWindow : Window, ITabDragSink
             strip.TitleBar = titleBar;
             if (titleBar)
             {
-                // Right over the group's own columns, 4 px short of its right
-                // edge, clipped to the bar: the first starts after the mark,
-                // the last ends before the fixed buttons.
-                double usable = Math.Max(0, barWidth - buttons);
+                // Placed below, once every top-row segment is known.
                 double left = TabHostsGrid.TranslatePoint(new Point(rect.Left, 0), TitleStripsLayer).X;
                 double right = TabHostsGrid.TranslatePoint(new Point(rect.Right, 0), TitleStripsLayer).X;
-                double x = Math.Clamp(left, 0, usable);
-                double width = Math.Max(0, Math.Min(right, usable) - x - 4);
+                segments.Add((strip, left, right));
                 if (!TitleStripsLayer.Children.Contains(strip.Container))
                 {
                     GroupStripsLayer.Children.Remove(strip.Container);
@@ -2060,11 +2061,8 @@ public partial class MainWindow : Window, ITabDragSink
                 // pointer, and the rest of the bar still drags the window.
                 strip.Container.Background = null;
 
-                Canvas.SetLeft(strip.Container, x);
                 Canvas.SetTop(strip.Container, 0);
-                strip.Container.Width = width;
                 strip.Container.Height = Math.Max(0, rect.Height > 0 ? Math.Min(StripArea.ActualHeight, rect.Height) : StripArea.ActualHeight);
-                strip.Width = width;
             }
             else
             {
@@ -2084,8 +2082,39 @@ public partial class MainWindow : Window, ITabDragSink
             }
         }
 
+        PlaceTitleSegments(segments, Math.Max(0, barWidth - buttons));
         DrawDividers();
         TabHostsGrid.InvalidateArrange();
+    }
+
+    /// <summary>
+    /// Puts each top-row segment right over its group's columns, 4 px short of
+    /// its right edge, inside the bar's room (after the mark, before the fixed
+    /// buttons). A segment the buttons would leave narrower than a group's
+    /// minimum moves left to keep that width, so it can always show a pill;
+    /// the segments never overlap (PLAN.md 7).
+    /// </summary>
+    private static void PlaceTitleSegments(List<(GroupStrip Strip, double Left, double Right)> segments, double usable)
+    {
+        if (segments.Count == 0)
+        {
+            return;
+        }
+
+        segments.Sort((a, b) => a.Left.CompareTo(b.Left));
+        double least = Math.Min(TabLayout<IAppTab>.MinGroupWidth, usable / segments.Count);
+        double limit = usable;
+        for (int i = segments.Count - 1; i >= 0; i--)
+        {
+            (GroupStrip strip, double left, double right) = segments[i];
+            double end = Math.Min(right, limit);
+            double start = Math.Max(0, Math.Min(Math.Max(0, left), end - least));
+            double width = Math.Max(0, end - start - 4);
+            Canvas.SetLeft(strip.Container, start);
+            strip.Container.Width = width;
+            strip.Width = width;
+            limit = start;
+        }
     }
 
     /// <summary>
