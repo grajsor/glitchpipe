@@ -273,7 +273,7 @@ icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
   (`NETSDK1244`); that is expected. If the bug is fixed in a runtime pack
   update, drop the property and republish, keeping in mind that the cheap
   manifest fix would leave two or three DLLs beside the exe.
-- The folder then holds exactly one file, `Ssh.App.exe`: about 82.4 MB
+- The folder then holds exactly one file, `Ssh.App.exe`: about 82.6 MB
   (78.6 MiB), measured 2026-12-05, compressed (82,373,157 bytes in the build
   that was measured; a republish differs by a few hundred bytes, because the
   `BuildTime` stamp is inside the assembly); 178.4 MiB without compression.
