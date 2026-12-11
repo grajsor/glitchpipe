@@ -2419,9 +2419,28 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return sent;
         }
 
+        // The wait counts down once a second (PLAN.md 3.14), on the status
+        // line an SSH tab and the RDP card both show.
         int seconds = session.WakeWait ?? Wake.DefaultWaitSeconds;
-        SetStatus($"waking {host} · waiting up to {seconds} s", DimBrush);
-        return await Wake.WaitForPortAsync(host, port, seconds, cancellationToken);
+        DateTime until = DateTime.UtcNow.AddSeconds(seconds);
+        void ShowLeft()
+        {
+            int left = Math.Max(0, (int)Math.Ceiling((until - DateTime.UtcNow).TotalSeconds));
+            SetStatus($"waking {host} · {left} s left", DimBrush);
+        }
+
+        ShowLeft();
+        var countdown = new DispatcherTimer(DispatcherPriority.Normal, Dispatcher) { Interval = TimeSpan.FromSeconds(1) };
+        countdown.Tick += (_, _) => ShowLeft();
+        countdown.Start();
+        try
+        {
+            return await Wake.WaitForPortAsync(host, port, seconds, cancellationToken);
+        }
+        finally
+        {
+            countdown.Stop();
+        }
     }
 
     private const string NoJump = "none";
