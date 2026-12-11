@@ -1240,46 +1240,6 @@ internal sealed class AppDriver : IAsyncDisposable
     }
 
     /// <summary>
-    /// A double click at an element's centre, posted to the window under it:
-    /// two presses within the double-click time, as a hand makes. Unlike the
-    /// Menu key, it does not depend on which window holds the keyboard.
-    /// </summary>
-    public async Task DoubleClickInPlaceAsync(AutomationElement element)
-    {
-        // As DragAsync: joined to the app's input and holding the capture, the
-        // presses count as the mouse's own (run 486: a plain posted press on a
-        // drawer row did nothing; the screenshots of 2026-12-11 21:47 show the
-        // row in place and nothing opened).
-        (IntPtr hwnd, NativePoint start, _) = ClientPoints(element, 0, 0);
-        uint appThread = GetWindowThreadProcessId(hwnd, out _);
-        uint testThread = GetCurrentThreadId();
-        bool attached = appThread != testThread && AttachThreadInput(testThread, appThread, true);
-        try
-        {
-            _ = SetCapture(hwnd);
-            _ = PostMessage(hwnd, WmMouseMove, 0, Point(start.X, start.Y));
-            await Task.Delay(15);
-            for (int press = 0; press < 2; press++)
-            {
-                _ = PostMessage(hwnd, WmLButtonDown, MkLButton, Point(start.X, start.Y));
-                await Task.Delay(30);
-                _ = PostMessage(hwnd, WmLButtonUp, 0, Point(start.X, start.Y));
-                await Task.Delay(30);
-            }
-
-            await Task.Delay(300);
-        }
-        finally
-        {
-            _ = ReleaseCapture();
-            if (attached)
-            {
-                _ = AttachThreadInput(testThread, appThread, false);
-            }
-        }
-    }
-
-    /// <summary>
     /// A plain click at an element's centre (press and release in place),
     /// then the pointer moves <paramref name="dx"/> screen pixels with no
     /// button held, as a hand heading for another control does.

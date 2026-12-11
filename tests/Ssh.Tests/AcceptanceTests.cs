@@ -3213,13 +3213,14 @@ public sealed partial class AcceptanceTests
         // A double click on the row opens it in a new tab beside the connected
         // RDP tab. Just after full screen the remote desktop's control can still
         // hold the keyboard, so the row menu's Menu key missed it (gate runs 375
-        // and 407, focus runs 500 and 502); a mouse double click does not depend
-        // on the keyboard. Open in New Tab is Drawer_row_menu_acts's.
+        // and 407, focus runs 500 and 502); a real mouse double click does not
+        // depend on the keyboard (a posted one did nothing on the drawer's own
+        // window). Open in New Tab is Drawer_row_menu_acts's.
         await app.ShowDrawerAsync();
         AutomationElement sshRow = app.DrawerSessionRow("ssh") ?? throw new InvalidOperationException("the ssh row is not in the drawer");
         System.Windows.Rect rowRect = sshRow.Current.BoundingRectangle;
         string shotBefore = AppDriver.ScreenShot("before-double-click");
-        await app.DoubleClickInPlaceAsync(sshRow);
+        await RealInput.DoubleClickAsync(sshRow, IntPtr.Zero);
         try
         {
             await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the double click opens ssh in a new tab");
