@@ -55,10 +55,14 @@ public sealed class TcpRelay : IAsyncDisposable
 
     /// <summary>
     /// Bytes a second each way; 0 is unlimited. Set it before a connection is
-    /// accepted; the average is kept with a stopwatch and the sockets get 64 KiB
-    /// buffers, so a copy is paced rather than bursty.
+    /// accepted; the average is kept with a stopwatch, at most 50 ms of idle time
+    /// is banked, and the sockets get 64 KiB buffers, so a copy is paced rather
+    /// than bursty.
     /// </summary>
     public int BytesPerSecond { get; set; }
+
+    /// <summary>The most idle time a paced pump may spend as a burst; see the pump.</summary>
+    private const double MaxCreditMilliseconds = 50;
 
     /// <summary>Client connections accepted so far.</summary>
     public int Accepted => Volatile.Read(ref _accepted);
@@ -304,9 +308,20 @@ public sealed class TcpRelay : IAsyncDisposable
                 await target.WriteAsync(buffer.AsMemory(0, read)).ConfigureAwait(false);
                 if (rate > 0)
                 {
+                    // A link does not bank its idle time: at most 50 ms of credit
+                    // (about three ticks of Windows' timer, so a late wake-up does
+                    // not lower the rate) is kept, and a quiet spell never comes
+                    // back as a burst at full speed (2026-12-11).
                     sent += read;
+                    double elapsed = pace.Elapsed.TotalMilliseconds;
                     double due = sent * 1000.0 / rate;
-                    double behind = due - pace.Elapsed.TotalMilliseconds;
+                    if (due < elapsed - MaxCreditMilliseconds)
+                    {
+                        due = elapsed - MaxCreditMilliseconds;
+                        sent = (long)(due * rate / 1000.0);
+                    }
+
+                    double behind = due - elapsed;
                     if (behind > 0)
                     {
                         await Task.Delay(TimeSpan.FromMilliseconds(behind)).ConfigureAwait(false);
