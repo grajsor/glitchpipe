@@ -223,8 +223,13 @@ public partial class MainWindow : Window, ITabDragSink
     {
         KeyMap keys = AppSettings.Current.KeyMap;
         DrawerButton.ToolTip = WithKey("saved sessions", keys.Text(KeyCommand.Sessions));
-        NewTabButton.ToolTip = WithKey("new tab", keys.Text(KeyCommand.NewTab));
+        foreach (GroupStrip strip in _strips.Values)
+        {
+            strip.Plus.ToolTip = NewTabTip();
+        }
     }
+
+    private static string NewTabTip() => WithKey("new tab", AppSettings.Current.KeyMap.Text(KeyCommand.NewTab));
 
     /// <summary><c>what · key</c>, or just <c>what</c> when the key is none.</summary>
     private static string WithKey(string what, string key) => key.Length > 0 ? $"{what} · {key}" : what;
@@ -341,7 +346,7 @@ public partial class MainWindow : Window, ITabDragSink
         DependencyObject? current = source;
         while (current is not null)
         {
-            if (ReferenceEquals(current, DrawerButton) || ReferenceEquals(current, NewTabButton))
+            if (ReferenceEquals(current, DrawerButton) || _strips.Values.Any(strip => ReferenceEquals(current, strip.Plus)))
             {
                 return true;
             }
@@ -452,8 +457,10 @@ public partial class MainWindow : Window, ITabDragSink
         // both arrow states, so the arrows' own visibility cannot change the
         // decision that shows them (VM run 265: the two states each chose the
         // other and the strip re-laid itself out ~100 times a second).
+        // + always follows the pills (4 px after them), so it is not room for pills.
         double arrowSpace = strip.Left.Width + strip.Right.Width;
-        double withoutArrows = available;
+        double plus = strip.Plus.ActualWidth > 0 ? strip.Plus.ActualWidth : strip.Plus.DesiredSize.Width;
+        double withoutArrows = Math.Max(0, available - plus - 4);
 
         var chrome = new List<double>(strip.Infos.Count);
         foreach (TabInfo info in strip.Infos)
@@ -1028,6 +1035,8 @@ public partial class MainWindow : Window, ITabDragSink
 
         /// <summary>The width the strip is given in this pass.</summary>
         public double Width { get; set; }
+
+        public required Button Plus { get; init; }
 
         public required TabStripDrag Drag { get; init; }
 
@@ -1893,6 +1902,7 @@ public partial class MainWindow : Window, ITabDragSink
         AutomationProperties.SetName(strip.Scroller, first ? "tab strip" : $"group {index + 1} tabs");
         AutomationProperties.SetAutomationId(strip.Left, first ? "TabScrollLeft" : "GroupScrollLeft");
         AutomationProperties.SetAutomationId(strip.Right, first ? "TabScrollRight" : "GroupScrollRight");
+        AutomationProperties.SetAutomationId(strip.Plus, first ? "NewTabButton" : "GroupNewTabButton");
     }
 
     /// <summary>One group's strip: its pills, its scroller, its own ‹ › arrows and its 1 px bottom edge.</summary>
@@ -1939,16 +1949,30 @@ public partial class MainWindow : Window, ITabDragSink
         AutomationProperties.SetName(left, "Scroll tabs left");
         AutomationProperties.SetName(right, "Scroll tabs right");
 
-        // The strip is the title bar's tab look: the panel's background, a 1 px bottom edge.
+        // + right after the pills, as before groups: after the arrows while the
+        // pills overflow, so it never scrolls away (PLAN.md 7).
+        var plus = new Button
+        {
+            Style = (Style)FindResource("HeaderButton"),
+            Content = "+",
+            ToolTip = NewTabTip(),
+        };
+        WindowChrome.SetIsHitTestVisibleInChrome(plus, true);
+        AutomationProperties.SetName(plus, "New tab");
+        plus.Click += (_, _) => NewTabIn(group);
+
+        // The pills, then ‹ › and +, then empty room; a 1 px bottom edge.
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(4, 0, 0, 0) };
+        buttons.Children.Add(left);
+        buttons.Children.Add(right);
+        buttons.Children.Add(plus);
         var grid = new Grid { ClipToBounds = true };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.Children.Add(scroller);
-        Grid.SetColumn(left, 1);
-        Grid.SetColumn(right, 2);
-        grid.Children.Add(left);
-        grid.Children.Add(right);
+        Grid.SetColumn(buttons, 1);
+        grid.Children.Add(buttons);
         var edge = new System.Windows.Shapes.Rectangle
         {
             Height = 1,
@@ -1971,6 +1995,7 @@ public partial class MainWindow : Window, ITabDragSink
             Scroller = scroller,
             Left = left,
             Right = right,
+            Plus = plus,
             Drag = drag,
         };
     }
@@ -2039,7 +2064,7 @@ public partial class MainWindow : Window, ITabDragSink
         JoinTabsButton.Visibility = oneGroup ? Visibility.Collapsed : Visibility.Visible;
         GroupStripsLayer.Visibility = oneGroup ? Visibility.Collapsed : Visibility.Visible;
 
-        // The title bar's room, and how much + ≡ ⊟ take at its right end.
+        // The title bar's room, and how much ≡ ⊟ take at its right end.
         double barWidth = Math.Max(0, StripArea.ActualWidth);
         double buttons = StripButtons.ActualWidth > 0
             ? StripButtons.ActualWidth
@@ -3157,7 +3182,19 @@ public partial class MainWindow : Window, ITabDragSink
         }
     }
 
-    private void NewTab_Click(object sender, RoutedEventArgs e) => OpenLauncherOrDialog();
+    /// <summary>
+    /// A strip's + (PLAN.md 7): the new tab opens in that strip's group, so the
+    /// group takes the keyboard first, then the launcher opens as + always did.
+    /// </summary>
+    private void NewTabIn(TabGroup<IAppTab> group)
+    {
+        if (group.Front is { } front && !ReferenceEquals(front, _active))
+        {
+            SelectTab(front);
+        }
+
+        OpenLauncherOrDialog();
+    }
 
     private async void OpenSavedSession(SavedSession session)
     {

@@ -1990,8 +1990,10 @@ the defaults; a bad one, as above.
     the fixed buttons would leave narrower than a group's minimum (200) moves
     left to keep that width, without overlapping its neighbour. Only the pills
     take the pointer: the rest of the bar drags the window. The right-most segment ends before
-    `+`, `≡` and the join button, which stay fixed at the bar's right end in
-    that order. Each segment scrolls its own pills with its own `‹ ›` and
+    `≡` and the join button, which stay fixed at the bar's right end in that
+    order. Every strip has its own `+` right after its pills (after its `‹ ›`
+    while they overflow); a group's `+` gives that group the keyboard and then
+    opens the launcher, so the new tab lands in that group. Each segment scrolls its own pills with its own `‹ ›` and
     sizes its own pill titles (`TabStripLayout.TitleWidth` per strip); a group
     lower down has a 32 px strip at the top of its rectangle, with the same
     look and its own `‹ ›`. A group's rectangle in the content area has no
@@ -2090,9 +2092,10 @@ the defaults; a bad one, as above.
   evenly with the space available, down to 40 px. Below that the strip scrolls
   sideways — the wheel over it, the `‹` `›` arrows, the selected tab's pill
   brought into view, no scroll bar drawn. The arrows show only while the tabs
-  overflow, each dimmed (never disabled, so a double-click on it never reaches the title bar) at its end; they, `+` and the `≡` tab menu sit fixed
-  at the strip's right end in that order, so they stay reachable however many
-  tabs are open. A truncated title scrolls on hover: after 0.7 s it moves
+  overflow, each dimmed (never disabled, so a double-click on it never reaches the title bar) at its end; they and `+` follow the pills in that order
+  (while the pills fit, `+` sits right after the last one), so they stay
+  reachable however many tabs are open; the `≡` tab menu is fixed at the
+  bar's right end. A truncated title scrolls on hover: after 0.7 s it moves
   left at 60 px/s until its end shows, pauses 1 s, returns at 60 px/s and
   pauses again while the pointer stays; leaving the pill or pressing it stops
   the scroll at once and restores the `…`. A title that fits never moves. It

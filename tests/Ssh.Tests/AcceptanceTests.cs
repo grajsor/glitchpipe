@@ -1346,10 +1346,14 @@ public sealed partial class AcceptanceTests
         Rect cPill = app.GroupPills(1)[0].Current.BoundingRectangle;
         Assert.IsTrue(Math.Abs(cPill.Left - right.Left) <= 12, $"c's pill starts over its group: pill {cPill}, group {right}");
         Rect bPill = app.GroupPills(0)[^1].Current.BoundingRectangle;
-        double gapX = bPill.Right + 20;
+        Rect firstPlus = app.Get("NewTabButton").Current.BoundingRectangle;
+        Rect secondPlus = app.Get("GroupNewTabButton").Current.BoundingRectangle;
+        Assert.IsTrue(firstPlus.Left >= bPill.Right && firstPlus.Left - bPill.Right <= 10, $"group 1's + follows its last pill: {bPill} then {firstPlus}");
+        Assert.IsTrue(secondPlus.Left >= cPill.Right && secondPlus.Left - cPill.Right <= 10, $"group 2's + follows its last pill: {cPill} then {secondPlus}");
+        double gapX = firstPlus.Right + 20;
         double gapY = bPill.Top + (bPill.Height / 2);
-        Assert.IsTrue(gapX < cPill.Left - 20, $"an empty stretch of the bar after b's pill: {bPill} then {cPill}");
-        Assert.AreEqual(2, app.HitTest(gapX, gapY), $"the empty title bar after b's pill drags the window ({gapX:0},{gapY:0})");
+        Assert.IsTrue(gapX < cPill.Left - 20, $"an empty stretch of the bar after group 1's +: {firstPlus} then {cPill}");
+        Assert.AreEqual(2, app.HitTest(gapX, gapY), $"the empty title bar after group 1's + drags the window ({gapX:0},{gapY:0})");
 
         // Ctrl+Alt+Left gives the other group the keyboard and shows b.
         await app.ChordAsync(0x25, ctrl: true, alt: true);
@@ -1367,6 +1371,17 @@ public sealed partial class AcceptanceTests
         await WaitChordAsync(app, () => app.Pills()[2].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal), "the keyboard goes right");
         Term c = await app.ActiveTerminalAsync();
         Assert.IsFalse(c.Text().Contains("left-42", StringComparison.Ordinal), "c did not receive b's typing");
+
+        // A group's + opens the new tab in that group: group 1 takes the keyboard, then the launcher opens.
+        app.Invoke("NewTabButton");
+        await AppDriver.WaitAsync(
+            () => app.Pills()[1].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal) && app.IsShown("SessionDrawer"),
+            Short,
+            "group 1's + gives b the keyboard and opens the launcher");
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(() => !app.IsShown("SessionDrawer"), Short, "the launcher closed");
+        await app.ChordAsync(0x27, ctrl: true, alt: true);
+        await WaitChordAsync(app, () => app.Pills()[2].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal), "the keyboard goes right again");
 
         // Sending to all tabs reaches the tabs of every group, shown or not.
         (IntPtr sendMenu, _, _) = await TabMenuAsync(app);

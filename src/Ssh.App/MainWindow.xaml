@@ -398,20 +398,13 @@
                          window, and a segment's own ‹ › scrolls its pills. -->
                     <Canvas x:Name="TitleStripsLayer" ClipToBounds="True" />
 
-                    <!-- Fixed at the bar's right end, never scrolled away
-                         (PLAN.md 7): + , the tab menu, and join all tabs. -->
+                    <!-- Fixed at the bar's right end (PLAN.md 7): the menu, and
+                         join all tabs. Each strip has its own + after its pills. -->
                     <StackPanel x:Name="StripButtons"
                                 Orientation="Horizontal"
                                 HorizontalAlignment="Right"
                                 VerticalAlignment="Stretch"
                                 Margin="4,0,8,0">
-                        <Button x:Name="NewTabButton"
-                                Style="{StaticResource HeaderButton}"
-                                shell:WindowChrome.IsHitTestVisibleInChrome="True"
-                                Content="+"
-                                Click="NewTab_Click"
-                                automation:AutomationProperties.Name="New tab"
-                                automation:AutomationProperties.AutomationId="NewTabButton" />
                         <Button x:Name="TabMenuButton"
                                 Style="{StaticResource HeaderButton}"
                                 Focusable="True"
