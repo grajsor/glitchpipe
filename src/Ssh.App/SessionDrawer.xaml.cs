@@ -1501,11 +1501,15 @@ public partial class SessionDrawer : UserControl
     {
         // A question takes the keyboard to answer it; the field stays for
         // Cancel to keep, as the replace question says (PLAN.md 4.5).
-        // A click on a layout row picks that layout (PickLayout): the field
-        // stays while the keyboard goes into the list.
+        // A click on a layout row picks that layout (PickLayout), and Save and
+        // Cancel are the field's own: the field stays while the keyboard goes
+        // there, or while the pointer is over them (the press may report no
+        // new focus at all while the drawer's window activates; full gate
+        // 490, 2026-12-11).
         bool intoList = e.NewFocus is DependencyObject next &&
             (ReferenceEquals(next, DrawerLayouts) || DrawerLayouts.IsAncestorOf(next) || DrawerLayoutNameRow.IsAncestorOf(next));
-        if (DrawerLayoutNameRow.Visibility == Visibility.Visible && !LayoutQuestionOpen && !intoList)
+        bool pointerThere = DrawerLayouts.IsMouseOver || DrawerLayoutNameRow.IsMouseOver;
+        if (DrawerLayoutNameRow.Visibility == Visibility.Visible && !LayoutQuestionOpen && !intoList && !pointerThere)
         {
             HideLayoutNameField();
         }

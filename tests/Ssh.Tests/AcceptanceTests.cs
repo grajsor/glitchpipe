@@ -8018,7 +8018,18 @@ public sealed partial class AcceptanceTests
         // (2026-12-11: the click opened the layout).
         app.SetValue("DrawerLayoutNameField", "other");
         await app.DragAsync(app.DrawerLayoutRow("pair")!, 0); // a press and release in place, as the drawer's drag tests reach its rows
-        await AppDriver.WaitAsync(() => app.IsShown("DrawerLayoutCancel"), Short, "the replace question after the row click");
+        try
+        {
+            await AppDriver.WaitAsync(() => app.IsShown("DrawerLayoutCancel"), Short, "the replace question after the row click");
+        }
+        catch (TimeoutException ex)
+        {
+            // Which way it went wrong (full gate 490): the save closed and the
+            // click opened the layout, or the click never arrived.
+            throw new TimeoutException(
+                $"{ex.Message}; name field shown: {app.IsShown("DrawerLayoutNameField")}, layout opened (its question up): {app.IsShown("ConfirmText")}, pills: {app.Pills().Length}",
+                ex);
+        }
         Assert.AreEqual("replace the layout pair?", app.Text("DrawerLayoutMessage"), "the clicked layout is the one asked about");
         Assert.AreEqual("pair", app.Value("DrawerLayoutNameField"), "the click put its name in the field");
         Assert.IsFalse(app.IsShown("ConfirmText"), "the click did not open the layout");
