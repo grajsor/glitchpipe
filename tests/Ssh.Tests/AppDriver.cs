@@ -440,28 +440,6 @@ internal sealed class AppDriver : IAsyncDisposable
         return new IntPtr(Window.Current.NativeWindowHandle);
     }
 
-    /// <summary>
-    /// A posted click on an element in whatever top-level window holds it
-    /// (the drawer and the other overlays are windows of their own).
-    /// </summary>
-    public static Task PostClickInItsWindowAsync(AutomationElement element)
-    {
-        ArgumentNullException.ThrowIfNull(element);
-
-        // The element's own window: its nearest ancestor with a window handle.
-        // A point lookup is not enough, since the main window lies under the
-        // drawer and covers the same point.
-        AutomationElement? at = element;
-        while (at is not null && at.Current.NativeWindowHandle == 0)
-        {
-            at = TreeWalker.RawViewWalker.GetParent(at);
-        }
-
-        return at is null
-            ? throw new InvalidOperationException("the element is in no window")
-            : PostClickAsync(new IntPtr(at.Current.NativeWindowHandle), element);
-    }
-
     public AutomationElement? FindAnywhere(System.Windows.Automation.Condition condition)
     {
         ArgumentNullException.ThrowIfNull(condition);
