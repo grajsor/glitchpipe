@@ -435,6 +435,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | A shown RDP tab keeps its login question waiting (`shown · asks`) and opens nothing; the question opens when it has the keyboard | `A_background_rdp_tab_asks_when_shown` |
 | At 900 × 520 with three groups, the top row's strips are title-bar segments and each strip brings its last pill into view with its own `‹ ›`; `+` and `▾` stay inside the window, left of the caption buttons | `Many_tabs_scroll_with_fixed_arrows` |
 | **Arrange Tabs…** arranges four open tabs into a 2 × 2 (four strips, the keyboard tab alone in the top-left) and back into one strip with the keyboard tab on | `Tabs_split_into_groups_and_join_again` |
+| RDP full screen from a split window still covers the monitor, and the other group's terminal is hidden | `Rdp_full_screen_covers_the_monitor_and_the_strip_leaves_it` |
 | The restart brings every terminal tab back: a Duplicate where it sat (`b\|a\|a\|c`, the second marked), `c` in its own group, the recorded keyboard tab, and the duplicate sharing `a`'s connection | `The_last_tabs_reopen_when_asked` |
 
 ## Against a real Windows host

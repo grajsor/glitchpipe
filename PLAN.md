@@ -1953,7 +1953,10 @@ the defaults; a bad one, as above.
     `Ctrl+Shift+T`, the command line); a Duplicate opens right after its
     original in that group. `Ctrl+Tab`, `Ctrl+Shift+Tab`, `Alt+1…9` and
     `Ctrl+Shift+PageUp/PageDown` act within the keyboard group.
-    `Send Input to All Tabs` still means every tab of every group.
+    `Send Input to All Tabs` still means every tab of every group. RDP full
+    screen from a group covers the monitor as from one strip: the other
+    groups' tabs are hidden (not resized) and their strips and dividers go
+    until it ends.
   - **Closing** a tab removes it from the layout; the last tab of a group
     takes the group with it and its neighbour takes the space; a split left
     with one child is replaced by it. If the closed tab had the keyboard, the
