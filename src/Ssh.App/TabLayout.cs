@@ -177,6 +177,34 @@ public sealed class TabLayout<TTab> where TTab : class
         group?.SetFront(tab);
     }
 
+    /// <summary>
+    /// Make the layout hold exactly the live tabs: one that is gone is removed,
+    /// and one the layout does not hold joins the end of <paramref name="home"/>'s
+    /// group (or of the first group when there is no placed home), in
+    /// <paramref name="live"/>'s order.
+    /// </summary>
+    public void Reconcile(IReadOnlyList<TTab> live, TTab? home)
+    {
+        ArgumentNullException.ThrowIfNull(live);
+        HashSet<TTab> alive = new(live);
+        List<TTab> gone = _groups.SelectMany(group => group.Tabs).Where(tab => !alive.Contains(tab)).ToList();
+        foreach (TTab tab in gone)
+        {
+            Remove(tab);
+        }
+
+        TabGroup<TTab> target = (home is not null ? FindGroup(home) : null) ?? _groups[0];
+        foreach (TTab tab in live)
+        {
+            if (FindGroup(tab) is null)
+            {
+                Add(tab, target);
+            }
+        }
+
+        Rebuild();
+    }
+
     /// <summary>Remove a tab; a group left empty goes, a split left with one child collapses.</summary>
     public void Remove(TTab tab)
     {

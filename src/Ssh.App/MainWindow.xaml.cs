@@ -826,18 +826,30 @@ public partial class MainWindow : Window, ITabDragSink
             return Tabs.Count - created;
         }
 
-        // The recorded groups, when the record's tabs are the whole window (a
-        // command line's tabs opened first keep the one strip they are in; a
-        // layout closes what was open first).
-        if (recorded.Layout is not null && created == 0)
+        // A tab that closed while the start awaited a terminal is not placed.
+        for (int i = 0; i < tabsByIndex.Count; i++)
         {
-            Layout = TabLayout<IAppTab>.FromRecord(recorded.Layout, tabsByIndex);
-            SyncGroups();
+            if (tabsByIndex[i] is { } tab && !Tabs.Contains(tab))
+            {
+                tabsByIndex[i] = null;
+            }
         }
 
         // The recorded keyboard tab, else the last one: it has the keyboard, and
         // a tab on its left that is asking waits until it is shown (PLAN.md 3.6).
         IAppTab? keyboard = recorded.Keyboard is int at && at >= 0 && at < tabsByIndex.Count ? tabsByIndex[at] : null;
+
+        // The recorded groups, when the record's tabs are the whole window (a
+        // command line's tabs opened first keep the one strip they are in; a
+        // layout closes what was open first). Every tab of this start is placed,
+        // those the record never named at the end of the keyboard's group.
+        if (recorded.Layout is not null && created == 0)
+        {
+            Layout = TabLayout<IAppTab>.FromRecord(recorded.Layout, tabsByIndex);
+            Layout.Reconcile([.. Tabs], keyboard);
+            SyncGroups();
+        }
+
         if (Tabs.Count > 0)
         {
             SelectTab(keyboard ?? Tabs[^1]);

@@ -257,5 +257,16 @@ public sealed class TabLayoutTests
         TabLayout<string> kept = TabLayout<string>.FromRecord(missing, ["a", "b"]);
         Assert.AreEqual(1, kept.Groups.Count, "a record naming a missing tab falls back to one strip");
         AssertTabs(["a", "b"], kept.Groups[0]);
+
+        // A start adds a tab the record never named (a new connect-at-startup
+        // session) and loses one (its session was deleted): every live tab is placed.
+        TabLayout<string> grown = TabLayout<string>.FromRecord(record, ["a", "b", "c", "d", "e"]);
+        grown.Reconcile(["a", "b", "c", "e"], home: "c");
+        Assert.AreEqual(3, grown.Groups.Count, "the recorded groups stay");
+        AssertTabs(["c", "e"], grown.GroupOf("c"));   // d left, e joined c's group at the end
+        Assert.IsTrue(grown.Groups.All(g => !g.Tabs.Contains("d")), "a tab that is gone is not placed");
+        TabLayout<string> homeless = TabLayout<string>.FromRecord(record, ["a", "b", "c", "d", "e"]);
+        homeless.Reconcile(["a", "b", "c", "d", "e"], home: null);
+        CollectionAssert.Contains(homeless.Groups[0].Tabs.ToList(), "e", "with no keyboard tab, the first group");
     }
 }
