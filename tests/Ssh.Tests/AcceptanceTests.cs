@@ -3210,7 +3210,19 @@ public sealed partial class AcceptanceTests
         // The state changes before the window has moved back: the drawer's row
         // is clicked where it will be.
         await AppDriver.WaitAsync(() => SameRect(app.Window.Current.BoundingRectangle, before, 1), Short, "the normal window is back in place");
-        await app.OpenSavedInNewTabAsync("ssh");
+        try
+        {
+            await app.OpenSavedInNewTabAsync("ssh");
+        }
+        catch (TimeoutException)
+        {
+            // Just after full screen the remote desktop's control can still hold
+            // the keyboard, so the Menu key misses the row (gate runs 375 and
+            // 407, focus run 500: no key reached the app). As a user would: close
+            // what opened, and open the row's menu again, once.
+            await app.EscapeAsync();
+            await app.OpenSavedInNewTabAsync("ssh");
+        }
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the SSH tab connects");
         (menu, _, _) = await TabMenuAsync(app);
         AutomationElement? sshItem = app.Find("TabMenuFullScreen");
