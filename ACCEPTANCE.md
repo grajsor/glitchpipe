@@ -31,7 +31,7 @@ never starts (a locked desktop, where posted mouse input does not reach the
 app) is skipped (Inconclusive, with the reason). Once a drag starts, it is
 checked in full. The drags are on the "By hand" list either way.
 
-The whole suite is 1,114 tests (872 unit and live, 225 acceptance, 17 Windows
+The whole suite is 1,115 tests (873 unit and live, 225 acceptance, 17 Windows
 RDP); `-Full` runs the 225 acceptance ones.
 
 Without `SSH_ACCEPTANCE=1` they are skipped, so a plain `dotnet test` never
