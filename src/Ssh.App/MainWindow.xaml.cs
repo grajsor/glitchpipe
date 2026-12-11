@@ -1452,9 +1452,6 @@ public partial class MainWindow : Window, ITabDragSink
         _stripOnSince = null;
         _stripAwaySince = null;
 
-        // The strip is up for the first three seconds (PLAN.md 3.13): open it
-        // now, not on the first tick, so a quick Exit is never a race.
-        FullScreenTick();
         _fullScreenTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
         _fullScreenTimer.Tick += (_, _) => FullScreenTick();
         _fullScreenTimer.Start();
