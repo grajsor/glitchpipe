@@ -599,10 +599,12 @@ Catalogue: `07-drawer.png`.
 - Rename is in place (a field in the row); the row menus are section 6's.
 - **`layouts` (above the tree):** a `layouts` heading (`Dim`, 11 px, margin
   `8,2,8,4`), the inline name field while saving or renaming (margin
-  `8,0,8,6`), then the list: 28 px rows, `RowHover`/`RowSel`, the name in `Fg`
+  `8,0,8,6`), the section's own message line under it (margin `8,0,8,6`: the
+  text wraps, `Warn` for a question with `Button.Small` answers at its right,
+  `Bad` for an error, `Dim` otherwise), then the list: 28 px rows, `RowHover`/`RowSel`, the name in `Fg`
   trimmed, its tab count in `Dim` at 11 px at the row's right; `MaxHeight` 140
   (five rows, then it scrolls), and a 1 px `Line` under it. The section shows
-  only while a layout shows or the name field is open.
+  only while a layout shows, the name field is open or its line has text.
 - A dragged row shows a `RowSel` ghost; the drop target is lit `RowSel`. A
   `Between` drop shows a 2 px `Acc` line on the edge it means: 10 px inside
   the row at the left (26 px for a place inside a folder) and 8 px at the

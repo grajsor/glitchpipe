@@ -38,6 +38,8 @@ public partial class SessionDrawer : UserControl
     private readonly DispatcherTimer _filterTimer = new() { Interval = TimeSpan.FromMilliseconds(150) };
     private readonly SavedLayouts _layouts = new();
     private List<LayoutRow> _layoutRows = [];
+    private IReadOnlyList<SavedLayout> _savedLayouts = [];
+    private Action? _layoutConfirmed;
     private LastTabsFile? _savingLayout;
     private string _renamingLayout = string.Empty;
 
@@ -62,6 +64,7 @@ public partial class SessionDrawer : UserControl
             if (!IsVisible)
             {
                 EndUndo();
+                ClearLayoutLine();
                 HideLayoutNameField();
             }
         };
@@ -103,7 +106,9 @@ public partial class SessionDrawer : UserControl
         _drag.Cancel();
         CancelRename();
         CancelQuestion();
+        ClearLayoutLine();
         HideLayoutNameField();
+        LoadLayouts();
         SavedSessionLoadResult result = _store.Load();
         _sessions = result.Sessions;
         _error = result.Error;
@@ -1340,6 +1345,7 @@ public partial class SessionDrawer : UserControl
         ArgumentNullException.ThrowIfNull(record);
         CancelRename();
         CancelQuestion();
+        ClearLayoutLine();
         _savingLayout = record;
         _renamingLayout = string.Empty;
         ShowLayouts();
@@ -1355,7 +1361,7 @@ public partial class SessionDrawer : UserControl
     {
         string filter = DrawerFilter.Text.Trim();
         List<LayoutRow> rows = [];
-        foreach (SavedLayout layout in _layouts.Read())
+        foreach (SavedLayout layout in _savedLayouts)
         {
             if (filter.Length > 0 && !layout.Name.Contains(filter, StringComparison.OrdinalIgnoreCase))
             {
@@ -1368,7 +1374,76 @@ public partial class SessionDrawer : UserControl
         _layoutRows = rows;
         DrawerLayouts.ItemsSource = rows;
         bool field = DrawerLayoutNameField.Visibility == Visibility.Visible;
-        DrawerLayoutsSection.Visibility = rows.Count > 0 || field ? Visibility.Visible : Visibility.Collapsed;
+        bool line = DrawerLayoutLine.Visibility == Visibility.Visible;
+        DrawerLayoutsSection.Visibility = rows.Count > 0 || field || line ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>The saved layouts, read once per drawer open and after each change (not per filter keystroke).</summary>
+    private void LoadLayouts() => _savedLayouts = _layouts.Read();
+
+    /// <summary>A message in the layouts' own line, under the name field (PLAN.md 4.5).</summary>
+    private void SayLayout(string text, string tone)
+    {
+        _layoutConfirmed = null;
+        DrawerLayoutAnswers.Visibility = Visibility.Collapsed;
+        DrawerLayoutMessage.Text = text;
+        DrawerLayoutMessage.Foreground = (Brush)FindResource(tone);
+        DrawerLayoutLine.Visibility = Visibility.Visible;
+        ShowLayouts();
+        Live.Announce(DrawerLayoutMessage);
+    }
+
+    /// <summary>A layout question in that line, with its answer and Cancel, Cancel focused (the default).</summary>
+    private void AskLayout(string question, string yes, Action onYes)
+    {
+        SayLayout(question, "Warn");
+        _layoutConfirmed = onYes;
+        DrawerLayoutYes.Content = yes;
+        DrawerLayoutAnswers.Visibility = Visibility.Visible;
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () => DrawerLayoutCancel.Focus());
+    }
+
+    private void ClearLayoutLine()
+    {
+        _layoutConfirmed = null;
+        DrawerLayoutAnswers.Visibility = Visibility.Collapsed;
+        DrawerLayoutMessage.Text = string.Empty;
+        DrawerLayoutLine.Visibility = Visibility.Collapsed;
+        ShowLayouts();
+    }
+
+    private bool LayoutQuestionOpen => DrawerLayoutAnswers.Visibility == Visibility.Visible;
+
+    private void DrawerLayoutYes_Click(object sender, RoutedEventArgs e)
+    {
+        Action? onYes = _layoutConfirmed;
+        ClearLayoutLine();
+        onYes?.Invoke();
+    }
+
+    private void DrawerLayoutCancel_Click(object sender, RoutedEventArgs e) => CancelLayoutQuestion();
+
+    private void DrawerLayoutLine_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape && LayoutQuestionOpen)
+        {
+            e.Handled = true;
+            CancelLayoutQuestion();
+        }
+    }
+
+    /// <summary>Cancel: the question goes; a name field that asked keeps its name and the keyboard.</summary>
+    private void CancelLayoutQuestion()
+    {
+        ClearLayoutLine();
+        if (DrawerLayoutNameField.Visibility == Visibility.Visible)
+        {
+            _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () => DrawerLayoutNameField.Focus());
+        }
+        else
+        {
+            FocusTree();
+        }
     }
 
     /// <summary>The row's tooltip: its tabs in reading order, a Duplicate marked as such.</summary>
@@ -1417,7 +1492,7 @@ public partial class SessionDrawer : UserControl
     {
         // A question takes the keyboard to answer it; the field stays for
         // Cancel to keep, as the replace question says (PLAN.md 4.5).
-        if (DrawerLayoutNameField.Visibility == Visibility.Visible && DrawerQuestion.Visibility != Visibility.Visible)
+        if (DrawerLayoutNameField.Visibility == Visibility.Visible && !LayoutQuestionOpen)
         {
             HideLayoutNameField();
         }
@@ -1429,7 +1504,7 @@ public partial class SessionDrawer : UserControl
         string name = DrawerLayoutNameField.Text.Trim();
         if (SavedLayouts.NameError(name) is { } error)
         {
-            SetMessage(error, "Bad");
+            SayLayout(error, "Bad");
             return; // the field keeps the bad name
         }
 
@@ -1447,7 +1522,7 @@ public partial class SessionDrawer : UserControl
 
         if (_layouts.Contains(name))
         {
-            Ask($"replace the layout {name}?", "Replace", () => WriteLayout(name, record));
+            AskLayout($"replace the layout {name}?", "Replace", () => WriteLayout(name, record));
             return;
         }
 
@@ -1460,14 +1535,15 @@ public partial class SessionDrawer : UserControl
         {
             _layouts.Save(new SavedLayout(name, record));
         }
-        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or IOException or UnauthorizedAccessException)
         {
-            SetMessage(ex.Message, "Bad");
+            SayLayout(LayoutError(ex), "Bad");
             return; // the field keeps the name
         }
 
+        LoadLayouts();
         HideLayoutNameField();
-        SetMessage($"saved {name}", "Dim");
+        SayLayout($"saved {name}", "Dim");
     }
 
     private void RenameLayout(string from, string to)
@@ -1482,19 +1558,21 @@ public partial class SessionDrawer : UserControl
         {
             _layouts.Rename(from, to);
         }
-        catch (ArgumentException ex)
+        catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException)
         {
-            SetMessage(ex.Message, "Bad");
+            SayLayout(LayoutError(ex), "Bad");
             return; // the field keeps the name
         }
 
+        LoadLayouts();
         HideLayoutNameField();
-        SetMessage($"renamed {from} to {to}", "Dim");
+        SayLayout($"renamed {from} to {to}", "Dim");
     }
 
     private void StartRenameLayout(SavedLayout layout)
     {
         CancelQuestion();
+        ClearLayoutLine();
         CancelRename();
         _savingLayout = null;
         _renamingLayout = layout.Name;
@@ -1503,14 +1581,35 @@ public partial class SessionDrawer : UserControl
     }
 
     private void AskDeleteLayout(SavedLayout layout) =>
-        Ask($"delete the layout {layout.Name}?", "Delete", () => DeleteLayout(layout.Name));
+        AskLayout($"delete the layout {layout.Name}?", "Delete", () => DeleteLayout(layout.Name));
 
     private void DeleteLayout(string name)
     {
-        _layouts.Delete(name);
-        ShowLayouts();
-        SetMessage($"deleted {name}", "Dim");
+        try
+        {
+            _layouts.Delete(name);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            SayLayout(LayoutError(ex), "Bad");
+            return;
+        }
+
+        LoadLayouts();
+        if (_savedLayouts.Count == 0)
+        {
+            // The last one: the section goes, and the drawer's own line says it.
+            ClearLayoutLine();
+            SetMessage($"deleted {name}", "Dim");
+            return;
+        }
+
+        SayLayout($"deleted {name}", "Dim");
     }
+
+    /// <summary>A refused name says its rule; a file that cannot be written says so.</summary>
+    private static string LayoutError(Exception ex) =>
+        ex is IOException or UnauthorizedAccessException ? $"could not save layouts.json: {ex.Message}" : ex.Message;
 
     private static LayoutRow? LayoutOf(object sender) => (sender as FrameworkElement)?.DataContext as LayoutRow;
 

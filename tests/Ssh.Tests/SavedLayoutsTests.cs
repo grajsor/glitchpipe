@@ -76,5 +76,19 @@ public sealed class SavedLayoutsTests
         store.Save(new SavedLayout("fresh", two));
         Assert.AreEqual("{ not json", File.ReadAllText(_path + ".bad"), "the bad file is kept aside before the save");
         Assert.AreEqual("fresh", new SavedLayouts(_path).Read().Single().Name);
+
+        // A write that fails says so: the folder itself as the file cannot be written.
+        var blocked = new SavedLayouts(_directory);
+        Exception? failed = null;
+        try
+        {
+            blocked.Save(new SavedLayout("nowhere", two));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            failed = ex;
+        }
+
+        Assert.IsNotNull(failed, "a save that writes nothing throws, so the drawer can say so");
     }
 }

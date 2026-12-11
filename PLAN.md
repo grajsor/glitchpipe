@@ -1599,10 +1599,14 @@ tabs or an empty form). It opens the drawer with a name field at the top of the
 drawer's `layouts` section, filled with `layout <n>` — the lowest n ≥ 1 not
 taken, case ignored — and selected. Enter saves, Escape or leaving the field
 cancels. A name is 1 to 40 characters with no control characters, trimmed; a
-bad name keeps the field open and puts the rule (`a layout name is 1 to 40
-characters, no control characters`) in the drawer's message line. Saving under
-an existing name asks `replace the layout <name>?` with `Replace`; Cancel keeps
-the field.
+bad name keeps the field open and shows the rule (`a layout name is 1 to 40
+characters, no control characters`). Saving under an existing name asks
+`replace the layout <name>?` with `Replace` and `Cancel` (Cancel, the default,
+keeps the field). Every layout question and message — the rule, these
+questions, `saved <name>`, `could not save layouts.json: <reason>` — shows in
+the layouts section's own line, right under the name field, never at the
+drawer's foot (2026-12-11: the replace question there went unseen, and a
+second Enter cancelled it).
 
 **Where they show.** A `layouts` section in the drawer, above the saved
 sessions tree, in a list of its own (not part of the tree: no drag, no

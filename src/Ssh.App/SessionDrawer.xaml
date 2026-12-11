@@ -116,8 +116,7 @@
                      field. -->
                 <StackPanel x:Name="DrawerLayoutsSection"
                             Grid.Row="0"
-                            Visibility="Collapsed"
-                            automation:AutomationProperties.Name="layouts">
+                            Visibility="Collapsed">
                     <TextBlock Text="layouts"
                                FontSize="11"
                                Foreground="{StaticResource Dim}"
@@ -130,6 +129,41 @@
                              LostKeyboardFocus="DrawerLayoutNameField_LostKeyboardFocus"
                              automation:AutomationProperties.Name="Layout name"
                              automation:AutomationProperties.AutomationId="DrawerLayoutNameField" />
+                    <!-- The layouts' own line, right under the field: their
+                         questions and messages never go to the drawer's foot,
+                         where a replace question went unseen (PLAN.md 4.5). -->
+                    <Grid x:Name="DrawerLayoutLine"
+                          Margin="8,0,8,6"
+                          Visibility="Collapsed"
+                          PreviewKeyDown="DrawerLayoutLine_PreviewKeyDown">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="DrawerLayoutMessage"
+                                   TextWrapping="Wrap"
+                                   VerticalAlignment="Center"
+                                   Foreground="{StaticResource Dim}"
+                                   automation:AutomationProperties.AutomationId="DrawerLayoutMessage"
+                                   automation:AutomationProperties.LiveSetting="Polite" />
+                        <StackPanel x:Name="DrawerLayoutAnswers"
+                                    Grid.Column="1"
+                                    Orientation="Horizontal"
+                                    Margin="8,0,0,0"
+                                    VerticalAlignment="Center"
+                                    Visibility="Collapsed">
+                            <Button x:Name="DrawerLayoutYes"
+                                    Style="{StaticResource Button.Small}"
+                                    Click="DrawerLayoutYes_Click"
+                                    automation:AutomationProperties.AutomationId="DrawerLayoutYes" />
+                            <Button x:Name="DrawerLayoutCancel"
+                                    Content="Cancel"
+                                    Style="{StaticResource Button.Small}"
+                                    Margin="6,0,0,0"
+                                    Click="DrawerLayoutCancel_Click"
+                                    automation:AutomationProperties.AutomationId="DrawerLayoutCancel" />
+                        </StackPanel>
+                    </Grid>
                     <ListBox x:Name="DrawerLayouts"
                              BorderThickness="0"
                              Background="Transparent"

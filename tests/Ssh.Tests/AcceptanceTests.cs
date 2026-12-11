@@ -7877,7 +7877,7 @@ public sealed partial class AcceptanceTests
         await app.WaitFocusAsync("DrawerLayoutNameField", "the layout name field");
         app.SetValue("DrawerLayoutNameField", string.Empty);
         await app.TypeIntoFocusAsync(string.Empty, enter: true);
-        Assert.AreEqual(SavedLayouts.NameRule, app.Text("DrawerMessage"), "an empty name is refused");
+        Assert.AreEqual(SavedLayouts.NameRule, app.Text("DrawerLayoutMessage"), "an empty name is refused, under the field");
         Assert.IsTrue(app.IsShown("DrawerLayoutNameField"), "the field keeps the bad name");
         app.SetValue("DrawerLayoutNameField", "pair");
         await app.TypeIntoFocusAsync(string.Empty, enter: true);
@@ -7939,11 +7939,24 @@ public sealed partial class AcceptanceTests
         // Saving over pair asks, and Replace writes the joined window: one group.
         await app.ChordAsync(0x26, ctrl: true, alt: true, shift: true); // b back up into a's group
         await AppDriver.WaitAsync(() => app.Find("GroupTabStrip") is null, Short, "one group again");
+        // The question is in the layouts section, right under the field, not at
+        // the drawer's foot where it went unseen (2026-12-11); Cancel keeps the
+        // field and its name, and Replace then writes it.
         await app.SaveLayoutAsync("pair");
-        await AppDriver.WaitAsync(() => app.IsShown("DrawerQuestionCancel"), Short, "the replace question");
-        Assert.AreEqual("replace the layout pair?", app.Text("DrawerMessage"));
-        Assert.AreEqual("Replace", app.Text("DrawerQuestionYes"));
-        app.Invoke("DrawerQuestionYes");
+        await AppDriver.WaitAsync(() => app.IsShown("DrawerLayoutCancel"), Short, "the replace question");
+        Assert.AreEqual("replace the layout pair?", app.Text("DrawerLayoutMessage"));
+        Assert.AreEqual("Replace", app.Text("DrawerLayoutYes"));
+        Rect asked = app.Get("DrawerLayoutMessage").Current.BoundingRectangle;
+        Rect field = app.Get("DrawerLayoutNameField").Current.BoundingRectangle;
+        Rect tree = app.Get("DrawerTree").Current.BoundingRectangle;
+        Assert.IsTrue(asked.Top >= field.Bottom - 1 && asked.Bottom <= tree.Top + 1, $"the question sits between the field and the sessions: field {field}, question {asked}, tree {tree}");
+        app.Invoke("DrawerLayoutCancel");
+        await AppDriver.WaitAsync(() => !app.IsShown("DrawerLayoutCancel"), Short, "the question gone after Cancel");
+        Assert.AreEqual("pair", app.Value("DrawerLayoutNameField"), "Cancel keeps the field and its name");
+        await app.WaitFocusAsync("DrawerLayoutNameField", "the field has the keyboard again");
+        await app.TypeIntoFocusAsync(string.Empty, enter: true);
+        await AppDriver.WaitAsync(() => app.IsShown("DrawerLayoutCancel"), Short, "the replace question again");
+        app.Invoke("DrawerLayoutYes");
         await AppDriver.WaitAsync(() => LayoutIsOneGroup(layoutsPath, "pair"), Short, "pair holds one group now");
 
         // Rename through the row menu, then delete: the last one hides the section.
@@ -7955,9 +7968,9 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.DrawerLayoutRow("quad") is not null && app.DrawerLayoutRow("pair") is null, Short, "renamed to quad");
 
         await app.DrawerLayoutMenuAsync("quad", "Delete");
-        await AppDriver.WaitAsync(() => app.IsShown("DrawerQuestionCancel"), Short, "the delete question");
-        Assert.AreEqual("delete the layout quad?", app.Text("DrawerMessage"));
-        app.Invoke("DrawerQuestionYes");
+        await AppDriver.WaitAsync(() => app.IsShown("DrawerLayoutCancel"), Short, "the delete question");
+        Assert.AreEqual("delete the layout quad?", app.Text("DrawerLayoutMessage"));
+        app.Invoke("DrawerLayoutYes");
         await AppDriver.WaitAsync(() => !app.IsShown("DrawerLayoutsSection"), Short, "the section goes with the last layout");
         await AppDriver.WaitAsync(() => LayoutNames(layoutsPath) == string.Empty, Short, "layouts.json has no layouts");
 

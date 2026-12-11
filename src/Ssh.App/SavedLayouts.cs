@@ -95,7 +95,7 @@ public sealed class SavedLayouts
         return null;
     }
 
-    /// <summary>Saves a layout, replacing a same-named one, case ignored.</summary>
+    /// <summary>Saves a layout, replacing a same-named one, case ignored; a failed write throws.</summary>
     public void Save(SavedLayout layout)
     {
         ArgumentNullException.ThrowIfNull(layout);
@@ -227,7 +227,11 @@ public sealed class SavedLayouts
         return [];
     }
 
-    /// <summary>Writes every layout; a write failure never breaks the app.</summary>
+    /// <summary>
+    /// Writes every layout. A failed write throws (<see cref="IOException"/> or
+    /// <see cref="UnauthorizedAccessException"/>): a save the user asked for
+    /// must not say "saved" when nothing was written (2026-12-11).
+    /// </summary>
     private void Write(List<SavedLayout> layouts)
     {
         var file = new LayoutFile
@@ -243,13 +247,7 @@ public sealed class SavedLayouts
                 }),
             ],
         };
-        try
-        {
-            SafeFile.WriteAllText(_path, JsonSerializer.Serialize(file, Options));
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-        }
+        SafeFile.WriteAllText(_path, JsonSerializer.Serialize(file, Options));
     }
 
     private sealed class LayoutFile
