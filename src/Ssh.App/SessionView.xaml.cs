@@ -7651,9 +7651,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private Thickness _rdpCardMargin;
     private GridLength _statusRowHeight;
 
-    /// <summary>Fit the RDP surface to the tab after full screen (PLAN.md 3.13).</summary>
-    internal void FitRdpAfterFullScreen(bool minimized) => _rdpView?.FitAfterFullScreen(minimized);
-
     internal void SetFullScreen(bool on)
     {
         if (on)

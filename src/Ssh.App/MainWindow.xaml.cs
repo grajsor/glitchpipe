@@ -1466,7 +1466,6 @@ public partial class MainWindow : Window, ITabDragSink
         }
 
         _fullScreen = false;
-        SessionView? leaving = _fullScreenView;
         _fullScreenTimer?.Stop();
         _fullScreenTimer = null;
         RdpStripPopup.IsOpen = false;
@@ -1499,16 +1498,11 @@ public partial class MainWindow : Window, ITabDragSink
         }
 
         _fullScreenRestore = null;
-        _ = Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
-        {
-            TabHostsGrid.InvalidateMeasure();
-            LayoutGroups();
-            leaving?.FitRdpAfterFullScreen(WindowState == WindowState.Minimized);
-        });
 
-        // The tab's size is the layout's, so the restored window gets one more
-        // pass: the remote screen must come back to the size it had, not stay
-        // the monitor-sized surface (PLAN.md 7, 3.13).
+        // The other groups come back (the content's size change asks too); the
+        // remote screen follows its surface through the resize debounce, as
+        // before groups.
+        RequestStripLayout();
     }
 
     private void OnFullScreenStatus()
