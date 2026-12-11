@@ -1217,12 +1217,18 @@ public sealed partial class AcceptanceTests
         await pages[0].EnterAsync();
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the reconnect");
         Assert.IsTrue(await pages[0].ContainsAsync("load average"), "the old output is still there");
-        Assert.IsTrue(app.Pills().Skip(1).Take(4).All(p =>
+        // The others are as they were: a typed password (tabs 2 and 4) still
+        // waits for r, and a key tab (1 and 3) retries on its own, so with the
+        // 5 s first retry (PLAN.md 3.7, 2026-12-11) it may be back already.
+        foreach (int other in new[] { 2, 4 })
         {
-            string text = AppDriver.PillText(p);
-            return text.EndsWith("closed", StringComparison.Ordinal) ||
-                text.EndsWith("retrying", StringComparison.Ordinal);
-        }), "the other tabs stay closed, or keep retrying on their own");
+            StringAssert.EndsWith(AppDriver.PillText(app.Pills()[other]), "closed", $"tab {other}'s typed password still waits for r");
+        }
+
+        foreach (int other in new[] { 1, 3 })
+        {
+            Assert.IsFalse(AppDriver.PillText(app.Pills()[other]).EndsWith("closed", StringComparison.Ordinal), $"key tab {other} retries on its own, or is back");
+        }
 
         // Closing the window asks once with the count; No keeps it.
         app.Close();
