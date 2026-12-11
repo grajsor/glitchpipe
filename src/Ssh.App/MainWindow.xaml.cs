@@ -1578,6 +1578,12 @@ public partial class MainWindow : Window, ITabDragSink
                 RdpStripPopup.Height = FullScreenStrip.Height;
                 RdpStripPopup.IsOpen = true;
                 RdpStripStatus.Text = _fullScreenView?.FullScreenStatus ?? string.Empty;
+
+                // The strip's first paint can miss the screen (seen on the first
+                // full screen after a split: only the parts that changed later
+                // were drawn, the rest stayed black, VM 2026-12-11): once it is
+                // laid out, its whole window is painted again.
+                _ = Dispatcher.BeginInvoke(DispatcherPriority.Loaded, RepaintStrip);
             }
         }
         else if (RdpStripPopup.IsOpen)
@@ -1619,6 +1625,29 @@ public partial class MainWindow : Window, ITabDragSink
 
     [DllImport("user32.dll")]
     private static extern bool GetCursorPos(out NativePoint point);
+
+    private const uint RdwInvalidate = 0x0001;
+    private const uint RdwAllChildren = 0x0080;
+    private const uint RdwUpdateNow = 0x0100;
+    private const uint RdwFrame = 0x0400;
+
+    [DllImport("user32.dll")]
+    private static extern bool RedrawWindow(IntPtr hwnd, IntPtr update, IntPtr region, uint flags);
+
+    /// <summary>Paints the whole full-screen strip again, its window included.</summary>
+    private void RepaintStrip()
+    {
+        if (!RdpStripPopup.IsOpen || RdpStripPopup.Child is not { } strip)
+        {
+            return;
+        }
+
+        strip.InvalidateVisual();
+        if (PresentationSource.FromVisual(strip) is HwndSource source)
+        {
+            _ = RedrawWindow(source.Handle, IntPtr.Zero, IntPtr.Zero, RdwInvalidate | RdwAllChildren | RdwUpdateNow | RdwFrame);
+        }
+    }
 
     private void CycleTab(int delta)
     {
