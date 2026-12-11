@@ -2144,10 +2144,16 @@ public partial class MainWindow : Window, ITabDragSink
     /// <summary>
     /// Puts each top-row segment right over its group's columns, 4 px short of
     /// its right edge, inside the bar's room (after the mark, before the fixed
-    /// buttons). A segment the buttons would leave narrower than a group's
-    /// minimum moves left to keep that width, so it can always show a pill;
+    /// buttons). A segment the buttons would leave narrower than
+    /// <see cref="MinTitleSegment"/> moves left to keep that width, so it can always show a pill;
     /// the segments never overlap (PLAN.md 7).
     /// </summary>
+    /// <summary>
+    /// A title-bar segment's least width: one pill at its narrowest (about 135
+    /// with its marks and ×), ‹ ›, + and their margins, with room to spare.
+    /// </summary>
+    private const double MinTitleSegment = 260;
+
     private static void PlaceTitleSegments(List<(GroupStrip Strip, double Left, double Right)> segments, double usable)
     {
         if (segments.Count == 0)
@@ -2156,7 +2162,7 @@ public partial class MainWindow : Window, ITabDragSink
         }
 
         segments.Sort((a, b) => a.Left.CompareTo(b.Left));
-        double least = Math.Min(TabLayout<IAppTab>.MinGroupWidth, usable / segments.Count);
+        double least = Math.Min(MinTitleSegment, usable / segments.Count);
         double limit = usable;
         for (int i = segments.Count - 1; i >= 0; i--)
         {

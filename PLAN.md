@@ -1987,7 +1987,7 @@ the defaults; a bad one, as above.
   - **The title bar holds the top row's tabs.** Its strip area is cut into one
     segment per group in the top row, each right over its group's columns,
     minus 4 px at its right, inside the bar's room (after the mark); a segment
-    the fixed buttons would leave narrower than a group's minimum (200) moves
+    the fixed buttons would leave narrower than 260 (one pill at its narrowest with `‹ › +`) moves
     left to keep that width, without overlapping its neighbour. Only the pills
     take the pointer: the rest of the bar drags the window. The right-most segment ends before
     `≡` and the join button, which stay fixed at the bar's right end in that
