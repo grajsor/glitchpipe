@@ -67,6 +67,10 @@ public sealed class LocalFilesTests
         IReadOnlyList<FileEntry> entries = files.ListAsync(_directory).GetAwaiter().GetResult();
         Assert.AreEqual(FileKind.Link, entries.Single(entry => entry.Name == "link").Kind, "the junction");
         Assert.AreEqual(FileKind.Folder, entries.Single(entry => entry.Name == "target").Kind, "the folder beside it");
+
+        Assert.IsNotNull(LocalFiles.LinkTarget(link), "a live junction's target");
+        Directory.Delete(link); // removes the junction, not its target
+        Assert.IsNull(LocalFiles.LinkTarget(link), "a link that is gone has no target, and no exception");
     }
 
     [TestMethod]

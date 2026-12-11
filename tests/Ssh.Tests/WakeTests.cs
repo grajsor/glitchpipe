@@ -46,7 +46,7 @@ public sealed class WakeTests
     }
 
     [TestMethod]
-    public void The_packet_goes_to_every_networks_broadcast_address()
+    public async Task The_packet_goes_to_every_networks_broadcast_address()
     {
         static (IPAddress, IPAddress) A(string address, string mask) => (IPAddress.Parse(address), IPAddress.Parse(mask));
         var targets = Wake.BroadcastTargets(
@@ -68,5 +68,13 @@ public sealed class WakeTests
             expected,
             targets.Select(t => $"{t.Local}>{t.Broadcast}").ToArray());
         Assert.AreEqual(0, Wake.BroadcastTargets([]).Count, "no adapter, no target");
+
+        // An address this PC does not have (TEST-NET-1) is a refusal, not a crash (vetting A-5/D-7).
+        string? failure = await Wake.SendToAsync(
+            [1, 2, 3],
+            IPAddress.Parse("192.0.2.1"),
+            IPAddress.Parse("192.0.2.255"),
+            CancellationToken.None);
+        StringAssert.StartsWith(failure, "wake packet not sent: ", "an address this PC does not have is a refusal, not a crash");
     }
 }

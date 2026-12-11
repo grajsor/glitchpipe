@@ -172,25 +172,40 @@ public static class Wake
         return targets;
     }
 
-    /// <summary>The connected, non-loopback IPv4 adapters' addresses and masks.</summary>
-    private static IEnumerable<(IPAddress Address, IPAddress Mask)> ConnectedAdapters()
+    /// <summary>
+    /// The connected, non-loopback IPv4 adapters' addresses and masks. Adapter
+    /// enumeration can fail on a machine whose network stack is changing; then
+    /// there are no adapters and the caller falls back to 255.255.255.255
+    /// (vetting A-5/D-7).
+    /// </summary>
+    private static List<(IPAddress Address, IPAddress Mask)> ConnectedAdapters()
     {
-        foreach (NetworkInterface adapter in NetworkInterface.GetAllNetworkInterfaces())
+        List<(IPAddress Address, IPAddress Mask)> targets = [];
+        try
         {
-            if (adapter.OperationalStatus != OperationalStatus.Up ||
-                adapter.NetworkInterfaceType == NetworkInterfaceType.Loopback)
+            foreach (NetworkInterface adapter in NetworkInterface.GetAllNetworkInterfaces())
             {
-                continue;
-            }
-
-            foreach (UnicastIPAddressInformation unicast in adapter.GetIPProperties().UnicastAddresses)
-            {
-                if (unicast.Address.AddressFamily == AddressFamily.InterNetwork && unicast.IPv4Mask is { } mask)
+                if (adapter.OperationalStatus != OperationalStatus.Up ||
+                    adapter.NetworkInterfaceType == NetworkInterfaceType.Loopback)
                 {
-                    yield return (unicast.Address, mask);
+                    continue;
+                }
+
+                foreach (UnicastIPAddressInformation unicast in adapter.GetIPProperties().UnicastAddresses)
+                {
+                    if (unicast.Address.AddressFamily == AddressFamily.InterNetwork && unicast.IPv4Mask is { } mask)
+                    {
+                        targets.Add((unicast.Address, mask));
+                    }
                 }
             }
         }
+        catch (NetworkInformationException)
+        {
+            return [];
+        }
+
+        return targets;
     }
 
     private static async Task<string?> SendToAsync(byte[] packet, string host, int port, CancellationToken cancellationToken)
@@ -208,15 +223,18 @@ public static class Wake
         return null;
     }
 
-    private static async Task<string?> SendToAsync(
+    internal static async Task<string?> SendToAsync(
         byte[] packet,
         IPAddress local,
         IPAddress broadcast,
         CancellationToken cancellationToken)
     {
-        using var client = new UdpClient(new IPEndPoint(local, 0)) { EnableBroadcast = true };
+        // The bind can fail (an adapter address gone, a VPN down): that is a
+        // refusal like a failed send, never an exception out of the connect
+        // path (vetting A-5/D-7).
         try
         {
+            using var client = new UdpClient(new IPEndPoint(local, 0)) { EnableBroadcast = true };
             await client.SendAsync(packet, new IPEndPoint(broadcast, 9), cancellationToken).ConfigureAwait(false);
         }
         catch (SocketException ex)

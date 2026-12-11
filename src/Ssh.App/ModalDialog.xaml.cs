@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Input;
@@ -228,6 +229,14 @@ public partial class ModalDialog : Window
     {
         if (e.Key == Key.Escape)
         {
+            // A drop-down that is open takes the Escape: it closes, and the
+            // dialog and its unsaved edits stay (vetting J-1).
+            if (CloseOpenDropDown(this))
+            {
+                e.Handled = true;
+                return;
+            }
+
             e.Handled = true;
             if (_page is not null)
             {
@@ -238,6 +247,27 @@ public partial class ModalDialog : Window
 
             RequestCancel();
         }
+    }
+
+    private static bool CloseOpenDropDown(DependencyObject node)
+    {
+        int count = VisualTreeHelper.GetChildrenCount(node);
+        for (int i = 0; i < count; i++)
+        {
+            DependencyObject child = VisualTreeHelper.GetChild(node, i);
+            if (child is ComboBox { IsDropDownOpen: true } combo)
+            {
+                combo.IsDropDownOpen = false;
+                return true;
+            }
+
+            if (CloseOpenDropDown(child))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private void Close_Click(object sender, RoutedEventArgs e) => RequestCancel();

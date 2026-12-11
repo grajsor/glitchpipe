@@ -89,6 +89,23 @@ public sealed class LocalFiles : IFileSide
         return new FileEntry(info.Name, kind, size, info.LastWriteTimeUtc, hidden);
     }
 
+    /// <summary>
+    /// The target of a link, or null when the path is not a link, is gone, or
+    /// cannot be read. A link deleted under the selection must not throw
+    /// (vetting G-7).
+    /// </summary>
+    public static string? LinkTarget(string path)
+    {
+        try
+        {
+            return new FileInfo(path).LinkTarget;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
     public Task RenameAsync(string folder, string name, string newName) => Task.Run(() =>
     {
         if (FileNames.WindowsProblem(newName) is { } problem)

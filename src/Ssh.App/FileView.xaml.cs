@@ -1383,7 +1383,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             if (selected.Count == 1 && selected[0].Kind == FileKind.Link && _activePane.Side is LocalFiles)
             {
                 string path = Path.Combine(_activePane.Folder, selected[0].Name);
-                if (new FileInfo(path).LinkTarget is { } target)
+                if (LocalFiles.LinkTarget(path) is { } target)
                 {
                     status += $" → {target}";
                 }

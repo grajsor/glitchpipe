@@ -3753,6 +3753,37 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => !app.IsShown("SettingsCard"), Short, "the card to close after OK");
         Assert.AreEqual(40, SavedClickDrift(app), "OK saved the click drift");
 
+        // Escape with a drop-down open closes the drop-down, not Settings, and
+        // keeps the unsaved edit (vetting J-1).
+        await app.OpenSettingsAsync();
+        app.SetValue("ClickDriftField", "41");
+        app.Invoke("SettingsPageAppearance");
+        await AppDriver.WaitAsync(() => app.Find("ColorSchemeCombo") is not null, Short, "the appearance page");
+        AutomationElement scheme = app.Get("ColorSchemeCombo");
+        ((ExpandCollapsePattern)scheme.GetCurrentPattern(ExpandCollapsePattern.Pattern)).Expand();
+        await AppDriver.WaitAsync(
+            () => app.Find("ColorSchemeCombo") is { } open &&
+                ((ExpandCollapsePattern)open.GetCurrentPattern(ExpandCollapsePattern.Pattern)).Current.ExpandCollapseState == ExpandCollapseState.Expanded,
+            Short,
+            "the scheme drop-down is open");
+        await app.ChordAsync(0x1B);
+        await AppDriver.WaitAsync(
+            () =>
+            {
+                if (app.Find("ColorSchemeCombo") is not { } combo)
+                {
+                    return true; // the dialog went: the assertion below says so
+                }
+
+                return ((ExpandCollapsePattern)combo.GetCurrentPattern(ExpandCollapsePattern.Pattern)).Current.ExpandCollapseState == ExpandCollapseState.Collapsed;
+            },
+            Short,
+            "the Escape closes the drop-down");
+        Assert.IsTrue(app.IsShown("SettingsCard"), "Escape closed the drop-down, not Settings");
+        Assert.AreEqual("41", app.Value("ClickDriftField"), "the unsaved edit is kept");
+        app.Invoke("CancelSettingsButton");
+        await AppDriver.WaitAsync(() => !app.IsShown("SettingsCard"), Short, "the card to close after the drop-down leg");
+
         // Defaults fills the built-in values but writes nothing; Cancel closes
         // without saving, so the saved 40 is untouched.
         await app.OpenSettingsAsync();
