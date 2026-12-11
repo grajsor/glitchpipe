@@ -4523,9 +4523,10 @@ public sealed partial class AcceptanceTests
     /// it opens. A resize (maximising) makes the fixture's server reconnect a
     /// moment later, so the menu may open in that moment without the item
     /// (full gate 499: the VM's trace shows the menu opening ~1 s after the
-    /// maximise). The menu opens once the RDP pill says "on"; a menu without
-    /// the item is closed and opened again once the tab is back, as a user
-    /// would, and a second miss fails with what the menu had.
+    /// maximise; focus run 501: the menu listed the item, then closed before
+    /// the click). The menu opens once the RDP pill says "on"; a menu without
+    /// the item, or one that closes before the click, is opened again once the
+    /// tab is back, as a user would, and a second miss fails with what it had.
     /// </summary>
     private static async Task WaitRdpReadyAsync(AppDriver app, string what) =>
         await AppDriver.WaitAsync(
@@ -4535,20 +4536,40 @@ public sealed partial class AcceptanceTests
 
     private static async Task<IntPtr> ClickFullScreenAsync(AppDriver app)
     {
-        await WaitRdpReadyAsync(app, "Full Screen");
-        (IntPtr menu, _, string[] items) = await TabMenuAsync(app);
-        if (!items.Contains("Full Screen"))
+        string first = string.Empty;
+        for (int attempt = 1; ; attempt++)
         {
-            string first = $"[{string.Join(" | ", items)}], pill '{app.Pills()[0].Current.ItemStatus}'";
-            await CloseTabMenuAsync(app, menu);
-            await AppDriver.PauseAsync(1000); // the resize's reconnect starts a moment later: let it begin
-            await WaitRdpReadyAsync(app, "Full Screen, again");
-            (menu, _, items) = await TabMenuAsync(app);
-            Assert.IsTrue(items.Contains("Full Screen"), $"the tab menu offers Full Screen once the RDP tab is back: first {first}, then [{string.Join(" | ", items)}], pill '{app.Pills()[0].Current.ItemStatus}'");
-        }
+            await WaitRdpReadyAsync(app, attempt == 1 ? "Full Screen" : "Full Screen, again");
+            (IntPtr menu, _, string[] items) = await TabMenuAsync(app);
+            AutomationElement? item = null;
+            if (items.Contains("Full Screen"))
+            {
+                try
+                {
+                    item = await app.WaitMenuItemAsync("Full Screen", TimeSpan.FromSeconds(3));
+                }
+                catch (TimeoutException)
+                {
+                    // The menu closed under the click: the reconnect took the keyboard.
+                }
+            }
 
-        AppDriver.Click(await app.WaitMenuItemAsync("Full Screen", Short));
-        return menu;
+            if (item is not null)
+            {
+                AppDriver.Click(item);
+                return menu;
+            }
+
+            string seen = $"[{string.Join(" | ", items)}], pill '{app.Pills()[0].Current.ItemStatus}'";
+            Assert.AreEqual(1, attempt, $"the tab menu offers Full Screen once the RDP tab is back: first {first}, then {seen}");
+            first = seen;
+            if (app.TopLevelWindows().Contains(menu))
+            {
+                await CloseTabMenuAsync(app, menu);
+            }
+
+            await AppDriver.PauseAsync(1000); // the resize's reconnect starts a moment later: let it begin
+        }
     }
 
     private static async Task<(IntPtr Handle, AutomationElement Root, string[] Items)> TabMenuAsync(AppDriver app)
