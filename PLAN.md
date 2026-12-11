@@ -695,7 +695,12 @@ agent.
   Deny, or no answer within 60 s, refuses that one signature — the server's
   program sees the agent fail; `Allow for this connection` stops asking until
   the tab's connection ends. The `agent used N×` count includes refused
-  signatures, as before (2026-12-11).
+  signatures, as before. The question is asked off SSH.NET's receive thread,
+  so the connection's other channels keep running while it waits; in the
+  "every key" mode each agent channel opened while the setting is on answers
+  every request through its own connection to the agent, as the scoped mode
+  does, and with the setting off it stays a plain pass-through. A question for
+  a tab that has closed is a deny (2026-12-11).
 - `forwardAgent` and `forwardAllAgentKeys` in `sessions.json`; per session.
   The second is written only when true, so an old file loads scoped and
   round-trips unchanged. Imports map a source's forwarding to the session
@@ -1758,12 +1763,12 @@ the defaults; a bad one, as above.
   reaches the remote as `CSI Z`. A default moved away from reaches the remote
   again.
 - **Find:** `Ctrl+Shift+F` or the tab menu's `Find…` opens a bar in the
-  active tab's status row: a field, `Aa` (match case), `↑`/`↓`, a count
-  (`1 of 3` / `no match`) and `×`. Typing searches after 150 ms of quiet,
-  highlighting every match and scrolling the current one into view. The find
-  bar has a case toggle, `Aa`, after the field: off matches any case (as
-  before), on matches the exact case. Alt+C toggles it while the field has
-  the keyboard. The choice stays for that tab (2026-12-11). Enter
+  active tab's status row: a field, `Aa`, `↑`/`↓`, a count (`1 of 3` /
+  `no match`) and `×`. Typing searches after 150 ms of quiet, highlighting
+  every match and scrolling the current one into view. `Aa` matches case:
+  off finds any case, on only the exact case; Alt+C toggles it while the field
+  has the keyboard, it searches again at once, and the choice stays for that
+  tab (2026-12-11). Enter
   goes to the next older match (`forward=false`), Shift+Enter to the previous;
   a step past an end wraps. Escape or `×` calls `ClearFind` (no highlight, no
   selection) and gives the terminal the keyboard. An empty field clears the

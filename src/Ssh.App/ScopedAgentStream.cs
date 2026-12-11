@@ -9,6 +9,9 @@ namespace Ssh.App;
 /// The server's agent channel, answered only for the key this session logged
 /// in with. Frames are untrusted: a bad length, a truncated or unknown frame,
 /// or a request for another key gets a failure, never a forwarded request.
+/// <see cref="EveryKey"/> is the "every key" channel while each signature is
+/// asked about: every request goes to the agent unchanged, except a signature
+/// the user refuses.
 /// </summary>
 public sealed class ScopedAgentStream : Stream
 {
@@ -17,6 +20,7 @@ public sealed class ScopedAgentStream : Stream
     private readonly Func<byte[], Task<byte[]>> _exchange;
     private readonly Action? _signRequested;
     private readonly Func<SignQuestion, bool>? _ask;
+    private readonly bool _everyKey;
     private readonly object _gate = new();
     private readonly List<byte> _incoming = [];
     private readonly List<byte[]> _outgoing = [];
@@ -39,6 +43,27 @@ public sealed class ScopedAgentStream : Stream
         _ask = ask;
         _allowed = [.. allowed.Select(blob => blob.ToArray())];
     }
+
+    private ScopedAgentStream(Func<byte[], Task<byte[]>> exchange, Action? signRequested, Func<SignQuestion, bool> ask)
+    {
+        _exchange = exchange ?? throw new ArgumentNullException(nameof(exchange));
+        _signRequested = signRequested;
+        _ask = ask ?? throw new ArgumentNullException(nameof(ask));
+        _allowed = [];
+        _everyKey = true;
+    }
+
+    /// <summary>
+    /// The "every key" channel while the user is asked before each signature
+    /// (PLAN.md 3.10). Requests are answered off SSH.NET's receive thread, as in
+    /// the scoped mode, so a question never stalls the connection; each goes to
+    /// the agent unchanged, and a refused signature is answered with a failure
+    /// in its turn.
+    /// </summary>
+    public static ScopedAgentStream EveryKey(
+        Func<byte[], Task<byte[]>> exchange,
+        Action? signRequested,
+        Func<SignQuestion, bool> ask) => new(exchange, signRequested, ask);
 
     public override bool CanRead => true;
     public override bool CanSeek => false;
@@ -254,6 +279,12 @@ public sealed class ScopedAgentStream : Stream
             {
                 return [AgentFailure];
             }
+        }
+
+        if (_everyKey)
+        {
+            byte[] passed = _exchange(body).GetAwaiter().GetResult();
+            return passed.Length == 0 ? [AgentFailure] : passed;
         }
 
         if (body.Length == 1 && body[0] == 11)

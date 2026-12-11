@@ -1571,6 +1571,32 @@ public sealed partial class LiveTests
                     $"-o PreferredAuthentications=publickey -p {ModernPort} sshtest@127.0.0.1 'echo twice-$((3*9))'\r");
                 Assert.IsTrue(await output.WaitForAsync("twice-27", TimeSpan.FromSeconds(20)), output.Text);
                 Assert.AreEqual(2, session.AgentSignatures, "the second signature counts too");
+
+                // Asked before each signature (PLAN.md 3.10): a refusal reaches the
+                // server's ssh, which fails instead of waiting for an answer, and an
+                // allowed one signs. Read as each agent channel opens.
+                int asked = 0;
+                bool allow = false;
+                session.AsksBeforeAgentSigns = () => true;
+                session.AgentSignQuestion = _ =>
+                {
+                    asked++;
+                    return allow;
+                };
+                await WriteAsync(session,
+                    "ssh -F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null " +
+                    $"-o PreferredAuthentications=publickey -p {ModernPort} sshtest@127.0.0.1 'echo denied-$((5*5))'; echo after-$((4*4))\r");
+                Assert.IsTrue(await output.WaitForAsync("after-16", TimeSpan.FromSeconds(20)), "a refused signature ends the hop:\n" + output.Text);
+                Assert.IsFalse(output.Text.Contains("denied-25", StringComparison.Ordinal), "the refused hop never ran");
+                Assert.AreEqual(1, asked, "the refusal was asked once");
+                Assert.AreEqual(3, session.AgentSignatures, "a refused signature counts");
+                allow = true;
+                await WriteAsync(session,
+                    "ssh -F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null " +
+                    $"-o PreferredAuthentications=publickey -p {ModernPort} sshtest@127.0.0.1 'echo allowed-$((6*7))'\r");
+                Assert.IsTrue(await output.WaitForAsync("allowed-42", TimeSpan.FromSeconds(20)), output.Text);
+                Assert.AreEqual(2, asked, "the allowed signature was asked too");
+                Assert.AreEqual(4, session.AgentSignatures);
                 return output.Text;
             }
         });

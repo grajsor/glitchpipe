@@ -313,4 +313,56 @@ public sealed class ScopedAgentTests
         stream.Write(SignRequest(One));
         Assert.AreSequenceEqual(new byte[] { 5 }, ReadAnswer(stream));
     }
+
+    /// <summary>
+    /// The "every key" channel while each signature is asked about (PLAN.md
+    /// 3.10). SSH.NET's pump is already waiting in a read when the server's
+    /// request arrives, as in the real channel, so a refusal must reach that
+    /// waiting read; the question runs off the writer's thread.
+    /// </summary>
+    [TestMethod]
+    public async Task A_refused_signature_answers_failure_and_never_reaches_the_agent()
+    {
+        var sent = new List<byte[]>();
+        int counted = 0;
+        int asked = 0;
+        int writerThread = Environment.CurrentManagedThreadId;
+        int askThread = writerThread;
+        bool allow = false;
+        var stream = ScopedAgentStream.EveryKey(
+            request =>
+            {
+                sent.Add(request);
+                return Task.FromResult<byte[]>([14, 9, 9]);
+            },
+            () => counted++,
+            _ =>
+            {
+                asked++;
+                askThread = Environment.CurrentManagedThreadId;
+                return allow;
+            });
+
+        byte[] buffer = new byte[64];
+        Task<int> pending = stream.ReadAsync(buffer, 0, buffer.Length);
+        stream.Write(SignRequest(Two));
+        int read = await pending.WaitAsync(TimeSpan.FromSeconds(5)); // the waiting read gets the refusal
+        Assert.AreSequenceEqual(Frame([5]), buffer.AsSpan(0, read).ToArray(), "the five-byte failure answer");
+        Assert.AreEqual(0, sent.Count, "nothing reaches the agent");
+        Assert.AreEqual(1, counted, "the request is counted as before");
+        Assert.AreEqual(1, asked, "the question is asked once");
+        Assert.AreNotEqual(writerThread, askThread, "the question is asked off the writer's thread");
+
+        // Allowed: the request reaches the agent unchanged, any key, and so does
+        // every other request.
+        allow = true;
+        byte[] request = SignRequest(Two);
+        stream.Write(request);
+        Assert.AreSequenceEqual(new byte[] { 14, 9, 9 }, ReadAnswer(stream), "the agent's answer");
+        stream.Write(Message(11));
+        Assert.AreSequenceEqual(new byte[] { 14, 9, 9 }, ReadAnswer(stream), "a list request is passed on");
+        Assert.AreEqual(2, sent.Count, "both reached the agent");
+        Assert.AreSequenceEqual(request.AsSpan(4).ToArray(), sent[0], "the sign request unchanged");
+        Assert.AreSequenceEqual(new byte[] { 11 }, sent[1], "the list request unchanged");
+    }
 }

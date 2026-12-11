@@ -434,8 +434,14 @@ public sealed partial class Session : IAsyncDisposable
     // second question (PLAN.md 3.10).
     private int _agentSigningAllowed;
 
-    /// <summary>Asked before a forwarded agent signs; null when the setting is off (PLAN.md 3.10).</summary>
+    /// <summary>Asked before a forwarded agent signs; it says yes at once while the setting is off (PLAN.md 3.10).</summary>
     public Func<SignQuestion, bool>? AgentSignQuestion { get; set; }
+
+    /// <summary>
+    /// Whether to ask before each signature, read as each "every key" agent channel
+    /// opens: with it off that channel stays a plain pass-through on one pipe.
+    /// </summary>
+    public Func<bool> AsksBeforeAgentSigns { get; set; } = () => false;
 
     /// <summary>True once the user allowed every signature on this connection.</summary>
     public bool AgentSigningAllowed => Volatile.Read(ref _agentSigningAllowed) != 0;
@@ -2721,7 +2727,14 @@ public sealed partial class Session : IAsyncDisposable
                         client.ForwardAgent(() =>
                         {
                             _ = AgentChannels.TryOpen(
-                                () => new AgentCountStream(SshAgent.OpenPipe(), CountAgentSignature, AgentSignQuestion),
+                                // Asking blocks until the user answers: off SSH.NET's receive
+                                // thread, so the connection's other channels keep running.
+                                () => AgentSignQuestion is { } ask && AsksBeforeAgentSigns()
+                                    ? ScopedAgentStream.EveryKey(
+                                        request => SshAgent.ExchangeAsync(request, TimeSpan.FromSeconds(60)),
+                                        CountAgentSignature,
+                                        ask)
+                                    : new AgentCountStream(SshAgent.OpenPipe(), CountAgentSignature),
                                 out Stream stream);
                             return stream;
                         });
@@ -2854,184 +2867,110 @@ public sealed partial class Session : IAsyncDisposable
 /// <param name="KeyBlob">The public key blob from the request; empty when it cannot be read.</param>
 public sealed record SignQuestion(byte[] KeyBlob);
 
-/// <summary>
-/// The "all keys" forwarded agent channel (PLAN.md 3.10): each sign request
-/// (13) is counted, and with <c>ask</c> set it is asked about before it reaches
-/// the agent. A refused one never reaches it; the next read answers
-/// <c>SSH_AGENT_FAILURE</c> instead.
-/// </summary>
-internal sealed class AgentCountStream : Stream
-{
-    private static readonly byte[] Failure = [0, 0, 0, 1, 5];
 
-    private readonly Stream _inner;
-    private readonly Action _signRequested;
-    private readonly Func<SignQuestion, bool>? _ask;
-    private readonly object _gate = new();
+/// <summary>
+/// A pass-through for the "all keys" forwarded agent channel: it reads each
+/// client-to-agent frame's length and type byte and counts a signature
+/// request (13), changing nothing (PLAN.md 3.10). With the setting to ask before
+/// each signature on, the channel is a <see cref="ScopedAgentStream.EveryKey"/>
+/// instead, which asks off SSH.NET's receive thread.
+/// </summary>
+internal sealed class AgentCountStream(Stream inner, Action signRequested) : Stream
+{
     private readonly byte[] _prefix = new byte[4];
     private int _prefixHave;
-    private byte[]? _frame;
-    private int _frameFill;
-    private bool _failurePending;
-    private int _failureOffset;
+    private int _frameLength;
+    private int _remaining;
+    private bool _inBody;
 
-    public AgentCountStream(Stream inner, Action signRequested, Func<SignQuestion, bool>? ask = null)
-    {
-        _inner = inner;
-        _signRequested = signRequested;
-        _ask = ask;
-    }
+    public override bool CanRead => inner.CanRead;
+    public override bool CanSeek => inner.CanSeek;
+    public override bool CanWrite => inner.CanWrite;
+    public override long Length => inner.Length;
+    public override long Position { get => inner.Position; set => inner.Position = value; }
 
-    public override bool CanRead => _inner.CanRead;
-    public override bool CanSeek => _inner.CanSeek;
-    public override bool CanWrite => _inner.CanWrite;
-    public override long Length => _inner.Length;
-    public override long Position { get => _inner.Position; set => _inner.Position = value; }
-
-    public override void Flush() => _inner.Flush();
-    public override long Seek(long offset, SeekOrigin origin) => _inner.Seek(offset, origin);
-    public override void SetLength(long value) => _inner.SetLength(value);
-
-    public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
-
-    public override int Read(Span<byte> buffer)
-    {
-        int pending = TakeFailure(buffer);
-        return pending >= 0 ? pending : _inner.Read(buffer);
-    }
-
+    public override void Flush() => inner.Flush();
+    public override int Read(byte[] buffer, int offset, int count) => inner.Read(buffer, offset, count);
+    public override int Read(Span<byte> buffer) => inner.Read(buffer);
     public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
-        ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+        inner.ReadAsync(buffer, offset, count, cancellationToken);
+    public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
+        inner.ReadAsync(buffer, cancellationToken);
+    public override long Seek(long offset, SeekOrigin origin) => inner.Seek(offset, origin);
+    public override void SetLength(long value) => inner.SetLength(value);
 
-    public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+    public override void Write(byte[] buffer, int offset, int count)
     {
-        int pending = TakeFailure(buffer.Span);
-        return pending >= 0 ? pending : await _inner.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+        Count(new ReadOnlySpan<byte>(buffer, offset, count));
+        inner.Write(buffer, offset, count);
     }
-
-    public override void Write(byte[] buffer, int offset, int count) => Write(buffer.AsSpan(offset, count));
 
     public override void Write(ReadOnlySpan<byte> buffer)
     {
-        // The ask blocks this channel's thread (PLAN.md 3.10); the lock keeps a
-        // concurrent read from taking the failure answer first.
-        lock (_gate)
-        {
-            foreach (byte value in buffer)
-            {
-                Feed(value);
-            }
-        }
+        Count(buffer);
+        inner.Write(buffer);
     }
 
     public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
     {
-        Write(buffer, offset, count);
-        return Task.CompletedTask;
+        Count(new ReadOnlySpan<byte>(buffer, offset, count));
+        return inner.WriteAsync(buffer, offset, count, cancellationToken);
     }
 
     public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
     {
-        Write(buffer.Span);
-        return ValueTask.CompletedTask;
+        Count(buffer.Span);
+        return inner.WriteAsync(buffer, cancellationToken);
     }
 
     protected override void Dispose(bool disposing)
     {
         if (disposing)
         {
-            _inner.Dispose();
+            inner.Dispose();
         }
 
         base.Dispose(disposing);
     }
 
-    /// <summary>Copies the last refusal's five bytes out, or -1 when none is waiting.</summary>
-    private int TakeFailure(Span<byte> buffer)
+    /// <summary>Reads the 4-byte length and the type byte of each frame as it passes.</summary>
+    private void Count(ReadOnlySpan<byte> bytes)
     {
-        lock (_gate)
+        foreach (byte value in bytes)
         {
-            if (!_failurePending)
+            if (_inBody)
             {
-                return -1;
+                if (_remaining == _frameLength && value == 13)
+                {
+                    signRequested();
+                }
+
+                if (--_remaining == 0)
+                {
+                    _inBody = false;
+                    _prefixHave = 0;
+                }
+
+                continue;
             }
 
-            int count = Math.Min(buffer.Length, Failure.Length - _failureOffset);
-            Failure.AsSpan(_failureOffset, count).CopyTo(buffer);
-            _failureOffset += count;
-            if (_failureOffset == Failure.Length)
-            {
-                _failurePending = false;
-                _failureOffset = 0;
-            }
-
-            return count;
-        }
-    }
-
-    /// <summary>Collects one frame; a sign request is counted, asked about and maybe held back.</summary>
-    private void Feed(byte value)
-    {
-        if (_frame is null)
-        {
             _prefix[_prefixHave++] = value;
             if (_prefixHave < 4)
             {
-                return;
+                continue;
             }
 
             _prefixHave = 0;
             uint length = BinaryPrimitives.ReadUInt32BigEndian(_prefix);
             if (length == 0 || length > ScopedAgentStream.MaxFrame)
             {
-                // Not a frame this proxy understands: pass the four bytes on, as before.
-                _inner.Write(_prefix);
-                return;
+                continue;
             }
 
-            _frame = new byte[length + 4];
-            _prefix.CopyTo(_frame, 0);
-            _frameFill = 4;
-            return;
+            _frameLength = (int)length;
+            _remaining = _frameLength;
+            _inBody = true;
         }
-
-        _frame[_frameFill++] = value;
-        if (_frameFill == _frame.Length)
-        {
-            CompleteFrame();
-        }
-    }
-
-    private void CompleteFrame()
-    {
-        byte[] frame = _frame!;
-        _frame = null;
-        _frameFill = 0;
-        if (frame.Length > 4 && frame[4] == 13)
-        {
-            // The count is raised first, refused signatures included.
-            _signRequested();
-            if (_ask is not null && !_ask(new SignQuestion(KeyBlob(frame.AsSpan(5)))))
-            {
-                _failurePending = true;
-                _failureOffset = 0;
-                return;
-            }
-        }
-
-        _inner.Write(frame);
-    }
-
-    /// <summary>The sign request's key blob (a length-prefixed string after the type).</summary>
-    private static byte[] KeyBlob(ReadOnlySpan<byte> body)
-    {
-        if (body.Length < 4)
-        {
-            return [];
-        }
-
-        uint length = BinaryPrimitives.ReadUInt32BigEndian(body);
-        return length == 0 || length > body.Length - 4 ? [] : body.Slice(4, (int)length).ToArray();
     }
 }
 

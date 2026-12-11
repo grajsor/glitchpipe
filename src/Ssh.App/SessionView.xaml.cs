@@ -3766,6 +3766,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _delegationAsked = auth is { Kind: AuthKind.Kerberos, DelegateKerberos: true };
         var session = new Session();
         session.AgentSignQuestion = question => AskAgentSign(session, question);
+        session.AsksBeforeAgentSigns = () => AppSettings.Current.AskBeforeAgentSigns;
         _firstOutput = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         session.DataReceived += _bridge.Output;
         session.DataReceived += NoteShellFirstOutput;
@@ -7363,11 +7364,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     }
 
     /// <summary>
-    /// At most four status rebuilds a second while the server asks for
-    /// signatures; a pending rebuild reads the newest count, so the last value
-    /// is what is shown (PLAN.md 3.10).
-    /// </summary>
-    /// <summary>
     /// Asks before a forwarded signature (PLAN.md 3.10): the question is posted
     /// in this tab's card from the agent channel's thread, which waits for the
     /// answer; 60 s without one is a deny. "Allow for this connection" stops
@@ -7430,6 +7426,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         return answer.Task.Result;
     }
 
+    /// <summary>
+    /// At most four status rebuilds a second while the server asks for
+    /// signatures; a pending rebuild reads the newest count, so the last value
+    /// is what is shown (PLAN.md 3.10).
+    /// </summary>
     private void OnAgentSignatureUsed()
     {
         lock (_agentStatusGate)
