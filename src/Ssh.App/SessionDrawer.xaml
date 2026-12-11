@@ -122,13 +122,38 @@
                                Foreground="{StaticResource Dim}"
                                Margin="8,2,8,4"
                                automation:AutomationProperties.AutomationId="DrawerLayoutsSection" />
-                    <TextBox x:Name="DrawerLayoutNameField"
-                             Margin="8,0,8,6"
-                             Visibility="Collapsed"
-                             PreviewKeyDown="DrawerLayoutNameField_PreviewKeyDown"
-                             LostKeyboardFocus="DrawerLayoutNameField_LostKeyboardFocus"
-                             automation:AutomationProperties.Name="Layout name"
-                             automation:AutomationProperties.AutomationId="DrawerLayoutNameField" />
+                    <!-- The name, then Save (Rename) and Cancel: a save has a
+                         visible way out, not only Escape (PLAN.md 4.5). -->
+                    <Grid x:Name="DrawerLayoutNameRow"
+                          Margin="8,0,8,6"
+                          Visibility="Collapsed">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox x:Name="DrawerLayoutNameField"
+                                 PreviewKeyDown="DrawerLayoutNameField_PreviewKeyDown"
+                                 LostKeyboardFocus="DrawerLayoutNameField_LostKeyboardFocus"
+                                 automation:AutomationProperties.Name="Layout name"
+                                 automation:AutomationProperties.AutomationId="DrawerLayoutNameField" />
+                        <Button x:Name="DrawerLayoutSave"
+                                Grid.Column="1"
+                                Content="Save"
+                                Style="{StaticResource Button.Small}"
+                                Margin="6,0,0,0"
+                                VerticalAlignment="Center"
+                                Click="DrawerLayoutSave_Click"
+                                automation:AutomationProperties.AutomationId="DrawerLayoutSave" />
+                        <Button x:Name="DrawerLayoutNameCancel"
+                                Grid.Column="2"
+                                Content="Cancel"
+                                Style="{StaticResource Button.Small}"
+                                Margin="6,0,0,0"
+                                VerticalAlignment="Center"
+                                Click="DrawerLayoutNameCancel_Click"
+                                automation:AutomationProperties.AutomationId="DrawerLayoutNameCancel" />
+                    </Grid>
                     <!-- The layouts' own line, right under the field: their
                          questions and messages never go to the drawer's foot,
                          where a replace question went unseen (PLAN.md 4.5). -->

@@ -1373,7 +1373,7 @@ public partial class SessionDrawer : UserControl
 
         _layoutRows = rows;
         DrawerLayouts.ItemsSource = rows;
-        bool field = DrawerLayoutNameField.Visibility == Visibility.Visible;
+        bool field = DrawerLayoutNameRow.Visibility == Visibility.Visible;
         bool line = DrawerLayoutLine.Visibility == Visibility.Visible;
         DrawerLayoutsSection.Visibility = rows.Count > 0 || field || line ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -1436,7 +1436,7 @@ public partial class SessionDrawer : UserControl
     private void CancelLayoutQuestion()
     {
         ClearLayoutLine();
-        if (DrawerLayoutNameField.Visibility == Visibility.Visible)
+        if (DrawerLayoutNameRow.Visibility == Visibility.Visible)
         {
             _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () => DrawerLayoutNameField.Focus());
         }
@@ -1453,10 +1453,19 @@ public partial class SessionDrawer : UserControl
         return tab.Duplicate ? $"{name} (duplicate)" : name;
     }));
 
+    private void DrawerLayoutSave_Click(object sender, RoutedEventArgs e) => CommitLayoutName();
+
+    private void DrawerLayoutNameCancel_Click(object sender, RoutedEventArgs e)
+    {
+        HideLayoutNameField();
+        FocusTree();
+    }
+
     private void ShowLayoutNameField(string name)
     {
+        DrawerLayoutSave.Content = _renamingLayout.Length > 0 ? "Rename" : "Save";
         DrawerLayoutNameField.Text = name;
-        DrawerLayoutNameField.Visibility = Visibility.Visible;
+        DrawerLayoutNameRow.Visibility = Visibility.Visible;
         ShowLayouts();
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
         {
@@ -1468,7 +1477,7 @@ public partial class SessionDrawer : UserControl
     private void HideLayoutNameField()
     {
         DrawerLayoutNameField.Text = string.Empty;
-        DrawerLayoutNameField.Visibility = Visibility.Collapsed;
+        DrawerLayoutNameRow.Visibility = Visibility.Collapsed;
         _savingLayout = null;
         _renamingLayout = string.Empty;
         ShowLayouts();
@@ -1494,8 +1503,9 @@ public partial class SessionDrawer : UserControl
         // Cancel to keep, as the replace question says (PLAN.md 4.5).
         // A click on a layout row picks that layout (PickLayout): the field
         // stays while the keyboard goes into the list.
-        bool intoList = e.NewFocus is DependencyObject next && (ReferenceEquals(next, DrawerLayouts) || DrawerLayouts.IsAncestorOf(next));
-        if (DrawerLayoutNameField.Visibility == Visibility.Visible && !LayoutQuestionOpen && !intoList)
+        bool intoList = e.NewFocus is DependencyObject next &&
+            (ReferenceEquals(next, DrawerLayouts) || DrawerLayouts.IsAncestorOf(next) || DrawerLayoutNameRow.IsAncestorOf(next));
+        if (DrawerLayoutNameRow.Visibility == Visibility.Visible && !LayoutQuestionOpen && !intoList)
         {
             HideLayoutNameField();
         }
@@ -1675,7 +1685,7 @@ public partial class SessionDrawer : UserControl
     /// </summary>
     private bool PickLayout(LayoutRow row)
     {
-        if (DrawerLayoutNameField.Visibility != Visibility.Visible)
+        if (DrawerLayoutNameRow.Visibility != Visibility.Visible)
         {
             return false;
         }

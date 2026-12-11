@@ -1597,8 +1597,9 @@ filled-in form.
 `Arrange Tabs…` and is greyed while no open tab could be recorded (only file
 tabs or an empty form). It opens the drawer with a name field at the top of the
 drawer's `layouts` section, filled with `layout <n>` — the lowest n ≥ 1 not
-taken, case ignored — and selected. Enter saves, Escape or leaving the field
-cancels. A name is 1 to 40 characters with no control characters, trimmed; a
+taken, case ignored — and selected, with `Save` and `Cancel` beside it
+(`Rename` and `Cancel` while renaming). Enter or `Save` saves; `Cancel`, Escape
+or leaving the field cancels. A name is 1 to 40 characters with no control characters, trimmed; a
 bad name keeps the field open and shows the rule (`a layout name is 1 to 40
 characters, no control characters`). Saving under an existing name asks
 `replace the layout <name>?` with `Replace` and `Cancel` (Cancel, the default,

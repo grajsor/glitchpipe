@@ -7874,14 +7874,22 @@ public sealed partial class AcceptanceTests
         AppDriver.Click(await app.WaitMenuItemAsync("Save Layout…", Short));
         await AppDriver.WaitAsync(() => app.IsShown("DrawerLayoutNameField"), Short, "the layout name field");
         Assert.AreEqual("layout 1", app.Value("DrawerLayoutNameField"), "the suggested name");
+
+        // Cancel beside the field leaves the save: nothing is written.
+        app.Invoke("DrawerLayoutNameCancel");
+        await AppDriver.WaitAsync(() => !app.IsShown("DrawerLayoutNameField"), Short, "Cancel closes the save");
+        Assert.IsFalse(File.Exists(layoutsPath), "a cancelled save writes nothing");
+        app.Invoke("TabMenuButton");
+        AppDriver.Click(await app.WaitMenuItemAsync("Save Layout…", Short));
+        await AppDriver.WaitAsync(() => app.IsShown("DrawerLayoutNameField"), Short, "the layout name field again");
         await app.WaitFocusAsync("DrawerLayoutNameField", "the layout name field");
         app.SetValue("DrawerLayoutNameField", string.Empty);
         await app.TypeIntoFocusAsync(string.Empty, enter: true);
         Assert.AreEqual(SavedLayouts.NameRule, app.Text("DrawerLayoutMessage"), "an empty name is refused, under the field");
         Assert.IsTrue(app.IsShown("DrawerLayoutNameField"), "the field keeps the bad name");
         app.SetValue("DrawerLayoutNameField", "pair");
-        await app.TypeIntoFocusAsync(string.Empty, enter: true);
-        await AppDriver.WaitAsync(() => app.DrawerLayoutRow("pair") is not null, Short, "the pair layout");
+        app.Invoke("DrawerLayoutSave");
+        await AppDriver.WaitAsync(() => app.DrawerLayoutRow("pair") is not null, Short, "Save saves the pair layout");
 
         AutomationElement pair = app.DrawerLayoutRow("pair")!;
         AutomationElement count = pair.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "DrawerLayoutCount"))
