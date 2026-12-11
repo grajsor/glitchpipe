@@ -47,7 +47,9 @@ folder a colour and its tabs carry it, so production looks like production. A
 background tab shows when it has new output or rang its bell. **Duplicate**
 opens a second shell on the same connection, without logging in again. **Send
 Input to All Tabs** types into every server at once, and any tab can sit it
-out; **Send Command** types one of your saved commands.
+out; **Send Command** types one of your saved commands. Tabs can sit in
+**groups**: several on screen at once, side by side or stacked, arranged by
+dragging a tab onto a group's side or strip or with **Arrange Tabs…**.
 
 </td>
 </tr>
@@ -199,5 +201,5 @@ cd shh
 | [FUTURE.md](FUTURE.md) | ideas not planned yet |
 | [BENCHMARKS.md](documentation/BENCHMARKS.md) | the speed measurements |
 
-1,108 tests (868 unit and live, 223 acceptance, 17 against a real Windows
+1,112 tests (871 unit and live, 224 acceptance, 17 against a real Windows
 host) drive the real exe against a test server with SSH, RDP and Kerberos.

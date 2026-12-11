@@ -31,8 +31,8 @@ never starts (a locked desktop, where posted mouse input does not reach the
 app) is skipped (Inconclusive, with the reason). Once a drag starts, it is
 checked in full. The drags are on the "By hand" list either way.
 
-The whole suite is 1,108 tests (868 unit and live, 223 acceptance, 17 Windows
-RDP); `-Full` runs the 223 acceptance ones.
+The whole suite is 1,112 tests (871 unit and live, 224 acceptance, 17 Windows
+RDP); `-Full` runs the 224 acceptance ones.
 
 Without `SSH_ACCEPTANCE=1` they are skipped, so a plain `dotnet test` never
 opens a window. Each test gets its own `known_hosts`, `sessions.json`,
@@ -424,6 +424,18 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | Activity is signalled once per transition, for text printed on the normal screen only: a flood raises one event, alternate-screen redraws and the app's own text raise none, a chunk that switches screens counts only its normal-screen text, and a tab being watched raises nothing until it is left | `TerminalBridgeTests` (`Normal_screen_output_signals_activity_once`, `A_tab_being_watched_raises_nothing_until_it_is_left`, `Alternate_screen_output_is_not_activity`, `A_chunk_that_switches_screens_counts_only_text_on_the_normal_one`, `The_apps_own_text_is_not_activity`) |
 | A truncated title's scroll (with Windows' animation effects on or off), in a real window laid out like the pill: it survives its own layout change, lays the title out at its full drawn width, travels exactly the hidden part (Display text), and stops when the slot width changes | `TitleScrollerTests` |
 | Delivered output is not retained | `LiveTests.Delivered_output_is_not_retained_by_the_session` |
+
+### Tab groups (PLAN.md 7)
+
+| Item | Test |
+|---|---|
+| The layout's rules: splits and groups, reading order, a split left with one child, `Remove` of a last tab, the ready-made shapes, the rectangles and the 6 px gap, dividers stopping at the minimum, neighbours, drop zones, and the record's round trip (JSON, camelCase) with a missing index falling back to one strip | `TabLayoutTests.Groups_split_join_and_take_presets`, `Rectangles_neighbours_and_drop_zones`, `The_layout_round_trips_through_its_record` |
+| Keys make a group: the keyboard tab moves to a group of its own, both groups' front terminals are on screen and do not overlap, `Ctrl+Alt` with an arrow gives the other group the keyboard, the shown tab takes no new-output mark, sending to all tabs reaches every group, closing a group's last tab leaves no empty group and gives the keyboard to the next, and `Join All Tabs` puts them back in reading order | `Tabs_split_into_groups_and_join_again` |
+| A shown tab is watched: output that lands while it is the group's front, without the keyboard, raises no mark, and the output is there when it takes the keyboard | `A_background_tab_shows_new_output` |
+| A shown RDP tab keeps its login question waiting (`shown · asks`) and opens nothing; the question opens when it has the keyboard | `A_background_rdp_tab_asks_when_shown` |
+| At 900 × 520 with three groups, the top row's strips are title-bar segments and each strip brings its last pill into view with its own `‹ ›`; `+` and `▾` stay inside the window, left of the caption buttons | `Many_tabs_scroll_with_fixed_arrows` |
+| **Arrange Tabs…** arranges four open tabs into a 2 × 2 (four strips, the keyboard tab alone in the top-left) and back into one strip with the keyboard tab on | `Tabs_split_into_groups_and_join_again` |
+| The restart brings every terminal tab back: a Duplicate where it sat (`b\|a\|a\|c`, the second marked), `c` in its own group, the recorded keyboard tab, and the duplicate sharing `a`'s connection | `The_last_tabs_reopen_when_asked` |
 
 ## Against a real Windows host
 
