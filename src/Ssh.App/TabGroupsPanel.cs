@@ -16,7 +16,11 @@ public sealed class TabGroupsPanel : Panel
         "Bounds",
         typeof(Rect?),
         typeof(TabGroupsPanel),
-        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsParentArrange));
+        // Measure too, not only arrange: a child given less room than it was
+        // last measured at is arranged at its measured size and clipped, so a
+        // tab whose bounds shrink (leaving full screen, a divider, a smaller
+        // window) would keep its old size.
+        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsParentMeasure | FrameworkPropertyMetadataOptions.AffectsParentArrange));
 
     public static Rect? GetBounds(UIElement element)
     {
