@@ -146,12 +146,19 @@ public sealed partial class LiveTests
             await WriteAsync(first, SharedProbe);
             string firstPid = await EchoedNumberAsync(firstOut, "pid");
             string firstPort = await EchoedNumberAsync(firstOut, "port");
+            Assert.IsTrue(firstOut.Text.Contains("sshtest@", StringComparison.Ordinal), "the fixture's prompt is sshtest@");
             Session? second = first.OpenSharedShell(120, 40, out string? refusal);
             Assert.IsNotNull(second, refusal);
             await using (second)
             {
+                // The copy's terminal getting ready, as PrepareTerminalAsync takes in the app.
+                await Task.Delay(TimeSpan.FromSeconds(1));
                 var secondOut = new ShellCapture();
                 second.DataReceived += data => secondOut.Append(data.ToArray());
+                second.StartSharedShell();
+                Assert.IsTrue(
+                    await secondOut.WaitForAsync("sshtest@", TimeSpan.FromSeconds(10)),
+                    $"the shared shell's first prompt was lost:\n{secondOut.Text}");
                 await WriteAsync(second, SharedProbe);
                 string secondPid = await EchoedNumberAsync(secondOut, "pid");
                 string secondPort = await EchoedNumberAsync(secondOut, "port");
@@ -176,13 +183,45 @@ public sealed partial class LiveTests
     {
         RequireFixture();
         (Session first, _) = await OpenShellAsync(ModernPort, PasswordAuth());
+        int forwardPort = FreePort();
+        Assert.IsTrue(PortForward.TryParse($"L {forwardPort}:127.0.0.1:{ModernPort}", out PortForward? local), "the forward parses");
+        Assert.IsNull(first.AddForward(local), "the forward starts");
+        using (var client = new TcpClient())
+        {
+            await client.ConnectAsync(System.Net.IPAddress.Loopback, forwardPort);
+            StringAssert.StartsWith(await ReadLineAsync(client.GetStream()), "SSH-2.0-OpenSSH", "the forward listens before the close");
+        }
+
         Session? second = first.OpenSharedShell(120, 40, out string? refusal);
         Assert.IsNotNull(second, refusal);
         try
         {
             var secondOut = new ShellCapture();
             second.DataReceived += data => secondOut.Append(data.ToArray());
+            second.StartSharedShell();
             await first.DisposeAsync();
+
+            // The forward belonged to the closed tab, not to the shared connection (D-3).
+            DateTime deadline = DateTime.UtcNow + TimeSpan.FromSeconds(5);
+            bool refused = false;
+            while (DateTime.UtcNow < deadline)
+            {
+                try
+                {
+                    using var probe = new TcpClient();
+                    await probe.ConnectAsync(System.Net.IPAddress.Loopback, forwardPort);
+                }
+                catch (SocketException)
+                {
+                    refused = true;
+                    break;
+                }
+
+                await Task.Delay(50);
+            }
+
+            Assert.IsTrue(refused, "the closed tab's forward still listens");
+
             await WriteAsync(second, "echo still-ok\n");
             Assert.IsTrue(await secondOut.WaitForAsync("still-ok", TimeSpan.FromSeconds(10)), secondOut.Text);
             Assert.IsFalse(second.IsShared, "the only session left");
@@ -242,6 +281,7 @@ public sealed partial class LiveTests
         (Session first, _) = await OpenShellAsync(ModernPort, PasswordAuth());
         Session? second = first.OpenSharedShell(120, 40, out string? refusal);
         Assert.IsNotNull(second, refusal);
+        second.StartSharedShell();
         try
         {
             var firstClosed = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1523,6 +1563,7 @@ public sealed partial class LiveTests
                 {
                     var sharedOut = new ShellCapture();
                     shared.DataReceived += data => sharedOut.Append(data.ToArray());
+                    shared.StartSharedShell();
                     await WriteAsync(shared, "ssh-add -L; echo shared-$((4+5))\r");
                     Assert.IsTrue(await sharedOut.WaitForAsync("shared-9", TimeSpan.FromSeconds(15)), sharedOut.Text);
                     Assert.AreEqual(
@@ -1643,6 +1684,7 @@ public sealed partial class LiveTests
                 Assert.AreEqual(2, session.AgentSignatures, "the second scoped signature counts too");
                 Session? copy = session.OpenSharedShell(80, 24, out string? refusal);
                 Assert.IsNotNull(copy, refusal);
+                copy.StartSharedShell();
                 await using (copy)
                 {
                     Assert.AreEqual(2, copy.AgentSignatures, "a Duplicate shows its connection's count");
@@ -1778,6 +1820,7 @@ public sealed partial class LiveTests
             {
                 var sharedOut = new ShellCapture();
                 shared.DataReceived += data => sharedOut.Append(data.ToArray());
+                shared.StartSharedShell();
                 await WriteAsync(shared, "xdpyinfo >/dev/null 2>&1; echo xshared-$((4+4))\r");
                 Assert.IsTrue(await sharedOut.WaitForAsync("xshared-8", TimeSpan.FromSeconds(20)), sharedOut.Text);
                 lock (x.Setups)

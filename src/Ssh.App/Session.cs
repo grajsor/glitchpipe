@@ -243,6 +243,9 @@ public sealed partial class Session : IAsyncDisposable
     private ChangedHostKey? _changedHostKey;
     private string? _lastError;
     private CancellationTokenSource? _monitor;
+
+    /// <summary>1 once a shared shell's reader, writer and monitor have started.</summary>
+    private int _shellStarted;
     private CancellationTokenSource? _tunnelMonitor;
     private int _tunnelLostRaised;
     private int _closedRaised;
@@ -1147,6 +1150,21 @@ public sealed partial class Session : IAsyncDisposable
     }
 
     /// <summary>
+    /// Starts a shared shell's reader, writer and monitor, once. A shared shell
+    /// opened for a Duplicate waits for it until that tab has subscribed.
+    /// </summary>
+    public void StartSharedShell()
+    {
+        ShellStream? shell = _shell;
+        if (shell is null || Interlocked.Exchange(ref _shellStarted, 1) != 0)
+        {
+            return;
+        }
+
+        StartShell(shell);
+    }
+
+    /// <summary>
     /// A second shell on this session's connection (PLAN.md 3.6): its own pty
     /// and channels, no login and no jump host crossed again. Null with
     /// <paramref name="refusal"/> when the server will not open another.
@@ -1212,7 +1230,6 @@ public sealed partial class Session : IAsyncDisposable
         try
         {
             shared._shell = shared.OpenShell(client);
-            shared.StartShell(shared._shell);
             return shared;
         }
         catch (Exception ex) when (ex is SshException or SshConnectionException or SocketException or ObjectDisposedException or InvalidOperationException or IOException)
@@ -1510,6 +1527,20 @@ public sealed partial class Session : IAsyncDisposable
 
             if (_shared is { } shared)
             {
+                // A closed tab's forwards belong to the tab, not to the shared
+                // connection: stop them before the count is released (D-3).
+                List<ForwardRuntime> forwards;
+                lock (_forwardsGate)
+                {
+                    forwards = [.. _forwardRuntimes];
+                    _forwardRuntimes.Clear();
+                }
+
+                foreach (ForwardRuntime runtime in forwards)
+                {
+                    StopForward(client, runtime);
+                }
+
                 shared.Release();
             }
             else

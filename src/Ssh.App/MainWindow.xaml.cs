@@ -935,7 +935,10 @@ public partial class MainWindow : Window, ITabDragSink
     private static async Task FillDuplicateAsync(SessionView copy, SessionView original)
     {
         (SavedSession? settings, LoginReuse? reuse) = original.DuplicateSettings();
-        if (original.CanShareShell && original.TryShareShell(out _) is { } shared)
+        (Session? shared, _) = original.CanShareShell
+            ? await original.TryShareShellAsync()
+            : (null, "not connected");
+        if (shared is not null)
         {
             try
             {
@@ -4141,7 +4144,7 @@ public partial class MainWindow : Window, ITabDragSink
         (SavedSession? settings, LoginReuse? reuse) = view.DuplicateSettings();
         if (view.CanShareShell)
         {
-            Session? shared = view.TryShareShell(out string? refusal);
+            (Session? shared, string? refusal) = await view.TryShareShellAsync();
             if (shared is not null && AddTab() is { } copy)
             {
                 PlaceDuplicate(copy, view);
@@ -4151,8 +4154,9 @@ public partial class MainWindow : Window, ITabDragSink
                 }
                 catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException or TimeoutException)
                 {
-                    // TryShareShell already counted this shell and started its
-                    // reader: release it, or the connection outlives every tab (V14).
+                    // TryShareShellAsync already counted this shell; without a
+                    // reader it releases its count here, so the connection
+                    // outlives every tab only if it is forgotten (V14).
                     await shared.DisposeAsync();
                     copy.ShowSharedFailure(ex.Message);
                     view.RefreshSharedStatus();

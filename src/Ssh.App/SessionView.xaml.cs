@@ -1421,16 +1421,22 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     // shell, so a copy of a copy never logs in again (login-prompts goal 11).
     internal bool CanShareShell => !IsRdp && _connected && _session is { IsConnected: true };
 
-    internal Session? TryShareShell(out string? refusal)
+    internal async Task<(Session? Shared, string? Refusal)> TryShareShellAsync()
     {
-        refusal = null;
         if (!CanShareShell || _session is not { } session)
         {
-            refusal = "not connected";
-            return null;
+            return (null, "not connected");
         }
 
-        return session.OpenSharedShell(_columns, _rows, out refusal);
+        // Only the channel work runs off the UI thread (A-10/D-2): the members
+        // above are read here, on the UI thread.
+        uint columns = _columns;
+        uint rows = _rows;
+        return await Task.Run(() =>
+        {
+            Session? shared = session.OpenSharedShell(columns, rows, out string? refusal);
+            return (shared, refusal);
+        }).ConfigureAwait(true);
     }
 
     /// <summary>A Duplicate on the shared connection: its own terminal, no login.</summary>
@@ -1464,6 +1470,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         shared.DataReceived += NoteShellFirstOutput;
         shared.Closed += OnSessionClosed;
         shared.Backlog.Full += () => _bridge.Show("\r\n[input backlog full · some input was not sent]\r\n");
+        // The shell has waited for these subscriptions: start its reader now (A-11).
+        shared.StartSharedShell();
         _bridge.Session = shared;
         _connected = true;
         HasConnected = true;
