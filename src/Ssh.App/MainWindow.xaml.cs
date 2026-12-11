@@ -2058,6 +2058,51 @@ public partial class MainWindow : Window
 
     private void TabMenuJoin_Click(object sender, RoutedEventArgs e) => JoinAllTabs();
 
+    /// <summary>Arrange Tabs…: the layout picker under ▾ (PLAN.md 7).</summary>
+    private void TabMenuArrange_Click(object sender, RoutedEventArgs e) => OpenArrangePicker();
+
+    internal void OpenArrangePicker()
+    {
+        if (Layout.Groups.Count == 0 || Layout.Groups.Sum(group => group.Tabs.Count) == 0)
+        {
+            return;
+        }
+
+        ArrangePopup.IsOpen = true;
+    }
+
+    /// <summary>
+    /// Arranges every open tab into a ready-made shape: the tabs in reading
+    /// order, the keyboard tab first, and the picker closes.
+    /// </summary>
+    private void ApplyPreset(LayoutPreset preset)
+    {
+        ArrangePopup.IsOpen = false;
+        if (_active is null || TryGroupOf(_active) is null)
+        {
+            return;
+        }
+
+        List<IAppTab> inOrder = [.. Layout.Groups.SelectMany(group => group.Tabs)];
+        Layout.Apply(preset, inOrder, _active);
+        SelectTab(_active);
+        SyncGroups();
+        RequestStripLayout();
+        RecordTabs();
+    }
+
+    private void ArrangeOneStrip_Click(object sender, RoutedEventArgs e) => ApplyPreset(LayoutPreset.OneStrip);
+
+    private void ArrangeTwoColumns_Click(object sender, RoutedEventArgs e) => ApplyPreset(LayoutPreset.TwoColumns);
+
+    private void ArrangeThreeColumns_Click(object sender, RoutedEventArgs e) => ApplyPreset(LayoutPreset.ThreeColumns);
+
+    private void ArrangeTwoRows_Click(object sender, RoutedEventArgs e) => ApplyPreset(LayoutPreset.TwoRows);
+
+    private void ArrangeGrid_Click(object sender, RoutedEventArgs e) => ApplyPreset(LayoutPreset.Grid);
+
+    private void ArrangeBigAndTwo_Click(object sender, RoutedEventArgs e) => ApplyPreset(LayoutPreset.BigAndTwo);
+
     /// <summary>
     /// The arrow a group key takes its direction from; null for other keys.
     /// The chords are modifiers alone, as Go to tab's are (PLAN.md 5, 7).
@@ -3225,6 +3270,7 @@ public partial class MainWindow : Window
             ShowTabItem(menu, "TabMenuSendCommand", false);
             ShowTabItem(menu, "TabMenuSendInput", false);
             ShowTabItem(menu, "TabMenuJoin", false);
+            ShowTabItem(menu, "TabMenuArrange", false);
             ShowTabItem(menu, "TabMenuLeaveOut", false);
             ShowTabItem(menu, "TabMenuClose", true);
             ShowTabItem(menu, "TabMenuSeparator3", menuButton && hasTab);
@@ -3261,6 +3307,8 @@ public partial class MainWindow : Window
         // and more than one group (rule 11); with one group it is greyed.
         ShowTabItem(menu, "TabMenuJoin", tab);
         SetTabItem(menu, "TabMenuJoin", Layout.Groups.Count > 1, null);
+        ShowTabItem(menu, "TabMenuArrange", tab);
+        SetTabItem(menu, "TabMenuArrange", tab, null);
         SetTabItemCheck(menu, "TabMenuSendInput", _sendToAll);
         ShowTabItem(menu, "TabMenuLeaveOut", ssh);
         SetTabItem(menu, "TabMenuLeaveOut", sendsInput && _sendToAll, null);
@@ -3562,6 +3610,13 @@ public partial class MainWindow : Window
 
     private bool HandleAppKey(KeyEventArgs e, bool inForm)
     {
+        if (e.Key == Key.Escape && ArrangePopup.IsOpen)
+        {
+            ArrangePopup.IsOpen = false;
+            e.Handled = true;
+            return true;
+        }
+
         if (e.Key == Key.Escape && _questions.Current is not null && QuestionPopup.IsOpen)
         {
             e.Handled = true;
@@ -3684,6 +3739,7 @@ public partial class MainWindow : Window
     private static readonly KeyCommand[] MenuCommands =
     [
         KeyCommand.SelectAll,
+        KeyCommand.ArrangeTabs,
         KeyCommand.Forwards,
         KeyCommand.Files,
         KeyCommand.LogToFile,
@@ -3752,6 +3808,9 @@ public partial class MainWindow : Window
         {
             case KeyCommand.SelectAll when _active is SessionView { IsRdp: false, TerminalShowing: true } view:
                 view.SelectAllFromMenu();
+                break;
+            case KeyCommand.ArrangeTabs when _active is not null:
+                OpenArrangePicker();
                 break;
             case KeyCommand.Forwards when _active is SessionView { IsRdp: false, HasForwardsMenu: true } view:
                 OpenForwards(view);

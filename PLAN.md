@@ -1966,6 +1966,16 @@ the defaults; a bad one, as above.
     `GroupScrollLeft` and `GroupScrollRight`; dividers are `GroupDivider`. The
     tab menu's `Join All Tabs` is `TabMenuJoin`, the title bar's button
     `JoinTabsButton`. With one group the title bar is exactly as it was.
+  - **Arrange Tabs…** (`arrangeTabs`, no key; the tab menu's `Arrange Tabs…`,
+    `TabMenuArrange`) opens the layout picker under `▾`: six 44 × 30 buttons
+    drawing their shape in 1 px `Dim` lines — one strip, two columns, three
+    columns, two rows, 2 × 2, one big and two small (`ArrangeOneStrip`,
+    `ArrangeTwoColumns`, `ArrangeThreeColumns`, `ArrangeTwoRows`,
+    `ArrangeGrid`, `ArrangeBigAndTwo`, each with its tooltip and accessible
+    name). Escape closes it. Picking arranges every open tab in reading order:
+    the keyboard tab takes the first slot, the rest follow, extras go into the
+    last slot as tabs, a slot with no tab is not made, and the picker closes.
+    The keyboard stays with the same tab.
 
 - **Tab pills** show the tab title (5: the saved session's name by default),
   with a 2 × 14 vertical colour mark before everything else in the pill

@@ -1392,6 +1392,36 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual("a tab,b tab", string.Join(',', app.Pills().Select(pill => pill.Current.Name)), "the tabs join in reading order");
         Assert.IsTrue(app.Pills()[1].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal), "b keeps the keyboard");
         Assert.IsFalse(app.IsShown("JoinTabsButton"), "the join button hides with one group");
+
+        // Arrange Tabs… (PLAN.md 7): four tabs; the keyboard tab takes the first
+        // slot of the shape, and a shape with more slots than tabs is not made.
+        await app.OpenSavedInNewTabAsync("c");
+        await AppDriver.WaitAsync(() => app.Pills().Length == 3 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "c opens again");
+        await app.OpenContextMenuAsync(app.Pills()[0]);
+        AppDriver.Click(await app.WaitMenuItemAsync("Duplicate Tab", Short));
+        await AppDriver.WaitAsync(() => app.Pills().Length == 4, Short, "a fourth tab");
+        AutomationElement keyboard = app.Pills().First(pill => pill.Current.ItemStatus.StartsWith("on", StringComparison.Ordinal));
+
+        (IntPtr arrangeMenu, _, _) = await TabMenuAsync(app);
+        AppDriver.Click(await app.WaitMenuItemAsync("Arrange Tabs…", Short));
+        await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(arrangeMenu), Short, "the tab menu closes");
+        await AppDriver.WaitAsync(() => app.Find("ArrangeGrid") is not null, Short, "the arrange picker");
+        app.Invoke("ArrangeGrid");
+        await AppDriver.WaitAsync(() => app.AllStrips().Length == 4, Short, "the grid's four strips");
+        Assert.AreEqual(1, app.GroupPills(0).Length, "the keyboard tab alone in the top-left group");
+        Assert.AreEqual(4, app.Pills().Length, "every tab is in the grid");
+        Assert.IsTrue(app.Pills()[0].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal), "the keyboard tab fronts the first slot");
+        Assert.AreEqual(keyboard.Current.Name, app.Pills()[0].Current.Name, "the keyboard tab is the first slot's");
+
+        // One strip: every tab back in one strip, the keyboard tab in front.
+        (IntPtr pickerMenu, _, _) = await TabMenuAsync(app);
+        AppDriver.Click(await app.WaitMenuItemAsync("Arrange Tabs…", Short));
+        await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(pickerMenu), Short, "the tab menu closes again");
+        await AppDriver.WaitAsync(() => app.Find("ArrangeOneStrip") is not null, Short, "the picker again");
+        app.Invoke("ArrangeOneStrip");
+        await AppDriver.WaitAsync(() => app.AllStrips().Length == 1, Short, "one strip again");
+        Assert.AreEqual(4, app.Pills().Length, "the four tabs in the one strip");
+        Assert.IsTrue(app.Pills().Any(pill => pill.Current.Name == keyboard.Current.Name && pill.Current.ItemStatus.StartsWith("on", StringComparison.Ordinal)), "the keyboard tab is on");
     }
 
     [TestMethod]
@@ -4508,7 +4538,7 @@ public sealed partial class AcceptanceTests
             .Cast<AutomationElement>()
             .Select(item => item.Current.Name)];
         Assert.AreEqual(
-            "Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Log to File|Reset Screen and Scrollback|Send Command|Duplicate Tab|Edit Session…|Send Input to All Tabs|Join All Tabs|Leave This Tab Out|Close Tab",
+            "Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Log to File|Reset Screen and Scrollback|Send Command|Duplicate Tab|Edit Session…|Send Input to All Tabs|Join All Tabs|Arrange Tabs…|Leave This Tab Out|Close Tab",
             string.Join('|', items),
             "a pill's menu is the tab menu");
         int separators = root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Separator)).Count;
@@ -4552,7 +4582,7 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
 
         (IntPtr menu, AutomationElement root, string[] items) = await TabMenuAsync(app);
-        Assert.AreEqual("Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Log to File|Reset Screen and Scrollback|Send Command|Duplicate Tab|Edit Session…|Send Input to All Tabs|Join All Tabs|Leave This Tab Out|Close Tab|Settings|About", string.Join('|', items), "an SSH tab's items are the same in the same places");
+        Assert.AreEqual("Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Log to File|Reset Screen and Scrollback|Send Command|Duplicate Tab|Edit Session…|Send Input to All Tabs|Join All Tabs|Arrange Tabs…|Leave This Tab Out|Close Tab|Settings|About", string.Join('|', items), "an SSH tab's items are the same in the same places");
         Assert.IsFalse((await app.WaitMenuItemAsync("Copy", Short)).Current.IsEnabled, "Copy is greyed without a selection");
         Assert.IsFalse((await app.WaitMenuItemAsync("Leave This Tab Out", Short)).Current.IsEnabled, "leave-out is greyed while sending is off");
         string[] greyedBeforeSelection = ["Copy", "Leave This Tab Out", "Join All Tabs"];
@@ -4570,7 +4600,7 @@ public sealed partial class AcceptanceTests
         (double x, double y) = page.CellCenter("MenuCopyWord", 3);
         await page.DoubleClickAsync(x, y);
         (menu, _, items) = await TabMenuAsync(app);
-        Assert.AreEqual("Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Log to File|Reset Screen and Scrollback|Send Command|Duplicate Tab|Edit Session…|Send Input to All Tabs|Join All Tabs|Leave This Tab Out|Close Tab|Settings|About", string.Join('|', items), "a selection adds Copy");
+        Assert.AreEqual("Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Log to File|Reset Screen and Scrollback|Send Command|Duplicate Tab|Edit Session…|Send Input to All Tabs|Join All Tabs|Arrange Tabs…|Leave This Tab Out|Close Tab|Settings|About", string.Join('|', items), "a selection adds Copy");
         Assert.IsTrue((await app.WaitMenuItemAsync("Copy", Short)).Current.IsEnabled, "a selection enables Copy");
         await CloseTabMenuAsync(app, menu);
 
@@ -4612,7 +4642,7 @@ public sealed partial class AcceptanceTests
             "the RDP tab connects");
         string rdpTitle = app.PillTitle(0);
         (menu, _, items) = await TabMenuAsync(app);
-        Assert.AreEqual("Duplicate Tab|Edit Session…|Full Screen|Join All Tabs|Close Tab|Settings|About", string.Join('|', items), "an RDP tab has only the tab items");
+        Assert.AreEqual("Duplicate Tab|Edit Session…|Full Screen|Join All Tabs|Arrange Tabs…|Close Tab|Settings|About", string.Join('|', items), "an RDP tab has only the tab items");
         await CloseTabMenuAsync(app, menu);
 
         // Edit Session on the connected RDP tab: Reconnect uses the form, so
