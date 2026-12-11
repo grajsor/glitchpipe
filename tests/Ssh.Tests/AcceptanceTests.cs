@@ -3181,9 +3181,12 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Find("GroupTabStrip") is not null, Short, "the SSH tab in a group of its own");
         AppDriver.Click(app.Pills()[0]);
 
-        // The RDP tab is half the width now: its remote screen follows before
-        // the next full screen is asked for.
-        _ = await WaitForRdpSizeAsync(app, (Width, Height), TimeSpan.FromSeconds(30));
+        // Both groups' status lines are on screen now, so the RDP tab's pill
+        // says when it has the keyboard ("on", with no state word: connected).
+        await AppDriver.WaitAsync(
+            () => app.Pills()[0].Current.ItemStatus == "on",
+            TimeSpan.FromSeconds(15),
+            "the RDP tab has the keyboard, connected");
         await AppDriver.PauseAsync(300);
         ((WindowPattern)app.Window.GetCurrentPattern(WindowPattern.Pattern)).SetWindowVisualState(WindowVisualState.Maximized);
         await AppDriver.WaitAsync(
