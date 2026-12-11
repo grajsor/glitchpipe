@@ -1230,10 +1230,18 @@ public sealed partial class AcceptanceTests
             Assert.IsFalse(AppDriver.PillText(app.Pills()[other]).EndsWith("closed", StringComparison.Ordinal), $"key tab {other} retries on its own, or is back");
         }
 
+        // The key tabs come back on their own (the schedule's 5, 15, 30 s);
+        // the typed-password tabs wait for r. Then three sessions are open.
+        await AppDriver.WaitAsync(
+            () => new[] { 1, 3 }.All(other => app.Pills()[other].Current.ItemStatus is { } status &&
+                !status.Contains("retrying", StringComparison.Ordinal) && !status.Contains("closed", StringComparison.Ordinal)),
+            TimeSpan.FromSeconds(90),
+            "the key tabs reconnected on their own");
+
         // Closing the window asks once with the count; No keeps it.
         app.Close();
-        Assert.AreEqual("1 session open · close it?", await app.WaitConfirmAsync(step: "the first close"));
-        Assert.AreEqual("Close", app.Text("ConfirmYesButton"));
+        Assert.AreEqual("3 sessions open · close all?", await app.WaitConfirmAsync(step: "the first close"));
+        Assert.AreEqual("Close All", app.Text("ConfirmYesButton"));
         app.ConfirmCancel();
         await AppDriver.WaitAsync(() => !app.IsShown("ConfirmCancelButton"), Short, "the close question to go");
         Assert.IsFalse(app.HasExited);
