@@ -258,4 +258,34 @@ public sealed class TabLayoutTests
         Assert.AreEqual(1, kept.Groups.Count, "a record naming a missing tab falls back to one strip");
         AssertTabs(["a", "b"], kept.Groups[0]);
     }
+
+    [TestMethod]
+    public void A_layout_opens_beside_what_is_open()
+    {
+        // a|b open in one group; c and d were just added to it (as AddTab does), and the layout puts them in two columns.
+        TabLayout<string> layout = TabLayout<string>.FromRecord(null, ["a", "b", "c", "d"]);
+        LayoutRecord pair = new("columns", [0.5, 0.5], [new LayoutRecord(null, null, null, [0], 0), new LayoutRecord(null, null, null, [1], 1)], null, null);
+        layout.AddBeside(pair, ["c", "d"]);
+        Assert.AreEqual(3, layout.Groups.Count, "the open group and the layout's two");
+        AssertTabs(["a", "b"], layout.GroupOf("a"));
+        AssertTabs(["c"], layout.GroupOf("c"));
+        AssertTabs(["d"], layout.GroupOf("d"));
+        var rects = layout.Arrange(new Size(1000, 600));
+        Assert.AreEqual(497, rects[layout.GroupOf("a")].Width, Delta, "the open arrangement keeps the left half");
+        Assert.AreEqual(245.5, rects[layout.GroupOf("c")].Width, Delta, "the layout's columns share the right half");
+        Assert.AreEqual(rects[layout.GroupOf("c")].Right + 6, rects[layout.GroupOf("d")].Left, Delta, "d is right of c");
+        Assert.IsTrue(rects[layout.GroupOf("c")].Left > rects[layout.GroupOf("a")].Right, "the layout is right of what was open");
+
+        // Nothing else open: the layout is the whole window, as a restore makes it.
+        TabLayout<string> empty = TabLayout<string>.FromRecord(null, ["c", "d"]);
+        empty.AddBeside(pair, ["c", "d"]);
+        Assert.AreEqual(2, empty.Groups.Count, "no empty group is left behind");
+        Assert.AreEqual(497, empty.Arrange(new Size(1000, 600))[empty.GroupOf("c")].Width, Delta, "c takes the left half");
+
+        // No record: the new tabs go right, in one group.
+        TabLayout<string> loose = TabLayout<string>.FromRecord(null, ["a", "c", "d"]);
+        loose.AddBeside(null, ["c", "d"]);
+        AssertTabs(["a"], loose.GroupOf("a"));
+        AssertTabs(["c", "d"], loose.GroupOf("c"));
+    }
 }

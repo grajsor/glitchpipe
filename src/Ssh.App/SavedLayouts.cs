@@ -1,0 +1,272 @@
+using System.IO;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Ssh.App;
+
+/// <summary>
+/// A saved layout (design 2026-12-11): a name and the record the window's
+/// restore reads, as <c>layouts.json</c> keeps it.
+/// </summary>
+public sealed record SavedLayout(string Name, LastTabsFile Tabs);
+
+/// <summary>
+/// The named layouts, in <c>layouts.json</c> beside settings.json (design
+/// 2026-12-11). A layout is a copy of what <c>tabs.json</c> holds, so the
+/// restart's restore opens it. A missing, unreadable or over-size file reads as
+/// no layouts; a bad file is kept aside as <c>layouts.json.bad</c> before the
+/// next save replaces it, as <c>settings.json</c> does.
+/// </summary>
+public sealed class SavedLayouts
+{
+    /// <summary>The longest name, after trimming.</summary>
+    public const int MaxName = 40;
+
+    /// <summary>How many layouts the store keeps.</summary>
+    public const int MaxLayouts = 50;
+
+    /// <summary>What a bad name is told, word for word.</summary>
+    public const string NameRule = "a layout name is 1 to 40 characters, no control characters";
+
+    /// <summary>What a save at <see cref="MaxLayouts"/> is told, word for word.</summary>
+    public const string FullMessage = "at most 50 layouts: delete one first";
+
+    /// <summary>The biggest file read; anything larger is no layouts.</summary>
+    private const long MaxBytes = 256 * 1024;
+
+    private static readonly JsonSerializerOptions Options = new()
+    {
+        PropertyNameCaseInsensitive = true,
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        WriteIndented = true,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    };
+
+    private readonly string _path;
+
+    /// <summary>The store at <paramref name="path"/>, or at <see cref="FilePath"/> when null.</summary>
+    public SavedLayouts(string? path = null)
+    {
+        _path = Path.GetFullPath(path ?? FilePath);
+    }
+
+    /// <summary><c>layouts.json</c> in <c>settings.json</c>'s folder.</summary>
+    public static string FilePath =>
+        Path.Combine(Path.GetDirectoryName(AppSettings.FilePath) ?? AppContext.BaseDirectory, "layouts.json");
+
+    /// <summary>The saved layouts in name order, case ignored; a bad file is no layouts.</summary>
+    public IReadOnlyList<SavedLayout> Read() => ReadOrNull() ?? [];
+
+    /// <summary>True when a layout named <paramref name="name"/> is saved, case ignored.</summary>
+    public bool Contains(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        return ReadOrNull()?.Any(layout => Same(layout.Name, name)) == true;
+    }
+
+    /// <summary>The lowest <c>layout &lt;n&gt;</c> (n ≥ 1) that is not taken, case ignored.</summary>
+    public string NextName()
+    {
+        HashSet<string> taken = new(StringComparer.OrdinalIgnoreCase);
+        foreach (SavedLayout layout in ReadOrNull() ?? [])
+        {
+            taken.Add(layout.Name);
+        }
+
+        for (int n = 1; ; n++)
+        {
+            string name = $"layout {n}";
+            if (!taken.Contains(name))
+            {
+                return name;
+            }
+        }
+    }
+
+    /// <summary>What is wrong with a name, or null; the name is trimmed first.</summary>
+    public static string? NameError(string name)
+    {
+        string trimmed = name?.Trim() ?? string.Empty;
+        if (trimmed.Length == 0 || trimmed.Length > MaxName || trimmed.Any(char.IsControl))
+        {
+            return NameRule;
+        }
+
+        return null;
+    }
+
+    /// <summary>Saves a layout, replacing a same-named one, case ignored.</summary>
+    public void Save(SavedLayout layout)
+    {
+        ArgumentNullException.ThrowIfNull(layout);
+        if (NameError(layout.Name) is { } error)
+        {
+            throw new ArgumentException(error);
+        }
+
+        List<SavedLayout> layouts = ReadOrNull() ?? KeepBadFileAside();
+        string name = layout.Name.Trim();
+        int existing = layouts.FindIndex(saved => Same(saved.Name, name));
+        if (existing >= 0)
+        {
+            layouts[existing] = layout with { Name = name };
+        }
+        else
+        {
+            if (layouts.Count >= MaxLayouts)
+            {
+                throw new InvalidOperationException(FullMessage);
+            }
+
+            layouts.Add(layout with { Name = name });
+        }
+
+        Write(layouts);
+    }
+
+    /// <summary>
+    /// Gives a layout a new name under the save's rules; renaming onto another
+    /// saved name is refused.
+    /// </summary>
+    public void Rename(string from, string to)
+    {
+        ArgumentNullException.ThrowIfNull(from);
+        ArgumentNullException.ThrowIfNull(to);
+        if (NameError(to) is { } error)
+        {
+            throw new ArgumentException(error);
+        }
+
+        List<SavedLayout> layouts = ReadOrNull() ?? KeepBadFileAside();
+        int existing = layouts.FindIndex(saved => Same(saved.Name, from));
+        if (existing < 0)
+        {
+            return;
+        }
+
+        string name = to.Trim();
+        if (layouts.Any(saved => !Same(saved.Name, from) && Same(saved.Name, name)))
+        {
+            throw new ArgumentException($"a layout named {name} exists");
+        }
+
+        layouts[existing] = layouts[existing] with { Name = name };
+        Write(layouts);
+    }
+
+    /// <summary>Deletes the layout named <paramref name="name"/>, case ignored.</summary>
+    public void Delete(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        List<SavedLayout> layouts = ReadOrNull() ?? [];
+        int count = layouts.RemoveAll(saved => Same(saved.Name, name));
+        if (count > 0)
+        {
+            Write(layouts);
+        }
+    }
+
+    private static bool Same(string one, string other) => string.Equals(one.Trim(), other.Trim(), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The layouts, in name order; null when the file is too big or does not parse.</summary>
+    private List<SavedLayout>? ReadOrNull()
+    {
+        try
+        {
+            if (!File.Exists(_path))
+            {
+                return [];
+            }
+
+            if (new FileInfo(_path).Length > MaxBytes)
+            {
+                return null;
+            }
+
+            if (JsonSerializer.Deserialize<LayoutFile>(File.ReadAllText(_path), Options) is not { } file)
+            {
+                return [];
+            }
+
+            List<SavedLayout> layouts = [];
+            foreach (LayoutEntry entry in file.Layouts ?? [])
+            {
+                string name = entry.Name?.Trim() ?? string.Empty;
+                if (name.Length == 0)
+                {
+                    continue;
+                }
+
+                layouts.Add(new SavedLayout(name, LastTabs.FromEntries(entry.Tabs, entry.Layout, entry.Keyboard)));
+            }
+
+            layouts.Sort((one, other) => StringComparer.OrdinalIgnoreCase.Compare(one.Name, other.Name));
+            return layouts;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The bad file is kept beside the new one; a fresh store has nothing to keep.</summary>
+    private List<SavedLayout> KeepBadFileAside()
+    {
+        try
+        {
+            if (File.Exists(_path))
+            {
+                File.Copy(_path, _path + ".bad", overwrite: true);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Losing the bad copy never blocks a save.
+        }
+
+        return [];
+    }
+
+    /// <summary>Writes every layout; a write failure never breaks the app.</summary>
+    private void Write(List<SavedLayout> layouts)
+    {
+        var file = new LayoutFile
+        {
+            Layouts =
+            [
+                .. layouts.Select(layout => new LayoutEntry
+                {
+                    Name = layout.Name,
+                    Tabs = LastTabs.ToEntries(layout.Tabs.Tabs),
+                    Layout = layout.Tabs.Layout,
+                    Keyboard = layout.Tabs.Keyboard,
+                }),
+            ],
+        };
+        try
+        {
+            SafeFile.WriteAllText(_path, JsonSerializer.Serialize(file, Options));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
+    private sealed class LayoutFile
+    {
+        public int Version { get; init; } = 1;
+
+        public List<LayoutEntry>? Layouts { get; init; }
+    }
+
+    private sealed class LayoutEntry
+    {
+        public string? Name { get; init; }
+
+        public List<LastTabs.TabEntry>? Tabs { get; init; }
+
+        public LayoutRecord? Layout { get; init; }
+
+        public int? Keyboard { get; init; }
+    }
+}

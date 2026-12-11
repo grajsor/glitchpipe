@@ -655,6 +655,41 @@ public sealed class TabLayout<TTab> where TTab : class
     }
 #pragma warning restore CA1000
 
+    /// <summary>
+    /// Graft a saved layout beside what is open (design 2026-12-11): its tabs
+    /// leave whatever group holds them, the record's tree is built over them,
+    /// and that tree becomes the right half of a new side-by-side split. With
+    /// nothing open left, it becomes the whole window, as a restore makes it.
+    /// </summary>
+    public void AddBeside(LayoutRecord? record, IReadOnlyList<TTab?> tabsByIndex)
+    {
+        ArgumentNullException.ThrowIfNull(tabsByIndex);
+        foreach (TTab? tab in tabsByIndex)
+        {
+            if (tab is not null && FindGroup(tab) is not null)
+            {
+                Remove(tab);
+            }
+        }
+
+        TabLayout<TTab> beside = FromRecord(record, tabsByIndex);
+        if (_groups.All(group => group.Tabs.Count == 0))
+        {
+            _root = beside._root;
+        }
+        else
+        {
+            SplitNode root = new(SplitDirection.Columns);
+            root.Children.Add(_root);
+            root.Children.Add(beside._root);
+            root.Sizes.Add(0.5);
+            root.Sizes.Add(0.5);
+            _root = root;
+        }
+
+        Rebuild();
+    }
+
     private void Fill(IReadOnlyList<TTab?> tabsByIndex)
     {
         TabGroup<TTab> group = new();
