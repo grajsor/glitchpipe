@@ -8,6 +8,8 @@ namespace Ssh.Tests;
 [TestClass]
 public sealed class AppSettingsTests
 {
+    private static readonly int[] DefaultReconnectDelays = [5, 15, 30, 60];
+
     [TestMethod]
     [DataRow(@"C:\x\font.ttf")]
     [DataRow("file:///x")]
@@ -154,6 +156,9 @@ public sealed class AppSettingsTests
                 LogTimestamps = true,
                 ReopenTabs = true,
                 LogKeepDays = 30,
+                ReconnectAutomatically = false,
+                ReconnectDelaysSeconds = new DelayList([2, 4]),
+                ReconnectGiveUpMinutes = 0,
                 Keys = new KeyList { ["closeTab"] = "Ctrl+Shift+Q" },
             };
             AppSettings.Save(chosen);
@@ -189,6 +194,11 @@ public sealed class AppSettingsTests
                 Assert.AreEqual("log folder: contains a character Windows cannot use", folderError, bad);
             }
 
+            Assert.IsFalse(AppSettings.TryValidate(new AppSettings { ReconnectDelaysSeconds = new DelayList([0]) }, out string delaysError), "a zero delay is refused");
+            Assert.AreEqual(ReconnectSchedule.DelaysRule, delaysError, "the delays rule");
+            Assert.IsFalse(AppSettings.TryValidate(new AppSettings { ReconnectGiveUpMinutes = -1 }, out string giveUpError), "a negative give-up time is refused");
+            Assert.AreEqual(ReconnectSchedule.GiveUpRule, giveUpError, "the give-up rule");
+
             File.WriteAllText(path, """{ "keys": { "closeTab": "Ctrl+Shift+T" }, "terminalFont": "Consolas" }""");
             AppSettings clash = AppSettings.Load();
             Assert.AreEqual("Consolas", clash.TerminalFont, "a key clash keeps the rest of the file");
@@ -216,6 +226,14 @@ public sealed class AppSettingsTests
                 $"{name}: terminalFontSize, keepAliveSeconds not read · their defaults are in use · the file is kept as {badName}",
                 AppSettings.LoadNotice,
                 "the start names both, the unreadable one first");
+
+            File.WriteAllText(path, """{ "reconnectDelaysSeconds": [0], "reconnectGiveUpMinutes": 5000, "terminalFont": "Consolas" }""");
+            AppSettings reconnect = AppSettings.Load();
+            CollectionAssert.AreEqual(DefaultReconnectDelays, reconnect.ReconnectDelaysSeconds, "a refused delays list reads as the default");
+            Assert.AreEqual(10, reconnect.ReconnectGiveUpMinutes, "a refused give-up time reads as the default");
+            Assert.AreEqual("Consolas", reconnect.TerminalFont, "the rest of the file stays");
+            StringAssert.Contains(AppSettings.LoadNotice, "reconnectDelaysSeconds", "the notice names the delays");
+            StringAssert.Contains(AppSettings.LoadNotice, "reconnectGiveUpMinutes", "the notice names the give-up time");
 
             File.WriteAllText(path, "{ \"commands\": \"a = one\\nb = bad\\tvalue\", \"terminalFont\": \"Consolas\" }");
             Assert.AreEqual(new AppSettings { TerminalFont = "Consolas" }, AppSettings.Load(), "a refused commands value is empty and the rest stays");

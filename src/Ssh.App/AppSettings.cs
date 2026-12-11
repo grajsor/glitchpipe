@@ -69,6 +69,15 @@ public sealed record AppSettings
     /// <summary>Compression for sessions that say default (PLAN.md 5: off).</summary>
     public bool Compression { get; init; }
 
+    /// <summary>Retry a lost SSH connection on its own (PLAN.md 3.7); on by default.</summary>
+    public bool ReconnectAutomatically { get; init; } = true;
+
+    /// <summary>The retry delays in seconds, in order; the last repeats (PLAN.md 3.7).</summary>
+    public DelayList ReconnectDelaysSeconds { get; init; } = new(ReconnectSchedule.DefaultDelays);
+
+    /// <summary>Minutes before a lost connection gives up retrying; 0 is never (PLAN.md 3.7).</summary>
+    public int ReconnectGiveUpMinutes { get; init; } = ReconnectSchedule.DefaultGiveUpMinutes;
+
     /// <summary>A program that wakes a host (PLAN.md 3.14); empty sends the packet on this network.</summary>
     public string WakeProgram { get; init; } = string.Empty;
 
@@ -339,6 +348,14 @@ public sealed record AppSettings
         read = Fix(read.TabFont is null || !IsFontName(read.TabFont), "tabFont", s => s with { TabFont = defaults.TabFont });
         read = Fix(read.TerminalFontSize is < MinFontSize or > MaxFontSize, "terminalFontSize", s => s with { TerminalFontSize = defaults.TerminalFontSize });
         read = Fix(read.KeepAliveSeconds is < 0 or > MaxKeepAlive, "keepAliveSeconds", s => s with { KeepAliveSeconds = defaults.KeepAliveSeconds });
+        read = Fix(
+            read.ReconnectDelaysSeconds is null || BadReconnectDelays(read.ReconnectDelaysSeconds),
+            "reconnectDelaysSeconds",
+            s => s with { ReconnectDelaysSeconds = new DelayList(ReconnectSchedule.DefaultDelays) });
+        read = Fix(
+            read.ReconnectGiveUpMinutes is < 0 or > ReconnectSchedule.MaxGiveUpMinutes,
+            "reconnectGiveUpMinutes",
+            s => s with { ReconnectGiveUpMinutes = defaults.ReconnectGiveUpMinutes });
         read = Fix(read.ScrollbackLines < MinScrollbackLines, "scrollbackLines", s => s with { ScrollbackLines = defaults.ScrollbackLines });
         read = Fix(
             read.WordDelimiters is null || read.WordDelimiters.Length > MaxWordDelimiters || read.WordDelimiters.Any(char.IsControl),
@@ -437,6 +454,11 @@ public sealed record AppSettings
         return KeyMap.Problem(changed);
     }
 
+    /// <summary>True when the delays list is outside the retry field's rule (PLAN.md 3.7).</summary>
+    private static bool BadReconnectDelays(DelayList delays) =>
+        delays.Count is < 1 or > ReconnectSchedule.MaxDelays ||
+        delays.Any(seconds => seconds is < 1 or > ReconnectSchedule.MaxDelaySeconds);
+
     public static bool TryValidate(AppSettings settings, out string error)
     {
         ArgumentNullException.ThrowIfNull(settings);
@@ -455,6 +477,18 @@ public sealed record AppSettings
         if (settings.KeepAliveSeconds is < 0 or > MaxKeepAlive)
         {
             error = $"keepalive must be 0–{MaxKeepAlive} seconds";
+            return false;
+        }
+
+        if (settings.ReconnectDelaysSeconds is null || BadReconnectDelays(settings.ReconnectDelaysSeconds))
+        {
+            error = ReconnectSchedule.DelaysRule;
+            return false;
+        }
+
+        if (settings.ReconnectGiveUpMinutes is < 0 or > ReconnectSchedule.MaxGiveUpMinutes)
+        {
+            error = ReconnectSchedule.GiveUpRule;
             return false;
         }
 
@@ -750,6 +784,38 @@ public sealed class NeverOfferList : List<string>, IEquatable<NeverOfferList>
         foreach (string target in this)
         {
             hash.Add(target, StringComparer.Ordinal);
+        }
+
+        return hash.ToHashCode();
+    }
+}
+
+/// <summary>
+/// The auto-reconnect delays, in seconds, with value equality so an
+/// <see cref="AppSettings"/> round trip through the file compares equal to the
+/// settings that were saved (an <c>int[]</c> would compare by reference).
+/// </summary>
+public sealed class DelayList : List<int>, IEquatable<DelayList>
+{
+    public DelayList()
+    {
+    }
+
+    public DelayList(IEnumerable<int> seconds)
+        : base(seconds)
+    {
+    }
+
+    public bool Equals(DelayList? other) => other is not null && Count == other.Count && this.SequenceEqual(other);
+
+    public override bool Equals(object? obj) => obj is DelayList other && Equals(other);
+
+    public override int GetHashCode()
+    {
+        var hash = new HashCode();
+        foreach (int seconds in this)
+        {
+            hash.Add(seconds);
         }
 
         return hash.ToHashCode();
