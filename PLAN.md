@@ -646,8 +646,9 @@ agent.
 - **Scoped by default:** the server sees only the public key that completed
   this session's authentication, and only while the local agent holds it.
   Password, keyboard-interactive and Kerberos sessions have no session key,
-  so the forwarded agent is empty. `every key in the agent` (below the
-  `forward agent` checkbox, enabled with it) restores full forwarding; root
+  so the forwarded agent is empty. `every key in the agent` (one box in under
+  the `forward agent` checkbox, greyed while it is off and keeping its value)
+  restores full forwarding; root
   on the server can then sign with every key you hold while the session
   lasts, so it is a deliberate per-session choice.
 - `ScopedAgentStream` parses the server's `auth-agent@openssh.com` channel:
@@ -682,8 +683,8 @@ agent.
   changes nothing. The status line is rebuilt at most four times a second
   however fast the count rises, and the last value is always shown.
 - **A global switch:** Settings' `Allow agent forwarding`, off by default, is
-  required before any session forwards. With it off the form's `forward agent`
-  and `every key in the agent` are disabled and keep their saved values, with
+  required before any session forwards. With it off the form hides `forward
+  agent` and `every key in the agent` (they keep their saved values) and shows
   `agent forwarding is off in Settings`; a session whose own option is on
   says `agent forwarding off in settings` in `Warn` and never asks the server.
   The scope applies only when both the switch and the session option are on.

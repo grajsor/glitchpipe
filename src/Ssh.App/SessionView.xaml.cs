@@ -7486,16 +7486,16 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return;
         }
 
-        // Hidden, never greyed (UI redo design 3): what does not apply is not shown.
+        // Settings forbids forwarding: both boxes hidden, the note says why.
+        // Allowed: every key sits under forward agent, greyed while it is off
+        // and keeping its value; a save stores it only with forward agent on
+        // (DESIGNGUIDE 11).
         bool global = AppSettings.Current.AgentForwarding;
         bool on = ForwardAgentCheck.IsChecked == true;
         ForwardAgentCheck.Visibility = global ? Visibility.Visible : Visibility.Collapsed;
-        AgentAllKeysCheck.Visibility = global && on ? Visibility.Visible : Visibility.Collapsed;
+        AgentAllKeysCheck.Visibility = global ? Visibility.Visible : Visibility.Collapsed;
+        AgentAllKeysCheck.IsEnabled = on;
         AgentForwardingNote.Visibility = global ? Visibility.Collapsed : Visibility.Visible;
-        if (!on)
-        {
-            AgentAllKeysCheck.IsChecked = false;
-        }
     }
 
     /// <summary>The host in the target field, as the sentences name the server.</summary>

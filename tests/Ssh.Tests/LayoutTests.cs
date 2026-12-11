@@ -691,7 +691,7 @@ public sealed class LayoutTests
     }
 
     [TestMethod]
-    public async Task Agent_options_are_hidden_not_disabled()
+    public async Task Agent_options_hide_with_the_switch_and_grey_under_forward_agent()
     {
         await using AppDriver app = await StartAsync();
         await EditWithAdvancedAsync(app, "WinCI-PF");
@@ -714,12 +714,13 @@ public sealed class LayoutTests
 
         await EditWithAdvancedAsync(app, "WinCI-PF");
         await AppDriver.WaitAsync(() => app.Find("ForwardAgentCheck") is not null, Short, "forward agent shown once Settings allows it");
-        Assert.IsNull(app.Find("AgentAllKeysCheck"), "every key waits for forward agent");
+        await AppDriver.WaitAsync(() => app.Find("AgentAllKeysCheck") is not null, Short, "every key shown under forward agent");
+        Assert.IsFalse(app.Get("AgentAllKeysCheck").Current.IsEnabled, "every key is greyed while forward agent is off");
         Assert.IsNull(app.Find("AgentForwardingNote"), "the note goes with the switch on");
         AssertStartsAtValueEdge(app, "ForwardAgentCheck");
 
         ((TogglePattern)app.Get("ForwardAgentCheck").GetCurrentPattern(TogglePattern.Pattern)).Toggle();
-        await AppDriver.WaitAsync(() => app.Find("AgentAllKeysCheck") is not null, Short, "every key shown under forward agent");
+        await AppDriver.WaitAsync(() => app.Get("AgentAllKeysCheck").Current.IsEnabled, Short, "every key usable once forward agent is on");
         double indent = (Bounds(app, "AgentAllKeysCheck").Left - Bounds(app, "ForwardAgentCheck").Left) / Scale(app);
         Assert.AreEqual(20, indent, 1, "every key sits one box in, under forward agent");
 

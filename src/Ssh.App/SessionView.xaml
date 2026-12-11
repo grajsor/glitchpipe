@@ -473,7 +473,7 @@
                                                   Checked="ForwardAgent_Changed"
                                                   Unchecked="ForwardAgent_Changed"
                                                   automation:AutomationProperties.AutomationId="ForwardAgentCheck" />
-                                        <!-- Under forward agent, one box in (20); shown only while it is on. -->
+                                        <!-- Under forward agent, one box in (20); greyed while it is off (DESIGNGUIDE 11). -->
                                         <CheckBox x:Name="AgentAllKeysCheck"
                                                   Style="{StaticResource FormCheck}"
                                                   Margin="164,2,0,2"

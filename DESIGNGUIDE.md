@@ -63,9 +63,12 @@ else is a thin frame around it.
     remain the platform's.
 11. **Hidden when it never applies, greyed when it can't act now.** A form row
     that does not apply is hidden: the password row for key auth, the key row
-    for password and Kerberos, `every key in the agent` until `forward agent`
-    is on, and both agent boxes while Settings forbids agent forwarding (one
-    `Dim` note says why). A menu keeps its items in place: one that applies to
+    for password and Kerberos, and both agent boxes while Settings forbids agent
+    forwarding (one `Dim` note says why). **A toggle that depends on another
+    toggle on the same page sits one box in (20 px) under it and is greyed while
+    that one is off, keeping its value**: `every key in the agent` under
+    `forward agent`, `ask before each signature` under `allow agent forwarding`
+    (the user, 2026-12-11). A menu keeps its items in place: one that applies to
     the tab's kind but can't be used right now (Paste on an ended tab) is shown
     greyed, so the menu never changes shape (section 6, Menus).
 
@@ -1253,8 +1256,9 @@ measures it (the user, 2026-12-10).
   the form, and no field runs under the scroll bar.
 - **`The_form_is_a_dialog_over_the_window`**, **`A_new_tab_opens_the_drawer_as_a_launcher`**,
   **`The_form_lists_its_forwards`** — the dialog is the form's only home and behaves as one.
-- **`Agent_options_are_hidden_not_disabled`** — the agent boxes appear only when
-  they apply, and one box in under `forward agent`.
+- **`Agent_options_hide_with_the_switch_and_grey_under_forward_agent`** — the
+  agent boxes are hidden while Settings forbids forwarding; `every key` sits one
+  box in under `forward agent`, greyed while it is off.
 - **`The_form_lists_its_forwards`**, **`Edit_forwards_opens_the_editor_in_the_dialog`**,
   **`The_forwards_editor_keeps_its_buttons_at_the_smallest_window`** — the list,
   the one editor and its edge at both sizes.
