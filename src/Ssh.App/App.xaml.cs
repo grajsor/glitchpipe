@@ -16,6 +16,20 @@ public partial class App : Application, IDisposable
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
     private static extern int SetCurrentProcessExplicitAppUserModelID(string appId);
 
+    /// <summary>
+    /// Windows is ending the session (logoff, restart): close as a confirmed
+    /// close does, so the close question asks nothing, tabs are recorded, the
+    /// window is saved and every tab is disposed (B-1).
+    /// </summary>
+    protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
+    {
+        base.OnSessionEnding(e);
+        if (MainWindow is Ssh.App.MainWindow window)
+        {
+            window.CloseForSessionEnd();
+        }
+    }
+
     protected override void OnStartup(StartupEventArgs e)
     {
         StartupTrace.Mark("on-startup");

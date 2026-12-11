@@ -3135,6 +3135,42 @@ internal sealed class AppDriver : IAsyncDisposable
         return (privateBytes ? _process.PrivateMemorySize64 : _process.WorkingSet64) / (1024.0 * 1024.0);
     }
 
+    /// <summary>
+    /// Ends the Windows session the way logoff does: WM_QUERYENDSESSION and
+    /// WM_ENDSESSION to every top-level window of the app's process (B-1), then
+    /// waits for the process to exit. Sent messages only; the locked desktop
+    /// needs it.
+    /// </summary>
+    public async Task EndWindowsSessionAsync()
+    {
+        const uint wmQueryEndSession = 0x0011;
+        const uint wmEndSession = 0x0016;
+        nint logoff = unchecked((nint)0x80000000); // ENDSESSION_LOGOFF
+        _ = EnumWindows(
+            (hwnd, unused) =>
+            {
+                _ = unused;
+                _ = GetWindowThreadProcessId(hwnd, out uint process);
+                if (process == _process.Id)
+                {
+                    _ = SendMessageTimeout(hwnd, wmQueryEndSession, 0, logoff, SmtoBlock | SmtoAbortIfHung, 5_000, out _);
+                    _ = SendMessageTimeout(hwnd, wmEndSession, (nint)1, logoff, SmtoBlock | SmtoAbortIfHung, 5_000, out _);
+                }
+
+                return true;
+            },
+            IntPtr.Zero);
+
+        try
+        {
+            await _process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        }
+        catch (TimeoutException)
+        {
+            Assert.Fail("the app did not exit at logoff");
+        }
+    }
+
     public async ValueTask DisposeAsync()
     {
         long began = Stopwatch.GetTimestamp();

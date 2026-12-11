@@ -30,6 +30,7 @@ public sealed class SessionLog : IDisposable
     private bool _stopped;
     private bool _failed;
     private bool _lineEnded = true;
+    private bool _flushArmed;
 
     private SessionLog(string folder, string name, string header, bool timestamps, long maxBytes)
     {
@@ -90,7 +91,7 @@ public sealed class SessionLog : IDisposable
                 }
                 else
                 {
-                    _flush.Change(1000, Timeout.Infinite);
+                    ArmFlush();
                 }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -159,7 +160,7 @@ public sealed class SessionLog : IDisposable
             _writer.Flush();
             _bytes = 0;
             _lineEnded = true;
-            _flush.Change(1000, Timeout.Infinite);
+            ArmFlush();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -170,10 +171,26 @@ public sealed class SessionLog : IDisposable
     private static FileStream Open(string path) =>
         new(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read, BufferSize, FileOptions.SequentialScan);
 
+    /// <summary>
+    /// Arms the 1 s flush unless it is already armed: output that keeps coming
+    /// must not push the deadline back, or the file never sees it (I-2).
+    /// </summary>
+    private void ArmFlush()
+    {
+        if (_flushArmed)
+        {
+            return;
+        }
+
+        _flushArmed = true;
+        _flush.Change(1000, Timeout.Infinite);
+    }
+
     private void FlushQuietly()
     {
         lock (_gate)
         {
+            _flushArmed = false;
             if (_stopped)
             {
                 return;

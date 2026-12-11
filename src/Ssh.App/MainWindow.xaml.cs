@@ -4552,6 +4552,16 @@ public partial class MainWindow : Window, ITabDragSink
         }
     }
 
+    /// <summary>
+    /// Windows is ending the session: close as a confirmed close does, so the
+    /// close question asks nothing and the whole close runs (B-1).
+    /// </summary>
+    public void CloseForSessionEnd()
+    {
+        _closeConfirmed = true;
+        Close();
+    }
+
     private void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
         CloseDrawer();

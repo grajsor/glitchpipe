@@ -7723,6 +7723,14 @@ public sealed partial class AcceptanceTests
         await page.RunAsync("printf 'log-%s\\n' $((6*7)); printf '\\033[31mred\\033[0m\\n'");
         await page.WaitForAsync("log-42");
 
+        // Output that keeps coming reaches the file every second (vetting I-2):
+        // 20 lines, 4 a second, so the loop runs 5 s.
+        await page.RunAsync("for i in $(seq 1 20); do echo tick-$i; sleep 0.25; done");
+        await page.WaitForAsync("tick-4");
+        await AppDriver.WaitAsync(() => ReadLog(files[0]).Contains("tick-4", StringComparison.Ordinal), TimeSpan.FromMilliseconds(2500), "the log reaches the disk while output keeps coming");
+        Assert.IsFalse(page.Text().Contains("tick-20", StringComparison.Ordinal), "the output was still coming when the file had it");
+        await page.WaitForAsync("tick-20");
+
         await app.OpenContextMenuAsync(app.Pills()[0]);
         AutomationElement logItem = await app.WaitMenuItemAsync("Log to File", Short);
         Assert.AreEqual(
@@ -7773,6 +7781,28 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual(ToggleState.Off, ToggleOf(app, "LogCheck"), "the form's log box is unticked");
         app.SelectCombo("ProtocolCombo", "rdp");
         await AppDriver.WaitAsync(() => !app.IsShown("LogCheck"), Short, "no log box for rdp");
+
+        // Logoff closes like a confirmed close (vetting B-1): the running log
+        // gets its stop line and the window is saved, instead of the close
+        // being cancelled and every tab left running.
+        app.Invoke("CancelDialogButton");
+        await AppDriver.WaitAsync(() => !app.IsShown("ConnectDialog"), Short, "the edit form closed");
+        AppDriver.Click(app.Pills()[0]);
+        await AppDriver.WaitAsync(() => app.Pills()[0].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal), Short, "the logged tab is active");
+        await app.OpenContextMenuAsync(app.Pills()[0]);
+        AppDriver.Click(await app.WaitMenuItemAsync("Log to File", Short));
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").Contains(" · logging", StringComparison.Ordinal), Short, "logging on before logoff");
+        DateTime began = DateTime.Now;
+        await app.EndWindowsSessionAsync();
+        string lastLine = Directory.GetFiles(logs, "logged-*.log")
+            .OrderByDescending(File.GetLastWriteTime)
+            .Select(ReadLog)
+            .Select(text => text.Split('\n').Last(line => line.Length > 0))
+            .First();
+        StringAssert.StartsWith(lastLine, "== stopped ", "logoff wrote the log's stop line");
+        string windowPath = Path.Combine(_directory, "window.json");
+        Assert.IsTrue(File.Exists(windowPath), "logoff saved the window");
+        Assert.IsTrue(File.GetLastWriteTime(windowPath) >= began, "logoff saved the window");
 
         // The app keeps the file open with write access; a reader must share it.
         static string ReadLog(string path)

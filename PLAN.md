@@ -2642,6 +2642,10 @@ seam that fails on purpose one second after the window appears. Crash reports
 older than 30 days are moved to the Recycle Bin at start, after the crash
 notice has read them (2026-12-11).
 
+A Windows logoff or restart closes the app as a confirmed close does: no close
+question, tabs are recorded, `window.json` is saved, and every tab is disposed,
+so a running log gets its stop line. The session end is not cancelled.
+
 The `SSH_*` test variables (`SSH_KNOWN_HOSTS`, `SSH_SESSIONS`, `SSH_SETTINGS`,
 `SSH_RECENT`, `SSH_CONFIG`, `SSH_KEY_DIR`, `SSH_WINDOW`, `SSH_CRASH_DIR`,
 `SSH_CREDENTIAL_PREFIX`, `SSH_AUTH_SOCK`, `SSH_SECURECRT_CONFIG`,
