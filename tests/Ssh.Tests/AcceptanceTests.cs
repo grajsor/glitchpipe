@@ -7069,7 +7069,7 @@ public sealed partial class AcceptanceTests
 
         // Three seconds is longer than the first delay: a retry would have
         // counted an attempt on the status line by now.
-        await Task.Delay(TimeSpan.FromSeconds(3));
+        await AppDriver.PauseAsync(3000);
         Assert.IsFalse(app.Text("StatusLine").Contains("attempt", StringComparison.Ordinal), "nothing retries while reconnect is off");
 
         await off.TypeAsync("r");

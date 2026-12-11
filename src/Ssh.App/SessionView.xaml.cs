@@ -7068,7 +7068,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             : null;
 
     private static string Describe(TimeSpan span) =>
-        span.TotalMinutes >= 1 && span.Seconds == 0 ? $"{span.TotalMinutes:0} minutes" : $"{span.TotalSeconds:0} s";
+        span.TotalMinutes >= 1 && span.Seconds == 0
+            ? span.TotalMinutes == 1 ? "1 minute" : $"{span.TotalMinutes:0} minutes"
+            : $"{span.TotalSeconds:0} s";
 
     /// <summary>
     /// The connection broke (not exit, not Disconnect): the terminal stays with
