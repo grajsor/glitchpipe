@@ -440,8 +440,37 @@ public sealed partial class Session : IAsyncDisposable
     // second question (PLAN.md 3.10).
     private int _agentSigningAllowed;
 
-    /// <summary>Asked before a forwarded agent signs; it says yes at once while the setting is off (PLAN.md 3.10).</summary>
-    public Func<SignQuestion, bool>? AgentSignQuestion { get; set; }
+    /// <summary>
+    /// Asked before a forwarded agent signs; it says yes at once while the
+    /// setting is off (PLAN.md 3.10). A tab registers its question on the
+    /// shared connection so the connection's one handler asks a tab that is
+    /// still alive, never the one that happened to open the first shell (A-9).
+    /// </summary>
+    public Func<SignQuestion, bool>? AgentSignQuestion
+    {
+        get => _agentSignQuestion;
+        set
+        {
+            Func<SignQuestion, bool>? previous = _agentSignQuestion;
+            _agentSignQuestion = value;
+            if (_shared is { } shared)
+            {
+                shared.RemoveAsker(previous);
+                if (value is not null)
+                {
+                    shared.RegisterAsker(value);
+                }
+            }
+        }
+    }
+
+    private Func<SignQuestion, bool>? _agentSignQuestion;
+
+    /// <summary>No tab is left to ask: the sign is refused, never passed silently.</summary>
+    private static readonly Func<SignQuestion, bool> DenyAgentSign = static _ => false;
+
+    /// <summary>The live tab that answers a sign question now, or null when none is left.</summary>
+    internal Func<SignQuestion, bool>? NewestAgentSignQuestion => _shared?.NewestAsker;
 
     /// <summary>
     /// Whether to ask before each signature, read as each "every key" agent channel
@@ -1118,6 +1147,11 @@ public sealed partial class Session : IAsyncDisposable
             DisposeConnection(client, jumpClient, jumpKeys, keyFiles);
             DisposeHops(earlierHops);
         });
+        if (_agentSignQuestion is { } ownAsker)
+        {
+            // The question was set before the connection existed.
+            _shared.RegisterAsker(ownAsker);
+        }
         _shell = shell;
         Host = host;
         Port = port;
@@ -1496,6 +1530,10 @@ public sealed partial class Session : IAsyncDisposable
 
         _disposed = true;
         _disposing = true;
+
+        // A disposing tab must not be asked for signatures any more: the
+        // connection's handler then asks the newest tab still alive (A-9).
+        _shared?.RemoveAsker(_agentSignQuestion);
         _monitor?.Cancel();
         _tunnelMonitor?.Cancel();
         _ = _outgoing.Writer.TryComplete();
@@ -2783,11 +2821,11 @@ public sealed partial class Session : IAsyncDisposable
                             _ = AgentChannels.TryOpen(
                                 // Asking blocks until the user answers: off SSH.NET's receive
                                 // thread, so the connection's other channels keep running.
-                                () => AgentSignQuestion is { } ask && AsksBeforeAgentSigns()
+                                () => AsksBeforeAgentSigns()
                                     ? ScopedAgentStream.EveryKey(
                                         request => SshAgent.ExchangeAsync(request, TimeSpan.FromSeconds(60)),
                                         CountAgentSignature,
-                                        ask)
+                                        NewestAgentSignQuestion ?? DenyAgentSign)
                                     : new AgentCountStream(SshAgent.OpenPipe(), CountAgentSignature),
                                 out Stream stream);
                             return stream;
@@ -2812,7 +2850,7 @@ public sealed partial class Session : IAsyncDisposable
                                     allowed,
                                     request => SshAgent.ExchangeAsync(request, TimeSpan.FromSeconds(60)),
                                     CountAgentSignature,
-                                    AgentSignQuestion),
+                                    NewestAgentSignQuestion ?? (AsksBeforeAgentSigns() ? DenyAgentSign : null)),
                                 out Stream stream);
                             return stream;
                         });
@@ -3032,6 +3070,8 @@ internal sealed class AgentCountStream(Stream inner, Action signRequested) : Str
 internal sealed class SharedClient
 {
     private readonly Action _lastRelease;
+    private readonly object _askersGate = new();
+    private readonly List<Func<SignQuestion, bool>> _askers = [];
     private int _count = 1;
 
     public SharedClient(SshClient client, Action lastRelease)
@@ -3041,6 +3081,41 @@ internal sealed class SharedClient
     }
 
     public SshClient Client { get; }
+
+    /// <summary>The live tab that answers a sign question now: the newest registered, or null.</summary>
+    public Func<SignQuestion, bool>? NewestAsker
+    {
+        get
+        {
+            lock (_askersGate)
+            {
+                return _askers.Count > 0 ? _askers[^1] : null;
+            }
+        }
+    }
+
+    /// <summary>A tab's question joins the connection's; registering again makes it the newest.</summary>
+    public void RegisterAsker(Func<SignQuestion, bool> ask)
+    {
+        lock (_askersGate)
+        {
+            _ = _askers.Remove(ask);
+            _askers.Add(ask);
+        }
+    }
+
+    public void RemoveAsker(Func<SignQuestion, bool>? ask)
+    {
+        if (ask is null)
+        {
+            return;
+        }
+
+        lock (_askersGate)
+        {
+            _ = _askers.Remove(ask);
+        }
+    }
 
     public int Count => Volatile.Read(ref _count);
 

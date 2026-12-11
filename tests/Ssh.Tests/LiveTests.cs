@@ -1570,11 +1570,31 @@ public sealed partial class LiveTests
                         1,
                         sharedOut.Text.Split('\n').Count(line => line.Contains("ssh-ed25519", StringComparison.Ordinal) || line.Contains("ssh-rsa", StringComparison.Ordinal)),
                         "the shared shell's agent offers the session's key");
+
+                    await WriteAsync(session, "ssh-add -L >/dev/null; echo still-$((5+6))\r");
+                    Assert.IsTrue(await output.WaitForAsync("still-11", TimeSpan.FromSeconds(15)), "the connection survives both shells' agent channels");
+                    Assert.IsTrue(session.IsConnected);
+
+                    // The connection's sign question goes to a tab that is
+                    // still alive: the copy has its own asker, the original
+                    // closes, and the copy's shell signs through the agent
+                    // (vetting A-9/D-4).
+                    int asked = 0;
+                    shared.AgentSignQuestion = question =>
+                    {
+                        asked++;
+                        return true;
+                    };
+                    await session.DisposeAsync();
+                    await WriteAsync(shared,
+                        "ssh -F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null " +
+                        $"-o PreferredAuthentications=publickey -p {ModernPort} sshtest@127.0.0.1 'echo copy-$((7+8))'\r");
+                    Assert.IsTrue(
+                        await sharedOut.WaitForAsync("copy-15", TimeSpan.FromSeconds(20)),
+                        $"the copy's shell signs after the original closed: {sharedOut.Text}");
+                    Assert.AreEqual(1, asked, "the copy's own question was asked after the original closed");
                 }
 
-                await WriteAsync(session, "ssh-add -L >/dev/null; echo still-$((5+6))\r");
-                Assert.IsTrue(await output.WaitForAsync("still-11", TimeSpan.FromSeconds(15)), "the connection survives both shells' agent channels");
-                Assert.IsTrue(session.IsConnected);
                 return true;
             }
         });

@@ -1469,6 +1469,16 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _loginReuse?.Dispose();
         _loginReuse = reuse?.Copy();
         _session = shared;
+        // The copy's sign question is registered on the connection: the one
+        // agent handler asks the newest live tab, not the first one forever
+        // (A-9).
+        shared.AgentSignQuestion = question => AskAgentSign(shared, question);
+        // A copy inherits the connection's typed-secret state, as a first
+        // connect sets its own: a drop then ends the tab as the original would
+        // rather than retrying alone into a Password: prompt (A-12).
+        _typedSecret = shared.PassphraseUsed is not null
+            ? TypedSecretKind.Passphrase
+            : shared.PasswordUsed is not null ? TypedSecretKind.Password : TypedSecretKind.None;
         shared.AgentSignatureUsed += OnAgentSignatureUsed;
         _loginCommands = settings?.LoginCommands ?? string.Empty;
         _firstOutput = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
