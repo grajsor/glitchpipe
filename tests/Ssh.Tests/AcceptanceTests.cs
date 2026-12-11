@@ -4954,6 +4954,15 @@ public sealed partial class AcceptanceTests
 
         Term term = await app.ActiveTerminalAsync();
         await term.WaitForAsync("Enter passphrase for ssh-fixture:", Short);
+
+        // Enter alone is a wrong passphrase: the prompt comes back and the tab
+        // lives on (it escaped the connect: a frozen tab, and from Duplicate a
+        // crash, 2026-12-11).
+        await term.EnterAsync();
+        await AppDriver.WaitAsync(
+            () => Regex.Matches(term.Text(), "Enter passphrase for ssh-fixture:").Count >= 2,
+            Short,
+            "Enter alone asks again");
         await term.TypeAsync("fixture-passphrase");
         await term.EnterAsync();
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the encrypted key logs in");

@@ -901,8 +901,11 @@ public sealed partial class Session : IAsyncDisposable
                 auth.KeyPaths = [DisplayKey(keyPath)];
                 return ([file], passphrase);
             }
-            catch (Exception ex) when (IsWrongPassphrase(ex))
+            catch (Exception ex) when (ex is SshPassPhraseNullOrEmptyException || IsWrongPassphrase(ex))
             {
+                // Enter alone is a wrong passphrase too: it asks again, and the
+                // third ends the tab. It used to escape the connect (a frozen
+                // tab, and a crash from Duplicate, 2026-12-11).
                 if (attempt == 2)
                 {
                     string message = isDefault
