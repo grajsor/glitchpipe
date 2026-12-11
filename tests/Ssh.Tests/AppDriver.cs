@@ -546,7 +546,8 @@ internal sealed class AppDriver : IAsyncDisposable
     {
         GuardFormElement(automationId);
         ShowSettingsPage(automationId);
-        return Find(automationId) ?? throw new InvalidOperationException($"{automationId} not found");
+        return Find(automationId) ?? throw new InvalidOperationException(
+            $"{automationId} not found (exited={_process.HasExited}{(HasExited ? $", code={ExitCode}" : string.Empty)}, closing={_closing})");
     }
 
     /// <summary>Each settings element's page in the category list (PLAN.md 5).</summary>

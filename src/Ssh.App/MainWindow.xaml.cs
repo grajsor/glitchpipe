@@ -16,7 +16,7 @@ using System.Windows.Threading;
 
 namespace Ssh.App;
 
-public partial class MainWindow : Window
+public partial class MainWindow : Window, ITabDragSink
 {
     private const string MaximizeGlyphData = "M1,1 L9,1 L9,9 L1,9 Z";
     private const string RestoreGlyphData = "M3,1 L9,1 L9,7 M1,3 L7,3 L7,9 L1,9 Z";
@@ -104,7 +104,8 @@ public partial class MainWindow : Window
         TabHostsGrid.SizeChanged += (_, _) => LayoutGroups();
         StripArea.SizeChanged += (_, _) => { RequestStripLayout(); RequestQuestionCardPlacement(); };
         LocationChanged += (_, _) => RequestQuestionCardPlacement(moved: true);
-        SizeChanged += (_, _) => RequestQuestionCardPlacement();
+        SizeChanged += (_, _) => { RequestStripLayout(); RequestQuestionCardPlacement(); };
+        ContentArea.SizeChanged += (_, _) => RequestStripLayout();
         ShowKeys();
         _drawerContent = new SessionDrawer();
         _drawer = new Overlay(this, ContentArea, _drawerContent, OverlayKind.Drawer)
@@ -925,6 +926,10 @@ public partial class MainWindow : Window
 
     private readonly List<UIElement> _dividers = [];
 
+    /// <summary>Every strip's drag, so Escape can end one (PLAN.md 7).</summary>
+    private readonly List<TabStripDrag> _drags = [];
+
+
     /// <summary>One group's strip: its pills, its scroller, its own ‹ › and where it sits.</summary>
     private sealed class GroupStrip
     {
@@ -1348,6 +1353,10 @@ public partial class MainWindow : Window
         _stripWasShown = false;
         _stripOnSince = null;
         _stripAwaySince = null;
+
+        // The strip is up for the first three seconds (PLAN.md 3.13): open it
+        // now, not on the first tick, so a quick Exit is never a race.
+        FullScreenTick();
         _fullScreenTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
         _fullScreenTimer.Tick += (_, _) => FullScreenTick();
         _fullScreenTimer.Start();
@@ -1362,6 +1371,7 @@ public partial class MainWindow : Window
         }
 
         _fullScreen = false;
+        SessionView? leaving = _fullScreenView;
         _fullScreenTimer?.Stop();
         _fullScreenTimer = null;
         RdpStripPopup.IsOpen = false;
@@ -1394,6 +1404,16 @@ public partial class MainWindow : Window
         }
 
         _fullScreenRestore = null;
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+        {
+            TabHostsGrid.InvalidateMeasure();
+            LayoutGroups();
+            leaving?.ResizeRdpNow();
+        });
+
+        // The tab's size is the layout's, so the restored window gets one more
+        // pass: the remote screen must come back to the size it had, not stay
+        // the monitor-sized surface (PLAN.md 7, 3.13).
     }
 
     private void OnFullScreenStatus()
@@ -1827,7 +1847,7 @@ public partial class MainWindow : Window
         Grid.SetColumnSpan(edge, 3);
         grid.Children.Add(edge);
 
-        _ = new TabStripDrag(items, (from, to) => MoveWithinGroup(group, from, to));
+        _drags.Add(new TabStripDrag(items, (from, to) => MoveWithinGroup(group, from, to), index => group.Tabs[index], this));
 
         return new GroupStrip
         {
@@ -1881,7 +1901,7 @@ public partial class MainWindow : Window
             {
                 if (ReferenceEquals(tab, group.Front))
                 {
-                    TabGroupsPanel.SetBounds(tab.Element, content);
+        TabGroupsPanel.SetBounds(tab.Element, content);
                     tab.Element.Visibility = Visibility.Visible;
                 }
                 else
@@ -1944,17 +1964,46 @@ public partial class MainWindow : Window
         TabHostsGrid.InvalidateArrange();
     }
 
-    /// <summary>A 1 px line centred in each 6 px gap between groups.</summary>
+    /// <summary>
+    /// A 1 px line centred in each 6 px gap between groups, with the gap as its
+    /// invisible hit area: a divider drags and a double-click equalizes its two
+    /// sides (PLAN.md 7). The elements are reused, so a drag keeps its capture.
+    /// </summary>
     private void DrawDividers()
     {
-        foreach (UIElement line in _dividers)
+        IReadOnlyList<LayoutDivider> dividers = Layout.Dividers(ContentSize);
+        while (_dividers.Count > dividers.Count)
         {
-            GroupStripsLayer.Children.Remove(line);
+            GroupStripsLayer.Children.Remove(_dividers[^1]);
+            _dividers.RemoveAt(_dividers.Count - 1);
         }
 
-        _dividers.Clear();
-        foreach (LayoutDivider divider in Layout.Dividers(ContentSize))
+        for (int i = 0; i < dividers.Count; i++)
         {
+            LayoutDivider divider = dividers[i];
+            if (i >= _dividers.Count)
+            {
+                Grid hit = new() { Background = Brushes.Transparent };
+                AutomationProperties.SetAutomationId(hit, "GroupDivider");
+                hit.MouseLeftButtonDown += Divider_Pressed;
+                hit.MouseMove += Divider_Moved;
+                hit.MouseLeftButtonUp += Divider_Released;
+                hit.LostMouseCapture += (_, _) => _dragging = null;
+                _ = GroupStripsLayer.Children.Add(hit);
+                _dividers.Add(hit);
+            }
+
+            if (_dividers[i] is not Grid area)
+            {
+                continue;
+            }
+
+            area.Tag = divider;
+            area.Width = divider.Direction == SplitDirection.Columns ? TabLayout<IAppTab>.Gap : Math.Max(0, divider.Bounds.Width);
+            area.Height = divider.Direction == SplitDirection.Rows ? TabLayout<IAppTab>.Gap : Math.Max(0, divider.Bounds.Height);
+            Canvas.SetLeft(area, divider.Bounds.X);
+            Canvas.SetTop(area, divider.Bounds.Y);
+            area.Cursor = divider.Direction == SplitDirection.Columns ? Cursors.SizeWE : Cursors.SizeNS;
             var line = new System.Windows.Shapes.Line
             {
                 Stroke = (Brush)FindResource("Line"),
@@ -1963,24 +2012,198 @@ public partial class MainWindow : Window
             };
             if (divider.Direction == SplitDirection.Columns)
             {
-                line.X1 = line.X2 = divider.Bounds.X + (TabLayout<IAppTab>.Gap / 2);
-                line.Y1 = divider.Bounds.Top;
-                line.Y2 = divider.Bounds.Bottom;
+                line.X1 = line.X2 = TabLayout<IAppTab>.Gap / 2;
+                line.Y1 = 0;
+                line.Y2 = Math.Max(0, divider.Bounds.Height);
             }
             else
             {
-                line.Y1 = line.Y2 = divider.Bounds.Y + (TabLayout<IAppTab>.Gap / 2);
-                line.X1 = divider.Bounds.Left;
-                line.X2 = divider.Bounds.Right;
+                line.Y1 = line.Y2 = TabLayout<IAppTab>.Gap / 2;
+                line.X1 = 0;
+                line.X2 = Math.Max(0, divider.Bounds.Width);
             }
 
-            AutomationProperties.SetAutomationId(line, "GroupDivider");
-            _ = GroupStripsLayer.Children.Add(line);
-            _dividers.Add(line);
+            if (area.Children.Count == 0)
+            {
+                _ = area.Children.Add(line);
+            }
         }
     }
 
+    private Point _dividerStart;
+    private LayoutDivider? _dragging;
+
+    private void Divider_Pressed(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is not Grid area || area.Tag is not LayoutDivider divider)
+        {
+            return;
+        }
+
+        if (e.ClickCount == 2)
+        {
+            Layout.Equalize(divider);
+            LayoutGroups();
+            RecordTabs();
+            e.Handled = true;
+            return;
+        }
+
+        _dragging = divider;
+        _dividerStart = TabHostsGrid.PointFromScreen(PointToScreen(e.GetPosition(this)));
+        _ = area.CaptureMouse();
+        e.Handled = true;
+    }
+
+    private void Divider_Moved(object sender, MouseEventArgs e)
+    {
+        if (_dragging is not { } divider)
+        {
+            return;
+        }
+
+        Point now = TabHostsGrid.PointFromScreen(PointToScreen(e.GetPosition(this)));
+        double delta = divider.Direction == SplitDirection.Columns ? now.X - _dividerStart.X : now.Y - _dividerStart.Y;
+        _dividerStart = now;
+        Layout.DragDivider(divider, delta, ContentSize);
+        LayoutGroups();
+    }
+
+    private void Divider_Released(object sender, MouseButtonEventArgs e)
+    {
+        _dragging = null;
+        if (sender is Grid area)
+        {
+            area.ReleaseMouseCapture();
+        }
+
+        RecordTabs();
+    }
+
     /// <summary>Reorders one group's tabs (a pill dragged along its strip).</summary>
+    // ---------------------------------------------------- drops between groups
+
+    private (TabGroup<IAppTab> Group, DropSide Side, int Index)? _dropTarget;
+
+    /// <summary>
+    /// The pointer left its strip: the group under it is the target, and
+    /// <see cref="TabLayout{TTab}.DropZone"/> names the side or the middle
+    /// (PLAN.md 7). A side the layout refuses shows nothing.
+    /// </summary>
+    bool ITabDragSink.Over(IAppTab tab, Point screenPoint)
+    {
+        ArgumentNullException.ThrowIfNull(tab);
+        Point at = TabHostsGrid.PointFromScreen(screenPoint);
+        IReadOnlyDictionary<TabGroup<IAppTab>, Rect> rects = Layout.Arrange(ContentSize);
+        foreach (TabGroup<IAppTab> group in Layout.Groups)
+        {
+            Rect rect = rects[group];
+            if (!rect.Contains(at))
+            {
+                continue;
+            }
+
+            DropSide side = TabLayout<IAppTab>.DropZone(rect, at);
+            if (side == DropSide.Into)
+            {
+                _dropTarget = (group, side, DropIndex(group, at, rect));
+                ShowDropHighlight(rect, side);
+                return true;
+            }
+
+            if (!Layout.CanSplit(group, side, ContentSize))
+            {
+                break;
+            }
+
+            _dropTarget = (group, side, 0);
+            ShowDropHighlight(rect, side);
+            return true;
+        }
+
+        _dropTarget = null;
+        DropHighlightPopup.IsOpen = false;
+        return false;
+    }
+
+    /// <summary>A drop in a group's strip lands at the slot under the pointer, else at the strip's end.</summary>
+    private int DropIndex(TabGroup<IAppTab> group, Point at, Rect rect)
+    {
+        double stripBottom = rect.Top + TabLayout<IAppTab>.StripHeight;
+        if (at.Y > stripBottom)
+        {
+            return group.Tabs.Count;
+        }
+
+        int index = 0;
+        Point screen = TabHostsGrid.PointToScreen(at);
+        foreach (IAppTab tab in group.Tabs)
+        {
+            if (PillOf(tab) is { } pill)
+            {
+                Point corner = pill.PointToScreen(new Point(0, 0));
+                double centre = corner.X + (pill.ActualWidth / 2);
+                if (centre < screen.X)
+                {
+                    index++;
+                }
+            }
+        }
+
+        return Math.Min(index, group.Tabs.Count);
+    }
+
+    void ITabDragSink.Drop(IAppTab tab)
+    {
+        DropHighlightPopup.IsOpen = false;
+        if (_dropTarget is not { } target)
+        {
+            return;
+        }
+
+        _dropTarget = null;
+        if (target.Side == DropSide.Into)
+        {
+            Layout.Move(tab, target.Group, target.Index);
+        }
+        else
+        {
+            _ = Layout.SplitOff(tab, target.Group, target.Side);
+        }
+
+        SelectTab(tab);
+        SyncGroups();
+        RequestStripLayout();
+        RecordTabs();
+    }
+
+    void ITabDragSink.Cancel()
+    {
+        _dropTarget = null;
+        DropHighlightPopup.IsOpen = false;
+    }
+
+    /// <summary>Draws the landing place over the window: the group, or the half a side drop takes.</summary>
+    private void ShowDropHighlight(Rect rect, DropSide side)
+    {
+        Rect shown = side switch
+        {
+            DropSide.Left => new Rect(rect.X, rect.Y, rect.Width / 2, rect.Height),
+            DropSide.Right => new Rect(rect.X + (rect.Width / 2), rect.Y, rect.Width / 2, rect.Height),
+            DropSide.Top => new Rect(rect.X, rect.Y, rect.Width, rect.Height / 2),
+            DropSide.Bottom => new Rect(rect.X, rect.Y + (rect.Height / 2), rect.Width, rect.Height / 2),
+            _ => rect,
+        };
+
+        DropHighlightBox.Width = Math.Max(1, shown.Width);
+        DropHighlightBox.Height = Math.Max(1, shown.Height);
+        Point screen = TabHostsGrid.PointToScreen(new Point(shown.X, shown.Y));
+        double scale = PresentationSource.FromVisual(this)?.CompositionTarget?.TransformToDevice.M11 ?? 1;
+        DropHighlightPopup.HorizontalOffset = screen.X / scale;
+        DropHighlightPopup.VerticalOffset = screen.Y / scale;
+        DropHighlightPopup.IsOpen = true;
+    }
+
     private void MoveWithinGroup(TabGroup<IAppTab> group, int from, int to)
     {
         if (from == to || from < 0 || to < 0 || from >= group.Tabs.Count || to >= group.Tabs.Count)
@@ -3610,6 +3833,17 @@ public partial class MainWindow : Window
 
     private bool HandleAppKey(KeyEventArgs e, bool inForm)
     {
+        if (e.Key == Key.Escape && _drags.Exists(drag => drag.IsDragging))
+        {
+            foreach (TabStripDrag drag in _drags)
+            {
+                drag.Cancel();
+            }
+
+            e.Handled = true;
+            return true;
+        }
+
         if (e.Key == Key.Escape && ArrangePopup.IsOpen)
         {
             ArrangePopup.IsOpen = false;

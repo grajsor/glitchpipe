@@ -1952,6 +1952,20 @@ the defaults; a bad one, as above.
     `ResetActivity`, the output and bell paths and `ShowsBellMark`). A shown
     tab's RDP login, host-key and jump-host questions still wait for the
     keyboard (`IsActive`), with `asks` on the pill.
+  - **Dragging.** A pill dragged along its strip reorders as today. Once the
+    pointer is more than the strip's height away, the drag becomes a group
+    drop: over a group, `TabLayout<TTab>.DropZone` names the target — the
+    middle or the strip is a drop into that group (in its strip: the slot under
+    the pointer, else the strip's end), a side is half of the group when the
+    layout's minimum allows it, and a side that would go under the minimum
+    shows nothing. The landing place is drawn over the window in a `Popup` of
+    its own (`Acc` at 0.2 with a 1 px `Acc` border, no radius); releasing moves
+    or splits and the dragged tab keeps the keyboard; Escape or a lost capture
+    puts it back. The window keeps the mouse capture for the whole drag.
+    Every divider drags (the 6 px gap is its hit area, `SizeWE` / `SizeNS`),
+    the terminals re-fit live, an RDP tab's remote screen resizes once the
+    drag ends (its own 300 ms resize debounce), and a double-click on a
+    divider equalizes its two sides.
   - **The title bar holds the top row's tabs.** Its strip area is cut into one
     segment per group in the top row, each spanning its group's x-range (window
     coordinates) minus 4 px at its right; the right-most segment ends before

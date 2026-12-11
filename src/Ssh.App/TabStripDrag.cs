@@ -9,6 +9,19 @@ using System.Windows.Media.Media3D;
 
 namespace Ssh.App;
 
+/// <summary>What a pill drag that leaves its strip does: the window decides and places it (PLAN.md 7).</summary>
+public interface ITabDragSink
+{
+    /// <summary>The pointer is over a group: shows where the tab would land; false when the side is refused.</summary>
+    bool Over(IAppTab tab, Point screenPoint);
+
+    /// <summary>The drag ends over a group: move the tab or split the group there.</summary>
+    void Drop(IAppTab tab);
+
+    /// <summary>The gesture ended without a drop.</summary>
+    void Cancel();
+}
+
 /// <summary>
 /// Drags a tab pill along the strip to reorder the tabs (PLAN.md 7). A left
 /// press that moves past Windows' drag distance becomes a
@@ -24,6 +37,9 @@ public sealed class TabStripDrag
 
     private readonly ItemsControl _strip;
     private readonly Action<int, int> _move;
+    private readonly Func<int, IAppTab>? _tabAt;
+    private readonly ITabDragSink? _sink;
+    private bool _overGroups;
     private FrameworkElement[] _containers = [];
     private TranslateTransform[] _transforms = [];
     private double[] _widths = [];
@@ -37,12 +53,17 @@ public sealed class TabStripDrag
     private bool _settling;
     private int _generation;
 
-    public TabStripDrag(ItemsControl strip, Action<int, int> move)
+    /// <param name="move">A reorder within the strip.</param>
+    /// <param name="tabAt">The tab at a strip index, for a drag that leaves the strip (PLAN.md 7, tab groups).</param>
+    /// <param name="sink">Where a drag that leaves the strip goes.</param>
+    public TabStripDrag(ItemsControl strip, Action<int, int> move, Func<int, IAppTab>? tabAt = null, ITabDragSink? sink = null)
     {
         ArgumentNullException.ThrowIfNull(strip);
         ArgumentNullException.ThrowIfNull(move);
         _strip = strip;
         _move = move;
+        _tabAt = tabAt;
+        _sink = sink;
         strip.PreviewMouseLeftButtonDown += OnPress;
         strip.PreviewMouseMove += OnMove;
         strip.PreviewMouseLeftButtonUp += OnRelease;
@@ -116,7 +137,10 @@ public sealed class TabStripDrag
         DragTrace.Write($"tab move offset={offset:0.0} left={Mouse.LeftButton} captured={Mouse.Captured}");
         if (!_dragging)
         {
-            if (Math.Abs(offset) <= SystemParameters.MinimumHorizontalDragDistance)
+            Point moved = e.GetPosition(_strip);
+            bool away = Math.Abs(offset) > SystemParameters.MinimumHorizontalDragDistance ||
+                moved.Y < -_strip.ActualHeight || moved.Y > (_strip.ActualHeight * 2);
+            if (!away)
             {
                 return;
             }
@@ -126,6 +150,27 @@ public sealed class TabStripDrag
                 _pressed = false;
                 return;
             }
+        }
+
+        // Over another group: the drag becomes a group drop (PLAN.md 7), and the
+        // pills stay where they are.
+        if (_sink is not null && _tabAt is not null && LeavesTheStrip(e))
+        {
+            _overGroups = true;
+            foreach (TranslateTransform transform in _transforms)
+            {
+                transform.X = 0;
+            }
+
+            e.Handled = true;
+            _ = _sink.Over(_tabAt(_from), _strip.PointToScreen(e.GetPosition(_strip)));
+            return;
+        }
+
+        if (_overGroups)
+        {
+            _overGroups = false;
+            _sink?.Cancel();
         }
 
         e.Handled = true;
@@ -144,6 +189,14 @@ public sealed class TabStripDrag
                 Slide(i, TabReorder.Shift(_widths, _from, target, i));
             }
         }
+    }
+
+    /// <summary>True when the pointer is more than the strip's height away from it.</summary>
+    private bool LeavesTheStrip(MouseEventArgs e)
+    {
+        Point at = e.GetPosition(_strip);
+        double slack = Math.Max(_strip.ActualHeight, 32);
+        return at.Y < -slack || at.Y > _strip.ActualHeight + slack;
     }
 
     private void OnRelease(object sender, MouseButtonEventArgs e)
@@ -170,6 +223,25 @@ public sealed class TabStripDrag
         int from = _from;
         int to = _target;
         _strip.ReleaseMouseCapture();
+        if (_overGroups)
+        {
+            _overGroups = false;
+            _settling = false;
+            foreach (TranslateTransform transform in _transforms)
+            {
+                transform.BeginAnimation(TranslateTransform.XProperty, null);
+                transform.X = 0;
+            }
+
+            Panel.SetZIndex(_containers[from], 0);
+            if (_tabAt is not null)
+            {
+                _sink?.Drop(_tabAt(_from));
+            }
+
+            return;
+        }
+
         if (!Animated)
         {
             Finish(from, to);
@@ -216,6 +288,12 @@ public sealed class TabStripDrag
         _dragging = false;
         _settling = true;
         int from = _from;
+        if (_overGroups)
+        {
+            _overGroups = false;
+            _sink?.Cancel();
+        }
+
         if (!Animated)
         {
             Finish(from, from);
@@ -274,6 +352,41 @@ public sealed class TabStripDrag
             Panel.SetZIndex(container, 0);
         }
 
+        if (captured)
+        {
+            _strip.ReleaseMouseCapture();
+        }
+    }
+
+    /// <summary>True while a pill is being dragged.</summary>
+    public bool IsDragging => _dragging || _overGroups;
+
+    /// <summary>Escape during a drag: the gesture ends and nothing moves (PLAN.md 7).</summary>
+    public void Cancel()
+    {
+        if (!_pressed && !_dragging && !_overGroups)
+        {
+            return;
+        }
+
+        bool captured = _dragging;
+        _pressed = false;
+        _dragging = false;
+        _settling = false;
+        _overGroups = false;
+        _generation++;
+        foreach (TranslateTransform transform in _transforms)
+        {
+            transform.BeginAnimation(TranslateTransform.XProperty, null);
+            transform.X = 0;
+        }
+
+        foreach (FrameworkElement container in _containers)
+        {
+            Panel.SetZIndex(container, 0);
+        }
+
+        _sink?.Cancel();
         if (captured)
         {
             _strip.ReleaseMouseCapture();

@@ -249,6 +249,22 @@
             </Border>
         </Popup>
 
+        <!-- Where a dragged tab will land (PLAN.md 7): a popup of its own, so
+             it shows over the native terminal windows; the group, or the half
+             of a group a side drop splits. -->
+        <Popup x:Name="DropHighlightPopup"
+               Placement="Absolute"
+               StaysOpen="True"
+               AllowsTransparency="True"
+               Focusable="False"
+               IsHitTestVisible="False"
+               PopupAnimation="None">
+            <Grid x:Name="DropHighlightBox" Width="10" Height="10">
+                <Border Background="{StaticResource Acc}" Opacity="0.2" CornerRadius="0" />
+                <Border BorderBrush="{StaticResource Acc}" BorderThickness="1" CornerRadius="0" />
+            </Grid>
+        </Popup>
+
         <!-- The layout picker (PLAN.md 7): six ready-made shapes under ▾, each
              drawing its shape in 1 px Dim lines; picking one arranges every
              open tab and closes the picker. -->

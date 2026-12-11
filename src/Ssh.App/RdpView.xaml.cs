@@ -247,6 +247,17 @@ public sealed partial class RdpView : UserControl, IDisposable
         ScheduleResize();
     }
 
+    /// <summary>
+    /// Fit the remote screen now, without waiting for the debounce: the window
+    /// came back from full screen and its surface is at its final size again
+    /// (PLAN.md 3.13).
+    /// </summary>
+    internal void ResizeNow()
+    {
+        _resize?.Stop();
+        OnResizeTick(null, EventArgs.Empty);
+    }
+
     private void ScheduleResize()
     {
         if (_disposed || !_life.CanResize)

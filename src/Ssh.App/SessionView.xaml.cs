@@ -7642,6 +7642,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private Thickness _rdpCardMargin;
     private GridLength _statusRowHeight;
 
+    /// <summary>Fit the RDP surface to the tab now, after a window restore (PLAN.md 3.13).</summary>
+    internal void ResizeRdpNow() => _rdpView?.ResizeNow();
+
     internal void SetFullScreen(bool on)
     {
         if (on)

@@ -456,6 +456,10 @@ paths under `tests\sshd\out\` (they are not in the `~/.ssh/id_*` list). To
 keep your own `known_hosts` untouched, start the exe with
 `$env:SSH_KNOWN_HOSTS = "$env:TEMP\ssh-manual-known_hosts"`.
 
+- [ ] **Drag a tab to another group (7.12):** with two groups, drag a pill onto the other group's strip: the highlight covers that group and the tab lands at the slot under the pointer; onto the middle of a group it lands at the strip's end; onto a side the highlight covers that half and the group splits there; onto a side too small for the minimum nothing shows and the tab goes back.
+- [ ] **Escape during a drag:** the tab goes back where it was, and no group changes.
+- [ ] **A divider drag with an RDP tab beside it:** the surfaces re-fit live and the remote screen resizes once, on release.
+- [ ] **A double-click on a divider:** both sides become equal, and the tab in each keeps its own size.
 - [ ] **A double-click on `‹` or `›` at its end** (a small window, many tabs): the window does not maximize. Posted clicks do not reach WPF's buttons, so this is checked by hand; the test checks the arrow stays enabled.
 - [ ] **+ twice fast** (about 0.2 s apart) with saved sessions: the drawer stays open against the window's left edge, never halfway across the window. A posted press does not reproduce the old fault (a reopen during the slide-out), so this is checked by hand.
 - [ ] **An RDP jump host's unknown key up while another tab asks:** the question opens after the dialog is answered.
