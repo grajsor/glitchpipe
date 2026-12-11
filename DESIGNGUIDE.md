@@ -62,14 +62,11 @@ else is a thin frame around it.
     resizing, snapping, the system menu, keyboard navigation and native dialogs
     remain the platform's.
 11. **Hidden when it never applies, greyed when it can't act now.** A form row
-    that does not apply is hidden: the password row for key auth, the key row
-    for password and Kerberos, and both agent boxes while Settings forbids agent
-    forwarding (one `Dim` note says why). **A toggle that depends on another
-    toggle on the same page sits one box in (20 px) under it and is greyed while
-    that one is off, keeping its value**: `every key in the agent` under
-    `forward agent`, `ask before each signature` under `allow agent forwarding`
-    (the user, 2026-12-11). A menu keeps its items in place: one that applies to
-    the tab's kind but can't be used right now (Paste on an ended tab) is shown
+    that cannot apply to what is being edited is hidden; when it is hidden
+    because of a choice made elsewhere, one `Dim` note says why. A toggle that
+    depends on another toggle on the same page sits one box in (20 px) under it
+    and is greyed while that one is off, keeping its value. A menu keeps its
+    items in place: one that applies but can't be used right now is shown
     greyed, so the menu never changes shape (section 6, Menus).
 
 ### Implementation discipline
