@@ -21,6 +21,10 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
     private static readonly TimeSpan InUseWait = TimeSpan.FromSeconds(10);
 
     private readonly Dictionary<string, Edit> _edits = new(StringComparer.Ordinal);
+
+    // Paths whose download is on its way: a second F4 before it lands must not
+    // start a second copy and watcher (F-8).
+    private readonly HashSet<string> _pending = new(StringComparer.Ordinal);
     private bool _disposed;
 
     /// <summary><c>SSH_EDIT_DIR</c> when set, else <c>%LOCALAPPDATA%\ssh\edit</c>.</summary>
@@ -60,67 +64,98 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
             return;
         }
 
+        if (_pending.Contains(serverPath))
+        {
+            // Its copy is still coming: the first F4 owns it (F-8).
+            return;
+        }
+
         if (entry.Size >= MaxBytes)
         {
             Say($"{FileWords.Visible(name)}: 64 MB or more · too big to edit here", "Bad");
             return;
         }
 
-        string editFolder = Path.Combine(Root, Convert.ToHexString(RandomNumberGenerator.GetBytes(4)).ToLowerInvariant());
-        string copy = Path.Combine(editFolder, name);
+        _pending.Add(serverPath);
         try
         {
-            Directory.CreateDirectory(editFolder);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            Say($"{FileWords.Visible(name)}: {OneLine(ex.Message)}", "Bad");
-            return;
-        }
+            string editFolder = Path.Combine(Root, Convert.ToHexString(RandomNumberGenerator.GetBytes(4)).ToLowerInvariant());
+            string copy = Path.Combine(editFolder, name);
+            try
+            {
+                Directory.CreateDirectory(editFolder);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Say($"{FileWords.Visible(name)}: {OneLine(ex.Message)}", "Bad");
+                return;
+            }
 
-        CopyReport report;
-        try
-        {
-            report = await queue.Add([new CopyItem(CopyDirection.ToHere, folder, entry, editFolder, Overwrite: true)]).ConfigureAwait(true);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Renci.SshNet.Common.SshException or ObjectDisposedException or InvalidOperationException)
-        {
-            Say($"{FileWords.Visible(name)}: {OneLine(ex.Message)}", "Bad");
-            return;
-        }
+            CopyReport report;
+            try
+            {
+                report = await queue.Add([new CopyItem(CopyDirection.ToHere, folder, entry, editFolder, Overwrite: true)]).ConfigureAwait(true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Renci.SshNet.Common.SshException or ObjectDisposedException or InvalidOperationException)
+            {
+                Say($"{FileWords.Visible(name)}: {OneLine(ex.Message)}", "Bad");
+                return;
+            }
 
-        if (report.Copied == 0 || !File.Exists(copy))
-        {
-            string why = report.Failed.Count > 0 ? report.Failed[0].Reason
-                : report.Skipped.Count > 0 ? report.Skipped[0].Reason
-                : "it did not copy";
-            Say($"{FileWords.Visible(name)}: {OneLine(why)}", "Bad");
-            return;
-        }
+            if (report.Copied == 0 || !File.Exists(copy))
+            {
+                string why = report.Failed.Count > 0 ? report.Failed[0].Reason
+                    : report.Skipped.Count > 0 ? report.Skipped[0].Reason
+                    : "it did not copy";
+                Say($"{FileWords.Visible(name)}: {OneLine(why)}", "Bad");
+                return;
+            }
 
-        var edit = new Edit
+            var edit = new Edit
+            {
+                Name = name,
+                ServerFolder = folder,
+                ServerPath = serverPath,
+                Folder = editFolder,
+                Copy = copy,
+                Known = entry,
+                Sent = Stamp(copy),
+            };
+            edit.Watcher = new FileSystemWatcher(editFolder, name)
+            {
+                NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size,
+                EnableRaisingEvents = true,
+            };
+            edit.Watcher.Changed += (_, _) => Wake(edit);
+            edit.Watcher.Created += (_, _) => Wake(edit);
+            edit.Watcher.Renamed += (_, _) => Wake(edit);
+            edit.Watcher.Error += (_, _) => Wake(edit);
+            if (_disposed)
+            {
+                // The tab closed while the copy came: the watcher and folder go (F-8).
+                edit.Stopped = true;
+                try
+                {
+                    edit.Watcher.Dispose();
+                    Directory.Delete(editFolder, recursive: true);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ObjectDisposedException)
+                {
+                    // CleanOld finds it.
+                }
+
+                return;
+            }
+
+            _edits[serverPath] = edit;
+            edit.Worker = Task.Run(() => WatchAsync(edit));
+            Say($"editing {FileWords.Visible(name)} · each save goes back to {host}", null);
+            EditorLauncher.Open(copy, EditorFailed);
+        }
+        finally
         {
-            Name = name,
-            ServerFolder = folder,
-            ServerPath = serverPath,
-            Folder = editFolder,
-            Copy = copy,
-            Known = entry,
-            Sent = Stamp(copy),
-        };
-        edit.Watcher = new FileSystemWatcher(editFolder, name)
-        {
-            NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size,
-            EnableRaisingEvents = true,
-        };
-        edit.Watcher.Changed += (_, _) => Wake(edit);
-        edit.Watcher.Created += (_, _) => Wake(edit);
-        edit.Watcher.Renamed += (_, _) => Wake(edit);
-        edit.Watcher.Error += (_, _) => Wake(edit);
-        _edits[serverPath] = edit;
-        edit.Worker = Task.Run(() => WatchAsync(edit));
-        Say($"editing {FileWords.Visible(name)} · each save goes back to {host}", null);
-        EditorLauncher.Open(copy, EditorFailed);
+            _pending.Remove(serverPath);
+        }
     }
 
     /// <summary>Deletes edit folders older than <paramref name="age"/>; never throws.</summary>

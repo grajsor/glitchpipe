@@ -247,6 +247,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private bool _linkPressSwallowed;
     private bool _takingPasteBoxFocus;
     private HwndSource? _pasteBoxSource;
+
+    // The window each Deactivated handler was added to. The tab is removed from
+    // TabHostsGrid before DisposeSession runs, so Window.GetWindow(this) is null
+    // there and could not remove the handler: the closed view stayed alive.
+    private Window? _pasteBoxWindow;
+    private Window? _linkTipWindow;
     private (int Column, int Row)? _hoverCell;
     private HoveredLink _hoverLink;
     private bool _hoverOpenable;
@@ -2934,6 +2940,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     public void DisposeSession()
     {
         _disposed = true;
+
+        // A closed tab stops its sweep: an active Forever clock keeps the
+        // render loop and the whole view alive (A-4).
+        StopBusy();
+        PasteBox.IsOpen = false;
+        DetachPasteBoxWindow();
         // A closed tab stops its AFTER LOGIN lines: nothing more is written (PLAN.md 3.4).
         _loginCommandsRun?.Cancel();
         _loginCommandsRun = null;
@@ -3500,6 +3512,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         if (_disposed || cancellationToken.IsCancellationRequested)
         {
             SetConnecting(false);
+            StopBusy();
             if (!_disposed)
             {
                 ShowMessage("connect cancelled", "Dim");
@@ -3630,6 +3643,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         catch (OperationCanceledException)
         {
             SetConnecting(false);
+            StopBusy();
             if (!_disposed)
             {
                 ClearBadge();
@@ -3863,6 +3877,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             {
                 await session.DisposeAsync();
                 SetConnecting(false);
+                StopBusy();
                 if (!_disposed)
                 {
                     ShowMessage("connect cancelled", "Dim");
@@ -3877,6 +3892,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         {
             await session.DisposeAsync();
             SetConnecting(false);
+            StopBusy();
             if (_disposed)
             {
                 return false;
@@ -5910,7 +5926,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         int lines = normalized.TrimEnd('\n').Split('\n').Length;
         PasteBoxTitle.Text = $"paste {lines} line{(lines == 1 ? string.Empty : "s")} · Enter pastes · click the text to edit";
         PasteBoxText.Text = normalized.ReplaceLineEndings(Environment.NewLine);
-        if (Window.GetWindow(this) is { } window)
+        _pasteBoxWindow = Window.GetWindow(this);
+        if (_pasteBoxWindow is { } window)
         {
             window.Deactivated -= ClosePasteBox;
             window.Deactivated += ClosePasteBox;
@@ -6000,6 +6017,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     private void PasteBox_Closed(object? sender, EventArgs e)
     {
+        DetachPasteBoxWindow();
         if (_pasteBoxSource is { } source)
         {
             source.RemoveHook(PasteBoxWindowMessage);
@@ -6033,9 +6051,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     private void HideLinkTip()
     {
-        if (Window.GetWindow(this) is { } window)
+        if (_linkTipWindow is { } window)
         {
             window.Deactivated -= HideLinkTipOnDeactivated;
+            _linkTipWindow = null;
         }
 
         _linkTipTimer.Stop();
@@ -6043,6 +6062,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     }
 
     private void HideLinkTipOnDeactivated(object? sender, EventArgs e) => HideLinkTip();
+
+    private void DetachPasteBoxWindow()
+    {
+        if (_pasteBoxWindow is { } window)
+        {
+            window.Deactivated -= ClosePasteBox;
+            _pasteBoxWindow = null;
+        }
+    }
 
     private void ShowLinkTip()
     {
@@ -6078,7 +6106,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         LinkTip.HorizontalOffset = left;
         LinkTip.VerticalOffset = Math.Max(0, top);
         LinkTip.IsOpen = true;
-        if (Window.GetWindow(this) is { } window)
+        _linkTipWindow = Window.GetWindow(this);
+        if (_linkTipWindow is { } window)
         {
             window.Deactivated -= HideLinkTipOnDeactivated;
             window.Deactivated += HideLinkTipOnDeactivated;

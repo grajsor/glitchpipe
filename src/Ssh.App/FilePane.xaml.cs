@@ -38,6 +38,9 @@ public partial class FilePane : UserControl
     private FileSystemWatcher? _watcher;
     private bool _changedWhileHidden;
 
+    // The tab has closed: no re-list and no watcher may start again (G-1).
+    private bool _stopped;
+
     public FileView? Owner { get; set; }
 
     /// <summary>Rows dragged from another pane of this tab: source, target, entries, folder, move.</summary>
@@ -106,12 +109,17 @@ public partial class FilePane : UserControl
 
     public async Task<string?> GoAsync(string folder, bool quiet = false)
     {
+        if (_stopped)
+        {
+            return null;
+        }
+
         int generation = ++_generation;
         _opening = !string.Equals(folder, Folder, StringComparison.Ordinal);
         try
         {
             IReadOnlyList<FileEntry> entries = await Side.ListAsync(folder).ConfigureAwait(true);
-            if (generation != _generation)
+            if (generation != _generation || _stopped)
             {
                 return null;
             }
@@ -194,6 +202,7 @@ public partial class FilePane : UserControl
     /// <summary>Stops watching this PC's folder: the tab is closing.</summary>
     public void StopWatching()
     {
+        _stopped = true;
         _changed.Stop();
         _watcher?.Dispose();
         _watcher = null;
@@ -206,7 +215,7 @@ public partial class FilePane : UserControl
     /// </summary>
     private void Watch()
     {
-        if (Side is not LocalFiles ||
+        if (_stopped || Side is not LocalFiles ||
             (_watcher is not null && string.Equals(_watcher.Path, Folder, StringComparison.OrdinalIgnoreCase)))
         {
             return;
@@ -245,6 +254,11 @@ public partial class FilePane : UserControl
     /// <summary>On the watcher's thread: the first change of a burst starts the 500 ms timer.</summary>
     private void Changed() => Dispatcher.InvokeAsync(() =>
     {
+        if (_stopped)
+        {
+            return;
+        }
+
         if (!_changed.IsEnabled)
         {
             _changed.Start();
@@ -253,6 +267,11 @@ public partial class FilePane : UserControl
 
     private async Task OnChangedAsync()
     {
+        if (_stopped)
+        {
+            return;
+        }
+
         if (Owner is { IsActive: false })
         {
             _changed.Stop();
