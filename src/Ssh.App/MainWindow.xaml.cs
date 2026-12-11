@@ -1444,6 +1444,7 @@ public partial class MainWindow : Window, ITabDragSink
             (int)Math.Round(_fullScreenMonitor.Height),
             SwpNoZOrder | SwpFrameChanged);
         view.SetFullScreen(true);
+        LayoutGroups();
         RdpStripTitle.Text = view.TabTitle;
         RdpStripStatus.Text = view.FullScreenStatus;
         _fullScreenEnteredAt = DateTime.UtcNow;
@@ -1985,6 +1986,30 @@ public partial class MainWindow : Window, ITabDragSink
 
         SyncGroups();
         Size area = ContentSize;
+
+        // RDP full screen covers the monitor in a split too (PLAN.md 3.13): the
+        // tab takes the whole area, the other groups' tabs are hidden without
+        // being resized, and their strips and dividers go until it ends.
+        if (_fullScreen && _fullScreenView is { } full)
+        {
+            foreach (IAppTab tab in Tabs)
+            {
+                if (ReferenceEquals(tab, full))
+                {
+                    TabGroupsPanel.SetBounds(tab.Element, new Rect(area));
+                    tab.Element.Visibility = Visibility.Visible;
+                }
+                else if (tab.Element.Visibility == Visibility.Visible)
+                {
+                    tab.Element.Visibility = Visibility.Collapsed;
+                }
+            }
+
+            GroupStripsLayer.Visibility = Visibility.Collapsed;
+            TabHostsGrid.InvalidateArrange();
+            return;
+        }
+
         IReadOnlyDictionary<TabGroup<IAppTab>, Rect> rects = Layout.Arrange(area);
         bool oneGroup = Layout.Groups.Count == 1;
         JoinTabsButton.Visibility = oneGroup ? Visibility.Collapsed : Visibility.Visible;

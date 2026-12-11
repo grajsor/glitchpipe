@@ -3174,6 +3174,11 @@ public sealed partial class AcceptanceTests
         AutomationElement? sshItem = app.Find("TabMenuFullScreen");
         Assert.IsTrue(sshItem is null || sshItem.Current.IsOffscreen, "an SSH tab has no Full Screen");
         await CloseTabMenuAsync(app, menu);
+
+        // Tab groups (PLAN.md 7): the SSH tab in a group of its own beside the
+        // RDP tab, so the last full screen starts from a split window.
+        await app.ChordAsync(0x27, ctrl: true, alt: true, shift: true);
+        await AppDriver.WaitAsync(() => app.Find("GroupTabStrip") is not null, Short, "the SSH tab in a group of its own");
         AppDriver.Click(app.Pills()[0]);
         await AppDriver.PauseAsync(300);
         ((WindowPattern)app.Window.GetCurrentPattern(WindowPattern.Pattern)).SetWindowVisualState(WindowVisualState.Maximized);
@@ -3184,6 +3189,11 @@ public sealed partial class AcceptanceTests
         (menu, _, _) = await TabMenuAsync(app);
         AppDriver.Click(await app.WaitMenuItemAsync("Full Screen", Short));
         await AppDriver.WaitAsync(() => SameRect(app.Window.Current.BoundingRectangle, monitor, 1), TimeSpan.FromSeconds(15), "full screen for the close");
+        await AppDriver.WaitAsync(
+            () => SameRect(app.Get("RdpSurface").Current.BoundingRectangle, monitor, 1),
+            Short,
+            $"from a split, the remote desktop still covers the monitor: {app.Get("RdpSurface").Current.BoundingRectangle} in {monitor}");
+        Assert.AreEqual(0, app.ShownTerminals().Length, "the other group's terminal is hidden in full screen");
 
         app.Close();
         await AppDriver.WaitAsync(() => app.IsShown("ConfirmText"), Short, "the close question");
