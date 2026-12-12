@@ -2467,7 +2467,7 @@ shown; a second `Save and Close` or `Save and Open` while one runs does
 nothing. Once a save of an edit has failed or been cancelled in this run (the
 watcher's or a Save and Close), every later close question that counts that
 edit (the tab's, the window's, Open Layout's) also offers `Close Without
-Saving`: an edit that can never upload (a file the user may not write, a
+Saving` (Open Layout's: `Open Without Saving`): an edit that can never upload (a file the user may not write, a
 connection that is gone) must not hold the tab or the window open. It keeps
 the local copy, lists the edit in `unsent-edits.json` as logoff does, and
 closes (the layout's opens the layout). Before any failure only the save

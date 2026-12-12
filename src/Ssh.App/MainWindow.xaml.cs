@@ -914,7 +914,7 @@ public partial class MainWindow : Window, ITabDragSink
                 OnYes = open,
                 Source = QuestionSource.User,
                 More = edits > 0 && OpenFileViews().Any(view => view.OffersCloseWithoutSaving)
-                    ? [new QuestionChoice("Close Without Saving", () => _ = OpenLayoutWithoutSavingAsync(layout))]
+                    ? [new QuestionChoice("Open Without Saving", () => _ = OpenLayoutWithoutSavingAsync(layout))]
                     : [],
             });
             return;

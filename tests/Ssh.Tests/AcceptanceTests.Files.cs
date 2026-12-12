@@ -1315,8 +1315,8 @@ public sealed partial class AcceptanceTests
             }
         }
 
-        // The card shows this text and Cancel has the keyboard: a wait for the
-        // card alone can return on the card it replaces (F6-10).
+        // The card shows this text: a wait for the card alone can return on the
+        // card it replaces (F6-10).
         static async Task WaitQuestionAsync(AppDriver driver, string text, string step)
         {
             await AppDriver.WaitAsync(() => driver.IsShown("ConfirmCancelButton") && driver.Text("ConfirmText") == text, Short, step);
