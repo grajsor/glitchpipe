@@ -4636,6 +4636,10 @@ public sealed partial class AcceptanceTests
     {
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), TwoSessions("a", "b"));
+        // The bindable "send command" key (vetting B-4): a free chord.
+        File.WriteAllText(
+            Path.Combine(_directory, "settings.json"),
+            """{ "keys": { "sendCommand": "Ctrl+Alt+Shift+F11" } }""");
         await using AppDriver app = await StartAsync();
         await app.OpenSavedAsync("a");
         await AppDriver.WaitAsync(() => app.Pills().Length == 1 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the first tab connects");
@@ -4677,6 +4681,21 @@ public sealed partial class AcceptanceTests
         app.ConfirmYes();
         await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "a is closed");
         Assert.IsTrue(app.Pills().All(pill => AppDriver.PillText(pill).Split(' ')[0] == "b"), "only b's tabs remain");
+
+        // The bound "send command" key opens the tab menu's Send Command
+        // submenu (vetting B-4). With no saved commands, Edit Commands… is
+        // the submenu's item.
+        await app.ChordAsync(0x7A, ctrl: true, alt: true, shift: true);
+        AutomationElement? sendItem = null;
+        try
+        {
+            sendItem = await app.WaitMenuItemAsync("Edit Commands…", Short);
+        }
+        catch (TimeoutException)
+        {
+        }
+
+        Assert.IsNotNull(sendItem, "the send-command key opens Send Command");
     }
 
     [TestMethod]

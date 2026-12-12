@@ -112,6 +112,7 @@ public partial class MainWindow : Window, ITabDragSink
         {
             Shortcuts = HandleAppKey,
             KeepOpenOn = IsInsideDrawerToggle,
+            NeedsMouseHook = () => Tabs.OfType<SessionView>().Any(tab => tab.IsRdp),
         };
         _drawer.Closed += OnDrawerClosed;
         _drawer.Closed += ShowCurrentQuestion;
@@ -983,7 +984,13 @@ public partial class MainWindow : Window, ITabDragSink
         ParsedCommandLine command = CommandLine.Parse(args, FindSavedSession);
         if (command.NewConnection)
         {
-            OpenNewConnection(null);
+            // A connection dialog is already up: a second start waits instead
+            // of stacking another modal on it (vetting J-2).
+            if (CanOpenDialog())
+            {
+                OpenNewConnection(null);
+            }
+
             return;
         }
 
@@ -1347,7 +1354,7 @@ public partial class MainWindow : Window, ITabDragSink
     }
 
     /// <summary>At most one connection dialog exists in the app.</summary>
-    internal bool CanOpenDialog(SessionView view)
+    internal bool CanOpenDialog(SessionView? view = null)
     {
         if (_pendingView is { IsFormShown: true } pending && !ReferenceEquals(pending, view))
         {
@@ -1806,6 +1813,14 @@ public partial class MainWindow : Window, ITabDragSink
         int slot = group?.IndexOf(view) ?? -1;
         bool keyboardGroup = _active is not null && group is not null && ReferenceEquals(TryGroupOf(_active), group);
         Tabs.Remove(view);
+        if (ReferenceEquals(_active, view))
+        {
+            // No key may act on the disposed tab after the last one closes
+            // (vetting B-3).
+            _active = null;
+            view.IsActive = false;
+        }
+
         TabInfo? info = _infos.TryGetValue(view, out TabInfo? known) ? known : null;
         if (info is not null)
         {
@@ -3596,6 +3611,13 @@ public partial class MainWindow : Window, ITabDragSink
             return;
         }
 
+        if (!CanOpenDialog())
+        {
+            // The connection form is up: Settings over it would stack two
+            // modals on one owner (vetting J-2).
+            return;
+        }
+
         CloseDrawer();
 
         // Only the first open builds the window and page (about 400 ms of window
@@ -4390,6 +4412,7 @@ public partial class MainWindow : Window, ITabDragSink
         KeyCommand.InputToAllTabs,
         KeyCommand.Settings,
         KeyCommand.FullScreen,
+        KeyCommand.SendCommand,
     ];
 
     /// <summary>The tab menu command whose key this press is; null for none.</summary>
@@ -4479,13 +4502,20 @@ public partial class MainWindow : Window, ITabDragSink
             case KeyCommand.FullScreen:
                 ToggleFullScreen();
                 break;
-            case KeyCommand.SendCommand when _active is SessionView { IsRdp: false, IsConnected: true } view:
-                TabMenuButton.ContextMenu.PlacementTarget = TabMenuButton;
-                TabMenuButton.ContextMenu.IsOpen = true;
-                if (TabMenuButton.ContextMenu.Items.OfType<MenuItem>()
-                    .FirstOrDefault(item => AutomationProperties.GetAutomationId(item) == "TabMenuSendCommand") is { } send)
+            case KeyCommand.SendCommand when _active is SessionView { IsRdp: false, IsConnected: true }:
+                // The button has no ContextMenu of its own: the menu is the
+                // window's resource, opened here as the button's click does,
+                // and then its Send Command submenu (vetting B-4).
+                if (FindResource("TabMenu") is ContextMenu sendMenu)
                 {
-                    send.IsSubmenuOpen = true;
+                    sendMenu.PlacementTarget = TabMenuButton;
+                    sendMenu.Placement = PlacementMode.Bottom;
+                    sendMenu.IsOpen = true;
+                    if (sendMenu.Items.OfType<MenuItem>()
+                        .FirstOrDefault(item => AutomationProperties.GetAutomationId(item) == "TabMenuSendCommand") is { } send)
+                    {
+                        send.IsSubmenuOpen = true;
+                    }
                 }
 
                 break;

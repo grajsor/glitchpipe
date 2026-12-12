@@ -13,6 +13,28 @@ public partial class App : Application, IDisposable
 {
     private SingleInstance? _instance;
 
+    /// <summary>The window a handed-over second start opens its arguments in.</summary>
+    private MainWindow? _window;
+
+    /// <summary>Handoffs that arrived before the window existed.</summary>
+    private readonly List<string[]> _pendingHandoffs = [];
+
+    private void OnHandoff(string[] args)
+    {
+        MainWindow? window = _window;
+        if (window is null)
+        {
+            lock (_pendingHandoffs)
+            {
+                _pendingHandoffs.Add(args);
+            }
+
+            return;
+        }
+
+        Dispatcher.Invoke(() => window.Handoff(args));
+    }
+
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
     private static extern int SetCurrentProcessExplicitAppUserModelID(string appId);
 
@@ -42,7 +64,15 @@ public partial class App : Application, IDisposable
         DispatcherUnhandledException += (_, args) =>
         {
             FlushTabsBeforeCrash();
-            _ = CrashReport.Write(args.Exception);
+            try
+            {
+                _ = CrashReport.Write(args.Exception);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            {
+                // A report that cannot be written must not throw out of a handler.
+            }
+
             args.Handled = true;
             Environment.Exit(3);
         };
@@ -51,14 +81,31 @@ public partial class App : Application, IDisposable
             FlushTabsBeforeCrash();
             if (args.ExceptionObject is Exception exception)
             {
-                _ = CrashReport.Write(exception);
+                try
+                {
+                    _ = CrashReport.Write(exception);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+                {
+                    // A report that cannot be written must not throw out of a handler.
+                }
             }
 
             Environment.Exit(3);
         };
         TaskScheduler.UnobservedTaskException += (_, args) =>
         {
-            _ = CrashReport.Write(args.Exception);
+            // A task's fault is a report, not a crash: the notice at the next
+            // start reads crash reports only (vetting B-7).
+            try
+            {
+                _ = CrashReport.WriteFault(args.Exception);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            {
+                // A report that cannot be written must not throw out of a handler.
+            }
+
             args.SetObserved();
         };
         AppSettings settings = AppSettings.Load();
@@ -108,6 +155,13 @@ public partial class App : Application, IDisposable
             }
 
             // The first copy is not listening: this one starts as a normal window.
+        }
+        else
+        {
+            // Right after the mutex, not after the window: a second start of a
+            // slow cold start then hands over instead of opening two windows
+            // (vetting B-5). Arguments that arrive before the window exists wait.
+            _instance.Listen(OnHandoff);
         }
 
         // With the key trace on, every queued operation at Input or lower that
@@ -166,14 +220,22 @@ public partial class App : Application, IDisposable
         }
 
         StartupTrace.Mark("show-called");
+        _window = window;
         window.Show();
         StartupTrace.Mark("show-returned");
 
-        if (_instance.IsFirst)
+        // Handoffs that arrived while the window was being made, in order.
+        string[][] queued;
+        lock (_pendingHandoffs)
         {
-            _instance.Listen(args => Dispatcher.Invoke(() => window.Handoff(args)));
+            queued = [.. _pendingHandoffs];
+            _pendingHandoffs.Clear();
         }
 
+        foreach (string[] args in queued)
+        {
+            window.Handoff(args);
+        }
         _ = Task.Run(() => UnpackedCopies.Clean(AppContext.BaseDirectory, DateTime.UtcNow));
 
         // The window's constructor has read the newest report for the notice;

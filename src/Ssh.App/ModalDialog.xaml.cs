@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation;
@@ -26,6 +27,46 @@ public partial class ModalDialog : Window
     private string _contentTitle;
     private FrameworkElement? _page;
     private bool _closingForm;
+
+    // How many of our dialogs hold this owner: the main window takes input
+    // again only when the last one closes, not when the first does (vetting
+    // J-2: Settings under a connection form).
+    private static readonly ConditionalWeakTable<Window, StrongBox<int>> OpenModals = new();
+
+    private bool _counted;
+
+    private void TakeOwner()
+    {
+        StrongBox<int> count = OpenModals.GetValue(_owner, static _ => new StrongBox<int>(0));
+        if (!_counted)
+        {
+            count.Value++;
+            _counted = true;
+        }
+
+        _owner.IsEnabled = false;
+    }
+
+    private void ReleaseOwner()
+    {
+        if (!_counted)
+        {
+            return;
+        }
+
+        _counted = false;
+        if (OpenModals.TryGetValue(_owner, out StrongBox<int>? count))
+        {
+            count.Value = Math.Max(0, count.Value - 1);
+            if (count.Value > 0)
+            {
+                return;
+            }
+        }
+
+        _owner.IsEnabled = true;
+        _owner.Activate();
+    }
 
     public ModalDialog(Window owner, FrameworkElement content, string title, string automationId)
     {
@@ -108,7 +149,7 @@ public partial class ModalDialog : Window
             TitleText.Text = _contentTitle;
         }
 
-        _owner.IsEnabled = false;
+        TakeOwner();
         Show();
         UpdateHeight();
         Center();
@@ -142,8 +183,7 @@ public partial class ModalDialog : Window
             TitleText.Text = _contentTitle;
         }
 
-        _owner.IsEnabled = true;
-        _owner.Activate();
+        ReleaseOwner();
         Hide();
     }
 
@@ -160,7 +200,7 @@ public partial class ModalDialog : Window
         }
 
         _suspended = true;
-        _owner.IsEnabled = true;
+        ReleaseOwner();
         Hide();
     }
 
@@ -173,8 +213,8 @@ public partial class ModalDialog : Window
         }
 
         _suspended = false;
+        TakeOwner();
         Show();
-        _owner.IsEnabled = false;
         Activate();
     }
 
@@ -200,8 +240,7 @@ public partial class ModalDialog : Window
         _owner.LocationChanged -= OnOwnerChanged;
         _page = null;
         ContentHost.Content = null;
-        _owner.IsEnabled = true;
-        _owner.Activate();
+        ReleaseOwner();
         Close();
     }
 
@@ -221,7 +260,7 @@ public partial class ModalDialog : Window
 
     protected override void OnClosed(EventArgs e)
     {
-        _owner.IsEnabled = true;
+        ReleaseOwner();
         base.OnClosed(e);
     }
 

@@ -72,6 +72,13 @@ public sealed class Overlay
 
     public bool IsOpen => _open;
 
+    /// <summary>
+    /// Whether the low-level mouse hook is needed while this overlay is open:
+    /// only the RDP input window runs on another thread, so a drawer without an
+    /// RDP tab takes no desktop-wide pointer hook (vetting C-6).
+    /// </summary>
+    public Func<bool>? NeedsMouseHook { get; set; }
+
     /// <summary>True while this overlay is open and its popup (or a child of it) has the Win32 focus.</summary>
     public bool HasKeyboard
     {
@@ -152,7 +159,7 @@ public sealed class Overlay
         _window.StateChanged += OnWindowStateChanged;
         _window.Deactivated += OnWindowDeactivated;
         _window.PreviewMouseDown += OnWindowPress;
-        if (_kind != OverlayKind.Sheet)
+        if (_kind != OverlayKind.Sheet && (NeedsMouseHook?.Invoke() ?? true))
         {
             ComponentDispatcher.ThreadFilterMessage += OnThreadMessage;
             _mouseHook = SetWindowsHookExW(WhMouseLowLevel, _mouseHookProc, GetModuleHandleW(null), 0);

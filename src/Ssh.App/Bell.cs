@@ -1,6 +1,5 @@
 using System.Buffers.Binary;
 using System.IO;
-using System.Media;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -40,7 +39,10 @@ public static class BellSignal
     private static byte[]? _tone;
     private static int _toneHertz;
     private static int _toneMilliseconds;
-    private static SoundPlayer? _player;
+    // PlaySound(SND_MEMORY | SND_ASYNC) reads its buffer after the call
+    // returns, so the WAV lives in a pinned array: the GC can never move it
+    // under winmm's thread (vetting I-3).
+    private static byte[]? _toneBuffer;
     private static int _playerHertz;
     private static int _playerMilliseconds;
 
@@ -207,20 +209,33 @@ public static class BellSignal
 
         try
         {
-            if (_player is null || _playerHertz != hertz || _playerMilliseconds != milliseconds)
+            if (_toneBuffer is null || _playerHertz != hertz || _playerMilliseconds != milliseconds)
             {
-                _player = new SoundPlayer(new MemoryStream(Tone(hertz, milliseconds)));
+                // Stop the sound before the buffer it reads from is replaced.
+                _ = PlaySound(null, IntPtr.Zero, 0);
+                byte[] wav = Tone(hertz, milliseconds);
+                byte[] pinned = GC.AllocateArray<byte>(wav.Length, pinned: true);
+                wav.CopyTo(pinned, 0);
+                _toneBuffer = pinned;
                 _playerHertz = hertz;
                 _playerMilliseconds = milliseconds;
             }
 
-            _player.Play();
+            _ = PlaySound(_toneBuffer, IntPtr.Zero, SndMemory | SndAsync | SndNoDefault);
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
         {
             // No audio device or no WAV support: the bell stays silent.
         }
     }
+
+    private const uint SndAsync = 0x0001;
+    private const uint SndNoDefault = 0x0002;
+    private const uint SndMemory = 0x0004;
+
+    [DllImport("winmm.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool PlaySound(byte[]? data, IntPtr module, uint flags);
 
     private static void FlashTaskbar(Window window)
     {
