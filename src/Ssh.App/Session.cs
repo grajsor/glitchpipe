@@ -1920,11 +1920,12 @@ public sealed partial class Session : IAsyncDisposable
             tunnel.AcceptFilter = LoopbackOwner.IsThisProcess;
             Volatile.Write(ref _tunnelRefusal, null);
             tunnel.Exception += (_, e) => Volatile.Write(ref _tunnelRefusal, OneLine(e.Exception.Message));
-            jumpClient.AddForwardedPort(tunnel);
 
-            // Recorded as soon as it is logged in: whatever fails next, the
-            // catch's DisposeJump closes this client too (vetting D-8).
+            // Recorded as soon as it is logged in: whatever fails next — even
+            // AddForwardedPort on a jump host that just closed — the catch's
+            // DisposeJump closes this client too (vetting D-8/T67-10).
             _jumpLinks.Add((jumpClient, jumpKeys));
+            jumpClient.AddForwardedPort(tunnel);
             await Task.Run(tunnel.Start, cancellationToken).ConfigureAwait(false);
             _jumpClient = jumpClient;
             _jumpKeys = jumpKeys;
@@ -2004,7 +2005,7 @@ public sealed partial class Session : IAsyncDisposable
             {
                 (List<PrivateKeyFile> loaded, string? passphrase) = await Task.Run(
                     () => string.IsNullOrWhiteSpace(auth.KeyPath) ? LoadDefaultKeys(auth) : LoadExplicitKey(auth),
-                    cancellationToken).ConfigureAwait(false);
+                    cancellationToken).ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
                 keyFiles.AddRange(loaded);
                 passphraseUsed = passphrase;
                 methods.Add(new PrivateKeyAuthenticationMethod(
@@ -2020,7 +2021,7 @@ public sealed partial class Session : IAsyncDisposable
                     ? DefaultKeyFiles()
                     : [ResolveKeyPath(auth.KeyPath)];
                 byte[][] publicKeys = [.. encrypted.Select(PublicKeyOf).OfType<byte[]>()];
-                IPrivateKeySource? agent = await Task.Run(() => SshAgent.KeysFor(publicKeys), cancellationToken).ConfigureAwait(false);
+                IPrivateKeySource? agent = await Task.Run(() => SshAgent.KeysFor(publicKeys), cancellationToken).ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
                 if (agent is null)
                 {
                     if (auth.AskPassphrase is null)
@@ -2147,8 +2148,18 @@ public sealed partial class Session : IAsyncDisposable
         };
         AllowList.Apply(connectionInfo, _options.Compression);
         // The known_hosts read is file I/O: off the caller's (UI) thread too
-        // (vetting D-5).
-        await Task.Run(() => PreferKnownHostKeyTypes(connectionInfo, host, port, knownHosts), cancellationToken).ConfigureAwait(false);
+        // (vetting D-5). A cancel here must dispose what the prefix loaded
+        // (vetting T67-12).
+        try
+        {
+            await Task.Run(() => PreferKnownHostKeyTypes(connectionInfo, host, port, knownHosts), cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            (kerberos as IDisposable)?.Dispose();
+            DisposeKeys(keyFiles);
+            throw;
+        }
 
         var client = new SshClient(connectionInfo)
         {

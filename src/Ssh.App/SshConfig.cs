@@ -61,7 +61,7 @@ public static class SshConfig
         string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         string baseDirectory = Path.Combine(home, ".ssh");
         var includeNotes = new List<string>();
-        List<string> lines = ExpandIncludes(configPath, baseDirectory, home, 0, includeNotes);
+        List<string> lines = ExpandIncludes(configPath, baseDirectory, home, 0, includeNotes, new IncludeBudget());
         SshConfigResult parsed = ChainImports(ParseLines(lines, home));
         return parsed with { Notes = [.. includeNotes, .. parsed.Notes] };
     }
@@ -650,12 +650,29 @@ public static class SshConfig
         return true;
     }
 
+    /// <summary>The whole include tree's read budget (vetting E-1/T67-11).</summary>
+    private sealed class IncludeBudget
+    {
+        private const long MaxBytes = 1024 * 1024;
+        private const int MaxFiles = 1000;
+        private long _bytes;
+        private int _files;
+
+        public bool Charge(long bytes)
+        {
+            _files++;
+            _bytes += bytes;
+            return _files <= MaxFiles && _bytes <= MaxBytes;
+        }
+    }
+
     private static List<string> ExpandIncludes(
         string path,
         string baseDirectory,
         string home,
         int depth,
         List<string> notes,
+        IncludeBudget budget,
         HashSet<string>? stack = null)
     {
         stack ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -680,7 +697,7 @@ public static class SshConfig
 
         try
         {
-            return ExpandIncludesCore(path, baseDirectory, home, depth, notes, stack);
+            return ExpandIncludesCore(path, baseDirectory, home, depth, notes, budget, stack);
         }
         finally
         {
@@ -694,6 +711,7 @@ public static class SshConfig
         string home,
         int depth,
         List<string> notes,
+        IncludeBudget budget,
         HashSet<string> stack)
     {
         if (depth >= MaxIncludeDepth)
@@ -705,6 +723,12 @@ public static class SshConfig
         string[] lines;
         try
         {
+            if (!budget.Charge(new FileInfo(path).Length))
+            {
+                AddNote(notes, $"include: too much read, stopped at {path}");
+                return [];
+            }
+
             lines = File.ReadAllLines(path, Encoding.UTF8);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -722,7 +746,7 @@ public static class SshConfig
             {
                 foreach (string include in IncludedFiles(value, baseDirectory, home, notes))
                 {
-                    result.AddRange(ExpandIncludes(include, baseDirectory, home, depth + 1, notes, stack));
+                    result.AddRange(ExpandIncludes(include, baseDirectory, home, depth + 1, notes, budget, stack));
                 }
 
                 continue;

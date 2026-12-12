@@ -166,6 +166,28 @@ public sealed class SshConfigTests
             loop.Notes.Count(note => note.StartsWith("include loop:", StringComparison.Ordinal)),
             "an include loop is noted and stopped");
         Assert.AreEqual(1, loop.Hosts.Count(host => host.Name == "from-a"), "the looping file's host is read once");
+
+        // A fan-out is not just a loop: every simple path is walked, so three
+        // files that each include the other two read many times. The budget
+        // must stop that, once, and not hang (vetting E-1/T67-11).
+        string fan = Path.Combine(_directory, "fan");
+        Directory.CreateDirectory(fan);
+        string fanA = Path.Combine(fan, "f1.conf");
+        string fanB = Path.Combine(fan, "f2.conf");
+        string fanC = Path.Combine(fan, "f3.conf");
+        string pad = new string('#', 350_000);
+        WriteConfig($"{pad}\nInclude {fanB}\nInclude {fanC}\nHost fan-a\n", Path.Combine("fan", "f1.conf"));
+        WriteConfig($"{pad}\nInclude {fanA}\nInclude {fanC}\nHost fan-b\n", Path.Combine("fan", "f2.conf"));
+        WriteConfig($"{pad}\nInclude {fanA}\nInclude {fanB}\nHost fan-c\n", Path.Combine("fan", "f3.conf"));
+
+        SshConfigResult? fanResult = null;
+        Task read = Task.Run(() => fanResult = SshConfig.Load(fanA));
+        Assert.IsTrue(read.Wait(TimeSpan.FromSeconds(30)), "a fan-out include stops at the budget");
+        Assert.IsNotNull(fanResult);
+        Assert.AreEqual(
+            1,
+            fanResult.Notes.Count(note => note.StartsWith("include: too much read, stopped at ", StringComparison.Ordinal)),
+            "a fan-out include stops at the budget");
     }
 
     [TestMethod]

@@ -34,6 +34,11 @@ public static class SshAgent
             ? path
             : PipePrefix + "openssh-ssh-agent";
 
+    /// <summary>A malformed SSH_AUTH_SOCK; it stays an IOException for the forwarding Bind (D-10).</summary>
+    private sealed class BadPipeNameException(string message) : IOException(message)
+    {
+    }
+
     private static string PipeName()
     {
         string name = PipePath[PipePrefix.Length..];
@@ -43,7 +48,7 @@ public static class SshAgent
             // An I/O failure like a dead pipe: the forwarding channel's Bind
             // catches it and answers the server (vetting D-10); a
             // SshConnectException there faulted the task unanswered.
-            throw new IOException($"SSH_AUTH_SOCK {PipePath} is not a pipe name (\\\\.\\pipe\\name)");
+            throw new BadPipeNameException($"SSH_AUTH_SOCK {PipePath} is not a pipe name (\\\\.\\pipe\\name)");
         }
 
         return name;
@@ -53,6 +58,16 @@ public static class SshAgent
     /// <param name="timeout">How long the agent may take to answer; the app's default is 5 s.</param>
     public static IPrivateKeySource Keys(TimeSpan? timeout = null)
     {
+        try
+        {
+            _ = PipeName();
+        }
+        catch (BadPipeNameException ex)
+        {
+            // The name itself is wrong: say that, not "start the agent".
+            throw new SshConnectException(ex.Message, ex);
+        }
+
         byte[] answer;
         try
         {
