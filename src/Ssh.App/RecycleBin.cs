@@ -13,14 +13,21 @@ public static class RecycleBin
     private const ushort Silent = 0x0004;
     private const ushort WarnBeforePermanent = 0x4000;
 
-    public static Task<string?> SendAsync(string path, IntPtr owner)
+    public static Task<string?> SendAsync(string path, IntPtr owner) => SendManyAsync([path], owner);
+
+    /// <summary>
+    /// One shell operation for every path: a batch of local deletes is one
+    /// Recycle Bin call, not one thread and one call each (vetting F-5).
+    /// </summary>
+    public static Task<string?> SendManyAsync(IReadOnlyList<string> paths, IntPtr owner)
     {
+        ArgumentNullException.ThrowIfNull(paths);
         var done = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var thread = new Thread(() =>
         {
             try
             {
-                done.SetResult(Send(path, owner));
+                done.SetResult(Send(paths, owner));
             }
             catch (Exception ex)
             {
@@ -33,22 +40,32 @@ public static class RecycleBin
         return done.Task;
     }
 
-    private static string? Send(string path, IntPtr owner)
+    private static string? Send(IReadOnlyList<string> paths, IntPtr owner)
     {
-        var operation = new ShFileOperation
+        // SHFileOperation wants a double-null-terminated list; each path is
+        // separated by a null and StringToHGlobalUni adds the final one.
+        IntPtr list = Marshal.StringToHGlobalUni(string.Join('\0', paths) + "\0");
+        try
         {
-            hwnd = owner,
-            wFunc = Delete,
-            pFrom = path + "\0",
-            fFlags = (ushort)(AllowUndo | NoConfirmation | NoErrorUi | Silent | WarnBeforePermanent),
-        };
-        int result = SHFileOperationW(ref operation);
-        if (operation.fAnyOperationsAborted)
-        {
-            return "not deleted";
-        }
+            var operation = new ShFileOperation
+            {
+                hwnd = owner,
+                wFunc = Delete,
+                pFrom = list,
+                fFlags = (ushort)(AllowUndo | NoConfirmation | NoErrorUi | Silent | WarnBeforePermanent),
+            };
+            int result = SHFileOperationW(ref operation);
+            if (operation.fAnyOperationsAborted)
+            {
+                return "not deleted";
+            }
 
-        return result == 0 ? null : $"Windows could not delete it ({result})";
+            return result == 0 ? null : $"Windows could not delete it ({result})";
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(list);
+        }
     }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
@@ -56,8 +73,8 @@ public static class RecycleBin
     {
         public IntPtr hwnd;
         public uint wFunc;
-        [MarshalAs(UnmanagedType.LPWStr)] public string pFrom;
-        [MarshalAs(UnmanagedType.LPWStr)] public string pTo;
+        public IntPtr pFrom;
+        public IntPtr pTo;
         public ushort fFlags;
         [MarshalAs(UnmanagedType.Bool)] public bool fAnyOperationsAborted;
         public IntPtr hNameMappings;

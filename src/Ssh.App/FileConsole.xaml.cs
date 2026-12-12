@@ -129,6 +129,7 @@ public partial class FileConsole : UserControl
         _closed = true;
         ComponentDispatcher.ThreadFilterMessage -= Filter;
         _running?.Cancel();
+        _commands?.Close();
         if (_host is not null)
         {
             _host.MessageHook -= HostHook;

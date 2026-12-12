@@ -211,6 +211,9 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
     private int _atOnce;
     private volatile bool _laneFailed;
 
+    /// <summary>The batch's one Recycle Bin answer per local path, made at its first local delete.</summary>
+    private Dictionary<string, string?>? _recycled;
+
     private readonly object _gate = new();
     private readonly Queue<Batch> _queue = new();
     private readonly SemaphoreSlim _confirmedSignal = new(0);
@@ -410,6 +413,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
             }
 
             _batch = batch;
+            _recycled = null;
             if (!await CopyAllAsync(batch.Items, batch, asking.Token).ConfigureAwait(false))
             {
                 Complete(batch);
@@ -668,14 +672,17 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
         catch (Exception ex)
         {
             batch.Failed.Add(new CopyProblem(item.Entry.Name, OneLine(ex.Message)));
-            if (InLane.Value)
+            if (!KeepsChannel(ex))
             {
-                // The other lanes are using the channel: it is dropped when they are done.
-                _laneFailed = true;
-            }
-            else
-            {
-                DropChannel();
+                if (InLane.Value)
+                {
+                    // The other lanes are using the channel: it is dropped when they are done.
+                    _laneFailed = true;
+                }
+                else
+                {
+                    DropChannel();
+                }
             }
 
             return !IsGone(ex);
@@ -790,15 +797,38 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
             return;
         }
 
-        string? reason = await RecycleBin.SendAsync(path, Owner).ConfigureAwait(false);
-        if (reason is null)
+        string? reason = await RecycleReasonAsync(path, batch).ConfigureAwait(false);
+        if (!File.Exists(path) && !Directory.Exists(path))
         {
             batch.AddDeleted();
         }
         else
         {
-            batch.Failed.Add(new CopyProblem(item.Entry.Name, reason));
+            batch.Failed.Add(new CopyProblem(item.Entry.Name, reason ?? "not deleted"));
         }
+    }
+
+    /// <summary>
+    /// Moves the batch's local deletes to the Recycle Bin in one shell
+    /// operation, started at its first local delete; each item's result is
+    /// whether it is gone afterwards (vetting F-5).
+    /// </summary>
+    private async Task<string?> RecycleReasonAsync(string path, Batch batch)
+    {
+        if (_recycled is null)
+        {
+            List<string> paths = [.. batch.Items
+                .Where(item => item.Work == FileWork.Delete &&
+                    item.Direction == CopyDirection.ToServer &&
+                    item.Entry.Kind != FileKind.Link)
+                .Select(item => Path.Combine(item.FromFolder, item.Entry.Name))];
+            string? reason = paths.Count == 0
+                ? null
+                : await RecycleBin.SendManyAsync(paths, Owner).ConfigureAwait(false);
+            _recycled = paths.ToDictionary(found => found, _ => reason, StringComparer.OrdinalIgnoreCase);
+        }
+
+        return _recycled.TryGetValue(path, out string? found) ? found : null;
     }
 
     private async Task CopyToHereAsync(CopyItem item, Batch batch, FileWork work, bool ask, CancellationToken askToken)
@@ -1097,7 +1127,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
             SftpFileStream source;
             try
             {
-                source = Channel().Open(remotePath, FileMode.Open, FileAccess.Read);
+                source = await Channel().OpenAsync(remotePath, FileMode.Open, FileAccess.Read, CancellationToken.None).ConfigureAwait(false);
                 if (startAt > 0)
                 {
                     source.Seek(startAt, SeekOrigin.Begin);
@@ -1112,7 +1142,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
                 throw;
             }
 
-            using (source)
+            await using (source)
             {
                 byte[] buffer = new byte[ReadBlock];
                 while (!_stopped)
@@ -1284,7 +1314,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
                     return;
                 }
 
-                Channel().CreateDirectory(target);
+                await Channel().CreateDirectoryAsync(target, CancellationToken.None).ConfigureAwait(false);
             }
 
             IReadOnlyList<FileEntry> children = await here.ListAsync(localPath).ConfigureAwait(false);
@@ -1482,7 +1512,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
             {
                 // The plain rename refuses a destination that is there, so it is
                 // the check; one lstat then says whether that is why it failed.
-                Channel().RenameFile(part, destination);
+                await Channel().RenameFileAsync(part, destination, CancellationToken.None).ConfigureAwait(false);
             }
             catch (SftpPermissionDeniedException)
             {
@@ -1595,7 +1625,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
         // The destination must be writable at all before anything is sent:
         // opening it without truncating changes nothing, and a refusal (a 444
         // file) is the item's real reason, as before.
-        using (Channel().Open(destination, FileMode.Open, FileAccess.Write))
+        await using (await Channel().OpenAsync(destination, FileMode.Open, FileAccess.Write, CancellationToken.None).ConfigureAwait(false))
         {
         }
 
@@ -1774,7 +1804,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
         SftpFileStream remote;
         try
         {
-            remote = Channel().Open(part, FileMode.Open, FileAccess.Write);
+            remote = await Channel().OpenAsync(part, FileMode.Open, FileAccess.Write, CancellationToken.None).ConfigureAwait(false);
         }
         catch (SftpPathNotFoundException)
         {
@@ -1782,7 +1812,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
         }
 
         long done = start;
-        using (remote)
+        await using (remote)
         {
             remote.Seek(start, SeekOrigin.Begin);
             byte[] buffer = new byte[ReadBlock];
@@ -1961,6 +1991,16 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
 
         return ex is SshConnectionException or ObjectDisposedException || !server.IsConnected;
     }
+
+    /// <summary>
+    /// A refusal or a local disk error leaves the copy channel usable, so the
+    /// next file does not pay a new channel (vetting F-3). A cut transfer, a
+    /// timeout or a connection error drops it.
+    /// </summary>
+    private bool KeepsChannel(Exception ex) =>
+        !IsGone(ex) &&
+        ex is not (IncompleteCopyException or SshOperationTimeoutException or TimeoutException) &&
+        ex is SftpPermissionDeniedException or SftpPathNotFoundException or IOException or UnauthorizedAccessException;
 
     /// <summary>Reports on the upload's own thread, in order, not on the thread pool.</summary>
     /// <summary>

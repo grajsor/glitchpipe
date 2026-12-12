@@ -32,6 +32,11 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     private bool _readingRow;
     private readonly List<ServerDrag> _drags = [];
     private FileWork _work = FileWork.Copy;
+
+    /// <summary>A folder of small files reports thousands of times a second; the line is redrawn at most ten (vetting F-2).</summary>
+    private static readonly TimeSpan ProgressPaintInterval = TimeSpan.FromMilliseconds(100);
+
+    private DateTime _lastProgressPaint;
     private int _asks;
     private TaskCompletionSource _active = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private volatile bool _isActive;
@@ -498,7 +503,18 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         return _queue;
     }
 
-    private void OnQueueProgress(CopyProgress progress) => Dispatcher.InvokeAsync(() => OnProgress(progress));
+    private void OnQueueProgress(CopyProgress progress)
+    {
+        // The queue already posts on the UI thread's context: running it here
+        // saves a second dispatcher operation per report (vetting F-2).
+        if (Dispatcher.CheckAccess())
+        {
+            OnProgress(progress);
+            return;
+        }
+
+        _ = Dispatcher.InvokeAsync(() => OnProgress(progress));
+    }
 
     private void OnQueueFinished(CopyReport report) => Dispatcher.InvokeAsync(() => OnFinished(report));
 
@@ -858,6 +874,16 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             RaiseCopyState();
         }
 
+        // The reports of a small-file batch come thousands a second and the
+        // text can change at most a few score times visibly; the summary is the
+        // last word (vetting F-2).
+        DateTime now = DateTime.UtcNow;
+        if (now - _lastProgressPaint < ProgressPaintInterval)
+        {
+            return;
+        }
+
+        _lastProgressPaint = now;
         ProgressRow.Visibility = Visibility.Visible;
         StopButton.Visibility = Visibility.Visible;
         if (progress.Work == FileWork.Delete)

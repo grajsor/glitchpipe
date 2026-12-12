@@ -46,6 +46,9 @@ public sealed class FileCommands(IFileDesk desk)
 {
     private bool _stopped;
 
+    /// <summary>The one channel every server command and Tab completion share (vetting F-12).</summary>
+    private SftpClient? _command;
+
     private static readonly string[] CommandNames =
     [
         "cd", "chgrp", "chmod", "chown", "clear", "exit", "get", "help", "lcd", "lls", "lmkdir",
@@ -151,6 +154,12 @@ public sealed class FileCommands(IFileDesk desk)
             }
             else
             {
+                if (usesServer && IsGone(ex))
+                {
+                    // The command channel went with the connection (vetting F-12).
+                    Close();
+                }
+
                 desk.Print(usesServer && IsGone(ex) ? "connection lost" : OneLine(ex.Message));
             }
         }
@@ -173,6 +182,39 @@ public sealed class FileCommands(IFileDesk desk)
                     // The tab is closing.
                 }
             }
+        }
+    }
+
+    /// <summary>
+    /// The one command channel, opened on its first use: each command used to
+    /// open its own, and on OpenSSH that is a round trip and a new sftp-server
+    /// process every time (vetting F-12). A channel the connection left behind
+    /// is replaced.
+    /// </summary>
+    private SftpClient Channel()
+    {
+        if (_command is { IsConnected: true } open)
+        {
+            return open;
+        }
+
+        Close();
+        _command = desk.Server.OpenCopyChannel();
+        return _command;
+    }
+
+    /// <summary>The tab closed, or the connection went: the command channel goes with it.</summary>
+    public void Close()
+    {
+        SftpClient? channel = _command;
+        _command = null;
+        try
+        {
+            channel?.Dispose();
+        }
+        catch (Exception ex) when (ex is SshException or SshConnectionException or ObjectDisposedException or IOException)
+        {
+            // A dead channel is already gone.
         }
     }
 
@@ -259,7 +301,7 @@ public sealed class FileCommands(IFileDesk desk)
             bool isFolder;
             if (server)
             {
-                using SftpClient channel = desk.Server.OpenCopyChannel();
+                SftpClient channel = Channel();
                 isFolder = await IsServerFolderAsync(channel, JoinRemote(folder, matches[0]), CancellationToken.None).ConfigureAwait(false);
             }
             else
@@ -326,7 +368,7 @@ public sealed class FileCommands(IFileDesk desk)
         {
             if (server)
             {
-                using SftpClient channel = desk.Server.OpenCopyChannel();
+                SftpClient channel = Channel();
                 var items = await ExpandRemoteAsync(word, channel, stop).ConfigureAwait(false);
                 if (items.Count == 0)
                 {
@@ -368,7 +410,7 @@ public sealed class FileCommands(IFileDesk desk)
     {
         if (server)
         {
-            using SftpClient channel = desk.Server.OpenCopyChannel();
+            SftpClient channel = Channel();
             await ListRemoteFolderAsync(channel, folder, longFormat, all, columns, stop).ConfigureAwait(false);
         }
         else
@@ -518,7 +560,7 @@ public sealed class FileCommands(IFileDesk desk)
 
         FileWord source = words[0];
         string? target = words.Length > 1 ? words[1].Text : null;
-        using SftpClient channel = desk.Server.OpenCopyChannel();
+        SftpClient channel = Channel();
         var items = await ExpandRemoteAsync(source, channel, stop).ConfigureAwait(false);
         if (items.Count == 0)
         {
@@ -548,8 +590,7 @@ public sealed class FileCommands(IFileDesk desk)
                 continue;
             }
 
-            SftpFileAttributes attributes = await channel.GetAttributesAsync(item.Path, stop).ConfigureAwait(false);
-            copies.Add(new CopyItem(CopyDirection.ToHere, ParentRemote(item.Path), EntryFor(item, attributes), toFolder, items.Count == 1 ? toName : null, Overwrite: true));
+            copies.Add(new CopyItem(CopyDirection.ToHere, ParentRemote(item.Path), EntryFor(item), toFolder, items.Count == 1 ? toName : null, Overwrite: true));
         }
 
         if (copies.Count > 0)
@@ -587,7 +628,7 @@ public sealed class FileCommands(IFileDesk desk)
             return;
         }
 
-        using SftpClient channel = desk.Server.OpenCopyChannel();
+        SftpClient channel = Channel();
         (string toFolder, string? toName, string? refusal) = await ServerTargetAsync(target, channel, stop).ConfigureAwait(false);
         if (refusal is not null)
         {
@@ -640,7 +681,7 @@ public sealed class FileCommands(IFileDesk desk)
         }
 
         var items = new List<CopyItem>();
-        using SftpClient? channel = server ? desk.Server.OpenCopyChannel() : null;
+        SftpClient? channel = server ? Channel() : null;
         foreach (FileWord word in words)
         {
             bool matched = false;
@@ -655,8 +696,7 @@ public sealed class FileCommands(IFileDesk desk)
                         continue;
                     }
 
-                    SftpFileAttributes attributes = await channel!.GetAttributesAsync(item.Path, stop).ConfigureAwait(false);
-                    items.Add(new CopyItem(CopyDirection.ToHere, ParentRemote(item.Path), EntryFor(item, attributes), desk.HereFolder, null, Overwrite: true));
+                    items.Add(new CopyItem(CopyDirection.ToHere, ParentRemote(item.Path), EntryFor(item), desk.HereFolder, null, Overwrite: true));
                 }
             }
             else
@@ -713,7 +753,8 @@ public sealed class FileCommands(IFileDesk desk)
         }
 
         bool recursive = flags.Contains('r');
-        using SftpClient channel = desk.Server.OpenCopyChannel();
+        SftpClient channel = Channel();
+        string? paneRealPath = null;
         foreach (FileWord word in words)
         {
             if (stop.IsCancellationRequested)
@@ -736,9 +777,23 @@ public sealed class FileCommands(IFileDesk desk)
                     return;
                 }
 
-                bool inside = item.IsLink
-                    ? IsInOrAbove(item.Path, desk.ServerFolder)
-                    : await IsInOrAboveServerFolderAsync(item.Path).ConfigureAwait(false);
+                // The pane's folder is resolved once for the whole command, and
+                // only a folder needs a realpath: a plain file can never hold it
+                // (vetting F-6).
+                bool inside = IsInOrAbove(item.Path, desk.ServerFolder);
+                if (!inside && item.IsFolder && !item.IsLink)
+                {
+                    try
+                    {
+                        paneRealPath ??= await desk.Server.ResolveAsync(desk.ServerFolder, string.Empty).ConfigureAwait(false);
+                        string real = await desk.Server.ResolveAsync(item.Path, string.Empty).ConfigureAwait(false);
+                        inside = IsInOrAbove(real, paneRealPath);
+                    }
+                    catch (SftpPathNotFoundException)
+                    {
+                        inside = false;
+                    }
+                }
                 if (inside)
                 {
                     desk.Print($"{item.Name}: you are in it");
@@ -800,7 +855,7 @@ public sealed class FileCommands(IFileDesk desk)
             return;
         }
 
-        using SftpClient channel = desk.Server.OpenCopyChannel();
+        SftpClient channel = Channel();
         foreach (FileWord word in words)
         {
             List<RemoteItem>? items = await FindAsync(word, channel, stop).ConfigureAwait(false);
@@ -848,7 +903,7 @@ public sealed class FileCommands(IFileDesk desk)
             return;
         }
 
-        using SftpClient? channel = server ? desk.Server.OpenCopyChannel() : null;
+        SftpClient? channel = server ? Channel() : null;
         foreach (FileWord word in words)
         {
             try
@@ -899,7 +954,7 @@ public sealed class FileCommands(IFileDesk desk)
 
         string oldPath = LiteralPath(args[0].Text);
         string newPath = LiteralPath(args[1].Text);
-        using SftpClient channel = desk.Server.OpenCopyChannel();
+        SftpClient channel = Channel();
         if (await RemoteAttributesAsync(channel, oldPath, stop).ConfigureAwait(false) is null)
         {
             desk.Print($"{args[0].Text}: nothing matches");
@@ -924,7 +979,7 @@ public sealed class FileCommands(IFileDesk desk)
         }
 
         short mode = short.Parse(args[0].Text, NumberStyles.None, CultureInfo.InvariantCulture);
-        using SftpClient channel = desk.Server.OpenCopyChannel();
+        SftpClient channel = Channel();
         foreach (FileWord word in args.Skip(1))
         {
             List<RemoteItem>? items = await FindAsync(word, channel, stop).ConfigureAwait(false);
@@ -956,7 +1011,7 @@ public sealed class FileCommands(IFileDesk desk)
             return;
         }
 
-        using SftpClient channel = desk.Server.OpenCopyChannel();
+        SftpClient channel = Channel();
         foreach (FileWord word in args.Skip(1))
         {
             List<RemoteItem>? items = await FindAsync(word, channel, stop).ConfigureAwait(false);
@@ -1000,7 +1055,7 @@ public sealed class FileCommands(IFileDesk desk)
 
         string target = words[0].Text;
         string linkPath = LiteralPath(words[1].Text);
-        using SftpClient channel = desk.Server.OpenCopyChannel();
+        SftpClient channel = Channel();
         if (await RemoteAttributesAsync(channel, linkPath, stop).ConfigureAwait(false) is not null)
         {
             desk.Print($"{words[1].Text}: already there");
@@ -1186,7 +1241,7 @@ public sealed class FileCommands(IFileDesk desk)
 
     private async Task<IReadOnlyList<string>> RemoteNamesAsync(string folder)
     {
-        using SftpClient channel = desk.Server.OpenCopyChannel();
+        SftpClient channel = Channel();
         var names = new List<string>();
         await foreach (ISftpFile file in channel.ListDirectoryAsync(folder, CancellationToken.None).ConfigureAwait(false))
         {
@@ -1375,11 +1430,15 @@ public sealed class FileCommands(IFileDesk desk)
         return path[(slash + 1)..];
     }
 
-    private static FileEntry EntryFor(RemoteItem item, SftpFileAttributes attributes) =>
+    /// <summary>
+    /// The entry the listing already described: the name's own lstat was a
+    /// round trip per matched file that changed nothing (vetting F-6).
+    /// </summary>
+    private static FileEntry EntryFor(RemoteItem item) =>
         new(item.Name, item.IsLink ? FileKind.Link : item.IsFolder ? FileKind.Folder : FileKind.File,
-            item.IsFolder ? 0 : (long)attributes.Size, attributes.LastWriteTimeUtc, item.Name.StartsWith('.'))
+            item.IsFolder ? 0 : item.Size, item.Changed, item.Name.StartsWith('.'))
         {
-            Details = Details(attributes),
+            Details = item.Details,
         };
 
     private static string Details(SftpFileAttributes attributes) =>
