@@ -33,49 +33,38 @@ internal static class RemoteDelete
                 return;
             }
 
-            var files = new List<(string Path, string Name)>();
-            var folders = new List<(string Path, string Name)>();
+            var children = new List<Child>();
             await foreach (ISftpFile child in channel.ListDirectoryAsync(path, stop).ConfigureAwait(false))
             {
                 if (child.Name is not ("." or ".."))
                 {
-                    var entry = (Path: Join(path, child.Name), Name: child.Name);
-                    if (child.IsDirectory && !child.IsSymbolicLink)
-                    {
-                        folders.Add(entry);
-                    }
-                    else
-                    {
-                        files.Add(entry);
-                    }
+                    children.Add(new Child(Join(path, child.Name), child.Name, child.IsDirectory && !child.IsSymbolicLink));
                 }
             }
 
-            // A folder's plain files go up to CopyQueue.Lanes at a time: each is
-            // one round trip, and six at once is what the copy engine already
-            // does for small files (vetting F-5). Its folders follow them, depth
-            // first as before.
-            if (files.Count > 0)
-            {
-                using var gate = new SemaphoreSlim(CopyQueue.Lanes);
-                await Task.WhenAll(files.Select(async file =>
-                {
-                    await gate.WaitAsync(stop).ConfigureAwait(false);
-                    try
-                    {
-                        await RunAsync(channel, file.Path, file.Name, folder: false, gone, failed, stop).ConfigureAwait(false);
-                    }
-                    finally
-                    {
-                        _ = gate.Release();
-                    }
-                })).ConfigureAwait(false);
-            }
-
-            foreach ((string childPath, string childName) in folders)
+            // In the listing's order, as before: a run of plain files goes up to
+            // CopyQueue.Lanes at a time (each is one round trip, vetting F-5), a
+            // folder waits for the run before it and is walked depth first, and
+            // failures are reported in the listing's order (vetting R3-9).
+            int at = 0;
+            while (at < children.Count)
             {
                 stop.ThrowIfCancellationRequested();
-                await RunAsync(channel, childPath, childName, folder: true, gone, failed, stop).ConfigureAwait(false);
+                if (children[at].Folder)
+                {
+                    await RunAsync(channel, children[at].Path, children[at].Name, folder: true, gone, failed, stop).ConfigureAwait(false);
+                    at++;
+                    continue;
+                }
+
+                int end = at;
+                while (end < children.Count && !children[end].Folder)
+                {
+                    end++;
+                }
+
+                await DeleteFilesAsync(channel, children, at, end, gone, failed, stop).ConfigureAwait(false);
+                at = end;
             }
 
             stop.ThrowIfCancellationRequested();
@@ -95,6 +84,63 @@ internal static class RemoteDelete
             failed(name, ex);
         }
     }
+
+    /// <summary>
+    /// Deletes the plain files <paramref name="from"/> to <paramref name="to"/>
+    /// with up to <see cref="CopyQueue.Lanes"/> workers over one index, then
+    /// reports their failures in order.
+    /// </summary>
+    private static async Task DeleteFilesAsync(
+        SftpClient channel,
+        List<Child> children,
+        int from,
+        int to,
+        Func<Exception, bool> gone,
+        Action<string, Exception> failed,
+        CancellationToken stop)
+    {
+        var failures = new Exception?[to - from];
+        int next = from - 1;
+        int quit = 0;
+        async Task WorkAsync()
+        {
+            int i;
+            while (Volatile.Read(ref quit) == 0 && (i = Interlocked.Increment(ref next)) < to)
+            {
+                try
+                {
+                    await channel.DeleteFileAsync(children[i].Path, stop).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException && !gone(ex))
+                {
+                    failures[i - from] = ex;
+                }
+                catch
+                {
+                    Volatile.Write(ref quit, 1);
+                    throw;
+                }
+            }
+        }
+
+        int workers = Math.Min(CopyQueue.Lanes, to - from);
+        var running = new Task[workers];
+        for (int w = 0; w < workers; w++)
+        {
+            running[w] = WorkAsync();
+        }
+
+        await Task.WhenAll(running).ConfigureAwait(false);
+        for (int i = 0; i < failures.Length; i++)
+        {
+            if (failures[i] is { } ex)
+            {
+                failed(children[from + i].Name, ex);
+            }
+        }
+    }
+
+    private readonly record struct Child(string Path, string Name, bool Folder);
 
     private static string Join(string folder, string name) => folder == "/" ? "/" + name : folder + "/" + name;
 }

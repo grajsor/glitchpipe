@@ -18,7 +18,13 @@ namespace Ssh.App;
 /// </summary>
 public partial class SessionDrawer : UserControl
 {
-    private readonly SavedSessionStore _store = SavedSessionStore.Shared;
+    /// <summary>
+    /// The drawer's own store: the stamp its writes check is the one its rows
+    /// were read under, so a change outside the app is refused, whoever else
+    /// read the file meanwhile (V19, vetting R126-3). Tabs and the jump list read
+    /// <see cref="SavedSessionStore.Shared"/>.
+    /// </summary>
+    private readonly SavedSessionStore _store = new();
     private SavedSessionLoadResult? _announcedResult;
     private readonly HashSet<string> _collapsed = new(StringComparer.OrdinalIgnoreCase);
     private readonly SessionRowDrag _drag;

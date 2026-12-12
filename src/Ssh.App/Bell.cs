@@ -36,7 +36,16 @@ public static class BellSignal
     private static readonly string? TracePath = Environment.GetEnvironmentVariable("SSH_BELL_TRACE");
     private static long _lastFlash;
     private static long _lastBeep;
-    private static long _lastTaskbar;
+    /// <summary>
+    /// The windows whose taskbar button this app set flashing, and when that
+    /// flash ends by itself (its count × the system's blink rate). It also ends
+    /// when the window comes forward; until then a new bell does not flash it
+    /// again (vetting I-6, R45-10).
+    /// </summary>
+    private static readonly Dictionary<Window, long> TaskbarFlashing = [];
+
+    /// <summary>The flash's count: FLASHW_TIMERNOFG flashes until the window comes forward.</summary>
+    private const uint TaskbarFlashCount = uint.MaxValue;
     private static byte[]? _tone;
     private static int _toneHertz;
     private static int _toneMilliseconds;
@@ -87,10 +96,25 @@ public static class BellSignal
             Trace(tab, $"beep {hertz} Hz {milliseconds} ms");
         }
 
-        if (!IsForeground(window) && Take(ref _lastTaskbar, now, ThrottleMilliseconds))
+        if (!IsForeground(window) && !TaskbarStillFlashing(window, now) && FlashTaskbar(window))
         {
-            FlashTaskbar(window);
+            TaskbarFlashing[window] = now + (long)Math.Min((double)TaskbarFlashCount * GetCaretBlinkTime(), long.MaxValue / 4.0);
+            window.Activated -= TaskbarFlashStopped;
+            window.Activated += TaskbarFlashStopped;
             Trace(tab, "taskbar");
+        }
+    }
+
+    private static bool TaskbarStillFlashing(Window window, long now) =>
+        TaskbarFlashing.TryGetValue(window, out long until) && now < until;
+
+    /// <summary>The window came forward: FLASHW_TIMERNOFG has stopped its flash.</summary>
+    private static void TaskbarFlashStopped(object? sender, EventArgs e)
+    {
+        if (sender is Window window)
+        {
+            window.Activated -= TaskbarFlashStopped;
+            TaskbarFlashing.Remove(window);
         }
     }
 
@@ -238,12 +262,13 @@ public static class BellSignal
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool PlaySound(byte[]? data, IntPtr module, uint flags);
 
-    private static void FlashTaskbar(Window window)
+    /// <summary>Starts the taskbar button's flash; false when the window has no handle yet.</summary>
+    private static bool FlashTaskbar(Window window)
     {
         IntPtr hwnd = new WindowInteropHelper(window).Handle;
         if (hwnd == IntPtr.Zero)
         {
-            return;
+            return false;
         }
 
         var info = new FlashWindowInfo
@@ -251,10 +276,11 @@ public static class BellSignal
             Size = (uint)Marshal.SizeOf<FlashWindowInfo>(),
             Window = hwnd,
             Flags = FlashWindowTray | FlashWindowTimerNoForeground,
-            Count = uint.MaxValue,
-            Timeout = 0,
+            Count = TaskbarFlashCount,
+            Timeout = 0, // the system's cursor blink rate
         };
         _ = FlashWindowEx(ref info);
+        return true;
     }
 
     private static bool IsForeground(Window window)
@@ -295,6 +321,9 @@ public static class BellSignal
         public uint Count;
         public uint Timeout;
     }
+
+    [DllImport("user32.dll")]
+    private static extern uint GetCaretBlinkTime();
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

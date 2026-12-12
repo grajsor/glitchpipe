@@ -1180,6 +1180,20 @@ public sealed class SavedSessionStoreTests
             SavedSessionLoadResult changed = store.LoadIfChanged();
             Assert.AreNotSame(first, changed, "a changed file is read again");
             Assert.AreEqual(1, changed.Sessions.Count);
+
+            // A read that fails because another program holds the file is not
+            // kept: once it lets go, the same stamp is read again (vetting R126-1).
+            File.WriteAllText(path, """{ "version": 4, "sessions": [ { "name": "x", "host": "h" }, { "name": "y", "host": "h" } ] }""");
+            using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                SavedSessionLoadResult held = store.LoadIfChanged();
+                Assert.IsNotNull(held.Error, "a held file gives the read error");
+                StringAssert.Contains(held.Error, "could not read", held.Error);
+            }
+
+            SavedSessionLoadResult released = store.LoadIfChanged();
+            Assert.IsNull(released.Error, "once the file is released, the same stamp loads again: " + released.Error);
+            Assert.AreEqual(2, released.Sessions.Count, "the sessions load after the release");
         }
         finally
         {

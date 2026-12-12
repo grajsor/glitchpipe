@@ -99,6 +99,7 @@
                             <DockPanel Style="{StaticResource FormRow}">
                                 <TextBlock Text="interface font" Style="{StaticResource FormLabel}" />
                                 <ComboBox x:Name="InterfaceFontCombo"
+                                          Style="{StaticResource FontCombo}"
                                           Width="{StaticResource NameWidth}"
                                           HorizontalAlignment="Left"
                                           automation:AutomationProperties.Name="Interface font"
@@ -113,6 +114,7 @@
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
                                     <ComboBox x:Name="TerminalFontCombo"
+                                              Style="{StaticResource FontCombo}"
                                               ToolTip="every session whose font is default"
                                               automation:AutomationProperties.Name="Default terminal font"
                                               automation:AutomationProperties.AutomationId="TerminalFontCombo" />
@@ -169,6 +171,7 @@
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
                                     <ComboBox x:Name="TabFontCombo"
+                                              Style="{StaticResource FontCombo}"
                                               ToolTip="any installed font: a narrow one fits more of each title"
                                               automation:AutomationProperties.Name="Tab font"
                                               automation:AutomationProperties.AutomationId="TabFontCombo" />

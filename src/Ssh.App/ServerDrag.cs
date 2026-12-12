@@ -25,7 +25,7 @@ public sealed class ServerDrag : StandardOleMarshalObject, IDataObject, IDataObj
     private const int EntrySize = 592;
 
     /// <summary>After this many entries the walk stops and the drop copies nothing (vetting G-9).</summary>
-    private const int MaxDragItems = 100_000;
+    public const int MaxDragItems = 100_000;
 
     private static readonly short DescriptorFormat = (short)RegisterClipboardFormat("FileGroupDescriptorW");
     private static readonly short ContentsFormat = (short)RegisterClipboardFormat("FileContents");
@@ -46,6 +46,7 @@ public sealed class ServerDrag : StandardOleMarshalObject, IDataObject, IDataObj
     private volatile bool _reading;
     private volatile bool _stopped;
     private volatile bool _capped;
+    private volatile string? _cappedName;
     private int _ended;
     private int _asyncMode = 1;
 
@@ -83,6 +84,12 @@ public sealed class ServerDrag : StandardOleMarshalObject, IDataObject, IDataObj
             }
         }
     }
+
+    /// <summary>
+    /// The dragged name whose walk passed <see cref="MaxDragItems"/>, so the drop
+    /// copied nothing; null otherwise (vetting G-9, R45-8).
+    /// </summary>
+    public string? CappedName => _cappedName;
 
     /// <summary>Once, on any thread, when Explorer is done (or the drag is stopped).</summary>
     public event Action? Ended;
@@ -128,8 +135,16 @@ public sealed class ServerDrag : StandardOleMarshalObject, IDataObject, IDataObj
     /// <summary>One read-ahead limit for all of the drag's streams.</summary>
     internal int PaceLimit => _pace.Limit;
 
-    /// <summary>The file's stream; its size is the one the listing gave, so the drag does not stat every file (vetting G-8).</summary>
-    internal SftpFileStream OpenStream(string path) => Channel().Open(path, FileMode.Open, FileAccess.Read);
+    /// <summary>
+    /// The file's stream and its size now: a file that changed after the walk
+    /// is read whole, as it is (vetting R45-7 put back the stat G-8 had dropped).
+    /// </summary>
+    internal (SftpFileStream Stream, long Size) OpenStream(string path)
+    {
+        SftpClient channel = Channel();
+        SftpFileAttributes attributes = channel.GetAttributes(path);
+        return (channel.Open(path, FileMode.Open, FileAccess.Read), (long)attributes.Size);
+    }
 
     internal void StartPace()
     {
@@ -329,6 +344,7 @@ public sealed class ServerDrag : StandardOleMarshalObject, IDataObject, IDataObj
         var items = new List<DragItem>();
         var seen = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
         _capped = false;
+        _cappedName = null;
         // On the pool: a caller with a synchronization context (a test, or any
         // COM client that has one) must not deadlock on the awaits.
         try
@@ -367,8 +383,9 @@ public sealed class ServerDrag : StandardOleMarshalObject, IDataObject, IDataObj
 
         if (items.Count >= MaxDragItems)
         {
+            // The tab's status line says so, first and on its own (vetting R45-8).
             _capped = true;
-            Skip(entry.Name, $"too many files to drag (over {MaxDragItems:N0})");
+            _cappedName = relativeFolder.Length == 0 ? entry.Name : relativeFolder.Split('\\')[0];
             return;
         }
 
@@ -467,12 +484,13 @@ public sealed class ServerDrag : StandardOleMarshalObject, IDataObject, IDataObj
         }
     }
 
-    private static unsafe IntPtr Descriptor(List<DragItem> items)
+    private static IntPtr Descriptor(List<DragItem> items)
     {
         int size = 4 + (EntrySize * items.Count);
         IntPtr handle = Marshal.AllocHGlobal(size);
-        // One clear for the whole descriptor, not 592 bytes an entry (vetting G-9).
-        NativeMemory.Clear((void*)handle, (nuint)size);
+        // One clear for the whole descriptor, not 592 bytes an entry (vetting G-9),
+        // and no unsafe code for it (vetting R126-9).
+        RtlZeroMemory(handle, (nuint)size);
         Marshal.WriteInt32(handle, items.Count);
         for (int i = 0; i < items.Count; i++)
         {
@@ -608,8 +626,7 @@ public sealed class ServerDrag : StandardOleMarshalObject, IDataObject, IDataObj
             {
                 if (_stream is null)
                 {
-                    _stream = owner.OpenStream(item.Path);
-                    _size = item.Size;
+                    (_stream, _size) = owner.OpenStream(item.Path);
                     owner.StartPace();
                     if (_position > 0)
                     {
@@ -659,6 +676,9 @@ public sealed class ServerDrag : StandardOleMarshalObject, IDataObject, IDataObj
 
     [DllImport("shell32.dll")]
     private static extern int SHCreateStdEnumFmtEtc(uint count, FORMATETC[] formats, out IEnumFORMATETC enumerator);
+
+    [DllImport("kernel32.dll")]
+    private static extern void RtlZeroMemory(IntPtr destination, nuint length);
 }
 
 /// <summary>The async half of a data object (Windows' <c>IDataObjectAsyncCapability</c>).</summary>

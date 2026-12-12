@@ -476,12 +476,13 @@ public sealed class LineEditor(Action<string> show)
         int start = WindowStart(line, available);
 
         // Only the columns that fit are sent: with a long pasted line the rest
-        // of it used to be drawn off screen on every key (vetting I-7).
-        int end = line.Length;
-        if (start + available < end)
-        {
-            end = Math.Max(start, BoundaryAtOrBefore(line, start + available));
-        }
+        // of it used to be drawn off screen on every key (vetting I-7). The cut
+        // counts grapheme clusters, not UTF-16 units: an accent made of two
+        // units, or a surrogate pair, is one column, and each cluster takes at
+        // least one, so the row is never short (vetting R45-9).
+        int[] boundaries = Boundaries(line);
+        int last = FirstAtOrAfter(boundaries, start) + available;
+        int end = last < boundaries.Length ? Math.Max(start, boundaries[last]) : line.Length;
 
         string visible = line[start..end];
         int before = Math.Clamp(_cursor - start, 0, visible.Length);
@@ -584,13 +585,5 @@ public sealed class LineEditor(Action<string> show)
         int[] boundaries = Boundaries(text);
         int at = FirstAtOrAfter(boundaries, index);
         return at < boundaries.Length ? boundaries[at] : text.Length;
-    }
-
-    /// <summary>The last boundary at or before <paramref name="index"/>.</summary>
-    private int BoundaryAtOrBefore(string text, int index)
-    {
-        int[] boundaries = Boundaries(text);
-        int at = FirstAtOrAfter(boundaries, index + 1);
-        return at == 0 ? 0 : boundaries[at - 1];
     }
 }

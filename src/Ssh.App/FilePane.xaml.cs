@@ -364,13 +364,18 @@ public partial class FilePane : UserControl
 
             // A row whose name and entry did not change is kept: a folder being
             // written into re-lists its whole self, and every row used to be
-            // made again (vetting G-6).
-            var was = new Dictionary<string, FileRow>(_rows.Count, StringComparer.Ordinal);
-            foreach (FileRow row in _rows)
+            // made again (vetting G-6). Only in the same folder, so the cursor
+            // never stays on a same-named row of another one (vetting R45-4), and
+            // only a row made today, as its date text depends on the day (vetting R45-5).
+            var was = new Dictionary<string, FileRow>(sameFolder ? _rows.Count : 0, StringComparer.Ordinal);
+            if (sameFolder)
             {
-                if (!row.IsUp)
+                foreach (FileRow row in _rows)
                 {
-                    was[row.Entry.Name] = row;
+                    if (!row.IsUp && row.BuiltOn == now.Date)
+                    {
+                        was[row.Entry.Name] = row;
+                    }
                 }
             }
 
@@ -455,7 +460,7 @@ public partial class FilePane : UserControl
 
         // Focusing a row selects it and clears the marks; put back the rows
         // that were selected, without walking the list (vetting G-10).
-        List<object> selected = [.. List.SelectedItems.OfType<FileRow>()];
+        List<object> selected = [.. List.SelectedItems.OfType<FileRow>().Where(row => !row.IsUp)];
         _focusing = true;
         try
         {
@@ -1066,6 +1071,7 @@ public partial class FilePane : UserControl
         {
             Entry = entry;
             IsUp = up;
+            BuiltOn = now.Date;
             Hidden = !up && entry.Hidden;
             string suffix = up ? string.Empty
                 : entry.Kind == FileKind.Folder ? (local ? "\\" : "/")
@@ -1086,6 +1092,9 @@ public partial class FilePane : UserControl
         public FileEntry Entry { get; }
 
         public bool IsUp { get; }
+
+        /// <summary>The day <see cref="ChangedText"/> was made for: "09:05" today is "3 dec" on another (vetting R45-5).</summary>
+        public DateTime BuiltOn { get; }
 
         public bool Hidden { get; }
 

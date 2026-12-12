@@ -1036,7 +1036,11 @@ public sealed class SavedSessionStore
         }
     }
 
-    /// <summary>The cached result while the file's stamp is unchanged; a load otherwise.</summary>
+    /// <summary>
+    /// The cached result while the file's stamp is unchanged; a load otherwise.
+    /// A result with an error is never cached: a file held by a sync client or
+    /// a scanner for a moment reads again at the next call (vetting R126-1).
+    /// </summary>
     public SavedSessionLoadResult LoadIfChanged()
     {
         FileStamp stamp = Stamp();
@@ -1045,11 +1049,13 @@ public sealed class SavedSessionStore
             return _cachedResult;
         }
 
-        _cachedResult = Load();
+        SavedSessionLoadResult result = Load();
         // The stamp the read was taken under: a save that landed while it read
         // then shows as a change next time instead of being hidden (V19).
-        _cachedStamp = stamp;
-        return _cachedResult;
+        bool keep = result.Error is null;
+        _cachedResult = keep ? result : null;
+        _cachedStamp = keep ? stamp : null;
+        return result;
     }
 
     public SavedSessionLoadResult Load()

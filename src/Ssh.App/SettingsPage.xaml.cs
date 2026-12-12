@@ -38,6 +38,12 @@ public partial class SettingsPage : UserControl
     /// <summary>The Keyboard page's index in the category list.</summary>
     private const int KeyboardPage = 5;
 
+    /// <summary>The three font lists are filled once (vetting J-9).</summary>
+    private bool _fontsFilled;
+
+    /// <summary>The family each font list holds only because it was the setting and is not installed here (vetting R126-7).</summary>
+    private readonly Dictionary<ComboBox, string> _notInstalled = [];
+
     /// <summary>The Commands page's index in the category list.</summary>
     public const int CommandsPage = 6;
 
@@ -265,20 +271,26 @@ public partial class SettingsPage : UserControl
         }
     }
 
-    private static void Fill(ComboBox combo, string selected) => Fill(combo, selected, MonospaceFonts.All);
+    private void Fill(ComboBox combo, string selected) => Fill(combo, selected, MonospaceFonts.All);
 
-    /// <summary>Selects a family from a list this page has filled already, adding it when it is new (vetting J-9).</summary>
-    private static void SelectFont(ComboBox combo, string family)
+    /// <summary>
+    /// Selects a family from a list this page has filled already, adding it when
+    /// it is new (vetting J-9). A family added earlier only because it was the
+    /// setting goes once another is selected, as when every open refilled the list.
+    /// </summary>
+    private void SelectFont(ComboBox combo, string family)
     {
-        if (!combo.Items.Contains(family))
+        if (_notInstalled.TryGetValue(combo, out string? earlier) && !string.Equals(earlier, family, StringComparison.Ordinal))
         {
-            combo.Items.Insert(0, family); // not installed here: kept, Theme.xaml's fallbacks apply
+            _ = _notInstalled.Remove(combo);
+            combo.Items.Remove(earlier);
         }
 
+        AddIfMissing(combo, family);
         combo.SelectedItem = family;
     }
 
-    private static void Fill(ComboBox combo, string selected, IReadOnlyList<string> families)
+    private void Fill(ComboBox combo, string selected, IReadOnlyList<string> families)
     {
         combo.Items.Clear();
         foreach (string family in families)
@@ -286,12 +298,18 @@ public partial class SettingsPage : UserControl
             combo.Items.Add(family);
         }
 
-        if (!combo.Items.Contains(selected))
-        {
-            combo.Items.Insert(0, selected); // not installed here: kept, Theme.xaml's fallbacks apply
-        }
-
+        _notInstalled.Remove(combo);
+        AddIfMissing(combo, selected);
         combo.SelectedItem = selected;
+    }
+
+    private void AddIfMissing(ComboBox combo, string family)
+    {
+        if (!combo.Items.Contains(family))
+        {
+            combo.Items.Insert(0, family); // not installed here: kept, Theme.xaml's fallbacks apply
+            _notInstalled[combo] = family;
+        }
     }
 
     private void Apply_Click(object sender, RoutedEventArgs e) => Apply();
@@ -343,8 +361,6 @@ public partial class SettingsPage : UserControl
     /// settings file that could not be opened at start is not rewritten: the
     /// line says so and the result is still true, as the settings apply.
     /// </summary>
-    private bool _fontsFilled;
-
     private bool Apply()
     {
         // The settings in force before this save: tabs re-apply only what this
@@ -440,7 +456,10 @@ public partial class SettingsPage : UserControl
         bool written;
         try
         {
-            written = AppSettings.Save(settings);
+            // The form owns every value but the save offer's Never list, which
+            // a tab may have changed since this page read Current (vetting R126-4).
+            AppSettings form = settings;
+            written = AppSettings.Update(latest => form with { NeverOfferSave = latest.NeverOfferSave }, out settings);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

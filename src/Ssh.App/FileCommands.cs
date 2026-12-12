@@ -46,8 +46,14 @@ public sealed class FileCommands(IFileDesk desk)
 {
     private bool _stopped;
 
+    /// <summary>Guards <see cref="_command"/>: a Tab completion and a command can ask for it at once.</summary>
+    private readonly Lock _channelGate = new();
+
     /// <summary>The one channel every server command and Tab completion share (vetting F-12).</summary>
     private SftpClient? _command;
+
+    /// <summary>The tab closed: no channel is opened after that.</summary>
+    private bool _closed;
 
     private static readonly string[] CommandNames =
     [
@@ -144,20 +150,24 @@ public sealed class FileCommands(IFileDesk desk)
         }
         catch (OperationCanceledException)
         {
+            // A stopped command can leave a handle open on the kept channel: it goes with the channel.
+            DropIf(usesServer);
             StopOnce();
         }
         catch (Exception ex)
         {
             if (stop.IsCancellationRequested)
             {
+                DropIf(usesServer);
                 StopOnce();
             }
             else
             {
-                if (usesServer && IsGone(ex))
+                if (usesServer && (IsGone(ex) || ex is SshOperationTimeoutException or TimeoutException))
                 {
-                    // The command channel went with the connection (vetting F-12).
-                    Close();
+                    // The command channel went with the connection (vetting F-12), or
+                    // its sftp-server stopped answering: the next command gets a fresh one.
+                    Drop();
                 }
 
                 desk.Print(usesServer && IsGone(ex) ? "connection lost" : OneLine(ex.Message));
@@ -193,21 +203,48 @@ public sealed class FileCommands(IFileDesk desk)
     /// </summary>
     private SftpClient Channel()
     {
-        if (_command is { IsConnected: true } open)
+        lock (_channelGate)
         {
-            return open;
-        }
+            ObjectDisposedException.ThrowIf(_closed, this);
+            if (_command is { IsConnected: true } open)
+            {
+                return open;
+            }
 
-        Close();
-        _command = desk.Server.OpenCopyChannel();
-        return _command;
+            Drop();
+            _command = desk.Server.OpenCopyChannel();
+            return _command;
+        }
     }
 
-    /// <summary>The tab closed, or the connection went: the command channel goes with it.</summary>
+    /// <summary>The tab closed: the command channel goes, and no later work opens another.</summary>
     public void Close()
     {
-        SftpClient? channel = _command;
-        _command = null;
+        lock (_channelGate)
+        {
+            _closed = true;
+            Drop();
+        }
+    }
+
+    private void DropIf(bool usesServer)
+    {
+        if (usesServer)
+        {
+            Drop();
+        }
+    }
+
+    /// <summary>The connection went, or the channel is in doubt: the next use opens a fresh one.</summary>
+    private void Drop()
+    {
+        SftpClient? channel;
+        lock (_channelGate)
+        {
+            channel = _command;
+            _command = null;
+        }
+
         try
         {
             channel?.Dispose();

@@ -44,6 +44,11 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     private static readonly TimeSpan ProgressPaintInterval = TimeSpan.FromMilliseconds(100);
 
     private DateTime _lastProgressPaint;
+
+    /// <summary>The last report the paint gate held back; painted when its 100 ms end, so a finished file shows 100 % (vetting R3-8).</summary>
+    private CopyProgress? _heldProgress;
+
+    private DispatcherTimer? _heldPaint;
     private int _asks;
     private TaskCompletionSource _active = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private volatile bool _isActive;
@@ -457,6 +462,8 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
         _disposed = true;
         _watch.Stop();
+        _heldPaint?.Stop();
+        _heldProgress = null;
         LocalPane.StopWatching();
         Console.Close();
         ServerDrag[] drags = [.. _drags];
@@ -889,13 +896,43 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
         // The reports of a small-file batch come thousands a second and the
         // text can change at most a few score times visibly; the summary is the
-        // last word (vetting F-2).
+        // last word (vetting F-2). A report held back is painted when the
+        // interval ends, unless a newer one came (vetting R3-8).
         DateTime now = DateTime.UtcNow;
-        if (now - _lastProgressPaint < ProgressPaintInterval)
+        TimeSpan since = now - _lastProgressPaint;
+        if (since < ProgressPaintInterval)
         {
+            _heldProgress = progress;
+            _heldPaint ??= NewHeldPaint();
+            if (!_heldPaint.IsEnabled)
+            {
+                _heldPaint.Interval = ProgressPaintInterval - since;
+                _heldPaint.Start();
+            }
+
             return;
         }
 
+        PaintProgress(progress, now);
+    }
+
+    private DispatcherTimer NewHeldPaint()
+    {
+        var timer = new DispatcherTimer(DispatcherPriority.Normal, Dispatcher);
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            if (_heldProgress is { } held && !_disposed)
+            {
+                PaintProgress(held, DateTime.UtcNow);
+            }
+        };
+        return timer;
+    }
+
+    private void PaintProgress(CopyProgress progress, DateTime now)
+    {
+        _heldProgress = null;
         _lastProgressPaint = now;
         ProgressRow.Visibility = Visibility.Visible;
         StopButton.Visibility = Visibility.Visible;
@@ -970,9 +1007,23 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         RaiseCopyState();
     }
 
-    /// <summary>A drag's skipped names, unless the queue is working and has its own words.</summary>
+    /// <summary>
+    /// A drag's skipped names, unless the queue is working and has its own
+    /// words. A drag over the cap copied nothing: the status line says so in
+    /// Bad, whatever the queue is doing (vetting R45-8).
+    /// </summary>
     private void ShowDragReport(ServerDrag drag)
     {
+        if (drag.CappedName is { } capped)
+        {
+            ShowStatus(
+                string.Create(
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    $"{FileWords.Visible(capped)}: over {ServerDrag.MaxDragItems:N0} files · too many to drag out · nothing was copied"),
+                "Bad");
+            return;
+        }
+
         if (_queue?.IsRunning == true)
         {
             return;
@@ -999,6 +1050,9 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             return;
         }
 
+        // The summary is the last word: a report still held back is not painted over it.
+        _heldProgress = null;
+        _heldPaint?.Stop();
         _copying = _queue?.IsRunning == true;
         if (!_copying)
         {
@@ -1225,8 +1279,19 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
         if (_disposed)
         {
-            // The tab closed during the open: nothing may be shown from it.
-            source.Dispose();
+            // The tab closed during the open: nothing may be shown from it. Its
+            // close waits for the server, so not on the window's thread (vetting G-4).
+            _ = Task.Run(() =>
+            {
+                try
+                {
+                    source.Dispose();
+                }
+                catch (Exception ex) when (ex is Renci.SshNet.Common.SshException or ObjectDisposedException or IOException)
+                {
+                    // A source the connection left behind is already gone.
+                }
+            });
             return;
         }
 

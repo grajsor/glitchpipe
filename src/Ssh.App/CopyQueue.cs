@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.CompilerServices;
 using Renci.SshNet;
 using Renci.SshNet.Common;
 using Renci.SshNet.Sftp;
@@ -200,9 +201,15 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
     /// <summary>A folder's listing stops here and the line keeps its so-far form (PLAN.md 7.1).</summary>
     private const int ListingCap = 200_000;
 
+    /// <summary>The most local deletes one Recycle Bin call takes; Stop is checked between calls.</summary>
+    private const int RecycleChunk = 100;
+
     // True on the tasks of a small file copying beside others: it skips the
     // byte pacing, which assumes one upload at a time.
     private static readonly AsyncLocal<bool> InLane = new();
+
+    /// <summary>Set once a byte of the item being copied moved (<see cref="KeepsChannel"/>).</summary>
+    private static readonly AsyncLocal<StrongBox<bool>?> ItemMoved = new();
 
     private readonly Lock _channelGate = new();
     private readonly SemaphoreSlim _askOne = new(1, 1);
@@ -211,8 +218,14 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
     private int _atOnce;
     private volatile bool _laneFailed;
 
-    /// <summary>The batch's one Recycle Bin answer per local path, made at its first local delete.</summary>
-    private Dictionary<string, string?>? _recycled;
+    /// <summary>
+    /// The batch's local deletes already sent to the Recycle Bin with an
+    /// earlier item's chunk, and what each one's own turn does (vetting F-5, R3-1 to R3-4).
+    /// </summary>
+    private Dictionary<string, Recycled>? _recycled;
+
+    /// <summary>Where the next chunk's search through the batch starts.</summary>
+    private int _recycleScan;
 
     private readonly object _gate = new();
     private readonly Queue<Batch> _queue = new();
@@ -414,6 +427,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
 
             _batch = batch;
             _recycled = null;
+            _recycleScan = 0;
             if (!await CopyAllAsync(batch.Items, batch, asking.Token).ConfigureAwait(false))
             {
                 Complete(batch);
@@ -626,6 +640,8 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
         }
 
         bool stepsAside = false;
+        var moved = new StrongBox<bool>();
+        ItemMoved.Value = moved;
         try
         {
             if (item.Direction == CopyDirection.ToServer && FileNames.WindowsProblem(item.Entry.Name) is { } problem)
@@ -672,7 +688,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
         catch (Exception ex)
         {
             batch.Failed.Add(new CopyProblem(item.Entry.Name, OneLine(ex.Message)));
-            if (!KeepsChannel(ex))
+            if (!KeepsChannel(ex) || moved.Value)
             {
                 if (InLane.Value)
                 {
@@ -730,9 +746,16 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
 
     private async Task DeleteEntryAsync(CopyItem item, Batch batch, CancellationToken stop)
     {
-        Report(item.Entry.Name, string.Empty, 0, 0, FileWork.Delete, Stopwatch.StartNew());
         bool remote = item.Direction == CopyDirection.ToHere;
         string path = remote ? server.Join(item.FromFolder, item.Entry.Name) : Path.Combine(item.FromFolder, item.Entry.Name);
+        Recycled? earlier = !remote && _recycled is not null && _recycled.Remove(path, out Recycled found) ? found : null;
+        if (earlier == Recycled.Counted)
+        {
+            // It went with an earlier item's chunk and was counted then.
+            return;
+        }
+
+        Report(item.Entry.Name, string.Empty, 0, 0, FileWork.Delete, Stopwatch.StartNew());
         if (remote)
         {
             try
@@ -774,6 +797,12 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
             return;
         }
 
+        if (earlier == Recycled.Declined)
+        {
+            batch.Failed.Add(new CopyProblem(item.Entry.Name, RecycleBin.Declined));
+            return;
+        }
+
         if (LocalFiles.Entry(path) is { Kind: FileKind.Link })
         {
             try
@@ -797,38 +826,148 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
             return;
         }
 
-        string? reason = await RecycleReasonAsync(path, batch).ConfigureAwait(false);
-        if (!File.Exists(path) && !Directory.Exists(path))
+        if (earlier is null && await RecycleChunkAsync(item, path, batch).ConfigureAwait(false))
+        {
+            return;
+        }
+
+        // The item's own call, as before the chunks: an item gone before its
+        // chunk, one a failed chunk left, or one alone.
+        string? reason = await RecycleBin.SendAsync(path, Owner).ConfigureAwait(false);
+        if (reason is null)
         {
             batch.AddDeleted();
         }
         else
         {
-            batch.Failed.Add(new CopyProblem(item.Entry.Name, reason ?? "not deleted"));
+            batch.Failed.Add(new CopyProblem(item.Entry.Name, reason));
         }
     }
 
     /// <summary>
-    /// Moves the batch's local deletes to the Recycle Bin in one shell
-    /// operation, started at its first local delete; each item's result is
-    /// whether it is gone afterwards (vetting F-5).
+    /// Sends this item and up to <see cref="RecycleChunk"/> − 1 of the batch's
+    /// next local deletes to the Recycle Bin in one shell operation (vetting
+    /// F-5). Only items the per-item path would send go: a name Windows cannot
+    /// hold is left out (the shell would take <c>foo.</c> for <c>foo</c>), and so
+    /// is one that is a link now or is gone. Stop is checked between chunks, as
+    /// it was between items. Each item is counted by whether it is gone after
+    /// the call; one still there gets its own call on its turn, with its own
+    /// reason and its own question. True when this item's result is recorded.
     /// </summary>
-    private async Task<string?> RecycleReasonAsync(string path, Batch batch)
+    private async Task<bool> RecycleChunkAsync(CopyItem item, string path, Batch batch)
     {
-        if (_recycled is null)
+        int at = -1;
+        for (int i = _recycleScan; i < batch.Items.Count; i++)
         {
-            List<string> paths = [.. batch.Items
-                .Where(item => item.Work == FileWork.Delete &&
-                    item.Direction == CopyDirection.ToServer &&
-                    item.Entry.Kind != FileKind.Link)
-                .Select(item => Path.Combine(item.FromFolder, item.Entry.Name))];
-            string? reason = paths.Count == 0
-                ? null
-                : await RecycleBin.SendManyAsync(paths, Owner).ConfigureAwait(false);
-            _recycled = paths.ToDictionary(found => found, _ => reason, StringComparer.OrdinalIgnoreCase);
+            if (ReferenceEquals(batch.Items[i], item))
+            {
+                at = i;
+                break;
+            }
         }
 
-        return _recycled.TryGetValue(path, out string? found) ? found : null;
+        if (at < 0 || !Recyclable(item, path))
+        {
+            return false;
+        }
+
+        var chunk = new List<string> { path };
+        var taken = new HashSet<string>(StringComparer.Ordinal) { path };
+        int next = at + 1;
+        for (; next < batch.Items.Count && chunk.Count < RecycleChunk; next++)
+        {
+            CopyItem other = batch.Items[next];
+            if (other.Work != FileWork.Delete || other.Direction != CopyDirection.ToServer)
+            {
+                continue;
+            }
+
+            string otherPath = Path.Combine(other.FromFolder, other.Entry.Name);
+            if (Recyclable(other, otherPath) && taken.Add(otherPath))
+            {
+                chunk.Add(otherPath);
+            }
+        }
+
+        _recycleScan = next;
+        if (chunk.Count == 1)
+        {
+            // Alone: the item's own call.
+            return false;
+        }
+
+        string? reason = await RecycleBin.SendManyAsync(chunk, Owner).ConfigureAwait(false);
+        _recycled ??= new(StringComparer.Ordinal);
+        bool declinedOne = false;
+        Recycled? mine = null;
+        for (int i = 0; i < chunk.Count; i++)
+        {
+            string sent = chunk[i];
+            Recycled outcome;
+            if (!File.Exists(sent) && !Directory.Exists(sent))
+            {
+                batch.AddDeleted();
+                outcome = Recycled.Counted;
+            }
+            else if (reason == RecycleBin.Declined && !declinedOne)
+            {
+                // The shell asked and was told no: the first item still there is the
+                // one asked about; the others ask again on their own turns.
+                declinedOne = true;
+                outcome = Recycled.Declined;
+            }
+            else
+            {
+                outcome = Recycled.OwnCall;
+            }
+
+            if (i == 0)
+            {
+                mine = outcome;
+            }
+            else
+            {
+                _recycled[sent] = outcome;
+            }
+        }
+
+        if (mine == Recycled.Declined)
+        {
+            batch.Failed.Add(new CopyProblem(item.Entry.Name, RecycleBin.Declined));
+        }
+
+        return mine != Recycled.OwnCall;
+    }
+
+    /// <summary>What the per-item path would send to the Recycle Bin (vetting R3-1).</summary>
+    private static bool Recyclable(CopyItem item, string path)
+    {
+        if (FileNames.WindowsProblem(item.Entry.Name) is not null)
+        {
+            return false;
+        }
+
+        try
+        {
+            return LocalFiles.Entry(path) is { Kind: not FileKind.Link };
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>What a local delete's own turn does after an earlier item's chunk sent it.</summary>
+    private enum Recycled
+    {
+        /// <summary>Gone, and counted with the chunk.</summary>
+        Counted,
+
+        /// <summary>Still there after the chunk: its own call, as before the chunks.</summary>
+        OwnCall,
+
+        /// <summary>The one the shell's question was declined for.</summary>
+        Declined,
     }
 
     private async Task CopyToHereAsync(CopyItem item, Batch batch, FileWork work, bool ask, CancellationToken askToken)
@@ -1164,6 +1303,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
                         break;
                     }
 
+                    MarkMoved();
                     try
                     {
                         await partStream.WriteAsync(buffer.AsMemory(0, read), CancellationToken.None).ConfigureAwait(false);
@@ -1773,6 +1913,10 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
         {
             throw new IncompleteCopyException(ex);
         }
+        finally
+        {
+            MarkMovedIf(paced);
+        }
     }
 
     /// <summary>
@@ -1824,6 +1968,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
                     break;
                 }
 
+                MarkMoved();
                 await remote.WriteAsync(buffer.AsMemory(0, read), CancellationToken.None).ConfigureAwait(false);
                 done += read;
                 progress.Report(done);
@@ -1870,6 +2015,27 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
         {
             await DeleteRemoteFileAsync(part).ConfigureAwait(false);
             await UploadPacedAsync(paced, part, canOverride: false, progress).ConfigureAwait(false);
+        }
+        finally
+        {
+            MarkMovedIf(paced);
+        }
+    }
+
+    /// <summary>A byte of this item moved: a failure now is a cut transfer, and its channel goes (vetting R3-7).</summary>
+    private static void MarkMoved()
+    {
+        if (ItemMoved.Value is { } moved)
+        {
+            moved.Value = true;
+        }
+    }
+
+    private static void MarkMovedIf(PacedStream paced)
+    {
+        if (paced.WasRead)
+        {
+            MarkMoved();
         }
     }
 
@@ -1995,7 +2161,8 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
     /// <summary>
     /// A refusal or a local disk error leaves the copy channel usable, so the
     /// next file does not pay a new channel (vetting F-3). A cut transfer, a
-    /// timeout or a connection error drops it.
+    /// timeout or a connection error drops it, and so does any failure once a
+    /// byte of the item moved (CopyEntryAsync).
     /// </summary>
     private bool KeepsChannel(Exception ex) =>
         !IsGone(ex) &&

@@ -52,12 +52,16 @@ public partial class ImportSheet : UserControl
 
     /// <summary>The passphrase's key derivation runs off the window's thread (vetting H-2).</summary>
     private bool _decrypting;
+
+    /// <summary>Which decrypt is current: only it clears <see cref="_decrypting"/> (vetting R45-3).</summary>
+    private int _decryptRun;
     private string _scanMessage = string.Empty;
 
     public void Start(ImportSource source = ImportSource.SshConfig)
     {
         Result = null;
         _generation++;
+        _decryptRun++;
         _decrypting = false;
         _sessions = [];
         _readOnly = false;
@@ -95,6 +99,7 @@ public partial class ImportSheet : UserControl
     {
         _generation++;
         _scanning = false;
+        _decryptRun++;
         _decrypting = false;
         _importSecrets = null;
         ImportPassphraseField.Clear();
@@ -149,6 +154,10 @@ public partial class ImportSheet : UserControl
 
     private async Task RefreshImportAsync(int generation)
     {
+        // A decrypt still running belongs to the rows this scan replaces: its
+        // result is dropped, and the sheet is not left on "decrypting…" (vetting R45-3).
+        _decryptRun++;
+        _decrypting = false;
         _importRows.Clear();
         _importSecrets = null;
         ImportPasswordsRow.Visibility = Visibility.Collapsed;
@@ -242,15 +251,12 @@ public partial class ImportSheet : UserControl
     }
 
     /// <summary>
-    /// The export file's passwords, when the user asked for them: null with
-    /// nothing to import, false (and a message) for a missing or wrong passphrase.
-    /// </summary>
-    /// <summary>
     /// Decrypts the file's passwords for a click, on the thread pool: the key
     /// derivation is hundreds of milliseconds at the file's iteration count
     /// (vetting H-2). False means "do not import"; the sheet has said why, or
-    /// the generation moved on and the result is dropped. The sheet is left
-    /// enabled on every path, its own generation excepted.
+    /// the generation moved on and the result is dropped. The sheet's inputs
+    /// are disabled while it runs, and it is left enabled on every path
+    /// (vetting R45-3).
     /// </summary>
     private async Task<(bool Decrypted, IReadOnlyDictionary<string, string>? Passwords)> DecryptPasswordsAsync(int generation)
     {
@@ -267,6 +273,7 @@ public partial class ImportSheet : UserControl
         }
 
         string passphrase = ImportPassphraseField.Password;
+        int run = ++_decryptRun;
         _decrypting = true;
         UpdateImportState();
         bool wrong = false;
@@ -287,7 +294,7 @@ public partial class ImportSheet : UserControl
         }
         finally
         {
-            if (generation == _generation)
+            if (run == _decryptRun)
             {
                 _decrypting = false;
                 UpdateImportState();
@@ -379,6 +386,15 @@ public partial class ImportSheet : UserControl
         AutomationProperties.SetName(ImportSessionsButton, ImportSessionsButton.Content.ToString()!);
         ImportSessionsButton.IsEnabled = !_scanning && !_decrypting && !_readOnly && selected > 0 && folderValid && !limit;
         ImportCancelButton.IsEnabled = !_decrypting;
+
+        // What the import reads stays as it was clicked while the passphrase
+        // is checked (vetting R45-3).
+        ImportSourceCombo.IsEnabled = !_decrypting;
+        ImportBrowseButton.IsEnabled = !_decrypting;
+        ImportList.IsEnabled = !_decrypting;
+        ImportFolderField.IsEnabled = !_decrypting;
+        ImportPasswordsCheck.IsEnabled = !_decrypting;
+        ImportPassphraseField.IsEnabled = !_decrypting && ImportPasswordsCheck.IsChecked == true;
         ImportMessage.Text = _scanning
             ? _scanMessage
             : _decrypting

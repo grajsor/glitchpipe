@@ -13,10 +13,13 @@ public static class RecycleBin
     private const ushort Silent = 0x0004;
     private const ushort WarnBeforePermanent = 0x4000;
 
+    /// <summary>The reason when the shell asked (the Recycle Bin cannot take it) and was told no.</summary>
+    public const string Declined = "not deleted";
+
     public static Task<string?> SendAsync(string path, IntPtr owner) => SendManyAsync([path], owner);
 
     /// <summary>
-    /// One shell operation for every path: a batch of local deletes is one
+    /// One shell operation for every path: a chunk of local deletes is one
     /// Recycle Bin call, not one thread and one call each (vetting F-5).
     /// </summary>
     public static Task<string?> SendManyAsync(IReadOnlyList<string> paths, IntPtr owner)
@@ -57,7 +60,7 @@ public static class RecycleBin
             int result = SHFileOperationW(ref operation);
             if (operation.fAnyOperationsAborted)
             {
-                return "not deleted";
+                return Declined;
             }
 
             return result == 0 ? null : $"Windows could not delete it ({result})";

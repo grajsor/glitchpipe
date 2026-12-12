@@ -88,10 +88,7 @@ internal sealed class LocalDrag : StandardOleMarshalObject, IDataObject, IDataOb
         int chars = _paths.Sum(path => path.Length + 1) + 1;
         int size = 20 + (chars * 2);
         IntPtr handle = Marshal.AllocHGlobal(size);
-        for (int i = 0; i < size; i++)
-        {
-            Marshal.WriteByte(handle, i, 0);
-        }
+        RtlZeroMemory(handle, (nuint)size); // one clear, not a byte at a time (vetting G-9)
 
         Marshal.WriteInt32(handle, 0, 20); // pFiles
         Marshal.WriteInt32(handle, 16, 1); // fWide
@@ -111,6 +108,9 @@ internal sealed class LocalDrag : StandardOleMarshalObject, IDataObject, IDataOb
 
     [DllImport("shell32.dll")]
     private static extern int SHCreateStdEnumFmtEtc(uint count, FORMATETC[] formats, out IEnumFORMATETC enumerator);
+
+    [DllImport("kernel32.dll")]
+    private static extern void RtlZeroMemory(IntPtr destination, nuint length);
 }
 
 #pragma warning restore CA2201

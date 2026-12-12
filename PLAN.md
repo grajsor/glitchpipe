@@ -1177,8 +1177,9 @@ SSH tab's menu, writes one file per connection: `<folder>\<name>-<yyyyMMdd-HHmms
 every character Windows cannot use turned into `_`, and a second file in the
 same second getting `-2`, `-3` and so on. Its first line is
 `== <user>@<host>:<port> · started <yyyy-MM-dd HH:mm:ss> ==` and, when it ends
-(Log to File unticked, disconnect, tab close or app exit), its last line is
-`== stopped <yyyy-MM-dd HH:mm:ss> ==`. The text is the output as the user
+(Log to File unticked, disconnect, tab close, app exit or logoff), its last line is
+`== stopped <yyyy-MM-dd HH:mm:ss> ==`. While a log is still being opened, a
+second Log to File does nothing. The text is the output as the user
 reads it: escape sequences and C0 controls except tab and line feed removed,
 CR removed, UTF-8 without a BOM; with `logTimestamps` each line starts with
 the time its first character arrived. Flushes when no text has come for a
@@ -2540,7 +2541,10 @@ right-click in a list opens `Edit`, `Copy`, `Move`, `Rename`, `Delete` and
 `New Folder` with its key; dragging between the panes copies, with Shift
 moves, and a drop from Explorer onto the server's pane copies. While moving or
 deleting the pill says `moving`/`deleting` and the close question says
-`stop the move…`/`stop deleting…`.
+`stop the move…`/`stop deleting…`. Deletes here go to the Recycle Bin up to
+100 names in one call: Stop leaves the names after that call in place, and a
+name still there after it is tried again on its own, with its own reason (and
+its own question when the Recycle Bin cannot take it).
 
 **Dragging out:** rows from either pane can be dragged to an Explorer window
 or the desktop; it always copies, and nothing outside shh can move or delete
@@ -2554,7 +2558,9 @@ While Explorer reads, the tab says `copying` and closing it asks
 `stop the copy and close <title>?`; a drag that skipped names shows them in the
 progress row when it ends. While it lists a dragged server folder for Explorer,
 the progress row says `reading <folder>…`. A lost connection gives Explorer an error, never a
-short file that looks whole.
+short file that looks whole. A drag of more than 100,000 files copies nothing:
+the status line says `<name>: over 100,000 files · too many to drag out ·
+nothing was copied` in `Bad`, also while a copy runs.
 
 **A lost connection:** a 500 ms check says `connection lost · waiting for
 <title> to reconnect`, and when the terminal is connected again the files open

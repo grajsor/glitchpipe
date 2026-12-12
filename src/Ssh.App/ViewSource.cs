@@ -96,7 +96,14 @@ public sealed class RemoteViewSource : IViewSource
 
     public void Dispose()
     {
-        _stream.Dispose();
-        _channel.Dispose();
+        // A close that throws on a dying connection still lets the channel go (vetting R45-11).
+        try
+        {
+            _stream.Dispose();
+        }
+        finally
+        {
+            _channel.Dispose();
+        }
     }
 }
