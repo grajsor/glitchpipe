@@ -17,6 +17,12 @@ public sealed record LastTab(string Session, string Target, string Protocol)
     public static LastTab OfSession(string name) => new(name, string.Empty, "ssh");
 
     public static LastTab OfTarget(string target, bool rdp) => new(string.Empty, target, rdp ? "rdp" : "ssh");
+
+    /// <summary>
+    /// An entry that names nothing: it keeps its place so the layout's indexes
+    /// still name the tabs they were written for (vetting C-4).
+    /// </summary>
+    public static LastTab Missing { get; } = new(string.Empty, string.Empty, string.Empty);
 }
 
 /// <summary>
@@ -94,6 +100,12 @@ public static class LastTabs
             {
                 tabs.Add(LastTab.OfTarget(target, string.Equals(entry.Protocol, "rdp", StringComparison.OrdinalIgnoreCase))
                     with { Duplicate = entry.Duplicate == true });
+            }
+            else
+            {
+                // Its place is kept: dropping it would shift every later index
+                // the layout names (vetting C-4).
+                tabs.Add(LastTab.Missing);
             }
         }
 

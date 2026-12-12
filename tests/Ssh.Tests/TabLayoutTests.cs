@@ -141,6 +141,25 @@ public sealed class TabLayoutTests
         layout.Remove("b");
         Assert.AreEqual(503, layout.Arrange(area)[layout.GroupOf("c")].X, Delta, "a closed column's share goes to the others");
         Assert.AreEqual(497, layout.Arrange(area)[layout.GroupOf("c")].Width, Delta, "the columns left fill the width");
+
+        // A group that left the tree during a drag is refused: the split and
+        // the move change nothing (vetting C-2).
+        TabLayout<string> guarded = LayoutOf("a", "b", "c");
+        TabGroup<string> gone = guarded.SplitOff("c", guarded.Groups[0], DropSide.Right);
+        guarded.Remove("c");
+        guarded.SplitOff("b", gone, DropSide.Right);
+        Assert.AreEqual(2, guarded.Groups[0].Tabs.Count, "a split onto a group that is gone changes nothing");
+        AssertTabs(["a", "b"], guarded.Groups[0]);
+        guarded.Move("b", gone, 0);
+        Assert.AreEqual(2, guarded.Groups[0].Tabs.Count, "a move into a group that is gone changes nothing");
+        AssertTabs(["a", "b"], guarded.Groups[0]);
+        Assert.AreEqual(1, guarded.Groups.Count, "neither a split nor a move adds a group");
+
+        // A damaged record that lists one index twice places the tab once
+        // (vetting C-4).
+        TabLayout<string> once = TabLayout<string>.FromRecord(new LayoutRecord(null, null, null, [1, 1], 1), ["a", "b"]);
+        Assert.AreEqual(1, once.Groups[0].Tabs.Count, "a repeated index places the tab once");
+        AssertTabs(["b"], once.Groups[0]);
     }
 
     [TestMethod]

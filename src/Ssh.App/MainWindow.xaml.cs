@@ -684,7 +684,7 @@ public partial class MainWindow : Window, ITabDragSink
         List<SavedSession> startup = [.. SavedSessionStore.InStartupOrder(loadedSessions.Sessions)];
         LastTabsFile recorded = _reopenAfterCrash ??
             (AppSettings.Current.ReopenTabs ? LastTabs.Read() : LastTabsFile.Empty);
-        if (startup.Count == 0 && recorded.Tabs.Count == 0)
+        if (startup.Count == 0 && !recorded.Tabs.Any(tab => tab.Session.Length > 0 || tab.Target.Length > 0))
         {
             OpenLauncherOrDialog();
             return;
@@ -721,6 +721,14 @@ public partial class MainWindow : Window, ITabDragSink
         List<(LastTab Record, SavedSession? Session)> opens = [];
         foreach (LastTab record in recorded.Tabs)
         {
+            if (record.Session.Length == 0 && record.Target.Length == 0)
+            {
+                // A damaged entry's place: nothing opens, and the layout's
+                // later indexes stay theirs (vetting C-4).
+                opens.Add((record, null));
+                continue;
+            }
+
             SavedSession? session = record.Session.Length > 0
                 ? sessions.FirstOrDefault(item => string.Equals(item.Name, record.Session, StringComparison.OrdinalIgnoreCase))
                 : null;
@@ -748,6 +756,12 @@ public partial class MainWindow : Window, ITabDragSink
         int created = Tabs.Count;
         foreach ((LastTab record, SavedSession? session) in opens)
         {
+            if (record.Session.Length == 0 && record.Target.Length == 0)
+            {
+                tabsByIndex.Add(null);
+                continue;
+            }
+
             if (record.Duplicate)
             {
                 // A duplicate reopens after its original, once that tab is connected.
