@@ -15212,4 +15212,39 @@ public sealed partial class AcceptanceTests
         Math.Abs(first.Top - second.Top) <= tolerance &&
         Math.Abs(first.Width - second.Width) <= tolerance &&
         Math.Abs(first.Height - second.Height) <= tolerance;
+
+    [TestCategory("Release")]
+    [TestMethod]
+    public async Task A_local_tab_runs_a_program_and_restarts_after_it_exits()
+    {
+        await using AppDriver app = await StartAsync();                     // no sessions: the form opens
+        app.SelectCombo("ProtocolCombo", "local");
+        Assert.IsFalse(app.IsShown("TargetField"), "no host for a local program");
+        Assert.IsFalse(app.IsShown("AuthCombo"), "no authentication");
+        app.SetValue("ProgramField", "cmd.exe /q /k prompt $G");
+        app.SetValue("StartInField", _directory);
+        app.Invoke("ConnectButton");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("running · cmd", StringComparison.Ordinal), Short, "the program runs");
+        Assert.AreEqual("cmd", app.PillTitle(0), "the tab is named after the program");
+        StringAssert.EndsWith(app.Get("StatusLine").Current.HelpText, " · bundled ConPTY", "the published exe carries conpty.dll and OpenConsole.exe");
+        Term term = await app.ActiveTerminalAsync();
+        await term.TypeAsync("cd"); await term.EnterAsync();
+        await term.WaitForAsync(_directory);                                   // message via WaitForAsync's own timeout text
+        await term.TypeAsync("echo glitch-ö€"); await term.EnterAsync();
+        await term.WaitForAsync("glitch-ö€");                                  // UTF-8 both ways
+        await term.TypeAsync("ping -t 127.0.0.1"); await term.EnterAsync();
+        await term.WaitForAsync("127.0.0.1:");                                 // a reply line
+        await app.ChordAsync(0x43, ctrl: true);                                // a real Ctrl+C key (the key state, not a posted ^C char): win32-input-mode carries the Ctrl state
+        await term.WaitForAsync("Control-C");                                  // Ctrl+C reaches the program
+        (IntPtr menu, _, string[] items) = await TabMenuAsync(app);           // the class's own helpers, as The_tab_menu_shows_only_what_applies uses them
+        Assert.AreEqual("Copy|Paste|Select All|Find…|Log to File|Reset Screen and Scrollback|Send Command|Duplicate Tab|Edit Session…|Join All Tabs|Arrange Tabs…|Save Layout…|Close Tab|Settings|About",
+            string.Join('|', items), "a local tab's menu has no Forwards, Files, Send Input to All Tabs or Leave This Tab Out");
+        await CloseTabMenuAsync(app, menu);
+        await term.TypeAsync("exit 3"); await term.EnterAsync();
+        await AppDriver.WaitAsync(() => app.Text("StatusLine") == "ended · cmd exited with code 3", Short, "the exit is reported");
+        await term.WaitForAsync("[cmd exited with code 3 · press r to restart]");
+        Assert.AreEqual("Restart", app.Text("StatusReconnect"), "a local tab restarts, it does not reconnect");
+        await term.TypeAsync("r");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("running · cmd", StringComparison.Ordinal), Short, "r starts it again");
+    }
 }

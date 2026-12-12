@@ -766,6 +766,35 @@ public partial class MainWindow : Window, ITabDragSink
         int created = Tabs.Count;
         foreach ((LastTab record, SavedSession? session) in opens)
         {
+            if (record.Session.Length == 0 && string.Equals(record.Protocol, "local", StringComparison.Ordinal))
+            {
+                // An unsaved local tab comes back started: there is nothing to ask (PLAN.md 3.15).
+                if (AddTab() is { } localView)
+                {
+                    tabsByIndex.Add(localView);
+                    try
+                    {
+                        await localView.PrepareTerminalAsync();
+                        pending.Add((localView, new SavedSession
+                        {
+                            Protocol = SessionProtocol.Local,
+                            Program = record.Target,
+                            StartIn = record.StartIn,
+                        }));
+                    }
+                    catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException or TimeoutException)
+                    {
+                        localView.ShowStartupError($"terminal could not start: {ex.Message}");
+                    }
+                }
+                else
+                {
+                    tabsByIndex.Add(null);
+                }
+
+                continue;
+            }
+
             if (record.Session.Length == 0 && record.Target.Length == 0)
             {
                 tabsByIndex.Add(null);
@@ -1362,7 +1391,7 @@ public partial class MainWindow : Window, ITabDragSink
     /// <summary>Relays one tab's typed input to the other connected SSH tabs not left out.</summary>
     private void RelayUserInput(SessionView source, string text, bool paste)
     {
-        if (!_sendToAll || source.LeftOut || !source.IsConnected || source.IsRdp)
+        if (!_sendToAll || source.LeftOut || !source.IsConnected || source.IsRdp || source.IsLocal)
         {
             return;
         }
@@ -1370,7 +1399,7 @@ public partial class MainWindow : Window, ITabDragSink
         foreach (IAppTab tab in Tabs)
         {
             if (tab is SessionView target && !ReferenceEquals(target, source) &&
-                target.IsConnected && !target.IsRdp && !target.LeftOut)
+                target.IsConnected && !target.IsRdp && !target.IsLocal && !target.LeftOut)
             {
                 target.ReceiveOtherInput(text, paste);
             }
@@ -1381,7 +1410,7 @@ public partial class MainWindow : Window, ITabDragSink
     private void RecomputeInputTargets()
     {
         List<SessionView> receivers = _sendToAll
-            ? [.. Tabs.OfType<SessionView>().Where(view => view.IsConnected && !view.IsRdp && !view.LeftOut)]
+            ? [.. Tabs.OfType<SessionView>().Where(view => view.IsConnected && !view.IsRdp && !view.IsLocal && !view.LeftOut)]
             : [];
         foreach (SessionView view in Tabs.OfType<SessionView>())
         {
@@ -1444,6 +1473,11 @@ public partial class MainWindow : Window, ITabDragSink
             if (view.IsSharedShell && view.LinkedSessionName is { Length: > 0 } shared)
             {
                 return LastTab.OfSession(shared) with { Duplicate = true };
+            }
+
+            if (view.RecordLocal)
+            {
+                return LastTab.OfLocal(view.RecordProgram, view.RecordStartIn);
             }
 
             string target = view.RecordTarget;
@@ -4148,7 +4182,9 @@ public partial class MainWindow : Window, ITabDragSink
         bool find = view?.TerminalShowing == true;
         bool forwards = view?.HasForwardsMenu == true;
         bool sharedForwards = view?.IsSharedShell == true;
+        bool local = view?.IsLocal == true;
         bool ssh = view is { IsRdp: false };
+        bool sshNoLocal = ssh && !local;
         bool sendsInput = view is { IsConnected: true, IsRdp: false };
         bool canLog = sendsInput;
         bool reset = view?.TerminalShowing == true;
@@ -4193,9 +4229,9 @@ public partial class MainWindow : Window, ITabDragSink
         SetTabItem(menu, "TabMenuPaste", paste, null);
         ShowTabItem(menu, "TabMenuSelectAll", ssh && selectAll);
         ShowTabItem(menu, "TabMenuFind", ssh && find);
-        ShowTabItem(menu, "TabMenuForwards", ssh);
+        ShowTabItem(menu, "TabMenuForwards", sshNoLocal);
         SetTabItem(menu, "TabMenuForwards", forwards, sharedForwards ? view!.SharedForwardsOwner : null);
-        ShowTabItem(menu, "TabMenuFiles", ssh);
+        ShowTabItem(menu, "TabMenuFiles", sshNoLocal);
         SetTabItem(menu, "TabMenuFiles", files, null);
         ShowTabItem(menu, "TabMenuLog", ssh);
         SetTabItem(menu, "TabMenuLog", canLog, null);
@@ -4209,7 +4245,7 @@ public partial class MainWindow : Window, ITabDragSink
         ShowTabItem(menu, "TabMenuSendCommand", view is { IsRdp: false });
         SetTabItem(menu, "TabMenuSendCommand", view is { IsRdp: false, IsConnected: true }, null);
         SetTabItem(menu, "TabMenuEditSession", view is not null && !(view.IsConnecting && !view.HasConnected), null);
-        ShowTabItem(menu, "TabMenuSendInput", ssh);
+        ShowTabItem(menu, "TabMenuSendInput", sshNoLocal);
         SetTabItem(menu, "TabMenuSendInput", sendsInput, null);
         // Join All Tabs joins groups, so it is there only while there is a tab
         // and more than one group (rule 11); with one group it is greyed.
@@ -4222,7 +4258,7 @@ public partial class MainWindow : Window, ITabDragSink
         ShowTabItem(menu, "TabMenuSaveLayout", tab);
         SetTabItem(menu, "TabMenuSaveLayout", CurrentRecord().Tabs.Count > 0, null);
         SetTabItemCheck(menu, "TabMenuSendInput", _sendToAll);
-        ShowTabItem(menu, "TabMenuLeaveOut", ssh);
+        ShowTabItem(menu, "TabMenuLeaveOut", sshNoLocal);
         SetTabItem(menu, "TabMenuLeaveOut", sendsInput && _sendToAll, null);
         SetTabItemCheck(menu, "TabMenuLeaveOut", view?.LeftOut == true);
         ShowTabItem(menu, "TabMenuClose", tab);
@@ -4770,7 +4806,7 @@ public partial class MainWindow : Window, ITabDragSink
             case KeyCommand.EditSession when _active is SessionView view && !(view.IsConnecting && !view.HasConnected):
                 view.ShowForm();
                 break;
-            case KeyCommand.InputToAllTabs when _active is SessionView { IsRdp: false, IsConnected: true }:
+            case KeyCommand.InputToAllTabs when _active is SessionView { IsRdp: false, IsLocal: false, IsConnected: true }:
                 _sendToAll = !_sendToAll;
                 RecomputeInputTargets();
                 break;
