@@ -463,10 +463,10 @@ public sealed class WindowsRdpTests
                     (IsConnected(app) && SizeText(app) != before && resized);
             });
             Assert.IsTrue(landed && IsConnected(app), $"a {width}x{height} window reconnects at its size: {Status(app)}");
-            // The size the round landed at comes from the trace, which every
-            // round writes; sampling the transient status line can miss it
-            // (vetting M-1).
-            StringAssert.Contains(TraceText(), $"resize reconnect-started {width}x{height}");
+            // Every round traces the desktop size it reconnects at (the tab's
+            // desktop, smaller than the window): that line, not a sample of the
+            // transient status, names the size the round landed at (vetting M-1).
+            StringAssert.Contains(TraceText(), $"resize reconnect-started {SizeText(app)}");
         }
     }
 

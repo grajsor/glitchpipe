@@ -913,10 +913,6 @@ public sealed class SavedSessionStore
     /// <summary>The one store every reader of the default file shares (PLAN.md 4.1).</summary>
     public static SavedSessionStore Shared => SharedFor();
 
-    /// <summary>
-    /// The one store every reader of <paramref name="filePath"/> shares; the path
-    /// is looked up each time, so a test's own <c>SSH_SESSIONS</c> file is honoured.
-    /// </summary>
     /// <summary>Drops the shared store for a path (a test's cleanup; the cache never evicts).</summary>
     internal static void Forget(string filePath)
     {
@@ -926,6 +922,10 @@ public sealed class SavedSessionStore
         }
     }
 
+    /// <summary>
+    /// The one store every reader of <paramref name="filePath"/> shares; the path
+    /// is looked up each time, so a test's own <c>SSH_SESSIONS</c> file is honoured.
+    /// </summary>
     public static SavedSessionStore SharedFor(string? filePath = null)
     {
         string path = Path.GetFullPath(filePath ?? DefaultPath);

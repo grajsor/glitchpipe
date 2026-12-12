@@ -99,16 +99,25 @@ public sealed class LocalFilesTests
                     dynamic shell = Activator.CreateInstance(shellType)!;
                     dynamic bin = shell.Namespace(10);
                     dynamic items = bin.Items();
-                    for (int i = 0; i < items.Count; i++)
+                    // Newest first, stopping at this test's own file: the
+                    // user's bin can hold thousands of older items. An item is
+                    // matched by its full original path, read from its $I file,
+                    // never by its displayed name (which drops a known
+                    // extension); one with no DeletedFrom is not ours (vetting M-16).
+                    int count = (int)items.Count;
+                    for (int i = count - 1; i >= 0; i--)
                     {
                         dynamic item = items.Item(i);
-                        string from = (string)item.ExtendedProperty("System.Recycle.DeletedFrom");
-                        // This test's own file, not any other item from that
-                        // folder (vetting M-16).
-                        if (string.Equals(from.TrimEnd('\\'), _directory.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase) &&
-                            string.Equals((string)item.Name, "recycled.txt", StringComparison.OrdinalIgnoreCase))
+                        if (item.ExtendedProperty("System.Recycle.DeletedFrom") is not string from ||
+                            !string.Equals(from.TrimEnd('\\'), _directory.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
                         {
-                            found.SetResult((string)item.Path);
+                            continue;
+                        }
+
+                        string path = (string)item.Path;
+                        if (string.Equals(OriginalPath(path), file, StringComparison.OrdinalIgnoreCase))
+                        {
+                            found.SetResult(path);
                             return;
                         }
                     }
@@ -120,6 +129,9 @@ public sealed class LocalFilesTests
                     found.SetException(ex);
                 }
             });
+            // A background thread: a lookup that stalls past the 30 s fails
+            // the test and cannot keep the test host alive.
+            thread.IsBackground = true;
             thread.SetApartmentState(ApartmentState.STA);
             thread.Start();
             Assert.IsTrue(thread.Join(TimeSpan.FromSeconds(30)), "the Recycle Bin lookup finished");
@@ -143,5 +155,38 @@ public sealed class LocalFilesTests
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// The full original path a Recycle Bin item was deleted from, read from
+    /// the <c>$I</c> file beside its <c>$R</c> file, or null when there is none:
+    /// version 1 holds a fixed 260-character path at byte 24, version 2 a
+    /// character count at 24 and the path at 28.
+    /// </summary>
+    private static string? OriginalPath(string recycled)
+    {
+        string name = Path.GetFileName(recycled);
+        if (!name.StartsWith("$R", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        string info = Path.Combine(Path.GetDirectoryName(recycled)!, "$I" + name[2..]);
+        if (!File.Exists(info))
+        {
+            return null;
+        }
+
+        byte[] bytes = File.ReadAllBytes(info);
+        if (bytes.Length < 28)
+        {
+            return null;
+        }
+
+        long version = BitConverter.ToInt64(bytes, 0);
+        int start = version == 2 ? 28 : 24;
+        int chars = version == 2 ? BitConverter.ToInt32(bytes, 24) : 260;
+        int length = Math.Min(chars * 2, bytes.Length - start);
+        return length <= 0 ? null : System.Text.Encoding.Unicode.GetString(bytes, start, length).TrimEnd('\0');
     }
 }

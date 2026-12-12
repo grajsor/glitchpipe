@@ -26,6 +26,11 @@ public sealed partial class RdpView : UserControl, IDisposable
     // this long after a connect the logon is taken as done.
     private static readonly TimeSpan LogonWait = TimeSpan.FromSeconds(3);
 
+    // With the trace on, how often and how many times a false auto-reconnect
+    // flag is checked again after login-complete (15 s in all).
+    private static readonly TimeSpan AutoReconnectCheck = TimeSpan.FromMilliseconds(250);
+    private const int AutoReconnectChecks = 60;
+
     // SSH_RDP_RESIZE=reconnect is a test hook: it makes every resize take the
     // reconnect path, as a server with no display-control channel would.
     private static readonly bool ReconnectForEveryResize =
@@ -36,6 +41,8 @@ public sealed partial class RdpView : UserControl, IDisposable
     private DispatcherTimer? _resize;
     private DispatcherTimer? _resizeReconnect;
     private DispatcherTimer? _logonWait;
+    private DispatcherTimer? _autoReconnectWatch;
+    private int _autoReconnectChecks;
     private RdpFit? _pendingFit;
     private RdpFit _currentFit;
     private bool _disposed;
@@ -176,6 +183,8 @@ public sealed partial class RdpView : UserControl, IDisposable
         _resizeReconnect = null;
         _logonWait?.Stop();
         _logonWait = null;
+        _autoReconnectWatch?.Stop();
+        _autoReconnectWatch = null;
         _control.Events.Connected -= OnConnected;
         _control.Events.LoginComplete -= OnLoginComplete;
         _control.Events.Disconnected -= OnDisconnected;
@@ -460,14 +469,6 @@ public sealed partial class RdpView : UserControl, IDisposable
         CommitPendingResize();
         _life.LoggedIn();
         StartLogonWait();
-        // The flag can turn true after login-complete (the control's own
-        // reconnect support arrives with its connection): trace it so a test
-        // can wait for the event instead of a fixed 5 s (vetting M-5).
-        if (_control.CanAutoReconnect)
-        {
-            RdpTrace.Write("can-auto-reconnect true");
-        }
-
         RefitWhenConnected();
     }
 
@@ -478,7 +479,13 @@ public sealed partial class RdpView : UserControl, IDisposable
             return;
         }
 
-        RdpTrace.Write($"can-auto-reconnect {(_control.CanAutoReconnect ? "true" : "false")}");
+        bool canAutoReconnect = _control.CanAutoReconnect;
+        RdpTrace.Write($"can-auto-reconnect {(canAutoReconnect ? "true" : "false")}");
+        if (!canAutoReconnect)
+        {
+            WatchAutoReconnect();
+        }
+
         LogonDone();
         LoggedOn?.Invoke();
         CommitPendingResize();
@@ -492,6 +499,48 @@ public sealed partial class RdpView : UserControl, IDisposable
     /// costs nothing.
     /// </summary>
     private void RefitWhenConnected() => ScheduleResize();
+
+    /// <summary>
+    /// The control's auto-reconnect flag can still be false at login-complete
+    /// and turn true a little later. With the trace on, the flag is checked
+    /// again every quarter second for up to 15 s and
+    /// <c>can-auto-reconnect true</c> is traced when it turns, so a test waits
+    /// for that line instead of a fixed pause (vetting M-5). Without the trace
+    /// nothing is checked.
+    /// </summary>
+    private void WatchAutoReconnect()
+    {
+        if (RdpTrace.Path is null)
+        {
+            return;
+        }
+
+        _autoReconnectChecks = 0;
+        _autoReconnectWatch ??= new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = AutoReconnectCheck };
+        _autoReconnectWatch.Stop();
+        _autoReconnectWatch.Tick -= OnAutoReconnectWatchTick;
+        _autoReconnectWatch.Tick += OnAutoReconnectWatchTick;
+        _autoReconnectWatch.Start();
+    }
+
+    private void OnAutoReconnectWatchTick(object? sender, EventArgs e)
+    {
+        if (_disposed)
+        {
+            _autoReconnectWatch?.Stop();
+            return;
+        }
+
+        if (_control.CanAutoReconnect)
+        {
+            _autoReconnectWatch?.Stop();
+            RdpTrace.Write("can-auto-reconnect true");
+        }
+        else if (++_autoReconnectChecks >= AutoReconnectChecks)
+        {
+            _autoReconnectWatch?.Stop();
+        }
+    }
 
     private void StartLogonWait()
     {
@@ -651,6 +700,7 @@ public sealed partial class RdpView : UserControl, IDisposable
 
         _resize?.Stop();
         _logonWait?.Stop();
+        _autoReconnectWatch?.Stop();
         StopResizeReconnectGuard();
         Ended?.Invoke(end);
     }
