@@ -2123,6 +2123,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         FontCombo.SelectedItem = session.Font.Length > 0 ? session.Font : DefaultFontItem;
         FontSizeField.Text = session.FontSize > 0 ? session.FontSize.ToString(CultureInfo.InvariantCulture) : string.Empty;
+        ProgramField.Text = session.Program;
+        StartInField.Text = session.StartIn;
         KeepAliveField.Text = session.KeepAlive?.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
         CompressionCombo.SelectedIndex = session.Compression switch { null => 0, true => 1, false => 2 };
         EnvironmentField.Text = session.Environment;
@@ -2240,7 +2242,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     {
         host = string.Empty;
         port = 0;
-        if (IsRdp || !TryFormTarget(out string target, out _, split: false))
+        if (IsRdp || IsLocal || !TryFormTarget(out string target, out _, split: false))
         {
             return false;
         }
@@ -2347,6 +2349,30 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private bool TryReadForm(string name, out SavedSession session, out string error)
     {
         session = new SavedSession();
+        if (IsLocal)
+        {
+            // A local program needs no target: the program and its folder are the session (PLAN.md 3.15).
+            session = new SavedSession
+            {
+                Name = name,
+                Folder = FormFolder.Text,
+                Colour = FormColour.SelectedIndex <= 0 ? string.Empty : SessionColours.Names[FormColour.SelectedIndex - 1],
+                Protocol = SessionProtocol.Local,
+                Program = ProgramField.Text,
+                StartIn = StartInField.Text,
+                Auth = SavedSessionAuth.Key,
+                Terminal = TerminalTypes.Default,
+                Startup = StartupCheck.IsChecked == true,
+                Font = FormFont(),
+                FontSize = FormFontSize(),
+                Environment = EnvironmentField.Text,
+                LoginCommands = LoginCommandsField.Text,
+                Commands = SessionCommandsField.Text,
+                Log = LogCheck.IsChecked == true,
+            }.Normalized();
+            return SavedSession.TryValidate(session, _savedSessions.ToList(), out error);
+        }
+
         if (!TryFormTarget(out string target, out error))
         {
             return false;
@@ -2928,6 +2954,22 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>The picked key path; empty for <c>default</c>.</summary>
     public static string ChosenKey(ComboBox combo) =>
         combo?.SelectedItem is string value && value != DefaultKey ? value : string.Empty;
+
+    private void BrowseStartIn_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new Microsoft.Win32.OpenFolderDialog();
+        string folder = StartInField.Text.Trim();
+        if (folder.Length > 0 && Directory.Exists(folder))
+        {
+            dialog.InitialDirectory = folder;
+        }
+
+        Window? owner = Window.GetWindow(this);
+        if ((owner is null ? dialog.ShowDialog() : dialog.ShowDialog(owner)) == true)
+        {
+            StartInField.Text = dialog.FolderName;
+        }
+    }
 
     private void BrowseKey_Click(object sender, RoutedEventArgs e)
     {
@@ -5497,6 +5539,16 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 : Visibility.Collapsed;
         KeyLabel.Visibility = key ? Visibility.Visible : Visibility.Collapsed;
         KeyRow.Visibility = key ? Visibility.Visible : Visibility.Collapsed;
+        if (IsLocal)
+        {
+            // A local program has no authentication at all (PLAN.md 3.15).
+            PasswordRow.Visibility = Visibility.Collapsed;
+            PasswordLabel.Visibility = Visibility.Collapsed;
+            SavePasswordCheck.Visibility = Visibility.Collapsed;
+            PasswordStateRow.Visibility = Visibility.Collapsed;
+            KeyLabel.Visibility = Visibility.Collapsed;
+            KeyRow.Visibility = Visibility.Collapsed;
+        }
     }
 
     /// <summary>
@@ -8339,13 +8391,16 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         bool rdp = IsRdp;
         string rdpPort = SavedSession.DefaultRdpPort.ToString(CultureInfo.InvariantCulture);
-        if (rdp && PortField.Text.Trim() == "22")
+        if (!IsLocal)
         {
-            PortField.Text = rdpPort;
-        }
-        else if (!rdp && PortField.Text.Trim() == rdpPort)
-        {
-            PortField.Text = "22";
+            if (rdp && PortField.Text.Trim() == "22")
+            {
+                PortField.Text = rdpPort;
+            }
+            else if (!rdp && PortField.Text.Trim() == rdpPort)
+            {
+                PortField.Text = "22";
+            }
         }
 
         if (rdp)
@@ -8360,29 +8415,49 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     internal bool IsRdp => ProtocolCombo.SelectedIndex == 1;
 
+    /// <summary>A local program in the tab (PLAN.md 3.15): the form's third protocol.</summary>
+    internal bool IsLocal => ProtocolCombo.SelectedIndex == 2;
+
     /// <summary>The user field's tooltip for an SSH session (PLAN.md 3.2).</summary>
     public const string SshUserHint = "the user on the server: user or DOMAIN\\user; empty: as \"if empty\" says";
 
     /// <summary>The user field's tooltip for an RDP session (PLAN.md 3.2, 3.13).</summary>
     public const string RdpUserHint = "user, DOMAIN\\user or user@domain; empty: asked when connecting";
 
-    /// <summary>Which parts of the form a protocol has (PLAN.md 3.13).</summary>
+    /// <summary>Which parts of the form a protocol has (PLAN.md 3.13, 3.15).</summary>
     private void ApplyProtocolVisibility()
     {
-        if (RdpPanel is null || AuthRow is null || TerminalRow is null || FontRow is null || SshOnlyAdvancedPanel is null || LogCheck is null)
+        if (RdpPanel is null || AuthRow is null || TerminalRow is null || FontRow is null || SshOnlyAdvancedPanel is null || LogCheck is null ||
+            ProgramRow is null || StartInRow is null || HostRow is null || UserRow is null || AuthHeading is null ||
+            NetworkPanel is null || ShellAdvancedPanel is null || LoginCommandsHeading is null)
         {
             return;
         }
 
         bool rdp = IsRdp;
+        bool local = IsLocal;
         UserField.ToolTip = rdp ? RdpUserHint : SshUserHint;
         RdpPanel.Visibility = rdp ? Visibility.Visible : Visibility.Collapsed;
-        AuthRow.Visibility = rdp ? Visibility.Collapsed : Visibility.Visible;
+        AuthRow.Visibility = rdp || local ? Visibility.Collapsed : Visibility.Visible;
         TerminalHeading.Visibility = rdp ? Visibility.Collapsed : Visibility.Visible;
-        TerminalRow.Visibility = rdp ? Visibility.Collapsed : Visibility.Visible;
+        TerminalRow.Visibility = rdp || local ? Visibility.Collapsed : Visibility.Visible;
         FontRow.Visibility = rdp ? Visibility.Collapsed : Visibility.Visible;
         LogCheck.Visibility = rdp ? Visibility.Collapsed : Visibility.Visible;
-        SshOnlyAdvancedPanel.Visibility = rdp ? Visibility.Collapsed : Visibility.Visible;
+        SshOnlyAdvancedPanel.Visibility = rdp || local ? Visibility.Collapsed : Visibility.Visible;
+        NetworkPanel.Visibility = local ? Visibility.Collapsed : Visibility.Visible;
+        ShellAdvancedPanel.Visibility = rdp ? Visibility.Collapsed : Visibility.Visible;
+        HostRow.Visibility = local ? Visibility.Collapsed : Visibility.Visible;
+        UserRow.Visibility = local ? Visibility.Collapsed : Visibility.Visible;
+        AuthHeading.Visibility = local ? Visibility.Collapsed : Visibility.Visible;
+        ProgramRow.Visibility = local ? Visibility.Visible : Visibility.Collapsed;
+        StartInRow.Visibility = local ? Visibility.Visible : Visibility.Collapsed;
+        LoginCommandsHeading.Text = local ? "AFTER START" : "AFTER LOGIN";
+        LoginCommandsField.ToolTip = local
+            ? "typed into the program after it starts, one line each, in order"
+            : "typed into the shell after login, one line each, in order";
+        EnvironmentField.ToolTip = local
+            ? "NAME=value, one per line; added to the program's environment"
+            : "NAME=value, one per line; the server must accept them (AcceptEnv)";
         ApplyAuthVisibility();
         UpdateHostKeyState();
     }

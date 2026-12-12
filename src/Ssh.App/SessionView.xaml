@@ -51,9 +51,37 @@
                                               automation:AutomationProperties.AutomationId="ProtocolCombo">
                                         <ComboBoxItem Content="ssh" />
                                         <ComboBoxItem Content="rdp" />
+                                        <ComboBoxItem Content="local" />
                                     </ComboBox>
                                 </DockPanel>
-                                <DockPanel Style="{StaticResource FormRow}">
+                                <DockPanel x:Name="ProgramRow" Style="{StaticResource FormRow}" Visibility="Collapsed">
+                                    <TextBlock Text="program" Style="{StaticResource FormLabel}" />
+                                    <TextBox x:Name="ProgramField"
+                                             Width="{StaticResource FormValueWidth}"
+                                             HorizontalAlignment="Left"
+                                             ToolTip="the program and its arguments, as on a command line; empty: pwsh.exe, or powershell.exe without PowerShell 7"
+                                             automation:AutomationProperties.Name="Program"
+                                             automation:AutomationProperties.AutomationId="ProgramField" />
+                                </DockPanel>
+                                <DockPanel x:Name="StartInRow" Style="{StaticResource FormRow}" Visibility="Collapsed">
+                                    <TextBlock Text="start in" Style="{StaticResource FormLabel}" />
+                                    <Grid Width="{StaticResource FormValueWidth}" HorizontalAlignment="Left">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox x:Name="StartInField"
+                                                 ToolTip="the program's working folder; empty: your user folder"
+                                                 automation:AutomationProperties.Name="Start folder"
+                                                 automation:AutomationProperties.AutomationId="StartInField" />
+                                        <Button Grid.Column="1"
+                                                Content="Browse…"
+                                                Margin="8,0,0,0"
+                                                Click="BrowseStartIn_Click"
+                                                automation:AutomationProperties.AutomationId="BrowseStartInButton" />
+                                    </Grid>
+                                </DockPanel>
+                                <DockPanel x:Name="HostRow" Style="{StaticResource FormRow}">
                                     <TextBlock Text="host" Style="{StaticResource FormLabel}" />
                                     <!-- Host and its port: the pair ends at the value column's edge. -->
                                     <DockPanel Width="{StaticResource FormValueWidth}" HorizontalAlignment="Left">
@@ -93,7 +121,7 @@
                                             automation:AutomationProperties.Name="Forget host keys"
                                             automation:AutomationProperties.AutomationId="ForgetHostKeysButton" />
                                 </StackPanel>
-                                <DockPanel Style="{StaticResource FormRow}">
+                                <DockPanel x:Name="UserRow" Style="{StaticResource FormRow}">
                                     <TextBlock Text="user" Style="{StaticResource FormLabel}" />
                                     <!-- The user and "if empty" on one row (UI redo design 2, revised 2026-12-01). -->
                                     <Grid Width="{StaticResource FormValueWidth}" HorizontalAlignment="Left">
@@ -127,7 +155,7 @@
                                 </DockPanel>
 
                                 <!-- ======== authentication ======== -->
-                                <TextBlock Text="AUTHENTICATION" Style="{StaticResource SectionHeading}" />
+                                <TextBlock x:Name="AuthHeading" Text="AUTHENTICATION" Style="{StaticResource SectionHeading}" />
                                 <DockPanel x:Name="AuthRow" Style="{StaticResource FormRow}">
                                     <TextBlock Text="method" Style="{StaticResource FormLabel}" />
                                     <ComboBox x:Name="AuthCombo"
@@ -343,48 +371,50 @@
                                         Click="AdvancedButton_Click"
                                         automation:AutomationProperties.AutomationId="AdvancedButton" />
                                 <StackPanel x:Name="AdvancedPanel" Visibility="Collapsed">
-                                    <TextBlock Text="NETWORK" Style="{StaticResource SectionHeading}" />
-                                    <!-- The jump host applies to both protocols, so it stays visible for rdp. -->
-                                    <DockPanel Style="{StaticResource FormRow}">
-                                        <TextBlock Text="jump host" Style="{StaticResource FormLabel}" />
-                                        <ComboBox x:Name="JumpCombo"
-                                                  Width="{StaticResource NameWidth}"
-                                                  HorizontalAlignment="Left"
-                                                  ToolTip="a saved session to go through; it must connect without asking (key, kerberos or a saved password)"
-                                                  automation:AutomationProperties.Name="Jump host"
-                                                  automation:AutomationProperties.AutomationId="JumpCombo" />
-                                    </DockPanel>
-                                    <DockPanel Style="{StaticResource FormRow}">
-                                        <TextBlock Text="wake MAC" Style="{StaticResource FormLabel}" />
-                                        <Grid Width="{StaticResource FormValueWidth}" HorizontalAlignment="Left">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <TextBox x:Name="WakeMacField"
-                                                     ToolTip="wakes the host when its port does not answer; direct sessions only (no jump host or proxy)"
-                                                     automation:AutomationProperties.Name="Wake MAC address"
-                                                     automation:AutomationProperties.AutomationId="WakeMacField" />
-                                            <Button x:Name="WakeLookupButton"
-                                                    Grid.Column="1"
-                                                    Content="Look up"
-                                                    Style="{StaticResource Button.Small}"
-                                                    Margin="8,0,0,0"
-                                                    Click="WakeLookupButton_Click"
-                                                    automation:AutomationProperties.AutomationId="WakeLookupButton" />
-                                        </Grid>
-                                    </DockPanel>
-                                    <DockPanel Style="{StaticResource FormRow}">
-                                        <TextBlock Text="wake wait" Style="{StaticResource FormLabel}" />
-                                        <StackPanel Orientation="Horizontal">
-                                            <TextBox x:Name="WakeWaitField"
-                                                     Width="{StaticResource NumberWidth}"
-                                                     ToolTip="seconds to wait for the port after waking; 5–600, empty is 60"
-                                                     automation:AutomationProperties.Name="Wake wait seconds"
-                                                     automation:AutomationProperties.AutomationId="WakeWaitField" />
-                                            <TextBlock Text="seconds, default 60" Style="{StaticResource FieldHint}" />
-                                        </StackPanel>
-                                    </DockPanel>
+                                    <StackPanel x:Name="NetworkPanel">
+                                        <TextBlock Text="NETWORK" Style="{StaticResource SectionHeading}" />
+                                        <!-- The jump host applies to both protocols, so it stays visible for rdp. -->
+                                        <DockPanel Style="{StaticResource FormRow}">
+                                            <TextBlock Text="jump host" Style="{StaticResource FormLabel}" />
+                                            <ComboBox x:Name="JumpCombo"
+                                                      Width="{StaticResource NameWidth}"
+                                                      HorizontalAlignment="Left"
+                                                      ToolTip="a saved session to go through; it must connect without asking (key, kerberos or a saved password)"
+                                                      automation:AutomationProperties.Name="Jump host"
+                                                      automation:AutomationProperties.AutomationId="JumpCombo" />
+                                        </DockPanel>
+                                        <DockPanel Style="{StaticResource FormRow}">
+                                            <TextBlock Text="wake MAC" Style="{StaticResource FormLabel}" />
+                                            <Grid Width="{StaticResource FormValueWidth}" HorizontalAlignment="Left">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBox x:Name="WakeMacField"
+                                                         ToolTip="wakes the host when its port does not answer; direct sessions only (no jump host or proxy)"
+                                                         automation:AutomationProperties.Name="Wake MAC address"
+                                                         automation:AutomationProperties.AutomationId="WakeMacField" />
+                                                <Button x:Name="WakeLookupButton"
+                                                        Grid.Column="1"
+                                                        Content="Look up"
+                                                        Style="{StaticResource Button.Small}"
+                                                        Margin="8,0,0,0"
+                                                        Click="WakeLookupButton_Click"
+                                                        automation:AutomationProperties.AutomationId="WakeLookupButton" />
+                                            </Grid>
+                                        </DockPanel>
+                                        <DockPanel Style="{StaticResource FormRow}">
+                                            <TextBlock Text="wake wait" Style="{StaticResource FormLabel}" />
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBox x:Name="WakeWaitField"
+                                                         Width="{StaticResource NumberWidth}"
+                                                         ToolTip="seconds to wait for the port after waking; 5–600, empty is 60"
+                                                         automation:AutomationProperties.Name="Wake wait seconds"
+                                                         automation:AutomationProperties.AutomationId="WakeWaitField" />
+                                                <TextBlock Text="seconds, default 60" Style="{StaticResource FieldHint}" />
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </StackPanel>
                                     <StackPanel x:Name="SshOnlyAdvancedPanel">
                                         <DockPanel Style="{StaticResource FormRow}">
                                             <TextBlock Text="keepalive" Style="{StaticResource FormLabel}" />
@@ -492,50 +522,52 @@
                                                   ToolTip="for kerberos auth: gives the server a copy of your Kerberos ticket, so it can reach other Kerberos services as you while the ticket lasts"
                                                   automation:AutomationProperties.AutomationId="DelegateKerberosCheck" />
 
-                                        <TextBlock Text="ENVIRONMENT" Style="{StaticResource SectionHeading}" />
-                                        <DockPanel Style="{StaticResource FormRow}">
-                                            <TextBlock Text="variables" Style="{StaticResource FormLabel}" VerticalAlignment="Top" Margin="0,5,0,0" />
-                                            <TextBox x:Name="EnvironmentField"
-                                                     Width="{StaticResource NameWidth}"
-                                                     HorizontalAlignment="Left"
-                                                     MinHeight="54"
-                                                     VerticalContentAlignment="Stretch"
-                                                     AcceptsReturn="True"
-                                                     VerticalScrollBarVisibility="Auto"
-                                                     ToolTip="NAME=value, one per line; the server must accept them (AcceptEnv)"
-                                                     automation:AutomationProperties.Name="Environment"
-                                                     automation:AutomationProperties.AutomationId="EnvironmentField" />
-                                        </DockPanel>
+                                    </StackPanel>
+                                    <StackPanel x:Name="ShellAdvancedPanel">
+                                            <TextBlock Text="ENVIRONMENT" Style="{StaticResource SectionHeading}" />
+                                            <DockPanel Style="{StaticResource FormRow}">
+                                                <TextBlock Text="variables" Style="{StaticResource FormLabel}" VerticalAlignment="Top" Margin="0,5,0,0" />
+                                                <TextBox x:Name="EnvironmentField"
+                                                         Width="{StaticResource NameWidth}"
+                                                         HorizontalAlignment="Left"
+                                                         MinHeight="54"
+                                                         VerticalContentAlignment="Stretch"
+                                                         AcceptsReturn="True"
+                                                         VerticalScrollBarVisibility="Auto"
+                                                         ToolTip="NAME=value, one per line; the server must accept them (AcceptEnv)"
+                                                         automation:AutomationProperties.Name="Environment"
+                                                         automation:AutomationProperties.AutomationId="EnvironmentField" />
+                                            </DockPanel>
 
-                                        <TextBlock Text="AFTER LOGIN" Style="{StaticResource SectionHeading}" />
-                                        <DockPanel Style="{StaticResource FormRow}">
-                                            <TextBlock Text="commands" Style="{StaticResource FormLabel}" VerticalAlignment="Top" Margin="0,5,0,0" />
-                                            <TextBox x:Name="LoginCommandsField"
-                                                     Width="{StaticResource NameWidth}"
-                                                     HorizontalAlignment="Left"
-                                                     MinHeight="54"
-                                                     VerticalContentAlignment="Stretch"
-                                                     AcceptsReturn="True"
-                                                     VerticalScrollBarVisibility="Auto"
-                                                     ToolTip="typed into the shell after login, one line each, in order"
-                                                     automation:AutomationProperties.Name="Commands after login"
-                                                     automation:AutomationProperties.AutomationId="LoginCommandsField" />
-                                        </DockPanel>
+                                            <TextBlock x:Name="LoginCommandsHeading" Text="AFTER LOGIN" Style="{StaticResource SectionHeading}" />
+                                            <DockPanel Style="{StaticResource FormRow}">
+                                                <TextBlock Text="commands" Style="{StaticResource FormLabel}" VerticalAlignment="Top" Margin="0,5,0,0" />
+                                                <TextBox x:Name="LoginCommandsField"
+                                                         Width="{StaticResource NameWidth}"
+                                                         HorizontalAlignment="Left"
+                                                         MinHeight="54"
+                                                         VerticalContentAlignment="Stretch"
+                                                         AcceptsReturn="True"
+                                                         VerticalScrollBarVisibility="Auto"
+                                                         ToolTip="typed into the shell after login, one line each, in order"
+                                                         automation:AutomationProperties.Name="Commands after login"
+                                                         automation:AutomationProperties.AutomationId="LoginCommandsField" />
+                                            </DockPanel>
 
-                                        <TextBlock Text="SAVED COMMANDS" Style="{StaticResource SectionHeading}" />
-                                        <DockPanel Style="{StaticResource FormRow}">
-                                            <TextBlock Text="commands" Style="{StaticResource FormLabel}" VerticalAlignment="Top" Margin="0,5,0,0" />
-                                            <TextBox x:Name="SessionCommandsField"
-                                                     Width="{StaticResource NameWidth}"
-                                                     HorizontalAlignment="Left"
-                                                     MinHeight="54"
-                                                     VerticalContentAlignment="Stretch"
-                                                     AcceptsReturn="True"
-                                                     VerticalScrollBarVisibility="Auto"
-                                                     ToolTip="this session's own, one per line, name = text, for example: disk = df -h · right-click its tab, Send Command"
-                                                     automation:AutomationProperties.Name="Saved commands"
-                                                     automation:AutomationProperties.AutomationId="SessionCommandsField" />
-                                        </DockPanel>
+                                            <TextBlock Text="SAVED COMMANDS" Style="{StaticResource SectionHeading}" />
+                                            <DockPanel Style="{StaticResource FormRow}">
+                                                <TextBlock Text="commands" Style="{StaticResource FormLabel}" VerticalAlignment="Top" Margin="0,5,0,0" />
+                                                <TextBox x:Name="SessionCommandsField"
+                                                         Width="{StaticResource NameWidth}"
+                                                         HorizontalAlignment="Left"
+                                                         MinHeight="54"
+                                                         VerticalContentAlignment="Stretch"
+                                                         AcceptsReturn="True"
+                                                         VerticalScrollBarVisibility="Auto"
+                                                         ToolTip="this session's own, one per line, name = text, for example: disk = df -h · right-click its tab, Send Command"
+                                                         automation:AutomationProperties.Name="Saved commands"
+                                                         automation:AutomationProperties.AutomationId="SessionCommandsField" />
+                                            </DockPanel>
                                     </StackPanel>
                                 </StackPanel>
                             </StackPanel>
