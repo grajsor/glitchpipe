@@ -365,7 +365,7 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
             // next save tries again (PLAN.md 7.1).
             try
             {
-                await UploadAsync(edit).ConfigureAwait(false);
+                await UploadAsync(edit, watcher: true).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -374,7 +374,7 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
         }
     }
 
-    private async Task<bool> UploadAsync(Edit edit)
+    private async Task<bool> UploadAsync(Edit edit, bool watcher = false)
     {
         await edit.UploadGate.WaitAsync().ConfigureAwait(false);
         try
@@ -390,6 +390,14 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
             if (!IsUnsent(edit))
             {
                 return true;
+            }
+
+            // The user answered Cancel for these very bytes: the watcher does
+            // not ask again (one write often fires the watcher twice); a new
+            // change or Save and Close does (PLAN.md 7.1).
+            if (watcher && edit.Declined is { } declined && declined == StampOrNone(edit.Copy))
+            {
+                return false;
             }
 
             return await UploadCoreAsync(edit).ConfigureAwait(false);
@@ -429,9 +437,11 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
                 : null;
         if (question is not null)
         {
+            (long Length, DateTime LastWriteUtc) asked = Stamp(edit.Copy);
             bool yes = Ask is { } ask && await ask(question).ConfigureAwait(true);
             if (!yes)
             {
+                edit.Declined = asked;
                 Fail(edit, $"{name} was not saved to {host} · the save was cancelled");
                 return false;
             }
@@ -520,6 +530,19 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
         return (info.Length, info.LastWriteTimeUtc);
     }
 
+    /// <summary>The copy's stamp, or null when it cannot be read now (gone, locked).</summary>
+    private static (long Length, DateTime LastWriteUtc)? StampOrNone(string path)
+    {
+        try
+        {
+            return File.Exists(path) ? Stamp(path) : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
     private static string OneLine(string message)
     {
         string line = message.Replace('\r', ' ').Replace('\n', ' ').Trim();
@@ -557,6 +580,9 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
 
         /// <summary>True once a save of this edit failed or was cancelled in this run (F6-1).</summary>
         public volatile bool SaveFailed;
+
+        /// <summary>The copy's stamp when its save was answered Cancel: the watcher leaves those bytes alone.</summary>
+        public (long Length, DateTime LastWriteUtc)? Declined;
 
         public Task Worker { get; set; } = Task.CompletedTask;
     }

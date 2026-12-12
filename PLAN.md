@@ -2440,7 +2440,8 @@ opened or last uploaded (size or changed time) asks `<name> changed on <host>
 since it was opened here · replace it with your copy?`, and one that is gone
 asks `<name> is no longer on <host> · put your copy there?`; Cancel uploads
 nothing, the line says `<name> was not saved to <host> · the save was
-cancelled`, and the next save asks again. After an upload the line says
+cancelled`, and the next change to the copy (or a Save and Close) asks
+again; the watcher does not ask again about the same bytes. After an upload the line says
 `<name> saved to <host> · HH:mm:ss`; a failed one `<name> was not saved to <host> ·
 <reason>` in `Bad`, the copy stays and the next save tries again; a copy the
 editor still holds is tried every 500 ms for up to 10 s, then the line says
