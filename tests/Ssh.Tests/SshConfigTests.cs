@@ -153,6 +153,68 @@ public sealed class SshConfigTests
             result.Hosts.Select(host => host.Name).ToArray());
         Assert.AreEqual("included.lan", result.Hosts.Single(host => host.Name == "included").HostName);
         Assert.AreEqual("bmr", result.Hosts.Single(host => host.Name == "second").User);
+
+        // Two files that include each other: the read ends with one note per
+        // loop, and no host is read twice (vetting E-1).
+        string loopA = Path.Combine(_directory, "a.conf");
+        string loopB = Path.Combine(_directory, "b.conf");
+        WriteConfig($"Include {loopB}\nHost from-a\n  HostName a.lan\n", "a.conf");
+        WriteConfig($"Include {loopA}\nHost from-b\n  HostName b.lan\n", "b.conf");
+        SshConfigResult loop = SshConfig.Load(loopA);
+        Assert.AreEqual(
+            1,
+            loop.Notes.Count(note => note.StartsWith("include loop:", StringComparison.Ordinal)),
+            "an include loop is noted and stopped");
+        Assert.AreEqual(1, loop.Hosts.Count(host => host.Name == "from-a"), "the looping file's host is read once");
+
+        // A fan-out is not just a loop: every simple path is walked, so three
+        // files that each include the other two read many times. The budget
+        // must stop that, once, and not hang (vetting E-1/T67-11).
+        string fan = Path.Combine(_directory, "fan");
+        Directory.CreateDirectory(fan);
+        string fanA = Path.Combine(fan, "f1.conf");
+        string fanB = Path.Combine(fan, "f2.conf");
+        string fanC = Path.Combine(fan, "f3.conf");
+        string pad = new string('#', 350_000);
+        WriteConfig($"{pad}\nInclude {fanB}\nInclude {fanC}\nHost fan-a\n", Path.Combine("fan", "f1.conf"));
+        WriteConfig($"{pad}\nInclude {fanA}\nInclude {fanC}\nHost fan-b\n", Path.Combine("fan", "f2.conf"));
+        WriteConfig($"{pad}\nInclude {fanA}\nInclude {fanB}\nHost fan-c\n", Path.Combine("fan", "f3.conf"));
+
+        SshConfigResult? fanResult = null;
+        Task read = Task.Run(() => fanResult = SshConfig.Load(fanA));
+        Assert.IsTrue(read.Wait(TimeSpan.FromSeconds(30)), "a fan-out include stops at the budget");
+        Assert.IsNotNull(fanResult);
+        Assert.AreEqual(
+            1,
+            fanResult.Notes.Count(note => note.StartsWith("include: too much read, stopped at ", StringComparison.Ordinal)),
+            "a fan-out include stops at the budget");
+
+        // Nine tiny files that each include the whole folder: every simple
+        // path is about a million reads, and at ~150 bytes a file the byte cap
+        // would let several thousand through. The 1,000-file cap stops it:
+        // exactly 1,000 files are read, so their 1,000 IdentityFile lines are
+        // the host's one plus 999 noted, and the budget is noted once though
+        // many paths are refused after it (vetting T67-11, F345-4/5).
+        string tiny = Path.Combine(_directory, "tiny");
+        Directory.CreateDirectory(tiny);
+        string tinyAll = Path.Combine(tiny, "*.conf");
+        for (int i = 1; i <= 9; i++)
+        {
+            WriteConfig($"Include {tinyAll}\nHost fanned\n  IdentityFile ~/.ssh/fanned\n", Path.Combine("tiny", $"t{i}.conf"));
+        }
+
+        SshConfigResult? tinyResult = null;
+        Task tinyRead = Task.Run(() => tinyResult = SshConfig.Load(Path.Combine(tiny, "t1.conf")));
+        Assert.IsTrue(tinyRead.Wait(TimeSpan.FromSeconds(30)), "a fan-out of small files stops at the file cap");
+        Assert.IsNotNull(tinyResult);
+        CollectionAssert.Contains(
+            tinyResult.Hosts.Single(host => host.Name == "fanned").Notes.ToList(),
+            "999 more IdentityFile line(s) not imported",
+            "the 1,000-file cap, not the byte cap, stops a fan-out of small files");
+        Assert.AreEqual(
+            1,
+            tinyResult.Notes.Count(note => note.StartsWith("include: too much read, stopped at ", StringComparison.Ordinal)),
+            "a spent budget is noted once, not once per refused path");
     }
 
     [TestMethod]

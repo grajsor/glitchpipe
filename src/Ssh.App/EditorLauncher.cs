@@ -83,7 +83,7 @@ public static class EditorLauncher
         {
             var start = new ProcessStartInfo(program) { UseShellExecute = false };
             start.ArgumentList.Add(path);
-            _ = Process.Start(start);
+            using Process? started = Process.Start(start);
         }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or FileNotFoundException or System.ComponentModel.Win32Exception)
         {
@@ -151,7 +151,7 @@ public static class EditorLauncher
         {
             if (editor.Length > 0)
             {
-                _ = Process.Start(new ProcessStartInfo(editor, $"\"{path}\"") { UseShellExecute = true });
+                using Process? started = Process.Start(new ProcessStartInfo(editor, $"\"{path}\"") { UseShellExecute = true });
             }
             else
             {
@@ -176,7 +176,7 @@ public static class EditorLauncher
             case EditorAction.Edit:
                 try
                 {
-                    _ = Process.Start(new ProcessStartInfo(path) { UseShellExecute = true, Verb = "edit" });
+                    using Process? started = Process.Start(new ProcessStartInfo(path) { UseShellExecute = true, Verb = "edit" });
                 }
                 catch (Win32Exception)
                 {
@@ -192,7 +192,7 @@ public static class EditorLauncher
 
         try
         {
-            _ = Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+            using Process? started = Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
         }
         catch (Win32Exception ex) when (ex.NativeErrorCode == NoAssociation)
         {
@@ -201,8 +201,10 @@ public static class EditorLauncher
         }
     }
 
-    private static void StartNotepad(string path) =>
-        _ = Process.Start(new ProcessStartInfo("notepad.exe", $"\"{path}\"") { UseShellExecute = true });
+    private static void StartNotepad(string path)
+    {
+        using Process? started = Process.Start(new ProcessStartInfo("notepad.exe", $"\"{path}\"") { UseShellExecute = true });
+    }
 
     [DllImport("shlwapi.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

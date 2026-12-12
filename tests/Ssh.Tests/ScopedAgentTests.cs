@@ -216,6 +216,29 @@ public sealed class ScopedAgentTests
         BinaryPrimitives.WriteUInt32BigEndian(header, 256 * 1024 + 1);
         stream.Write(header);
         Assert.AreEqual(0, stream.Read(new byte[16], 0, 16));
+
+        // Bytes that pile up past a channel's window while a sign question is
+        // pending end the stream instead of growing without bound (vetting D-9).
+        using var asked = new ManualResetEventSlim(false);
+        using var release = new ManualResetEventSlim(false);
+        var pending = new ScopedAgentStream(
+            [One],
+            _ => Task.FromResult<byte[]>([14]),
+            signRequested: null,
+            ask: _ =>
+            {
+                asked.Set();
+                return release.Wait(TimeSpan.FromSeconds(10));
+            });
+        pending.Write(SignRequest(One));
+        Assert.IsTrue(asked.Wait(TimeSpan.FromSeconds(5)), "the sign question is pending");
+        for (int i = 0; i < 200; i++)
+        {
+            pending.Write(Frame(new byte[4096]));
+        }
+
+        release.Set();
+        Assert.AreEqual(0, pending.Read(new byte[16], 0, 16), "the incoming buffer is bounded");
     }
 
     [TestMethod]

@@ -12,7 +12,7 @@ public static class SessionColours
 
     public static IReadOnlyList<string> Names { get; } = ["red", "amber", "green", "blue", "violet"];
 
-    public static bool IsValid(string name) => name.Length == 0 || Names.Contains(name, StringComparer.Ordinal);
+    public static bool IsValid(string? name) => name is not null && (name.Length == 0 || Names.Contains(name, StringComparer.Ordinal));
 
     public static Brush? BrushFor(string name) => name switch
     {

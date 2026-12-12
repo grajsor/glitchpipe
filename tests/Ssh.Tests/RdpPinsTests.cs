@@ -11,6 +11,7 @@ public sealed class RdpPinsTests
     public void A_pin_is_per_target_and_jump_and_other_lines_stay()
     {
         string path = Path.Combine(Path.GetTempPath(), "rdp-pins-" + Guid.NewGuid().ToString("N"));
+        string locked = Path.Combine(Path.GetTempPath(), "rdp-pins-locked-" + Guid.NewGuid().ToString("N"));
         File.WriteAllText(path, "# kept\n[pc]:3389 via [hop]:22 SHA256:old key-SHA256:k0\n[pc]:3389 via [hop2]:22 SHA256:two key-SHA256:k2\n");
         try
         {
@@ -26,10 +27,20 @@ public sealed class RdpPinsTests
                 "only that line changed, in its place");
             pins.Save("other", 3389, "hop", 22, new RdpServerCertificate("SHA256:o", "key-SHA256:ko"));
             StringAssert.EndsWith(File.ReadAllText(path), "[pc]:3389 via [hop2]:22 SHA256:two key-SHA256:k2\n[other]:3389 via [hop]:22 SHA256:o key-SHA256:ko\n", "a new pin is appended");
+
+            // A pins file another window is replacing (or an AV scanner holds)
+            // is no pin, never an exception out of the connect (vetting A-8).
+            File.WriteAllText(locked, "[pc]:3389 via [hop]:22 SHA256:old key-SHA256:k0\n");
+            using (var hold = new FileStream(locked, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                var unreadable = new RdpPins(locked);
+                Assert.IsNull(unreadable.Find("pc", 3389, "hop", 22), "an unreadable pins file is no pin");
+            }
         }
         finally
         {
             File.Delete(path);
+            File.Delete(locked);
         }
     }
 }

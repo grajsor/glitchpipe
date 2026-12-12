@@ -14,17 +14,30 @@ public sealed class SingleInstance : IDisposable
 {
     public const string NameVariable = "SSH_INSTANCE_NAME";
 
-    private readonly Mutex _mutex;
+    private readonly Mutex? _mutex;
     private readonly string _pipeName;
     private CancellationTokenSource? _stop;
     private Thread? _listener;
+
+    /// <summary>A handoff's line is capped: a stalled or huge one cannot hold the listener.</summary>
+    private const int MaxHandoff = 64 * 1024;
 
     public SingleInstance(string? name = null)
     {
         string instance = string.IsNullOrWhiteSpace(name) ? DefaultName() : name.Trim();
         _pipeName = PipeName(instance);
-        _mutex = new Mutex(initiallyOwned: true, @"Local\shh-" + instance, out bool created);
-        IsFirst = created;
+        try
+        {
+            _mutex = new Mutex(initiallyOwned: true, @"Local\shh-" + instance, out bool created);
+            IsFirst = created;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // An elevated copy already made it: this one is not the first, and
+            // it must ask that copy for the handoff (vetting B-5).
+            _mutex = null;
+            IsFirst = false;
+        }
     }
 
     /// <summary>True for the copy that owns the mutex; a second copy must hand over and exit.</summary>
@@ -83,21 +96,37 @@ public sealed class SingleInstance : IDisposable
                         PipeTransmissionMode.Byte,
                         PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
                     server.WaitForConnectionAsync(_stop.Token).GetAwaiter().GetResult();
+
+                    // A client that connects and stalls must not block the one
+                    // pipe instance for good (vetting B-5): a 5 s read, capped.
                     using var reader = new StreamReader(server);
-                    if (reader.ReadLine() is { } line &&
-                        JsonSerializer.Deserialize<string[]>(line) is { } args)
+                    using var read = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
+                    read.CancelAfter(TimeSpan.FromSeconds(5));
+                    char[] buffer = new char[MaxHandoff];
+                    int length = reader.ReadBlockAsync(buffer.AsMemory(), read.Token).AsTask().GetAwaiter().GetResult();
+                    if (length > 0 &&
+                        JsonSerializer.Deserialize<string[]>(new string(buffer, 0, length)) is { } args)
                     {
-                        onArguments(args);
+                        Deliver(onArguments, args);
+                    }
+                }
+                catch (OperationCanceledException) when (!_stop.IsCancellationRequested)
+                {
+                    // A client that never sent its line: listen again shortly.
+                    if (_stop.Token.WaitHandle.WaitOne(TimeSpan.FromMilliseconds(500)))
+                    {
+                        break;
                     }
                 }
                 catch (OperationCanceledException)
                 {
                     break;
                 }
-                catch (IOException)
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
-                    // The client went away, or the pipe could not be made:
-                    // wait a moment rather than spin, then listen again.
+                    // The client went away, or the pipe could not be made
+                    // (another owner's process holds the name): wait a moment
+                    // rather than spin, then listen again (vetting B-5).
                     if (_stop.Token.WaitHandle.WaitOne(TimeSpan.FromMilliseconds(500)))
                     {
                         break;
@@ -135,15 +164,33 @@ public sealed class SingleInstance : IDisposable
         }
     }
 
+    /// <summary>
+    /// Hands the arguments on without the null elements a broken or crafted
+    /// sender can put in the array, and never lets a throw from the window end
+    /// the listener (vetting B-5).
+    /// </summary>
+    private static void Deliver(Action<string[]> onArguments, string[] args)
+    {
+        try
+        {
+            onArguments(args.OfType<string>().ToArray());
+        }
+        catch (Exception ex) when (ex is NullReferenceException or ArgumentException or InvalidOperationException or IOException or ObjectDisposedException or InvalidCastException)
+        {
+            // A handoff the window cannot use is dropped; the window is still
+            // brought forward and the next one is listened for.
+        }
+    }
+
     public void Dispose()
     {
         _stop?.Cancel();
         _listener?.Join(TimeSpan.FromSeconds(1));
-        if (IsFirst)
+        if (IsFirst && _mutex is { } mutex)
         {
             try
             {
-                _mutex.ReleaseMutex();
+                mutex.ReleaseMutex();
             }
             catch (ApplicationException)
             {
@@ -151,7 +198,7 @@ public sealed class SingleInstance : IDisposable
             }
         }
 
-        _mutex.Dispose();
+        _mutex?.Dispose();
         _stop?.Dispose();
     }
 }

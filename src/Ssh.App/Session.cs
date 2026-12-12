@@ -74,6 +74,20 @@ public sealed class AuthRequest
 
     /// <summary>Delegate the Kerberos ticket to the server (PLAN.md 3.12); off unless asked for.</summary>
     public bool DelegateKerberos { get; init; }
+
+    /// <summary>
+    /// Drops the questions, which point at the tab that asked them: the
+    /// connection's login methods keep this request, and a closed tab must not
+    /// stay reachable through a connection its copy still uses (vetting F12-2).
+    /// </summary>
+    public void ForgetQuestions()
+    {
+        AskPassphrase = null;
+        AskPassword = null;
+        AskKeyboardPrompt = null;
+        AskEchoedPrompt = null;
+        ShowLoginText = null;
+    }
 }
 
 /// <summary>Per-connection options (PLAN.md 3.4, 3.5), already resolved against the settings.</summary>
@@ -440,8 +454,43 @@ public sealed partial class Session : IAsyncDisposable
     // second question (PLAN.md 3.10).
     private int _agentSigningAllowed;
 
-    /// <summary>Asked before a forwarded agent signs; it says yes at once while the setting is off (PLAN.md 3.10).</summary>
-    public Func<SignQuestion, bool>? AgentSignQuestion { get; set; }
+    /// <summary>
+    /// Asked before a forwarded agent signs; it says yes at once while the
+    /// setting is off (PLAN.md 3.10). A tab registers its question on the
+    /// shared connection so the connection's one handler asks a tab that is
+    /// still alive, never the one that happened to open the first shell (A-9).
+    /// </summary>
+    public Func<SignQuestion, bool>? AgentSignQuestion
+    {
+        get => _agentSignQuestion;
+        set
+        {
+            Func<SignQuestion, bool>? previous = _agentSignQuestion;
+            _agentSignQuestion = value;
+            if (_shared is { } shared)
+            {
+                shared.RemoveAsker(previous);
+                if (value is not null)
+                {
+                    shared.RegisterAsker(value);
+                }
+            }
+        }
+    }
+
+    private Func<SignQuestion, bool>? _agentSignQuestion;
+
+    // The tab's host-key question, read through this field: the connection's
+    // HostKeyReceived handler holds this session, never the tab, and once
+    // DisposeAsync clears it a later host key (a re-key) is refused (F12-2).
+    private Func<HostKeyQuestion, bool>? _askHostKey;
+
+    // The logins this session made: their questions point at the tab, and the
+    // connection's auth methods keep them; DisposeAsync forgets them (F12-2).
+    private readonly List<AuthRequest> _logins = [];
+
+    /// <summary>The live tab that answers a sign question now, or null when none is left.</summary>
+    internal Func<SignQuestion, bool>? NewestAgentSignQuestion => _shared?.NewestAsker ?? _agentSignQuestion;
 
     /// <summary>
     /// Whether to ask before each signature, read as each "every key" agent channel
@@ -450,10 +499,14 @@ public sealed partial class Session : IAsyncDisposable
     public Func<bool> AsksBeforeAgentSigns { get; set; } = () => false;
 
     /// <summary>True once the user allowed every signature on this connection.</summary>
-    public bool AgentSigningAllowed => Volatile.Read(ref _agentSigningAllowed) != 0;
+    public bool AgentSigningAllowed => _shared?.AgentSigningAllowed ?? Volatile.Read(ref _agentSigningAllowed) != 0;
 
     /// <summary>Stops asking for this connection: later signatures pass (PLAN.md 3.10).</summary>
-    public void AllowAgentSigning() => Volatile.Write(ref _agentSigningAllowed, 1);
+    public void AllowAgentSigning()
+    {
+        Volatile.Write(ref _agentSigningAllowed, 1);
+        _shared?.AllowAgentSigning();
+    }
 
     private void CountAgentSignature()
     {
@@ -895,7 +948,8 @@ public sealed partial class Session : IAsyncDisposable
         string name = KeyDisplayName(keyPath);
         for (int attempt = 0; ; attempt++)
         {
-            string? passphrase = auth.AskPassphrase!(name, attempt);
+            // Null once the session was disposed meanwhile (ForgetQuestions): a cancel.
+            string? passphrase = auth.AskPassphrase?.Invoke(name, attempt);
             if (passphrase is null)
             {
                 throw new SshConnectException("login cancelled") { Cancelled = true };
@@ -1026,6 +1080,7 @@ public sealed partial class Session : IAsyncDisposable
         ColorTermAdvertised = false;
         _agentSignatures = 0;
         _agentCounter = null;
+        Volatile.Write(ref _askHostKey, askHostKey);
 
         string knownHosts = ExpandPath(knownHostsPath);
         if (knownHosts.Length == 0)
@@ -1044,7 +1099,7 @@ public sealed partial class Session : IAsyncDisposable
         {
             _jumpLinks.Clear();
             _jumpNames.Clear();
-            connectPort = await ConnectJumpAsync(jump, host, port, knownHosts, askHostKey, proxy, cancellationToken).ConfigureAwait(false);
+            connectPort = await ConnectJumpAsync(jump, host, port, knownHosts, AskHostKeyWhileOpen, proxy, cancellationToken).ConfigureAwait(false);
             connectHost = "127.0.0.1";
             proxy = null;
             JumpDisplay = string.Join(" → ", _jumpNames);
@@ -1058,7 +1113,7 @@ public sealed partial class Session : IAsyncDisposable
         try
         {
             (client, connectionInfo, keyFiles, passphraseUsed, passwordUsed) = await ConnectClientAsync(
-                user, host, port, connectHost, connectPort, auth, knownHosts, askHostKey, proxy, cancellationToken)
+                user, host, port, connectHost, connectPort, auth, knownHosts, AskHostKeyWhileOpen, proxy, cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (OperationCanceledException)
@@ -1118,6 +1173,19 @@ public sealed partial class Session : IAsyncDisposable
             DisposeConnection(client, jumpClient, jumpKeys, keyFiles);
             DisposeHops(earlierHops);
         });
+        if (_agentSignQuestion is { } ownAsker)
+        {
+            // The question was set before the connection existed.
+            _shared.RegisterAsker(ownAsker);
+        }
+
+        if (Volatile.Read(ref _agentSigningAllowed) != 0)
+        {
+            // "Allow for this connection" was given before the connection
+            // existed (a login script's signature): it holds for it (F12-5).
+            _shared.AllowAgentSigning();
+        }
+
         _shell = shell;
         Host = host;
         Port = port;
@@ -1496,6 +1564,27 @@ public sealed partial class Session : IAsyncDisposable
 
         _disposed = true;
         _disposing = true;
+
+        // A disposing tab must not be asked for signatures any more: the
+        // connection's handler then asks the newest tab still alive (A-9).
+        _shared?.RemoveAsker(_agentSignQuestion);
+        // Drop the closure over this tab's view: a closed original otherwise
+        // stays reachable through the connection for as long as a copy lives (T-3).
+        _agentSignQuestion = null;
+        // The same for the host-key question and the login questions, which
+        // the connection's handlers and auth methods keep (F12-2).
+        Volatile.Write(ref _askHostKey, null);
+        AuthRequest[] logins;
+        lock (_logins)
+        {
+            logins = [.. _logins];
+            _logins.Clear();
+        }
+
+        foreach (AuthRequest login in logins)
+        {
+            login.ForgetQuestions();
+        }
         _monitor?.Cancel();
         _tunnelMonitor?.Cancel();
         _ = _outgoing.Writer.TryComplete();
@@ -1683,6 +1772,13 @@ public sealed partial class Session : IAsyncDisposable
         TunnelLost?.Invoke(reason);
     }
 
+    /// <summary>
+    /// The tab's host-key question while this session is open; refused once it
+    /// is disposed. The connection holds this, so it never holds the tab (F12-2).
+    /// </summary>
+    private bool AskHostKeyWhileOpen(HostKeyQuestion question) =>
+        Volatile.Read(ref _askHostKey) is { } ask && ask(question);
+
     private void VerifyHostKey(
         HostKeyEventArgs e,
         string host,
@@ -1827,7 +1923,8 @@ public sealed partial class Session : IAsyncDisposable
         DisposeJump();
         _jumpLinks.Clear();
         _jumpNames.Clear();
-        int bound = await ConnectJumpAsync(through, host, port, knownHosts, askHostKey, _options.Proxy, cancellationToken)
+        Volatile.Write(ref _askHostKey, askHostKey);
+        int bound = await ConnectJumpAsync(through, host, port, knownHosts, AskHostKeyWhileOpen, _options.Proxy, cancellationToken)
             .ConfigureAwait(false);
         JumpDisplay = string.Join(" → ", _jumpNames);
 
@@ -1878,9 +1975,13 @@ public sealed partial class Session : IAsyncDisposable
             tunnel.AcceptFilter = LoopbackOwner.IsThisProcess;
             Volatile.Write(ref _tunnelRefusal, null);
             tunnel.Exception += (_, e) => Volatile.Write(ref _tunnelRefusal, OneLine(e.Exception.Message));
+
+            // Recorded as soon as it is logged in: whatever fails next — even
+            // AddForwardedPort on a jump host that just closed — the catch's
+            // DisposeJump closes this client too (vetting D-8/T67-10).
+            _jumpLinks.Add((jumpClient, jumpKeys));
             jumpClient.AddForwardedPort(tunnel);
             await Task.Run(tunnel.Start, cancellationToken).ConfigureAwait(false);
-            _jumpLinks.Add((jumpClient, jumpKeys));
             _jumpClient = jumpClient;
             _jumpKeys = jumpKeys;
             _jumpNames.Add(jump.Name);
@@ -1944,6 +2045,13 @@ public sealed partial class Session : IAsyncDisposable
                 string.Create(CultureInfo.InvariantCulture, $"{DateTime.Now:O} ssh-connect {user}@{host}:{port}"));
         }
 
+        // The connection's auth methods keep this request and its questions,
+        // which point at the tab: DisposeAsync forgets them (F12-2).
+        lock (_logins)
+        {
+            _logins.Add(auth);
+        }
+
         var keyFiles = new List<PrivateKeyFile>();
         var methods = new List<AuthenticationMethod>();
         IGssapiContext? kerberos = null;
@@ -1957,9 +2065,9 @@ public sealed partial class Session : IAsyncDisposable
         {
             try
             {
-                (List<PrivateKeyFile> loaded, string? passphrase) = string.IsNullOrWhiteSpace(auth.KeyPath)
-                    ? LoadDefaultKeys(auth)
-                    : LoadExplicitKey(auth);
+                (List<PrivateKeyFile> loaded, string? passphrase) = await Task.Run(
+                    () => string.IsNullOrWhiteSpace(auth.KeyPath) ? LoadDefaultKeys(auth) : LoadExplicitKey(auth),
+                    cancellationToken).ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
                 keyFiles.AddRange(loaded);
                 passphraseUsed = passphrase;
                 methods.Add(new PrivateKeyAuthenticationMethod(
@@ -1975,7 +2083,7 @@ public sealed partial class Session : IAsyncDisposable
                     ? DefaultKeyFiles()
                     : [ResolveKeyPath(auth.KeyPath)];
                 byte[][] publicKeys = [.. encrypted.Select(PublicKeyOf).OfType<byte[]>()];
-                IPrivateKeySource? agent = await Task.Run(() => SshAgent.KeysFor(publicKeys), cancellationToken).ConfigureAwait(false);
+                IPrivateKeySource? agent = await Task.Run(() => SshAgent.KeysFor(publicKeys), cancellationToken).ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
                 if (agent is null)
                 {
                     if (auth.AskPassphrase is null)
@@ -2022,7 +2130,12 @@ public sealed partial class Session : IAsyncDisposable
             var keyboard = new KeyboardInteractiveAuthenticationMethod(user);
             // The first hidden prompt gets the password below; the policy only
             // asks for the further ones (a 2FA code), never sends it again.
-            var policy = new KeyboardInteractivePolicy(null, auth.AskKeyboardPrompt, auth.AskEchoedPrompt);
+            // It reads the questions through the request, which DisposeAsync
+            // can clear, instead of holding the tab's own delegates (F12-2).
+            var policy = new KeyboardInteractivePolicy(
+                null,
+                auth.AskKeyboardPrompt is null ? null : text => auth.AskKeyboardPrompt?.Invoke(text),
+                auth.AskEchoedPrompt is null ? null : text => auth.AskEchoedPrompt?.Invoke(text));
             bool keyboardSecretUsed = false;
             keyboard.AuthenticationPrompt += (_, e) =>
             {
@@ -2101,7 +2214,19 @@ public sealed partial class Session : IAsyncDisposable
             MaxSessions = 100,
         };
         AllowList.Apply(connectionInfo, _options.Compression);
-        PreferKnownHostKeyTypes(connectionInfo, host, port, knownHosts);
+        // The known_hosts read is file I/O: off the caller's (UI) thread too
+        // (vetting D-5). A cancel here must dispose what the prefix loaded
+        // (vetting T67-12).
+        try
+        {
+            await Task.Run(() => PreferKnownHostKeyTypes(connectionInfo, host, port, knownHosts), cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            (kerberos as IDisposable)?.Dispose();
+            DisposeKeys(keyFiles);
+            throw;
+        }
 
         var client = new SshClient(connectionInfo)
         {
@@ -2783,11 +2908,11 @@ public sealed partial class Session : IAsyncDisposable
                             _ = AgentChannels.TryOpen(
                                 // Asking blocks until the user answers: off SSH.NET's receive
                                 // thread, so the connection's other channels keep running.
-                                () => AgentSignQuestion is { } ask && AsksBeforeAgentSigns()
+                                () => AsksBeforeAgentSigns()
                                     ? ScopedAgentStream.EveryKey(
                                         request => SshAgent.ExchangeAsync(request, TimeSpan.FromSeconds(60)),
                                         CountAgentSignature,
-                                        ask)
+                                        request => NewestAgentSignQuestion is { } ask ? ask(request) : !AsksBeforeAgentSigns())
                                     : new AgentCountStream(SshAgent.OpenPipe(), CountAgentSignature),
                                 out Stream stream);
                             return stream;
@@ -2812,7 +2937,7 @@ public sealed partial class Session : IAsyncDisposable
                                     allowed,
                                     request => SshAgent.ExchangeAsync(request, TimeSpan.FromSeconds(60)),
                                     CountAgentSignature,
-                                    AgentSignQuestion),
+                                    request => NewestAgentSignQuestion is { } ask ? ask(request) : !AsksBeforeAgentSigns()),
                                 out Stream stream);
                             return stream;
                         });
@@ -3032,6 +3157,9 @@ internal sealed class AgentCountStream(Stream inner, Action signRequested) : Str
 internal sealed class SharedClient
 {
     private readonly Action _lastRelease;
+    private readonly object _askersGate = new();
+    private readonly List<Func<SignQuestion, bool>> _askers = [];
+    private int _agentSigningAllowed;
     private int _count = 1;
 
     public SharedClient(SshClient client, Action lastRelease)
@@ -3041,6 +3169,47 @@ internal sealed class SharedClient
     }
 
     public SshClient Client { get; }
+
+    /// <summary>The live tab that answers a sign question now: the newest registered, or null.</summary>
+    public Func<SignQuestion, bool>? NewestAsker
+    {
+        get
+        {
+            lock (_askersGate)
+            {
+                return _askers.Count > 0 ? _askers[^1] : null;
+            }
+        }
+    }
+
+    /// <summary>A tab's question joins the connection's; registering again makes it the newest.</summary>
+    public void RegisterAsker(Func<SignQuestion, bool> ask)
+    {
+        lock (_askersGate)
+        {
+            _ = _askers.Remove(ask);
+            _askers.Add(ask);
+        }
+    }
+
+    /// <summary>True once the user allowed every signature on this connection.</summary>
+    public bool AgentSigningAllowed => Volatile.Read(ref _agentSigningAllowed) != 0;
+
+    /// <summary>Stops asking for this connection: later signatures pass (PLAN.md 3.10).</summary>
+    public void AllowAgentSigning() => Volatile.Write(ref _agentSigningAllowed, 1);
+
+    public void RemoveAsker(Func<SignQuestion, bool>? ask)
+    {
+        if (ask is null)
+        {
+            return;
+        }
+
+        lock (_askersGate)
+        {
+            _ = _askers.Remove(ask);
+        }
+    }
 
     public int Count => Volatile.Read(ref _count);
 

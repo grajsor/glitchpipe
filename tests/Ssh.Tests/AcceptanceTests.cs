@@ -3465,6 +3465,7 @@ public sealed partial class AcceptanceTests
         {
             version = 5,
             folders = new List<string> { "lab" },
+            folderColours = new Dictionary<string, string> { ["lab"] = "blue" },
             sessions = new object[]
             {
                 new { name = "box", folder = "lab", host = "127.0.0.1", port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
@@ -3486,6 +3487,17 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Text("DrawerMessage") == "lab is back", Short, "the folder is back");
         CollectionAssert.Contains(FileFolders(app), "lab");
         Assert.AreEqual("lab", SessionFolder(app, "box"), "the session is back in its folder");
+        using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath)))
+        {
+            JsonElement root = document.RootElement;
+            string? colour = root.TryGetProperty("folderColours", out JsonElement colours) &&
+                             colours.ValueKind == JsonValueKind.Object &&
+                             colours.TryGetProperty("lab", out JsonElement lab)
+                ? lab.GetString()
+                : null;
+            Assert.AreEqual("blue", colour, "undo brings the folder's colour back");
+        }
+
         Assert.IsFalse(app.IsShown("DrawerUndo"), "the offer is over");
 
         await app.DrawerMenuAsync("nas", "Delete");
@@ -4636,6 +4648,10 @@ public sealed partial class AcceptanceTests
     {
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), TwoSessions("a", "b"));
+        // The bindable "send command" key (vetting B-4): a free chord.
+        File.WriteAllText(
+            Path.Combine(_directory, "settings.json"),
+            """{ "keys": { "sendCommand": "Ctrl+Alt+Shift+F11" } }""");
         await using AppDriver app = await StartAsync();
         await app.OpenSavedAsync("a");
         await AppDriver.WaitAsync(() => app.Pills().Length == 1 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the first tab connects");
@@ -4677,6 +4693,21 @@ public sealed partial class AcceptanceTests
         app.ConfirmYes();
         await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "a is closed");
         Assert.IsTrue(app.Pills().All(pill => AppDriver.PillText(pill).Split(' ')[0] == "b"), "only b's tabs remain");
+
+        // The bound "send command" key opens the tab menu's Send Command
+        // submenu (vetting B-4). With no saved commands, Edit Commands… is
+        // the submenu's item.
+        await app.ChordAsync(0x7A, ctrl: true, alt: true, shift: true);
+        AutomationElement? sendItem = null;
+        try
+        {
+            sendItem = await app.WaitMenuItemAsync("Edit Commands…", Short);
+        }
+        catch (TimeoutException)
+        {
+        }
+
+        Assert.IsNotNull(sendItem, "the send-command key opens Send Command");
     }
 
     [TestMethod]

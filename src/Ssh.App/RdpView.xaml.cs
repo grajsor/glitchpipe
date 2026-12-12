@@ -205,6 +205,17 @@ public sealed partial class RdpView : UserControl, IDisposable
             _ = PostMessage(display, CloseMessage, 0, 0);
         }
 
+        // An HwndHost that only leaves the visual tree is parked, not
+        // destroyed: WPF keeps its HWND and the host's GCHandle alive, and
+        // with them the view and the tab (E-3). Dispose it, and let go of
+        // every event a subscriber may have left on it.
+        Host.Dispose();
+        FullScreenRequested = null;
+        LoggedOn = null;
+        LogonAssumed = null;
+        StatusChanged = null;
+        Ended = null;
+
         RdpTrace.Write("disposed");
     }
 

@@ -252,7 +252,13 @@ public static class Wake
         while (true)
         {
             long tryStarted = Stopwatch.GetTimestamp();
-            if (await Session.ProbeAsync(host, port, TimeSpan.FromSeconds(2), cancellationToken).ConfigureAwait(false) is null)
+            string? problem = await Session.ProbeAsync(host, port, TimeSpan.FromSeconds(2), cancellationToken).ConfigureAwait(false);
+
+            // A cancelled probe answers null too (Session.ProbeAsync): without
+            // this a Cancel during the wait reads as "the host answered" and
+            // the connect goes on (vetting A-3).
+            cancellationToken.ThrowIfCancellationRequested();
+            if (problem is null)
             {
                 return null;
             }

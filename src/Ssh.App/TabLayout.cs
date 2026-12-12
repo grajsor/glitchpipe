@@ -260,6 +260,13 @@ public sealed class TabLayout<TTab> where TTab : class
             return;
         }
 
+        if (FindLeafIn(target) is null)
+        {
+            // The group left the tree during the drag (its last tab closed):
+            // a move into it would lose the tab (vetting C-2).
+            return;
+        }
+
         source.Group.Remove(tab);
         if (source.Group.Tabs.Count == 0 && !ReferenceEquals(source.Group, target))
         {
@@ -299,6 +306,13 @@ public sealed class TabLayout<TTab> where TTab : class
         if (side == DropSide.Into)
         {
             throw new ArgumentOutOfRangeException(nameof(side), "a split needs a side");
+        }
+
+        if (FindLeafIn(target) is null)
+        {
+            // The group left the tree during the drag: a split "beside" it
+            // would wipe every other group (vetting C-2).
+            return target;
         }
 
         LeafNode? source = FindLeaf(tab);
@@ -671,7 +685,7 @@ public sealed class TabLayout<TTab> where TTab : class
             return layout;
         }
 
-        Node? root = Build(record, tabsByIndex);
+        Node? root = Build(record, tabsByIndex, []);
         layout._root = (Node?)root ?? new LeafNode(new TabGroup<TTab>());
         if (layout._root is LeafNode leaf && leaf.Group.Tabs.Count == 0)
         {
@@ -1109,7 +1123,7 @@ public sealed class TabLayout<TTab> where TTab : class
         return true;
     }
 
-    private static Node? Build(LayoutRecord record, IReadOnlyList<TTab?> tabsByIndex)
+    private static Node? Build(LayoutRecord record, IReadOnlyList<TTab?> tabsByIndex, HashSet<int> placed)
     {
         if (record.Children is null || record.Children.Length == 0)
         {
@@ -1121,7 +1135,7 @@ public sealed class TabLayout<TTab> where TTab : class
             TabGroup<TTab> group = new();
             foreach (int index in record.Tabs)
             {
-                if (index >= 0 && index < tabsByIndex.Count && tabsByIndex[index] is TTab tab)
+                if (index >= 0 && index < tabsByIndex.Count && tabsByIndex[index] is TTab tab && placed.Add(index))
                 {
                     group.Items.Add(tab);
                 }
@@ -1143,7 +1157,7 @@ public sealed class TabLayout<TTab> where TTab : class
         SplitNode split = new(direction);
         for (int i = 0; i < record.Children.Length; i++)
         {
-            Node? child = Build(record.Children[i], tabsByIndex);
+            Node? child = Build(record.Children[i], tabsByIndex, placed);
             if (child is null)
             {
                 continue;

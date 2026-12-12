@@ -36,6 +36,12 @@ public partial class ExportSheet : UserControl
     public void Start()
     {
         Result = null;
+        // A reused sheet starts clean: Escape during a previous encryption
+        // cannot leave it unable to export (T67-4).
+        _busy = false;
+        _exportGeneration++;
+        ExportSessionsButton.IsEnabled = true;
+        ExportCancelButton.IsEnabled = true;
         SavedSessionLoadResult loaded = _store.Load();
         _sessions = loaded.Sessions;
         _readOnly = loaded.Error is not null;
@@ -99,8 +105,19 @@ public partial class ExportSheet : UserControl
         Cancel();
     }
 
+    private int _exportGeneration;
+
+    private bool _busy;
+
     private void Cancel()
     {
+        _exportGeneration++;
+        _busy = false;
+        if (ExportCancelButton is not null)
+        {
+            ExportCancelButton.IsEnabled = true;
+        }
+
         ClearExportPassphrase();
         Result = null;
         Done?.Invoke();
@@ -135,6 +152,12 @@ public partial class ExportSheet : UserControl
     {
         if (ExportSessionsButton is null)
         {
+            return;
+        }
+
+        if (_busy)
+        {
+            // Encrypting: a row tick must not clear the line or re-enable Export (T67-20).
             return;
         }
 
@@ -190,7 +213,7 @@ public partial class ExportSheet : UserControl
     private async void ExportSessions_Click(object sender, RoutedEventArgs e)
     {
         List<SavedSession> sessions = _exportRows.Where(row => row.Selected).Select(row => row.Session).ToList();
-        if (sessions.Count == 0)
+        if (sessions.Count == 0 || _busy)
         {
             return;
         }
@@ -239,19 +262,53 @@ public partial class ExportSheet : UserControl
             return;
         }
 
+        // Encryption runs off the window (PBKDF2): while it does, Export and
+        // Cancel are disabled, and a Cancel or a new sheet drops its result
+        // (vetting H-4).
+        int generation = ++_exportGeneration;
+        _busy = true;
+        ExportSessionsButton.IsEnabled = false;
+        ExportCancelButton.IsEnabled = false;
         ExportMessage.Text = "encrypting…";
-        UpdateExportState();
+        Live.Announce(ExportMessage);
         try
         {
             string passphrase = include ? ExportPassphraseField.Password : null!;
             string text = await Task.Run(() => SessionExchange.Write(sessions, passwords, include ? passphrase : null, DateTimeOffset.Now));
+            if (generation != _exportGeneration)
+            {
+                return;
+            }
+
             SessionExchange.WriteFile(dialog.FileName, text);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
-            ExportMessage.Text = ex.Message;
-            Live.Announce(ExportMessage);
-            UpdateExportState();
+            if (generation == _exportGeneration)
+            {
+                _busy = false;
+                ExportCancelButton.IsEnabled = true;
+                UpdateExportState();
+                ExportMessage.Text = ex.Message;
+                Live.Announce(ExportMessage);
+            }
+
+            return;
+        }
+        finally
+        {
+            if (generation == _exportGeneration)
+            {
+                _busy = false;
+                if (ExportCancelButton is not null)
+                {
+                    ExportCancelButton.IsEnabled = true;
+                }
+            }
+        }
+
+        if (generation != _exportGeneration)
+        {
             return;
         }
 

@@ -179,7 +179,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private string _stateWord = string.Empty;
     private string _announcedState = string.Empty;
     private bool _connected;
-    private enum TypedSecretKind
+    internal enum TypedSecretKind
     {
         None,
         Password,
@@ -202,6 +202,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     /// <summary>True while the form is in its modal dialog (not in the tab).</summary>
     internal bool IsFormShown => _dialog is not null;
+
+    /// <summary>The form's dialog stepped aside (hidden) while a header question has the window.</summary>
+    internal bool IsFormSuspended => _dialog is { IsSuspended: true };
 
     /// <summary>The dialog was closed by Escape, × or Cancel; the owner decides what that means.</summary>
     internal event Action? FormCancelled;
@@ -247,6 +250,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private bool _linkPressSwallowed;
     private bool _takingPasteBoxFocus;
     private HwndSource? _pasteBoxSource;
+
+    // The window each Deactivated handler was added to. The tab is removed from
+    // TabHostsGrid before DisposeSession runs, so Window.GetWindow(this) is null
+    // there and could not remove the handler: the closed view stayed alive.
+    private Window? _pasteBoxWindow;
+    private Window? _linkTipWindow;
     private (int Column, int Row)? _hoverCell;
     private HoveredLink _hoverLink;
     private bool _hoverOpenable;
@@ -255,6 +264,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private int _retryAttempt;
     private bool _awaitingReconnect;
     private TypedSecretKind _typedSecret;
+
+    /// <summary>The original's reconnect rule, handed to a Duplicate (T-1).</summary>
+    internal TypedSecretKind TypedSecret => _typedSecret;
     private SshConnectException? _retryFailure;
     private string? _saveOfferTarget;
     private ProtectedSecret? _saveOfferPassword;
@@ -1440,7 +1452,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     }
 
     /// <summary>A Duplicate on the shared connection: its own terminal, no login.</summary>
-    internal void AdoptSharedShell(Session shared, string firstTitle, LoginReuse? reuse, SavedSession? settings)
+    internal void AdoptSharedShell(Session shared, string firstTitle, LoginReuse? reuse, SavedSession? settings, TypedSecretKind typedSecret)
     {
         ArgumentNullException.ThrowIfNull(shared);
         _sharedWith = firstTitle;
@@ -1463,13 +1475,21 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _loginReuse?.Dispose();
         _loginReuse = reuse?.Copy();
         _session = shared;
+        // The copy's sign question is registered on the connection: the one
+        // agent handler asks the newest live tab, not the first one forever
+        // (A-9).
+        shared.AgentSignQuestion = question => AskAgentSign(shared, question);
+        // A copy takes the original's own typed-secret rule, not the shared
+        // session's stored password (T-1): a saved-password original retries
+        // alone; a typed jump/proxy secret keeps asking.
+        _typedSecret = typedSecret;
         shared.AgentSignatureUsed += OnAgentSignatureUsed;
         _loginCommands = settings?.LoginCommands ?? string.Empty;
         _firstOutput = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         shared.DataReceived += _bridge.Output;
         shared.DataReceived += NoteShellFirstOutput;
         shared.Closed += OnSessionClosed;
-        shared.Backlog.Full += () => _bridge.Show("\r\n[input backlog full · some input was not sent]\r\n");
+        shared.Backlog.Full += OnBacklogFull;
         // The shell has waited for these subscriptions: start its reader now (A-11).
         shared.StartSharedShell();
         _bridge.Session = shared;
@@ -2412,7 +2432,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return null;
         }
 
-        if (await Session.ProbeAsync(host, port, TimeSpan.FromSeconds(3), cancellationToken) is null)
+        string? firstProbe = await Session.ProbeAsync(host, port, TimeSpan.FromSeconds(3), cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (firstProbe is null)
         {
             return null;
         }
@@ -2934,6 +2956,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     public void DisposeSession()
     {
         _disposed = true;
+
+        // A closed tab stops its sweep: an active Forever clock keeps the
+        // render loop and the whole view alive (A-4).
+        StopBusy();
+        PasteBox.IsOpen = false;
+        DetachPasteBoxWindow();
         // A closed tab stops its AFTER LOGIN lines: nothing more is written (PLAN.md 3.4).
         _loginCommandsRun?.Cancel();
         _loginCommandsRun = null;
@@ -2975,6 +3003,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             live.Closed -= OnSessionClosed;
             live.ForwardsChanged -= OnForwardsChanged;
             live.AgentSignatureUsed -= OnAgentSignatureUsed;
+            live.Backlog.Full -= OnBacklogFull;
         }
 
         _connectCancel?.Cancel();
@@ -3128,6 +3157,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             old.Closed -= OnSessionClosed;
             old.ForwardsChanged -= OnForwardsChanged;
             old.AgentSignatureUsed -= OnAgentSignatureUsed;
+            old.Backlog.Full -= OnBacklogFull;
         }
 
         _session = null;
@@ -3500,6 +3530,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         if (_disposed || cancellationToken.IsCancellationRequested)
         {
             SetConnecting(false);
+            StopBusy();
             if (!_disposed)
             {
                 ShowMessage("connect cancelled", "Dim");
@@ -3630,6 +3661,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         catch (OperationCanceledException)
         {
             SetConnecting(false);
+            StopBusy();
             if (!_disposed)
             {
                 ClearBadge();
@@ -3844,7 +3876,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         session.DataReceived += _bridge.Output;
         session.DataReceived += NoteShellFirstOutput;
         session.Closed += OnSessionClosed;
-        session.Backlog.Full += () => _bridge.Show("\r\n[input backlog full · some input was not sent]\r\n");
+        session.Backlog.Full += OnBacklogFull;
 
         try
         {
@@ -3863,6 +3895,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             {
                 await session.DisposeAsync();
                 SetConnecting(false);
+                StopBusy();
                 if (!_disposed)
                 {
                     ShowMessage("connect cancelled", "Dim");
@@ -3877,6 +3910,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         {
             await session.DisposeAsync();
             SetConnecting(false);
+            StopBusy();
             if (_disposed)
             {
                 return false;
@@ -4282,10 +4316,46 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     }
 
     /// <summary>
+    /// An RDP connect that threw must not leave the tab "connecting" for good:
+    /// the guard inside refuses every later attempt then, with no way out but
+    /// closing the tab (vetting A-8).
+    /// </summary>
+    private async Task<bool> ConnectRdpAsync(SavedSession session)
+    {
+        try
+        {
+            return await ConnectRdpAsyncCore(session).ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            // Not a crash any more, but still a report: the next unknown
+            // thrower must be found from the user's machine (B-7, F345-3).
+            try
+            {
+                _ = CrashReport.WriteFault(ex);
+            }
+            catch (Exception report) when (report is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            {
+                // A report that cannot be written must not end the tab's cleanup.
+            }
+
+            if (_connected)
+            {
+                return false;
+            }
+
+            // End it as a failed connect does: status line, tunnel and badge,
+            // and "connecting" cleared; nothing is rethrown (T-10).
+            OnRdpEnded(new RdpEnd(ex.Message.ReplaceLineEndings(" "), Failed: true));
+            return false;
+        }
+    }
+
+    /// <summary>
     /// Opens an rdp session in this tab. It uses the session's saved password;
     /// the form's user/password asking is added with the rdp form fields.
     /// </summary>
-    private async Task<bool> ConnectRdpAsync(SavedSession session)
+    private async Task<bool> ConnectRdpAsyncCore(SavedSession session)
     {
         ArgumentNullException.ThrowIfNull(session);
         if (_connecting || IsConnected)
@@ -4498,6 +4568,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                     ShowMessage(ex.Message, "Bad");
                     ShowConnectScreen();
                     return false;
+                }
+                catch (Exception)
+                {
+                    // Anything else (a bug's NullReferenceException, an
+                    // ObjectDisposedException) still closes the half-built
+                    // tunnel and its jump connections; ConnectRdpAsync then
+                    // ends the attempt (F345-2).
+                    await DisposeSessionAsync(tunnel);
+                    throw;
                 }
             }
         }
@@ -5910,7 +5989,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         int lines = normalized.TrimEnd('\n').Split('\n').Length;
         PasteBoxTitle.Text = $"paste {lines} line{(lines == 1 ? string.Empty : "s")} · Enter pastes · click the text to edit";
         PasteBoxText.Text = normalized.ReplaceLineEndings(Environment.NewLine);
-        if (Window.GetWindow(this) is { } window)
+        DetachPasteBoxWindow();
+        _pasteBoxWindow = Window.GetWindow(this);
+        if (_pasteBoxWindow is { } window)
         {
             window.Deactivated -= ClosePasteBox;
             window.Deactivated += ClosePasteBox;
@@ -6000,6 +6081,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     private void PasteBox_Closed(object? sender, EventArgs e)
     {
+        DetachPasteBoxWindow();
         if (_pasteBoxSource is { } source)
         {
             source.RemoveHook(PasteBoxWindowMessage);
@@ -6033,16 +6115,30 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     private void HideLinkTip()
     {
-        if (Window.GetWindow(this) is { } window)
-        {
-            window.Deactivated -= HideLinkTipOnDeactivated;
-        }
-
+        DetachLinkTipWindow();
         _linkTipTimer.Stop();
         LinkTip.IsOpen = false;
     }
 
+    private void DetachLinkTipWindow()
+    {
+        if (_linkTipWindow is { } window)
+        {
+            window.Deactivated -= HideLinkTipOnDeactivated;
+            _linkTipWindow = null;
+        }
+    }
+
     private void HideLinkTipOnDeactivated(object? sender, EventArgs e) => HideLinkTip();
+
+    private void DetachPasteBoxWindow()
+    {
+        if (_pasteBoxWindow is { } window)
+        {
+            window.Deactivated -= ClosePasteBox;
+            _pasteBoxWindow = null;
+        }
+    }
 
     private void ShowLinkTip()
     {
@@ -6078,7 +6174,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         LinkTip.HorizontalOffset = left;
         LinkTip.VerticalOffset = Math.Max(0, top);
         LinkTip.IsOpen = true;
-        if (Window.GetWindow(this) is { } window)
+        DetachLinkTipWindow();
+        _linkTipWindow = Window.GetWindow(this);
+        if (_linkTipWindow is { } window)
         {
             window.Deactivated -= HideLinkTipOnDeactivated;
             window.Deactivated += HideLinkTipOnDeactivated;
@@ -7532,6 +7630,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         return answer.Task.Result;
     }
+
+    /// <summary>The terminal's input buffer filled: some input did not reach the server (PLAN.md 3.7).</summary>
+    private void OnBacklogFull() => _bridge.Show("\r\n[input backlog full · some input was not sent]\r\n");
 
     /// <summary>
     /// At most four status rebuilds a second while the server asks for

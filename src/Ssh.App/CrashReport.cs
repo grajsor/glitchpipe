@@ -28,15 +28,26 @@ public static class CrashReport
         }
     }
 
-    public static string Write(Exception exception)
+    public static string Write(Exception exception) => WriteCore(exception, "crash");
+
+    /// <summary>
+    /// An unobserved task's fault is reported, but it is not a crash: the
+    /// notice reads <c>crash-*.txt</c> only (vetting B-7).
+    /// </summary>
+    public static string WriteFault(Exception exception) => WriteCore(exception, "fault");
+
+    /// <summary>The report patterns the start clears, crash and fault alike.</summary>
+    private static readonly string[] ReportPatterns = ["crash-*.txt", "fault-*.txt"];
+
+    private static string WriteCore(Exception exception, string prefix)
     {
         ArgumentNullException.ThrowIfNull(exception);
         Directory.CreateDirectory(DirectoryPath);
         string stamp = DateTime.UtcNow.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture);
-        string path = Path.Combine(DirectoryPath, $"crash-{stamp}.txt");
+        string path = Path.Combine(DirectoryPath, $"{prefix}-{stamp}.txt");
         for (int copy = 2; File.Exists(path); copy++)
         {
-            path = Path.Combine(DirectoryPath, $"crash-{stamp}-{copy}.txt");
+            path = Path.Combine(DirectoryPath, $"{prefix}-{stamp}-{copy}.txt");
         }
 
         string version = Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "unknown";
@@ -85,18 +96,21 @@ public static class CrashReport
             }
 
             DateTime cutoff = DateTime.UtcNow - age;
-            foreach (string path in Directory.EnumerateFiles(DirectoryPath, "crash-*.txt", SearchOption.TopDirectoryOnly))
+            foreach (string pattern in ReportPatterns)
             {
-                try
+                foreach (string path in Directory.EnumerateFiles(DirectoryPath, pattern, SearchOption.TopDirectoryOnly))
                 {
-                    if (File.GetLastWriteTimeUtc(path) < cutoff)
+                    try
                     {
-                        RecycleBin.SendAsync(path, IntPtr.Zero).GetAwaiter().GetResult();
+                        if (File.GetLastWriteTimeUtc(path) < cutoff)
+                        {
+                            RecycleBin.SendAsync(path, IntPtr.Zero).GetAwaiter().GetResult();
+                        }
                     }
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
-                {
-                    // A report that cannot be moved is left; the next start tries again.
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+                    {
+                        // A report that cannot be moved is left; the next start tries again.
+                    }
                 }
             }
         }

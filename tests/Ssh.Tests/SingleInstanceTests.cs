@@ -40,11 +40,19 @@ public sealed class SingleInstanceTests
             using var first = new SingleInstance(name);
             Assert.IsTrue(first.IsFirst);
             var received = new TaskCompletionSource<string[]>(TaskCreationOptions.RunContinuationsAsynchronously);
-            first.Listen(args => received.TrySetResult(args));
+            var second = new TaskCompletionSource<string[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+            int handoffs = 0;
+            first.Listen(args => (Interlocked.Increment(ref handoffs) == 1 ? received : second).TrySetResult(args));
 
-            Assert.IsTrue(SingleInstance.TrySend(["alpha", "--new"], TimeSpan.FromSeconds(5)), "the second start reaches the first");
+            // A handoff with a null element: the others arrive and the listener
+            // keeps answering (vetting B-5).
+            Assert.IsTrue(SingleInstance.TrySend(["alpha", null!, "--new"], TimeSpan.FromSeconds(5)), "the second start reaches the first");
             Assert.IsTrue(received.Task.Wait(TimeSpan.FromSeconds(5)), "the first gets the arguments");
-            Assert.AreEqual("alpha|--new", string.Join('|', received.Task.Result));
+            Assert.AreEqual("alpha|--new", string.Join('|', received.Task.Result), "a null argument is dropped, not fatal");
+
+            Assert.IsTrue(SingleInstance.TrySend(["--drawer"], TimeSpan.FromSeconds(5)), "the listener still answers after a null element");
+            Assert.IsTrue(second.Task.Wait(TimeSpan.FromSeconds(5)), "the second handoff arrives");
+            Assert.AreEqual("--drawer", string.Join('|', second.Task.Result), "the second handoff's arguments");
         }
         finally
         {

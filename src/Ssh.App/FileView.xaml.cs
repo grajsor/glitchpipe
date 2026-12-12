@@ -257,16 +257,70 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     public Brush BadgeBrush => _copying || _drags.Count > 0 ? (Brush)(TryFindResource("Acc") ?? Brushes.Gray) : Brushes.Gray;
 
-    public string? CloseQuestion => _copying
-        ? _work switch
+    public string? CloseQuestion
+    {
+        get
         {
-            FileWork.Move => $"stop the move and close {TabTitle}?",
-            FileWork.Delete => $"stop deleting and close {TabTitle}?",
-            _ => $"stop the copy and close {TabTitle}?",
+            string? copy = _copying
+                ? _work switch
+                {
+                    FileWork.Move => $"stop the move and close {TabTitle}?",
+                    FileWork.Delete => $"stop deleting and close {TabTitle}?",
+                    _ => $"stop the copy and close {TabTitle}?",
+                }
+                : _drags.Count > 0
+                    ? $"stop the copy and close {TabTitle}?"
+                    : null;
+            string? edit = UnsentCloseLine();
+            if (edit is null)
+            {
+                return copy;
+            }
+
+            return copy is null ? edit : $"{copy} {edit}";
         }
-        : _drags.Count > 0
-            ? $"stop the copy and close {TabTitle}?"
-            : null;
+    }
+
+    /// <summary>Whether an edit holds work the server has not been sent (vetting F-7).</summary>
+    public bool HasUnsentEdits => _edits?.HasUnsent == true;
+
+    /// <summary>Uploads the edits' unsent work before the tab closes; false when one was left.</summary>
+    public Task<bool> SaveEditsBeforeCloseAsync() => _edits?.SaveUnsentAsync() ?? Task.FromResult(true);
+
+    /// <summary>The unsent edits, for the logoff notice.</summary>
+    public IReadOnlyList<UnsentEdit> UnsentEdits => _edits?.UnsentEdits ?? [];
+
+    /// <summary>How many edits hold unsent work: the window and Open Layout count edits, not tabs (F6-4).</summary>
+    public int UnsentEditCount => _edits?.UnsentCount ?? 0;
+
+    /// <summary>
+    /// An unsent edit's save already failed or was cancelled in this run: the
+    /// close questions that count it also offer Close Without Saving (F6-1).
+    /// </summary>
+    public bool OffersCloseWithoutSaving => _edits?.UnsentAfterFailedSave == true;
+
+    /// <summary>Stops the running copy and drags before Save and Close uploads (T67-5).</summary>
+    public void StopWork()
+    {
+        _queue?.Stop();
+        foreach (ServerDrag drag in _drags.ToArray())
+        {
+            drag.Stop();
+        }
+    }
+
+    /// <summary>The close question's edit line: which edits would lose their work (F-7).</summary>
+    private string? UnsentCloseLine()
+    {
+        if (_edits is not { } edits || edits.UnsentCount == 0)
+        {
+            return null;
+        }
+
+        return edits.UnsentCount == 1
+            ? $"{edits.UnsentNames[0]} is not saved to {_files.Name} yet · save it and close the tab?"
+            : $"{edits.UnsentCount} edits are not saved to {_files.Name} yet · save them and close the tab?";
+    }
 
     public bool IsCopying => _copying || _drags.Count > 0;
 
@@ -296,6 +350,11 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     async Task IFileDesk.ChangedAsync(bool server)
     {
+        if (_disposed)
+        {
+            return;
+        }
+
         await Dispatcher.InvokeAsync(async () =>
         {
             await (server ? RemotePane.ReloadAsync() : LocalPane.ReloadAsync()).ConfigureAwait(true);
@@ -394,6 +453,13 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
         CopyQueue? queue = _queue;
         _queue = null;
+        if (queue is not null)
+        {
+            // The copy's last report must not revive the closed tab (G-1).
+            queue.Progressed -= OnQueueProgress;
+            queue.Finished -= OnQueueFinished;
+        }
+
         RemoteFiles files = _files;
         _edits?.Dispose();
         _edits = null;
@@ -425,12 +491,16 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
                 AskExisting = AskExistingAsync,
             };
             _queueFiles = _files;
-            _queue.Progressed += progress => Dispatcher.InvokeAsync(() => OnProgress(progress));
-            _queue.Finished += report => Dispatcher.InvokeAsync(() => OnFinished(report));
+            _queue.Progressed += OnQueueProgress;
+            _queue.Finished += OnQueueFinished;
         }
 
         return _queue;
     }
+
+    private void OnQueueProgress(CopyProgress progress) => Dispatcher.InvokeAsync(() => OnProgress(progress));
+
+    private void OnQueueFinished(CopyReport report) => Dispatcher.InvokeAsync(() => OnFinished(report));
 
     /// <summary>
     /// The edits of this tab, one per tab: they go on after a reconnect, asking
@@ -777,6 +847,11 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     private void OnProgress(CopyProgress progress)
     {
+        if (_disposed)
+        {
+            return;
+        }
+
         if (_work != progress.Work)
         {
             _work = progress.Work;
@@ -842,6 +917,11 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     private void OnDragEnded(ServerDrag drag)
     {
+        if (_disposed)
+        {
+            return;
+        }
+
         bool reading = _drags.Remove(drag);
         if (reading)
         {
@@ -875,6 +955,11 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     private void OnFinished(CopyReport report)
     {
+        if (_disposed)
+        {
+            return;
+        }
+
         _copying = _queue?.IsRunning == true;
         RaiseCopyState();
         StopButton.Visibility = _copying ? Visibility.Visible : Visibility.Collapsed;
@@ -1042,12 +1127,13 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     }
 
     private bool _viewerOpen;
+    private bool _viewerOpening;
     private FilePane? _viewerPane;
 
     /// <summary>F3 View: the selected file, in this PC's pane for now (PLAN.md 7.1).</summary>
     private void ViewSelection()
     {
-        if (_viewerOpen)
+        if (_viewerOpen || _viewerOpening)
         {
             return;
         }
@@ -1068,6 +1154,9 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             return;
         }
 
+        // The open waits on the server: a second F3 during it must not open the
+        // viewer twice and leave one of every window handler behind (G-3).
+        _viewerOpening = true;
         _ = OpenSourceAsync(pane, selected[0]);
     }
 
@@ -1085,6 +1174,17 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             ShowStatus($"{entry.Name}: {ex.Message}", "Bad");
             return;
         }
+        finally
+        {
+            _viewerOpening = false;
+        }
+
+        if (_disposed)
+        {
+            // The tab closed during the open: nothing may be shown from it.
+            source.Dispose();
+            return;
+        }
 
         await OpenViewerAsync(pane, source).ConfigureAwait(true);
     }
@@ -1095,6 +1195,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         Justification = "Task 7b passes a server source through the same method.")]
     private async Task OpenViewerAsync(FilePane pane, IViewSource source)
     {
+        _viewerOpening = false;
         _viewerOpen = true;
         _viewerPane = pane;
         _viewerWindow = Window.GetWindow(this);

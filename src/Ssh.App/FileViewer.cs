@@ -31,6 +31,16 @@ public sealed class FileViewer : FrameworkElement, IDisposable
     private CancellationTokenSource? _stop;
     private bool _loading;
     private int _pendingRows;
+
+    // Home/End pressed while loading wait here as their own state: adding them
+    // to _pendingRows wrapped int.MinValue + -1 into int.MaxValue (vetting
+    // G-11).
+    private bool _pendingHome;
+    private bool _pendingEnd;
+
+    // Each open has a generation: a continuation of an older one does nothing
+    // once its file, its read or the tab has moved on (vetting G-2).
+    private int _generation;
     private (long Row, int Column)? _anchor;
     private (long Row, int Column)? _caret;
     private bool _selecting;
@@ -118,6 +128,7 @@ public sealed class FileViewer : FrameworkElement, IDisposable
 
     private async Task GoToAsync(long offset)
     {
+        int generation = _generation;
         _loading = true;
         try
         {
@@ -130,7 +141,12 @@ public sealed class FileViewer : FrameworkElement, IDisposable
                     (offset - _start >= 16 * 1024 || _start == 0);
                 if (!loaded)
                 {
-                    await LoadWindowAsync(offset).ConfigureAwait(true);
+                    await LoadWindowAsync(offset, generation).ConfigureAwait(true);
+                }
+
+                if (generation != _generation)
+                {
+                    return;
                 }
 
                 // Shown after every step, not only when the drag rests.
@@ -166,8 +182,11 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         }
         finally
         {
-            _loading = false;
-            _pendingGoTo = null;
+            if (generation == _generation)
+            {
+                _loading = false;
+                _pendingGoTo = null;
+            }
         }
     }
 
@@ -281,6 +300,7 @@ public sealed class FileViewer : FrameworkElement, IDisposable
     {
         ArgumentNullException.ThrowIfNull(source);
         Close();
+        int generation = ++_generation;
         _source = source;
         _length = source.Length;
         _stop = new CancellationTokenSource();
@@ -289,22 +309,54 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         _left = 0;
         _count = 0;
         _start = 0;
-        int head = (int)Math.Min(ViewerText.LookBack, _length);
-        if (head > 0)
+        _loading = true;
+        try
         {
-            _count = await ReadAsync(0, head).ConfigureAwait(true);
+            int head = (int)Math.Min(ViewerText.LookBack, _length);
+            int headRead = 0;
+            if (head > 0)
+            {
+                headRead = await ReadAsync(0, head).ConfigureAwait(true);
+            }
+
+            // A newer file may be open by now: its count is not this read's (F6-8).
+            if (generation != _generation)
+            {
+                return;
+            }
+
+            _count = headRead;
+
+            _encoding = ViewerText.Detect(_buffer.AsSpan(0, Math.Min(_count, ViewerText.LookBack)), source.Name);
+            await LoadWindowAsync(0, generation).ConfigureAwait(true);
+            if (generation != _generation)
+            {
+                return;
+            }
+        }
+        finally
+        {
+            if (generation == _generation)
+            {
+                _loading = false;
+            }
         }
 
-        _encoding = ViewerText.Detect(_buffer.AsSpan(0, Math.Min(_count, ViewerText.LookBack)), source.Name);
-        await LoadWindowAsync(0).ConfigureAwait(true);
+        if (generation != _generation)
+        {
+            return;
+        }
+
         Rebuild();
         Focus();
+        await DrainPendingMovesAsync().ConfigureAwait(true);
     }
 
     public void Dispose() => Close();
 
     public void Close()
     {
+        _generation++;
         _stop?.Cancel();
         _stop?.Dispose();
         _stop = null;
@@ -317,6 +369,10 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         _left = 0;
         _lines = [];
         _status = string.Empty;
+        _pendingGoTo = null;
+        _pendingHome = false;
+        _pendingEnd = false;
+        _pendingRows = 0;
         ClearSelection();
         InvalidateVisual();
     }
@@ -530,7 +586,21 @@ public sealed class FileViewer : FrameworkElement, IDisposable
     {
         if (_loading)
         {
-            _pendingRows += rows;
+            if (rows == int.MinValue)
+            {
+                _pendingHome = true;
+                _pendingEnd = false;
+            }
+            else if (rows == int.MaxValue)
+            {
+                _pendingEnd = true;
+                _pendingHome = false;
+            }
+            else if (!_pendingHome && !_pendingEnd)
+            {
+                _pendingRows += rows;
+            }
+
             return;
         }
 
@@ -539,28 +609,50 @@ public sealed class FileViewer : FrameworkElement, IDisposable
 
     private async Task MoveAsync(int rows)
     {
+        int generation = _generation;
         _loading = true;
         try
         {
+            // After every await a newer file may be open: a stale move must not
+            // read its source, nor touch the buffer or the top (G-2, F6-8).
             if (rows == int.MinValue)
             {
                 _top = 0;
-                await EnsureWindowAsync(0).ConfigureAwait(true);
+                await EnsureWindowAsync(0, generation).ConfigureAwait(true);
+                if (generation != _generation)
+                {
+                    return;
+                }
             }
             else if (rows == int.MaxValue)
             {
-                await LoadWindowAsync(_length).ConfigureAwait(true);
+                await LoadWindowAsync(_length, generation).ConfigureAwait(true);
+                if (generation != _generation)
+                {
+                    return;
+                }
+
                 Rebuild();
                 int rowCount = Rows();
                 _top = _lines.Count > rowCount ? _lines[_lines.Count - rowCount].Offset : (_lines.Count > 0 ? _lines[0].Offset : 0);
             }
             else
             {
-                await EnsureWindowAsync(_top).ConfigureAwait(true);
+                await EnsureWindowAsync(_top, generation).ConfigureAwait(true);
+                if (generation != _generation)
+                {
+                    return;
+                }
+
                 int index = IndexAtTop() + rows;
                 if (index >= _lines.Count && _start + _count < _length)
                 {
-                    await LoadWindowAsync(_start + _count).ConfigureAwait(true);
+                    await LoadWindowAsync(_start + _count, generation).ConfigureAwait(true);
+                    if (generation != _generation)
+                    {
+                        return;
+                    }
+
                     index = IndexAtTop() + rows;
                 }
 
@@ -568,21 +660,47 @@ public sealed class FileViewer : FrameworkElement, IDisposable
                 {
                     index = Math.Clamp(index, 0, _lines.Count - 1);
                     _top = _lines[index].Offset;
-                    await EnsureWindowAsync(_top).ConfigureAwait(true);
+                    await EnsureWindowAsync(_top, generation).ConfigureAwait(true);
+                    if (generation != _generation)
+                    {
+                        return;
+                    }
                 }
+            }
+
+            if (generation != _generation)
+            {
+                return;
             }
 
             Rebuild();
         }
         finally
         {
-            _loading = false;
-            if (_pendingRows != 0)
+            if (generation == _generation)
             {
-                int more = _pendingRows;
-                _pendingRows = 0;
-                await MoveAsync(more).ConfigureAwait(true);
+                _loading = false;
+                await DrainPendingMovesAsync().ConfigureAwait(true);
             }
+        }
+    }
+
+    /// <summary>Runs the keys queued while a read was in flight, once its owner is current.</summary>
+    private async Task DrainPendingMovesAsync()
+    {
+        if (_pendingHome || _pendingEnd)
+        {
+            bool home = _pendingHome;
+            _pendingHome = false;
+            _pendingEnd = false;
+            _pendingRows = 0;
+            await MoveAsync(home ? int.MinValue : int.MaxValue).ConfigureAwait(true);
+        }
+        else if (_pendingRows != 0)
+        {
+            int more = _pendingRows;
+            _pendingRows = 0;
+            await MoveAsync(more).ConfigureAwait(true);
         }
     }
 
@@ -674,8 +792,14 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         return Math.Max(0, _lines.Count - 1);
     }
 
-    private async Task EnsureWindowAsync(long top)
+    /// <summary>Loads the window around <paramref name="top"/> when needed, for the caller's file only (F6-8).</summary>
+    private async Task EnsureWindowAsync(long top, int generation)
     {
+        if (generation != _generation)
+        {
+            return;
+        }
+
         int rows = Rows();
         bool outside = top < _start || top >= _start + _count;
         bool fewAfter = _lines.Count - IndexAtTop() < Math.Max(1, rows * 2);
@@ -683,11 +807,11 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         bool reachEnd = _start + _count >= _length;
         if (outside || (fewAfter && !reachEnd) || nearStart)
         {
-            await LoadWindowAsync(top).ConfigureAwait(true);
+            await LoadWindowAsync(top, generation).ConfigureAwait(true);
         }
     }
 
-    private async Task LoadWindowAsync(long top)
+    private async Task LoadWindowAsync(long top, int generation)
     {
         if (_source is null || _stop is null)
         {
@@ -695,13 +819,24 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         }
 
         (long start, int count) = ViewerText.Window(Math.Max(0, top), _length);
-        _start = Math.Clamp(start, 0, Math.Max(0, _length));
-        _count = await ReadAsync(_start, Math.Min(count, (int)Math.Min(Piece, Math.Max(0, _length - _start)))).ConfigureAwait(true);
+        long windowStart = Math.Clamp(start, 0, Math.Max(0, _length));
+        int read = await ReadAsync(windowStart, Math.Min(count, (int)Math.Min(Piece, Math.Max(0, _length - windowStart)))).ConfigureAwait(true);
+        if (generation != _generation)
+        {
+            // A newer file is loading: this read belongs to the one that was
+            // closed and must not overwrite its window (G-2/T67-9).
+            return;
+        }
+
+        _start = windowStart;
+        _count = read;
     }
 
     private async Task<int> ReadAsync(long offset, int wanted)
     {
-        if (_source is null || _stop is null || wanted <= 0)
+        IViewSource? source = _source;
+        CancellationTokenSource? stop = _stop;
+        if (source is null || stop is null || wanted <= 0)
         {
             return 0;
         }
@@ -711,10 +846,10 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         {
             while (total < wanted)
             {
-                int read = await _source.ReadAsync(
+                int read = await source.ReadAsync(
                     offset + total,
                     _buffer.AsMemory(total, wanted - total),
-                    _stop.Token).ConfigureAwait(true);
+                    stop.Token).ConfigureAwait(true);
                 if (read <= 0)
                 {
                     break;
@@ -723,11 +858,17 @@ public sealed class FileViewer : FrameworkElement, IDisposable
                 total += read;
             }
         }
+        catch (OperationCanceledException)
+        {
+            // Esc closed the viewer, or the tab did: a cancelled read is not a
+            // failed one (vetting G-2).
+            return total;
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ObjectDisposedException or Renci.SshNet.Common.SshException or InvalidOperationException)
         {
             // A dropped connection ends a server read with SSH.NET's own
             // exception; what is on screen stays and the line says why.
-            Failed?.Invoke($"{_source?.Name}: {ex.Message}");
+            Failed?.Invoke($"{source.Name}: {ex.Message}");
         }
 
         return total;

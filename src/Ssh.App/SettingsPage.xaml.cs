@@ -314,7 +314,9 @@ public partial class SettingsPage : UserControl
 
     /// <summary>
     /// Writes and applies the form; false means a message is showing and the
-    /// card must stay open (a refused value or an unreadable settings file).
+    /// card must stay open (a refused value or a failed sessions write). A
+    /// settings file that could not be opened at start is not rewritten: the
+    /// line says so and the result is still true, as the settings apply.
     /// </summary>
     private bool Apply()
     {
@@ -404,9 +406,10 @@ public partial class SettingsPage : UserControl
             return false;
         }
 
+        bool written;
         try
         {
-            AppSettings.Save(settings);
+            written = AppSettings.Save(settings);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -419,10 +422,21 @@ public partial class SettingsPage : UserControl
         Saved?.Invoke();
 
         // The settings are applied before the sessions write, so a write that
-        // fails leaves them in force and only keeps the dialog open.
+        // fails leaves them in force and only keeps the dialog open. The
+        // Startup page's order goes to sessions.json even when settings.json
+        // was refused: that is another file, and it loaded (F345-1).
         if (!SaveStartup())
         {
             return false;
+        }
+
+        if (!written)
+        {
+            // The file could not be opened at start: the settings apply in
+            // memory only, and the line says so. Apply stays open to show it;
+            // OK closes, as the change is in force (T67-2, F345-1).
+            ShowMessage("settings.json could not be read at start · these settings last until the app closes", "Warn");
+            return true;
         }
 
         ShowMessage("saved", "Ok");

@@ -1135,23 +1135,192 @@ public sealed partial class AcceptanceTests
             await AppDriver.WaitAsync(() => File.ReadAllLines(opened).Length == 3, Short, "F4 here opens the editor");
             Assert.AreEqual(Path.Combine(local, "Note.txt"), File.ReadAllLines(opened)[2].Split('\t')[1], "a file here opens where it is");
 
-            // A copy whose save was cancelled is the user's work: closing the tab keeps it.
+            // A copy whose save was cancelled is the user's work: closing the
+            // tab asks for it, and Save and Close uploads it (vetting F-7).
+            string closeText = $"keep.txt is not saved to {FixtureHost.Address} yet · save it and close the tab?";
+            string conflictText = $"keep.txt changed on {FixtureHost.Address} since it was opened here · replace it with your copy?";
+            string cancelledLine = $"keep.txt was not saved to {FixtureHost.Address} · the save was cancelled";
             AppDriver.Click(app.Pills()[0]);
             await page.RunAsync($"printf other2 > '{remote}/keep.txt' && printf 'ch%s\n' anged");
             await page.WaitForAsync("changed", TimeSpan.FromSeconds(10));
             AppDriver.Click(app.Pills()[1]);
             File.WriteAllText(copy, "local"); // as long as "mine2", the last upload
-            await app.WaitConfirmAsync("the changed question before the close");
+            await WaitQuestionAsync(app, conflictText, "the changed question before the close");
             app.ConfirmCancel();
-            await AppDriver.WaitAsync(() => !app.IsShown("ConfirmCancelButton"), Short, "nothing uploaded");
+            await AppDriver.WaitAsync(() => VisibleStatus(app) == cancelledLine, Short, "nothing uploaded");
             await app.ClosePillAsync(1);
-            await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "the file tab closed");
-            Assert.IsTrue(File.Exists(copy), "a copy that was not uploaded stays when the tab closes");
-            Assert.AreEqual("local", File.ReadAllText(copy), "with the user's bytes");
+            await WaitQuestionAsync(app, closeText, "the close question names the unsent edit");
+            app.ConfirmYes();
+            await WaitQuestionAsync(app, conflictText, "the conflict rule still applies at close");
+            // The close path's own end is what is waited for: its key-trace
+            // line (kept or closed) is written once its save has answered, and
+            // there is none before this Cancel (F6-2).
+            int closesBefore = CountTraceLines(app.KeyTracePath, " save-and-close ");
+            int keptBefore = CountTraceLines(app.KeyTracePath, " save-and-close kept");
+            app.ConfirmCancel();
+            await AppDriver.WaitAsync(
+                () => CountTraceLines(app.KeyTracePath, " save-and-close ") == closesBefore + 1,
+                Short,
+                "the Save and Close has ended");
+            Assert.AreEqual(keptBefore + 1, CountTraceLines(app.KeyTracePath, " save-and-close kept"), "the tab stays open after a cancelled save");
+            Assert.HasCount(2, app.Pills(), "the file tab is still in the strip");
+            Assert.IsTrue(File.Exists(copy), "the copy stays on disk");
+            Assert.AreEqual(cancelledLine, VisibleStatus(app), "the tab's line names the edit left behind");
+
+            // Closing again asks again, and now also offers Close Without
+            // Saving, as a save failed (F6-1); this time Yes uploads and closes.
+            await app.ClosePillAsync(1);
+            await WaitQuestionAsync(app, closeText, "the close question asks again");
+            Assert.AreEqual("Close Without Saving", app.Text("ConfirmMore1"), "after a failed save the close question offers Close Without Saving");
+            app.ConfirmYes();
+            await WaitQuestionAsync(app, conflictText, "the conflict question at the second close");
+            app.ConfirmYes();
+            await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "the second Save and Close closes the tab");
+            AppDriver.Click(app.Pills()[0]);
+            await page.RunAsync($"test \"$(cat '{remote}/keep.txt')\" = local && printf 'ke%st\\n' p");
+            await page.WaitForAsync("kept", TimeSpan.FromSeconds(10));
+
+            // Close Without Saving closes the tab, keeps the copy and lists the
+            // edit for the next start, as logoff does (F6-1).
+            string unsentList = Path.Combine(edits, "unsent-edits.json");
+            await OpenFilesTabAsync(app);
+            app.SetValue("LocalPath", local);
+            app.Get("LocalPath").SetFocus();
+            await app.KeyAsync(0x0D);
+            await AppDriver.WaitAsync(() => app.Value("LocalPath") == local, Short, "the local folder for Close Without Saving");
+            app.SetValue("RemotePath", remote);
+            app.Get("RemotePath").SetFocus();
+            await app.KeyAsync(0x0D);
+            await AppDriver.WaitAsync(
+                () => app.Value("RemotePath") == remote && HasRow(app, "RemoteFiles", "keep.txt"),
+                TimeSpan.FromSeconds(10),
+                "the server's folder for Close Without Saving");
+            SelectRow(app, "RemoteFiles", "keep.txt");
+            int leftOpened = File.ReadAllLines(opened).Length;
+            await app.KeyAsync(0x73);
+            await AppDriver.WaitAsync(() => File.ReadAllLines(opened).Length == leftOpened + 1, Short, "the editor opens for Close Without Saving");
+            string leftCopy = File.ReadAllLines(opened)[leftOpened].Split('\t')[1];
+            AppDriver.Click(app.Pills()[0]);
+            await page.RunAsync($"printf other3 > '{remote}/keep.txt' && printf 'ch%s\\n' anged3");
+            await page.WaitForAsync("changed3", TimeSpan.FromSeconds(10));
+            AppDriver.Click(app.Pills()[1]);
+            File.WriteAllText(leftCopy, "left");
+            await WaitQuestionAsync(app, conflictText, "the changed question before Close Without Saving");
+            app.ConfirmCancel();
+            await AppDriver.WaitAsync(() => VisibleStatus(app) == cancelledLine, Short, "the save before Close Without Saving was cancelled");
+            await app.ClosePillAsync(1);
+            await WaitQuestionAsync(app, closeText, "the close question with Close Without Saving");
+            Assert.AreEqual("Close Without Saving", app.Text("ConfirmMore1"), "the close question offers Close Without Saving");
+            AppDriver.Click(app.Get("ConfirmMore1"));
+            await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "Close Without Saving closes the tab");
+            Assert.AreEqual("left", File.ReadAllText(leftCopy), "Close Without Saving keeps the copy");
+            Assert.AreEqual(
+                leftCopy,
+                JsonSerializer.Deserialize<Ssh.App.UnsentEdit[]>(File.ReadAllText(unsentList))?.SingleOrDefault()?.Copy,
+                "Close Without Saving lists the edit for the next start");
+
+            // Logoff cannot ask: the next start names the unsent edits, the one
+            // Close Without Saving listed too, and deletes the list (T67-7).
+            await OpenFilesTabAsync(app);
+            app.SetValue("LocalPath", local);
+            app.Get("LocalPath").SetFocus();
+            await app.KeyAsync(0x0D);
+            await AppDriver.WaitAsync(() => app.Value("LocalPath") == local, Short, "the local folder for logoff");
+            app.SetValue("RemotePath", remote);
+            app.Get("RemotePath").SetFocus();
+            await app.KeyAsync(0x0D);
+            await AppDriver.WaitAsync(
+                () => app.Value("RemotePath") == remote && HasRow(app, "RemoteFiles", "keep.txt"),
+                TimeSpan.FromSeconds(10),
+                "the server's folder for logoff");
+            SelectRow(app, "RemoteFiles", "keep.txt");
+            int logoffOpened = File.ReadAllLines(opened).Length;
+            await app.KeyAsync(0x73);
+            await AppDriver.WaitAsync(() => File.ReadAllLines(opened).Length == logoffOpened + 1, Short, "the editor opens for logoff");
+            string logoffCopy = File.ReadAllLines(opened)[logoffOpened].Split('\t')[1];
+            File.WriteAllText(logoffCopy, "logoff");
+            await app.EndWindowsSessionAsync();
+
+            await using AppDriver reopened = await StartAsync(new Dictionary<string, string>
+            {
+                ["SSH_OPEN_EDITOR"] = opened,
+                ["SSH_EDIT_DIR"] = edits,
+            });
+            await AppDriver.WaitAsync(() => reopened.IsShown("ConfirmText"), Short, "the logoff notice");
+            Assert.AreEqual("2 edits were not saved to the server", reopened.Text("ConfirmText"), "logoff adds its unsent edit to the one Close Without Saving listed");
+            await reopened.KeyAsync(0x1B);
+            await AppDriver.WaitAsync(() => !reopened.IsShown("ConfirmText"), Short, "the logoff notice is dismissed");
+            Assert.IsFalse(File.Exists(unsentList), "the list is gone after it is shown");
+
+            // The window's close question counts the unsent edit; Save and
+            // Close uploads it before the window closes (T67-7). The watcher's
+            // own upload is cancelled first, so only the window's save can have
+            // sent it (F6-3).
+            await reopened.OpenSavedAsync("modern");
+            await AppDriver.WaitAsync(() => reopened.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the reopened tab connects");
+            Term reopenedPage = await reopened.ActiveTerminalAsync();
+            await OpenFilesTabAsync(reopened);
+            reopened.SetValue("LocalPath", local);
+            reopened.Get("LocalPath").SetFocus();
+            await reopened.KeyAsync(0x0D);
+            await AppDriver.WaitAsync(() => reopened.Value("LocalPath") == local, Short, "the local folder for the window close");
+            reopened.SetValue("RemotePath", remote);
+            reopened.Get("RemotePath").SetFocus();
+            await reopened.KeyAsync(0x0D);
+            await AppDriver.WaitAsync(
+                () => reopened.Value("RemotePath") == remote && HasRow(reopened, "RemoteFiles", "keep.txt"),
+                TimeSpan.FromSeconds(10),
+                "the server's folder for the window close");
+            SelectRow(reopened, "RemoteFiles", "keep.txt");
+            int windowOpened = File.ReadAllLines(opened).Length;
+            await reopened.KeyAsync(0x73);
+            await AppDriver.WaitAsync(() => File.ReadAllLines(opened).Length == windowOpened + 1, Short, "the editor opens for the window close");
+            string windowCopy = File.ReadAllLines(opened)[windowOpened].Split('\t')[1];
+            AppDriver.Click(reopened.Pills()[0]);
+            await reopenedPage.RunAsync($"printf other4 > '{remote}/keep.txt' && printf 'ch%s\\n' anged4");
+            await reopenedPage.WaitForAsync("changed4", TimeSpan.FromSeconds(10));
+            AppDriver.Click(reopened.Pills()[1]);
+            File.WriteAllText(windowCopy, "window");
+            await WaitQuestionAsync(reopened, conflictText, "the watcher's question before the window close");
+            reopened.ConfirmCancel();
+            await AppDriver.WaitAsync(() => VisibleStatus(reopened) == cancelledLine, Short, "the watcher uploaded nothing");
+            reopened.PostClose();
+            await WaitQuestionAsync(reopened, "1 session open, 1 edit not saved · save and close all?", "the window's close question saves the edit");
+            Assert.AreEqual("Save and Close", reopened.Get("ConfirmYesButton").Current.Name, "the action saves");
+            Assert.AreEqual("Close Without Saving", reopened.Text("ConfirmMore1"), "after a failed save the window's question offers Close Without Saving");
+            reopened.ConfirmYes();
+            await WaitQuestionAsync(reopened, conflictText, "the conflict question at the window close");
+            reopened.ConfirmYes();
+            await AppDriver.WaitAsync(() => reopened.HasExited, Short, "Save and Close closes the window");
+
+            await using AppDriver check = await StartAsync();
+            await check.OpenSavedAsync("modern");
+            await AppDriver.WaitAsync(() => check.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the check tab connects");
+            Term checkPage = await check.ActiveTerminalAsync();
+            await checkPage.RunAsync($"test \"$(cat '{remote}/keep.txt')\" = window && printf 'win-sa%s\\n' ved");
+            await checkPage.WaitForAsync("win-saved", TimeSpan.FromSeconds(10)); // the window's Save and Close uploaded the edit
+            await checkPage.RunAsync($"rm -rf '{remote}'");
         }
         finally
         {
-            await page.RunAsync($"rm -rf '{remote}'");
+            // Through the fixture's host: the LXC container, or WSL without it
+            // (F6-10); a cleanup that fails must not hide the test's failure.
+            try
+            {
+                _ = await FixtureHost.RunBashAsync($"rm -rf '{remote}'");
+            }
+            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
+            {
+                Trace.WriteLine($"cleanup of {remote} failed: {ex.Message}");
+            }
+        }
+
+        // The card shows this text: a wait for the card alone can return on the
+        // card it replaces (F6-10).
+        static async Task WaitQuestionAsync(AppDriver driver, string text, string step)
+        {
+            await AppDriver.WaitAsync(() => driver.IsShown("ConfirmCancelButton") && driver.Text("ConfirmText") == text, Short, step);
+            Assert.AreEqual(text, await driver.WaitConfirmAsync(step), step);
         }
     }
 

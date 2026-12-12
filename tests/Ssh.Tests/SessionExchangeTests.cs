@@ -142,6 +142,57 @@ public sealed class SessionExchangeTests
 
         SessionSecrets read = SessionExchange.Read(root.ToJsonString()).Secrets!;
         Assert.ThrowsExactly<AuthenticationTagMismatchException>(() => read.Decrypt("correct horse"));
+
+        // A crafted plaintext map — two keys that differ only by case, and a
+        // null value — decrypts without a crash: the last of the two names
+        // wins and the null is skipped (vetting H-3, F345-8).
+        JsonObject crafted = JsonNode.Parse(text)!.AsObject();
+        JsonObject craftedSecrets = crafted["secrets"]!.AsObject();
+        int iterations = (int)craftedSecrets["iterations"]!;
+        byte[] salt = Convert.FromBase64String((string)craftedSecrets["salt"]!);
+        byte[] nonce = Convert.FromBase64String((string)craftedSecrets["nonce"]!);
+        byte[] key = SessionExchange.DeriveKey("correct horse", salt, iterations);
+        string[] craftedJson =
+        [
+            """{"passwords":{"a@b":"x","A@B":"y"}}""",
+            """{"passwords":{"a@b":null}}""",
+        ];
+        for (int index = 0; index < craftedJson.Length; index++)
+        {
+            byte[] plain = System.Text.Encoding.UTF8.GetBytes(craftedJson[index]);
+            byte[] data = new byte[plain.Length];
+            byte[] tag = new byte[16];
+            using (var aes = new AesGcm(key, 16))
+            {
+                aes.Encrypt(nonce, plain, data, tag, SessionExchange.AssociatedData);
+            }
+
+            craftedSecrets["data"] = Convert.ToBase64String(data);
+            craftedSecrets["tag"] = Convert.ToBase64String(tag);
+            SessionSecrets craftedRead = SessionExchange.Read(crafted.ToJsonString()).Secrets!;
+            IReadOnlyDictionary<string, string>? decrypted = null;
+            Exception? refused = null;
+            try
+            {
+                decrypted = craftedRead.Decrypt("correct horse");
+            }
+            catch (Exception ex)
+            {
+                refused = ex;
+            }
+
+            Assert.IsNull(refused, $"a crafted map decrypts, not a crash ({refused?.GetType().Name}: {refused?.Message})");
+            Assert.IsNotNull(decrypted, "a correctly encrypted crafted map decrypts");
+            if (index == 0)
+            {
+                Assert.AreEqual(1, decrypted.Count, "two names that differ only by case are one entry");
+                Assert.AreEqual("y", decrypted["a@b"], "the last of two same-named passwords wins, under either case");
+            }
+            else
+            {
+                Assert.IsEmpty(decrypted, "a null value is skipped");
+            }
+        }
     }
 
     [TestMethod]

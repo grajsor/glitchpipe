@@ -798,6 +798,9 @@ public sealed class SavedSessionStore
     public const int CurrentVersion = 5;
     public const int MaxSessions = 2000;
 
+    /// <summary>Why a save is refused while the file it could not read is still there.</summary>
+    public const string LoadFailedRefusal = "sessions.json could not be read · fix it or use the backup";
+
     /// <summary>Larger than 2,000 sessions can need; a corrupt or synced file is refused before it is read.</summary>
     public const long MaxFileBytes = 8 * 1024 * 1024;
 
@@ -1012,8 +1015,9 @@ public sealed class SavedSessionStore
         Load();
     }
 
-    /// <summary>Puts sessions and folders back, with the same changed-file check as a save.</summary>
-    public void Restore(IReadOnlyList<SavedSession> sessions, IReadOnlyList<string> folders) => Commit(sessions, folders);
+    /// <summary>Puts sessions, folders and (when given) their colours back, with the same changed-file check as a save.</summary>
+    public void Restore(IReadOnlyList<SavedSession> sessions, IReadOnlyList<string> folders, IReadOnlyDictionary<string, string>? colours = null) =>
+        Commit(sessions, folders, colours);
 
     /// <summary>One saved session as JSON, for window.json's pending password removal.</summary>
     public static string ToJson(SavedSession session) => JsonSerializer.Serialize(ToSessionJson(session), JsonOptions);
@@ -1185,6 +1189,14 @@ public sealed class SavedSessionStore
         if (sessions.Count > MaxSessions)
         {
             throw new InvalidOperationException($"at most {MaxSessions.ToString("N0", CultureInfo.InvariantCulture)} saved sessions are supported");
+        }
+
+        if (_loadError is not null && File.Exists(FilePath))
+        {
+            // The file did not load: writing here would replace every session
+            // it still holds with the ones in hand (vetting H-8). Restore and
+            // Use Backup write on purpose and do not come through Save.
+            throw new InvalidOperationException(LoadFailedRefusal);
         }
 
         if (!TryPrepare(sessions, _folders, strictFolders: false, out IReadOnlyList<SavedSession> prepared, out IReadOnlyList<string> folders, out string? error))
@@ -1502,8 +1514,10 @@ public sealed class SavedSessionStore
         foreach ((string name, string colour) in raw)
         {
             string? folder = folders.FirstOrDefault(known => string.Equals(known, name.Trim(), StringComparison.OrdinalIgnoreCase));
-            if (folder is null || !SessionColours.IsValid(colour) || colour.Length == 0)
+            if (folder is null || string.IsNullOrEmpty(colour) || !SessionColours.IsValid(colour))
             {
+                // A null value is "could not be read", never a NullReference
+                // out of every reader of the file (vetting H-6).
                 error = $"folder colour: {name} must be a folder with one of red, amber, green, blue, violet";
                 return false;
             }

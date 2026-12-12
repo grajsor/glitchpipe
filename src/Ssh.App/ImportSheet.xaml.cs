@@ -166,22 +166,39 @@ public partial class ImportSheet : UserControl
         _scanning = true;
         _scanMessage = $"reading {SessionImport.SourceName(source)}…";
         UpdateImportState();
-        (SavedSessionLoadResult Loaded, ImportResult Result, IReadOnlyList<PlannedImport> Plan) work = await Task.Run(() =>
+        (SavedSessionLoadResult Loaded, ImportResult Result, IReadOnlyList<PlannedImport> Plan) work;
+        try
         {
-            SavedSessionLoadResult loaded = _store.Load();
-            ImportResult result;
-            try
+            work = await Task.Run(() =>
             {
-                result = SessionImport.Load(source, path);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+                SavedSessionLoadResult loaded = _store.Load();
+                ImportResult result;
+                try
+                {
+                    result = SessionImport.Load(source, path);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+                {
+                    result = new ImportResult([], [ex.Message]);
+                }
+
+                IReadOnlyList<PlannedImport> plan = SessionImport.Plan(loaded.Sessions.ToList(), result.Candidates);
+                return (loaded, result, plan);
+            });
+        }
+        catch (Exception ex) when (ex is not (OutOfMemoryException or StackOverflowException))
+        {
+            // A scan that throws leaves "reading …" and says why, as FirstOffer
+            // does (vetting H-7).
+            if (generation == _generation)
             {
-                result = new ImportResult([], [ex.Message]);
+                _scanning = false;
+                ImportGlobalNotes.Text = $"the scan stopped: {ex.Message}";
+                UpdateImportState();
             }
 
-            IReadOnlyList<PlannedImport> plan = SessionImport.Plan(loaded.Sessions.ToList(), result.Candidates);
-            return (loaded, result, plan);
-        });
+            return;
+        }
 
         if (generation != _generation)
         {

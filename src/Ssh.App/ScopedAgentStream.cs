@@ -89,9 +89,19 @@ public sealed class ScopedAgentStream : Stream
                 return;
             }
 
-            foreach (byte value in buffer)
+            _incoming.AddRange(buffer);
+
+            // Bounded: a server streaming past a channel's window while a
+            // question waits ends the channel here (vetting D-9).
+            if (_incoming.Count > (2 * MaxFrame) + 4)
             {
-                _incoming.Add(value);
+                _ended = true;
+                _processing = false;
+                _incoming.Clear();
+                _outgoing.Clear();
+                Monitor.PulseAll(_gate);
+                _signal.Release();
+                return;
             }
 
             if (!_processing)

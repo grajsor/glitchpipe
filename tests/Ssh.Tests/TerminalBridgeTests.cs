@@ -125,6 +125,16 @@ public sealed class TerminalBridgeTests
         Assert.AreEqual("漢\u001b[?2004h", string.Concat(shown));
         Assert.IsTrue(bridge.Modes.BracketedPaste);
 
+        // A connection that ended in the middle of a character: the next one
+        // starts with a fresh decoder, not a replacement character (vetting
+        // I-8).
+        bridge.Output(new byte[] { 0xE6 }.AsSpan());
+        bridge.Session = new Session();
+        var after = new List<string>();
+        ((Microsoft.Terminal.Wpf.ITerminalConnection)bridge).TerminalOutput += (_, e) => after.Add(e.Data);
+        bridge.Output("ok"u8);
+        Assert.AreEqual("ok", string.Concat(after), "a new connection starts with a fresh decoder");
+
         // A closed tab's bridge delivers nothing more (vetting I-1/A-6): a
         // delivery already inside the gate finishes, then Detach returns.
         int raised = shown.Count;

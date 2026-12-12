@@ -803,6 +803,55 @@ public sealed partial class LiveTests
                         $"only the rest of the file went up: {resumeRelay.ToUpstream} bytes for a 20,000,000-byte file after a {partLength}-byte part");
                     Assert.AreEqual(Sha(local), RemoteRun($"sha256sum '{remote}/big.bin' | cut -d' ' -f1").Trim().ToUpperInvariant(), "the bytes are the local file's");
                     Assert.AreEqual(string.Empty, RemoteRun($"find '{remote}' -name '*.shh-part'"), "no part is left");
+
+                    // A local file that changes while it is sent fails the item
+                    // and leaves the server's previous file (vetting F-10).
+                    string changing = Path.Combine(_directory, "changing.bin");
+                    File.WriteAllBytes(changing, new byte[4_000_000]);
+                    RemoteRun($"printf previous > '{remote}/changing.bin'");
+                    var changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    queue.Progressed += p =>
+                    {
+                        if (p.Done >= 512 * 1024)
+                        {
+                            changed.TrySetResult();
+                        }
+                    };
+                    var changeFinished = new TaskCompletionSource<CopyReport>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    queue.Finished += r => changeFinished.TrySetResult(r);
+                    _ = queue.Add(
+                        [new CopyItem(CopyDirection.ToServer, _directory, new FileEntry("changing.bin", FileKind.File, 4_000_000, DateTime.UtcNow, false), remote, Overwrite: true)]);
+                    await changed.Task.WaitAsync(TimeSpan.FromSeconds(30));
+                    File.SetLastWriteTimeUtc(changing, DateTime.UtcNow.AddMinutes(1));
+                    CopyReport changedReport = await changeFinished.Task.WaitAsync(TimeSpan.FromSeconds(120));
+                    Assert.AreEqual(1, changedReport.Failed.Count, $"an upload whose source changed fails: {changedReport.Summary}");
+                    StringAssert.Contains(changedReport.Failed[0].Reason, "changed during the copy", changedReport.Summary);
+                    Assert.AreEqual("previous", RemoteRun($"cat '{remote}/changing.bin'").Trim(), "the server's previous file is unchanged");
+
+                    // A new file whose source changes must leave no part either:
+                    // there is no previous destination to keep (T67-8).
+                    string newLocal = Path.Combine(_directory, "new-changing.bin");
+                    File.WriteAllBytes(newLocal, new byte[4_000_000]);
+                    var newChanged = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    queue.Progressed += p =>
+                    {
+                        if (p.Done >= 512 * 1024)
+                        {
+                            newChanged.TrySetResult();
+                        }
+                    };
+                    var newFinished = new TaskCompletionSource<CopyReport>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    queue.Finished += r => newFinished.TrySetResult(r);
+                    _ = queue.Add(
+                        [new CopyItem(CopyDirection.ToServer, _directory, new FileEntry("new-changing.bin", FileKind.File, 4_000_000, DateTime.UtcNow, false), remote)]);
+                    await newChanged.Task.WaitAsync(TimeSpan.FromSeconds(30));
+                    File.SetLastWriteTimeUtc(newLocal, DateTime.UtcNow.AddMinutes(1));
+                    CopyReport newReport = await newFinished.Task.WaitAsync(TimeSpan.FromSeconds(120));
+                    Assert.AreEqual(1, newReport.Failed.Count, $"a new file whose source changed fails: {newReport.Summary}");
+                    Assert.AreEqual(
+                        string.Empty,
+                        RemoteRun($"find '{remote}' -name 'new-changing.bin*'"),
+                        "a new file whose source changed leaves no part");
                 }
             }
         }
@@ -2454,6 +2503,19 @@ public sealed partial class LiveTests
                     Assert.AreEqual(1, there.Failed.Count, there.Summary);
                     StringAssert.Contains(there.Failed[0].Reason.ToLowerInvariant(), "denied", there.Summary);
                     Assert.AreEqual("old", RemoteRun($"cat '{remote}/up.txt'").Trim(), "the file is unchanged");
+
+                    // A server file the login cannot open leaves no empty part
+                    // and no file (vetting F-1).
+                    RemoteRun($"printf secret > '{remote}/locked.txt' && chmod 000 '{remote}/locked.txt'");
+                    CopyReport refused = await queue.Add(
+                        [new CopyItem(CopyDirection.ToHere, remote, new FileEntry("locked.txt", FileKind.File, 6, DateTime.UtcNow, false), target, Overwrite: true)])
+                        .WaitAsync(TimeSpan.FromSeconds(30));
+                    Assert.AreEqual(1, refused.Failed.Count, refused.Summary);
+                    Assert.AreEqual(
+                        0,
+                        Directory.GetFiles(target, "*.shh-part", SearchOption.AllDirectories).Length,
+                        "a refused download leaves no empty part");
+                    Assert.IsFalse(File.Exists(Path.Combine(target, "locked.txt")), "a refused download leaves no file");
                 }
             }
         }

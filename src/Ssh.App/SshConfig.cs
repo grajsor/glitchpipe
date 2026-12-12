@@ -61,7 +61,7 @@ public static class SshConfig
         string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         string baseDirectory = Path.Combine(home, ".ssh");
         var includeNotes = new List<string>();
-        List<string> lines = ExpandIncludes(configPath, baseDirectory, home, 0, includeNotes);
+        List<string> lines = ExpandIncludes(configPath, baseDirectory, home, 0, includeNotes, new IncludeBudget());
         SshConfigResult parsed = ChainImports(ParseLines(lines, home));
         return parsed with { Notes = [.. includeNotes, .. parsed.Notes] };
     }
@@ -650,22 +650,101 @@ public static class SshConfig
         return true;
     }
 
+    /// <summary>The whole include tree's read budget (vetting E-1/T67-11).</summary>
+    private sealed class IncludeBudget
+    {
+        private const long MaxBytes = 1024 * 1024;
+        private const int MaxFiles = 1000;
+        private long _bytes;
+        private int _files;
+
+        /// <summary>True once a read was refused: the tree is stopped, and noted once (F345-5).</summary>
+        public bool Spent { get; private set; }
+
+        public bool Charge(long bytes)
+        {
+            _files++;
+            _bytes += bytes;
+            if (_files > MaxFiles || _bytes > MaxBytes)
+            {
+                Spent = true;
+                return false;
+            }
+
+            return true;
+        }
+    }
+
     private static List<string> ExpandIncludes(
         string path,
         string baseDirectory,
         string home,
         int depth,
-        List<string> notes)
+        List<string> notes,
+        IncludeBudget budget,
+        HashSet<string>? stack = null)
+    {
+        stack ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        string full;
+        try
+        {
+            full = Path.GetFullPath(path);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            full = path;
+        }
+
+        if (!stack.Add(full))
+        {
+            // The file is already being read: a loop, not another copy of it
+            // (vetting E-1: Include a → b → a is one file per level and an
+            // exponential read without this).
+            AddNote(notes, $"include loop: {full}");
+            return [];
+        }
+
+        try
+        {
+            return ExpandIncludesCore(path, baseDirectory, home, depth, notes, budget, stack);
+        }
+        finally
+        {
+            _ = stack.Remove(full);
+        }
+    }
+
+    private static List<string> ExpandIncludesCore(
+        string path,
+        string baseDirectory,
+        string home,
+        int depth,
+        List<string> notes,
+        IncludeBudget budget,
+        HashSet<string> stack)
     {
         if (depth >= MaxIncludeDepth)
         {
-            notes.Add("Include nesting stopped at 16 levels");
+            AddNote(notes, "Include nesting stopped at 16 levels");
             return [];
         }
 
         string[] lines;
         try
         {
+            bool spent = budget.Spent;
+            if (!budget.Charge(new FileInfo(path).Length))
+            {
+                // One note for the tree: every later file is refused at once,
+                // and each would name another path (F345-5).
+                if (!spent)
+                {
+                    AddNote(notes, $"include: too much read, stopped at {path}");
+                }
+
+                return [];
+            }
+
             lines = File.ReadAllLines(path, Encoding.UTF8);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -683,7 +762,7 @@ public static class SshConfig
             {
                 foreach (string include in IncludedFiles(value, baseDirectory, home, notes))
                 {
-                    result.AddRange(ExpandIncludes(include, baseDirectory, home, depth + 1, notes));
+                    result.AddRange(ExpandIncludes(include, baseDirectory, home, depth + 1, notes, budget, stack));
                 }
 
                 continue;

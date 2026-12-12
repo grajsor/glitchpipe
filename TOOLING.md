@@ -941,7 +941,9 @@ stall trace: their writes show up in a test run's profile, never in a user's.
 An unhandled exception writes the app's own report,
 `%LOCALAPPDATA%\ssh\crash-<UTC stamp>.txt` (`SSH_CRASH_DIR` moves it; PLAN.md
 "When the app fails"), and is also in Windows' Application log (`.NET Runtime`,
-event 1026). A hang writes nothing of the app's: one that Windows ended is
+event 1026). An unobserved task writes `fault-<UTC stamp>.txt` in the same
+folder; the next start's notice reads `crash-*.txt` only, and the start removes
+both kinds after 30 days. A hang writes nothing of the app's: one that Windows ended is
 `Application Hang` 1002 and `AppHangB1`, without detail. To see where a hung
 app waits, dump it **before** ending it:
 

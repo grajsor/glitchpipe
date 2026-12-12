@@ -63,7 +63,7 @@ public sealed class SessionSecrets
             }
 
             return passwords?.Passwords is { } map
-                ? new Dictionary<string, string>(map.Where(pair => pair.Value.Length > 0), StringComparer.OrdinalIgnoreCase)
+                ? Clean(map)
                 : new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         }
         finally
@@ -71,6 +71,25 @@ public sealed class SessionSecrets
             CryptographicOperations.ZeroMemory(key);
             CryptographicOperations.ZeroMemory(plain);
         }
+    }
+
+    /// <summary>
+    /// The map as the app keeps it: one entry per target whatever the case,
+    /// the last one winning, and no null value. A crafted file must not turn
+    /// into an exception the import does not catch (vetting H-3).
+    /// </summary>
+    private static Dictionary<string, string> Clean(Dictionary<string, string> map)
+    {
+        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach ((string target, string? password) in map)
+        {
+            if (password is { Length: > 0 })
+            {
+                result[target] = password;
+            }
+        }
+
+        return result;
     }
 
     internal sealed class PasswordsJson

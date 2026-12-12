@@ -236,8 +236,11 @@ state: `no connections`, **New Connection** and **Saved Sessions**.
   the owner as it moves and resizes; it grows to the form up to the owner's height
   minus 48 and never past it, and its actions
   (`Connect`, `Save`, `Save & Connect`, `Cancel`) stay pinned. The main window
-  takes no input while it is open. Escape, Cancel or × closes it; closing the
-  owner closes it too and exits the app.
+  takes no input while it is open. While a connection form is open (shown or
+  stepped aside for a question), Settings and a second start's new connection do
+  nothing; the form is brought forward only when it is shown (a form stepped
+  aside stays aside, and its question keeps the keyboard). Escape, Cancel or ×
+  closes it; closing the owner closes it too and exits the app.
 - **The form:** every option of the connection, in sections, one label column:
   `CONNECTION` (host with its port, user with `if empty` on the same row),
   `AUTHENTICATION` (method,
@@ -525,7 +528,8 @@ typed target, `{ "target": "<user@host[:port]>", "protocol": "ssh" | "rdp" }`;
 the same session may appear more than once, and a **Duplicate**'s second shell
 is recorded where it sits with `"duplicate": true` (it comes back sharing its
 original's connection, or connecting anew when the server refuses another
-shell); it waits only for its own original, never for another tab that is
+shell); it follows its original's reconnect rule, typed secret or not, and
+waits only for its own original, never for another tab that is
 still asking. A file tab is still not recorded, and a group left with nothing to
 restore is dropped. `layout` is the groups and their sizes (7), `keyboard` the
 tab that had the keyboard. **Version 1** (tabs only) reads as one strip.
@@ -589,7 +593,8 @@ refusal should decide (7.1).
   session was connected from. A typed jump-host password or passphrase counts
   the same way. A typed proxy password asks
   `Password for proxy …` there. Key, Kerberos and saved-password sessions
-  retry on their own.
+  retry on their own. A Duplicate follows its original's rule here: a
+  saved-password original retries on its own, a typed-secret one asks again.
 
 ### 3.8 Proxy
 
@@ -721,18 +726,20 @@ agent.
 - **Ask before it signs:** Settings → Connections' `ask before each
   signature` (off by default), indented under `allow agent forwarding` and
   greyed while that is off. When on, each signature the server asks the
-  forwarded agent for shows a question in the tab: `<server> asks your agent to
-  sign with <key>` (the key's comment when the agent lists it, else its
-  fingerprint) with `Allow`, `Allow for this connection` and `Deny` (Cancel).
+  forwarded agent for shows a question in the newest live tab on the connection:
+  `<server> asks your agent to sign with <key>` (the key's comment when the agent
+  lists it, else its fingerprint) with `Allow`, `Allow for this connection` and
+  `Deny` (Cancel).
   Deny, or no answer within 60 s, refuses that one signature — the server's
   program sees the agent fail; `Allow for this connection` stops asking until
-  the tab's connection ends. The `agent used N×` count includes refused
+  the connection ends. The `agent used N×` count includes refused
   signatures, as before. The question is asked off SSH.NET's receive thread,
   so the connection's other channels keep running while it waits; in the
   "every key" mode each agent channel opened while the setting is on answers
   every request through its own connection to the agent, as the scoped mode
-  does, and with the setting off it stays a plain pass-through. A question for
-  a tab that has closed is a deny (2026-12-11).
+  does, and with the setting off it stays a plain pass-through. The question is
+  resolved against the newest live tab at each signature; with no live tab left,
+  the sign is denied (2026-12-11).
 - `forwardAgent` and `forwardAllAgentKeys` in `sessions.json`; per session.
   The second is written only when true, so an old file loads scoped and
   round-trips unchanged. Imports map a source's forwarding to the session
@@ -1106,7 +1113,11 @@ Before every save the file as it was is copied to `sessions.json.bak`,
 inside the save's lock and only if that file loaded, so the previous sessions
 are one step away. A file that does not load offers `Use Backup` in the
 drawer when the backup loads: the bad file is kept as `sessions.json.bad` and
-the backup becomes the file.
+the backup becomes the file. While the file does not load, a save from the
+connection form, the drawer or Settings' Startup is refused: the form and the
+drawer say `sessions.json could not be read · fix it or use the backup`, and
+Settings names the load error (`sessions could not be read: <error>`); Use
+Backup still works.
 
 ```json
 {
@@ -1803,17 +1814,29 @@ A value in `settings.json` that cannot be read (a wrong type) or breaks its
 rule (a number outside its range) is that setting's default, and the rest of
 the file is kept (a `scrollbackLines` above the cap is the one exception: it
 loads as the cap, and nothing is said). A file that is not a JSON object, is
-over 256 KiB or cannot be opened means the defaults for every setting. Either
-way the start shows one notice with `Open Folder`, at every start until a save
-from Settings rewrites the file, and copies the file to `settings.json.bad`
+over 256 KiB or cannot be opened means the defaults for every setting. A file
+that cannot be opened (another program holds it at logon) is tried again for
+about 1 s at start (20 tries, 50 ms apart) first. Either way the start shows
+one notice with `Open Folder`, at every start until a save from Settings
+rewrites the file (a file that could not be opened is never rewritten in that
+run), and copies the file to `settings.json.bad`
 beside it (replacing an older one): `settings.json: terminalFontSize not read ·
 its default is in use · the file is kept as settings.json.bad`; with several,
 `settings.json: terminalFontSize, keepAliveSeconds not read · their defaults
 are in use · …` (the unreadable ones first, in the file's order); for the whole
-file, `settings.json could not be read · the defaults are in use · …`; without
+file, `settings.json could not be read · the defaults are in use · …`, and for
+a file that could not be opened `settings.json could not be read · the defaults
+are in use and the file is not overwritten this run · …`; without
 the ` · the file is kept as …` clause when the copy fails. An unknown word in a
 choice setting reads as that setting's default and keeps the rest of the file,
 as its row says, with no notice.
+
+A save from Settings while the file could not be opened does not rewrite it:
+the new settings apply in memory (`Current`, so the tabs follow them), the
+Startup page's order is still written to `sessions.json`, and the Settings
+message line says `settings.json could not be read at start · these settings
+last until the app closes`; `Apply` stays open to show it and `OK` closes. The
+save offer's Never is kept in memory the same way.
 
 The window's normal bounds and maximized state live in
 `%APPDATA%\ssh\window.json`, not in `settings.json`: they are state, not a
@@ -2398,7 +2421,7 @@ reason, for a copy, a move and a delete alike; a selected link is followed to a 
 device or pipe is `not a file`. The changed time is kept. After each queue both
 panes reload; nothing is selected in the receiving pane. While copying the
 pill says `copying`, closing the tab asks `stop the copy and close <title>?`,
-and the window's close question counts running copies. The local pane works
+and the window's close question counts running copies and unsent edits. The local pane works
 throughout.
 
 **Editing:** `F4 Edit` (or `Edit` in the row menu) on a server file copies it
@@ -2416,8 +2439,10 @@ the last bytes win. Before uploading, a server file that changed since it was
 opened or last uploaded (size or changed time) asks `<name> changed on <host>
 since it was opened here · replace it with your copy?`, and one that is gone
 asks `<name> is no longer on <host> · put your copy there?`; Cancel uploads
-nothing and the next save asks again. After an upload the line says
-`<name> saved to <host> · HH:mm:ss`; a failed one `<name>: not saved to <host> ·
+nothing, the line says `<name> was not saved to <host> · the save was
+cancelled`, and the next change to the copy (or a Save and Close) asks
+again; the watcher does not ask again about the same bytes. After an upload the line says
+`<name> saved to <host> · HH:mm:ss`; a failed one `<name> was not saved to <host> ·
 <reason>` in `Bad`, the copy stays and the next save tries again; a copy the
 editor still holds is tried every 500 ms for up to 10 s, then the line says
 `the file is in use`. F4 on a file already being edited opens the same copy
@@ -2425,7 +2450,34 @@ again and downloads nothing; F4 in this PC's pane opens that file where it is,
 copying and watching nothing. A folder, a link or `..` says `only a file can be
 edited` in `Warn`; a file of 64 MB or more says `<name>: 64 MB or more · too big
 to edit here` in `Bad`; an editor that did not start says `the editor did not
-start: <reason>` in `Bad`. Edit copies older than a week are deleted at start,
+start: <reason>` in `Bad`. An edit whose copy was written after its last upload
+or download is not saved yet: closing the tab asks `<name> is not saved to
+<host> yet · save it and close the tab?` (several: `<N> edits are not saved to
+<host> yet · save them and close the tab?`) with `Save and Close`, which stops a
+running copy first and then uploads each unsent edit (the conflict question still
+applies). If an upload fails or a conflict question is answered Cancel, the tab
+stays open and its line says `<name> was not saved to <host> · <reason>`; closing
+again asks again. With a running copy the copy's question comes first and the
+edit line follows it. The window's close question and Open Layout count unsent
+edits across file tabs (edits, not tabs): `1 edit not saved`, or `<N> edits not
+saved`, joins the other parts with `, `, and the action is `Save and Close`
+(window; ` · save and close all?`) or `Save and Open` (layout; ` · save and
+open <name>?`). That action runs each file tab's Save and Close; if a tab stays
+open, the window stays open (or the layout is not opened) and that tab is
+shown; a second `Save and Close` or `Save and Open` while one runs does
+nothing. Once a save of an edit has failed or been cancelled in this run (the
+watcher's or a Save and Close), every later close question that counts that
+edit (the tab's, the window's, Open Layout's) also offers `Close Without
+Saving` (Open Layout's: `Open Without Saving`): an edit that can never upload (a file the user may not write, a
+connection that is gone) must not hold the tab or the window open. It keeps
+the local copy, lists the edit in `unsent-edits.json` as logoff does, and
+closes (the layout's opens the layout). Before any failure only the save
+action and `Cancel` are offered. Logoff cannot ask: the unsent edits stay, and
+their list (host, server path, local copy) is written to `unsent-edits.json`
+beside the copies, after any the run already listed; the next start says `1
+edit was not saved to the server` (or `<N> edits were not saved to the
+server`) with `Open Folder`, and deletes the list once shown. Edit copies older
+than a week are deleted at start,
 and closing the tab deletes each copy that still matches the server's file. An
 edit goes on after the tab reconnects: its next save goes to the new
 connection. The edit's line gives way when a pane's selection changes, and when
@@ -2626,7 +2678,9 @@ An unhandled UI, AppDomain or observed-task exception writes
 type, message and stack (inner exceptions included), **nothing else** — no
 session options, environment, command line or window text. A fatal exception
 then exits with code 3, with no dialog because the UI may be broken. An
-unobserved task is reported but does not end the app.
+unobserved task writes `%LOCALAPPDATA%\ssh\fault-<UTC stamp>.txt` in the same
+folder and does not end the app; the next start's notice reads crash reports
+only, and both kinds are removed after 30 days.
 
 The next start shows once, in the header bar,
 `the last session ended with an error · report in <path>` with action
