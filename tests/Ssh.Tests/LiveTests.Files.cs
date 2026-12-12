@@ -712,7 +712,10 @@ public sealed partial class LiveTests
                     queue.Finished += report => finished.TrySetResult(report);
                     _ = queue.Add([new CopyItem(CopyDirection.ToHere, remote, new FileEntry("big.bin", FileKind.File, 5000000, DateTime.UtcNow, false), target)]);
                     await started.Task.WaitAsync(TimeSpan.FromSeconds(30));
-                    RemoteRun($"truncate -s 10000000 '{remote}/big.bin'");
+                    // Below the 5 MB it started at, so the file shrinks and the
+                    // download meets the short read its name says (round 4's
+                    // vet, V34-7: K-20's smaller file had made this grow).
+                    RemoteRun($"truncate -s 2000000 '{remote}/big.bin'");
                     CopyReport report = await finished.Task.WaitAsync(TimeSpan.FromSeconds(60));
                     Assert.AreEqual(1, report.Failed.Count, report.Summary);
                     StringAssert.Contains(report.Failed[0].Reason, "it changed during the copy");
@@ -2049,19 +2052,12 @@ public sealed partial class LiveTests
                 {
                     var desk = new TestDesk(new LocalFiles(), files) { HereFolder = _directory, ServerFolder = remote };
                     var commands = new FileCommands(desk);
+                    long sentBefore = relay.ToUpstream;
                     Task run = commands.RunAsync("rm -r pack", 80, CancellationToken.None);
-                    var watch = Stopwatch.StartNew();
-                    while (watch.Elapsed < TimeSpan.FromSeconds(60))
-                    {
-                        // The app's own connection lists the folder, not a second
-                        // ssh per poll (vetting K-16).
-                        int left = (await files.ListAsync($"{remote}/pack")).Count;
-                        if (left <= 4980)
-                        {
-                            relay.Drop();
-                            break;
-                        }
-                    }
+                    // The drop waits for the removes the app itself has sent
+                    // (round 4's vet, V34-8).
+                    await RemovesSentAsync(relay, sentBefore, run, desk);
+                    relay.Drop();
 
                     await run.WaitAsync(TimeSpan.FromSeconds(60));
                     Assert.AreEqual("connection lost", desk.Printed.Trim(), "one line for the command");
@@ -2084,9 +2080,14 @@ public sealed partial class LiveTests
         RequireFixture();
         string remote = $"/tmp/shh-files-{Guid.NewGuid():N}";
         RemoteRun($"mkdir -p '{remote}/pack' && for i in $(seq 1 2000); do printf x > \"{remote}/pack/f$i\"; done");
+        // A paced link, so the removes cannot all be done before the stop lands
+        // (round 4's vet, V34-8).
+        await using var relay = new TcpRelay(ModernPort) { BytesPerSecond = 256 * 1024 };
         try
         {
-            (Session session, _) = await OpenShellAsync(ModernPort, KeyAuth("client_ed25519"));
+            string[] hostKey = File.ReadAllText(Path.Combine(OutDirectory, "host_ed25519.pub")).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            string knownHosts = NewKnownHostsPath($"[127.0.0.1]:{relay.Port} {hostKey[0]} {hostKey[1]}\n");
+            (Session session, _) = await OpenShellAsync(relay.Port, KeyAuth("client_ed25519"), knownHosts: knownHosts, host: "127.0.0.1");
             await using (session)
             {
                 RemoteFiles files = session.OpenFiles(out string? refusal) ?? throw new AssertFailedException(refusal ?? "no files");
@@ -2095,24 +2096,17 @@ public sealed partial class LiveTests
                     var desk = new TestDesk(new LocalFiles(), files) { HereFolder = _directory, ServerFolder = remote };
                     var commands = new FileCommands(desk);
                     using var stop = new CancellationTokenSource();
+                    long sentBefore = relay.ToUpstream;
                     Task run = commands.RunAsync("rm -r pack", 80, stop.Token);
-                    var watch = Stopwatch.StartNew();
-                    while (watch.Elapsed < TimeSpan.FromSeconds(60))
-                    {
-                        // The app's own connection lists the folder, not a second
-                        // ssh per poll (vetting K-16).
-                        int left = (await files.ListAsync($"{remote}/pack")).Count;
-                        if (left <= 1980)
-                        {
-                            stop.Cancel();
-                            break;
-                        }
-                    }
+                    await RemovesSentAsync(relay, sentBefore, run, desk);
+                    stop.Cancel();
 
                     await run.WaitAsync(TimeSpan.FromSeconds(60));
                     Assert.AreEqual(1, desk.Printed.Split("stopped").Length - 1, desk.Printed);
                     Assert.IsTrue(desk.ChangedCount >= 1, "the pane was read again");
-                    int remaining = int.Parse(RemoteRun($"ls -A '{remote}/pack' | wc -l").Trim(), System.Globalization.CultureInfo.InvariantCulture);
+                    string left = RemoteRun($"if [ -d '{remote}/pack' ]; then ls -A '{remote}/pack' | wc -l; else echo gone; fi").Trim();
+                    Assert.AreNotEqual("gone", left, "the pack folder is gone: the stop came after the last remove");
+                    int remaining = int.Parse(left, System.Globalization.CultureInfo.InvariantCulture);
                     Assert.IsTrue(remaining > 0, "files are left");
                 }
             }
@@ -2863,6 +2857,34 @@ public sealed partial class LiveTests
     [DllImport("ole32.dll")]
     private static extern void ReleaseStgMedium(ref STGMEDIUM medium);
 
+    /// <summary>
+    /// Waits until the app, running <c>rm -r pack</c> through <paramref name="relay"/>,
+    /// has sent its first removes: the bytes it sent since <paramref name="sentBefore"/>
+    /// pass what the folder's stat and listing take (a few KB for a few
+    /// thousand names) by about 250 removes of 110 bytes each. FileCommands
+    /// has no remove count of its own, so its own traffic is the count; no
+    /// second connection polls the server (vetting K-16, round 4's vet V34-8).
+    /// </summary>
+    private static async Task RemovesSentAsync(TcpRelay relay, long sentBefore, Task run, TestDesk desk)
+    {
+        const long RemovesStarted = 32 * 1024;
+        var watch = Stopwatch.StartNew();
+        while (relay.ToUpstream - sentBefore < RemovesStarted)
+        {
+            if (run.IsCompleted)
+            {
+                throw new AssertFailedException($"rm ended before it had sent its removes ({relay.ToUpstream - sentBefore} bytes): {desk.Printed}");
+            }
+
+            if (watch.Elapsed > TimeSpan.FromSeconds(60))
+            {
+                throw new AssertFailedException($"rm sent {relay.ToUpstream - sentBefore} bytes in 60 s: {desk.Printed}");
+            }
+
+            await Task.Delay(10);
+        }
+    }
+
     private static async Task<CopyReport> RunCopyAsync(CopyQueue queue, IReadOnlyList<CopyItem> items, TimeSpan timeout) =>
         await queue.Add(items).WaitAsync(timeout);
 
@@ -2871,22 +2893,14 @@ public sealed partial class LiveTests
     /// <summary>Runs one command on the fixture as <c>sshtest</c>, through a client of its own.</summary>
     private static string RemoteRun(string command, bool mayFail = false)
     {
-        // This SSH.NET build delivers an exec payload twice on one channel (a
-        // probe command that appends a line shows two appends per Execute, in
-        // two shells, with the first delivery's output dropped). The first
-        // delivery claims a guard directory and stops; the second runs the
-        // command, and its output and status are the ones Execute returns, so a
-        // command means what it says (vetting K-14; recorded in the round's
-        // report as a library defect, outside this round's files).
-        string guard = $"/tmp/shh-remote-guard-{Guid.NewGuid():N}";
-        string guarded = $"if mkdir '{guard}' 2>/dev/null; then exit 0; fi; {command}; rc=$?; rmdir '{guard}' 2>/dev/null; exit $rc";
-
         using var key = new PrivateKeyFile(KeyPath("client_ed25519"));
         using var client = new SshClient(TestHost, ModernPort, PasswordUser, key);
         client.Connect();
-        using SshCommand run = client.RunCommand(guarded);
-        // A command that never ends fails in 60 s instead of hanging the test
-        // (vetting K-9).
+        // CreateCommand, not RunCommand: RunCommand already executes, so a
+        // further Execute ran every command twice, the first time with no limit
+        // (round 4's vet, V12-9). A command that never ends fails in 60 s
+        // instead of hanging the test (vetting K-9).
+        using SshCommand run = client.CreateCommand(command);
         run.CommandTimeout = TimeSpan.FromSeconds(60);
         string output = run.Execute();
         // A command that failed is said so here, with its own error, instead of

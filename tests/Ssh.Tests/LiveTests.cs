@@ -270,50 +270,76 @@ public sealed partial class LiveTests
         (Session fresh, _) = await OpenShellAsync(ModernPort, PasswordAuth());
         try
         {
+            // The window is bracketed on this connection only: two global
+            // requests with names no other connection sends, one before the
+            // refusal and one after it. Its sshd child logs what it handles in
+            // order, so a channel the refusal opened is logged between the two,
+            // and the end mark in the log means the lines before it are there
+            // (vetting K-15; round 4's vet, V34-6). Another connection's lines
+            // on this shared log can only fall in the milliseconds between them.
+            string startMark = $"shh-k15-start-{Guid.NewGuid():N}";
+            string endMark = $"shh-k15-end-{Guid.NewGuid():N}";
             int logOffset = FixtureHost.ReadLog("modern.log").Length;
+            SendLogMarker(fresh, startMark);
             SetSharedUsers(fresh, 0);
             Session? refused = fresh.OpenSharedShell(120, 40, out string? gone);
             Assert.IsNull(refused, $"a shell opens after the last user left: {gone}");
             Assert.AreEqual("the connection is gone", gone, "the refusal");
+            SendLogMarker(fresh, endMark);
 
-            // A positive log marker after the refusal: a second, separate
-            // connection's Accepted line. The sshd that decided the refusal
-            // wrote anything it logged before that line, so the window ends
-            // there; the session lines themselves carry no client port or pid
-            // to filter by (vetting K-15).
-            int mark = FixtureHost.ReadLog("modern.log").Length;
-            (Session after, _) = await OpenShellAsync(ModernPort, KeyAuth("client_ed25519"));
-            try
+            string window = FixtureHost.ReadLog("modern.log")[logOffset..];
+            var wait = Stopwatch.StartNew();
+            while (!window.Contains(endMark, StringComparison.Ordinal) && wait.Elapsed < TimeSpan.FromSeconds(10))
             {
-                var wait = Stopwatch.StartNew();
-                while (wait.Elapsed < TimeSpan.FromSeconds(10) &&
-                       !FixtureHost.ReadLog("modern.log")[mark..].Contains("Accepted publickey", StringComparison.Ordinal))
-                {
-                    await Task.Delay(50);
-                }
-
-                string window = FixtureHost.ReadLog("modern.log")[logOffset..];
-                int end = window.IndexOf("Accepted publickey", StringComparison.Ordinal);
-                Assert.IsTrue(end >= 0, "the log caught up with a later connection:\n" + window);
-                string before = window[..end];
-
-                // A second shell on any connection logs this; the fresh one has
-                // only session 0 (vetting K-15).
-                Assert.IsFalse(
-                    before.Contains("session_new: session 1", StringComparison.Ordinal) ||
-                    before.Contains("session_input_channel_req: session 1 req shell", StringComparison.Ordinal),
-                    "the server opened a second session channel:\n" + before);
+                await Task.Delay(50);
+                window = FixtureHost.ReadLog("modern.log")[logOffset..];
             }
-            finally
-            {
-                await after.DisposeAsync();
-            }
+
+            int start = window.IndexOf(startMark, StringComparison.Ordinal);
+            int end = window.IndexOf(endMark, StringComparison.Ordinal);
+            Assert.IsTrue(end >= 0, "the connection's end mark reached the log:\n" + window);
+            Assert.IsTrue(start >= 0 && start < end, "the connection's start mark is logged before its end mark:\n" + window);
+            string between = window[start..end];
+
+            // Any session channel, a shell or not, logs these two lines.
+            Assert.IsFalse(
+                between.Contains("server_input_channel_open: ctype session", StringComparison.Ordinal) ||
+                between.Contains("session_new: session", StringComparison.Ordinal),
+                "the server opened a session channel on the refused connection:\n" + between);
         }
         finally
         {
             SetSharedUsers(fresh, 1);
             await fresh.DisposeAsync();
         }
+    }
+
+    /// <summary>
+    /// Sends an SSH global request named <paramref name="name"/>, wanting no
+    /// reply, on the session's own connection. sshd logs it at DEBUG1 as
+    /// "server_input_global_request: rtype NAME want_reply 0" in the order that
+    /// connection's messages came, so a unique name marks a place in the shared
+    /// log that belongs to this connection alone (round 4's vet, V34-6).
+    /// SSH.NET has no public call for it; its own message type is used.
+    /// </summary>
+    private static void SendLogMarker(Session session, string name)
+    {
+        object client = typeof(Session)
+            .GetField("_client", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .GetValue(session) ?? throw new AssertFailedException("the session has no connection");
+        object transport = typeof(Renci.SshNet.BaseClient)
+            .GetProperty("Session", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .GetValue(client) ?? throw new AssertFailedException("the connection has no transport");
+        object request = Activator.CreateInstance(
+            typeof(Renci.SshNet.Messages.Connection.GlobalRequestMessage),
+            BindingFlags.NonPublic | BindingFlags.Instance,
+            binder: null,
+            args: [Encoding.ASCII.GetBytes(name), false],
+            culture: CultureInfo.InvariantCulture)!;
+        typeof(Renci.SshNet.BaseClient).Assembly
+            .GetType("Renci.SshNet.ISession", throwOnError: true)!
+            .GetMethod("SendMessage")!
+            .Invoke(transport, [request]);
     }
 
     /// <summary>
@@ -2611,11 +2637,32 @@ public sealed partial class LiveTests
         Assert.IsNotNull(error);
         Assert.AreEqual("no common key exchange: server offers only diffie-hellman-group14-sha1", error.Message);
 
-        await Task.Delay(150);
-        string after = FixtureHost.ReadLog("legacy.log");
-        string appended = after.Length >= before.Length ? after[before.Length..] : after;
-        Assert.IsFalse(appended.Contains("userauth", StringComparison.OrdinalIgnoreCase), appended);
-        Assert.IsFalse(appended.Contains("Accepted", StringComparison.Ordinal), appended);
+        // The server's own kex failure is the end of this connection in its
+        // log: sshd logs it and drops the connection, so anything it logged
+        // about authentication would be before it. Wait for that line, not a
+        // fixed 150 ms (vetting K-15; round 4's vet, V34-12). SSH.NET sends its
+        // KEXINIT before it reads the server's, so the server always gets one
+        // to refuse.
+        const string KexRefused = "no matching key exchange method found";
+        string appended = string.Empty;
+        var wait = Stopwatch.StartNew();
+        while (wait.Elapsed < TimeSpan.FromSeconds(10))
+        {
+            string after = FixtureHost.ReadLog("legacy.log");
+            appended = after.Length >= before.Length ? after[before.Length..] : after;
+            if (appended.Contains(KexRefused, StringComparison.Ordinal))
+            {
+                break;
+            }
+
+            await Task.Delay(50);
+        }
+
+        int refusedAt = appended.IndexOf(KexRefused, StringComparison.Ordinal);
+        Assert.IsTrue(refusedAt >= 0, "the server logged its kex refusal:\n" + appended);
+        string upToRefusal = appended[..refusedAt];
+        Assert.IsFalse(upToRefusal.Contains("userauth", StringComparison.OrdinalIgnoreCase), upToRefusal);
+        Assert.IsFalse(upToRefusal.Contains("Accepted", StringComparison.Ordinal), upToRefusal);
     }
 
     [TestMethod]
