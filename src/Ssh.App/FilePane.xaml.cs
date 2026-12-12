@@ -23,6 +23,9 @@ public partial class FilePane : UserControl
     private int _generation;
     private string? _selectAfter;
     private FileRow? _cursor;
+
+    /// <summary>The cursor's index in <see cref="_rows"/>, kept so marking does not scan it (vetting G-10).</summary>
+    private int _cursorIndex = -1;
     private bool _syncing;
     private bool _focusing;
     private bool _marking;
@@ -261,6 +264,16 @@ public partial class FilePane : UserControl
 
         if (!_changed.IsEnabled)
         {
+            // While this tab copies into the folder, a growing part file is not
+            // worth a re-list every half second (vetting G-6).
+            TimeSpan interval = Owner is FileView view && view.CopyingInto(Folder)
+                ? TimeSpan.FromSeconds(2)
+                : TimeSpan.FromMilliseconds(500);
+            if (_changed.Interval != interval)
+            {
+                _changed.Interval = interval;
+            }
+
             _changed.Start();
         }
     });
@@ -342,15 +355,35 @@ public partial class FilePane : UserControl
         try
         {
             List.SelectedItems.Clear();
+            DateTime now = DateTime.Now;
             var rows = new List<FileRow>(entries.Count + 1);
             if (Side.Parent(Folder) is not null)
             {
-                rows.Add(new FileRow(new FileEntry("..", FileKind.Folder, 0, DateTime.MinValue, false), up: true, local: Side is LocalFiles));
+                rows.Add(new FileRow(new FileEntry("..", FileKind.Folder, 0, DateTime.MinValue, false), up: true, local: Side is LocalFiles, now));
+            }
+
+            // A row whose name and entry did not change is kept: a folder being
+            // written into re-lists its whole self, and every row used to be
+            // made again (vetting G-6). Only in the same folder, so the cursor
+            // never stays on a same-named row of another one (vetting R45-4), and
+            // only a row made today, as its date text depends on the day (vetting R45-5).
+            var was = new Dictionary<string, FileRow>(sameFolder ? _rows.Count : 0, StringComparer.Ordinal);
+            if (sameFolder)
+            {
+                foreach (FileRow row in _rows)
+                {
+                    if (!row.IsUp && row.BuiltOn == now.Date)
+                    {
+                        was[row.Entry.Name] = row;
+                    }
+                }
             }
 
             foreach (FileEntry entry in FileEntry.Sorted(entries, _sort, _descending))
             {
-                rows.Add(new FileRow(entry, up: false, local: Side is LocalFiles));
+                rows.Add(was.TryGetValue(entry.Name, out FileRow? kept) && kept.Entry == entry
+                    ? kept
+                    : new FileRow(entry, up: false, local: Side is LocalFiles, now));
             }
 
             _rows = rows;
@@ -385,6 +418,7 @@ public partial class FilePane : UserControl
             }
 
             _cursor ??= _rows.FirstOrDefault();
+            _cursorIndex = _cursor is null ? -1 : _rows.IndexOf(_cursor);
         }
         finally
         {
@@ -424,8 +458,9 @@ public partial class FilePane : UserControl
             return;
         }
 
-        // Focusing a row selects it and clears the marks; put the marks back.
-        HashSet<string> selected = SelectedNames();
+        // Focusing a row selects it and clears the marks; put back the rows
+        // that were selected, without walking the list (vetting G-10).
+        List<object> selected = [.. List.SelectedItems.OfType<FileRow>().Where(row => !row.IsUp)];
         _focusing = true;
         try
         {
@@ -439,7 +474,7 @@ public partial class FilePane : UserControl
         _syncing = true;
         try
         {
-            List.SelectRows(_rows.Where(row => !row.IsUp && selected.Contains(row.Entry.Name)));
+            List.SelectRows(selected);
         }
         finally
         {
@@ -550,6 +585,7 @@ public partial class FilePane : UserControl
         if (e.NewFocus is ListViewItem { DataContext: FileRow row })
         {
             _cursor = row;
+            _cursorIndex = _rows.IndexOf(row);
             Activated?.Invoke(this);
         }
     }
@@ -791,6 +827,7 @@ public partial class FilePane : UserControl
         }
 
         _cursor = row;
+        _cursorIndex = _rows.IndexOf(row);
     }
 
     /// <summary>A right press on a heading or the scroll bar is not a press on the empty list.</summary>
@@ -871,7 +908,7 @@ public partial class FilePane : UserControl
             return;
         }
 
-        int index = _cursor is null ? 0 : _rows.IndexOf(_cursor);
+        int index = _cursor is null ? 0 : IndexOfCursor();
         int target = key switch
         {
             Key.Up or Key.Left => Math.Max(0, index - 1),
@@ -883,8 +920,15 @@ public partial class FilePane : UserControl
             _ => index,
         };
         _cursor = _rows[target];
+        _cursorIndex = target;
         FocusCursor();
     }
+
+    /// <summary>The cursor's place, kept from the last move so marking does not scan every row (vetting G-10).</summary>
+    private int IndexOfCursor() =>
+        _cursorIndex >= 0 && _cursorIndex < _rows.Count && ReferenceEquals(_rows[_cursorIndex], _cursor)
+            ? _cursorIndex
+            : _rows.IndexOf(_cursor!);
 
     private void PathField_PreviewMouseDown(object sender, MouseButtonEventArgs e) => Activated?.Invoke(this);
 
@@ -927,10 +971,11 @@ public partial class FilePane : UserControl
                 List.SelectedItems.Remove(_cursor);
             }
 
-            int index = _rows.IndexOf(_cursor);
+            int index = IndexOfCursor();
             if (index + 1 < _rows.Count)
             {
                 _cursor = _rows[index + 1];
+                _cursorIndex = index + 1;
             }
         }
         finally
@@ -1022,10 +1067,11 @@ public partial class FilePane : UserControl
     /// <summary>One row: <c>..</c> or a file, with the words the columns show.</summary>
     public sealed class FileRow
     {
-        public FileRow(FileEntry entry, bool up, bool local)
+        public FileRow(FileEntry entry, bool up, bool local, DateTime now)
         {
             Entry = entry;
             IsUp = up;
+            BuiltOn = now.Date;
             Hidden = !up && entry.Hidden;
             string suffix = up ? string.Empty
                 : entry.Kind == FileKind.Folder ? (local ? "\\" : "/")
@@ -1035,11 +1081,8 @@ public partial class FilePane : UserControl
             SizeText = entry.Kind == FileKind.File ? FileText.Size(entry.Size) : string.Empty;
             bool dated = !up && entry.Changed != DateTime.MinValue;
             ChangedText = dated
-                ? FileText.Changed(entry.Changed.ToLocalTime(), DateTime.Now)
+                ? FileText.Changed(entry.Changed.ToLocalTime(), now)
                 : string.Empty;
-            ChangedFull = dated
-                ? entry.Changed.ToLocalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture)
-                : null;
             Permissions = up ? string.Empty : entry.Permissions;
             Owner = up ? string.Empty : entry.Owner;
             Group = up ? string.Empty : entry.Group;
@@ -1050,6 +1093,9 @@ public partial class FilePane : UserControl
 
         public bool IsUp { get; }
 
+        /// <summary>The day <see cref="ChangedText"/> was made for: "09:05" today is "3 dec" on another (vetting R45-5).</summary>
+        public DateTime BuiltOn { get; }
+
         public bool Hidden { get; }
 
         public string Display { get; }
@@ -1058,8 +1104,10 @@ public partial class FilePane : UserControl
 
         public string ChangedText { get; }
 
-        /// <summary>The whole changed time, for the column's tooltip.</summary>
-        public string? ChangedFull { get; }
+        /// <summary>The whole changed time, for the column's tooltip; made when it is asked for (vetting G-6).</summary>
+        public string? ChangedFull => IsUp || Entry.Changed == DateTime.MinValue
+            ? null
+            : Entry.Changed.ToLocalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture);
 
         /// <summary>A folder, or <c>..</c>: it is shown in <c>Acc</c>.</summary>
         public bool IsFolder { get; }

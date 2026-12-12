@@ -284,8 +284,11 @@ public static class SessionImport
         }
 
         string stem = name.Length > 55 ? name[..55] : name;
+        // Spans, not stem + " (" per pair: a big import compares thousands of
+        // candidates against thousands of saved names (vetting H-10).
         return candidate.Length > stem.Length + 3 &&
-            candidate.StartsWith(stem + " (", StringComparison.OrdinalIgnoreCase) &&
+            candidate.AsSpan(0, stem.Length).Equals(stem, StringComparison.OrdinalIgnoreCase) &&
+            candidate.AsSpan(stem.Length, 2).Equals(" (", StringComparison.Ordinal) &&
             candidate.EndsWith(')') &&
             int.TryParse(candidate.AsSpan(stem.Length + 2, candidate.Length - stem.Length - 3),
                 System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int number) &&

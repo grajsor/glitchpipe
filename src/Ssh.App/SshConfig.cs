@@ -206,7 +206,7 @@ public static class SshConfig
         int identityCount = 0;
         foreach (Block block in blocks)
         {
-            if (!Applies(block.Patterns, alias))
+            if (!Applies(block, alias))
             {
                 continue;
             }
@@ -563,25 +563,25 @@ public static class SshConfig
         return true;
     }
 
-    private static bool Applies(List<string> patterns, string alias)
+    private static bool Applies(Block block, string alias)
     {
-        if (patterns.Count == 0)
+        if (block.Patterns.Count == 0)
         {
             return true;
         }
 
         // As in ssh: a negated match excludes, and only a positive one includes.
         bool matched = false;
-        foreach (string pattern in patterns)
+        foreach (string pattern in block.Patterns)
         {
             if (pattern.StartsWith('!'))
             {
-                if (Wildcard(pattern[1..], alias))
+                if (block.Matches(pattern[1..], alias))
                 {
                     return false;
                 }
             }
-            else if (Wildcard(pattern, alias))
+            else if (block.Matches(pattern, alias))
             {
                 matched = true;
             }
@@ -825,8 +825,35 @@ public static class SshConfig
 
     private sealed class Block(List<string> patterns)
     {
+        private readonly Dictionary<string, (bool Plain, Regex? Pattern)> _matchers = new(StringComparer.Ordinal);
+
         public List<string> Patterns { get; } = patterns;
 
         public List<(string Key, string Value)> Directives { get; } = [];
+
+        /// <summary>
+        /// One pattern against one alias: a pattern without <c>*</c> or <c>?</c>
+        /// is a plain case-insensitive compare, the others are compiled once
+        /// per block (vetting E-2). A big config otherwise builds a regex for
+        /// every pattern of every block for every alias.
+        /// </summary>
+        public bool Matches(string pattern, string value)
+        {
+            if (!_matchers.TryGetValue(pattern, out (bool Plain, Regex? Pattern) matcher))
+            {
+                matcher = pattern.IndexOfAny(['*', '?']) < 0
+                    ? (true, null)
+                    : (false, new Regex(
+                        "^" + Regex.Escape(pattern)
+                            .Replace("\\*", ".*", StringComparison.Ordinal)
+                            .Replace("\\?", ".", StringComparison.Ordinal) + "$",
+                        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking));
+                _matchers[pattern] = matcher;
+            }
+
+            return matcher.Plain
+                ? string.Equals(pattern, value, StringComparison.OrdinalIgnoreCase)
+                : matcher.Pattern!.IsMatch(value);
+        }
     }
 }

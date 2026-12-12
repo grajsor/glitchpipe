@@ -130,9 +130,12 @@ public partial class MainWindow : Window, ITabDragSink
         _drawerContent.EditRequested += EditSaved;
         _drawerContent.SessionsChanged += () =>
         {
+            // One read for every tab: the drawer read the file for its own
+            // reload, and the shared reader hands the same parse on (H-1).
+            SavedSessionLoadResult current = SavedSessionStore.Shared.Read();
             foreach (SessionView tab in Tabs.OfType<SessionView>())
             {
-                tab.RefreshColour();
+                tab.RefreshColour(current);
             }
         };
         _drawerContent.NewSessionRequested += NewSessionHere;
@@ -3907,12 +3910,12 @@ public partial class MainWindow : Window, ITabDragSink
         else
         {
             content = new SettingsPage();
-            content.Saved += () =>
+            content.Saved += (before, after) =>
             {
                 ShowKeys();
                 foreach (IAppTab tab in Tabs)
                 {
-                    tab.SettingsChanged();
+                    tab.SettingsChanged(before, after);
                 }
 
                 RequestStripLayout();

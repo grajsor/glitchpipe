@@ -32,6 +32,23 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     private bool _readingRow;
     private readonly List<ServerDrag> _drags = [];
     private FileWork _work = FileWork.Copy;
+
+    /// <summary>The folder the running copy downloads into, when it downloads into this PC (vetting G-6).</summary>
+    private string? _copyTargetFolder;
+
+    /// <summary>True while this tab's copy writes into <paramref name="folder"/>.</summary>
+    public bool CopyingInto(string folder) =>
+        _copying && _copyTargetFolder is { } target && string.Equals(target, folder, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>A folder of small files reports thousands of times a second; the line is redrawn at most ten (vetting F-2).</summary>
+    private static readonly TimeSpan ProgressPaintInterval = TimeSpan.FromMilliseconds(100);
+
+    private DateTime _lastProgressPaint;
+
+    /// <summary>The last report the paint gate held back; painted when its 100 ms end, so a finished file shows 100 % (vetting R3-8).</summary>
+    private CopyProgress? _heldProgress;
+
+    private DispatcherTimer? _heldPaint;
     private int _asks;
     private TaskCompletionSource _active = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private volatile bool _isActive;
@@ -398,10 +415,13 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         }
     }
 
-    public void SettingsChanged()
+    public void SettingsChanged(AppSettings before, AppSettings after)
     {
-        Console.SettingsChanged();
-        ShowKeys();
+        Console.SettingsChanged(before, after);
+        if (!before.Keys.Equals(after.Keys))
+        {
+            ShowKeys();
+        }
     }
 
     /// <summary>The key row names each command's key, as the Keyboard page has it (PLAN.md 5); a command with no key, just its name.</summary>
@@ -442,6 +462,8 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
         _disposed = true;
         _watch.Stop();
+        _heldPaint?.Stop();
+        _heldProgress = null;
         LocalPane.StopWatching();
         Console.Close();
         ServerDrag[] drags = [.. _drags];
@@ -498,7 +520,18 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         return _queue;
     }
 
-    private void OnQueueProgress(CopyProgress progress) => Dispatcher.InvokeAsync(() => OnProgress(progress));
+    private void OnQueueProgress(CopyProgress progress)
+    {
+        // The queue already posts on the UI thread's context: running it here
+        // saves a second dispatcher operation per report (vetting F-2).
+        if (Dispatcher.CheckAccess())
+        {
+            OnProgress(progress);
+            return;
+        }
+
+        _ = Dispatcher.InvokeAsync(() => OnProgress(progress));
+    }
 
     private void OnQueueFinished(CopyReport report) => Dispatcher.InvokeAsync(() => OnFinished(report));
 
@@ -638,6 +671,9 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             return;
         }
 
+        // The folder a download goes into: its pane re-lists less often while
+        // the file grows (vetting G-6).
+        _copyTargetFolder = items[0].Direction == CopyDirection.ToHere ? items[0].ToFolder : null;
         _work = work;
         _copying = true;
         RaiseCopyState();
@@ -858,6 +894,46 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             RaiseCopyState();
         }
 
+        // The reports of a small-file batch come thousands a second and the
+        // text can change at most a few score times visibly; the summary is the
+        // last word (vetting F-2). A report held back is painted when the
+        // interval ends, unless a newer one came (vetting R3-8).
+        DateTime now = DateTime.UtcNow;
+        TimeSpan since = now - _lastProgressPaint;
+        if (since < ProgressPaintInterval)
+        {
+            _heldProgress = progress;
+            _heldPaint ??= NewHeldPaint();
+            if (!_heldPaint.IsEnabled)
+            {
+                _heldPaint.Interval = ProgressPaintInterval - since;
+                _heldPaint.Start();
+            }
+
+            return;
+        }
+
+        PaintProgress(progress, now);
+    }
+
+    private DispatcherTimer NewHeldPaint()
+    {
+        var timer = new DispatcherTimer(DispatcherPriority.Normal, Dispatcher);
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            if (_heldProgress is { } held && !_disposed)
+            {
+                PaintProgress(held, DateTime.UtcNow);
+            }
+        };
+        return timer;
+    }
+
+    private void PaintProgress(CopyProgress progress, DateTime now)
+    {
+        _heldProgress = null;
+        _lastProgressPaint = now;
         ProgressRow.Visibility = Visibility.Visible;
         StopButton.Visibility = Visibility.Visible;
         if (progress.Work == FileWork.Delete)
@@ -931,9 +1007,23 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         RaiseCopyState();
     }
 
-    /// <summary>A drag's skipped names, unless the queue is working and has its own words.</summary>
+    /// <summary>
+    /// A drag's skipped names, unless the queue is working and has its own
+    /// words. A drag over the cap copied nothing: the status line says so in
+    /// Bad, whatever the queue is doing (vetting R45-8).
+    /// </summary>
     private void ShowDragReport(ServerDrag drag)
     {
+        if (drag.CappedName is { } capped)
+        {
+            ShowStatus(
+                string.Create(
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    $"{FileWords.Visible(capped)}: over {ServerDrag.MaxDragItems:N0} files · too many to drag out · nothing was copied"),
+                "Bad");
+            return;
+        }
+
         if (_queue?.IsRunning == true)
         {
             return;
@@ -960,7 +1050,15 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             return;
         }
 
+        // The summary is the last word: a report still held back is not painted over it.
+        _heldProgress = null;
+        _heldPaint?.Stop();
         _copying = _queue?.IsRunning == true;
+        if (!_copying)
+        {
+            _copyTargetFolder = null;
+        }
+
         RaiseCopyState();
         StopButton.Visibility = _copying ? Visibility.Visible : Visibility.Collapsed;
         ProgressRow.Visibility = Visibility.Visible;
@@ -1181,8 +1279,19 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
         if (_disposed)
         {
-            // The tab closed during the open: nothing may be shown from it.
-            source.Dispose();
+            // The tab closed during the open: nothing may be shown from it. Its
+            // close waits for the server, so not on the window's thread (vetting G-4).
+            _ = Task.Run(() =>
+            {
+                try
+                {
+                    source.Dispose();
+                }
+                catch (Exception ex) when (ex is Renci.SshNet.Common.SshException or ObjectDisposedException or IOException)
+                {
+                    // A source the connection left behind is already gone.
+                }
+            });
             return;
         }
 

@@ -964,6 +964,27 @@
         </Setter>
     </Style>
 
+    <!-- The Settings font lists hold every installed family: a virtualizing
+         panel builds only the rows on screen (vetting J-9). It measures only
+         those rows, so the list is as wide as the closed combo, a long name
+         trimmed, and the drop-down keeps one width as it scrolls (vetting R126-6). -->
+    <Style x:Key="FontCombo" TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
+        <Setter Property="ItemsPanel">
+            <Setter.Value>
+                <ItemsPanelTemplate>
+                    <VirtualizingStackPanel Width="{Binding ActualWidth, RelativeSource={RelativeSource AncestorType=ComboBox}}" />
+                </ItemsPanelTemplate>
+            </Setter.Value>
+        </Setter>
+        <Setter Property="ItemTemplate">
+            <Setter.Value>
+                <DataTemplate>
+                    <TextBlock Text="{Binding}" TextTrimming="CharacterEllipsis" />
+                </DataTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- ===================== 7.4 checkbox ===================== -->
     <Style TargetType="CheckBox">
         <Setter Property="Foreground" Value="{StaticResource Dim}" />

@@ -33,25 +33,48 @@ internal static class RemoteDelete
                 return;
             }
 
-            var children = new List<(string Path, string Name, bool Folder, bool Link)>();
+            var children = new List<Child>();
             await foreach (ISftpFile child in channel.ListDirectoryAsync(path, stop).ConfigureAwait(false))
             {
                 if (child.Name is not ("." or ".."))
                 {
-                    children.Add((Join(path, child.Name), child.Name, child.IsDirectory, child.IsSymbolicLink));
+                    children.Add(new Child(Join(path, child.Name), child.Name, child.IsDirectory && !child.IsSymbolicLink));
                 }
             }
 
-            foreach (var child in children)
+            // In the listing's order, as before: a run of plain files goes up to
+            // CopyQueue.Lanes at a time (each is one round trip, vetting F-5), a
+            // folder waits for the run before it and is walked depth first, and
+            // failures are reported in the listing's order (vetting R3-9).
+            int at = 0;
+            while (at < children.Count)
             {
                 stop.ThrowIfCancellationRequested();
-                await RunAsync(channel, child.Path, child.Name, child.Folder && !child.Link, gone, failed, stop).ConfigureAwait(false);
+                if (children[at].Folder)
+                {
+                    await RunAsync(channel, children[at].Path, children[at].Name, folder: true, gone, failed, stop).ConfigureAwait(false);
+                    at++;
+                    continue;
+                }
+
+                int end = at;
+                while (end < children.Count && !children[end].Folder)
+                {
+                    end++;
+                }
+
+                await DeleteFilesAsync(channel, children, at, end, gone, failed, stop).ConfigureAwait(false);
+                at = end;
             }
 
             stop.ThrowIfCancellationRequested();
             await channel.DeleteDirectoryAsync(path, stop).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
         {
             if (gone(ex))
             {
@@ -61,6 +84,63 @@ internal static class RemoteDelete
             failed(name, ex);
         }
     }
+
+    /// <summary>
+    /// Deletes the plain files <paramref name="from"/> to <paramref name="to"/>
+    /// with up to <see cref="CopyQueue.Lanes"/> workers over one index, then
+    /// reports their failures in order.
+    /// </summary>
+    private static async Task DeleteFilesAsync(
+        SftpClient channel,
+        List<Child> children,
+        int from,
+        int to,
+        Func<Exception, bool> gone,
+        Action<string, Exception> failed,
+        CancellationToken stop)
+    {
+        var failures = new Exception?[to - from];
+        int next = from - 1;
+        int quit = 0;
+        async Task WorkAsync()
+        {
+            int i;
+            while (Volatile.Read(ref quit) == 0 && (i = Interlocked.Increment(ref next)) < to)
+            {
+                try
+                {
+                    await channel.DeleteFileAsync(children[i].Path, stop).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException && !gone(ex))
+                {
+                    failures[i - from] = ex;
+                }
+                catch
+                {
+                    Volatile.Write(ref quit, 1);
+                    throw;
+                }
+            }
+        }
+
+        int workers = Math.Min(CopyQueue.Lanes, to - from);
+        var running = new Task[workers];
+        for (int w = 0; w < workers; w++)
+        {
+            running[w] = WorkAsync();
+        }
+
+        await Task.WhenAll(running).ConfigureAwait(false);
+        for (int i = 0; i < failures.Length; i++)
+        {
+            if (failures[i] is { } ex)
+            {
+                failed(children[from + i].Name, ex);
+            }
+        }
+    }
+
+    private readonly record struct Child(string Path, string Name, bool Folder);
 
     private static string Join(string folder, string name) => folder == "/" ? "/" + name : folder + "/" + name;
 }

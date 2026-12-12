@@ -474,7 +474,17 @@ public sealed class LineEditor(Action<string> show)
         string line = _line.ToString();
         int available = Math.Max(1, _columns - prompt.Length);
         int start = WindowStart(line, available);
-        string visible = line[start..];
+
+        // Only the columns that fit are sent: with a long pasted line the rest
+        // of it used to be drawn off screen on every key (vetting I-7). The cut
+        // counts grapheme clusters, not UTF-16 units: an accent made of two
+        // units, or a surrogate pair, is one column, and each cluster takes at
+        // least one, so the row is never short (vetting R45-9).
+        int[] boundaries = Boundaries(line);
+        int last = FirstAtOrAfter(boundaries, start) + available;
+        int end = last < boundaries.Length ? Math.Max(start, boundaries[last]) : line.Length;
+
+        string visible = line[start..end];
         int before = Math.Clamp(_cursor - start, 0, visible.Length);
 
         var builder = new StringBuilder(visible.Length * 2 + prompt.Length * 2 + 24);
@@ -504,50 +514,76 @@ public sealed class LineEditor(Action<string> show)
         return snapped <= _cursor ? snapped : start;
     }
 
-    private static int PreviousBoundary(string text, int index)
+    /// <summary>The line whose boundaries <see cref="_boundaries"/> holds.</summary>
+    private string? _boundariesFor;
+
+    private int[] _boundaries = [0];
+
+    /// <summary>
+    /// The line's grapheme boundaries, parsed once per line and searched: every
+    /// arrow, Backspace and Delete used to parse the whole line, twice
+    /// (vetting I-7).
+    /// </summary>
+    private int[] Boundaries(string text)
+    {
+        if (_boundariesFor is null || !string.Equals(_boundariesFor, text, StringComparison.Ordinal))
+        {
+            _boundariesFor = text;
+            _boundaries = text.Length == 0 ? [0] : StringInfo.ParseCombiningCharacters(text);
+        }
+
+        return _boundaries;
+    }
+
+    /// <summary>The index in <paramref name="boundaries"/> of the first boundary at or after <paramref name="index"/>.</summary>
+    private static int FirstAtOrAfter(int[] boundaries, int index)
+    {
+        int low = 0;
+        int high = boundaries.Length;
+        while (low < high)
+        {
+            int middle = (low + high) / 2;
+            if (boundaries[middle] < index)
+            {
+                low = middle + 1;
+            }
+            else
+            {
+                high = middle;
+            }
+        }
+
+        return low;
+    }
+
+    private int PreviousBoundary(string text, int index)
     {
         if (index <= 0)
         {
             return 0;
         }
 
-        int previous = 0;
-        foreach (int start in StringInfo.ParseCombiningCharacters(text))
-        {
-            if (start >= index)
-            {
-                break;
-            }
-
-            previous = start;
-        }
-
-        return previous;
+        int[] boundaries = Boundaries(text);
+        int at = FirstAtOrAfter(boundaries, index);
+        return at == 0 ? 0 : boundaries[at - 1];
     }
 
-    private static int NextBoundary(string text, int index)
+    private int NextBoundary(string text, int index)
     {
-        foreach (int start in StringInfo.ParseCombiningCharacters(text))
+        int[] boundaries = Boundaries(text);
+        int at = FirstAtOrAfter(boundaries, index);
+        if (at < boundaries.Length && boundaries[at] == index)
         {
-            if (start > index)
-            {
-                return start;
-            }
+            at++;
         }
 
-        return text.Length;
+        return at < boundaries.Length ? boundaries[at] : text.Length;
     }
 
-    private static int BoundaryAtOrAfter(string text, int index)
+    private int BoundaryAtOrAfter(string text, int index)
     {
-        foreach (int start in StringInfo.ParseCombiningCharacters(text))
-        {
-            if (start >= index)
-            {
-                return start;
-            }
-        }
-
-        return text.Length;
+        int[] boundaries = Boundaries(text);
+        int at = FirstAtOrAfter(boundaries, index);
+        return at < boundaries.Length ? boundaries[at] : text.Length;
     }
 }

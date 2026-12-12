@@ -134,7 +134,10 @@ public sealed class TabStripDrag
         }
 
         double offset = e.GetPosition(_strip).X - _start.X;
-        DragTrace.Write($"tab move offset={offset:0.0} left={Mouse.LeftButton} captured={Mouse.Captured}");
+        if (DragTrace.On)
+        {
+            DragTrace.Write($"tab move offset={offset:0.0} left={Mouse.LeftButton} captured={Mouse.Captured}");
+        }
         if (!_dragging)
         {
             Point moved = e.GetPosition(_strip);

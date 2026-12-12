@@ -18,7 +18,14 @@ namespace Ssh.App;
 /// </summary>
 public partial class SessionDrawer : UserControl
 {
+    /// <summary>
+    /// The drawer's own store: the stamp its writes check is the one its rows
+    /// were read under, so a change outside the app is refused, whoever else
+    /// read the file meanwhile (V19, vetting R126-3). Tabs and the jump list read
+    /// <see cref="SavedSessionStore.Shared"/>.
+    /// </summary>
     private readonly SavedSessionStore _store = new();
+    private SavedSessionLoadResult? _announcedResult;
     private readonly HashSet<string> _collapsed = new(StringComparer.OrdinalIgnoreCase);
     private readonly SessionRowDrag _drag;
     private IReadOnlyList<SavedSession> _sessions = [];
@@ -110,7 +117,7 @@ public partial class SessionDrawer : UserControl
         ClearLayoutLine();
         HideLayoutNameField();
         LoadLayouts();
-        SavedSessionLoadResult result = _store.Load();
+        SavedSessionLoadResult result = _store.LoadIfChanged();
         _sessions = result.Sessions;
         _error = result.Error;
         ShowRows(selectFirst: true);
@@ -128,8 +135,14 @@ public partial class SessionDrawer : UserControl
         }
 
         // Whatever changed the file (a move, a rename, a delete, a colour):
-        // the open tabs take their colour again.
-        AnnounceSessionsChanged();
+        // the open tabs take their colour again. LoadIfChanged hands back the
+        // same read while the file is unchanged, so a drawer open that changed
+        // nothing tells no tab to read it again (vetting H-1).
+        if (!ReferenceEquals(result, _announcedResult))
+        {
+            _announcedResult = result;
+            AnnounceSessionsChanged();
+        }
     }
 
     /// <summary>A sheet or an action left a line for the drawer's message line.</summary>

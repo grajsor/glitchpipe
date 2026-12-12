@@ -38,6 +38,9 @@ public sealed class Overlay
     private readonly OverlayKind _kind;
     private readonly Popup _popup;
     private IntPtr _popupHandle;
+
+    /// <summary>The popup window <see cref="StayAboveMain"/> has run for in this opening (vetting C-5, R126-5).</summary>
+    private IntPtr _fixedUpHandle;
     private bool _open;
     private bool _hiddenWhileMinimized;
     private int _generation;
@@ -145,6 +148,7 @@ public sealed class Overlay
         }
 
         _content.LayoutUpdated += OnPopupLayout;
+        _fixedUpHandle = IntPtr.Zero;
         Place();
         _popup.IsOpen = true;
         _window.LocationChanged += OnWindowMoved;
@@ -221,6 +225,7 @@ public sealed class Overlay
         _hiddenWhileMinimized = false;
         _content.LayoutUpdated -= OnPopupLayout;
         _popupHandle = IntPtr.Zero;
+        _fixedUpHandle = IntPtr.Zero;
         int generation = ++_generation;
         if (slide && _kind == OverlayKind.Drawer && SystemParameters.ClientAreaAnimation && _popup.IsOpen)
         {
@@ -292,14 +297,24 @@ public sealed class Overlay
 
     private void OnPopupLayout(object? sender, EventArgs e)
     {
-        if (_open)
+        if (!_open)
         {
-            _popupHandle = PresentationSource.FromVisual(_content) is HwndSource source ? source.Handle : IntPtr.Zero;
-            if (_popupHandle != IntPtr.Zero)
-            {
-                StayAboveMain(_popupHandle, new WindowInteropHelper(_window).Handle);
-            }
+            return;
         }
+
+        IntPtr handle = PresentationSource.FromVisual(_content) is HwndSource source ? source.Handle : IntPtr.Zero;
+        if (handle == IntPtr.Zero || handle == _fixedUpHandle)
+        {
+            // The handle did not change: the popup is above the main window
+            // already, so every layout pass does not need the Win32 calls
+            // (vetting C-5). A press may have filled _popupHandle before the
+            // first layout, so this has its own field (vetting R126-5).
+            return;
+        }
+
+        _popupHandle = handle;
+        _fixedUpHandle = handle;
+        StayAboveMain(handle, new WindowInteropHelper(_window).Handle);
     }
 
     /// <summary>
@@ -325,7 +340,10 @@ public sealed class Overlay
         // this one. Without the owner the popup falls behind the main window.
         _ = SetWindowLongPtr(hwnd, GwlpHwndParent, main);
         _ = SetWindowPos(hwnd, HwndNotTopmost, 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpNoActivate | SwpNoOwnerZOrder);
-        TraceOverlay($"popup 0x{hwnd:X} owner 0x{main:X}, topmost={(style & WsExTopmost) != 0}, prev=0x{GetWindow(hwnd, 3):X}");
+        if (OverlayTraceOn)
+        {
+            TraceOverlay($"popup 0x{hwnd:X} owner 0x{main:X}, topmost={(style & WsExTopmost) != 0}, prev=0x{GetWindow(hwnd, 3):X}");
+        }
     }
 
     /// <summary>
@@ -439,6 +457,9 @@ public sealed class Overlay
 
     private static readonly string? OverlayTracePath =
         Environment.GetEnvironmentVariable("SSH_PRESS_TRACE") is { Length: > 0 } path ? path : null;
+
+    /// <summary>Tracing is on: a hot path checks this before building its line (vetting C-5).</summary>
+    private static bool OverlayTraceOn => OverlayTracePath is not null;
 
     private static void TraceOverlay(string what)
     {
@@ -633,8 +654,11 @@ public sealed class Overlay
 
         if (_kind == OverlayKind.Sheet)
         {
+            // The restored popup is a new window: it is fixed up again.
             _hiddenWhileMinimized = true;
             _popup.IsOpen = false;
+            _fixedUpHandle = IntPtr.Zero;
+            _popupHandle = IntPtr.Zero;
             return;
         }
 

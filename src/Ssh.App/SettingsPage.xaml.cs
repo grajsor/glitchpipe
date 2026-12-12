@@ -38,6 +38,12 @@ public partial class SettingsPage : UserControl
     /// <summary>The Keyboard page's index in the category list.</summary>
     private const int KeyboardPage = 5;
 
+    /// <summary>The three font lists are filled once (vetting J-9).</summary>
+    private bool _fontsFilled;
+
+    /// <summary>The family each font list holds only because it was the setting and is not installed here (vetting R126-7).</summary>
+    private readonly Dictionary<ComboBox, string> _notInstalled = [];
+
     /// <summary>The Commands page's index in the category list.</summary>
     public const int CommandsPage = 6;
 
@@ -91,7 +97,7 @@ public partial class SettingsPage : UserControl
     private bool _fitting;
 
     /// <summary>Raised after a save, so open tabs pick up a new default terminal font.</summary>
-    public event Action? Saved;
+    public event Action<AppSettings, AppSettings>? Saved;
 
     public event Action? CloseRequested;
 
@@ -179,14 +185,28 @@ public partial class SettingsPage : UserControl
     /// <summary>Fills every control from <paramref name="settings"/>, saved or not.</summary>
     private void FillForm(AppSettings settings)
     {
-        Fill(InterfaceFontCombo, settings.InterfaceFont);
-        Fill(TerminalFontCombo, settings.TerminalFont);
+        // The installed families do not change in a run: the three font lists
+        // are built on the first open and only their selection changes after
+        // that (vetting J-9).
+        if (!_fontsFilled)
+        {
+            _fontsFilled = true;
+            Fill(InterfaceFontCombo, settings.InterfaceFont);
+            Fill(TerminalFontCombo, settings.TerminalFont);
+            Fill(TabFontCombo, settings.TabFont, InstalledFonts.All);
+        }
+        else
+        {
+            SelectFont(InterfaceFontCombo, settings.InterfaceFont);
+            SelectFont(TerminalFontCombo, settings.TerminalFont);
+            SelectFont(TabFontCombo, settings.TabFont);
+        }
+
         TabTitleCombo.SelectedIndex = (int)settings.TabTitle;
         ColorSchemeCombo.SelectedIndex = (int)settings.ColorScheme;
         BellCombo.SelectedIndex = (int)settings.Bell;
         BellToneField.Text = settings.BellToneHertz.ToString(CultureInfo.InvariantCulture);
         BellLengthField.Text = settings.BellToneMilliseconds.ToString(CultureInfo.InvariantCulture);
-        Fill(TabFontCombo, settings.TabFont, InstalledFonts.All);
         TabFontWidthCombo.SelectedIndex = (int)settings.TabFontWidth;
         ShowTabFontWidths();
         CursorShapeCombo.SelectedIndex = (int)settings.CursorShape;
@@ -251,9 +271,26 @@ public partial class SettingsPage : UserControl
         }
     }
 
-    private static void Fill(ComboBox combo, string selected) => Fill(combo, selected, MonospaceFonts.All);
+    private void Fill(ComboBox combo, string selected) => Fill(combo, selected, MonospaceFonts.All);
 
-    private static void Fill(ComboBox combo, string selected, IReadOnlyList<string> families)
+    /// <summary>
+    /// Selects a family from a list this page has filled already, adding it when
+    /// it is new (vetting J-9). A family added earlier only because it was the
+    /// setting goes once another is selected, as when every open refilled the list.
+    /// </summary>
+    private void SelectFont(ComboBox combo, string family)
+    {
+        if (_notInstalled.TryGetValue(combo, out string? earlier) && !string.Equals(earlier, family, StringComparison.Ordinal))
+        {
+            _ = _notInstalled.Remove(combo);
+            combo.Items.Remove(earlier);
+        }
+
+        AddIfMissing(combo, family);
+        combo.SelectedItem = family;
+    }
+
+    private void Fill(ComboBox combo, string selected, IReadOnlyList<string> families)
     {
         combo.Items.Clear();
         foreach (string family in families)
@@ -261,12 +298,18 @@ public partial class SettingsPage : UserControl
             combo.Items.Add(family);
         }
 
-        if (!combo.Items.Contains(selected))
-        {
-            combo.Items.Insert(0, selected); // not installed here: kept, Theme.xaml's fallbacks apply
-        }
-
+        _notInstalled.Remove(combo);
+        AddIfMissing(combo, selected);
         combo.SelectedItem = selected;
+    }
+
+    private void AddIfMissing(ComboBox combo, string family)
+    {
+        if (!combo.Items.Contains(family))
+        {
+            combo.Items.Insert(0, family); // not installed here: kept, Theme.xaml's fallbacks apply
+            _notInstalled[combo] = family;
+        }
     }
 
     private void Apply_Click(object sender, RoutedEventArgs e) => Apply();
@@ -320,6 +363,10 @@ public partial class SettingsPage : UserControl
     /// </summary>
     private bool Apply()
     {
+        // The settings in force before this save: tabs re-apply only what this
+        // save changed (vetting J-4).
+        AppSettings before = AppSettings.Current;
+
         // A key's problem is said as the page says it, on the Keyboard page.
         if (KeyMap.FirstProblem(ChangedKeys()) is { } keyProblem)
         {
@@ -409,7 +456,10 @@ public partial class SettingsPage : UserControl
         bool written;
         try
         {
-            written = AppSettings.Save(settings);
+            // The form owns every value but the save offer's Never list, which
+            // a tab may have changed since this page read Current (vetting R126-4).
+            AppSettings form = settings;
+            written = AppSettings.Update(latest => form with { NeverOfferSave = latest.NeverOfferSave }, out settings);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -417,9 +467,20 @@ public partial class SettingsPage : UserControl
             return false;
         }
 
-        settings.ApplyInterfaceFont();
-        settings.ApplyTabFont();
-        Saved?.Invoke();
+        // A font that did not change does not rebuild the app-wide resources
+        // (vetting J-3).
+        if (!string.Equals(before.InterfaceFont, settings.InterfaceFont, StringComparison.Ordinal))
+        {
+            settings.ApplyInterfaceFont();
+        }
+
+        if (!string.Equals(before.TabFont, settings.TabFont, StringComparison.Ordinal) ||
+            before.TabFontWidth != settings.TabFontWidth)
+        {
+            settings.ApplyTabFont();
+        }
+
+        Saved?.Invoke(before, settings);
 
         // The settings are applied before the sessions write, so a write that
         // fails leaves them in force and only keeps the dialog open. The

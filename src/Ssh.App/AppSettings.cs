@@ -428,22 +428,43 @@ public sealed record AppSettings
         }
     }
 
+    /// <summary>One settings write at a time, its read of <see cref="Current"/> included (vetting R126-4).</summary>
+    private static readonly object WriteGate = new();
+
     /// <summary>Writes the settings; false when this run's file could not be read, so nothing was written.</summary>
     public static bool Save(AppSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        if (_readFailed && File.Exists(FilePath))
+        lock (WriteGate)
         {
-            // Writing the defaults over the file that could not be read would
-            // lose it, with no copy if the copy failed too (vetting J-8). The
-            // new settings still apply in memory until the app closes (T67-2).
-            Current = settings;
-            return false;
-        }
+            if (_readFailed && File.Exists(FilePath))
+            {
+                // Writing the defaults over the file that could not be read would
+                // lose it, with no copy if the copy failed too (vetting J-8). The
+                // new settings still apply in memory until the app closes (T67-2).
+                Current = settings;
+                return false;
+            }
 
-        SafeFile.WriteAllText(FilePath, JsonSerializer.Serialize(settings, JsonOptions));
-        Current = settings;
-        return true;
+            SafeFile.WriteAllText(FilePath, JsonSerializer.Serialize(settings, JsonOptions));
+            Current = settings;
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Changes <see cref="Current"/> and writes it as one locked step, so two
+    /// writers from any thread never drop each other's change (vetting R126-4).
+    /// The result is <see cref="Save"/>'s.
+    /// </summary>
+    public static bool Update(Func<AppSettings, AppSettings> change, out AppSettings saved)
+    {
+        ArgumentNullException.ThrowIfNull(change);
+        lock (WriteGate)
+        {
+            saved = change(Current);
+            return Save(saved);
+        }
     }
 
     /// <summary>True when this Credential Manager target's save offer is marked never (case-insensitive).</summary>

@@ -317,6 +317,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private string _titleHost = string.Empty;
     private string _titleName = string.Empty;
     private SessionLog? _log;
+
+    /// <summary>Which log start is current; a stale one closes what it opened (vetting I-5).</summary>
+    private int _logGeneration;
+
+    /// <summary>The generation of the log being opened off the window's thread; 0 when none (vetting R45-2).</summary>
+    private int _logOpening;
+
+    /// <summary>1 while a bell item is queued for this tab (vetting I-6).</summary>
+    private int _bellPending;
     private string _logFailure = string.Empty;
 
     /// <summary>The server tried to set the clipboard on this connection and was refused (PLAN.md 6).</summary>
@@ -687,7 +696,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return error;
         }
 
-        SetLinkedSession(linked with { Forwards = text });
+        // Saving forwards does not change the colour: the pill keeps what it shows (vetting R126-2).
+        SetLinkedSession(linked with { Forwards = text }, _colourName);
         RecordChanged?.Invoke();
         _forwardsBaseline = text;
         _forwardsBaselineSet = true;
@@ -1154,21 +1164,26 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasColour)));
     }
 
-    /// <summary>The sessions file or a folder's colour changed: read the session again and announce its colour.</summary>
-    public void RefreshColour()
+    /// <summary>The sessions file or a folder's colour changed: take the colour of the read the caller made.</summary>
+    public void RefreshColour(SavedSessionLoadResult current)
     {
+        ArgumentNullException.ThrowIfNull(current);
         if (_linkedSession is not { Name.Length: > 0 } linked)
         {
             return;
         }
 
-        SavedSessionLoadResult current = _savedStore.Load();
         SavedSession? fresh = current.Sessions.FirstOrDefault(session => string.Equals(session.Name, linked.Name, StringComparison.OrdinalIgnoreCase));
-        string? freshColour = fresh is null
-            ? null
-            : fresh.Colour.Length > 0
+
+        // A session renamed or deleted meanwhile keeps the tab's link, coloured
+        // as the read in hand says, not as this tab's own older read (vetting R126-2).
+        string freshColour = fresh is not null
+            ? fresh.Colour.Length > 0
                 ? fresh.Colour
-                : current.FolderColours.TryGetValue(fresh.Folder, out string? folderColour) ? folderColour : string.Empty;
+                : current.FolderColours.TryGetValue(fresh.Folder, out string? folderColour) ? folderColour : string.Empty
+            : linked.Colour.Length > 0
+                ? linked.Colour
+                : current.FolderColours.TryGetValue(linked.Folder.Trim(), out string? linkedFolderColour) ? linkedFolderColour : string.Empty;
         SetLinkedSession(fresh ?? linked, freshColour);
     }
 
@@ -2550,16 +2565,21 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             : "seconds, empty is off";
     }
 
-    /// <summary>The settings saved: new defaults for the form and the terminal font.</summary>
-    public void SettingsChanged()
+    /// <summary>The settings saved: only what changed is applied again (vetting J-4).</summary>
+    public void SettingsChanged(AppSettings before, AppSettings after)
     {
-        ShowDefaults();
+        if (before.Compression != after.Compression || before.KeepAliveSeconds != after.KeepAliveSeconds)
+        {
+            ShowDefaults();
+        }
+
         if (!FontCombo.Items.Contains(AppSettings.Current.TerminalFont))
         {
             FontCombo.Items.Add(AppSettings.Current.TerminalFont);
         }
 
-        if (_terminal is not null)
+        if (_terminal is not null &&
+            (before.WordDelimiters != after.WordDelimiters || before.ScrollToBottomOnInput != after.ScrollToBottomOnInput))
         {
             string delimiters = AppSettings.Current.WordDelimiters.Contains(' ')
                 ? AppSettings.Current.WordDelimiters
@@ -2577,14 +2597,17 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         UpdateAgentForwardingState();
         ApplyTerminalFont();
-        if (_terminal is not null)
+        if (_terminal is not null && (before.CursorShape != after.CursorShape || before.CursorBlink != after.CursorBlink))
         {
             // After the theme (which carries the shape): the VT sequence is
             // what a running tab follows (PLAN.md 5).
             ShowSettingsCursor();
         }
 
-        RefreshTitle();
+        if (before.TabTitle != after.TabTitle)
+        {
+            RefreshTitle();
+        }
     }
 
     /// <summary>
@@ -3013,7 +3036,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         StopReconnect();
         _connected = false;
         ResetActivity();
-        StopLog(update: false);
+
+        // The tab closes, or the app exits or logs off: the log's tail and its
+        // stopped line are written before the process can end (vetting R45-1).
+        StopLog(update: false, wait: true);
         _bridge.Session = null;
         if (_mouseFilter is not null)
         {
@@ -4138,23 +4164,34 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         FocusTerminal();
     }
 
-    private void SaveOfferNever_Click(object sender, RoutedEventArgs e)
+    private async void SaveOfferNever_Click(object sender, RoutedEventArgs e)
     {
-        if (_saveOfferTarget is { Length: > 0 } target)
-        {
-            try
-            {
-                AppSettings.Save(AppSettings.Current.WithNeverOffer(target, true));
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                ShowMessage($"settings could not be saved: {ex.Message}", "Bad");
-                return;
-            }
-        }
+        string? target = _saveOfferTarget is { Length: > 0 } offered ? offered : null;
 
+        // The offer goes before the write, so its buttons cannot be pressed
+        // while the write runs (vetting R126-4).
         HideSaveOffer();
         FocusTerminal();
+        if (target is null)
+        {
+            return;
+        }
+
+        // The offer's Never is one click, not a settings page: its write goes
+        // to the pool instead of holding the window on the file's lock (vetting
+        // J-7), and it changes the settings in force at the write, not at the
+        // click, so another tab's Never or a Settings Apply is kept (vetting R126-4).
+        try
+        {
+            await Task.Run(() => AppSettings.Update(settings => settings.WithNeverOffer(target, true), out _)).ConfigureAwait(true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            if (!_disposed)
+            {
+                ShowMessage($"settings could not be saved: {ex.Message}", "Bad");
+            }
+        }
     }
 
     /// <summary>
@@ -5499,7 +5536,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         {
             try
             {
-                AppSettings.Save(AppSettings.Current.WithNeverOffer(_passwordStateTarget, false));
+                string target = _passwordStateTarget;
+                AppSettings.Update(settings => settings.WithNeverOffer(target, false), out _);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -7059,8 +7097,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     /// <summary>
     /// The session's reader thread says a chunk carried a bell. The setting's
-    /// actions and the mark run on the UI thread; the reader thread only queues
-    /// one item per ringing chunk (PLAN.md 6 "Output path").
+    /// actions and the mark run on the UI thread; the reader thread queues at
+    /// most one item per tab until it has run (PLAN.md 6 "Output path", vetting I-6).
     /// </summary>
     private void OnBellRang()
     {
@@ -7069,8 +7107,17 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return;
         }
 
+        // At most one bell item is queued per tab: a flood of chunks rings
+        // thousands of times a second and the flash and tone are throttled
+        // anyway (vetting I-6).
+        if (Interlocked.Exchange(ref _bellPending, 1) == 1)
+        {
+            return;
+        }
+
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Normal, () =>
         {
+            Interlocked.Exchange(ref _bellPending, 0);
             if (_disposed)
             {
                 return;
@@ -7434,6 +7481,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>The tab menu's Log to File.</summary>
     public void ToggleLog()
     {
+        if (LogOpening)
+        {
+            // The first click's log is still being opened: a second click does
+            // not start another (vetting R45-2).
+            return;
+        }
+
         if (_log is not null)
         {
             _logWanted = false;
@@ -7454,9 +7508,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
     }
 
-    private void StartLog()
+    /// <summary>A log is being opened for this tab, and no stop came since (vetting R45-2).</summary>
+    private bool LogOpening => _logOpening != 0 && _logOpening == _logGeneration;
+
+    private async void StartLog()
     {
-        if (_log is not null || IsRdp || _session is not { } session)
+        if (_log is not null || LogOpening || IsRdp || _session is not { } session)
         {
             return;
         }
@@ -7470,11 +7527,25 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         string header = string.Create(
             CultureInfo.InvariantCulture,
             $"== {session.User}@{session.Host}:{session.Port} · started {DateTime.Now:yyyy-MM-dd HH:mm:ss} ==");
+        int generation = ++_logGeneration;
+        _logOpening = generation;
         try
         {
             _ = LogSweep.SweepAsync(AppSettings.Current.EffectiveLogFolder, AppSettings.Current.LogKeepDays);
-            SessionLog log = SessionLog.Start(
-                AppSettings.Current.EffectiveLogFolder, name, header, AppSettings.Current.LogTimestamps);
+            string folder = AppSettings.Current.EffectiveLogFolder;
+            bool timestamps = AppSettings.Current.LogTimestamps;
+
+            // Opening a log makes and reads its folder; on an unreachable share
+            // that waits out the SMB timeout, so it is done off the window's
+            // thread (vetting I-5).
+            SessionLog log = await Task.Run(() => SessionLog.Start(folder, name, header, timestamps)).ConfigureAwait(true);
+            if (generation != _logGeneration || _log is not null || IsRdp || _session is null)
+            {
+                // The tab stopped wanting a log meanwhile: close what it made.
+                _ = Task.Run(log.Dispose);
+                return;
+            }
+
             log.Failed += reason => Dispatcher.BeginInvoke(DispatcherPriority.Normal, () =>
             {
                 if (!ReferenceEquals(_log, log))
@@ -7493,19 +7564,44 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
-            _logFailure = ex.Message;
+            if (generation == _logGeneration)
+            {
+                _logFailure = ex.Message;
+            }
+        }
+        finally
+        {
+            if (_logOpening == generation)
+            {
+                _logOpening = 0;
+            }
         }
 
         UpdateConnectedStatus();
     }
 
-    private void StopLog(bool update = true)
+    /// <summary>
+    /// Stops the log. <paramref name="wait"/>: the tab is closing, and the app
+    /// may exit right after it, so the flush and the stopped line are written
+    /// now; otherwise they are written off the window's thread (vetting I-5, R45-1).
+    /// </summary>
+    private void StopLog(bool update = true, bool wait = false)
     {
+        // A start still in flight must not attach to a tab that stopped wanting
+        // a log (vetting I-5).
+        _logGeneration++;
         if (_log is { } log)
         {
             _bridge.Log = null;
             _log = null;
-            log.Dispose();
+            if (wait)
+            {
+                log.Dispose();
+            }
+            else
+            {
+                _ = Task.Run(log.Dispose);
+            }
         }
 
         if (update)

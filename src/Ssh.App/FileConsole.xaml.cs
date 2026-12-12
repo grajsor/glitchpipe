@@ -111,17 +111,28 @@ public partial class FileConsole : UserControl
         }
     }
 
-    public void SettingsChanged()
+    public void SettingsChanged(AppSettings before, AppSettings after)
     {
         if (_terminal is null || _bridge is null)
         {
             return;
         }
 
+        // Only what changed is re-applied: an Apply that touched another page
+        // must not rebuild this terminal's theme or reset its cursor (J-4).
         (string family, int size) = Font();
-        _terminal.SetTheme(SessionView.MakeTheme(), family, (short)size, SessionView.ThemeBackground(AppSettings.Current.ColorScheme));
-        Surface.Background = SessionView.ThemeBackgroundBrush(AppSettings.Current.ColorScheme);
-        _bridge.Show(SessionView.CursorStyleSequence);
+        if (!string.Equals(before.TerminalFont, after.TerminalFont, StringComparison.Ordinal) ||
+            before.TerminalFontSize != after.TerminalFontSize ||
+            before.ColorScheme != after.ColorScheme)
+        {
+            _terminal.SetTheme(SessionView.MakeTheme(), family, (short)size, SessionView.ThemeBackground(AppSettings.Current.ColorScheme));
+            Surface.Background = SessionView.ThemeBackgroundBrush(AppSettings.Current.ColorScheme);
+        }
+
+        if (before.CursorShape != after.CursorShape || before.CursorBlink != after.CursorBlink)
+        {
+            _bridge.Show(SessionView.CursorStyleSequence);
+        }
     }
 
     public void Close()
@@ -129,6 +140,7 @@ public partial class FileConsole : UserControl
         _closed = true;
         ComponentDispatcher.ThreadFilterMessage -= Filter;
         _running?.Cancel();
+        _commands?.Close();
         if (_host is not null)
         {
             _host.MessageHook -= HostHook;

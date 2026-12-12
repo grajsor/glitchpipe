@@ -1419,6 +1419,8 @@ public sealed partial class LiveTests
         string junction = Path.Combine(_directory, "junction");
         string dot = Path.Combine(_directory, "foo.");
         File.WriteAllText(Path.Combine(_directory, "foo"), "foo");
+        File.WriteAllText(Path.Combine(_directory, "bar"), "bar");
+        File.WriteAllText(Path.Combine(_directory, "baz"), "baz");
         File.WriteAllText(@"\\?\" + dot, "dot");
         RemoteRun($"mkdir -p '{remote}/pack' '{remote}/to-server' '{remote}/link-pack/kept' '{remote}/link-pack/pack' && " +
             $"printf moved > '{remote}/pack/move.txt' && printf theirs > '{remote}/pack/already.txt' && " +
@@ -1542,17 +1544,25 @@ public sealed partial class LiveTests
                     Assert.IsFalse(Directory.Exists(junction), "the junction is gone");
                     Assert.AreEqual("keep", File.ReadAllText(Path.Combine(kept, "keep.txt")), "the kept folder stays");
 
+                    // Plain files in the same delete batch go to the Recycle Bin in one
+                    // chunk; the names the per-item path refuses must not ride along
+                    // (the shell would take foo. for the unselected foo) (vetting R3-1).
                     CopyReport dotFiles = await RunCopyAsync(
                         queue,
                         [
+                            new CopyItem(CopyDirection.ToServer, _directory, new FileEntry("bar", FileKind.File, 3, DateTime.UtcNow, false), $"{remote}/to-server", Work: FileWork.Delete),
                             new CopyItem(CopyDirection.ToServer, _directory, new FileEntry("foo.", FileKind.File, 0, DateTime.UtcNow, false), $"{remote}/to-server", Work: FileWork.Delete),
                             new CopyItem(CopyDirection.ToServer, _directory, new FileEntry("foo.", FileKind.Link, 0, DateTime.UtcNow, false), $"{remote}/to-server", Work: FileWork.Delete),
                             new CopyItem(CopyDirection.ToServer, _directory, new FileEntry("foo.", FileKind.File, 0, DateTime.UtcNow, false), $"{remote}/to-server", Work: FileWork.Move),
+                            new CopyItem(CopyDirection.ToServer, _directory, new FileEntry("baz", FileKind.File, 3, DateTime.UtcNow, false), $"{remote}/to-server", Work: FileWork.Delete),
                         ],
                         TimeSpan.FromSeconds(60));
                     Assert.AreEqual(3, dotFiles.Skipped.Count, dotFiles.Summary);
-                    Assert.AreEqual(0, dotFiles.Deleted, "nothing deleted");
+                    Assert.IsTrue(dotFiles.Skipped.All(skip => skip.Name == "foo."), dotFiles.Summary);
+                    Assert.AreEqual(2, dotFiles.Deleted, "only bar and baz are deleted: " + dotFiles.Summary);
                     Assert.AreEqual(0, dotFiles.Moved, "nothing moved");
+                    Assert.IsFalse(File.Exists(Path.Combine(_directory, "bar")) || File.Exists(Path.Combine(_directory, "baz")), "bar and baz are gone");
+                    Assert.IsTrue(File.Exists(Path.Combine(_directory, "foo")), "the unselected file foo stays");
                     Assert.AreEqual("foo", File.ReadAllText(Path.Combine(_directory, "foo")), "the file foo stays");
                     Assert.AreEqual("dot", File.ReadAllText(@"\\?\" + dot), "the file foo. stays");
                 }

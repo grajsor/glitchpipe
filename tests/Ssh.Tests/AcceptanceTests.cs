@@ -7860,14 +7860,21 @@ public sealed partial class AcceptanceTests
         await app.OpenContextMenuAsync(app.Pills()[0]);
         AppDriver.Click(await app.WaitMenuItemAsync("Log to File", Short));
         await AppDriver.WaitAsync(() => app.Text("StatusLine").Contains(" · logging", StringComparison.Ordinal), Short, "logging on before logoff");
+        await page.RunAsync("echo bye-$((3*3))");
+        await page.WaitForAsync("bye-9");
         DateTime began = DateTime.Now;
         await app.EndWindowsSessionAsync();
-        string lastLine = Directory.GetFiles(logs, "logged-*.log")
+
+        // The tab's log is closed before the process ends: its tail and the
+        // stopped line, exactly as SessionLog writes it, end the file (vetting R45-1).
+        string lastLog = Directory.GetFiles(logs, "logged-*.log")
             .OrderByDescending(File.GetLastWriteTime)
             .Select(ReadLog)
-            .Select(text => text.Split('\n').Last(line => line.Length > 0))
             .First();
-        StringAssert.StartsWith(lastLine, "== stopped ", "logoff wrote the log's stop line");
+        string lastLine = lastLog.Split('\n').Last(line => line.Length > 0);
+        StringAssert.Matches(lastLine, new Regex(@"^== stopped \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} ==$"), "logoff wrote the log's stop line: " + lastLine);
+        Assert.IsTrue(lastLog.EndsWith(lastLine + "\n", StringComparison.Ordinal), "the stop line and its newline end the file");
+        Assert.IsTrue(lastLog.Split('\n').Any(line => line.TrimEnd() == "bye-9"), "the output just before logoff is in the file");
         string windowPath = Path.Combine(_directory, "window.json");
         Assert.IsTrue(File.Exists(windowPath), "logoff saved the window");
         Assert.IsTrue(File.GetLastWriteTime(windowPath) >= began, "logoff saved the window");

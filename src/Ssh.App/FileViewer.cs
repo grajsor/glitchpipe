@@ -48,6 +48,12 @@ public sealed class FileViewer : FrameworkElement, IDisposable
 
     private static readonly Brush SelectionBrush = MakeSelectionBrush();
 
+    /// <summary>The window, encoding, wrap width and end the current lines were made for (vetting G-5).</summary>
+    private (long Start, int Count, ViewerEncoding Encoding, int Wrap, bool AtEnd)? _linesFor;
+
+    /// <summary>The cell metrics of one font, size and DPI (vetting G-5).</summary>
+    private (string Font, double Size, double Dpi, double Width, double Height, Typeface Typeface)? _metrics;
+
     public FileViewer()
     {
         Focusable = true;
@@ -360,14 +366,32 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         _stop?.Cancel();
         _stop?.Dispose();
         _stop = null;
-        _source?.Dispose();
+        IViewSource? old = _source;
         _source = null;
+        if (old is not null)
+        {
+            // The close asks the server and waits for its reply; a stalled link
+            // must not hold the window (vetting G-4).
+            _ = Task.Run(() =>
+            {
+                try
+                {
+                    old.Dispose();
+                }
+                catch (Exception ex) when (ex is Renci.SshNet.Common.SshException or ObjectDisposedException or IOException)
+                {
+                    // A source the connection left behind is already gone.
+                }
+            });
+        }
+
         _length = 0;
         _count = 0;
         _start = 0;
         _top = 0;
         _left = 0;
         _lines = [];
+        _linesFor = null;
         _status = string.Empty;
         _pendingGoTo = null;
         _pendingHome = false;
@@ -480,6 +504,7 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         }
 
         int rows = Rows();
+        int columns = Columns();
         int index = IndexAtTop();
         double y = 0;
         Brush foreground = (Brush)(TryFindResource("Fg") ?? Brushes.Gainsboro);
@@ -489,9 +514,9 @@ public sealed class FileViewer : FrameworkElement, IDisposable
             string text = _wrap
                 ? line.Text
                 : (line.Text.Length > _left ? line.Text[_left..] : string.Empty);
-            if (!_wrap && text.Length > Columns())
+            if (!_wrap && text.Length > columns)
             {
-                text = text[..Columns()];
+                text = text[..columns];
             }
 
             if (_anchor is { } anchor && _caret is { } caret && anchor != caret)
@@ -709,6 +734,7 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         if (_source is null || _count == 0)
         {
             _lines = [];
+            _linesFor = null;
             InvalidateVisual();
             RaiseStatus();
             return;
@@ -743,12 +769,26 @@ public sealed class FileViewer : FrameworkElement, IDisposable
             first = _start + skip;
         }
 
+        int wrap = _wrap ? Columns() : 0;
+        bool atEnd = _start + _count >= _length;
+        if (_linesFor is { } built &&
+            built.Start == _start && built.Count == _count && built.Encoding == _encoding &&
+            built.Wrap == wrap && built.AtEnd == atEnd)
+        {
+            // The same window, encoding and width: a move inside it only moved
+            // _top, so the decode is not made again (vetting G-5).
+            InvalidateVisual();
+            RaiseStatus();
+            return;
+        }
+
         _lines = ViewerText.Lines(
             _buffer.AsSpan(Math.Min(skip, _count), _count - Math.Min(skip, _count)),
             first,
             _encoding,
-            _wrap ? Columns() : 0,
-            atEnd: _start + _count >= _length);
+            wrap,
+            atEnd);
+        _linesFor = (_start, _count, _encoding, wrap, atEnd);
         if (_anchor is { } anchor && _caret is { } caret &&
             (!_lines.Any(row => row.Offset == anchor.Row) || !_lines.Any(row => row.Offset == caret.Row)))
         {
@@ -876,12 +916,19 @@ public sealed class FileViewer : FrameworkElement, IDisposable
 
     private (double CellWidth, double CellHeight, Typeface Typeface, double Dpi, double Size) Metrics()
     {
-        double size = AppSettings.Current.TerminalFontSize;
-        var typeface = new Typeface(new FontFamily(AppSettings.Current.TerminalFont), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
         double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+        string font = AppSettings.Current.TerminalFont;
+        double size = AppSettings.Current.TerminalFontSize;
+        if (_metrics is { } cached && cached.Font == font && cached.Size == size && cached.Dpi == dpi)
+        {
+            return (cached.Width, cached.Height, cached.Typeface, dpi, size);
+        }
+
+        var typeface = new Typeface(new FontFamily(font), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
         var sample = new FormattedText("0", CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, size, Brushes.Gray, dpi);
         double width = Math.Ceiling(sample.WidthIncludingTrailingWhitespace * dpi) / dpi;
         double height = Math.Ceiling(sample.Height * dpi) / dpi;
+        _metrics = (font, size, dpi, width, height, typeface);
         return (width, height, typeface, dpi, size);
     }
 
