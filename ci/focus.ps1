@@ -57,7 +57,14 @@ if (-not (Get-ScheduledTask -TaskName shh-focus -ErrorAction SilentlyContinue)) 
     `$settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 90) -MultipleInstances IgnoreNew
     Register-ScheduledTask -TaskName shh-focus -Action `$action -Principal `$principal -Settings `$settings | Out-Null
 }
-"shh-focus: " + (Get-ScheduledTask -TaskName shh-focus).State
+# An existing task keeps its settings: its limit must still cover a run that
+# waited 20 minutes for the fixture lock (the gate's task gets the same).
+foreach (`$name in 'shh-focus', 'shh-gate') {
+    `$task = Get-ScheduledTask -TaskName `$name
+    `$task.Settings.ExecutionTimeLimit = 'PT90M'
+    Set-ScheduledTask -InputObject `$task | Out-Null
+}
+"shh-focus: " + (Get-ScheduledTask -TaskName shh-focus).State + ", limits 90 min"
 "@
     return
 }
