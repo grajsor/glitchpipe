@@ -6304,7 +6304,13 @@ public sealed partial class AcceptanceTests
             await page.RunAsync("clear; printf 'Menu%s\\n' CopyWord");
             await page.WaitForAsync("MenuCopyWord");
             (double wordX, double wordY) = page.CellCenter("MenuCopyWord", 3);
+            // The double-click copies the word as it selects it, and that write
+            // lands a little after the click: wait for it, or it replaces the
+            // sentinel below and the menu's own Copy is never what is checked
+            // (nightly 519: the late menu Copy then replaced the paste text).
+            SetClipboardText("ssh-select-word-sentinel");
             await page.DoubleClickAsync(wordX, wordY);
+            Assert.AreEqual("MenuCopyWord", (await WaitCopiedAsync("ssh-select-word-sentinel", "the double-click's copy")).Trim(), "the double-click copies the word");
             SetClipboardText("ssh-menu-sentinel");
 
             (menu, _, _) = await TabMenuAsync(app);
