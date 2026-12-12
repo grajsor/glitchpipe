@@ -16,7 +16,9 @@ namespace Ssh.App;
 /// or any other form-like page such as Settings. Its content is a live element
 /// re-parented in while the dialog is open, so every field and handler keeps
 /// working; the main window is disabled while it shows (not ShowDialog, which
-/// would nest a message loop under the connect flow's async code). The caller
+/// would nest a message loop under the connect flow's async code), unless the
+/// caller passes <c>blocksOwner: false</c> (About), when it is only a window
+/// over the main one. The caller
 /// names the window's automation ids: <c>Id</c>, <c>IdTitle</c> and
 /// <c>IdClose</c>.
 /// </summary>
@@ -35,8 +37,17 @@ public partial class ModalDialog : Window
 
     private bool _counted;
 
+    // False for a box that only shows something (About): the main window keeps
+    // taking input, and its lists keep their look (a disabled ListView is white).
+    private readonly bool _blocksOwner;
+
     private void TakeOwner()
     {
+        if (!_blocksOwner)
+        {
+            return;
+        }
+
         StrongBox<int> count = OpenModals.GetValue(_owner, static _ => new StrongBox<int>(0));
         if (!_counted)
         {
@@ -72,12 +83,13 @@ public partial class ModalDialog : Window
         }
     }
 
-    public ModalDialog(Window owner, FrameworkElement content, string title, string automationId)
+    public ModalDialog(Window owner, FrameworkElement content, string title, string automationId, bool blocksOwner = true)
     {
         ArgumentNullException.ThrowIfNull(owner);
         ArgumentNullException.ThrowIfNull(content);
         ArgumentNullException.ThrowIfNull(title);
         ArgumentNullException.ThrowIfNull(automationId);
+        _blocksOwner = blocksOwner;
         InitializeComponent();
         _owner = owner;
         _content = content;
@@ -244,8 +256,15 @@ public partial class ModalDialog : Window
         _owner.LocationChanged -= OnOwnerChanged;
         _page = null;
         ContentHost.Content = null;
+        bool hadKeyboard = IsActive;
         ReleaseOwner();
         Close();
+        if (!_blocksOwner && hadKeyboard)
+        {
+            // A box that left the owner enabled gives it the keyboard back
+            // the way ReleaseOwner does for a modal one.
+            _owner.Activate();
+        }
     }
 
     protected override void OnClosing(CancelEventArgs e)

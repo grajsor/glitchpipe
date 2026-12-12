@@ -1715,6 +1715,11 @@ public partial class MainWindow : Window, ITabDragSink
             return;
         }
 
+        if (_aboutDialog is { } about)
+        {
+            CloseAbout(about); // it would stay over the full-screen window
+        }
+
         _fullScreen = true;
         Activate();
         _fullScreenView = view;
@@ -3989,7 +3994,10 @@ public partial class MainWindow : Window, ITabDragSink
 
     private void SettingsMenu_Click(object sender, RoutedEventArgs e) => OpenSettings();
 
-    /// <summary>The tab menu's About: the box in the same modal window as Settings.</summary>
+    /// <summary>
+    /// The tab menu's About: the box in the same window as Settings, but it
+    /// leaves the main window taking input (PLAN.md 7, the tab menu).
+    /// </summary>
     private void OpenAbout()
     {
         if (_aboutDialog is { } already)
@@ -3999,7 +4007,7 @@ public partial class MainWindow : Window, ITabDragSink
         }
 
         var content = new AboutPage();
-        var dialog = new ModalDialog(this, content, "about", "AboutDialog");
+        var dialog = new ModalDialog(this, content, "about", "AboutDialog", blocksOwner: false);
         dialog.Width = 440;
         content.CloseRequested += dialog.RequestCancel;
         dialog.Cancelled += () => CloseAbout(dialog);
@@ -4964,6 +4972,11 @@ public partial class MainWindow : Window, ITabDragSink
         if (_settingsDialog is { } settings)
         {
             CloseSettings(settings);
+        }
+
+        if (_aboutDialog is { } about)
+        {
+            CloseAbout(about);
         }
 
         _forwardsCard?.Close();
