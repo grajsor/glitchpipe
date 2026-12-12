@@ -76,8 +76,13 @@ internal static class FixtureHost
         return StartRemote(RemoteScript(script, arguments));
     }
 
-    /// <summary>Runs a bash script on the container, given on stdin; returns its stdout.</summary>
-    public static Task<string> RunRemoteBashAsync(string script) => RunBashWithAsync(StartRemote("bash -s"), script);
+    /// <summary>
+    /// Runs a bash script on the container, given on stdin; returns its stdout.
+    /// It is killed after <paramref name="limit"/>, 60 s unless given: the
+    /// benchmarks' one-time seeding takes longer (round 4's vet, V12-14).
+    /// </summary>
+    public static Task<string> RunRemoteBashAsync(string script, TimeSpan? limit = null) =>
+        RunBashWithAsync(StartRemote("bash -s"), script, limit ?? DefaultLimit);
 
     /// <summary>
     /// Runs a bash script where the fixture is: on the container with
@@ -101,10 +106,13 @@ internal static class FixtureHost
         info.ArgumentList.Add("-e");
         info.ArgumentList.Add("bash");
         info.ArgumentList.Add("-s");
-        return RunBashWithAsync(info, script);
+        return RunBashWithAsync(info, script, DefaultLimit);
     }
 
-    private static async Task<string> RunBashWithAsync(ProcessStartInfo info, string script)
+    /// <summary>How long a fixture command may take before it is killed (vetting K-9).</summary>
+    private static readonly TimeSpan DefaultLimit = TimeSpan.FromSeconds(60);
+
+    private static async Task<string> RunBashWithAsync(ProcessStartInfo info, string script, TimeSpan limit)
     {
         ArgumentNullException.ThrowIfNull(script);
         using Process process = Process.Start(info) ?? throw new InvalidOperationException($"{info.FileName} did not start");
@@ -112,22 +120,22 @@ internal static class FixtureHost
         Task<string> stderr = process.StandardError.ReadToEndAsync();
         await process.StandardInput.WriteAsync(script.Replace("\r\n", "\n", StringComparison.Ordinal)).ConfigureAwait(false);
         process.StandardInput.Close();
-        await WaitOrKillAsync(process, info.FileName + " bash").ConfigureAwait(false);
+        await WaitOrKillAsync(process, info.FileName + " bash", limit).ConfigureAwait(false);
         _ = await stderr.ConfigureAwait(false);
         return (await stdout.ConfigureAwait(false)).Trim();
     }
 
-    /// <summary>A fixture command that does not end in 60 s is killed and named, never waited for for ever (vetting K-9).</summary>
-    private static async Task WaitOrKillAsync(Process process, string what)
+    /// <summary>A fixture command that does not end in its limit is killed and named, never waited for for ever (vetting K-9).</summary>
+    private static async Task WaitOrKillAsync(Process process, string what, TimeSpan limit)
     {
         try
         {
-            await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(60)).ConfigureAwait(false);
+            await process.WaitForExitAsync().WaitAsync(limit).ConfigureAwait(false);
         }
         catch (TimeoutException)
         {
             TryKill(process);
-            throw new TimeoutException($"{what} did not finish within 60 s");
+            throw new TimeoutException($"{what} did not finish within {limit.TotalSeconds:0} s");
         }
     }
 
