@@ -249,15 +249,22 @@ public sealed partial class AcceptanceTests
         }
     }
 
-    private static string Fixture(string script)
+    private static string Fixture(string script, params string[] arguments)
     {
+        // One command line for the paths that take a string (the proxy, cmd.exe);
+        // FixtureHost takes the arguments itself.
+        string command = arguments.Length == 0
+            ? script
+            : script + " " + string.Join(' ', arguments.Select(argument =>
+                argument.Any(char.IsWhiteSpace) ? "'" + argument.Replace("'", "'\\''", StringComparison.Ordinal) + "'" : argument));
+
         // A write-restricted managed test host may be refused WSL's pipe
         // (Wsl/E_ACCESSDENIED); this session's harness starts a localhost
         // proxy that runs the same scripts.
         if (Environment.GetEnvironmentVariable("SSH_FIXTURE_PROXY") is { Length: > 0 } proxy &&
             int.TryParse(proxy, NumberStyles.None, CultureInfo.InvariantCulture, out int port))
         {
-            return ProxyFixture(port, script);
+            return ProxyFixture(port, command);
         }
 
         // A managed test host behind a write-restricted token may be refused
@@ -266,18 +273,18 @@ public sealed partial class AcceptanceTests
         // scripts that only report state use the fixture's SSH port.
         if (Environment.GetEnvironmentVariable("SSH_FIXTURE_DIRECT") == "1")
         {
-            return DirectFixture(script);
+            return DirectFixture(command);
         }
 
         if (FixtureHost.Remote is not null)
         {
-            return FixtureHost.Run(script);
+            return FixtureHost.Run(script, arguments);
         }
 
         // Through cmd.exe: a managed test host whose token is write-restricted
         // can be refused WSL's pipe (Wsl/E_ACCESSDENIED), while a native cmd
         // child is not. The command and its output are the same.
-        var info = new ProcessStartInfo("cmd.exe", $"/c wsl.exe -e bash tests/sshd/{script}")
+        var info = new ProcessStartInfo("cmd.exe", $"/c wsl.exe -e bash tests/sshd/{command}")
         {
             WorkingDirectory = RepoRoot,
             RedirectStandardOutput = true,
@@ -941,144 +948,159 @@ public sealed partial class AcceptanceTests
         (AppDriver app, Term page) = await ConnectedAsync();
         await using (app)
         {
-            await page.RunAsync("echo \"$TERM $COLORTERM\"");
-            await page.WaitForAsync("xterm-256color truecolor");
-
-            // vim: Esc must reach it, or ':wq' would be typed into the file.
-            await page.RunAsync("rm -f /tmp/acc.txt; vim -u NONE /tmp/acc.txt");
-            await page.WaitForAsync("\n~\n");
-            await page.TypeAsync("ihello-vim");
-            await page.EscapeAsync();
-            await page.RunAsync(":wq");
-            await page.RunAsync("cat /tmp/acc.txt; echo vim-$((2+3))");
-            await page.WaitForAsync("vim-5");
-            Assert.IsTrue(await page.ContainsAsync("\nhello-vim"), "vim saved what was typed: Esc reached it");
-
-            // less on a large file, to the end and out again.
-            await page.RunAsync("seq 1 $((100000*2)) > /tmp/big.txt; less /tmp/big.txt");
-            await page.WaitForAsync("\n20\n");
-            await page.TypeAsync("G");
-            await page.WaitForAsync("200000");
-            await page.TypeAsync("q");
-            await page.RunAsync("echo less-$((5+5))");
-            await page.WaitForAsync("less-10");
-
-            await page.RunAsync("htop");
-            await page.WaitForAsync("Load average");
-            await page.TypeAsync("q");
-            await page.RunAsync("echo htop-$((6+6))");
-            await page.WaitForAsync("htop-12");
-
-            await page.RunAsync("tmux -L acc kill-server 2>/dev/null; tmux -L acc new -s acc");
-            await page.WaitForAsync("[acc]");
-            await page.RunAsync("tmux -L acc kill-server");
-            // The probe reads the active buffer: tmux's status line lives on the
-            // alternate screen, so it disappears as soon as tmux has exited.
-            var tmuxGone = Stopwatch.StartNew();
-            while (await page.ContainsAsync("[acc]"))
-            {
-                Assert.IsTrue(tmuxGone.Elapsed < Short, "tmux did not exit");
-                await AppDriver.PauseAsync(100);
-            }
-
-            Note($"tmux gone after {tmuxGone.ElapsedMilliseconds} ms");
-            await page.RunAsync("echo tmux-$((7+1))");
-            await page.WaitForAsync("tmux-8");
-
-            // Ctrl+C interrupts.
-            await page.RunAsync("sleep 30");
-            await AppDriver.PauseAsync(300);
-            var watch = Stopwatch.StartNew();
-            await page.CtrlAsync('c');
-            await page.RunAsync("echo intr-$((7+7))");
-            await page.WaitForAsync("intr-14", TimeSpan.FromSeconds(5));
-            Note($"Ctrl+C on sleep → prompt: {watch.ElapsedMilliseconds} ms");
-
-            // Bracketed paste (Shift+right-click, through the paste box): nothing runs until Enter.
-            DataObject? clipboard = SnapshotClipboard();
+            // The fixture's /tmp and tmux sockets are shared by every run; this
+            // test's own names cannot collide with another run's (vetting L-16).
+            // Three characters: tmux truncates its status line, and the check
+            // below waits for the socket's name in it.
+            string suffix = Guid.NewGuid().ToString("N")[..3];
+            string textPath = $"/tmp/acc-{suffix}.txt";
+            string bigPath = $"/tmp/big-{suffix}.txt";
+            string socket = $"acc-{suffix}";
             try
             {
-                SetClipboardText("echo p-$((8+8))\necho q-$((9+9))");
-                (double px, double py) = page.CellCenter("intr-14", 0);
-                await page.RightClickAsync(px, py, shift: true);
-                await PasteBoxAsync(app);
-                AppDriver.Click(app.Find("PasteBoxPaste")!);
-                await page.WaitForAsync("echo p-");
+                await page.RunAsync("echo \"$TERM $COLORTERM\"");
+                await page.WaitForAsync("xterm-256color truecolor");
 
-                // A negative check: the pasted text is shown before a wrongly
-                // executed line would print its output, so give it time to.
-                await AppDriver.PauseAsync(700);
+                // vim: Esc must reach it, or ':wq' would be typed into the file.
+                await page.RunAsync($"rm -f {textPath}; vim -u NONE {textPath}");
+                await page.WaitForAsync("\n~\n");
+                await page.TypeAsync("ihello-vim");
+                await page.EscapeAsync();
+                await page.RunAsync(":wq");
+                await page.RunAsync($"cat {textPath}; echo vim-$((2+3))");
+                await page.WaitForAsync("vim-5");
+                Assert.IsTrue(await page.ContainsAsync("\nhello-vim"), "vim saved what was typed: Esc reached it");
+
+                // less on a large file, to the end and out again.
+                await page.RunAsync($"seq 1 $((100000*2)) > {bigPath}; less {bigPath}");
+                await page.WaitForAsync("\n20\n");
+                await page.TypeAsync("G");
+                await page.WaitForAsync("200000");
+                await page.TypeAsync("q");
+                await page.RunAsync("echo less-$((5+5))");
+                await page.WaitForAsync("less-10");
+
+                await page.RunAsync("htop");
+                await page.WaitForAsync("Load average");
+                await page.TypeAsync("q");
+                await page.RunAsync("echo htop-$((6+6))");
+                await page.WaitForAsync("htop-12");
+
+                await page.RunAsync($"tmux -L {socket} kill-server 2>/dev/null; tmux -L {socket} new -s {socket}");
+                await page.WaitForAsync($"[{socket}]");
+                await page.RunAsync($"tmux -L {socket} kill-server");
+                // The probe reads the active buffer: tmux's status line lives on the
+                // alternate screen, so it disappears as soon as tmux has exited.
+                var tmuxGone = Stopwatch.StartNew();
+                while (await page.ContainsAsync($"[{socket}]"))
+                {
+                    Assert.IsTrue(tmuxGone.Elapsed < Short, "tmux did not exit");
+                    await AppDriver.PauseAsync(100);
+                }
+
+                Note($"tmux gone after {tmuxGone.ElapsedMilliseconds} ms");
+                await page.RunAsync("echo tmux-$((7+1))");
+                await page.WaitForAsync("tmux-8");
+
+                // Ctrl+C interrupts.
+                await page.RunAsync("sleep 30");
+                await AppDriver.PauseAsync(300);
+                var watch = Stopwatch.StartNew();
+                await page.CtrlAsync('c');
+                await page.RunAsync("echo intr-$((7+7))");
+                await page.WaitForAsync("intr-14", TimeSpan.FromSeconds(5));
+                Note($"Ctrl+C on sleep → prompt: {watch.ElapsedMilliseconds} ms");
+
+                // Bracketed paste (Shift+right-click, through the paste box): nothing runs until Enter.
+                DataObject? clipboard = SnapshotClipboard();
+                try
+                {
+                    SetClipboardText("echo p-$((8+8))\necho q-$((9+9))");
+                    (double px, double py) = page.CellCenter("intr-14", 0);
+                    await page.RightClickAsync(px, py, shift: true);
+                    await PasteBoxAsync(app);
+                    AppDriver.Click(app.Find("PasteBoxPaste")!);
+                    await page.WaitForAsync("echo p-");
+
+                    // A negative check: the pasted text is shown before a wrongly
+                    // executed line would print its output, so give it time to.
+                    await AppDriver.PauseAsync(700);
+                }
+                finally
+                {
+                    RestoreClipboard(clipboard);
+                }
+                Assert.IsFalse(await page.ContainsAsync("p-16"), "a pasted newline must not execute");
+                await page.EnterAsync();
+                await page.WaitForAsync("q-18");
+                Assert.IsTrue(await page.ContainsAsync("p-16"));
+
+                // The server may set the clipboard (OSC 52) by default, as in Windows
+                // Terminal; with the setting off it is blocked and the status says so.
+                DataObject? beforeOsc = SnapshotClipboard();
+                try
+                {
+                    SetClipboardText("before-osc");
+                    await page.RunAsync("printf '\\033]52;c;b3NjNTItcHJvYmUtb2s=\\a'; echo sent-$((20+3))");
+                    await page.WaitForAsync("sent-23");
+                    await AppDriver.WaitAsync(() => ClipboardText() == "osc52-probe-ok", Short, "by default the server's OSC 52 sets the clipboard");
+                    Assert.IsFalse(
+                        app.Text("StatusLine").Contains("clipboard write blocked", StringComparison.Ordinal),
+                        "nothing is blocked by default");
+
+                    await app.OpenSettingsAsync();
+                    Toggle(app, "ServerSetsClipboardCheck");
+                    app.Invoke("OkSettingsButton");
+                    await AppDriver.WaitAsync(() => !app.IsShown("SettingsCard"), Short, "the settings card closes");
+                    await page.ClickAsync(5, 2);
+                    SetClipboardText("before-osc");
+                    await page.RunAsync("printf '\\033]52;c;b3NjNTItcHJvYmUtb2s=\\a'; echo sent-$((30+3))");
+                    await page.WaitForAsync("sent-33");
+                    await AppDriver.PauseAsync(700); // A negative window: the clipboard must not change.
+                    Assert.AreEqual("before-osc", ClipboardText(), "with the setting off the server's OSC 52 does not reach the clipboard");
+                    Assert.IsTrue(
+                        page.Text().Split('\n').Any(line => line.Trim() == "sent-33"),
+                        "the cancelled sequence leaves nothing on the screen before the next output");
+                    await AppDriver.WaitAsync(
+                        () => app.Text("StatusLine").Contains("clipboard write blocked", StringComparison.Ordinal),
+                        Short,
+                        "the status line says the clipboard write was blocked");
+                }
+                finally
+                {
+                    RestoreClipboard(beforeOsc);
+                }
+
+                // Wide characters take two cells. Ask the terminal where the cursor
+                // ended up (DSR 6): after W, :, A, two cells for the emoji, B, two
+                // for the CJK character and C, it must be on column 10.
+                // The word is split in the command ("co""l-"), so only the answer,
+                // not the echoed command line, can satisfy the wait (full gate 492
+                // read the screen before the answer had come).
+                await page.RunAsync("printf '\\rW%s:A\\U0001F642B\\u6F22C\\e[6n' ''; read -s -d R pos; echo \" co\"\"l-${pos##*;}\"");
+                await page.WaitForAsync(" col-");
+                StringAssert.Contains(page.Text(), " col-10", "the emoji and the CJK character take two cells each");
+
+                // Resize: the remote sees the new grid.
+                (int beforeColumns, int beforeRows) = Grid(app);
+                app.Resize(1000, 640);
+                await AppDriver.WaitAsync(() => Grid(app) != (beforeColumns, beforeRows), Short, "the grid to follow the window");
+                (int cols, int rows) = Grid(app);
+                await page.RunAsync("echo size-$(stty size | tr ' ' x)");
+                await page.WaitForAsync($"size-{rows}x{cols}");
+                StringAssert.EndsWith(app.Get("StatusLine").Current.HelpText, $" · {cols}×{rows}");
+
+                // exit closes the tab cleanly and keeps the scrollback.
+                await page.RunAsync("exit");
+                await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("disconnected", StringComparison.Ordinal), Short, "disconnected");
+                Assert.AreEqual("disconnected · connection closed", app.Text("StatusLine"));
+                StringAssert.EndsWith(AppDriver.PillText(app.Pills()[0]), "closed");
+                Assert.IsTrue(await page.ContainsAsync("intr-14"), "the scrollback stays readable");
             }
             finally
             {
-                RestoreClipboard(clipboard);
+                _ = page.RunAsync($"rm -f {textPath} {bigPath}; tmux -L {socket} kill-server 2>/dev/null");
             }
-            Assert.IsFalse(await page.ContainsAsync("p-16"), "a pasted newline must not execute");
-            await page.EnterAsync();
-            await page.WaitForAsync("q-18");
-            Assert.IsTrue(await page.ContainsAsync("p-16"));
-
-            // The server may set the clipboard (OSC 52) by default, as in Windows
-            // Terminal; with the setting off it is blocked and the status says so.
-            DataObject? beforeOsc = SnapshotClipboard();
-            try
-            {
-                SetClipboardText("before-osc");
-                await page.RunAsync("printf '\\033]52;c;b3NjNTItcHJvYmUtb2s=\\a'; echo sent-$((20+3))");
-                await page.WaitForAsync("sent-23");
-                await AppDriver.WaitAsync(() => ClipboardText() == "osc52-probe-ok", Short, "by default the server's OSC 52 sets the clipboard");
-                Assert.IsFalse(
-                    app.Text("StatusLine").Contains("clipboard write blocked", StringComparison.Ordinal),
-                    "nothing is blocked by default");
-
-                await app.OpenSettingsAsync();
-                Toggle(app, "ServerSetsClipboardCheck");
-                app.Invoke("OkSettingsButton");
-                await AppDriver.WaitAsync(() => !app.IsShown("SettingsCard"), Short, "the settings card closes");
-                await page.ClickAsync(5, 2);
-                SetClipboardText("before-osc");
-                await page.RunAsync("printf '\\033]52;c;b3NjNTItcHJvYmUtb2s=\\a'; echo sent-$((30+3))");
-                await page.WaitForAsync("sent-33");
-                await AppDriver.PauseAsync(700); // A negative window: the clipboard must not change.
-                Assert.AreEqual("before-osc", ClipboardText(), "with the setting off the server's OSC 52 does not reach the clipboard");
-                Assert.IsTrue(
-                    page.Text().Split('\n').Any(line => line.Trim() == "sent-33"),
-                    "the cancelled sequence leaves nothing on the screen before the next output");
-                await AppDriver.WaitAsync(
-                    () => app.Text("StatusLine").Contains("clipboard write blocked", StringComparison.Ordinal),
-                    Short,
-                    "the status line says the clipboard write was blocked");
-            }
-            finally
-            {
-                RestoreClipboard(beforeOsc);
-            }
-
-            // Wide characters take two cells. Ask the terminal where the cursor
-            // ended up (DSR 6): after W, :, A, two cells for the emoji, B, two
-            // for the CJK character and C, it must be on column 10.
-            // The word is split in the command ("co""l-"), so only the answer,
-            // not the echoed command line, can satisfy the wait (full gate 492
-            // read the screen before the answer had come).
-            await page.RunAsync("printf '\\rW%s:A\\U0001F642B\\u6F22C\\e[6n' ''; read -s -d R pos; echo \" co\"\"l-${pos##*;}\"");
-            await page.WaitForAsync(" col-");
-            StringAssert.Contains(page.Text(), " col-10", "the emoji and the CJK character take two cells each");
-
-            // Resize: the remote sees the new grid.
-            (int beforeColumns, int beforeRows) = Grid(app);
-            app.Resize(1000, 640);
-            await AppDriver.WaitAsync(() => Grid(app) != (beforeColumns, beforeRows), Short, "the grid to follow the window");
-            (int cols, int rows) = Grid(app);
-            await page.RunAsync("echo size-$(stty size | tr ' ' x)");
-            await page.WaitForAsync($"size-{rows}x{cols}");
-            StringAssert.EndsWith(app.Get("StatusLine").Current.HelpText, $" · {cols}×{rows}");
-
-            // exit closes the tab cleanly and keeps the scrollback.
-            await page.RunAsync("exit");
-            await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("disconnected", StringComparison.Ordinal), Short, "disconnected");
-            Assert.AreEqual("disconnected · connection closed", app.Text("StatusLine"));
-            StringAssert.EndsWith(AppDriver.PillText(app.Pills()[0]), "closed");
-            Assert.IsTrue(await page.ContainsAsync("intr-14"), "the scrollback stays readable");
         }
     }
 
@@ -13890,6 +13912,7 @@ public sealed partial class AcceptanceTests
             .Last(line => line.Contains("authentication level", StringComparison.Ordinal));
         await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_RDP_TRACE"] = tracePath });
 
+        int logOffset = FixtureHost.ReadLog("modern.log").Length;
         await OpenSavedSessionAsync(app, "xrdp-tunnel");
         await app.TrustTunnelCertificateAsync(TimeSpan.FromSeconds(30));
         await AppDriver.WaitAsync(
@@ -13905,7 +13928,11 @@ public sealed partial class AcceptanceTests
         Assert.IsTrue(IsPortOpen(tunnelPort), "the tunnel is listening while the tab is open");
 
         int disconnectsBefore = Regex.Count(TraceText(tracePath), @"disconnected reason=");
-        Note($"ssh_kill.sh: {Fixture("ssh_kill.sh").Trim()}");
+
+        // The kill names this app's own connection (its client port), so the
+        // run's other connections are not touched (vetting K-1/L-16).
+        int clientPort = NewestClientPort(logOffset);
+        Note($"ssh_kill.sh {clientPort}: {Fixture("ssh_kill.sh", clientPort.ToString(CultureInfo.InvariantCulture)).Trim()}");
         var watch = Stopwatch.StartNew();
         string status = string.Empty;
         string message = string.Empty;
@@ -13965,6 +13992,23 @@ public sealed partial class AcceptanceTests
             "the direct session connects in the same tab (Windows may ask)");
         Assert.AreEqual(1, app.Pills().Length, "it stayed in the same tab");
         StringAssert.EndsWith(LastLevel(), "authentication level 2", "a direct connection in the same tab keeps Windows' check");
+    }
+
+    /// <summary>
+    /// The client port of the newest connection the fixture accepted after
+    /// <paramref name="logOffset"/>: the "port N" in sshd's "Accepted publickey
+    /// … port N ssh2" line. The kill scripts name a connection by it.
+    /// </summary>
+    private static int NewestClientPort(int logOffset)
+    {
+        string[] accepted = FixtureHost.ReadLog("modern.log")[logOffset..]
+            .Split('\n')
+            .Where(line => line.Contains("Accepted publickey for sshtest", StringComparison.Ordinal))
+            .ToArray();
+        Assert.IsTrue(accepted.Length > 0, "the fixture accepted the connection");
+        Match port = Regex.Match(accepted[^1], @" port (\d+) ssh2");
+        Assert.IsTrue(port.Success, $"the accepted line names the client port: {accepted[^1]}");
+        return int.Parse(port.Groups[1].Value, CultureInfo.InvariantCulture);
     }
 
     /// <summary>Opens a saved session the user's way: the drawer, the row menu, Open.</summary>

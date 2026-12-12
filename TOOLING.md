@@ -548,6 +548,18 @@ With `SSH_FIXTURE_REMOTE` set, `up.sh` runs over `ssh`, `out/` is copied back
 to `tests/sshd/out`, and `SSH_TEST_HOST` is set from the remote host. Without
 it, everything stays on WSL as before.
 
+**One run at a time on the container.** `build.ps1` takes `/srv/shh/run.lock`
+before the sync and holds it until the run's last test ends (also on failure);
+the holder line in `run.lock/holder` names the machine, process, start and ref.
+A held lock is waited for, 30 s at a time up to 20 minutes, printing the holder
+once; then the run fails with `the fixture is in use by <holder>`. A lock older
+than three hours is stale and is taken over, with a line saying so. The WSL
+fixture takes no lock (a run there is alone on it), and the lock is the reason
+the restart and kill tests may stop sessions or the daemons: no other run is
+using them. Kill scripts name their own connection (`ssh_kill.sh <client-port>`)
+and tests use per-test `/tmp` names and tmux sockets, so even within one run the
+checks stay apart.
+
 The fixture runs in WSL or the container: four sshd instances (2222–2225), an
 xrdp server (3390) and a Kerberos realm.
 

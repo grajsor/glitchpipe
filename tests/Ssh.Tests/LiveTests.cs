@@ -278,34 +278,51 @@ public sealed partial class LiveTests
     public async Task A_dropped_connection_closes_every_shell_on_it()
     {
         RequireFixture();
-        (Session first, _) = await OpenShellAsync(ModernPort, PasswordAuth());
+        (Session first, ShellCapture firstOutput) = await OpenShellAsync(ModernPort, PasswordAuth());
         Session? second = first.OpenSharedShell(120, 40, out string? refusal);
         Assert.IsNotNull(second, refusal);
         second.StartSharedShell();
-        try
-        {
-            var firstClosed = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-            var secondClosed = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-            first.Closed += reason => firstClosed.TrySetResult(reason);
-            second.Closed += reason => secondClosed.TrySetResult(reason);
-            _ = FixtureHost.Run("ssh_kill.sh");
 
-            Task both = Task.WhenAll(firstClosed.Task, secondClosed.Task);
+        // A connection of this test's own, beside the one the kill is for
+        // (vetting K-1): the kill names its port, so this one must survive it.
+        (Session bystander, ShellCapture bystanderOutput) = await OpenShellAsync(ModernPort, PasswordAuth());
+        await using (bystander)
+        {
             try
             {
-                await both.WaitAsync(TimeSpan.FromSeconds(15));
+                var firstClosed = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+                var secondClosed = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+                first.Closed += reason => firstClosed.TrySetResult(reason);
+                second.Closed += reason => secondClosed.TrySetResult(reason);
+
+                // The connection's own client port, from the shell that runs on it.
+                await WriteAsync(first, SharedProbe);
+                string clientPort = await EchoedNumberAsync(firstOutput, "port");
+                _ = FixtureHost.Run("ssh_kill.sh", clientPort);
+
+                Task both = Task.WhenAll(firstClosed.Task, secondClosed.Task);
+                try
+                {
+                    await both.WaitAsync(TimeSpan.FromSeconds(15));
+                }
+                catch (TimeoutException)
+                {
+                    Assert.Fail("both shells closed");
+                }
+                StringAssert.Contains(firstClosed.Task.Result, "connection", "the first's reason");
+                StringAssert.Contains(secondClosed.Task.Result, "connection", "the second's reason");
             }
-            catch (TimeoutException)
+            finally
             {
-                Assert.Fail("both shells closed");
+                await second.DisposeAsync();
+                await first.DisposeAsync();
             }
-            StringAssert.Contains(firstClosed.Task.Result, "connection", "the first's reason");
-            StringAssert.Contains(secondClosed.Task.Result, "connection", "the second's reason");
-        }
-        finally
-        {
-            await second.DisposeAsync();
-            await first.DisposeAsync();
+
+            // After the kill and its checks: the other connection is untouched.
+            await WriteAsync(bystander, "echo bystander-$((3+3))\r");
+            Assert.IsTrue(
+                await bystanderOutput.WaitForAsync("bystander-6", TimeSpan.FromSeconds(10)),
+                "the kill is scoped to this test's connection:\n" + bystanderOutput.Text);
         }
     }
 

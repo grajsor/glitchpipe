@@ -118,9 +118,9 @@ internal static class FixtureHost
     }
 
     /// <summary>Runs a fixture script and returns its stdout and stderr together, as before.</summary>
-    public static string Run(string script)
+    public static string Run(string script, params string[] arguments)
     {
-        using Process process = Process.Start(Start(script)) ?? throw new InvalidOperationException($"{script} did not start");
+        using Process process = Process.Start(Start(script, arguments)) ?? throw new InvalidOperationException($"{script} did not start");
         process.StandardInput.Close();
         Task<string> stdout = process.StandardOutput.ReadToEndAsync();
         Task<string> stderr = process.StandardError.ReadToEndAsync();

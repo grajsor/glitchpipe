@@ -314,8 +314,19 @@ sudo install -d -m 755 /run/sshd
 start_instance() { # start_instance <name> <port> <config> [VAR=value ...]
   local name=$1 port=$2 conf=$3 pidfile="$OUT/$1.pid"
   shift 3
-  if [[ -s $pidfile ]] && sudo kill -0 "$(cat "$pidfile")" 2>/dev/null; then
-    say "$name already running (pid $(cat "$pidfile")) on $port"
+  # The port, not the pid file: a stale pid reused by another process used to
+  # say "already running" with nothing listening, and a missing pid file with
+  # the daemon still listening used to delete the log it was writing (vetting
+  # K-18). The port probe alone decides: adopting a same-named daemon that
+  # listens elsewhere would leave this port dead.
+  if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
+    exec 3>&- 2>/dev/null || true
+    exec 3<&- 2>/dev/null || true
+    local running
+    running="$(sudo ss -ltnpH "sport = :$port" 2>/dev/null |
+      sed -n 's/.*pid=\([0-9][0-9]*\).*/\1/p' | head -n 1)"
+    [[ -n $running ]] && echo "$running" >"$pidfile"
+    say "$name already running (pid ${running:-unknown}) on $port"
     return 0
   fi
   rm -f "$pidfile" "$OUT/$name.log"

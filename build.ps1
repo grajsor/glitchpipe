@@ -176,6 +176,77 @@ function Invoke-DotnetTest {
     dotnet test $Target -c Release --filter $Filter @Rest | Format-TestLine -Total $total
 }
 
+# The fixture container is one LXC for every machine and every test process: a
+# run takes /srv/shh/run.lock before it touches the fixture and holds it until
+# its last test ends, so two runs never restart it under each other or kill each
+# other's sessions (vetting K-2, L-16). The WSL-local fixture needs no lock.
+$script:fixtureLock = $null
+$script:fixtureRemote = $null
+$script:fixtureSshArgs = @()
+function Enter-FixtureLock {
+    param([string]$Remote, [string[]]$SshArgs, [string]$Ref)
+    $holder = "$env:COMPUTERNAME pid=$PID started=$([DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ')) ref=$(if ($Ref) { $Ref.Substring(0, [Math]::Min(7, $Ref.Length)) } else { 'unknown' })"
+    $deadline = (Get-Date).AddMinutes(20)
+    $printed = $false
+    while ($true) {
+        $taken = & ssh.exe @SshArgs $Remote "mkdir /srv/shh/run.lock 2>/dev/null && printf '%s\n' '$holder' > /srv/shh/run.lock/holder && echo lock-taken" 2>&1
+        if (($taken -join "`n") -match 'lock-taken') {
+            $script:fixtureLock = $holder
+            $script:fixtureRemote = $Remote
+            $script:fixtureSshArgs = $SshArgs
+            Write-Host "fixture lock: taken by $holder"
+            return
+        }
+
+        $state = @(& ssh.exe @SshArgs $Remote "if [ -d /srv/shh/run.lock ]; then stat -c %Y /srv/shh/run.lock 2>/dev/null; cat /srv/shh/run.lock/holder 2>/dev/null; fi" 2>&1)
+        if ($state.Count -eq 0) {
+            # Released between the mkdir and the stat: try to take it again.
+            continue
+        }
+
+        $epoch = [int64]0
+        [void][int64]::TryParse($state[0].Trim(), [ref]$epoch)
+        $current = if ($state.Count -gt 1) { ($state[1..($state.Count - 1)] -join ' ') } else { 'unknown' }
+        $age = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - $epoch
+        if ($epoch -gt 0 -and $age -gt 10800) {
+            # Three hours: the holder died with its run or its machine.
+            $stale = & ssh.exe @SshArgs $Remote "mv /srv/shh/run.lock /srv/shh/run.lock.stale.$PID 2>/dev/null && rm -rf /srv/shh/run.lock.stale.$PID && echo lock-stale" 2>&1
+            if (($stale -join "`n") -match 'lock-stale') {
+                Write-Host "fixture lock: stale lock of $current (older than 3 hours) taken over"
+                continue
+            }
+        }
+
+        if (-not $printed) {
+            Write-Host "fixture lock: held by $current; waiting up to 20 minutes"
+            $printed = $true
+        }
+
+        if ((Get-Date) -ge $deadline) {
+            throw "the fixture is in use by $current"
+        }
+
+        Start-Sleep -Seconds 30
+    }
+}
+
+function Exit-FixtureLock {
+    if (-not $script:fixtureLock) {
+        return
+    }
+
+    $holder = $script:fixtureLock
+    $script:fixtureLock = $null
+    $sshArgs = $script:fixtureSshArgs
+    $remote = $script:fixtureRemote
+    try {
+        $null = & ssh.exe @sshArgs $remote "if grep -qxF '$holder' /srv/shh/run.lock/holder 2>/dev/null; then rm -rf /srv/shh/run.lock; fi" 2>&1
+    }
+    catch {
+        Write-Warning "the fixture lock could not be released: $($_.Exception.Message)"
+    }
+}
+
 # The commit whose build and publish are in this folder, written after a
 # publish and removed before the next build starts, so a failed or
 # interrupted build is never reused.
@@ -292,11 +363,6 @@ if ($Acceptance) {
             Invoke-Phase 'fixture' {
                 $remote = $env:SSH_FIXTURE_REMOTE
                 if ($remote) {
-                    # Container mode: sync the scripts and unit, start the
-                    # fixture over ssh, then bring its out/ back for the tests.
-                    & (Join-Path $PSScriptRoot 'tests\sshd\sync.ps1')
-                    if ($LASTEXITCODE -ne 0) { throw "the fixture sync failed ($LASTEXITCODE)" }
-
                     $key = Join-Path $PSScriptRoot '.fixture-host\id_ed25519'
                     $known = Join-Path $PSScriptRoot '.fixture-host\known_hosts'
                     $sshArgs = @(
@@ -306,6 +372,16 @@ if ($Acceptance) {
                         '-o', 'StrictHostKeyChecking=accept-new',
                         '-o', 'BatchMode=yes'
                     )
+
+                    # One run at a time on the shared fixture (vetting K-2/L-16):
+                    # the lock is taken before the sync and held until this
+                    # run's last test ends.
+                    Enter-FixtureLock $remote $sshArgs $headCommit
+
+                    # Container mode: sync the scripts and unit, start the
+                    # fixture over ssh, then bring its out/ back for the tests.
+                    & (Join-Path $PSScriptRoot 'tests\sshd\sync.ps1')
+                    if ($LASTEXITCODE -ne 0) { throw "the fixture sync failed ($LASTEXITCODE)" }
                     # Stop the old daemons first: a .conf-only sync must not be
                     # tested against a process started from the previous copy.
                     $fixture = & ssh.exe @sshArgs $remote 'bash /srv/shh/tests/sshd/down.sh >/dev/null 2>&1 || true; bash /srv/shh/tests/sshd/up.sh' 2>&1
@@ -438,6 +514,9 @@ if ($Acceptance) {
         if ($script:setTestHost) {
             Remove-Item Env:SSH_TEST_HOST -ErrorAction SilentlyContinue
         }
+
+        # The container's run lock belongs to this run only until its tests end.
+        Exit-FixtureLock
     }
 }
 
