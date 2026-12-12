@@ -26,6 +26,7 @@ public partial class SessionDrawer : UserControl
     private string? _error;
     private IReadOnlyList<SavedSession>? _undoSessions;
     private IReadOnlyList<string>? _undoFolders;
+    private IReadOnlyDictionary<string, string>? _undoColours;
     private SavedSession? _undoPassword;
     private string? _undoName;
     private bool _undoOffered;
@@ -639,6 +640,8 @@ public partial class SessionDrawer : UserControl
     {
         IReadOnlyList<SavedSession> before = [.. _sessions];
         IReadOnlyList<string> foldersBefore = _store.Folders;
+        IReadOnlyDictionary<string, string> coloursBefore =
+            new Dictionary<string, string>(_store.FolderColours, StringComparer.OrdinalIgnoreCase);
         int moved = _sessions.Count(session => string.Equals(session.Folder, folder, StringComparison.OrdinalIgnoreCase));
         EndUndo();
         try
@@ -658,7 +661,7 @@ public partial class SessionDrawer : UserControl
 
         Reload();
         string sessions = moved switch { 0 => "no sessions", 1 => "1 session", _ => $"{moved} sessions" };
-        BeginUndo(before, foldersBefore, null, folder, $"{folder} removed · {sessions} moved to the top level");
+        BeginUndo(before, foldersBefore, null, folder, $"{folder} removed · {sessions} moved to the top level", coloursBefore);
     }
 
     private void SelectFolder(string folder)
@@ -1196,11 +1199,17 @@ public partial class SessionDrawer : UserControl
     // ------------------------------------------------- message and questions
 
 
-    private void BeginUndo(IReadOnlyList<SavedSession> sessions, IReadOnlyList<string> folders, SavedSession? password, string? select, string message)
+    private void BeginUndo(IReadOnlyList<SavedSession> sessions, IReadOnlyList<string> folders, SavedSession? password, string? select, string message, IReadOnlyDictionary<string, string>? colours = null)
     {
         EndUndo();
         _undoSessions = sessions;
         _undoFolders = folders;
+        // A deleted folder's colour is no longer in the store: keep it with the
+        // place it came back to (vetting H-5). The caller that removes a folder
+        // captures the colours before its write; the others' are unchanged.
+        _undoColours = colours is null
+            ? new Dictionary<string, string>(_store.FolderColours, StringComparer.OrdinalIgnoreCase)
+            : new Dictionary<string, string>(colours, StringComparer.OrdinalIgnoreCase);
         _undoPassword = password;
         _undoName = select;
         _undoOffered = true;
@@ -1224,6 +1233,7 @@ public partial class SessionDrawer : UserControl
         DrawerUndo.Visibility = Visibility.Collapsed;
         _undoSessions = null;
         _undoFolders = null;
+        _undoColours = null;
         _undoPassword = null;
         _undoName = null;
         RememberForget(null);
@@ -1278,6 +1288,7 @@ public partial class SessionDrawer : UserControl
     {
         IReadOnlyList<SavedSession>? sessions = _undoSessions;
         IReadOnlyList<string>? folders = _undoFolders;
+        IReadOnlyDictionary<string, string>? colours = _undoColours;
         SavedSession? password = _undoPassword;
         string? name = _undoName;
         EndUndo(forget: false);
@@ -1288,7 +1299,7 @@ public partial class SessionDrawer : UserControl
 
         try
         {
-            _store.Restore(sessions, folders);
+            _store.Restore(sessions, folders, colours);
         }
         catch (InvalidOperationException)
         {

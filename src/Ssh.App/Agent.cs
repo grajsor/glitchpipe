@@ -40,7 +40,10 @@ public static class SshAgent
         if (name.Length is 0 or > 256 || name.IndexOfAny(['\\', '/']) >= 0 || name.Contains("..", StringComparison.Ordinal) ||
             name.Any(char.IsControl))
         {
-            throw new SshConnectException($"SSH_AUTH_SOCK {PipePath} is not a pipe name (\\\\.\\pipe\\name)");
+            // An I/O failure like a dead pipe: the forwarding channel's Bind
+            // catches it and answers the server (vetting D-10); a
+            // SshConnectException there faulted the task unanswered.
+            throw new IOException($"SSH_AUTH_SOCK {PipePath} is not a pipe name (\\\\.\\pipe\\name)");
         }
 
         return name;

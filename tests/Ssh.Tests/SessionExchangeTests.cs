@@ -142,6 +142,47 @@ public sealed class SessionExchangeTests
 
         SessionSecrets read = SessionExchange.Read(root.ToJsonString()).Secrets!;
         Assert.ThrowsExactly<AuthenticationTagMismatchException>(() => read.Decrypt("correct horse"));
+
+        // A crafted plaintext map — two keys that differ only by case, and a
+        // null value — is refused as damaged, never as another exception
+        // (vetting H-3).
+        JsonObject crafted = JsonNode.Parse(text)!.AsObject();
+        JsonObject craftedSecrets = crafted["secrets"]!.AsObject();
+        int iterations = (int)craftedSecrets["iterations"]!;
+        byte[] salt = Convert.FromBase64String((string)craftedSecrets["salt"]!);
+        byte[] nonce = Convert.FromBase64String((string)craftedSecrets["nonce"]!);
+        byte[] key = SessionExchange.DeriveKey("correct horse", salt, iterations);
+        foreach (string plainJson in new[]
+        {
+            """{"passwords":{"a@b":"x","A@B":"y"}}""",
+            """{"passwords":{"a@b":null}}""",
+        })
+        {
+            byte[] plain = System.Text.Encoding.UTF8.GetBytes(plainJson);
+            byte[] data = new byte[plain.Length];
+            byte[] tag = new byte[16];
+            using (var aes = new AesGcm(key, 16))
+            {
+                aes.Encrypt(nonce, plain, data, tag, SessionExchange.AssociatedData);
+            }
+
+            craftedSecrets["data"] = Convert.ToBase64String(data);
+            craftedSecrets["tag"] = Convert.ToBase64String(tag);
+            SessionSecrets craftedRead = SessionExchange.Read(crafted.ToJsonString()).Secrets!;
+            Exception? refused = null;
+            try
+            {
+                _ = craftedRead.Decrypt("correct horse");
+            }
+            catch (Exception ex)
+            {
+                refused = ex;
+            }
+
+            Assert.IsTrue(
+                refused is null or CryptographicException,
+                $"a crafted map is refused, not a crash ({refused?.GetType().Name}: {refused?.Message})");
+        }
     }
 
     [TestMethod]

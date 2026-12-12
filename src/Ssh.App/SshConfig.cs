@@ -655,11 +655,50 @@ public static class SshConfig
         string baseDirectory,
         string home,
         int depth,
-        List<string> notes)
+        List<string> notes,
+        HashSet<string>? stack = null)
+    {
+        stack ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        string full;
+        try
+        {
+            full = Path.GetFullPath(path);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            full = path;
+        }
+
+        if (!stack.Add(full))
+        {
+            // The file is already being read: a loop, not another copy of it
+            // (vetting E-1: Include a → b → a is one file per level and an
+            // exponential read without this).
+            AddNote(notes, $"include loop: {full}");
+            return [];
+        }
+
+        try
+        {
+            return ExpandIncludesCore(path, baseDirectory, home, depth, notes, stack);
+        }
+        finally
+        {
+            _ = stack.Remove(full);
+        }
+    }
+
+    private static List<string> ExpandIncludesCore(
+        string path,
+        string baseDirectory,
+        string home,
+        int depth,
+        List<string> notes,
+        HashSet<string> stack)
     {
         if (depth >= MaxIncludeDepth)
         {
-            notes.Add("Include nesting stopped at 16 levels");
+            AddNote(notes, "Include nesting stopped at 16 levels");
             return [];
         }
 
@@ -683,7 +722,7 @@ public static class SshConfig
             {
                 foreach (string include in IncludedFiles(value, baseDirectory, home, notes))
                 {
-                    result.AddRange(ExpandIncludes(include, baseDirectory, home, depth + 1, notes));
+                    result.AddRange(ExpandIncludes(include, baseDirectory, home, depth + 1, notes, stack));
                 }
 
                 continue;

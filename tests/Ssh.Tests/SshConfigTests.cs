@@ -153,6 +153,19 @@ public sealed class SshConfigTests
             result.Hosts.Select(host => host.Name).ToArray());
         Assert.AreEqual("included.lan", result.Hosts.Single(host => host.Name == "included").HostName);
         Assert.AreEqual("bmr", result.Hosts.Single(host => host.Name == "second").User);
+
+        // Two files that include each other: the read ends with one note per
+        // loop, and no host is read twice (vetting E-1).
+        string loopA = Path.Combine(_directory, "a.conf");
+        string loopB = Path.Combine(_directory, "b.conf");
+        WriteConfig($"Include {loopB}\nHost from-a\n  HostName a.lan\n", "a.conf");
+        WriteConfig($"Include {loopA}\nHost from-b\n  HostName b.lan\n", "b.conf");
+        SshConfigResult loop = SshConfig.Load(loopA);
+        Assert.AreEqual(
+            1,
+            loop.Notes.Count(note => note.StartsWith("include loop:", StringComparison.Ordinal)),
+            "an include loop is noted and stopped");
+        Assert.AreEqual(1, loop.Hosts.Count(host => host.Name == "from-a"), "the looping file's host is read once");
     }
 
     [TestMethod]

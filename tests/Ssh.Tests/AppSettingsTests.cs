@@ -184,6 +184,20 @@ public sealed class AppSettingsTests
             Assert.AreEqual(0, AppSettings.Load().LogKeepDays, "a refused keep-logs value reads as 0");
             StringAssert.Contains(AppSettings.LoadNotice, "logKeepDays", "the notice names it");
 
+            // Another program holds settings.json without read sharing: the
+            // run uses defaults, and a save never replaces the file with them
+            // (vetting J-8).
+            const string held = """{ "terminalFont": "Consolas" }""";
+            File.WriteAllText(path, held);
+            using (var hold = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                Assert.AreEqual("Cascadia Mono", AppSettings.Load().TerminalFont, "defaults while the file is held");
+                Assert.IsNotNull(AppSettings.LoadNotice, "the notice says the file could not be read");
+                AppSettings.Save(chosen);
+            }
+
+            Assert.AreEqual(held, File.ReadAllText(path), "an unreadable settings file is never overwritten with defaults");
+
             Assert.IsTrue(AppSettings.TryValidate(new AppSettings { LogFolder = @"C:\Logs" }, out _), "a drive path is a folder");
             Assert.IsTrue(AppSettings.TryValidate(new AppSettings { LogFolder = @"\\server\share\logs" }, out _), "a UNC path is a folder");
             Assert.IsTrue(AppSettings.TryValidate(new AppSettings(), out _), "empty is the default folder");

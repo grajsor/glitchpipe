@@ -1917,8 +1917,11 @@ public sealed partial class Session : IAsyncDisposable
             Volatile.Write(ref _tunnelRefusal, null);
             tunnel.Exception += (_, e) => Volatile.Write(ref _tunnelRefusal, OneLine(e.Exception.Message));
             jumpClient.AddForwardedPort(tunnel);
-            await Task.Run(tunnel.Start, cancellationToken).ConfigureAwait(false);
+
+            // Recorded as soon as it is logged in: whatever fails next, the
+            // catch's DisposeJump closes this client too (vetting D-8).
             _jumpLinks.Add((jumpClient, jumpKeys));
+            await Task.Run(tunnel.Start, cancellationToken).ConfigureAwait(false);
             _jumpClient = jumpClient;
             _jumpKeys = jumpKeys;
             _jumpNames.Add(jump.Name);
@@ -1995,9 +1998,9 @@ public sealed partial class Session : IAsyncDisposable
         {
             try
             {
-                (List<PrivateKeyFile> loaded, string? passphrase) = string.IsNullOrWhiteSpace(auth.KeyPath)
-                    ? LoadDefaultKeys(auth)
-                    : LoadExplicitKey(auth);
+                (List<PrivateKeyFile> loaded, string? passphrase) = await Task.Run(
+                    () => string.IsNullOrWhiteSpace(auth.KeyPath) ? LoadDefaultKeys(auth) : LoadExplicitKey(auth),
+                    cancellationToken).ConfigureAwait(false);
                 keyFiles.AddRange(loaded);
                 passphraseUsed = passphrase;
                 methods.Add(new PrivateKeyAuthenticationMethod(
@@ -2139,7 +2142,9 @@ public sealed partial class Session : IAsyncDisposable
             MaxSessions = 100,
         };
         AllowList.Apply(connectionInfo, _options.Compression);
-        PreferKnownHostKeyTypes(connectionInfo, host, port, knownHosts);
+        // The known_hosts read is file I/O: off the caller's (UI) thread too
+        // (vetting D-5).
+        await Task.Run(() => PreferKnownHostKeyTypes(connectionInfo, host, port, knownHosts), cancellationToken).ConfigureAwait(false);
 
         var client = new SshClient(connectionInfo)
         {

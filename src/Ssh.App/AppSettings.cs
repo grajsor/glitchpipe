@@ -241,29 +241,47 @@ public sealed record AppSettings
     public static AppSettings Load()
     {
         LoadNotice = null;
+        _readFailed = false;
         var settings = new AppSettings();
         var notRead = new List<string>();
         bool unreadable = false;
-        try
+        int attempts = 0;
+        while (true)
         {
-            if (File.Exists(FilePath))
+            try
             {
-                AppSettings? read = new FileInfo(FilePath).Length <= 256 * 1024
-                    ? Read(File.ReadAllText(FilePath), notRead)
-                    : null;
-                unreadable = read is null;
-                settings = read ?? settings;
+                if (File.Exists(FilePath))
+                {
+                    AppSettings? read = new FileInfo(FilePath).Length <= 256 * 1024
+                        ? Read(File.ReadAllText(FilePath), notRead)
+                        : null;
+                    unreadable = read is null;
+                    settings = read ?? settings;
+                }
+
+                break;
             }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            unreadable = true;
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Another program may hold the file at logon: try for a moment
+                // before falling back to the defaults, and remember not to
+                // write over the file that could not be read (vetting J-8).
+                if (++attempts >= 20)
+                {
+                    unreadable = true;
+                    _readFailed = File.Exists(FilePath);
+                    break;
+                }
+
+                Thread.Sleep(50);
+            }
         }
 
         if (unreadable || notRead.Count > 0)
         {
             string what = unreadable
-                ? $"{Path.GetFileName(FilePath)} could not be read · the defaults are in use"
+                ? $"{Path.GetFileName(FilePath)} could not be read · the defaults are in use" +
+                    (_readFailed ? " and the file is not overwritten this run" : string.Empty)
                 : $"{Path.GetFileName(FilePath)}: {string.Join(", ", notRead)} not read · {(notRead.Count == 1 ? "its default is" : "their defaults are")} in use";
             LoadNotice = KeepBadFile() ? $"{what} · the file is kept as {Path.GetFileName(BadFilePath)}" : what;
         }
@@ -271,6 +289,9 @@ public sealed record AppSettings
         Current = settings;
         return settings;
     }
+
+    /// <summary>True when this run fell back to the defaults on a file that could not be read.</summary>
+    private static bool _readFailed;
 
     /// <summary>The file's settings with every bad value at its default and named in <paramref name="notRead"/>; null when it is not a settings object at all.</summary>
     private static AppSettings? Read(string text, List<string> notRead)
@@ -410,6 +431,13 @@ public sealed record AppSettings
     public static void Save(AppSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
+        if (_readFailed && File.Exists(FilePath))
+        {
+            // Writing the defaults over the file that could not be read would
+            // lose it, with no copy if the copy failed too (vetting J-8).
+            return;
+        }
+
         SafeFile.WriteAllText(FilePath, JsonSerializer.Serialize(settings, JsonOptions));
         Current = settings;
     }

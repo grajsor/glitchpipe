@@ -3465,6 +3465,7 @@ public sealed partial class AcceptanceTests
         {
             version = 5,
             folders = new List<string> { "lab" },
+            folderColours = new Dictionary<string, string> { ["lab"] = "blue" },
             sessions = new object[]
             {
                 new { name = "box", folder = "lab", host = "127.0.0.1", port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
@@ -3486,6 +3487,17 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Text("DrawerMessage") == "lab is back", Short, "the folder is back");
         CollectionAssert.Contains(FileFolders(app), "lab");
         Assert.AreEqual("lab", SessionFolder(app, "box"), "the session is back in its folder");
+        using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath)))
+        {
+            JsonElement root = document.RootElement;
+            string? colour = root.TryGetProperty("folderColours", out JsonElement colours) &&
+                             colours.ValueKind == JsonValueKind.Object &&
+                             colours.TryGetProperty("lab", out JsonElement lab)
+                ? lab.GetString()
+                : null;
+            Assert.AreEqual("blue", colour, "undo brings the folder's colour back");
+        }
+
         Assert.IsFalse(app.IsShown("DrawerUndo"), "the offer is over");
 
         await app.DrawerMenuAsync("nas", "Delete");

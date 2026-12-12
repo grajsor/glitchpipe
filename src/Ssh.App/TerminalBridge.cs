@@ -799,6 +799,13 @@ public sealed class TerminalBridge : ITerminalConnection
                 _session = value;
                 _clipboardGuard.Reset();
             }
+
+            // A connection that ended inside a multi-byte character leaves its
+            // bytes here; the next connection starts clean (vetting I-8).
+            lock (_gate)
+            {
+                _decoder.Reset();
+            }
         }
     }
 

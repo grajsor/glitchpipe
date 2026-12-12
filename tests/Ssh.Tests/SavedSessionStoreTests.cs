@@ -1222,6 +1222,19 @@ public sealed class SavedSessionStoreTests
         Assert.IsNull(back.Error, "the backup is the file now");
         Assert.AreEqual("nas", back.Sessions.Single().Name, "the backup's session");
         Assert.AreEqual("not json", File.ReadAllText(fresh.BadFilePath), "the bad file is kept");
+
+        // A null folder colour is a load error, not a crash (H-6), and a save
+        // never replaces a file that did not load (H-8).
+        File.WriteAllText(_path, """{"version":5,"folders":["Work"],"folderColours":{"Work":null},"sessions":[]}""");
+        var broken = new SavedSessionStore(_path);
+        Assert.IsNotNull(broken.Load().Error, "a null colour is a load error");
+        byte[] keptBytes = File.ReadAllBytes(_path);
+        Assert.ThrowsExactly<InvalidOperationException>(
+            () => broken.Save([Session()]),
+            "a save never replaces a file that did not load");
+        CollectionAssert.AreEqual(keptBytes, File.ReadAllBytes(_path), "a save never replaces a file that did not load");
+        broken.UseBackup();
+        Assert.IsNull(broken.Load().Error, "Use Backup is still offered after the refusal");
         File.Delete(fresh.BackupFilePath);
         Assert.IsFalse(fresh.HasUsableBackup(), "no backup, none usable");
         File.WriteAllText(fresh.BackupFilePath, "not json");
