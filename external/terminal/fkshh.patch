@@ -22,7 +22,7 @@ index 2b32d77..93978f4 100644
      _terminal->SetWriteInputCallback([=](std::wstring_view input) noexcept { _WriteTextToConnection(input); });
      _terminal->SetCopyToClipboardCallback([=](wil::zwstring_view text) noexcept { _CopyTextToSystemClipboard(text, {}, {}); });
      _renderer->EnablePainting();
-@@ -729,6 +733,310 @@
+@@ -729,6 +733,315 @@
      return false;
  }
  
@@ -295,16 +295,20 @@ index 2b32d77..93978f4 100644
 +
 +// fkshh: rebuilds the detected-URL patterns only when the screen changed since
 +// the last rebuild: the buffer, its mutation id and the scroll offset (V24: an
-+// unchanged screen, however much the pointer moves, costs no rescan).
++// unchanged screen, however much the pointer moves, costs no rescan). While
++// output streams the id changes between any two hovers, so a changed screen is
++// rescanned at most every 100 ms, as Windows Terminal's own refresh is throttled
++// (vetting E-6); a scroll or another buffer rescans at once.
 +void HwndTerminal::_fkshhUpdatePatternsUnderLock()
 +{
 +    const auto& buffer = _terminal->GetTextBuffer();
 +    const auto mutation = buffer.GetLastMutationId();
 +    const auto offset = _terminal->GetScrollOffset();
++    const auto now = ::GetTickCount64();
 +    if (_fkshhPatternsValid &&
 +        _fkshhPatternsBuffer == &buffer &&
-+        _fkshhPatternsMutation == mutation &&
-+        _fkshhPatternsOffset == offset)
++        _fkshhPatternsOffset == offset &&
++        (_fkshhPatternsMutation == mutation || now - _fkshhPatternsTick < 100))
 +    {
 +        return;
 +    }
@@ -314,6 +318,7 @@ index 2b32d77..93978f4 100644
 +    _fkshhPatternsMutation = mutation;
 +    _fkshhPatternsOffset = offset;
 +    _fkshhPatternsValid = true;
++    _fkshhPatternsTick = now;
 +    ++_fkshhPatternScans;
 +}
 +
@@ -378,7 +383,7 @@ index 68ffc73..347c4ec 100644
  };
  
  struct HwndTerminal : ::Microsoft::Console::Types::IControlAccessibilityInfo
-@@ -123,6 +150,25 @@
+@@ -123,6 +150,26 @@
      TsfDataProvider _tsfDataProvider{ this };
      Microsoft::Console::TSF::Handle _tsfHandle;
  
@@ -399,12 +404,13 @@ index 68ffc73..347c4ec 100644
 +    uint64_t _fkshhPatternsMutation{ 0 };
 +    int _fkshhPatternsOffset{ 0 };
 +    bool _fkshhPatternsValid{ false };
++    uint64_t _fkshhPatternsTick{ 0 }; // GetTickCount64 of the last rebuild (E-6)
 +    int _fkshhPatternScans{ 0 };
 +
      friend HRESULT _stdcall CreateTerminal(HWND parentHwnd, _Out_ void** hwnd, _Out_ void** terminal);
      friend HRESULT _stdcall TerminalTriggerResize(_In_ void* terminal, _In_ til::CoordType width, _In_ til::CoordType height, _Out_ til::size* dimensions);
      friend HRESULT _stdcall TerminalTriggerResizeWithDimension(_In_ void* terminal, _In_ til::size dimensions, _Out_ til::size* dimensionsInPixels);
-@@ -135,6 +181,20 @@
+@@ -135,6 +182,20 @@
      friend void _stdcall TerminalSendCharEvent(void* terminal, wchar_t ch, WORD scanCode, WORD flags);
      friend void _stdcall TerminalSetTheme(void* terminal, TerminalTheme theme, LPCWSTR fontFamily, til::CoordType fontSize, int newDpi);
      friend void _stdcall TerminalSetFocused(void* terminal, bool focused);

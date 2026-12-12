@@ -198,9 +198,27 @@ public sealed class TerminalNativeTests
 
         Assert.AreEqual(scans, host.Invoke(() => TerminalNative.PatternScans(host.Control)), "an unchanged screen is not scanned again");
 
+        // A changed screen is rescanned at most every 100 ms (vetting E-6): the
+        // link printed later is found once the pointer moves after that.
         host.Output("more https://new.example/z\r\n");
-        Assert.AreEqual(HoveredLink.Detected, host.Invoke(() => TerminalNative.SetHoveredCell(host.Control, 6, 2)), "a link printed later is found");
+        Assert.IsTrue(
+            SpinWait.SpinUntil(() => host.Invoke(() => TerminalNative.SetHoveredCell(host.Control, 6, 2)) == HoveredLink.Detected, TimeSpan.FromSeconds(2)),
+            "a link printed later is found");
         Assert.AreEqual(scans + 1, host.Invoke(() => TerminalNative.PatternScans(host.Control)), "one scan after the screen changed");
+
+        // Output streaming under a moving pointer: a hover just after a scan uses
+        // the patterns it built instead of scanning again (vetting E-6).
+        var sinceScan = System.Diagnostics.Stopwatch.StartNew();
+        host.Output("x\r\n");
+        host.Invoke(() => TerminalNative.SetHoveredCell(host.Control, 7, 2));
+        if (sinceScan.ElapsedMilliseconds < 80)
+        {
+            Assert.AreEqual(scans + 1, host.Invoke(() => TerminalNative.PatternScans(host.Control)), "a changed screen is not rescanned within 100 ms of the last scan");
+        }
+        else
+        {
+            Console.WriteLine($"the output and hover took {sinceScan.ElapsedMilliseconds} ms: the 100 ms window had passed, the throttle not checked");
+        }
     }
 
     [TestMethod]
