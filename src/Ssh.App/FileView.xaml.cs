@@ -257,16 +257,48 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     public Brush BadgeBrush => _copying || _drags.Count > 0 ? (Brush)(TryFindResource("Acc") ?? Brushes.Gray) : Brushes.Gray;
 
-    public string? CloseQuestion => _copying
-        ? _work switch
+    public string? CloseQuestion
+    {
+        get
         {
-            FileWork.Move => $"stop the move and close {TabTitle}?",
-            FileWork.Delete => $"stop deleting and close {TabTitle}?",
-            _ => $"stop the copy and close {TabTitle}?",
+            string? copy = _copying
+                ? _work switch
+                {
+                    FileWork.Move => $"stop the move and close {TabTitle}?",
+                    FileWork.Delete => $"stop deleting and close {TabTitle}?",
+                    _ => $"stop the copy and close {TabTitle}?",
+                }
+                : _drags.Count > 0
+                    ? $"stop the copy and close {TabTitle}?"
+                    : null;
+            string? edit = UnsentCloseLine();
+            if (edit is null)
+            {
+                return copy;
+            }
+
+            return copy is null ? edit : $"{copy} {edit}";
         }
-        : _drags.Count > 0
-            ? $"stop the copy and close {TabTitle}?"
-            : null;
+    }
+
+    /// <summary>Whether an edit holds work the server has not been sent (vetting F-7).</summary>
+    public bool HasUnsentEdits => _edits?.HasUnsent == true;
+
+    /// <summary>Uploads the edits' unsent work before the tab closes, as Save and Close does.</summary>
+    public Task SaveEditsBeforeCloseAsync() => _edits?.SaveUnsentAsync() ?? Task.CompletedTask;
+
+    /// <summary>The close question's edit line: which edits would lose their work (F-7).</summary>
+    private string? UnsentCloseLine()
+    {
+        if (_edits is not { } edits || edits.UnsentCount == 0)
+        {
+            return null;
+        }
+
+        return edits.UnsentCount == 1
+            ? $"{edits.UnsentNames[0]} is not saved to {_files.Name} yet · save it and close the tab?"
+            : $"{edits.UnsentCount} edits are not saved to {_files.Name} yet · save them and close the tab?";
+    }
 
     public bool IsCopying => _copying || _drags.Count > 0;
 

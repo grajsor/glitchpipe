@@ -1798,13 +1798,28 @@ public partial class MainWindow : Window, ITabDragSink
 
     private void CloseTab(IAppTab view)
     {
+        bool saveEdits = view is FileView { HasUnsentEdits: true };
         if (view.CloseQuestion is { } question)
         {
-            Ask(question, "Close", () => RemoveTab(view), near: view);
+            Ask(question, saveEdits ? "Save and Close" : "Close", () => _ = CloseTabAsync(view, saveEdits), near: view);
             return;
         }
 
-        RemoveTab(view);
+        _ = CloseTabAsync(view, saveEdits);
+    }
+
+    /// <summary>Save and Close uploads the file tab's unsent edits first (vetting F-7).</summary>
+    private async Task CloseTabAsync(IAppTab view, bool saveEdits)
+    {
+        if (saveEdits && view is FileView files)
+        {
+            await files.SaveEditsBeforeCloseAsync();
+        }
+
+        if (Tabs.Contains(view))
+        {
+            RemoveTab(view);
+        }
     }
 
     private void RemoveTab(IAppTab view)

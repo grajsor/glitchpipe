@@ -1135,7 +1135,8 @@ public sealed partial class AcceptanceTests
             await AppDriver.WaitAsync(() => File.ReadAllLines(opened).Length == 3, Short, "F4 here opens the editor");
             Assert.AreEqual(Path.Combine(local, "Note.txt"), File.ReadAllLines(opened)[2].Split('\t')[1], "a file here opens where it is");
 
-            // A copy whose save was cancelled is the user's work: closing the tab keeps it.
+            // A copy whose save was cancelled is the user's work: closing the
+            // tab asks for it, and Save and Close uploads it (vetting F-7).
             AppDriver.Click(app.Pills()[0]);
             await page.RunAsync($"printf other2 > '{remote}/keep.txt' && printf 'ch%s\n' anged");
             await page.WaitForAsync("changed", TimeSpan.FromSeconds(10));
@@ -1145,9 +1146,51 @@ public sealed partial class AcceptanceTests
             app.ConfirmCancel();
             await AppDriver.WaitAsync(() => !app.IsShown("ConfirmCancelButton"), Short, "nothing uploaded");
             await app.ClosePillAsync(1);
-            await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "the file tab closed");
-            Assert.IsTrue(File.Exists(copy), "a copy that was not uploaded stays when the tab closes");
-            Assert.AreEqual("local", File.ReadAllText(copy), "with the user's bytes");
+            Assert.AreEqual(
+                $"keep.txt is not saved to {FixtureHost.Address} yet · save it and close the tab?",
+                await app.WaitConfirmAsync("the close question names the unsent edit"),
+                "the close question names the unsent edit");
+            app.ConfirmYes();
+            Assert.AreEqual(
+                $"keep.txt changed on {FixtureHost.Address} since it was opened here · replace it with your copy?",
+                await app.WaitConfirmAsync("the conflict question at close"),
+                "the conflict rule still applies at close");
+            app.ConfirmYes();
+            await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "Save and Close closes the tab");
+            AppDriver.Click(app.Pills()[0]);
+            await page.RunAsync($"test \"$(cat '{remote}/keep.txt')\" = local && printf 'ke%st\\n' p");
+            await page.WaitForAsync("kept", TimeSpan.FromSeconds(10));
+
+            // A close with an unsent edit asks, and Save and Close uploads it
+            // (vetting F-7).
+            await OpenFilesTabAsync(app);
+            app.SetValue("LocalPath", local);
+            app.Get("LocalPath").SetFocus();
+            await app.KeyAsync(0x0D);
+            await AppDriver.WaitAsync(() => app.Value("LocalPath") == local, Short, "the local folder again");
+            app.SetValue("RemotePath", remote);
+            app.Get("RemotePath").SetFocus();
+            await app.KeyAsync(0x0D);
+            await AppDriver.WaitAsync(
+                () => app.Value("RemotePath") == remote && HasRow(app, "RemoteFiles", "keep.txt"),
+                TimeSpan.FromSeconds(10),
+                "the server's folder again");
+            SelectRow(app, "RemoteFiles", "keep.txt");
+            int openedBefore = File.ReadAllLines(opened).Length;
+            await app.KeyAsync(0x73);
+            await AppDriver.WaitAsync(() => File.ReadAllLines(opened).Length == openedBefore + 1, Short, "the editor opens for the close leg");
+            string closeCopy = File.ReadAllLines(opened)[openedBefore].Split('\t')[1];
+            File.WriteAllText(closeCopy, "unsent");
+            await app.ChordAsync(0x57, ctrl: true, shift: true);
+            Assert.AreEqual(
+                $"keep.txt is not saved to {FixtureHost.Address} yet · save it and close the tab?",
+                await app.WaitConfirmAsync(),
+                "the close question names the unsent edit");
+            app.ConfirmYes();
+            await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "Save and Close closes the file tab");
+            AppDriver.Click(app.Pills()[0]);
+            await page.RunAsync($"test \"$(cat '{remote}/keep.txt')\" = unsent && printf 'w%s\\n' rote");
+            await page.WaitForAsync("wrote", TimeSpan.FromSeconds(10));
         }
         finally
         {

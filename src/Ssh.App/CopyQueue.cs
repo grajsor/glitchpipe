@@ -1108,7 +1108,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
                 // The server side failed: the part is what a later attempt continues.
                 // Closed before it is stamped, so the close cannot move its time.
                 partStream.Dispose();
-                KeepPart(part, before?.Changed);
+                KeepPartIfAny(part, before?.Changed);
                 throw;
             }
 
@@ -1125,7 +1125,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
                     catch
                     {
                         partStream.Dispose();
-                        KeepPart(part, before?.Changed);
+                        KeepPartIfAny(part, before?.Changed);
                         throw;
                     }
 
@@ -1396,8 +1396,8 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
                 }
             }
 
-            (long Size, DateTime Changed)? beforeUpload = work == FileWork.Move ? LocalSource(localPath) : null;
-            if (!await ReplaceExistingAsync(localPath, destination, toFolder, entry, work, found).ConfigureAwait(false))
+            (long Size, DateTime Changed)? beforeUpload = LocalSource(localPath);
+            if (!await ReplaceExistingAsync(localPath, destination, toFolder, entry, work, found, beforeUpload).ConfigureAwait(false))
             {
                 return; // stopped before the rename: the old file is whole
             }
@@ -1415,7 +1415,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
             return;
         }
 
-        (long Size, DateTime Changed)? before = work == FileWork.Move ? LocalSource(localPath) : null;
+        (long Size, DateTime Changed)? before = LocalSource(localPath);
         string part = destination + ".shh-part";
         ConfirmingProgress progress = ProgressFor(entry.Name, toFolder, entry.Size, work);
         (long Size, DateTime Changed)? local = LocalSource(localPath);
@@ -1474,6 +1474,8 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
             return;
         }
 
+        EnsureSourceUnchanged(localPath, before);
+
         try
         {
             Channel().SetLastWriteTimeUtc(part, entry.Changed);
@@ -1520,6 +1522,24 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
     {
         var info = new FileInfo(path);
         return info.Exists ? (info.Length, info.LastWriteTimeUtc) : null;
+    }
+
+    /// <summary>
+    /// An upload compares its source before the server's file is replaced: a
+    /// local file written meanwhile would be sent half old, half new, so the
+    /// item fails and the server keeps what it had (vetting F-10).
+    /// </summary>
+    private static void EnsureSourceUnchanged(string localPath, (long Size, DateTime Changed)? before)
+    {
+        if (before is not { } start || LocalSource(localPath) is not { } now)
+        {
+            return;
+        }
+
+        if (start.Size != now.Size || start.Changed != now.Changed)
+        {
+            throw new IOException("changed during the copy");
+        }
     }
 
     private async Task<bool> MoveLocalSourceAsync(string localPath, FileEntry entry, (long Size, DateTime Changed)? before, string destination, Batch batch)
@@ -1571,7 +1591,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
     /// place instead, as before.
     /// </summary>
     /// <returns><see langword="false"/> when the copy was stopped before the rename.</returns>
-    private async Task<bool> ReplaceExistingAsync(string localPath, string destination, string toFolder, FileEntry entry, FileWork work, SftpFileAttributes found)
+    private async Task<bool> ReplaceExistingAsync(string localPath, string destination, string toFolder, FileEntry entry, FileWork work, SftpFileAttributes found, (long Size, DateTime Changed)? before)
     {
         // The destination must be writable at all before anything is sent:
         // opening it without truncating changes nothing, and a refusal (a 444
@@ -1633,6 +1653,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
             }
 
             // After the owner, since giving a file away clears the setuid bits.
+            EnsureSourceUnchanged(localPath, before);
             Channel().ChangePermissions(part, ModeOf(found));
             Channel().SetLastWriteTimeUtc(part, entry.Changed);
             try
@@ -1988,6 +2009,30 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
     /// Keeps the part of a copy the connection or the server cut, marked with the
     /// source's time so the next attempt recognises it (PLAN.md 7.1).
     /// </summary>
+    /// <summary>
+    /// A part with bytes is a partial file a later attempt continues; an empty
+    /// one is deleted, so a refused download leaves nothing behind (vetting
+    /// F-1).
+    /// </summary>
+    private static void KeepPartIfAny(string part, DateTime? changed)
+    {
+        try
+        {
+            if (new FileInfo(part) is { Exists: true } info && info.Length > 0)
+            {
+                KeepPart(part, changed);
+            }
+            else
+            {
+                DeleteLocal(part);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The next attempt to this name deletes it.
+        }
+    }
+
     private static void KeepPart(string part, DateTime? changed)
     {
         try
@@ -2010,7 +2055,10 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
         // The line's gate is the file's own too: a lane's first read can arrive
         // 10 ms after its clock started, read ahead of the wire, and done over
         // 10 ms is many times the link (2026-12-10).
-        if (!last && (now - _lastReport < ReportInterval || fileWatch.Elapsed < ReportInterval))
+        // A delete's report has no total and its own clock is new, so only the
+        // line's shared gate applies to it (vetting F-4).
+        bool delete = work == FileWork.Delete;
+        if (!last && (now - _lastReport < ReportInterval || (!delete && fileWatch.Elapsed < ReportInterval)))
         {
             return;
         }

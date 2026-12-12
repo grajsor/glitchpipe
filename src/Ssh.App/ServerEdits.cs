@@ -246,6 +246,57 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
         }
     }
 
+    /// <summary>Whether any edit holds work the server has not been sent yet (vetting F-7).</summary>
+    public bool HasUnsent => _edits.Values.Any(IsUnsent);
+
+    /// <summary>How many edits hold unsent work.</summary>
+    public int UnsentCount => _edits.Values.Count(IsUnsent);
+
+    /// <summary>The names of the edits with unsent work, in the order they were opened.</summary>
+    public IReadOnlyList<string> UnsentNames => [.. _edits.Values.Where(IsUnsent).Select(edit => edit.Name)];
+
+    private static bool IsUnsent(Edit edit)
+    {
+        try
+        {
+            return File.Exists(edit.Copy) && Stamp(edit.Copy) != edit.Sent;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Uploads every edit that still holds work, as the close question's Save
+    /// and Close does; the conflict rule still asks first (vetting F-7).
+    /// </summary>
+    public async Task SaveUnsentAsync()
+    {
+        Edit[] unsent;
+        lock (_edits)
+        {
+            unsent = [.. _edits.Values.Where(IsUnsent)];
+        }
+
+        foreach (Edit edit in unsent)
+        {
+            if (edit.Stopped || _disposed)
+            {
+                return;
+            }
+
+            try
+            {
+                await UploadAsync(edit).ConfigureAwait(true);
+            }
+            catch (Exception ex) when (ex is not (OutOfMemoryException or StackOverflowException))
+            {
+                Say($"{FileWords.Visible(edit.Name)}: not saved to {host} · {OneLine(ex.Message)}", "Bad");
+            }
+        }
+    }
+
     /// <summary>A change was seen: the worker wakes, and returns here for each further change.</summary>
     private static void Wake(Edit edit)
     {

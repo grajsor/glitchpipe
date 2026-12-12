@@ -2425,7 +2425,14 @@ again and downloads nothing; F4 in this PC's pane opens that file where it is,
 copying and watching nothing. A folder, a link or `..` says `only a file can be
 edited` in `Warn`; a file of 64 MB or more says `<name>: 64 MB or more · too big
 to edit here` in `Bad`; an editor that did not start says `the editor did not
-start: <reason>` in `Bad`. Edit copies older than a week are deleted at start,
+start: <reason>` in `Bad`. An edit whose copy was written after its last upload
+or download is not saved yet: closing the tab asks `<name> is not saved to
+<host> yet · save it and close the tab?` (several: `<N> edits are not saved to
+<host> yet · save them and close the tab?`) with `Save and Close`, which
+uploads each unsent edit (the conflict question still applies, and an edit it
+cannot save is named in the tab's last line), then closes; with a running copy
+the copy's question comes first and the edit line follows it. Edit copies older
+than a week are deleted at start,
 and closing the tab deletes each copy that still matches the server's file. An
 edit goes on after the tab reconnects: its next save goes to the new
 connection. The edit's line gives way when a pane's selection changes, and when

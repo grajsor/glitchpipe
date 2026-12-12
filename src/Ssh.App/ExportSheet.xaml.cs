@@ -99,8 +99,13 @@ public partial class ExportSheet : UserControl
         Cancel();
     }
 
+    private int _exportGeneration;
+
+    private bool _busy;
+
     private void Cancel()
     {
+        _exportGeneration++;
         ClearExportPassphrase();
         Result = null;
         Done?.Invoke();
@@ -190,7 +195,7 @@ public partial class ExportSheet : UserControl
     private async void ExportSessions_Click(object sender, RoutedEventArgs e)
     {
         List<SavedSession> sessions = _exportRows.Where(row => row.Selected).Select(row => row.Session).ToList();
-        if (sessions.Count == 0)
+        if (sessions.Count == 0 || _busy)
         {
             return;
         }
@@ -239,19 +244,53 @@ public partial class ExportSheet : UserControl
             return;
         }
 
+        // Encryption runs off the window (PBKDF2): while it does, Export and
+        // Cancel are disabled, and a Cancel or a new sheet drops its result
+        // (vetting H-4).
+        int generation = ++_exportGeneration;
+        _busy = true;
+        ExportSessionsButton.IsEnabled = false;
+        ExportCancelButton.IsEnabled = false;
         ExportMessage.Text = "encrypting…";
-        UpdateExportState();
+        Live.Announce(ExportMessage);
         try
         {
             string passphrase = include ? ExportPassphraseField.Password : null!;
             string text = await Task.Run(() => SessionExchange.Write(sessions, passwords, include ? passphrase : null, DateTimeOffset.Now));
+            if (generation != _exportGeneration)
+            {
+                return;
+            }
+
             SessionExchange.WriteFile(dialog.FileName, text);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
-            ExportMessage.Text = ex.Message;
-            Live.Announce(ExportMessage);
-            UpdateExportState();
+            if (generation == _exportGeneration)
+            {
+                _busy = false;
+                ExportCancelButton.IsEnabled = true;
+                ExportMessage.Text = ex.Message;
+                Live.Announce(ExportMessage);
+                UpdateExportState();
+            }
+
+            return;
+        }
+        finally
+        {
+            if (generation == _exportGeneration)
+            {
+                _busy = false;
+                if (ExportCancelButton is not null)
+                {
+                    ExportCancelButton.IsEnabled = true;
+                }
+            }
+        }
+
+        if (generation != _exportGeneration)
+        {
             return;
         }
 
