@@ -131,9 +131,23 @@ public sealed class TcpRelay : IAsyncDisposable
     /// <summary>
     /// Stops copying in both directions while keeping every socket open: the
     /// link goes silent without a reset, as a dead-but-not-closed connection
-    /// does.
+    /// does. Reads already in flight are cancelled too, so a chunk that was on
+    /// the wire is not delivered after the freeze (vetting K-7).
     /// </summary>
-    public void Freeze() => _frozen = true;
+    public void Freeze()
+    {
+        _frozen = true;
+        Pair[] pairs;
+        lock (_gate)
+        {
+            pairs = [.. _pairs];
+        }
+
+        foreach (Pair pair in pairs)
+        {
+            pair.CancelRead();
+        }
+    }
 
     public async ValueTask DisposeAsync()
     {
@@ -252,6 +266,7 @@ public sealed class TcpRelay : IAsyncDisposable
 
     private async Task PumpAsync(Pair pair, TcpClient from, TcpClient to, Task? gate)
     {
+        bool ended = false;
         try
         {
             if (gate is not null)
@@ -290,10 +305,40 @@ public sealed class TcpRelay : IAsyncDisposable
                     continue;
                 }
 
-                int read = await source.ReadAsync(buffer).ConfigureAwait(false);
+                int read;
+                try
+                {
+                    read = await source.ReadAsync(buffer, pair.Reads.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    // Freeze cut this read off: the top of the loop holds.
+                    continue;
+                }
+
                 if (read == 0)
                 {
+                    // A normal end of stream: this direction is done, and the
+                    // other one may finish. Only Drop resets with linger 0
+                    // (vetting K-8).
+                    try
+                    {
+                        to.Client.Shutdown(SocketShutdown.Send);
+                    }
+                    catch (Exception ex) when (ex is SocketException or ObjectDisposedException)
+                    {
+                        // Already gone.
+                    }
+
+                    ended = true;
                     return;
+                }
+
+                if (_frozen)
+                {
+                    // Frozen between the read and the write: the chunk is held,
+                    // never delivered (vetting K-7).
+                    continue;
                 }
 
                 if (ReferenceEquals(from, pair.Client))
@@ -335,7 +380,7 @@ public sealed class TcpRelay : IAsyncDisposable
         }
         finally
         {
-            pair.Close();
+            pair.PumpEnded(abort: !ended);
         }
     }
 
@@ -351,6 +396,7 @@ public sealed class TcpRelay : IAsyncDisposable
     {
         private readonly TcpRelay _relay;
         private int _closed;
+        private int _pumps = 2;
 
         public Pair(TcpClient client, TcpClient upstream, TcpRelay relay)
         {
@@ -365,9 +411,45 @@ public sealed class TcpRelay : IAsyncDisposable
 
         public TaskCompletionSource Closed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+        /// <summary>Cuts a read already in flight: <see cref="TcpRelay.Freeze"/> uses it (vetting K-7).</summary>
+        public CancellationTokenSource Reads { get; } = new();
+
         public bool Counted { get; set; }
 
-        public void Close()
+        public void CancelRead()
+        {
+            try
+            {
+                Reads.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // The pair is gone.
+            }
+        }
+
+        /// <summary>
+        /// One direction ended. A normal end lets the other one finish and the
+        /// pair closes when it does; an error, or <see cref="TcpRelay.Drop"/>,
+        /// closes both now (vetting K-8).
+        /// </summary>
+        public void PumpEnded(bool abort)
+        {
+            if (abort)
+            {
+                Close();
+                return;
+            }
+
+            if (Interlocked.Decrement(ref _pumps) == 0)
+            {
+                Close(abort: false);
+            }
+        }
+
+        public void Close() => Close(abort: true);
+
+        public void Close(bool abort)
         {
             if (Interlocked.Exchange(ref _closed, 1) != 0)
             {
@@ -375,13 +457,17 @@ public sealed class TcpRelay : IAsyncDisposable
             }
 
             Closed.TrySetResult();
-            try
+            CancelRead();
+            if (abort)
             {
-                Client.Client.LingerState = new LingerOption(true, 0);
-            }
-            catch (Exception ex) when (ex is SocketException or ObjectDisposedException)
-            {
-                // Already gone.
+                try
+                {
+                    Client.Client.LingerState = new LingerOption(true, 0);
+                }
+                catch (Exception ex) when (ex is SocketException or ObjectDisposedException)
+                {
+                    // Already gone.
+                }
             }
 
             Client.Dispose();

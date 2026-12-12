@@ -275,13 +275,39 @@ public sealed partial class LiveTests
             Session? refused = fresh.OpenSharedShell(120, 40, out string? gone);
             Assert.IsNull(refused, $"a shell opens after the last user left: {gone}");
             Assert.AreEqual("the connection is gone", gone, "the refusal");
-            // A negative window: a shell wrongly opened would reach the
-            // server's DEBUG1 log, which lags the call that opened it.
-            await Task.Delay(250);
-            string tail = FixtureHost.ReadLog("modern.log")[logOffset..];
-            Assert.IsFalse(
-                tail.Contains("session 1: link with channel 1", StringComparison.Ordinal),
-                "the server opened a second session channel:\n" + tail);
+
+            // A positive log marker after the refusal: a second, separate
+            // connection's Accepted line. The sshd that decided the refusal
+            // wrote anything it logged before that line, so the window ends
+            // there; the session lines themselves carry no client port or pid
+            // to filter by (vetting K-15).
+            int mark = FixtureHost.ReadLog("modern.log").Length;
+            (Session after, _) = await OpenShellAsync(ModernPort, KeyAuth("client_ed25519"));
+            try
+            {
+                var wait = Stopwatch.StartNew();
+                while (wait.Elapsed < TimeSpan.FromSeconds(10) &&
+                       !FixtureHost.ReadLog("modern.log")[mark..].Contains("Accepted publickey", StringComparison.Ordinal))
+                {
+                    await Task.Delay(50);
+                }
+
+                string window = FixtureHost.ReadLog("modern.log")[logOffset..];
+                int end = window.IndexOf("Accepted publickey", StringComparison.Ordinal);
+                Assert.IsTrue(end >= 0, "the log caught up with a later connection:\n" + window);
+                string before = window[..end];
+
+                // A second shell on any connection logs this; the fresh one has
+                // only session 0 (vetting K-15).
+                Assert.IsFalse(
+                    before.Contains("session_new: session 1", StringComparison.Ordinal) ||
+                    before.Contains("session_input_channel_req: session 1 req shell", StringComparison.Ordinal),
+                    "the server opened a second session channel:\n" + before);
+            }
+            finally
+            {
+                await after.DisposeAsync();
+            }
         }
         finally
         {

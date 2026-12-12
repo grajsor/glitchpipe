@@ -1178,34 +1178,72 @@ internal sealed class AppDriver : IAsyncDisposable
     /// </summary>
     /// <param name="whileHeld">Runs after the moves, with the button still
     /// down, before the release.</param>
-    public async Task DragAsync(AutomationElement element, double dx, double dy = 0, Func<Task>? whileHeld = null)
+    public Task DragAsync(AutomationElement element, double dx, double dy = 0, Func<Task>? whileHeld = null)
     {
         (IntPtr hwnd, NativePoint start, NativePoint end) = ClientPoints(element, dx, dy);
+        // Every step on one dedicated thread, as HoldModifiersAsync's are: an
+        // await between SetCapture and ReleaseCapture would move the capture to
+        // another thread and drop it (vetting K-11).
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                DragOnOneThread(hwnd, start, end, whileHeld);
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+        })
+        {
+            IsBackground = true,
+            Name = "acceptance drag",
+        };
+        thread.Start();
+        if (!thread.Join(TimeSpan.FromSeconds(30)))
+        {
+            throw new TimeoutException("the drag thread did not finish");
+        }
+
+        if (failure is not null)
+        {
+            ExceptionDispatchInfo.Capture(failure).Throw();
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private static void DragOnOneThread(IntPtr hwnd, NativePoint start, NativePoint end, Func<Task>? whileHeld)
+    {
         uint appThread = GetWindowThreadProcessId(hwnd, out _);
-        uint testThread = GetCurrentThreadId();
-        bool attached = appThread != testThread && AttachThreadInput(testThread, appThread, true);
+        uint dragThread = GetCurrentThreadId();
+        bool attached = appThread != dragThread && AttachThreadInput(dragThread, appThread, true);
         try
         {
             _ = SetCapture(hwnd);
             _ = PostMessage(hwnd, WmMouseMove, 0, Point(start.X, start.Y));
-            await Task.Delay(15);
+            Thread.Sleep(15);
             _ = PostMessage(hwnd, WmLButtonDown, MkLButton, Point(start.X, start.Y));
-            await Task.Delay(15);
-            await MoveAsync(hwnd, start, end, MkLButton);
-            if (whileHeld is not null)
+            Thread.Sleep(15);
+            for (int step = 1; step <= 4; step++)
             {
-                await whileHeld();
+                int x = start.X + ((end.X - start.X) * step / 4);
+                int y = start.Y + ((end.Y - start.Y) * step / 4);
+                _ = PostMessage(hwnd, WmMouseMove, MkLButton, Point(x, y));
+                Thread.Sleep(15);
             }
 
+            whileHeld?.Invoke().GetAwaiter().GetResult();
             _ = PostMessage(hwnd, WmLButtonUp, 0, Point(end.X, end.Y));
-            await Task.Delay(400); // the pills' 150 ms slide and the reorder
+            Thread.Sleep(400); // the pills' 150 ms slide and the reorder
         }
         finally
         {
             _ = ReleaseCapture();
             if (attached)
             {
-                _ = AttachThreadInput(testThread, appThread, false);
+                _ = AttachThreadInput(dragThread, appThread, false);
             }
         }
     }
@@ -3628,7 +3666,7 @@ internal sealed class AppDriver : IAsyncDisposable
 /// </summary>
 internal sealed class Term
 {
-    private static readonly Dictionary<IntPtr, Term> Known = [];
+    private static readonly Dictionary<(int Process, IntPtr Hwnd), Term> Known = [];
     private readonly AutomationElement _element;
 
     private Term(AutomationElement element)
@@ -3641,16 +3679,21 @@ internal sealed class Term
 
     public AutomationElement Element => _element;
 
-    /// <summary>The same Term for the same window, so tests can compare tabs.</summary>
+    /// <summary>
+    /// The same Term for the same window of the same process, so tests can
+    /// compare tabs: a window handle alone is reused by Windows after a process
+    /// ends, and a later test's app could get a dead Term (vetting K-12).
+    /// </summary>
     public static Term For(AutomationElement element)
     {
         var hwnd = new IntPtr(element.Current.NativeWindowHandle);
+        (int Process, IntPtr Hwnd) key = (element.Current.ProcessId, hwnd);
         lock (Known)
         {
-            if (!Known.TryGetValue(hwnd, out Term? term))
+            if (!Known.TryGetValue(key, out Term? term))
             {
                 term = new Term(element);
-                Known[hwnd] = term;
+                Known[key] = term;
             }
 
             return term;
