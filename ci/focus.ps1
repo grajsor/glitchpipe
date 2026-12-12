@@ -24,6 +24,13 @@ $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot
 $vm = Join-Path $PSScriptRoot 'vm.ps1'
 
+# The fixture key lives in the main checkout: a git worktree has none of its
+# own (`.fixture-host` is untracked), so from a worktree this script used to
+# fail with "no fixture key" (the two CI items, Task 2).
+$gitCommon = & git -C $repo rev-parse --path-format=absolute --git-common-dir 2>$null
+$mainCheckout = if ($LASTEXITCODE -eq 0 -and $gitCommon) { Split-Path (($gitCommon -join '').Trim()) } else { $repo }
+$fixture = Join-Path $mainCheckout '.fixture-host'
+
 function Invoke-Vm([string]$Command) {
     $lines = & $vm $Command
     if ($LASTEXITCODE -ne 0) { throw "on the VM: $($lines -join ' / ')" }
@@ -34,8 +41,8 @@ function ConvertTo-Base64([string]$Text) { [Convert]::ToBase64String([Text.Encod
 
 if ($Install) {
     # Too long for a command line: copy the file through the container instead.
-    $key = Join-Path $repo '.fixture-host\id_ed25519'
-    $known = Join-Path $repo '.fixture-host\known_hosts'
+    $key = Join-Path $fixture 'id_ed25519'
+    $known = Join-Path $fixture 'known_hosts'
     $sshArgs = @('-i', $key, '-o', 'IdentitiesOnly=yes', '-o', "UserKnownHostsFile=$known", '-o', 'BatchMode=yes')
     & scp.exe @sshArgs (Join-Path $PSScriptRoot 'vm-focus.ps1') 'root@FIXTURE_HOST:/tmp/shh-focus.ps1'
     if ($LASTEXITCODE -ne 0) { throw "copying vm-focus.ps1 to the container failed ($LASTEXITCODE)" }

@@ -27,7 +27,30 @@ public sealed partial class LiveTests
     private const int KerberosPort = 2225;
     private const int RdpPort = 3390;
 
-    private static readonly Lazy<bool> FixtureUp = new(() => PortIsOpen(TestHost, ModernPort));
+    private static readonly Lazy<bool> FixtureUp = new(() => Probe(ModernPort));
+
+    /// <summary>
+    /// Whether the fixture answers. Three probes, 2 s apart: one miss used to
+    /// turn every live test Inconclusive, and the gate stayed green (vetting
+    /// K-3).
+    /// </summary>
+    private static bool Probe(int port)
+    {
+        for (int attempt = 1; ; attempt++)
+        {
+            if (PortIsOpen(TestHost, port))
+            {
+                return true;
+            }
+
+            if (attempt == 3)
+            {
+                return false;
+            }
+
+            Thread.Sleep(2000);
+        }
+    }
 
     private string _directory = string.Empty;
 
@@ -88,6 +111,14 @@ public sealed partial class LiveTests
     {
         if (!FixtureUp.Value)
         {
+            // The run promised the fixture (build.ps1 set SSH_FIXTURE_UP=1): a
+            // fixture that does not answer is a failed test, not a skipped one
+            // (vetting K-3).
+            if (Environment.GetEnvironmentVariable("SSH_FIXTURE_UP") == "1")
+            {
+                Assert.Fail(DownMessage(ModernPort));
+            }
+
             Assert.Inconclusive(DownMessage(ModernPort));
         }
     }
@@ -2318,8 +2349,15 @@ public sealed partial class LiveTests
 
     private static void RequireKerberosFixture()
     {
-        if (!PortIsOpen(TestHost, KerberosPort))
+        if (!Probe(KerberosPort))
         {
+            // As RequireFixture: a promised fixture that is not there fails
+            // (vetting K-3).
+            if (Environment.GetEnvironmentVariable("SSH_FIXTURE_UP") == "1")
+            {
+                Assert.Fail(DownMessage(KerberosPort));
+            }
+
             Assert.Inconclusive(DownMessage(KerberosPort));
         }
     }

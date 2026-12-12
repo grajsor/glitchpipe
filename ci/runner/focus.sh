@@ -141,6 +141,16 @@ EOF
     verdict=$(status | grep "^$ID focus done" | tail -n1)
     echo
     echo "$verdict"
+    # A filter that ran no test is not a green run (vetting K-4): vm-focus.ps1
+    # checks the TRX too, and this names it before the verdict does.
+    executed=$(vmps <<'EOF' | tr -d '\r' | tail -n1
+$dir = 'C:\Users\test\repos\shh\artifacts\focus\trx'
+$n = 0
+foreach ($f in @(Get-ChildItem $dir -Filter *.trx -ErrorAction SilentlyContinue)) { [xml]$x = Get-Content $f.FullName; $n += @($x.TestRun.Results.UnitTestResult).Count }
+$n
+EOF
+)
+    [ "${executed:-0}" -gt 0 ] || die "the focused run executed no test"
     case $verdict in
         *" green") ;;
         *) die "the focused run is not green: ${verdict:-no verdict}" ;;

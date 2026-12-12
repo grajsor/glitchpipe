@@ -2867,6 +2867,10 @@ public sealed partial class LiveTests
         using var key = new PrivateKeyFile(KeyPath("client_ed25519"));
         using var client = new SshClient(TestHost, ModernPort, PasswordUser, key);
         client.Connect();
-        return client.RunCommand(command).Execute();
+        using SshCommand run = client.RunCommand(command);
+        // A command that never ends fails in 60 s instead of hanging the test
+        // (vetting K-9).
+        run.CommandTimeout = TimeSpan.FromSeconds(60);
+        return run.Execute();
     }
 }

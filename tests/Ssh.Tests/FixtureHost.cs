@@ -112,9 +112,47 @@ internal static class FixtureHost
         Task<string> stderr = process.StandardError.ReadToEndAsync();
         await process.StandardInput.WriteAsync(script.Replace("\r\n", "\n", StringComparison.Ordinal)).ConfigureAwait(false);
         process.StandardInput.Close();
-        await process.WaitForExitAsync().ConfigureAwait(false);
+        await WaitOrKillAsync(process, info.FileName + " bash").ConfigureAwait(false);
         _ = await stderr.ConfigureAwait(false);
         return (await stdout.ConfigureAwait(false)).Trim();
+    }
+
+    /// <summary>A fixture command that does not end in 60 s is killed and named, never waited for for ever (vetting K-9).</summary>
+    private static async Task WaitOrKillAsync(Process process, string what)
+    {
+        try
+        {
+            await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(60)).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            TryKill(process);
+            throw new TimeoutException($"{what} did not finish within 60 s");
+        }
+    }
+
+    /// <summary>The same limit for a synchronous waiter.</summary>
+    private static void WaitOrKill(Process process, string what)
+    {
+        if (process.WaitForExit(60_000))
+        {
+            return;
+        }
+
+        TryKill(process);
+        throw new TimeoutException($"{what} did not finish within 60 s");
+    }
+
+    private static void TryKill(Process process)
+    {
+        try
+        {
+            process.Kill(entireProcessTree: true);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            // Already gone.
+        }
     }
 
     /// <summary>Runs a fixture script and returns its stdout and stderr together, as before.</summary>
@@ -124,7 +162,7 @@ internal static class FixtureHost
         process.StandardInput.Close();
         Task<string> stdout = process.StandardOutput.ReadToEndAsync();
         Task<string> stderr = process.StandardError.ReadToEndAsync();
-        process.WaitForExit();
+        WaitOrKill(process, $"{script} {string.Join(' ', arguments)}".Trim());
         return stdout.Result + stderr.Result;
     }
 
@@ -147,7 +185,7 @@ internal static class FixtureHost
         process.StandardInput.Close();
         Task<string> stdout = process.StandardOutput.ReadToEndAsync();
         Task<string> stderr = process.StandardError.ReadToEndAsync();
-        process.WaitForExit();
+        WaitOrKill(process, $"reading {name}");
         if (process.ExitCode != 0)
         {
             throw new InvalidOperationException($"reading {name} over ssh failed ({process.ExitCode}): {stderr.Result.Trim()}");
@@ -156,7 +194,7 @@ internal static class FixtureHost
         return stdout.Result;
     }
 
-    private static ProcessStartInfo StartRemote(string command)
+    internal static ProcessStartInfo StartRemote(string command)
     {
         var info = new ProcessStartInfo("ssh.exe")
         {
@@ -193,6 +231,11 @@ internal static class FixtureHost
             "-o", $"UserKnownHostsFile={knownHosts}",
             "-o", "StrictHostKeyChecking=accept-new",
             "-o", "BatchMode=yes",
+            // A dead network must cost a bounded wait, not the ssh default:
+            // connect in 10 s, and notice a silent peer within 15 s (vetting K-9).
+            "-o", "ConnectTimeout=10",
+            "-o", "ServerAliveInterval=5",
+            "-o", "ServerAliveCountMax=3",
         ];
     }
 

@@ -36,9 +36,10 @@ try {
 
     # A run started by the CI runner asks for a heartbeat (C:\Users\test\
     # focus-heartbeat.txt, written on every status poll). A cancelled Forgejo
-    # job never tells the VM, so with no heartbeat for 30 seconds this task
+    # job never tells the VM, so with no heartbeat for 120 seconds this task
     # stops its own run: the test processes, then itself. ci\focus.ps1 runs
-    # ask for none.
+    # ask for none. (A status poll can legitimately take a minute when the VM
+    # is busy, so the limit is two minutes, not 30 s: vetting K-10.)
     if ($request.heartbeat -eq $true) {
         $heartbeat = 'C:\Users\test\focus-heartbeat.txt'
         Set-Content -Path $heartbeat -Value (Get-Date -Format o)
@@ -47,7 +48,7 @@ try {
             while ($true) {
                 Start-Sleep -Seconds 5
                 $age = if (Test-Path $beat) { ((Get-Date) - (Get-Item $beat).LastWriteTime).TotalSeconds } else { 9999 }
-                if ($age -gt 30) {
+                if ($age -gt 120) {
                     "$runId focus done $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') failed: cancelled (no word from the runner for $([int]$age) s)" |
                         Out-File $statusFile -Append -Encoding utf8
                     Get-Process testhost, Ssh.App, dotnet -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
@@ -122,6 +123,16 @@ try {
     & (Join-Path $repo 'build.ps1') @buildArgs *>&1 |
         Tee-Object (Join-Path $out 'focus.log')
     if ($LASTEXITCODE -ne 0) { throw "build.ps1 exited with $LASTEXITCODE" }
+
+    # A run of zero tests is not a green run (vetting K-4): build.ps1 checks
+    # the filter's list, this checks what actually ran.
+    $executed = 0
+    foreach ($file in @(Get-ChildItem (Join-Path $out 'trx') -Filter *.trx -ErrorAction SilentlyContinue)) {
+        [xml]$trx = Get-Content $file.FullName
+        $executed += @($trx.TestRun.Results.UnitTestResult).Count
+    }
+
+    if ($executed -eq 0) { throw 'the filter executed no test' }
     $outcome = 'green'
 }
 catch {

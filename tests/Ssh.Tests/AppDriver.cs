@@ -321,6 +321,10 @@ internal sealed class AppDriver : IAsyncDisposable
             }
 
             process.Dispose();
+
+            // A password this test saved for the app it could not start is not
+            // left in the user's Credential Manager (vetting K-13).
+            DeleteCredentials(PrefixFor(directory));
             throw;
         }
 

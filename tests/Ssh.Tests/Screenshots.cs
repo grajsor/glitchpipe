@@ -81,9 +81,9 @@ public sealed class Screenshots
         File.WriteAllBytes(Path.Combine(home, "backup-2026-12-08.tar.gz"), new byte[3_400_000]);
         File.WriteAllText(Path.Combine(home, "notes.md"), "# notes\n");
 
-        await using AppDriver app = await AppDriver.StartAsync(exe, directory);
         try
         {
+            await using AppDriver app = await AppDriver.StartAsync(exe, directory);
             app.Resize(1280, 760);
             await AppDriver.WaitAsync(() => app.Pills().Length == 3, Wait, "the three startup tabs");
             await AppDriver.WaitAsync(

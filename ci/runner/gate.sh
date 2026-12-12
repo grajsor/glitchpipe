@@ -100,6 +100,14 @@ resolve() {
     out skip "$skip"; out id "$id"; out sha "$sha"
 }
 
+# The VM is busy with any of its three tasks: a gate started by hand while a
+# focus run tests must wait for it, as focus.sh waits for a gate (vetting K-5).
+busy() {
+    s=$(vm "@('shh-gate','shh-focus','shh-probe') | ForEach-Object { (Get-ScheduledTask -TaskName \$_ -ErrorAction SilentlyContinue).State }") \
+        || return 2
+    printf '%s' "$s" | tr -d '\r' | grep -qx Running
+}
+
 start() {
     : "${ID:?}" "${REF:?}" "${MODE:?}"
     # No pipe here: its status would be tr's, and an unreachable VM would pass.
@@ -108,24 +116,31 @@ start() {
     state=$(printf '%s' "$state" | tr -d '\r\n')
     [ -n "$state" ] || die "the build VM has no shh-gate task"
 
-    # A gate or probe started by hand on the VM (outside Forgejo, which queues
-    # its own runs) is waited for, not failed on: at most BUSY_MINUTES, so a
-    # stuck task ends the job instead of hanging it.
-    if [ "$state" = Running ]; then
-        echo "the build VM is busy (shh-gate is running); waiting up to $BUSY_MINUTES minutes"
+    # A gate, probe or focus run started by hand on the VM (outside Forgejo,
+    # which queues its own runs) is waited for, not failed on: at most
+    # BUSY_MINUTES, so a stuck task ends the job instead of hanging it.
+    busy_rc=0
+    busy || busy_rc=$?
+    if [ "$busy_rc" = 0 ]; then
+        echo "the build VM is busy (a gate, probe or focus run); waiting up to $BUSY_MINUTES minutes"
         deadline=$(( $(date +%s) + BUSY_MINUTES * 60 ))
         lost=0
-        while [ "$state" = Running ]; do
+        while :; do
             [ "$(date +%s)" -lt "$deadline" ] || die "the build VM stayed busy for $BUSY_MINUTES minutes"
             sleep 30
-            if state=$(vm '(Get-ScheduledTask -TaskName shh-gate).State' 2>/dev/null); then
-                state=$(printf '%s' "$state" | tr -d '\r\n'); lost=0
-            else
-                lost=$((lost + 1)); state=Running
+            busy_rc=0
+            busy || busy_rc=$?
+            if [ "$busy_rc" = 2 ]; then
+                lost=$((lost + 1))
                 [ $lost -ge 4 ] && die "lost the build VM while waiting for it to be free"
+            else
+                lost=0
+                [ "$busy_rc" = 0 ] || break
             fi
         done
         echo "the build VM is free"
+    elif [ "$busy_rc" = 2 ]; then
+        die "lost the build VM while asking whether it is busy"
     fi
 
     follow_reset
@@ -196,14 +211,20 @@ publish() {
     if [ "${MODE:-full}" = build-only ]; then body="Untested: built on the build VM without running the tests (mode $MODE)."; fi
     id=$(curl -fsS -H "$auth" -H 'Content-Type: application/json' \
         -d "$(jq -n --arg t "$VERSION" --arg b "$body" '{tag_name: $t, name: $t, body: $b, draft: false, prerelease: false}')" \
-        "$api/releases" | jq -r .id)
-    curl -fsS -H "$auth" -F "attachment=@$exe" "$api/releases/$id/assets?name=Ssh.App-$VERSION.exe" \
-        | jq -r '"attached \(.name) (\(.size) bytes)"'
+        "$api/releases") || die "the release could not be created"
+    id=$(printf '%s' "$id" | jq -r .id) || die "the release answer did not parse: $id"
+    [ -n "$id" ] && [ "$id" != null ] || die "the release answer has no id: $id"
+    attached=$(curl -fsS -H "$auth" -F "attachment=@$exe" "$api/releases/$id/assets?name=Ssh.App-$VERSION.exe") \
+        || die "the exe upload failed"
+    printf '%s' "$attached" | jq -r '"attached \(.name) (\(.size) bytes)"' \
+        || die "the exe upload answer did not parse: $attached"
     # The exe's SHA-256 beside it, in sha256sum's own format, so a download
     # can be checked: `sha256sum -c`, or `Get-FileHash` against its first word.
     ( cd out && sha256sum "Ssh.App-$VERSION.exe" > "Ssh.App-$VERSION.exe.sha256" ) || die "no checksum"
-    curl -fsS -H "$auth" -F "attachment=@$exe.sha256" "$api/releases/$id/assets?name=Ssh.App-$VERSION.exe.sha256" \
-        | jq -r '"attached \(.name) (\(.size) bytes)"'
+    attached=$(curl -fsS -H "$auth" -F "attachment=@$exe.sha256" "$api/releases/$id/assets?name=Ssh.App-$VERSION.exe.sha256") \
+        || die "the checksum upload failed"
+    printf '%s' "$attached" | jq -r '"attached \(.name) (\(.size) bytes)"' \
+        || die "the checksum upload answer did not parse: $attached"
     echo "released $VERSION: $SERVER/$REPO/releases/tag/$VERSION"
 }
 

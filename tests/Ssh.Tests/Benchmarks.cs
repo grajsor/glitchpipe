@@ -169,18 +169,43 @@ public sealed class Benchmarks
     /// container one ssh command waits for it on the server, so the client is
     /// not busy polling while it is being measured.
     /// </summary>
-    private static async Task<string> WhenThereAsync(string name)
+    private static async Task<string> WhenThereAsync(string name, CancellationToken cancellation)
     {
         if (FixtureHost.Remote is not null)
         {
-            return await FixtureHost.RunRemoteBashAsync(
-                $"while [ ! -e /tmp/bench/{name} ]; do sleep 0.05; done; cat /tmp/bench/{name}").ConfigureAwait(false);
+            // Its own ssh, so a cancelled waiter can be killed: the fixture loop
+            // it waits on would otherwise run for ever (vetting K-19).
+            using Process waiter = Process.Start(FixtureHost.StartRemote("bash -s"))
+                ?? throw new InvalidOperationException("ssh did not start");
+            Task<string> stdout = waiter.StandardOutput.ReadToEndAsync(CancellationToken.None);
+            _ = waiter.StandardError.ReadToEndAsync(CancellationToken.None);
+            await waiter.StandardInput.WriteAsync($"while [ ! -e /tmp/bench/{name} ]; do sleep 0.05; done; cat /tmp/bench/{name}\n").ConfigureAwait(false);
+            waiter.StandardInput.Close();
+            try
+            {
+                await waiter.WaitForExitAsync(cancellation).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                try
+                {
+                    waiter.Kill(entireProcessTree: true);
+                }
+                catch (InvalidOperationException)
+                {
+                    // Already gone.
+                }
+
+                throw;
+            }
+
+            return (await stdout.ConfigureAwait(false)).Trim();
         }
 
         string path = Path.Combine(benchUnc, name);
         while (!File.Exists(path))
         {
-            await Task.Delay(50).ConfigureAwait(false);
+            await Task.Delay(50, cancellation).ConfigureAwait(false);
         }
 
         return File.ReadAllText(path);
@@ -192,50 +217,60 @@ public sealed class Benchmarks
     /// </summary>
     private static async Task<Run> MeasureAsync(string label, Func<IReadOnlyList<Process>> clients, Func<Process, string>? kind = null)
     {
-        kind ??= p => p.ProcessName;
-        Task<string> start = WhenThereAsync($"{label}-{RunId}.start");
-        Task<string> time = WhenThereAsync($"{label}-{RunId}.time");
-        var watch = Stopwatch.StartNew();
-        while (!start.IsCompleted)
+        // A waiter that is still running when a measurement fails is
+        // cancelled (and its ssh killed), not left on the fixture (vetting K-19).
+        using var waiters = new CancellationTokenSource();
+        try
         {
-            Assert.IsTrue(watch.Elapsed < TimeSpan.FromSeconds(60), $"{label}: run.sh never started");
-            await Task.Delay(50);
-        }
-
-        // Per process: CPU at the start, and the kind it is reported under.
-        var before = new Dictionary<int, (string Kind, double Cpu)>();
-        foreach (Process p in clients())
-        {
-            before[p.Id] = (kind(p), Cpu([p]));
-        }
-
-        double peak = 0;
-        var peakByKind = new Dictionary<string, double>();
-        watch.Restart();
-        while (!time.IsCompleted)
-        {
-            Assert.IsTrue(watch.Elapsed < TimeSpan.FromMinutes(10), $"{label}: did not finish in 10 minutes");
-            IReadOnlyList<Process> now = clients();
-            peak = Math.Max(peak, WorkingSetMb(now));
-            foreach (IGrouping<string, Process> group in now.GroupBy(p => before.TryGetValue(p.Id, out var b) ? b.Kind : kind(p)))
+            kind ??= p => p.ProcessName;
+            Task<string> start = WhenThereAsync($"{label}-{RunId}.start", waiters.Token);
+            Task<string> time = WhenThereAsync($"{label}-{RunId}.time", waiters.Token);
+            var watch = Stopwatch.StartNew();
+            while (!start.IsCompleted)
             {
-                peakByKind[group.Key] = Math.Max(peakByKind.GetValueOrDefault(group.Key), WorkingSetMb(group));
+                Assert.IsTrue(watch.Elapsed < TimeSpan.FromSeconds(60), $"{label}: run.sh never started");
+                await Task.Delay(50);
             }
 
-            await Task.Delay(200);
-        }
+            // Per process: CPU at the start, and the kind it is reported under.
+            var before = new Dictionary<int, (string Kind, double Cpu)>();
+            foreach (Process p in clients())
+            {
+                before[p.Id] = (kind(p), Cpu([p]));
+            }
 
-        var cpuByKind = new Dictionary<string, double>();
-        foreach (Process p in clients())
+            double peak = 0;
+            var peakByKind = new Dictionary<string, double>();
+            watch.Restart();
+            while (!time.IsCompleted)
+            {
+                Assert.IsTrue(watch.Elapsed < TimeSpan.FromMinutes(10), $"{label}: did not finish in 10 minutes");
+                IReadOnlyList<Process> now = clients();
+                peak = Math.Max(peak, WorkingSetMb(now));
+                foreach (IGrouping<string, Process> group in now.GroupBy(p => before.TryGetValue(p.Id, out var b) ? b.Kind : kind(p)))
+                {
+                    peakByKind[group.Key] = Math.Max(peakByKind.GetValueOrDefault(group.Key), WorkingSetMb(group));
+                }
+
+                await Task.Delay(200);
+            }
+
+            var cpuByKind = new Dictionary<string, double>();
+            foreach (Process p in clients())
+            {
+                (string k, double atStart) = before.TryGetValue(p.Id, out var b) ? b : (kind(p), 0);
+                cpuByKind[k] = cpuByKind.GetValueOrDefault(k) + Cpu([p]) - atStart;
+            }
+
+            double seconds = double.Parse((await time).Trim(), CultureInfo.InvariantCulture);
+            var byKind = cpuByKind.Keys.Union(peakByKind.Keys)
+                .ToDictionary(k => k, k => (cpuByKind.GetValueOrDefault(k), peakByKind.GetValueOrDefault(k)));
+            return new Run(seconds, cpuByKind.Values.Sum(), peak, byKind);
+        }
+        finally
         {
-            (string k, double atStart) = before.TryGetValue(p.Id, out var b) ? b : (kind(p), 0);
-            cpuByKind[k] = cpuByKind.GetValueOrDefault(k) + Cpu([p]) - atStart;
+            waiters.Cancel();
         }
-
-        double seconds = double.Parse((await time).Trim(), CultureInfo.InvariantCulture);
-        var byKind = cpuByKind.Keys.Union(peakByKind.Keys)
-            .ToDictionary(k => k, k => (cpuByKind.GetValueOrDefault(k), peakByKind.GetValueOrDefault(k)));
-        return new Run(seconds, cpuByKind.Values.Sum(), peak, byKind);
     }
 
     private static double Cpu(IEnumerable<Process> processes) => processes.Sum(p =>
@@ -1097,7 +1132,13 @@ public sealed class Benchmarks
 
         string knownHosts = Path.Combine(work, "copy_known_hosts");
 
-        File.WriteAllText(knownHosts, Keyscan(host));
+        // The fixture's own host key, for the address and port sftp.exe dials:
+        // ssh-keyscan alone left the container's line out, and sftp.exe refused
+        // its key (the two new items, Task 2).
+        string fixtureKey = Path.Combine(outDir, "host_ed25519.pub");
+        File.WriteAllText(knownHosts, File.Exists(fixtureKey)
+            ? $"[{host}]:2222 {string.Join(' ', File.ReadAllText(fixtureKey).Trim().Split(' ')[..2])}\n"
+            : Keyscan(host));
 
         static string Keyscan(string name)
         {

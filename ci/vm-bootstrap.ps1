@@ -32,7 +32,9 @@ try {
     # A run started by the CI runner asks for a heartbeat: the runner writes
     # C:\Users\test\gate-heartbeat.txt on every status poll (every 10 s). A
     # cancelled Forgejo job never tells the VM, so with no heartbeat for
-    # 30 seconds this task stops its own run: the test processes, then itself.
+    # 120 seconds this task stops its own run: the test processes, then itself.
+    # (A status poll can legitimately take a minute while the VM is busy, so
+    # the limit is two minutes: vetting K-10.)
     if ($request.heartbeat -eq $true) {
         $heartbeat = 'C:\Users\test\gate-heartbeat.txt'
         Set-Content -Path $heartbeat -Value (Get-Date -Format o)
@@ -41,7 +43,7 @@ try {
             while ($true) {
                 Start-Sleep -Seconds 5
                 $age = if (Test-Path $beat) { ((Get-Date) - (Get-Item $beat).LastWriteTime).TotalSeconds } else { 9999 }
-                if ($age -gt 30) {
+                if ($age -gt 120) {
                     "$runId gate done $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') failed: cancelled (no word from the runner for $([int]$age) s)" |
                         Out-File $statusFile -Append -Encoding utf8
                     Get-Process testhost, Ssh.App, dotnet -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue

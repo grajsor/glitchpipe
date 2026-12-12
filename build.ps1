@@ -159,6 +159,30 @@ function Format-TestLine {
     }
 }
 
+# The tests a filter selects, listed before the run: a filter that selects
+# nothing (a typo, a renamed test) must fail the run, and a Name= term that
+# matched nothing is named (vetting K-4; Review Focus 2: three names, one typed
+# wrong, must not be a green run of the other two).
+function Assert-FilterSelects {
+    param([string]$Target, [string]$Filter, [string]$What)
+    $listed = dotnet test $Target -c Release --no-build --list-tests --filter $Filter 2>&1
+    $names = @($listed | Where-Object { $_ -match '^\s{4}\S' } | ForEach-Object { $_.Trim() })
+    if ($names.Count -eq 0) {
+        throw "${What} selected no test: $Filter"
+    }
+
+    $terms = @([regex]::Matches($Filter, 'Name=([^|&()]+)') | ForEach-Object { $_.Groups[1].Value.Trim() })
+    $missing = @($terms | Where-Object {
+            $term = $_
+            # --list-tests prints the method name alone here; a fuller name is
+            # matched by its last segment.
+            -not ($names | Where-Object { $_ -eq $term -or $_ -match ('\.' + [regex]::Escape($term) + '$') })
+        })
+    if ($missing.Count -gt 0) {
+        throw "${What}: these Name= terms matched no test: $($missing -join ', ')"
+    }
+}
+
 # dotnet test on one target and filter. In CI the tests the filter selects are
 # listed first (--list-tests honours --filter; a few seconds of discovery), so
 # each line can be numbered against the total; elsewhere it runs as it always did.
@@ -439,6 +463,9 @@ if ($Acceptance) {
 
             if ($Only) {
                 Invoke-Phase 'only' {
+                    # A filter that selects nothing, or names a test that is not
+                    # there, is not a green run (vetting K-4).
+                    Assert-FilterSelects 'tests\Ssh.Tests\Ssh.Tests.csproj' $Only 'the focused run'
                     $trx = @(Get-TestArgs 'only')
                     Invoke-DotnetTest 'tests\Ssh.Tests\Ssh.Tests.csproj' $Only (@('--no-build') + $trx)
                     if ($LASTEXITCODE -ne 0) { throw "the focused tests failed ($LASTEXITCODE)" }
