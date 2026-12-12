@@ -466,26 +466,14 @@ public sealed class LayoutTests
         await AppDriver.WaitAsync(() => app.IsShown("EditorField"), Short, "Settings opens on the page it closed on");
 
         // A click on the disabled main window must not reach it, so the modal
-        // stays. First prove the posted press arrived: the app records window
-        // presses in SSH_PRESS_TRACE, and a press that never arrives would make
-        // the negative check pass by itself (vetting M-22).
+        // stays. First prove the posted press was taken by the UI thread: a
+        // marker posted after it comes back only after the press was handled
+        // (the press trace only sees presses while a drawer or card is open,
+        // and Settings is neither). A press never taken would make the
+        // negative check pass by itself (vetting M-22).
         var window = new IntPtr(app.Window.Current.NativeWindowHandle);
-        string pressTrace = app.TracePath(".press.txt");
-        int pressesBefore = File.Exists(pressTrace) ? File.ReadAllText(pressTrace).Split("msg=0x0201").Length : 0;
         await AppDriver.PostClickAsync(window, app.Get("TabStrip"));
-        bool arrived;
-        try
-        {
-            await AppDriver.WaitAsync(
-                () => File.Exists(pressTrace) && File.ReadAllText(pressTrace).Split("msg=0x0201").Length > pressesBefore,
-                Short,
-                "the posted press reached the app");
-            arrived = true;
-        }
-        catch (TimeoutException)
-        {
-            arrived = false;
-        }
+        bool arrived = await app.PostedMessagesTakenAsync(Short);
 
         // A press that never arrives is Inconclusive only on a locked desktop,
         // which drops posted mouse input; on an unlocked one it fails, and it
