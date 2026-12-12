@@ -36,7 +36,7 @@ die() { echo "::error::$*"; echo "error: $*" >&2; exit 1; }
 #
 # Once this job has started its run (start leaves $FOLLOW_STATE/beat), every
 # call also writes the heartbeat the VM task watches: with no word from the
-# runner for 60 seconds (the job was cancelled, or the runner died), the task
+# runner for 30 seconds (the job was cancelled, or the runner died), the task
 # stops its run itself (vetting K-10). Not before: a wait for the VM to be free
 # must not keep a cancelled run's watchdog quiet.
 vmps() {

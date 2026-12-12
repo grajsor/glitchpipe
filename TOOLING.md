@@ -1092,7 +1092,7 @@ elsewhere):
    minutes), which holds the `gate` concurrency slot for that long.
 2. Cancel that run: Cancel in Forgejo, or `POST
    /api/v1/repos/bmr/shh/actions/runs/<run number>/cancel` with the release
-   token. Its VM task stops itself within about a minute.
+   token. Its VM task stops itself within about 30 seconds.
 3. Run workflow with the tag as `ref`, `mode` `build-only` and **publish**
    ticked. It builds the stamped exe and publishes it in a few minutes, and
    the release's text says `Untested: …`.
@@ -1160,7 +1160,7 @@ at a time) is on the container `FIXTURE_HOST`. Each step calls its installed
      run, every call the job makes to the VM (`vmps`) also writes
      `C:\Users\test\<gate|focus>-heartbeat.txt` (not while it only waits for
      the VM to be free), and a run the runner started (its request says
-     `heartbeat`) has a watchdog. After 60 seconds without a heartbeat, it
+     `heartbeat`) has a watchdog. After 30 seconds without a heartbeat, it
      writes `… done … failed: cancelled`, stops `testhost`, `Ssh.App` and
      `dotnet`, releases the fixture lock when its holder is that run, and
      ends the task. Runs started by `ci\focus.ps1` ask for no heartbeat.
