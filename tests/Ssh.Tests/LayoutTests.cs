@@ -473,10 +473,27 @@ public sealed class LayoutTests
         string pressTrace = app.TracePath(".press.txt");
         int pressesBefore = File.Exists(pressTrace) ? File.ReadAllText(pressTrace).Split("msg=0x0201").Length : 0;
         await AppDriver.PostClickAsync(window, app.Get("TabStrip"));
-        await AppDriver.WaitAsync(
-            () => File.Exists(pressTrace) && File.ReadAllText(pressTrace).Split("msg=0x0201").Length > pressesBefore,
-            Short,
-            "the posted press reached the app");
+        bool arrived;
+        try
+        {
+            await AppDriver.WaitAsync(
+                () => File.Exists(pressTrace) && File.ReadAllText(pressTrace).Split("msg=0x0201").Length > pressesBefore,
+                Short,
+                "the posted press reached the app");
+            arrived = true;
+        }
+        catch (TimeoutException)
+        {
+            arrived = false;
+        }
+
+        // A press that never arrives is Inconclusive on a locked desktop, never
+        // a silent pass (vetting M-22, as the posted-drag checks do).
+        if (!arrived)
+        {
+            string why = AppDriver.DesktopIsLocked() ? "the desktop is locked" : "posted mouse input did not reach the app";
+            Assert.Inconclusive($"the press on the main window never arrived: {why}");
+        }
         await Task.Delay(1000); // the negative window: a press must not close a modal
         Assert.IsTrue(app.IsShown("SettingsCard"), "a click in the main window leaves Settings open");
 

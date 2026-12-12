@@ -253,7 +253,7 @@ public sealed partial class AcceptanceTests
         if (_clipboardBefore is { } clipboard)
         {
             _clipboardBefore = null;
-            RestoreClipboard(clipboard);
+            TryRestoreClipboard(clipboard);
         }
 
         if (_directory.Length > 0)
@@ -1723,14 +1723,53 @@ public sealed partial class AcceptanceTests
         });
 
         thread.SetApartmentState(ApartmentState.STA);
+        // A background thread and a bound: a clipboard owner that does not
+        // answer must fail the test, not wedge the run or keep the process
+        // alive (vetting M-21's principle; a locked session's clipboard chain
+        // can stall).
+        thread.IsBackground = true;
         thread.Start();
-        thread.Join();
+        if (!thread.Join(TimeSpan.FromSeconds(15)))
+        {
+            throw new InvalidOperationException("the clipboard operation did not finish in 15 s");
+        }
+
         if (error is not null)
         {
             throw new InvalidOperationException("clipboard operation failed", error);
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// The class-level restore is best effort: a clipboard that will not answer
+    /// must not fail a test that never touched it.
+    /// </summary>
+    private static void TryRestoreClipboard(DataObject? saved)
+    {
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                if (saved is null || saved.GetFormats().Length == 0)
+                {
+                    Clipboard.Clear();
+                }
+                else
+                {
+                    Clipboard.SetDataObject(saved, copy: true);
+                }
+            }
+            catch (Exception ex) when (ex is ExternalException or InvalidOperationException or ThreadStateException)
+            {
+                // The clipboard stayed with its owner.
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.IsBackground = true;
+        thread.Start();
+        _ = thread.Join(TimeSpan.FromSeconds(5));
     }
 
     private static string? ClipboardText()

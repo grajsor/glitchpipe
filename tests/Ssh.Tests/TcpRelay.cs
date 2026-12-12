@@ -323,7 +323,9 @@ public sealed class TcpRelay : IAsyncDisposable
                     // (vetting K-8).
                     try
                     {
-                        to.Client.Shutdown(SocketShutdown.Send);
+                        // The other side may have closed the pair (a Drop, the
+                        // test's dispose): TcpClient.Client is null then.
+                        to.Client?.Shutdown(SocketShutdown.Send);
                     }
                     catch (Exception ex) when (ex is SocketException or ObjectDisposedException)
                     {
