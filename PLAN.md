@@ -524,8 +524,11 @@ terminal tab in its place. The window writes `tabs.json` beside
 moves (after the startup tabs have opened, however the app started), and when
 the window closes: `{ "version": 2, "tabs": [...], "layout": {...},
 "keyboard": <tab index> }`. Each tab is `{ "session": "<name>" }` or, for a
-typed target, `{ "target": "<user@host[:port]>", "protocol": "ssh" | "rdp" }`;
-the same session may appear more than once, and a **Duplicate**'s second shell
+typed target, `{ "target": "<user@host[:port]>", "protocol": "ssh" | "rdp" }` or, for an
+unsaved local program, `{ "target": "<command line, may be empty>",
+"startIn": "<folder>", "protocol": "local" }`, which reopens started (there is
+nothing to ask); the same session may appear more than once, and a
+**Duplicate**'s second shell
 is recorded where it sits with `"duplicate": true` (it comes back sharing its
 original's connection, or connecting anew when the server refuses another
 shell); it follows its original's reconnect rule, typed secret or not, and
@@ -1101,6 +1104,68 @@ Sessions with a jump host or a proxy never wake. Look up leaves the field and
 says `not in the ARP table; connect once while it is awake` when the host has
 no IPv4 ARP entry.
 
+### 3.15 Local programs
+
+A saved session, or the form as typed, may be `local` instead of `ssh` or
+`rdp`: the tab runs a program on this PC in the app's own terminal, under a
+Windows pseudo console. `program` is a command line as typed — the program and
+its arguments (`pwsh.exe -NoLogo`, `wsl.exe -d Ubuntu`, `cmd.exe`,
+`"C:\Program Files\Git\bin\bash.exe" -l`); empty means `pwsh.exe` when
+PowerShell 7 is on the path, else `powershell.exe`. `%VAR%` in it and in
+`startIn` is expanded, as Windows Terminal does. `startIn` is the working
+folder; empty is the user's profile folder, and a folder that does not exist
+fails the start with `start folder not found: <folder>`.
+
+The control's own bundled `conpty.dll` (built from microsoft/terminal with the
+control, unpacked beside it) is loaded by full path from the app's folder and
+used first; Windows' own (kernel32) is the fallback when the bundled copy
+cannot load or its `CreatePseudoConsole` fails — a policy that blocks
+`OpenConsole.exe`, for example — and the tab works, saying which it uses. The
+bundled copy passes a program's output through; Windows' own redraws on a
+resize, reorders OSC 52 and mode changes, and drops the underline colour.
+Output and input are UTF-8.
+
+ConPTY asks for win32-input-mode and the control honours it, so a program gets
+full key events (PSReadLine's Ctrl+Space, Shift+Enter). Those bytes mean
+nothing to an SSH server, so a local tab neither sends to nor receives from
+Send Input to All Tabs and its menu has neither that item nor Leave This Tab
+Out. Pastes, saved commands and AFTER START lines are text, which ConPTY takes
+in either mode.
+
+These apply: name, folder, colour, startup, font and size, log, environment
+variables (added to the program's environment, replacing an inherited one of
+the same name, case ignored), the AFTER START lines (typed into the program
+after its first output, as AFTER LOGIN is for SSH) and saved commands.
+Everything else is refused with `<field> does not apply to a local session`:
+host, user, auth other than the default, key path, terminal type, forwards,
+proxy, x11, agent forwarding, kerberos delegation, keepalive, compression,
+jump host, wake MAC and wake wait; `program` and `startIn` on an SSH or RDP
+session are refused with `program applies only to a local session` and
+`start folder applies only to a local session`.
+
+The running tab's status line says `running · <program name>` (the file name
+of the first token without its extension) and its tooltip adds
+` · <command line> · in <folder> · <cols>×<rows> · bundled ConPTY` (or
+` · Windows' ConPTY`), plus ` · logging to <path>` when logging. Its title is
+the saved name in the name modes and the program name otherwise and for an
+unsaved tab; closing it asks as a connected tab does.
+
+When the program ends, the terminal keeps its text and shows
+`[<name> exited with code <code> · press r to restart]` after the last output;
+the status says `ended · <name> exited with code <code>` (`Dim` for 0, `Bad`
+otherwise), the pill says `closed`, and the Reconnect button reads
+**Restart**. `r` and Restart start the same settings again; Escape leaves it
+ended. A code above 65535 or below 0 (an NTSTATUS) is shown as `0x` and eight
+upper-case hex digits.
+
+Closing a tab or the window closes the pseudo console, as Windows Terminal
+does: the program gets the console's close event and Windows ends it. There is
+no job object, so programs it started on their own (`start notepad`) keep
+running. A dispose gives up waiting after 5 s; nothing waits on the UI thread.
+A failed start shows `cannot start <program>: <Windows' message>` (or the
+folder line) in the form's message line, the pill `failed` and the form, as a
+failed SSH connect does.
+
 ## 4. Saved sessions
 
 ### 4.1 `sessions.json`
@@ -1142,6 +1207,10 @@ Backup still works.
 }
 ```
 
+A `local` session carries `program` and `startIn` and none of the network
+fields: `{ "name": "ps", "folder": "", "protocol": "local", "program":
+"pwsh.exe -NoLogo", "startIn": "" }`.
+
 | Field | Rule |
 |---|---|
 | `folders` | every folder, empty ones included, 1–40 characters each without control characters, unique ignoring case, first spelling kept; in the file's order (the drawer's order) |
@@ -1168,7 +1237,8 @@ Backup still works.
 | `forwardAgent` | as in 3.10; false when missing |
 | `x11` | an X11 display as in 3.11; empty is off |
 | `delegateKerberos` | as in 3.12; false when missing |
-| `protocol` | `ssh` (default when missing) or `rdp` (3.13) |
+| `protocol` | `ssh` (default when missing), `rdp` (3.13) or `local` (3.15) |
+| `program`, `startIn` | for `local` only: the command line and working folder (3.15), each 0–1024 characters without control characters; empty is the default shell and the user's profile. Absent for `ssh` and `rdp` |
 | `rdp` | for `rdp` only: the six settings of 3.13; absent for `ssh` |
 
 **Session logs:** a session with `log`, or `Log to File` ticked in a connected
@@ -2166,8 +2236,10 @@ the defaults; a bad one, as above.
   it can't be used now: Copy
   without a selection; Paste, Forwards…, Files, Log to File and Send Input
   when the tab isn't connected; Leave This Tab Out while sending is off; Edit
-  Session… during the first connect. An RDP tab lists only the tab items. It
-  ends with a separator, Settings and About, also on a file tab and with no
+  Session… during the first connect. An RDP tab lists only the tab items. A
+  local program's tab lists neither Forwards…, Files (SFTP), Send Input to All
+  Tabs nor Leave This Tab Out, and it is never a source or a target of the
+  relay. It ends with a separator, Settings and About, also on a file tab and with no
   tab (then it is only Settings and About, without the separator); a pill's own
   menu has no About. About opens a box with the app's name, who made it, the
   version, the build's date and time, and facts about the exe. Items that never

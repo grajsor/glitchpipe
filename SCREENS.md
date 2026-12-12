@@ -436,6 +436,26 @@ Catalogue: `01-new-form.png`, `02-new-advanced-a/b.png`, `03-ssh-edit-a/b.png`,
   button then reads `Hide Advanced`.
 - RDP shows the `RDP` section instead of `TERMINAL`: four `FormCheck` boxes 26
   apart, then `audio` and `keys` as choice fields.
+- `local` (PLAN.md 3.15) puts `program` right under the protocol row — a
+  value-wide `TextBox`, `the program and its arguments, as on a command line;
+  empty: pwsh.exe, or powershell.exe without PowerShell 7` — then `start in`,
+  the value column's `*` with **Browse…** after it (Windows' folder picker).
+  For it the `AFTER LOGIN` heading reads `AFTER START` and its and
+  `ENVIRONMENT`'s hints are the local program's words.
+- Visibility, by protocol:
+
+  | element | ssh | rdp | local |
+  |---|---|---|---|
+  | host, user, `AUTHENTICATION`, `NETWORK` | shown | shown | hidden |
+  | `method` row | shown | hidden | hidden |
+  | password and key rows | per the method | password | hidden |
+  | host-key state | as for ssh | hidden | hidden |
+  | `program`, `start in` | hidden | hidden | shown |
+  | `TERMINAL` heading, `font`, `log to file`, environment/after-start/saved commands | shown | hidden | shown |
+  | terminal type | shown | hidden | hidden |
+  | `RDP` section | hidden | shown | hidden |
+  | keepalive, compression, proxy and FORWARDING | shown | hidden | hidden |
+
 - Fields that do not apply are hidden, not disabled (DESIGNGUIDE 1, rule 11).
 - The actions: `Connect` (wider, `MinWidth` 96, padding `18,5`), `Save`,
   `Save & Connect`, `Cancel`; then the message line, 13 px, `Bad` for an error
@@ -692,6 +712,15 @@ grip's corner) at the bottom of every tab, 11 px `Dim`.
 A normal close is `Dim`; a failure is `Bad`; a warning is `Warn`. The line
 stays one row with `…` on screen; its full text is the tooltip and the UI
 Automation `HelpText`.
+
+A **local program** (PLAN.md 3.15) leads with `running · <program>` (the
+program's file name) and its tooltip and `HelpText` add the command line, the
+folder, the grid and which pseudo console runs it:
+`running · pwsh · pwsh.exe -NoLogo · in C:\\Users\\bmr · 120×40 · bundled
+ConPTY`, plus ` · logging to <path>` when logging. When it ends the line reads
+`ended · <name> exited with code <code>` with **Restart** and `Edit Session…`
+on the right, and the terminal carries
+`[<name> exited with code <code> · press r to restart]`.
 
 Its other states share the row:
 
