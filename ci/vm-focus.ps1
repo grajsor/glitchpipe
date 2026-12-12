@@ -38,8 +38,8 @@ try {
     # focus-heartbeat.txt, written on every status poll). A cancelled Forgejo
     # job never tells the VM, so with no heartbeat for 60 seconds this task
     # stops its own run: the test processes, then itself. ci\focus.ps1 runs
-    # ask for none. (A status poll can legitimately take a minute when the VM
-    # is busy, so the limit is two minutes, not 30 s: vetting K-10.)
+    # ask for none. (Every runner call to the VM writes the heartbeat, about
+    # every 10 s, so 60 s is several missed polls: vetting K-10.)
     # build.ps1 runs inside this process, so a kill skips its finally: the
     # watchdog releases the container's run lock itself first when its holder
     # line names this process (vetting V12-2).
