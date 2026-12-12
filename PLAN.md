@@ -2170,7 +2170,10 @@ the defaults; a bad one, as above.
   ends with a separator, Settings and About, also on a file tab and with no
   tab (then it is only Settings and About, without the separator); a pill's own
   menu has no About. About opens a box with the app's name, who made it, the
-  version, the build's date and time, and facts about the exe. Items that never
+  version, the build's date and time, and facts about the exe. The box blocks
+  nothing: the window keeps taking input while it shows, and the box stays over
+  the window until Close, its × or Escape closes it (closing the window or
+  going full screen closes it too). Items that never
   apply to the tab's kind are collapsed, and separators collapse with them.
   The items about what a tab shows (Copy, Paste, Select All, Find…, Forwards…,
   Files, Log to File, Reset Screen and Scrollback, Edit Session…) make that tab
