@@ -438,7 +438,9 @@ public sealed partial class AcceptanceTests
             _ => throw new ArgumentException($"no list belongs to {field}", nameof(field)),
         };
         string Rows() => string.Join('\n', app.Get(list)
-            .FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem))
+            .FindAll(TreeScope.Descendants, new OrCondition(
+                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem),
+                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.DataItem)))
             .Cast<AutomationElement>()
             .Select(row => row.Current.Name));
 
@@ -4831,24 +4833,16 @@ public sealed partial class AcceptanceTests
             ?? throw new InvalidOperationException($"no item other than '{current}' in the compression drop-down");
         string target = item.Current.Name;
         await AppDriver.PostClickAsync(dropDown, item);
-        bool selected;
-        try
-        {
-            await AppDriver.WaitAsync(
-                () => app.ComboSelection("CompressionDefaultCombo") == target,
-                Short,
-                $"the drop-down's '{target}'");
-            selected = true;
-        }
-        catch (TimeoutException)
-        {
-            selected = false;
-        }
-
+        // The arrival's proof is the same as the row menu's: a marker posted
+        // after the click comes back only after the UI thread took the press.
+        // A posted click does not always select a WPF drop-down's item (nightly
+        // focus run, 2026-12-12), so the selection is not the proof; the card
+        // staying open after the press is what L-8 checks.
+        bool pressTaken = await app.PostedMessagesTakenAsync(Short);
         Assert.IsTrue(app.IsShown("SettingsCard"), "a click in the card's drop-down closed the settings card");
-        if (!selected)
+        if (!pressTaken)
         {
-            AssertPostedInputTaken($"the click on the drop-down's '{target}' (still '{app.ComboSelection("CompressionDefaultCombo")}')");
+            AssertPostedInputTaken($"the click on the drop-down's '{target}'");
         }
     }
 
