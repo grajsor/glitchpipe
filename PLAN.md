@@ -2412,7 +2412,7 @@ reason, for a copy, a move and a delete alike; a selected link is followed to a 
 device or pipe is `not a file`. The changed time is kept. After each queue both
 panes reload; nothing is selected in the receiving pane. While copying the
 pill says `copying`, closing the tab asks `stop the copy and close <title>?`,
-and the window's close question counts running copies. The local pane works
+and the window's close question counts running copies and unsent edits. The local pane works
 throughout.
 
 **Editing:** `F4 Edit` (or `Edit` in the row menu) on a server file copies it
@@ -2431,7 +2431,7 @@ opened or last uploaded (size or changed time) asks `<name> changed on <host>
 since it was opened here · replace it with your copy?`, and one that is gone
 asks `<name> is no longer on <host> · put your copy there?`; Cancel uploads
 nothing and the next save asks again. After an upload the line says
-`<name> saved to <host> · HH:mm:ss`; a failed one `<name>: not saved to <host> ·
+`<name> saved to <host> · HH:mm:ss`; a failed one `<name> was not saved to <host> ·
 <reason>` in `Bad`, the copy stays and the next save tries again; a copy the
 editor still holds is tried every 500 ms for up to 10 s, then the line says
 `the file is in use`. F4 on a file already being edited opens the same copy
@@ -2442,10 +2442,21 @@ to edit here` in `Bad`; an editor that did not start says `the editor did not
 start: <reason>` in `Bad`. An edit whose copy was written after its last upload
 or download is not saved yet: closing the tab asks `<name> is not saved to
 <host> yet · save it and close the tab?` (several: `<N> edits are not saved to
-<host> yet · save them and close the tab?`) with `Save and Close`, which
-uploads each unsent edit (the conflict question still applies, and an edit it
-cannot save is named in the tab's last line), then closes; with a running copy
-the copy's question comes first and the edit line follows it. Edit copies older
+<host> yet · save them and close the tab?`) with `Save and Close`, which stops a
+running copy first and then uploads each unsent edit (the conflict question still
+applies). If an upload fails or a conflict question is answered Cancel, the tab
+stays open and its line says `<name> was not saved to <host> · <reason>`; closing
+again asks again. With a running copy the copy's question comes first and the
+edit line follows it. The window's close question and Open Layout count unsent
+edits across file tabs: `1 edit not saved`, or `<N> edits not saved`, joins the
+other parts with `, `, and the action is `Save and Close` (window;
+` · save and close all?`) or `Save and Open` (layout; ` · save and open <name>?`).
+That action runs each file tab's Save and Close; if a tab stays open, the window
+stays open (or the layout is not opened) and that tab is shown. Logoff cannot
+ask: the unsent edits stay, and their list (host, server path, local copy) is
+written to `unsent-edits.json` beside the copies; the next start says
+`1 edit was not saved to the server` (or `<N> edits were not saved to the
+server`) with `Open Folder`, and deletes the list once shown. Edit copies older
 than a week are deleted at start,
 and closing the tab deletes each copy that still matches the server's file. An
 edit goes on after the tab reconnects: its next save goes to the new

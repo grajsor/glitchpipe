@@ -284,8 +284,21 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     /// <summary>Whether an edit holds work the server has not been sent (vetting F-7).</summary>
     public bool HasUnsentEdits => _edits?.HasUnsent == true;
 
-    /// <summary>Uploads the edits' unsent work before the tab closes, as Save and Close does.</summary>
-    public Task SaveEditsBeforeCloseAsync() => _edits?.SaveUnsentAsync() ?? Task.CompletedTask;
+    /// <summary>Uploads the edits' unsent work before the tab closes; false when one was left.</summary>
+    public Task<bool> SaveEditsBeforeCloseAsync() => _edits?.SaveUnsentAsync() ?? Task.FromResult(true);
+
+    /// <summary>The unsent edits, for the logoff notice.</summary>
+    public IReadOnlyList<UnsentEdit> UnsentEdits => _edits?.UnsentEdits ?? [];
+
+    /// <summary>Stops the running copy and drags before Save and Close uploads (T67-5).</summary>
+    public void StopWork()
+    {
+        _queue?.Stop();
+        foreach (ServerDrag drag in _drags.ToArray())
+        {
+            drag.Stop();
+        }
+    }
 
     /// <summary>The close question's edit line: which edits would lose their work (F-7).</summary>
     private string? UnsentCloseLine()

@@ -827,6 +827,31 @@ public sealed partial class LiveTests
                     Assert.AreEqual(1, changedReport.Failed.Count, $"an upload whose source changed fails: {changedReport.Summary}");
                     StringAssert.Contains(changedReport.Failed[0].Reason, "changed during the copy", changedReport.Summary);
                     Assert.AreEqual("previous", RemoteRun($"cat '{remote}/changing.bin'").Trim(), "the server's previous file is unchanged");
+
+                    // A new file whose source changes must leave no part either:
+                    // there is no previous destination to keep (T67-8).
+                    string newLocal = Path.Combine(_directory, "new-changing.bin");
+                    File.WriteAllBytes(newLocal, new byte[4_000_000]);
+                    var newChanged = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    queue.Progressed += p =>
+                    {
+                        if (p.Done >= 512 * 1024)
+                        {
+                            newChanged.TrySetResult();
+                        }
+                    };
+                    var newFinished = new TaskCompletionSource<CopyReport>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    queue.Finished += r => newFinished.TrySetResult(r);
+                    _ = queue.Add(
+                        [new CopyItem(CopyDirection.ToServer, _directory, new FileEntry("new-changing.bin", FileKind.File, 4_000_000, DateTime.UtcNow, false), remote)]);
+                    await newChanged.Task.WaitAsync(TimeSpan.FromSeconds(30));
+                    File.SetLastWriteTimeUtc(newLocal, DateTime.UtcNow.AddMinutes(1));
+                    CopyReport newReport = await newFinished.Task.WaitAsync(TimeSpan.FromSeconds(120));
+                    Assert.AreEqual(1, newReport.Failed.Count, $"a new file whose source changed fails: {newReport.Summary}");
+                    Assert.AreEqual(
+                        string.Empty,
+                        RemoteRun($"find '{remote}' -name 'new-changing.bin*'"),
+                        "a new file whose source changed leaves no part");
                 }
             }
         }

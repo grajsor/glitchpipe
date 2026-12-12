@@ -149,14 +149,16 @@ public sealed class FileRulesTests
     }
 
     [TestMethod]
-    [DataRow(0, 0, null, null)]
-    [DataRow(1, 0, "1 session open · close it?", "Close")]
-    [DataRow(6, 0, "6 sessions open · close all?", "Close All")]
-    [DataRow(0, 1, "1 copy running · stop it and close?", "Close")]
-    [DataRow(2, 1, "2 sessions open, 1 copy running · close all?", "Close All")]
-    public void The_windows_close_question(int sessions, int copies, string? text, string? action)
+    [DataRow(0, 0, 0, null, null)]
+    [DataRow(1, 0, 0, "1 session open · close it?", "Close")]
+    [DataRow(6, 0, 0, "6 sessions open · close all?", "Close All")]
+    [DataRow(0, 1, 0, "1 copy running · stop it and close?", "Close")]
+    [DataRow(2, 1, 0, "2 sessions open, 1 copy running · close all?", "Close All")]
+    [DataRow(1, 0, 1, "1 session open, 1 edit not saved · save and close all?", "Save and Close")]
+    [DataRow(0, 0, 2, "2 edits not saved · save and close all?", "Save and Close")]
+    public void The_windows_close_question(int sessions, int copies, int edits, string? text, string? action)
     {
-        (string Text, string Action)? question = CloseQuestions.ForWindow(sessions, copies);
+        (string Text, string Action)? question = CloseQuestions.ForWindow(sessions, copies, edits);
         if (text is null)
         {
             Assert.IsNull(question);

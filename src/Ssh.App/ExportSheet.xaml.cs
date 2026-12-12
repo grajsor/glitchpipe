@@ -36,6 +36,12 @@ public partial class ExportSheet : UserControl
     public void Start()
     {
         Result = null;
+        // A reused sheet starts clean: Escape during a previous encryption
+        // cannot leave it unable to export (T67-4).
+        _busy = false;
+        _exportGeneration++;
+        ExportSessionsButton.IsEnabled = true;
+        ExportCancelButton.IsEnabled = true;
         SavedSessionLoadResult loaded = _store.Load();
         _sessions = loaded.Sessions;
         _readOnly = loaded.Error is not null;
@@ -106,6 +112,12 @@ public partial class ExportSheet : UserControl
     private void Cancel()
     {
         _exportGeneration++;
+        _busy = false;
+        if (ExportCancelButton is not null)
+        {
+            ExportCancelButton.IsEnabled = true;
+        }
+
         ClearExportPassphrase();
         Result = null;
         Done?.Invoke();
@@ -140,6 +152,12 @@ public partial class ExportSheet : UserControl
     {
         if (ExportSessionsButton is null)
         {
+            return;
+        }
+
+        if (_busy)
+        {
+            // Encrypting: a row tick must not clear the line or re-enable Export (T67-20).
             return;
         }
 
@@ -270,9 +288,9 @@ public partial class ExportSheet : UserControl
             {
                 _busy = false;
                 ExportCancelButton.IsEnabled = true;
+                UpdateExportState();
                 ExportMessage.Text = ex.Message;
                 Live.Announce(ExportMessage);
-                UpdateExportState();
             }
 
             return;

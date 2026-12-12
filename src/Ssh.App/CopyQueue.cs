@@ -1474,10 +1474,9 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
             return;
         }
 
-        EnsureSourceUnchanged(localPath, before);
-
         try
         {
+            EnsureSourceUnchanged(localPath, before);
             Channel().SetLastWriteTimeUtc(part, entry.Changed);
             try
             {
@@ -2006,10 +2005,6 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
     }
 
     /// <summary>
-    /// Keeps the part of a copy the connection or the server cut, marked with the
-    /// source's time so the next attempt recognises it (PLAN.md 7.1).
-    /// </summary>
-    /// <summary>
     /// A part with bytes is a partial file a later attempt continues; an empty
     /// one is deleted, so a refused download leaves nothing behind (vetting
     /// F-1).
@@ -2033,6 +2028,10 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
         }
     }
 
+    /// <summary>
+    /// Keeps the part of a copy the connection or the server cut, marked with the
+    /// source's time so the next attempt recognises it (PLAN.md 7.1).
+    /// </summary>
     private static void KeepPart(string part, DateTime? changed)
     {
         try

@@ -253,7 +253,11 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
     public int UnsentCount => _edits.Values.Count(IsUnsent);
 
     /// <summary>The names of the edits with unsent work, in the order they were opened.</summary>
-    public IReadOnlyList<string> UnsentNames => [.. _edits.Values.Where(IsUnsent).Select(edit => edit.Name)];
+    public IReadOnlyList<string> UnsentNames => [.. _edits.Values.Where(IsUnsent).Select(edit => FileWords.Visible(edit.Name))];
+
+    /// <summary>The unsent edits with what the logoff notice needs (host, path, copy).</summary>
+    public IReadOnlyList<UnsentEdit> UnsentEdits =>
+        [.. _edits.Values.Where(IsUnsent).Select(edit => new UnsentEdit(host, edit.ServerPath, edit.Copy))];
 
     private static bool IsUnsent(Edit edit)
     {
@@ -269,9 +273,10 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
 
     /// <summary>
     /// Uploads every edit that still holds work, as the close question's Save
-    /// and Close does; the conflict rule still asks first (vetting F-7).
+    /// and Close does; the conflict rule still asks first (vetting F-7). False
+    /// when any edit was left behind, so its tab stays open (T67-6).
     /// </summary>
-    public async Task SaveUnsentAsync()
+    public async Task<bool> SaveUnsentAsync()
     {
         Edit[] unsent;
         lock (_edits)
@@ -279,22 +284,27 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
             unsent = [.. _edits.Values.Where(IsUnsent)];
         }
 
+        bool saved = true;
         foreach (Edit edit in unsent)
         {
             if (edit.Stopped || _disposed)
             {
-                return;
+                saved = false;
+                continue;
             }
 
             try
             {
-                await UploadAsync(edit).ConfigureAwait(true);
+                saved &= await UploadAsync(edit).ConfigureAwait(true);
             }
             catch (Exception ex) when (ex is not (OutOfMemoryException or StackOverflowException))
             {
-                Say($"{FileWords.Visible(edit.Name)}: not saved to {host} · {OneLine(ex.Message)}", "Bad");
+                Say($"{FileWords.Visible(edit.Name)} was not saved to {host} · {OneLine(ex.Message)}", "Bad");
+                saved = false;
             }
         }
+
+        return saved;
     }
 
     /// <summary>A change was seen: the worker wakes, and returns here for each further change.</summary>
@@ -358,20 +368,33 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
         }
     }
 
-    private async Task UploadAsync(Edit edit)
+    private async Task<bool> UploadAsync(Edit edit)
+    {
+        await edit.UploadGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            return await UploadCoreAsync(edit).ConfigureAwait(false);
+        }
+        finally
+        {
+            _ = edit.UploadGate.Release();
+        }
+    }
+
+    private async Task<bool> UploadCoreAsync(Edit edit)
     {
         string name = FileWords.Visible(edit.Name);
         if (edit.Stopped || _disposed)
         {
-            return;
+            return true;
         }
 
         (RemoteFiles files, CopyQueue queue) = await CurrentAsync().ConfigureAwait(false);
         FileEntry? copy = await ReadableCopyAsync(edit).ConfigureAwait(false);
         if (copy is null)
         {
-            Say($"{name}: not saved to {host} · the file is in use", "Bad");
-            return;
+            Say($"{name} was not saved to {host} · the file is in use", "Bad");
+            return false;
         }
 
         FileEntry? there;
@@ -381,8 +404,8 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
         }
         catch (Exception ex) when (ex is IOException or Renci.SshNet.Common.SshException or ObjectDisposedException or InvalidOperationException)
         {
-            Say($"{name}: not saved to {host} · {OneLine(ex.Message)}", "Bad");
-            return;
+            Say($"{name} was not saved to {host} · {OneLine(ex.Message)}", "Bad");
+            return false;
         }
 
         string? question = there is null
@@ -395,7 +418,8 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
             bool yes = Ask is { } ask && await ask(question).ConfigureAwait(true);
             if (!yes)
             {
-                return;
+                Say($"{name} was not saved to {host} · the save was cancelled", "Bad");
+                return false;
             }
         }
 
@@ -408,15 +432,15 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Renci.SshNet.Common.SshException or ObjectDisposedException or InvalidOperationException)
         {
-            Say($"{name}: not saved to {host} · {OneLine(ex.Message)}", "Bad");
-            return;
+            Say($"{name} was not saved to {host} · {OneLine(ex.Message)}", "Bad");
+            return false;
         }
 
         if (report.Copied == 0 || report.Failed.Count > 0)
         {
             string why = report.Failed.Count > 0 ? report.Failed[0].Reason : "the upload did not happen";
-            Say($"{name}: not saved to {host} · {OneLine(why)}", "Bad");
-            return;
+            Say($"{name} was not saved to {host} · {OneLine(why)}", "Bad");
+            return false;
         }
 
         edit.Sent = sending;
@@ -430,6 +454,7 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
         }
 
         Say($"{name} saved to {host} · {DateTime.Now.ToString("HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture)}", "Ok");
+        return true;
     }
 
     /// <summary>The copy as a local entry, once the editor has let go of it (up to 10 s).</summary>
@@ -497,6 +522,9 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
         public FileSystemWatcher Watcher { get; set; } = null!;
 
         public SemaphoreSlim Wake { get; } = new(0, 1);
+
+        /// <summary>One upload at a time: the watcher and Save and Close share this (T67-14).</summary>
+        public SemaphoreSlim UploadGate { get; } = new(1, 1);
 
         public volatile bool Dirty;
 
