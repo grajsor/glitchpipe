@@ -105,7 +105,15 @@ public static class ViewerText
         switch (encoding)
         {
             case ViewerEncoding.Cp437:
-                return new string([.. bytes.ToArray().Select(value => Cp437Table[value])]);
+                {
+                    char[] characters = new char[bytes.Length];
+                    for (int at = 0; at < bytes.Length; at++)
+                    {
+                        characters[at] = Cp437Table[bytes[at]];
+                    }
+
+                    return new string(characters);
+                }
             case ViewerEncoding.Windows1252:
                 return Windows1252.GetString(bytes);
             case ViewerEncoding.Utf16Le:
@@ -187,23 +195,21 @@ public static class ViewerText
                 continue;
             }
 
-            string piece;
             int added;
-            if (character == '\t')
+            bool tab = character == '\t';
+            if (tab)
             {
                 added = TabWidth - (columns % TabWidth);
-                piece = new string(' ', added);
             }
             else
             {
                 added = 1;
-                piece = character.ToString();
             }
 
             i++;
-            for (int at = 0; at < piece.Length; at++)
+            for (int at = 0; at < added; at++)
             {
-                lineText.Append(piece[at]);
+                lineText.Append(tab ? ' ' : character);
                 columns++;
                 if ((wrapColumns > 0 && columns >= wrapColumns) || lineText.Length >= MaxLine)
                 {
@@ -233,9 +239,15 @@ public static class ViewerText
 
     private static (string Text, int[] ByteAt) Utf8WithOffsets(ReadOnlySpan<byte> bytes, int skip)
     {
-        var chars = new System.Text.StringBuilder(bytes.Length - skip);
-        var starts = new List<int>(bytes.Length - skip + 1) { skip };
+        // The characters and their byte offsets are written into buffers: one
+        // string per character was most of the viewer's work a step (G-5). A
+        // decoded character never takes more bytes than the input has, so the
+        // input length bounds both arrays.
+        char[] characters = new char[bytes.Length - skip];
+        int[] starts = new int[bytes.Length - skip + 1];
+        starts[0] = skip;
         int at = skip;
+        int count = 0;
         while (at < bytes.Length)
         {
             OperationStatus status = Rune.DecodeFromUtf8(bytes[at..], out Rune rune, out int consumed);
@@ -245,29 +257,23 @@ public static class ViewerText
                 consumed = 1;
             }
 
-            string piece = rune.ToString();
             at += consumed;
-            if (piece.Length == 2)
+            if (rune.Value <= 0xFFFF)
             {
-                starts.Add(at - 2);
+                characters[count++] = (char)rune.Value;
+            }
+            else
+            {
+                // Two UTF-16 units, each with the byte offset it starts at.
+                _ = rune.EncodeToUtf16(characters.AsSpan(count, 2));
+                starts[count + 1] = at - 2;
+                count += 2;
             }
 
-            chars.Append(piece);
-            starts.Add(at);
+            starts[count] = at;
         }
 
-        if (starts.Count != chars.Length + 1)
-        {
-            // Keep the invariant even for an unusual decode.
-            starts.Clear();
-            starts.Add(skip);
-            for (int i = 0; i < chars.Length; i++)
-            {
-                starts.Add(skip + i + 1);
-            }
-        }
-
-        return (chars.ToString(), [.. starts]);
+        return (new string(characters, 0, count), starts);
     }
 
     /// <summary>

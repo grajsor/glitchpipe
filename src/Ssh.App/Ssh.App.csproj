@@ -20,6 +20,8 @@
     <!-- The terminal control ships x64/arm64/x86 native builds; pick one. -->
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>false</SelfContained>
+    <!-- ServerDrag clears its file descriptor with NativeMemory.Clear, not a byte loop. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <!--

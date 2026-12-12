@@ -33,6 +33,13 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     private readonly List<ServerDrag> _drags = [];
     private FileWork _work = FileWork.Copy;
 
+    /// <summary>The folder the running copy downloads into, when it downloads into this PC (vetting G-6).</summary>
+    private string? _copyTargetFolder;
+
+    /// <summary>True while this tab's copy writes into <paramref name="folder"/>.</summary>
+    public bool CopyingInto(string folder) =>
+        _copying && _copyTargetFolder is { } target && string.Equals(target, folder, StringComparison.OrdinalIgnoreCase);
+
     /// <summary>A folder of small files reports thousands of times a second; the line is redrawn at most ten (vetting F-2).</summary>
     private static readonly TimeSpan ProgressPaintInterval = TimeSpan.FromMilliseconds(100);
 
@@ -654,6 +661,9 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             return;
         }
 
+        // The folder a download goes into: its pane re-lists less often while
+        // the file grows (vetting G-6).
+        _copyTargetFolder = items[0].Direction == CopyDirection.ToHere ? items[0].ToFolder : null;
         _work = work;
         _copying = true;
         RaiseCopyState();
@@ -987,6 +997,11 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         }
 
         _copying = _queue?.IsRunning == true;
+        if (!_copying)
+        {
+            _copyTargetFolder = null;
+        }
+
         RaiseCopyState();
         StopButton.Visibility = _copying ? Visibility.Visible : Visibility.Collapsed;
         ProgressRow.Visibility = Visibility.Visible;

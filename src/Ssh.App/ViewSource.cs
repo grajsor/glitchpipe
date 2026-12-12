@@ -58,6 +58,9 @@ public sealed class RemoteViewSource : IViewSource
         {
             Length = (long)_channel.GetAttributes(path).Size;
             _stream = _channel.OpenRead(path);
+            // The viewer needs the window around the top row, not the hundred
+            // reads SSH.NET fetches past it on every seek (vetting G-12).
+            _stream.MaxReadAhead = 4;
         }
         catch (Exception ex) when (ex is SshException or InvalidOperationException or IOException)
         {
