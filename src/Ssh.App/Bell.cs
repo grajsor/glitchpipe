@@ -36,6 +36,7 @@ public static class BellSignal
     private static readonly string? TracePath = Environment.GetEnvironmentVariable("SSH_BELL_TRACE");
     private static long _lastFlash;
     private static long _lastBeep;
+    private static long _lastTaskbar;
     private static byte[]? _tone;
     private static int _toneHertz;
     private static int _toneMilliseconds;
@@ -86,7 +87,7 @@ public static class BellSignal
             Trace(tab, $"beep {hertz} Hz {milliseconds} ms");
         }
 
-        if (!IsForeground(window))
+        if (!IsForeground(window) && Take(ref _lastTaskbar, now, ThrottleMilliseconds))
         {
             FlashTaskbar(window);
             Trace(tab, "taskbar");

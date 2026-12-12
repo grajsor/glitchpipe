@@ -18,7 +18,7 @@ namespace Ssh.App;
 /// </summary>
 public partial class ImportSheet : UserControl
 {
-    private readonly ObservableCollection<ImportRow> _importRows = [];
+    private ObservableCollection<ImportRow> _importRows = [];
     private readonly SavedSessionStore _store = new();
     private IReadOnlyList<SavedSession> _sessions = [];
     private bool _readOnly;
@@ -49,12 +49,16 @@ public partial class ImportSheet : UserControl
     /// <summary>The drawer opened the sheet: a fresh preview against the file as it is now.</summary>
     private int _generation;
     private bool _scanning;
+
+    /// <summary>The passphrase's key derivation runs off the window's thread (vetting H-2).</summary>
+    private bool _decrypting;
     private string _scanMessage = string.Empty;
 
     public void Start(ImportSource source = ImportSource.SshConfig)
     {
         Result = null;
         _generation++;
+        _decrypting = false;
         _sessions = [];
         _readOnly = false;
         _importPath = null;
@@ -91,6 +95,7 @@ public partial class ImportSheet : UserControl
     {
         _generation++;
         _scanning = false;
+        _decrypting = false;
         _importSecrets = null;
         ImportPassphraseField.Clear();
         Result = null;
@@ -207,12 +212,19 @@ public partial class ImportSheet : UserControl
 
         _sessions = work.Loaded.Sessions;
         _readOnly = work.Loaded.Error is not null;
+
+        // The preview's rows are made first and set once: one collection change
+        // instead of one per row (vetting H-10).
+        var rows = new List<ImportRow>(work.Plan.Count);
         foreach (PlannedImport planned in work.Plan)
         {
             var row = new ImportRow(planned);
             row.PropertyChanged += (_, _) => UpdateImportState();
-            _importRows.Add(row);
+            rows.Add(row);
         }
+
+        _importRows = new ObservableCollection<ImportRow>(rows);
+        ImportList.ItemsSource = _importRows;
 
         _scanning = false;
         ImportGlobalNotes.Text = string.Join(" · ", work.Result.Notes);
@@ -233,33 +245,65 @@ public partial class ImportSheet : UserControl
     /// The export file's passwords, when the user asked for them: null with
     /// nothing to import, false (and a message) for a missing or wrong passphrase.
     /// </summary>
-    private bool TryImportPasswords(out IReadOnlyDictionary<string, string>? passwords)
+    /// <summary>
+    /// Decrypts the file's passwords for a click, on the thread pool: the key
+    /// derivation is hundreds of milliseconds at the file's iteration count
+    /// (vetting H-2). False means "do not import"; the sheet has said why, or
+    /// the generation moved on and the result is dropped. The sheet is left
+    /// enabled on every path, its own generation excepted.
+    /// </summary>
+    private async Task<(bool Decrypted, IReadOnlyDictionary<string, string>? Passwords)> DecryptPasswordsAsync(int generation)
     {
-        passwords = null;
-        if (_importSecrets is null || ImportPasswordsCheck.IsChecked != true)
+        if (_importSecrets is not { } secrets || ImportPasswordsCheck.IsChecked != true)
         {
-            return true;
+            return (true, null);
         }
 
         if (ImportPassphraseField.Password.Length == 0)
         {
             ImportMessage.Text = "enter the passphrase the file was exported with, or untick the passwords";
             AskForImportPassphrase();
-            return false;
+            return (false, null);
         }
 
+        string passphrase = ImportPassphraseField.Password;
+        _decrypting = true;
+        UpdateImportState();
+        bool wrong = false;
         try
         {
-            passwords = _importSecrets.Decrypt(ImportPassphraseField.Password);
-            return true;
+            IReadOnlyDictionary<string, string> decrypted =
+                await Task.Run(() => secrets.Decrypt(passphrase)).ConfigureAwait(true);
+            if (generation != _generation)
+            {
+                return (false, null);
+            }
+
+            return (true, decrypted);
         }
         catch (System.Security.Cryptography.CryptographicException)
+        {
+            wrong = generation == _generation;
+        }
+        finally
+        {
+            if (generation == _generation)
+            {
+                _decrypting = false;
+                UpdateImportState();
+            }
+        }
+
+        // After the state update, or it would be overwritten by the sheet's
+        // own message line.
+        if (wrong)
         {
             ImportMessage.Text = "wrong passphrase (or the file is damaged) · nothing was imported";
             Live.Announce(ImportMessage);
             AskForImportPassphrase();
-            return false;
         }
+
+        return (false, null);
     }
 
     private void AskForImportPassphrase()
@@ -333,19 +377,22 @@ public partial class ImportSheet : UserControl
         bool limit = _sessions.Count + selected > SavedSessionStore.MaxSessions;
         ImportSessionsButton.Content = selected == 1 ? "Import 1 session" : $"Import {selected} sessions";
         AutomationProperties.SetName(ImportSessionsButton, ImportSessionsButton.Content.ToString()!);
-        ImportSessionsButton.IsEnabled = !_scanning && !_readOnly && selected > 0 && folderValid && !limit;
+        ImportSessionsButton.IsEnabled = !_scanning && !_decrypting && !_readOnly && selected > 0 && folderValid && !limit;
+        ImportCancelButton.IsEnabled = !_decrypting;
         ImportMessage.Text = _scanning
             ? _scanMessage
-            : _readOnly
-                ? "saved sessions could not be read · fix sessions.json first"
-                : limit
-                    ? "2,000 saved sessions is the limit"
-                    : folderValid
-                        ? string.Empty
-                        : "folder must be 0–40 characters and contain no control characters";
+            : _decrypting
+                ? "decrypting…"
+                : _readOnly
+                    ? "saved sessions could not be read · fix sessions.json first"
+                    : limit
+                        ? "2,000 saved sessions is the limit"
+                        : folderValid
+                            ? string.Empty
+                            : "folder must be 0–40 characters and contain no control characters";
     }
 
-    private void ImportSessions_Click(object sender, RoutedEventArgs e)
+    private async void ImportSessions_Click(object sender, RoutedEventArgs e)
     {
         string folder = ImportFolderField.Text.Trim();
         List<ImportRow> selected = _importRows
@@ -371,9 +418,10 @@ public partial class ImportSheet : UserControl
         }
 
         var sessions = _sessions.ToList();
+        var names = new HashSet<string>(sessions.Select(session => session.Name), StringComparer.OrdinalIgnoreCase);
         foreach (SavedSession addition in additions)
         {
-            if (sessions.Any(session => string.Equals(session.Name, addition.Name, StringComparison.OrdinalIgnoreCase)))
+            if (!names.Add(addition.Name))
             {
                 ImportMessage.Text = $"a saved session named '{addition.Name}' already exists";
                 return;
@@ -382,8 +430,11 @@ public partial class ImportSheet : UserControl
             sessions.Add(addition);
         }
 
-        // The passphrase is checked first: a wrong one writes nothing.
-        if (!TryImportPasswords(out IReadOnlyDictionary<string, string>? passwords))
+        // The passphrase is checked first: a wrong one writes nothing. Its
+        // key derivation runs off the window's thread (vetting H-2).
+        (bool decrypted, IReadOnlyDictionary<string, string>? passwords) =
+            await DecryptPasswordsAsync(_generation).ConfigureAwait(true);
+        if (!decrypted)
         {
             return;
         }

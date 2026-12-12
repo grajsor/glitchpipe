@@ -317,6 +317,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private string _titleHost = string.Empty;
     private string _titleName = string.Empty;
     private SessionLog? _log;
+
+    /// <summary>Which log start is current; a stale one closes what it opened (vetting I-5).</summary>
+    private int _logGeneration;
+
+    /// <summary>1 while a bell item is queued for this tab (vetting I-6).</summary>
+    private int _bellPending;
     private string _logFailure = string.Empty;
 
     /// <summary>The server tried to set the clipboard on this connection and was refused (PLAN.md 6).</summary>
@@ -7069,8 +7075,17 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return;
         }
 
+        // At most one bell item is queued per tab: a flood of chunks rings
+        // thousands of times a second and the flash and tone are throttled
+        // anyway (vetting I-6).
+        if (Interlocked.Exchange(ref _bellPending, 1) == 1)
+        {
+            return;
+        }
+
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Normal, () =>
         {
+            Interlocked.Exchange(ref _bellPending, 0);
             if (_disposed)
             {
                 return;
@@ -7454,7 +7469,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
     }
 
-    private void StartLog()
+    private async void StartLog()
     {
         if (_log is not null || IsRdp || _session is not { } session)
         {
@@ -7470,11 +7485,24 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         string header = string.Create(
             CultureInfo.InvariantCulture,
             $"== {session.User}@{session.Host}:{session.Port} · started {DateTime.Now:yyyy-MM-dd HH:mm:ss} ==");
+        int generation = ++_logGeneration;
         try
         {
             _ = LogSweep.SweepAsync(AppSettings.Current.EffectiveLogFolder, AppSettings.Current.LogKeepDays);
-            SessionLog log = SessionLog.Start(
-                AppSettings.Current.EffectiveLogFolder, name, header, AppSettings.Current.LogTimestamps);
+            string folder = AppSettings.Current.EffectiveLogFolder;
+            bool timestamps = AppSettings.Current.LogTimestamps;
+
+            // Opening a log makes and reads its folder; on an unreachable share
+            // that waits out the SMB timeout, so it is done off the window's
+            // thread (vetting I-5).
+            SessionLog log = await Task.Run(() => SessionLog.Start(folder, name, header, timestamps)).ConfigureAwait(true);
+            if (generation != _logGeneration || _log is not null || IsRdp || _session is null)
+            {
+                // The tab stopped wanting a log meanwhile: close what it made.
+                _ = Task.Run(log.Dispose);
+                return;
+            }
+
             log.Failed += reason => Dispatcher.BeginInvoke(DispatcherPriority.Normal, () =>
             {
                 if (!ReferenceEquals(_log, log))
@@ -7493,7 +7521,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
-            _logFailure = ex.Message;
+            if (generation == _logGeneration)
+            {
+                _logFailure = ex.Message;
+            }
         }
 
         UpdateConnectedStatus();
@@ -7501,11 +7532,17 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     private void StopLog(bool update = true)
     {
+        // A start still in flight must not attach to a tab that stopped wanting
+        // a log (vetting I-5).
+        _logGeneration++;
         if (_log is { } log)
         {
             _bridge.Log = null;
             _log = null;
-            log.Dispose();
+
+            // The flush writes to the log's folder: not on the window's thread
+            // (vetting I-5).
+            _ = Task.Run(log.Dispose);
         }
 
         if (update)

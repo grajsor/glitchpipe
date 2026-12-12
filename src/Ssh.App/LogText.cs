@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Globalization;
 using System.Text;
 
@@ -23,10 +24,20 @@ public sealed class LogText
         StringEscape,
     }
 
+    /// <summary>
+    /// Every character the filter must look at: ESC, the C0 controls, DEL and
+    /// the C1 controls. A run between two of them is text the ground state
+    /// keeps whole (vetting I-4).
+    /// </summary>
+    private static readonly SearchValues<char> Special = BuildSpecial();
+
     private readonly Func<DateTime> _clock;
     private readonly bool _timestamps;
     private State _state = State.Ground;
     private bool _lineStart = true;
+
+    /// <summary>The chunk's one stamp: every line of a chunk arrived together (vetting I-4).</summary>
+    private string? _stamp;
 
     public LogText(Func<DateTime> clock, bool timestamps = false)
     {
@@ -39,13 +50,63 @@ public sealed class LogText
     public string Write(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
+        _stamp = null;
         var output = new StringBuilder(text.Length);
-        foreach (char character in text)
+        int at = 0;
+        while (at < text.Length)
         {
-            Step(character, output);
+            // In the ground state a run of ordinary text is kept whole: only
+            // the characters around an escape need the parser (vetting I-4).
+            if (_state == State.Ground)
+            {
+                int next = text.AsSpan(at).IndexOfAny(Special);
+                int run = next < 0 ? text.Length - at : next;
+                if (run > 0)
+                {
+                    if (_timestamps && _lineStart)
+                    {
+                        Stamp(output);
+                        _lineStart = false;
+                    }
+
+                    output.Append(text.AsSpan(at, run));
+                    at += run;
+                    if (next < 0)
+                    {
+                        break;
+                    }
+                }
+            }
+
+            Step(text[at], output);
+            at++;
         }
 
         return output.ToString();
+    }
+
+    private static SearchValues<char> BuildSpecial()
+    {
+        Span<char> characters = stackalloc char[0x20 + 1 + 0x20];
+        int at = 0;
+        for (char character = '\0'; character < ' '; character++)
+        {
+            characters[at++] = character;
+        }
+
+        characters[at++] = '\u007f';
+        for (char character = '\u0080'; character <= '\u009f'; character++)
+        {
+            characters[at++] = character;
+        }
+
+        return SearchValues.Create(characters[..at]);
+    }
+
+    private void Stamp(StringBuilder output)
+    {
+        _stamp ??= _clock().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
+        output.Append('[').Append(_stamp).Append("] ");
     }
 
     private void Step(char c, StringBuilder output)
@@ -195,9 +256,7 @@ public sealed class LogText
 
         if (_timestamps && _lineStart)
         {
-            output.Append('[')
-                .Append(_clock().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture))
-                .Append("] ");
+            Stamp(output);
             _lineStart = false;
         }
 
