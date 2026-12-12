@@ -334,6 +334,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private bool _relayingPaste;
     private bool _leftOut;
     private bool _receivesInput;
+    private bool _showsInputToggle;
     private int _inputToTabs;
     private string _terminalType = TerminalTypes.Default;
     private bool _openingSaved;
@@ -7610,6 +7611,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         {
             if (Set(ref _leftOut, value))
             {
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ShowsLeftOutMark)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(InputToggleTip)));
                 UpdateConnectedStatus();
             }
         }
@@ -7621,6 +7624,30 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         get => _receivesInput;
         set => Set(ref _receivesInput, value);
     }
+
+    /// <summary>
+    /// The pill's input mark is a button while sending is on and this tab can
+    /// take part: a click leaves it out or takes it back (PLAN.md 5).
+    /// </summary>
+    public bool ShowsInputToggle
+    {
+        get => _showsInputToggle;
+        set
+        {
+            if (Set(ref _showsInputToggle, value))
+            {
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ShowsLeftOutMark)));
+            }
+        }
+    }
+
+    /// <summary>The dimmed mark of a tab left out while sending is on.</summary>
+    public bool ShowsLeftOutMark => _showsInputToggle && _leftOut;
+
+    /// <summary>The input mark's tooltip says what a click does.</summary>
+    public string InputToggleTip => _leftOut
+        ? "left out of the input sent to all tabs · click to take it back"
+        : "receives the input sent to all tabs · click to leave it out";
 
     /// <summary>How many tabs receive the typed input, this one included; 0 when sending is off.</summary>
     public void SetInputToTabs(int count)

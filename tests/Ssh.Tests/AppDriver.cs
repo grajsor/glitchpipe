@@ -970,6 +970,19 @@ internal sealed class AppDriver : IAsyncDisposable
         _ = PostMessage(hwnd, 0x0202, 0, Point(x, y));
     }
 
+    /// <summary>
+    /// A right-click on the title bar's free space, as Windows reports it to the
+    /// window: WM_NCRBUTTONDOWN and WM_NCRBUTTONUP on HTCAPTION, posted (no OS input).
+    /// </summary>
+    public void PostTitleBarRightClick()
+    {
+        IntPtr hwnd = new(Window.Current.NativeWindowHandle);
+        Rect bounds = Window.Current.BoundingRectangle;
+        nint point = Point(bounds.Left + (bounds.Width / 2), bounds.Top + 8);
+        _ = PostMessage(hwnd, 0x00A4, 2, point);
+        _ = PostMessage(hwnd, 0x00A5, 2, point);
+    }
+
     public async Task OpenContextMenuAsync(AutomationElement element)
     {
         // The Menu key goes to whichever window has the keyboard, so the

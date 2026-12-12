@@ -2225,7 +2225,9 @@ the defaults; a bad one, as above.
   tab keep the old Duplicate. **The tab menu** is one menu,
   not one per pill: `≡` left of the strip opens it for the active tab,
   and a pill's right-click or menu key opens the same menu for that pill's tab
-  (whether or not it is active). An SSH tab's menu always lists Copy, Paste,
+  (whether or not it is active). A right-click on the title bar's free space
+  opens it as `≡` does, at the pointer, instead of Windows' window menu (which
+  Alt+Space still opens). An SSH tab's menu always lists Copy, Paste,
   Select All, Find…, Forwards…, Files (SFTP), Log to File, Reset Screen and
   Scrollback, Duplicate Tab, Edit Session…, Send Input to All Tabs, Leave This
   Tab Out, Arrange Tabs…, Save Layout… and Close Tab. Each is greyed when
@@ -2252,10 +2254,13 @@ the defaults; a bad one, as above.
   is not left out also goes to every other connected SSH tab not left out —
   keys as that tab's terminal encoded them, a paste through each receiving
   tab's own filter. A left-out tab is neither a source nor a receiver; the
-  menu's tab toggles it with `Leave This Tab Out`, which acts on that tab
-  without switching to it. Every receiving tab's pill
-  shows the input mark and its status line ` · input to N tabs` in `Warn` (N
-  counting itself). Mouse reports, focus reports and the terminal's own
+  menu's tab toggles it with `Leave This Tab Out` (right under `Send Input to
+  All Tabs`), which acts on that tab without switching to it. While sending is
+  on, every tab that can take part shows the input mark on its pill: blue
+  while it receives, dimmed while it is left out; a click on the mark leaves
+  that tab out or takes it back, without selecting it (its tooltip says
+  which). Every receiving tab's status line says ` · input to N tabs` in
+  `Warn` (N counting itself). Mouse reports, focus reports and the terminal's own
   answers to a program are never relayed. Sending is off at start, and a tab
   that disconnects stops receiving until it connects again.
   Escape closes either menu and gives the active terminal the keyboard.

@@ -5108,6 +5108,18 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual(3, separators, "separators around Reset and before Settings");
         await CloseTabMenuAsync(app, menu);
 
+        // A right-click on the title bar's free space opens the same menu as the
+        // menu button, not Windows' window menu (PLAN.md 7).
+        IntPtr[] beforeTitle = app.TopLevelWindows();
+        app.PostTitleBarRightClick();
+        IntPtr titleMenu = await NewWindowAsync(app, beforeTitle, "the title bar's menu");
+        string[] titleItems = [.. AutomationElement.FromHandle(titleMenu)
+            .FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.MenuItem))
+            .Cast<AutomationElement>()
+            .Select(item => item.Current.Name)];
+        Assert.AreEqual(string.Join('|', items), string.Join('|', titleItems), "the title bar opens the menu button's menu");
+        await CloseTabMenuAsync(app, titleMenu);
+
         Term page = await app.ActiveTerminalAsync();
         await page.RunAsync("printf 'MenuCopyWord\\n'");
         await page.WaitForAsync("MenuCopyWord");
@@ -8712,6 +8724,18 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual(ToggleState.Off, await ToggleOfAsync(app, "Leave This Tab Out"), "a tab still in is not checked");
         await app.EscapeAsync();
 
+        // The pill's mark does the same in one click (PLAN.md 5): c's dimmed
+        // mark takes it back, a second click leaves it out again, and neither
+        // click changes the active tab.
+        Assert.IsNotNull(PillPart(app.Pills()[2], "TabLeftOutMark"), "a left-out tab shows a dimmed mark while sending is on");
+        AppDriver.Click(PillPart(app.Pills()[2], "TabInputButton") ?? throw new AssertFailedException("c's pill has no input mark button"));
+        await AppDriver.WaitAsync(() => InputMarked(app.Pills()[2]), Short, "the pill's mark takes c back in");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").Contains(" · input to 3 tabs", StringComparison.Ordinal), Short, "three receive again");
+        Assert.AreEqual("on", app.Pills()[0].Current.ItemStatus, "the mark's click keeps the active tab");
+        AppDriver.Click(PillPart(app.Pills()[2], "TabInputButton") ?? throw new AssertFailedException("c's pill has no input mark button"));
+        await AppDriver.WaitAsync(() => !InputMarked(app.Pills()[2]), Short, "a second click leaves c out again");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").Contains(" · input to 2 tabs", StringComparison.Ordinal), Short, "two receive again");
+
         page = await ShowTabAsync(app, 0);
         await page.RunAsync("echo sent-$((7*6))");
         await page.WaitForAsync("sent-42");
@@ -8794,6 +8818,10 @@ public sealed partial class AcceptanceTests
             await AppDriver.WaitAsync(() => app.Pills()[index].Current.ItemStatus == "on", Short, $"tab {index} is active");
             return already ? await app.ActiveTerminalAsync() : await app.ActiveTerminalAfterAsync(before.Hwnd);
         }
+
+        static AutomationElement? PillPart(AutomationElement pill, string automationId) =>
+            pill.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, automationId)) is { } part &&
+            !part.Current.IsOffscreen ? part : null;
 
         static bool InputMarked(AutomationElement pill) =>
             pill.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "TabInputMark")) is { } mark &&

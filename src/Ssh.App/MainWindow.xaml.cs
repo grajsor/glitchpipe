@@ -1493,6 +1493,7 @@ public partial class MainWindow : Window, ITabDragSink
         foreach (SessionView view in Tabs.OfType<SessionView>())
         {
             bool receives = receivers.Contains(view);
+            view.ShowsInputToggle = _sendToAll && view.IsConnected && !view.IsRdp && !view.IsLocal;
             view.ReceivesInput = receives;
             view.SetInputToTabs(receives ? receivers.Count : 0);
         }
@@ -4218,6 +4219,19 @@ public partial class MainWindow : Window, ITabDragSink
     private void RememberCloseReason(Overlay overlay) =>
         AutomationProperties.SetHelpText(DrawerButton, overlay.LastCloseReason);
 
+    /// <summary>The tab menu, as the menu button opens it (the active tab, Settings and About), at the pointer.</summary>
+    private void OpenTabMenuAtPointer()
+    {
+        if (FindResource("TabMenu") is not ContextMenu menu || menu.IsOpen)
+        {
+            return;
+        }
+
+        menu.PlacementTarget = TabMenuButton;
+        menu.Placement = PlacementMode.MousePoint;
+        menu.IsOpen = true;
+    }
+
     private void TabMenuButton_Click(object sender, RoutedEventArgs e)
     {
         if (FindResource("TabMenu") is not ContextMenu menu)
@@ -4427,6 +4441,20 @@ public partial class MainWindow : Window, ITabDragSink
     {
         _sendToAll = !_sendToAll;
         RecomputeInputTargets();
+    }
+
+    /// <summary>
+    /// The pill's input mark (PLAN.md 5): a click leaves that tab out of the
+    /// input sent to all tabs, or takes it back, without selecting the tab.
+    /// </summary>
+    private void TabInputToggle_Click(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true; // not a click on the pill itself
+        if (sender is FrameworkElement { DataContext: TabInfo { View: SessionView view } })
+        {
+            view.LeftOut = !view.LeftOut;
+            RecomputeInputTargets();
+        }
     }
 
     private void TabMenuLeaveOut_Click(object sender, RoutedEventArgs e)
@@ -5140,7 +5168,16 @@ public partial class MainWindow : Window, ITabDragSink
 
     private IntPtr WindowProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        _ = wParam;
+        if (msg == WmNcRButtonUp && wParam == HtCaption)
+        {
+            // A right-click on the title bar's free space opens the tab menu, as
+            // the menu button does, instead of Windows' window menu (PLAN.md 7);
+            // Alt+Space still opens that one.
+            handled = true;
+            OpenTabMenuAtPointer();
+            return IntPtr.Zero;
+        }
+
         if (msg == WmGetMinMaxInfo && lParam != IntPtr.Zero)
         {
             IntPtr monitor = MonitorFromWindow(hwnd, MonitorDefaultToNearest);
@@ -5166,6 +5203,8 @@ public partial class MainWindow : Window, ITabDragSink
     }
 
     private const int WmGetMinMaxInfo = 0x0024;
+    private const int WmNcRButtonUp = 0x00A5;
+    private static readonly IntPtr HtCaption = 2;
     private const uint MonitorDefaultToNearest = 2;
 
     [DllImport("user32.dll")]

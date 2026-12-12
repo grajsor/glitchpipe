@@ -247,7 +247,9 @@ quiet, an `Acc` exclamation point when the tab is not active and new output
 arrived, or a bell in `Acc` in the same slot when it rang. A tab receiving
 `Send Input to All Tabs` shows the 10 px `TabInput`
 mark (two `Acc` chevrons, 1.5 px round-cap strokes) after it, 4 px before the
-title; a tab left out shows neither.
+title; a tab left out shows the same mark at 35 % opacity. The mark is a
+borderless button (`TabInputToggle`, hand cursor) that leaves the tab out or
+takes it back.
 
 **Tab close** (`TabClose`) — 18 × 18, transparent, `Dim` `×`, margin
 `8,0,-6,0`; hover `BtnHover` + `Bright`; pressed `BtnDown`.
@@ -349,7 +351,8 @@ Catalogue: `08-tab-menu.png`, `09-pill-menu.png`, `14-ended-tab.png`.
 - A truncated title scrolls on hover: 0.7 s delay, 60 px/s, a 1 s pause at each
   end, stopping when the pointer leaves or the pill is pressed.
 - Right: the caption buttons (minimize, maximize, close). Double-clicking the
-  header, outside a button, maximizes.
+  header, outside a button, maximizes; right-clicking it opens the tab menu at
+  the pointer (Alt+Space opens Windows' window menu).
 - **Arrange Tabs…** (the tab menu's item, or its key): a `Card` strip of six
   44 × 30 `Button.Small` buttons under `≡`, 2 px apart, each drawing its shape
   in 1 px `Dim` lines (one strip, two columns, three columns, two rows, 2 × 2,
