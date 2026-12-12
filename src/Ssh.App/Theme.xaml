@@ -1222,7 +1222,24 @@
         </Setter>
     </Style>
 
+    <!-- WPF's own ListView template paints a fixed white background while the
+         list is disabled, which every list in the main window is while a modal
+         (About, Settings) is open. This one keeps the list's own background. -->
+    <ControlTemplate x:Key="FlatListViewTemplate" TargetType="ListView">
+        <Border Background="{TemplateBinding Background}"
+                BorderBrush="{TemplateBinding BorderBrush}"
+                BorderThickness="{TemplateBinding BorderThickness}"
+                SnapsToDevicePixels="True">
+            <ScrollViewer Style="{DynamicResource {x:Static GridView.GridViewScrollViewerStyleKey}}"
+                          Padding="{TemplateBinding Padding}"
+                          Focusable="False">
+                <ItemsPresenter SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}" />
+            </ScrollViewer>
+        </Border>
+    </ControlTemplate>
+
     <Style x:Key="SessionsList" TargetType="ListView">
+        <Setter Property="Template" Value="{StaticResource FlatListViewTemplate}" />
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="Foreground" Value="{StaticResource Fg}" />
         <Setter Property="BorderThickness" Value="0" />
