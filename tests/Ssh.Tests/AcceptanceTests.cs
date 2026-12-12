@@ -405,16 +405,55 @@ public sealed partial class AcceptanceTests
 
 
     /// <summary>
-    /// Types a path into a pane's path field and waits for it to be applied: a
-    /// row read straight after Enter can still belong to the old folder
-    /// (vetting L-15).
+    /// Types a path into a pane's path field, presses Enter and waits for the
+    /// new folder's listing. The field holds the typed text before the pane has
+    /// moved, so the wait is on the list (vetting L-15, V34-1): a row only the
+    /// new folder has (<paramref name="expectRow"/>, absent before Enter), or,
+    /// for a folder with no such row (an empty one), rows other than the old
+    /// folder's. <paramref name="listed"/> false returns right after Enter: only
+    /// for a step that must come while the folder is still opening.
     /// </summary>
-    private static async Task NavigateAsync(AppDriver app, string field, string path)
+    private static async Task NavigateAsync(AppDriver app, string field, string path, string? expectRow = null, bool listed = true)
     {
+        string list = field switch
+        {
+            "LocalPath" => "LocalFiles",
+            "RemotePath" => "RemoteFiles",
+            _ => throw new ArgumentException($"no list belongs to {field}", nameof(field)),
+        };
+        string Rows() => string.Join('\n', app.Get(list)
+            .FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem))
+            .Cast<AutomationElement>()
+            .Select(row => row.Current.Name));
+
+        string before = string.Empty;
+        if (listed && expectRow is not null)
+        {
+            Assert.IsFalse(HasRow(app, list, expectRow), $"{list} shows {expectRow} before {path} is opened: the wait needs a row only the new folder has");
+        }
+        else if (listed)
+        {
+            // The old folder's rows are what must change: wait until they are there.
+            await AppDriver.WaitAsync(() => Rows().Length > 0, Short, $"{list} lists its folder before {path} is typed");
+            before = Rows();
+        }
+
         app.SetValue(field, path);
         app.Get(field).SetFocus();
         await app.KeyAsync(0x0D);
-        await AppDriver.WaitAsync(() => app.Value(field) == path, Short, $"the folder {path}");
+        if (!listed)
+        {
+            return;
+        }
+
+        if (expectRow is { } expected)
+        {
+            await AppDriver.WaitAsync(() => app.Value(field) == path && HasRow(app, list, expected), Short, $"{list} shows {expected} of {path}");
+        }
+        else
+        {
+            await AppDriver.WaitAsync(() => app.Value(field) == path && Rows() != before, Short, $"{list} lists {path}");
+        }
     }
 
 
