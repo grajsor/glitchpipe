@@ -7,8 +7,9 @@
 #   .\ci\focus.ps1 -Ref ui-redo -Filter "FullyQualifiedName~Ssh.Tests.LayoutTests." [-Catalogue] [-WindowsRdp]
 #
 # The ref must be pushed. It refuses to start while shh-gate or shh-focus runs,
-# waits for the verdict (at most 30 minutes), and unpacks the run's zip (log,
-# TRX files, catalogue PNGs) into -Out, default artifacts\focus-<id>.
+# waits for the verdict (at most 50 minutes, 20 of them for the fixture lock),
+# and unpacks the run's zip (log, TRX files, catalogue PNGs) into -Out, default
+# artifacts\focus-<id>.
 [CmdletBinding(DefaultParameterSetName = 'Run')]
 param(
     [Parameter(ParameterSetName = 'Install', Mandatory)][switch]$Install,
@@ -70,14 +71,14 @@ Invoke-Vm "[IO.File]::WriteAllBytes('C:\Users\test\focus-request.json', [Convert
 Write-Host "focus $id started on the build VM: $Ref, $Filter"
 
 $statusPath = 'C:\Users\test\repos\shh\artifacts\focus.status'
-$deadline = (Get-Date).AddMinutes(30)
+$deadline = (Get-Date).AddMinutes(50)
 $last = ''
 do {
     Start-Sleep -Seconds 30
     $last = (Invoke-Vm "if (Test-Path '$statusPath') { Get-Content '$statusPath' -Tail 1 }") -join ''
     if ($last -notmatch "^$id ") { $last = '' }
 } until ($last -match "^$id focus done" -or (Get-Date) -gt $deadline)
-if ($last -notmatch "^$id focus done") { throw "no verdict for $id after 30 minutes (last: '$last')" }
+if ($last -notmatch "^$id focus done") { throw "no verdict for $id after 50 minutes (last: '$last')" }
 
 if (-not $Out) { $Out = Join-Path $repo "artifacts\focus-$id" }
 New-Item -ItemType Directory -Force $Out | Out-Null

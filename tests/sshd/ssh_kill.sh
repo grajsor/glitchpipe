@@ -8,8 +8,9 @@
 # field of `$SSH_CLIENT` inside one of its shells, or the "port N" in the
 # fixture log's newest "Accepted publickey ..." line.
 #
-# Only that connection's sshd session child dies (on OpenSSH >= 9.8 its name is
-# sshd-session); its root-owned [priv] parent exits with it. The listener, and
+# That connection's sshd session processes die: on OpenSSH >= 9.8 the
+# root-owned [priv] monitor and the user's child (both sshd-session) share its
+# socket, and ss lists both; every one of them is killed. The listener, and
 # every other connection of the user, stay.
 set -euo pipefail
 
@@ -24,28 +25,30 @@ if [[ ! $port =~ ^[0-9]+$ ]] || ((port < 1 || port > 65535)); then
   exit 2
 fi
 
-# The established connection whose peer (the client) port is <port>, with the
-# sshd processes that own it. With a state filter ss prints no state column:
-# the fields are recv-q, send-q, local, peer, process. Both ends' lines exist
-# (the server's and the client's own `ssh`), so the process must be an sshd.
+# A port something listens on here is a server port (2222 would be every
+# session on modern), never a client's.
+if [[ -n $(sudo ss -ltnH "sport = :$port" 2>/dev/null) ]]; then
+  echo "ssh_kill.sh: $port is a server port here, not a client port" >&2
+  exit 2
+fi
+
+# The established connections whose peer (the client) port is <port>, and the
+# sshd processes that own them. With a state filter ss prints no state column:
+# the fields are recv-q, send-q, local, peer, process. Only the peer column is
+# matched; the process column must name an sshd (a local client's own `ssh`
+# has the same connection from the other end).
 pids=$(sudo ss -tnpH state established 2>/dev/null |
   awk -v peer=":$port" '
-    {
+    $4 ~ (peer "$") {
       proc = ""
-      seen = 0
-      for (i = 1; i <= NF; i++) {
-        if ($i ~ (peer "$")) {
-          seen = 1
-        }
-        else if ($i ~ /^users:\(/ && $i ~ /sshd/) {
-          proc = $i
-        }
+      for (i = 5; i <= NF; i++) {
+        proc = proc " " $i
       }
-      if (seen && proc != "") {
+      if (proc ~ /sshd/) {
         print proc
       }
     }' |
-  sed -n 's/.*pid=\([0-9][0-9]*\).*/\1/p' | sort -u)
+  grep -o 'pid=[0-9][0-9]*' | cut -d= -f2 | sort -u || true)
 
 killed=0
 for pid in $pids; do
