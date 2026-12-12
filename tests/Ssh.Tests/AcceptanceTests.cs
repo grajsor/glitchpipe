@@ -443,11 +443,14 @@ public sealed partial class AcceptanceTests
             .Select(row => row.Current.Name));
 
         string before = string.Empty;
-        if (listed && expectRow is not null)
+        if (listed && expectRow is not null && HasRow(app, list, expectRow))
         {
-            Assert.IsFalse(HasRow(app, list, expectRow), $"{list} shows {expectRow} before {path} is opened: the wait needs a row only the new folder has");
+            // The old folder has that row too (a file another test left in the
+            // shared home): the wait is then on the listing changing.
+            expectRow = null;
         }
-        else if (listed)
+
+        if (listed && expectRow is null)
         {
             // The old folder's rows are what must change: wait until they are there.
             await AppDriver.WaitAsync(() => Rows().Length > 0, Short, $"{list} lists its folder before {path} is typed");
@@ -2955,10 +2958,8 @@ public sealed partial class AcceptanceTests
         {
             await OpenFilesTabAsync(app);
             app.Resize(900, 520);
-            await NavigateAsync(app, "LocalPath", local);
-            await AppDriver.WaitAsync(() => app.Value("LocalPath") == local, Short, "the local folder");
+            await NavigateAsync(app, "LocalPath", local, "art.nfo");
             await NavigateAsync(app, "RemotePath", remote);
-            await AppDriver.WaitAsync(() => app.Value("RemotePath") == remote, Short, "the server's folder");
             await WaitRowAsync(app, "LocalFiles", "art.nfo");
             Rect localList = app.Get("LocalPane").Current.BoundingRectangle;
             Rect remoteList = app.Get("RemotePane").Current.BoundingRectangle;
@@ -3078,9 +3079,7 @@ public sealed partial class AcceptanceTests
         try
         {
             await OpenFilesTabAsync(app);
-            await NavigateAsync(app, "RemotePath", remote);
-            await AppDriver.WaitAsync(() => app.Value("RemotePath") == remote, Short, "the server's folder");
-            await WaitRowAsync(app, "RemoteFiles", "art.nfo");
+            await NavigateAsync(app, "RemotePath", remote, "art.nfo");
 
             SelectRow(app, "RemoteFiles", "art.nfo");
             await app.KeyAsync(0x72);
@@ -3296,9 +3295,7 @@ public sealed partial class AcceptanceTests
         try
         {
             await OpenFilesTabAsync(app);
-            await NavigateAsync(app, "RemotePath", remote);
-            await AppDriver.WaitAsync(() => app.Value("RemotePath") == remote, Short, "the server's folder");
-            await WaitRowAsync(app, "RemoteFiles", "note.txt");
+            await NavigateAsync(app, "RemotePath", remote, "note.txt");
             SelectRow(app, "RemoteFiles", "note.txt");
             await app.KeyAsync(0x72);
             await AppDriver.WaitAsync(() => File.Exists(seam) && File.ReadAllLines(seam).Length == 1, TimeSpan.FromSeconds(10), "the seam's one line");
@@ -3310,9 +3307,7 @@ public sealed partial class AcceptanceTests
             Assert.AreEqual("viewing note.txt in look.exe", app.Text("StatusLine"), "the viewer's line");
             Assert.IsFalse(app.IsShown("ViewerText"), "the app's own viewer is not opened");
 
-            await NavigateAsync(app, "LocalPath", local);
-            await AppDriver.WaitAsync(() => app.Value("LocalPath") == local, Short, "this PC's folder");
-            await WaitRowAsync(app, "LocalFiles", "run.bat");
+            await NavigateAsync(app, "LocalPath", local, "run.bat");
             SelectRow(app, "LocalFiles", "run.bat");
             await app.KeyAsync(0x72);
             await AppDriver.WaitAsync(() => File.ReadAllLines(seam).Length == 2, TimeSpan.FromSeconds(10), "the seam's second line");

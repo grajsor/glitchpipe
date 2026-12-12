@@ -54,7 +54,7 @@ if (-not (Get-ScheduledTask -TaskName shh-focus -ErrorAction SilentlyContinue)) 
     `$gate = Get-ScheduledTask -TaskName shh-gate
     `$action = New-ScheduledTaskAction -Execute `$gate.Actions[0].Execute -Argument '-NoProfile -ExecutionPolicy Bypass -File C:\Users\test\focus.ps1' -WorkingDirectory 'C:\Users\test\repos\shh'
     `$principal = New-ScheduledTaskPrincipal -UserId test -LogonType Interactive -RunLevel Limited
-    `$settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Hours 1) -MultipleInstances IgnoreNew
+    `$settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 90) -MultipleInstances IgnoreNew
     Register-ScheduledTask -TaskName shh-focus -Action `$action -Principal `$principal -Settings `$settings | Out-Null
 }
 "shh-focus: " + (Get-ScheduledTask -TaskName shh-focus).State

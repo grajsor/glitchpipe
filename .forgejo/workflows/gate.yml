@@ -33,8 +33,8 @@ concurrency:
 jobs:
   gate:
     runs-on: build-vm
-    # Busy wait (20) + start (1) + gate (60) + collect and publish: never hangs.
-    timeout-minutes: 90
+    # Busy wait (20) + start (1) + gate (80, a 20-minute fixture-lock wait included) + collect and publish: never hangs.
+    timeout-minutes: 110
     steps:
       - name: What to run
         id: plan
