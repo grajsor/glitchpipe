@@ -390,6 +390,20 @@ public sealed partial class AcceptanceTests
 
     // ================================================== connect and auth
 
+
+    /// <summary>
+    /// Types a path into a pane's path field and waits for it to be applied: a
+    /// row read straight after Enter can still belong to the old folder
+    /// (vetting L-15).
+    /// </summary>
+    private static async Task NavigateAsync(AppDriver app, string field, string path)
+    {
+        app.SetValue(field, path);
+        app.Get(field).SetFocus();
+        await app.KeyAsync(0x0D);
+        await AppDriver.WaitAsync(() => app.Value(field) == path, Short, $"the folder {path}");
+    }
+
     [TestMethod]
     public async Task Host_key_prompt_and_every_key_type()
     {
@@ -1623,8 +1637,9 @@ public sealed partial class AcceptanceTests
             // its own, which leaves B as group 1's front and shown.
             AppDriver.Click(app.Pills()[1]);
             await WaitActiveAsync(app, second);
-            await second.RunAsync("sleep 3; echo shown-out");
-            await second.WaitForAsync("sleep 3; echo shown-out");
+            // The typed line does not contain the marker, so the wait for the
+            // line cannot pass on the command itself (vetting L-1).
+            await second.RunAsync("sleep 3; printf 'shown-%s\\n' out");
             AppDriver.Click(app.Pills()[0]);
             await WaitActiveAsync(app, first);
             await app.ChordAsync(0x27, ctrl: true, alt: true, shift: true);
@@ -1634,7 +1649,10 @@ public sealed partial class AcceptanceTests
                       app.Pills()[1].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal),
                 Short,
                 "B shown beside the keyboard's group");
-            await AppDriver.PauseAsync(5000); // negative window: the delayed output lands in it
+            // The delayed output lands while B is shown but not front: wait for
+            // it in B's own readable buffer, then the mark must still be quiet
+            // (vetting L-1: a wait, not a fixed pause).
+            await second.WaitForAsync("shown-out", Short);
             (bool shownGreen, bool shownBlue, _, _) = await PixelsAsync(() => MarkColours(app, app.Pills()[0]), m => m.Green || m.Blue, "the shown tab's mark is painted");
             Assert.IsTrue(shownGreen, "the shown tab's mark is the quiet checkmark");
             Assert.IsFalse(shownBlue, "a shown tab takes no new-output mark");
@@ -2721,13 +2739,9 @@ public sealed partial class AcceptanceTests
         {
             await OpenFilesTabAsync(app);
             app.Resize(900, 520);
-            app.SetValue("LocalPath", local);
-            app.Get("LocalPath").SetFocus();
-            await app.KeyAsync(0x0D);
+            await NavigateAsync(app, "LocalPath", local);
             await AppDriver.WaitAsync(() => app.Value("LocalPath") == local, Short, "the local folder");
-            app.SetValue("RemotePath", remote);
-            app.Get("RemotePath").SetFocus();
-            await app.KeyAsync(0x0D);
+            await NavigateAsync(app, "RemotePath", remote);
             await AppDriver.WaitAsync(() => app.Value("RemotePath") == remote, Short, "the server's folder");
             await WaitRowAsync(app, "LocalFiles", "art.nfo");
             Rect localList = app.Get("LocalPane").Current.BoundingRectangle;
@@ -2848,9 +2862,7 @@ public sealed partial class AcceptanceTests
         try
         {
             await OpenFilesTabAsync(app);
-            app.SetValue("RemotePath", remote);
-            app.Get("RemotePath").SetFocus();
-            await app.KeyAsync(0x0D);
+            await NavigateAsync(app, "RemotePath", remote);
             await AppDriver.WaitAsync(() => app.Value("RemotePath") == remote, Short, "the server's folder");
             await WaitRowAsync(app, "RemoteFiles", "art.nfo");
 
@@ -3068,9 +3080,7 @@ public sealed partial class AcceptanceTests
         try
         {
             await OpenFilesTabAsync(app);
-            app.SetValue("RemotePath", remote);
-            app.Get("RemotePath").SetFocus();
-            await app.KeyAsync(0x0D);
+            await NavigateAsync(app, "RemotePath", remote);
             await AppDriver.WaitAsync(() => app.Value("RemotePath") == remote, Short, "the server's folder");
             await WaitRowAsync(app, "RemoteFiles", "note.txt");
             SelectRow(app, "RemoteFiles", "note.txt");
@@ -3084,9 +3094,7 @@ public sealed partial class AcceptanceTests
             Assert.AreEqual("viewing note.txt in look.exe", app.Text("StatusLine"), "the viewer's line");
             Assert.IsFalse(app.IsShown("ViewerText"), "the app's own viewer is not opened");
 
-            app.SetValue("LocalPath", local);
-            app.Get("LocalPath").SetFocus();
-            await app.KeyAsync(0x0D);
+            await NavigateAsync(app, "LocalPath", local);
             await AppDriver.WaitAsync(() => app.Value("LocalPath") == local, Short, "this PC's folder");
             await WaitRowAsync(app, "LocalFiles", "run.bat");
             SelectRow(app, "LocalFiles", "run.bat");
@@ -3649,6 +3657,13 @@ public sealed partial class AcceptanceTests
 
         await using (AppDriver app = await StartAsync(env))
         {
+            // The start is done when its first screen is up (the empty start's
+            // launcher), so the window below covers the notice's own arrival
+            // rather than the launch (vetting L-11).
+            await AppDriver.WaitAsync(
+                () => app.Find("SessionDrawer") is not null || app.Find("EmptyNewConnection") is not null,
+                Short,
+                "the empty start's first screen");
             await AppDriver.PauseAsync(1000);
             Assert.IsFalse(app.IsShown("ConfirmText"), "the same report is offered once");
         }
@@ -4562,6 +4577,26 @@ public sealed partial class AcceptanceTests
         AutomationElement duplicate = await app.WaitMenuItemAsync("Duplicate", wait);
         IntPtr menu = await NewWindowAsync(app, before, "the row menu");
         await AppDriver.PostClickAsync(menu, duplicate);
+        // The click must have run its item, or the assertion below proves
+        // nothing: the duplicated tab is the arrival's proof, and a locked
+        // desktop is Inconclusive, never a silent pass (vetting L-8).
+        bool duplicated;
+        try
+        {
+            // Duplicate adds a copy of the row (nas (2)): its appearance is the
+            // proof the posted click reached the menu (vetting L-8).
+            await AppDriver.WaitAsync(
+                () => app.DrawerSessionRow("nas (2)") is not null,
+                Short,
+                "the row menu's Duplicate");
+            duplicated = true;
+        }
+        catch (TimeoutException)
+        {
+            duplicated = false;
+        }
+
+        AssertPostedMouseLanded(duplicated, "the row menu's Duplicate");
         Assert.IsTrue(app.IsShown("SessionDrawer"), "a click in the row menu closed the drawer");
 
         await app.OpenSettingsAsync();
@@ -4572,6 +4607,22 @@ public sealed partial class AcceptanceTests
         AutomationElement item = combo.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem))
             ?? throw new InvalidOperationException("no item in the compression drop-down");
         await AppDriver.PostClickAsync(dropDown, item);
+        // The chosen item is the proof the click landed (vetting L-8).
+        bool selected;
+        try
+        {
+            await AppDriver.WaitAsync(
+                () => app.ComboSelection("CompressionDefaultCombo") == item.Current.Name,
+                Short,
+                "the drop-down's item");
+            selected = true;
+        }
+        catch (TimeoutException)
+        {
+            selected = false;
+        }
+
+        AssertPostedMouseLanded(selected, "the card's drop-down");
         Assert.IsTrue(app.IsShown("SettingsCard"), "a click in the card's drop-down closed the settings card");
     }
 
@@ -8408,6 +8459,12 @@ public sealed partial class AcceptanceTests
         await page.WaitForAsync("sent-42");
         Term pageB = await ShowTabAsync(app, 1);
         await pageB.WaitForAsync("sent-42");
+        // A second receiver in the first group: from tab 1, tab 0 must get it
+        // too (vetting L-12: the old check only read the tab beside the sender).
+        pageB = await ShowTabAsync(app, 1);
+        await pageB.RunAsync("echo back-$((6*7))");
+        page = await ShowTabAsync(app, 0);
+        await page.WaitForAsync("back-42");
         Term pageC = await ShowTabAsync(app, 2);
         // Negative window: a left-out tab has time to show a relayed line.
         await AppDriver.PauseAsync(2000);
@@ -8471,9 +8528,12 @@ public sealed partial class AcceptanceTests
 
         static async Task<Term> ShowTabAsync(AppDriver app, int index)
         {
+            // The terminal the click must move away from (vetting L-2/L-12).
+            Term before = await app.ActiveTerminalAsync();
+            bool already = app.Pills()[index].Current.ItemStatus == "on";
             AppDriver.Click(app.Pills()[index]);
             await AppDriver.WaitAsync(() => app.Pills()[index].Current.ItemStatus == "on", Short, $"tab {index} is active");
-            return await app.ActiveTerminalAsync();
+            return already ? await app.ActiveTerminalAsync() : await app.ActiveTerminalAfterAsync(before.Hwnd);
         }
 
         static bool InputMarked(AutomationElement pill) =>

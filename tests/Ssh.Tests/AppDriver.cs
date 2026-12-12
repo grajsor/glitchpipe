@@ -3096,6 +3096,33 @@ internal sealed class AppDriver : IAsyncDisposable
         return Term.For(terminal!);
     }
 
+    /// <summary>
+    /// The active terminal once it is no longer <paramref name="previous"/>: a
+    /// tab switch can be reported before its native terminal has the focus, so
+    /// a read straight after a pill click can still be the old tab (vetting
+    /// L-2/L-12). The arrival wait is 15 s; a desktop that never switches (a
+    /// stuck app) fails loudly.
+    /// </summary>
+    public async Task<Term> ActiveTerminalAfterAsync(IntPtr previous)
+    {
+        var watch = Stopwatch.StartNew();
+        while (true)
+        {
+            Term term = await ActiveTerminalAsync();
+            if (term.Hwnd != previous)
+            {
+                return term;
+            }
+
+            if (watch.Elapsed >= TimeSpan.FromSeconds(15))
+            {
+                throw new TimeoutException($"the active terminal did not change from 0x{previous:X}");
+            }
+
+            await Task.Delay(50);
+        }
+    }
+
     public async Task<Term> ActiveTerminalAsync()    {
         var watch = Stopwatch.StartNew();
         while (watch.Elapsed < TimeSpan.FromSeconds(15))
