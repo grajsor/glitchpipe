@@ -410,10 +410,13 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         }
     }
 
-    public void SettingsChanged()
+    public void SettingsChanged(AppSettings before, AppSettings after)
     {
-        Console.SettingsChanged();
-        ShowKeys();
+        Console.SettingsChanged(before, after);
+        if (!before.Keys.Equals(after.Keys))
+        {
+            ShowKeys();
+        }
     }
 
     /// <summary>The key row names each command's key, as the Keyboard page has it (PLAN.md 5); a command with no key, just its name.</summary>

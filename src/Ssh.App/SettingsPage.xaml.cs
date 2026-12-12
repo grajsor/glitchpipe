@@ -91,7 +91,7 @@ public partial class SettingsPage : UserControl
     private bool _fitting;
 
     /// <summary>Raised after a save, so open tabs pick up a new default terminal font.</summary>
-    public event Action? Saved;
+    public event Action<AppSettings, AppSettings>? Saved;
 
     public event Action? CloseRequested;
 
@@ -179,14 +179,28 @@ public partial class SettingsPage : UserControl
     /// <summary>Fills every control from <paramref name="settings"/>, saved or not.</summary>
     private void FillForm(AppSettings settings)
     {
-        Fill(InterfaceFontCombo, settings.InterfaceFont);
-        Fill(TerminalFontCombo, settings.TerminalFont);
+        // The installed families do not change in a run: the three font lists
+        // are built on the first open and only their selection changes after
+        // that (vetting J-9).
+        if (!_fontsFilled)
+        {
+            _fontsFilled = true;
+            Fill(InterfaceFontCombo, settings.InterfaceFont);
+            Fill(TerminalFontCombo, settings.TerminalFont);
+            Fill(TabFontCombo, settings.TabFont, InstalledFonts.All);
+        }
+        else
+        {
+            SelectFont(InterfaceFontCombo, settings.InterfaceFont);
+            SelectFont(TerminalFontCombo, settings.TerminalFont);
+            SelectFont(TabFontCombo, settings.TabFont);
+        }
+
         TabTitleCombo.SelectedIndex = (int)settings.TabTitle;
         ColorSchemeCombo.SelectedIndex = (int)settings.ColorScheme;
         BellCombo.SelectedIndex = (int)settings.Bell;
         BellToneField.Text = settings.BellToneHertz.ToString(CultureInfo.InvariantCulture);
         BellLengthField.Text = settings.BellToneMilliseconds.ToString(CultureInfo.InvariantCulture);
-        Fill(TabFontCombo, settings.TabFont, InstalledFonts.All);
         TabFontWidthCombo.SelectedIndex = (int)settings.TabFontWidth;
         ShowTabFontWidths();
         CursorShapeCombo.SelectedIndex = (int)settings.CursorShape;
@@ -253,6 +267,17 @@ public partial class SettingsPage : UserControl
 
     private static void Fill(ComboBox combo, string selected) => Fill(combo, selected, MonospaceFonts.All);
 
+    /// <summary>Selects a family from a list this page has filled already, adding it when it is new (vetting J-9).</summary>
+    private static void SelectFont(ComboBox combo, string family)
+    {
+        if (!combo.Items.Contains(family))
+        {
+            combo.Items.Insert(0, family); // not installed here: kept, Theme.xaml's fallbacks apply
+        }
+
+        combo.SelectedItem = family;
+    }
+
     private static void Fill(ComboBox combo, string selected, IReadOnlyList<string> families)
     {
         combo.Items.Clear();
@@ -318,8 +343,14 @@ public partial class SettingsPage : UserControl
     /// settings file that could not be opened at start is not rewritten: the
     /// line says so and the result is still true, as the settings apply.
     /// </summary>
+    private bool _fontsFilled;
+
     private bool Apply()
     {
+        // The settings in force before this save: tabs re-apply only what this
+        // save changed (vetting J-4).
+        AppSettings before = AppSettings.Current;
+
         // A key's problem is said as the page says it, on the Keyboard page.
         if (KeyMap.FirstProblem(ChangedKeys()) is { } keyProblem)
         {
@@ -417,9 +448,20 @@ public partial class SettingsPage : UserControl
             return false;
         }
 
-        settings.ApplyInterfaceFont();
-        settings.ApplyTabFont();
-        Saved?.Invoke();
+        // A font that did not change does not rebuild the app-wide resources
+        // (vetting J-3).
+        if (!string.Equals(before.InterfaceFont, settings.InterfaceFont, StringComparison.Ordinal))
+        {
+            settings.ApplyInterfaceFont();
+        }
+
+        if (!string.Equals(before.TabFont, settings.TabFont, StringComparison.Ordinal) ||
+            before.TabFontWidth != settings.TabFontWidth)
+        {
+            settings.ApplyTabFont();
+        }
+
+        Saved?.Invoke(before, settings);
 
         // The settings are applied before the sessions write, so a write that
         // fails leaves them in force and only keeps the dialog open. The

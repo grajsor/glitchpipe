@@ -12,6 +12,9 @@ internal static class DragTrace
     private static readonly string? TracePath =
         Environment.GetEnvironmentVariable("SSH_DRAG_TRACE") is { Length: > 0 } path ? path : null;
 
+    /// <summary>Tracing is on: a hot path checks this before building its line (vetting C-5).</summary>
+    public static bool On => TracePath is not null;
+
     public static void Write(string what)
     {
         if (TracePath is null)

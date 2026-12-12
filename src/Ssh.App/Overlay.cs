@@ -292,14 +292,22 @@ public sealed class Overlay
 
     private void OnPopupLayout(object? sender, EventArgs e)
     {
-        if (_open)
+        if (!_open)
         {
-            _popupHandle = PresentationSource.FromVisual(_content) is HwndSource source ? source.Handle : IntPtr.Zero;
-            if (_popupHandle != IntPtr.Zero)
-            {
-                StayAboveMain(_popupHandle, new WindowInteropHelper(_window).Handle);
-            }
+            return;
         }
+
+        IntPtr handle = PresentationSource.FromVisual(_content) is HwndSource source ? source.Handle : IntPtr.Zero;
+        if (handle == IntPtr.Zero || handle == _popupHandle)
+        {
+            // The handle did not change: the popup is above the main window
+            // already, so every layout pass does not need the Win32 calls
+            // (vetting C-5).
+            return;
+        }
+
+        _popupHandle = handle;
+        StayAboveMain(handle, new WindowInteropHelper(_window).Handle);
     }
 
     /// <summary>
@@ -325,7 +333,10 @@ public sealed class Overlay
         // this one. Without the owner the popup falls behind the main window.
         _ = SetWindowLongPtr(hwnd, GwlpHwndParent, main);
         _ = SetWindowPos(hwnd, HwndNotTopmost, 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpNoActivate | SwpNoOwnerZOrder);
-        TraceOverlay($"popup 0x{hwnd:X} owner 0x{main:X}, topmost={(style & WsExTopmost) != 0}, prev=0x{GetWindow(hwnd, 3):X}");
+        if (OverlayTraceOn)
+        {
+            TraceOverlay($"popup 0x{hwnd:X} owner 0x{main:X}, topmost={(style & WsExTopmost) != 0}, prev=0x{GetWindow(hwnd, 3):X}");
+        }
     }
 
     /// <summary>
@@ -439,6 +450,9 @@ public sealed class Overlay
 
     private static readonly string? OverlayTracePath =
         Environment.GetEnvironmentVariable("SSH_PRESS_TRACE") is { Length: > 0 } path ? path : null;
+
+    /// <summary>Tracing is on: a hot path checks this before building its line (vetting C-5).</summary>
+    private static bool OverlayTraceOn => OverlayTracePath is not null;
 
     private static void TraceOverlay(string what)
     {

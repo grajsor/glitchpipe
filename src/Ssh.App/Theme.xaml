@@ -877,6 +877,13 @@
         <Setter Property="Padding" Value="7,5" />
         <Setter Property="FocusVisualStyle" Value="{x:Null}" />
         <Setter Property="MaxDropDownHeight" Value="260" />
+        <Setter Property="ItemsPanel">
+            <Setter.Value>
+                <ItemsPanelTemplate>
+                    <VirtualizingStackPanel />
+                </ItemsPanelTemplate>
+            </Setter.Value>
+        </Setter>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ComboBox">

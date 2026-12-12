@@ -147,7 +147,10 @@ public sealed class SessionRowDrag
         }
 
         Point point = e.GetPosition(_tree);
-        DragTrace.Write($"row move point={point} left={Mouse.LeftButton} captured={Mouse.Captured}");
+        if (DragTrace.On)
+        {
+            DragTrace.Write($"row move point={point} left={Mouse.LeftButton} captured={Mouse.Captured}");
+        }
         if (!_dragging)
         {
             if (Math.Abs(point.Y - _start.Y) <= SystemParameters.MinimumVerticalDragDistance &&

@@ -3910,12 +3910,12 @@ public partial class MainWindow : Window, ITabDragSink
         else
         {
             content = new SettingsPage();
-            content.Saved += () =>
+            content.Saved += (before, after) =>
             {
                 ShowKeys();
                 foreach (IAppTab tab in Tabs)
                 {
-                    tab.SettingsChanged();
+                    tab.SettingsChanged(before, after);
                 }
 
                 RequestStripLayout();

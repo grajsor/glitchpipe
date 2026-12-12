@@ -2556,16 +2556,21 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             : "seconds, empty is off";
     }
 
-    /// <summary>The settings saved: new defaults for the form and the terminal font.</summary>
-    public void SettingsChanged()
+    /// <summary>The settings saved: only what changed is applied again (vetting J-4).</summary>
+    public void SettingsChanged(AppSettings before, AppSettings after)
     {
-        ShowDefaults();
+        if (before.Compression != after.Compression || before.KeepAliveSeconds != after.KeepAliveSeconds)
+        {
+            ShowDefaults();
+        }
+
         if (!FontCombo.Items.Contains(AppSettings.Current.TerminalFont))
         {
             FontCombo.Items.Add(AppSettings.Current.TerminalFont);
         }
 
-        if (_terminal is not null)
+        if (_terminal is not null &&
+            (before.WordDelimiters != after.WordDelimiters || before.ScrollToBottomOnInput != after.ScrollToBottomOnInput))
         {
             string delimiters = AppSettings.Current.WordDelimiters.Contains(' ')
                 ? AppSettings.Current.WordDelimiters
@@ -2583,14 +2588,17 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         UpdateAgentForwardingState();
         ApplyTerminalFont();
-        if (_terminal is not null)
+        if (_terminal is not null && (before.CursorShape != after.CursorShape || before.CursorBlink != after.CursorBlink))
         {
             // After the theme (which carries the shape): the VT sequence is
             // what a running tab follows (PLAN.md 5).
             ShowSettingsCursor();
         }
 
-        RefreshTitle();
+        if (before.TabTitle != after.TabTitle)
+        {
+            RefreshTitle();
+        }
     }
 
     /// <summary>
@@ -4144,13 +4152,17 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         FocusTerminal();
     }
 
-    private void SaveOfferNever_Click(object sender, RoutedEventArgs e)
+    private async void SaveOfferNever_Click(object sender, RoutedEventArgs e)
     {
         if (_saveOfferTarget is { Length: > 0 } target)
         {
+            // The offer's Never is one click, not a settings page: its write
+            // goes to the pool instead of holding the window on the file's
+            // lock (vetting J-7).
+            AppSettings settings = AppSettings.Current.WithNeverOffer(target, true);
             try
             {
-                AppSettings.Save(AppSettings.Current.WithNeverOffer(target, true));
+                await Task.Run(() => AppSettings.Save(settings)).ConfigureAwait(true);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {

@@ -325,6 +325,13 @@ public partial class ModalDialog : Window
 
     private void OnOwnerChanged(object? sender, EventArgs e)
     {
+        // A hidden, cached dialog is not on screen: it re-centres when it is
+        // shown again, not on every move of the owner (vetting J-6).
+        if (_hidden)
+        {
+            return;
+        }
+
         UpdateHeight();
         Center();
     }
