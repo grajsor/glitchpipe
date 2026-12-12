@@ -50,7 +50,26 @@ try {
         if (-not (Test-Path tests\sshd\out\modern.log)) { Write-Log 'the fixture out/ could not be copied; is it up?' }
 
         $out = "artifacts\probe-$n.txt"
-        dotnet test tests\Ssh.Tests\Ssh.Tests.csproj -c Release --no-build --filter $run.filter *> $out
+        # The container is one fixture for every machine: its run lock first,
+        # where this ref has ci\fixture-lock.ps1 (vetting V12-4).
+        $lock = Join-Path $PWD 'ci\fixture-lock.ps1'
+        $locked = $false
+        if (Test-Path $lock) {
+            try {
+                & $lock take *>&1 | ForEach-Object { Write-Log "$_" }
+                $locked = $true
+            }
+            catch {
+                Write-Log "run ${n} skipped: $($_.Exception.Message)"
+                continue
+            }
+        }
+        try {
+            dotnet test tests\Ssh.Tests\Ssh.Tests.csproj -c Release --no-build --filter $run.filter *> $out
+        }
+        finally {
+            if ($locked) { & $lock release *>&1 | ForEach-Object { Write-Log "$_" } }
+        }
         Get-Content $out | Select-String -Context 0, 8 '^\s*Failed |No test matches' | ForEach-Object { Write-Log $_.ToString().TrimEnd() }
         Get-Content $out | Select-String '^(Passed|Failed|Skipped)!' | ForEach-Object { Write-Log $_.Line.Trim() }
     }

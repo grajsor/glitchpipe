@@ -35,11 +35,14 @@ try {
     # 120 seconds this task stops its own run: the test processes, then itself.
     # (A status poll can legitimately take a minute while the VM is busy, so
     # the limit is two minutes: vetting K-10.)
+    # vm-gate.ps1 and build.ps1 run inside this process, so a kill skips their
+    # finally: the watchdog releases the container's run lock itself first
+    # when its holder line names this process (vetting V12-2).
     if ($request.heartbeat -eq $true) {
         $heartbeat = 'C:\Users\test\gate-heartbeat.txt'
         Set-Content -Path $heartbeat -Value (Get-Date -Format o)
-        $null = Start-Job -ArgumentList $PID, $heartbeat, $status, $id -ScriptBlock {
-            param($parent, $beat, $statusFile, $runId)
+        $null = Start-Job -ArgumentList $PID, $heartbeat, $status, $id, $repo -ScriptBlock {
+            param($parent, $beat, $statusFile, $runId, $repoDir)
             while ($true) {
                 Start-Sleep -Seconds 5
                 $age = if (Test-Path $beat) { ((Get-Date) - (Get-Item $beat).LastWriteTime).TotalSeconds } else { 9999 }
@@ -47,6 +50,10 @@ try {
                     "$runId gate done $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') failed: cancelled (no word from the runner for $([int]$age) s)" |
                         Out-File $statusFile -Append -Encoding utf8
                     Get-Process testhost, Ssh.App, dotnet -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+                    $fixture = Join-Path $repoDir '.fixture-host'
+                    $null = & ssh.exe -i (Join-Path $fixture 'id_ed25519') -o IdentitiesOnly=yes -o "UserKnownHostsFile=$(Join-Path $fixture 'known_hosts')" `
+                        -o BatchMode=yes -o ConnectTimeout=15 root@FIXTURE_HOST `
+                        "exec 9>/srv/shh/run.lock.guard; flock -w 60 9; if grep -q '^$env:COMPUTERNAME pid=$parent ' /srv/shh/run.lock/holder 2>/dev/null; then rm -rf /srv/shh/run.lock; fi" 2>&1
                     Stop-Process -Id $parent -Force -ErrorAction SilentlyContinue
                     return
                 }

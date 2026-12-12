@@ -15,7 +15,8 @@
 # the acceptance suite; the fixture-stopping tests run last.
 # With SSH_FIXTURE_REMOTE=user@host, the fixture phase syncs tests/sshd over
 # ssh, runs up.sh there, imports its out/, and sets SSH_TEST_HOST; otherwise
-# the fixture is WSL as before.
+# the fixture is WSL as before. Every test run against the container holds its
+# run lock (ci\fixture-lock.ps1).
 # The exe is self-contained single-file win-x64 (see TOOLING.md "Publish" for why
 # IncludeAllContentForSelfExtract is required on .NET 11 WPF).
 #
@@ -163,23 +164,40 @@ function Format-TestLine {
 # nothing (a typo, a renamed test) must fail the run, and a Name= term that
 # matched nothing is named (vetting K-4; Review Focus 2: three names, one typed
 # wrong, must not be a green run of the other two).
+function Get-ListedTests {
+    param([string]$Target, [string]$Filter)
+    $listed = dotnet test $Target -c Release --no-build --list-tests --filter $Filter 2>&1
+    return @($listed | ForEach-Object { "$_" } | Where-Object { $_ -match '^\s{4}\S' } | ForEach-Object { $_.Trim() })
+}
+
 function Assert-FilterSelects {
     param([string]$Target, [string]$Filter, [string]$What)
-    $listed = dotnet test $Target -c Release --no-build --list-tests --filter $Filter 2>&1
-    $names = @($listed | Where-Object { $_ -match '^\s{4}\S' } | ForEach-Object { $_.Trim() })
+    $names = @(Get-ListedTests $Target $Filter)
     if ($names.Count -eq 0) {
         throw "${What} selected no test: $Filter"
     }
 
-    $terms = @([regex]::Matches($Filter, 'Name=([^|&()]+)') | ForEach-Object { $_.Groups[1].Value.Trim() })
+    # Only a term that is Name= itself, at the start, after | or after (:
+    # never the tail of FullyQualifiedName= or ClassName=. --list-tests prints
+    # each test's display name, the method name, and a [DataRow] test as
+    # "Name (args)": it counts by its base name. A listed name that is fuller
+    # than the term ends in ".<term>".
+    $terms = @([regex]::Matches($Filter, '(?:^|[|(])\s*Name=([^|&()]+)') | ForEach-Object { $_.Groups[1].Value.Trim() })
+    $bases = @($names | ForEach-Object { ($_ -replace '\s*\(.*\)$', '').Trim() })
     $missing = @($terms | Where-Object {
             $term = $_
-            # --list-tests prints the method name alone here; a fuller name is
-            # matched by its last segment.
-            -not ($names | Where-Object { $_ -eq $term -or $_ -match ('\.' + [regex]::Escape($term) + '$') })
+            -not ($bases | Where-Object { $_ -eq $term -or $_.EndsWith(".$term") })
         })
     if ($missing.Count -gt 0) {
         throw "${What}: these Name= terms matched no test: $($missing -join ', ')"
+    }
+
+    # Each ~ term (FullyQualifiedName~, ClassName~, Name~) is listed on its
+    # own: a typo in one must not stay green beside a term that matches.
+    $contains = @([regex]::Matches($Filter, '(?:^|[|(])\s*(\w+~[^|&()]+)') | ForEach-Object { $_.Groups[1].Value.Trim() })
+    $empty = @($contains | Where-Object { @(Get-ListedTests $Target $_).Count -eq 0 })
+    if ($empty.Count -gt 0) {
+        throw "${What}: these ~ terms matched no test: $($empty -join ', ')"
     }
 }
 
@@ -201,70 +219,37 @@ function Invoke-DotnetTest {
 }
 
 # The fixture container is one LXC for every machine and every test process: a
-# run takes /srv/shh/run.lock before it touches the fixture and holds it until
-# its last test ends, so two runs never restart it under each other or kill each
-# other's sessions (vetting K-2, L-16). The WSL-local fixture needs no lock.
-$script:fixtureLock = $null
-$script:fixtureRemote = $null
-$script:fixtureSshArgs = @()
-function Enter-FixtureLock {
-    param([string]$Remote, [string[]]$SshArgs, [string]$Ref)
-    $holder = "$env:COMPUTERNAME pid=$PID started=$([DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ')) ref=$(if ($Ref) { $Ref.Substring(0, [Math]::Min(7, $Ref.Length)) } else { 'unknown' })"
-    $deadline = (Get-Date).AddMinutes(20)
-    $printed = $false
-    while ($true) {
-        $taken = & ssh.exe @SshArgs $Remote "mkdir /srv/shh/run.lock 2>/dev/null && printf '%s\n' '$holder' > /srv/shh/run.lock/holder && echo lock-taken" 2>&1
-        if (($taken -join "`n") -match 'lock-taken') {
-            $script:fixtureLock = $holder
-            $script:fixtureRemote = $Remote
-            $script:fixtureSshArgs = $SshArgs
-            Write-Host "fixture lock: taken by $holder"
-            return
-        }
-
-        $state = @(& ssh.exe @SshArgs $Remote "if [ -d /srv/shh/run.lock ]; then stat -c %Y /srv/shh/run.lock 2>/dev/null; cat /srv/shh/run.lock/holder 2>/dev/null; fi" 2>&1)
-        if ($state.Count -eq 0) {
-            # Released between the mkdir and the stat: try to take it again.
-            continue
-        }
-
-        $epoch = [int64]0
-        [void][int64]::TryParse($state[0].Trim(), [ref]$epoch)
-        $current = if ($state.Count -gt 1) { ($state[1..($state.Count - 1)] -join ' ') } else { 'unknown' }
-        $age = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - $epoch
-        if ($epoch -gt 0 -and $age -gt 10800) {
-            # Three hours: the holder died with its run or its machine.
-            $stale = & ssh.exe @SshArgs $Remote "mv /srv/shh/run.lock /srv/shh/run.lock.stale.$PID 2>/dev/null && rm -rf /srv/shh/run.lock.stale.$PID && echo lock-stale" 2>&1
-            if (($stale -join "`n") -match 'lock-stale') {
-                Write-Host "fixture lock: stale lock of $current (older than 3 hours) taken over"
-                continue
-            }
-        }
-
-        if (-not $printed) {
-            Write-Host "fixture lock: held by $current; waiting up to 20 minutes"
-            $printed = $true
-        }
-
-        if ((Get-Date) -ge $deadline) {
-            throw "the fixture is in use by $current"
-        }
-
-        Start-Sleep -Seconds 30
-    }
-}
-
-function Exit-FixtureLock {
-    if (-not $script:fixtureLock) {
+# run that tests against it takes /srv/shh/run.lock first and holds it until its
+# last test ends, so two runs never restart it under each other or kill each
+# other's sessions (vetting K-2, L-16). Every path here that runs tests with
+# SSH_FIXTURE_REMOTE set takes it: the acceptance fixture phase, -Acceptance
+# -NoTest and the unit/live tests. ci\fixture-lock.ps1 holds the lock itself
+# (the heartbeat, the stale takeover) and is how a test run by hand takes it.
+# The WSL-local fixture needs no lock.
+. (Join-Path $PSScriptRoot 'ci\fixture-lock.ps1')
+$script:fixtureLockRemote = $null
+$script:fixtureLockSshArgs = @()
+function Enter-RunFixtureLock {
+    $remote = $env:SSH_FIXTURE_REMOTE
+    if (-not $remote -or $script:fixtureLockRemote) {
         return
     }
 
-    $holder = $script:fixtureLock
-    $script:fixtureLock = $null
-    $sshArgs = $script:fixtureSshArgs
-    $remote = $script:fixtureRemote
+    $sshArgs = Get-FixtureSshArgs $PSScriptRoot
+    Enter-FixtureLock $remote $sshArgs $headCommit
+    $script:fixtureLockRemote = $remote
+    $script:fixtureLockSshArgs = $sshArgs
+}
+
+function Exit-RunFixtureLock {
+    if (-not $script:fixtureLockRemote) {
+        return
+    }
+
+    $remote = $script:fixtureLockRemote
+    $script:fixtureLockRemote = $null
     try {
-        $null = & ssh.exe @sshArgs $remote "if grep -qxF '$holder' /srv/shh/run.lock/holder 2>/dev/null; then rm -rf /srv/shh/run.lock; fi" 2>&1
+        $null = Exit-FixtureLock $remote $script:fixtureLockSshArgs
     }
     catch {
         Write-Warning "the fixture lock could not be released: $($_.Exception.Message)"
@@ -305,9 +290,17 @@ if (-not $NoTest) {
     if (-not $Acceptance) {
         Invoke-Phase 'unit/live' {
             Remove-Item Env:SSH_ACCEPTANCE -ErrorAction SilentlyContinue
-            $testArgs = @(Get-TestArgs 'unit-live')
-            Invoke-DotnetTest 'ssh.slnx' 'TestCategory!=Acceptance&TestCategory!=WindowsRdp' (@('--no-build') + $testArgs)
-            if ($LASTEXITCODE -ne 0) { throw "unit/live tests failed ($LASTEXITCODE)" }
+            # Against the container the live tests kill sessions there
+            # (ssh_kill.sh): the run lock first.
+            try {
+                Enter-RunFixtureLock
+                $testArgs = @(Get-TestArgs 'unit-live')
+                Invoke-DotnetTest 'ssh.slnx' 'TestCategory!=Acceptance&TestCategory!=WindowsRdp' (@('--no-build') + $testArgs)
+                if ($LASTEXITCODE -ne 0) { throw "unit/live tests failed ($LASTEXITCODE)" }
+            }
+            finally {
+                Exit-RunFixtureLock
+            }
         }
     }
 }
@@ -374,6 +367,10 @@ if ($Acceptance) {
         if ($NoTest) {
             # Nothing to overlap: one process runs the acceptance tests as before.
             Invoke-Phase 'acceptance' {
+                # The tests start the container's fixture themselves (up.sh)
+                # and the restart tests stop it (down.sh): the run lock
+                # first, released in the finally below.
+                Enter-RunFixtureLock
                 $trx = @(Get-TestArgs 'acceptance')
                 Invoke-DotnetTest 'tests\Ssh.Tests\Ssh.Tests.csproj' $filter $trx
                 if ($LASTEXITCODE -ne 0) { throw "acceptance tests failed ($LASTEXITCODE)" }
@@ -389,18 +386,12 @@ if ($Acceptance) {
                 if ($remote) {
                     $key = Join-Path $PSScriptRoot '.fixture-host\id_ed25519'
                     $known = Join-Path $PSScriptRoot '.fixture-host\known_hosts'
-                    $sshArgs = @(
-                        '-i', $key,
-                        '-o', 'IdentitiesOnly=yes',
-                        '-o', "UserKnownHostsFile=$known",
-                        '-o', 'StrictHostKeyChecking=accept-new',
-                        '-o', 'BatchMode=yes'
-                    )
+                    $sshArgs = Get-FixtureSshArgs $PSScriptRoot
 
                     # One run at a time on the shared fixture (vetting K-2/L-16):
                     # the lock is taken before the sync and held until this
                     # run's last test ends.
-                    Enter-FixtureLock $remote $sshArgs $headCommit
+                    Enter-RunFixtureLock
 
                     # Container mode: sync the scripts and unit, start the
                     # fixture over ssh, then bring its out/ back for the tests.
@@ -543,7 +534,7 @@ if ($Acceptance) {
         }
 
         # The container's run lock belongs to this run only until its tests end.
-        Exit-FixtureLock
+        Exit-RunFixtureLock
     }
 }
 
@@ -572,6 +563,9 @@ if ($Release) {
 
 }
 finally {
+    # No path leaves the container's lock held (each also releases its own).
+    Exit-RunFixtureLock
+
     # A failed phase still reports where the time went, and leaves no job behind.
     if ($script:updateJob) {
         try {
