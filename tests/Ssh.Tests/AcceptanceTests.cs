@@ -138,12 +138,26 @@ public sealed partial class AcceptanceTests
         Directory.CreateDirectory(_directory);
         // Every test gives the user's clipboard back: the copy tests write it,
         // and a test that sets a sentinel must not leave it there (vetting
-        // L-18).
-        _clipboardBefore = SnapshotClipboard();
+        // L-18). Best effort: a clipboard that cannot be read now is a note,
+        // and then nothing is put back.
+        try
+        {
+            _clipboardBefore = SnapshotClipboard();
+            _clipboardSaved = true;
+        }
+        catch (InvalidOperationException ex)
+        {
+            _clipboardBefore = null;
+            _clipboardSaved = false;
+            Note($"the clipboard could not be read at the start, so it is not restored: {ex.Message}");
+        }
     }
 
     /// <summary>The clipboard as it was when the test started, put back in Cleanup.</summary>
     private DataObject? _clipboardBefore;
+
+    /// <summary>Whether <see cref="_clipboardBefore"/> was read; an empty clipboard is null too.</summary>
+    private bool _clipboardSaved;
 
     /// <summary>
     /// The fixture is a service for the whole class: starting it once is enough,
@@ -250,9 +264,11 @@ public sealed partial class AcceptanceTests
     [TestCleanup]
     public void Cleanup()
     {
-        if (_clipboardBefore is { } clipboard)
+        if (_clipboardSaved)
         {
+            DataObject? clipboard = _clipboardBefore;
             _clipboardBefore = null;
+            _clipboardSaved = false;
             TryRestoreClipboard(clipboard);
         }
 
@@ -422,14 +438,16 @@ public sealed partial class AcceptanceTests
     /// Waits for an RDP tab's connected status while answering Windows' own
     /// certificate question if it shows: that dialog blocks the connect until
     /// answered, so one helper answers it inside the wait (vetting L-6).
+    /// <paramref name="connected"/> is the state to wait for, the connected
+    /// RDP status by default; a slow VM's late question is still answered.
     /// </summary>
-    private static async Task ConnectedRdpAsync(AppDriver app, TimeSpan? timeout = null)
+    private static async Task ConnectedRdpAsync(AppDriver app, Func<bool>? connected = null, string what = "the rdp connection", TimeSpan? timeout = null)
     {
+        connected ??= () => app.Text("StatusLine").StartsWith("connected · rdp · ", StringComparison.Ordinal);
         await AppDriver.WaitAsync(
-            () => app.AnswerRdpCertificateIfShown() is var _ &&
-                  app.Text("StatusLine").StartsWith("connected · rdp · ", StringComparison.Ordinal),
+            () => app.AnswerRdpCertificateIfShown() is var _ && connected(),
             timeout ?? TimeSpan.FromSeconds(30),
-            "the rdp connection");
+            what);
     }
 
     [TestMethod]
@@ -1147,7 +1165,24 @@ public sealed partial class AcceptanceTests
             }
             finally
             {
-                _ = page.RunAsync($"rm -f {textPath} {bigPath}; tmux -L {socket} kill-server 2>/dev/null");
+                // On the fixture itself, not typed into the tab: the shell has
+                // exited on a pass, and on a failure it may be in vim or less.
+                // The files and the tmux server are sshtest's (/tmp is sticky),
+                // hence sudo (vetting V12-7). A cleanup that fails is a note: it
+                // must not hide the test's own result.
+                try
+                {
+                    string left = await FixtureHost.RunBashAsync(
+                        $"sudo -n rm -f {textPath} {bigPath}; sudo -n -u sshtest tmux -L {socket} kill-server 2>/dev/null; true");
+                    if (left.Length > 0)
+                    {
+                        Note($"the fixture cleanup said: {left}");
+                    }
+                }
+                catch (Exception ex) when (ex is TimeoutException or InvalidOperationException or System.ComponentModel.Win32Exception)
+                {
+                    Note($"the fixture cleanup of {textPath}, {bigPath} and tmux {socket} failed: {ex.Message}");
+                }
             }
         }
     }
@@ -1474,11 +1509,20 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(sendMenu), Short, "the send menu closed");
         await c.RunAsync("echo all-$((3*3))");
         await c.WaitForAsync("all-9");
+        // Each read waits for the clicked tab's own terminal: right after the
+        // click the focus can still be in the tab that already shows all-9
+        // (vetting L-2).
+        Term previous = c;
         foreach (string tab in new[] { "a", "b" })
         {
             AppDriver.Click(app.Pills().First(pill => pill.Current.Name == tab + " tab"));
-            Term reader = await app.ActiveTerminalAsync();
+            await AppDriver.WaitAsync(
+                () => app.Pills().First(pill => pill.Current.Name == tab + " tab").Current.ItemStatus.StartsWith("on", StringComparison.Ordinal),
+                Short,
+                $"{tab} has the keyboard");
+            Term reader = await app.ActiveTerminalAfterAsync(previous.Hwnd);
             await reader.WaitForAsync("all-9");
+            previous = reader;
         }
 
         (IntPtr offMenu, _, _) = await TabMenuAsync(app);
@@ -1708,6 +1752,7 @@ public sealed partial class AcceptanceTests
     /// </summary>
     private static T OnSta<T>(Func<T> action)
     {
+        AwaitPendingRestore();
         T result = default!;
         Exception? error = null;
         var thread = new Thread(() =>
@@ -1744,14 +1789,33 @@ public sealed partial class AcceptanceTests
 
     /// <summary>
     /// The class-level restore is best effort: a clipboard that will not answer
-    /// must not fail a test that never touched it.
+    /// must not fail a test that never touched it. A restore that does not
+    /// finish in 5 s is cancelled: it does not write if it has not begun, and
+    /// one already inside the clipboard call cannot be stopped, so every later
+    /// clipboard call waits for it first (<see cref="AwaitPendingRestore"/>)
+    /// and it can never land on a later test's copy or sentinel (vetting L-18).
     /// </summary>
     private static void TryRestoreClipboard(DataObject? saved)
     {
+        try
+        {
+            AwaitPendingRestore();
+        }
+        catch (InvalidOperationException)
+        {
+            return; // an earlier restore still holds the clipboard: this one is skipped
+        }
+
+        int cancelled = 0;
         var thread = new Thread(() =>
         {
             try
             {
+                if (Volatile.Read(ref cancelled) != 0)
+                {
+                    return;
+                }
+
                 if (saved is null || saved.GetFormats().Length == 0)
                 {
                     Clipboard.Clear();
@@ -1769,7 +1833,51 @@ public sealed partial class AcceptanceTests
         thread.SetApartmentState(ApartmentState.STA);
         thread.IsBackground = true;
         thread.Start();
-        _ = thread.Join(TimeSpan.FromSeconds(5));
+        if (!thread.Join(TimeSpan.FromSeconds(5)))
+        {
+            Volatile.Write(ref cancelled, 1);
+            lock (ClipboardGate)
+            {
+                _pendingRestore = thread;
+            }
+        }
+    }
+
+    private static readonly object ClipboardGate = new();
+
+    /// <summary>A class-level restore that had not finished when its test ended.</summary>
+    private static Thread? _pendingRestore;
+
+    /// <summary>
+    /// Waits for a cancelled restore that was already inside its clipboard call,
+    /// so it ends before any later clipboard read or write; one that never ends
+    /// fails the clipboard call that waited for it, naming it.
+    /// </summary>
+    private static void AwaitPendingRestore()
+    {
+        Thread? pending;
+        lock (ClipboardGate)
+        {
+            pending = _pendingRestore;
+        }
+
+        if (pending is null)
+        {
+            return;
+        }
+
+        if (!pending.Join(TimeSpan.FromSeconds(15)))
+        {
+            throw new InvalidOperationException("an earlier test's clipboard restore is still inside the clipboard after 20 s");
+        }
+
+        lock (ClipboardGate)
+        {
+            if (ReferenceEquals(_pendingRestore, pending))
+            {
+                _pendingRestore = null;
+            }
+        }
     }
 
     private static string? ClipboardText()
@@ -2061,20 +2169,19 @@ public sealed partial class AcceptanceTests
             await page.RunAsync("clear; printf 'alpha beta-gamma delta\\n'");
             await page.WaitForAsync("alpha beta-gamma delta");
             (double x, double y) = page.CellCenter("beta-gamma", 5);
-            DataObject? clipboard = SnapshotClipboard();
-            try
-            {
-                // The second press and release are posted together: their
-                // messages can still be queued when the card opens.
-                await page.DoubleClickAsync(x, y, quick: true);
-            }
-            finally
-            {
-                RestoreClipboard(clipboard);
-            }
-
+            // The windows below are anchored on the double-click's own copy:
+            // once it is on the clipboard the app has taken the double-click's
+            // messages. Nothing is written to the clipboard while that copy is
+            // pending (nightly 519); the class's cleanup gives the user's
+            // clipboard back (vetting L-18/L-19).
+            const string sentinel = "ssh-copy-sentinel";
+            SetClipboardText(sentinel);
+            // The second press and release are posted together: their
+            // messages can still be queued when the card opens.
+            await page.DoubleClickAsync(x, y, quick: true);
             await OpenForwardsCardAsync(app);
-            await AppDriver.PauseAsync(500);
+            _ = await WaitCopiedAsync(sentinel, "the double-click to copy");
+            await AppDriver.PauseAsync(500); // negative window, anchored on the copy
             Assert.IsTrue(
                 app.IsShown("ForwardsCard"),
                 $"the card closed after a terminal double-click; last overlay close: {app.LastOverlayCloseReason()}");
@@ -2085,23 +2192,14 @@ public sealed partial class AcceptanceTests
             await AppDriver.WaitAsync(() => !app.IsShown("ForwardsCard"), Short, "the card to close on a press in the terminal");
             StringAssert.Contains(app.LastOverlayCloseReason(), "press in the terminal");
 
-            // A quick double-click, then two seconds, then an open: the card
+            // A quick double-click, its copy, then an open: the double-click's
+            // messages have been taken before the card opens, and the card
             // must not need a timing window to survive the control's own pick.
-            clipboard = SnapshotClipboard();
-            try
-            {
-                await page.DoubleClickAsync(x, y, quick: true);
-            }
-            finally
-            {
-                RestoreClipboard(clipboard);
-            }
-
-            // The control's own pick for the double-click has long arrived: a
-            // later open must not need a timing window to survive it.
-            await AppDriver.PauseAsync(500);
+            SetClipboardText(sentinel);
+            await page.DoubleClickAsync(x, y, quick: true);
+            _ = await WaitCopiedAsync(sentinel, "the second double-click to copy");
             await OpenForwardsCardAsync(app);
-            await AppDriver.PauseAsync(500);
+            await AppDriver.PauseAsync(500); // negative window, anchored on the copy and the open card
             Assert.IsTrue(
                 app.IsShown("ForwardsCard"),
                 $"the card closed after a delayed open; last overlay close: {app.LastOverlayCloseReason()}");
@@ -2294,7 +2392,7 @@ public sealed partial class AcceptanceTests
                 "Shift+drag");
             Assert.AreEqual("alpha", dragged, "the Shift+drag copies");
             Assert.AreEqual("alpha", page.SelectionText(), "the Shift+drag's selection");
-            await AppDriver.PauseAsync(1000);
+            await AppDriver.PauseAsync(1000); // negative window, anchored on the copy
             Assert.AreEqual("alpha", page.SelectionText(), "the selection stays after the drag copied");
 
             // A press that moves 4 px is a click, not a drag: it copies nothing.
@@ -2700,9 +2798,15 @@ public sealed partial class AcceptanceTests
             Short,
             "PageUp restores the order");
 
-        AppDriver.Click(app.Pills()[0]);
+        // PageUp left the moved tab, a, active at the left end: the chord
+        // below must find it there, or "changes nothing" would hold for any
+        // tab (vetting L-21). A click on it would change nothing to wait for.
+        await AppDriver.WaitAsync(
+            () => app.PillNames()[0] == "a tab" && app.Pills()[0].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal),
+            Short,
+            "a is active at the left end");
         await app.ChordAsync(0x21, ctrl: true, shift: true, until: () => true);
-        await AppDriver.PauseAsync(200);
+        await AppDriver.PauseAsync(200); // negative window, anchored on the chord's own marker
         Assert.AreEqual("a tab,b tab,c tab", string.Join(",", app.PillNames()), "PageUp at the left end changes nothing");
     }
 
@@ -3220,18 +3324,7 @@ public sealed partial class AcceptanceTests
         string tracePath = Path.Combine(_directory, "rdp-full-trace.txt");
         await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_RDP_TRACE"] = tracePath });
         await OpenSavedSessionAsync(app, "xrdp");
-        try
-        {
-            await app.AnswerRdpCertificateAsync(TimeSpan.FromSeconds(5));
-        }
-        catch (TimeoutException)
-        {
-        }
-
-        await AppDriver.WaitAsync(
-            () => app.Text("StatusLine").StartsWith("connected · rdp · ", StringComparison.Ordinal),
-            TimeSpan.FromSeconds(30),
-            "the RDP session connects");
+        await ConnectedRdpAsync(app, what: "the RDP session connects");
         if (app.IsShown("ConfirmText") && app.Text("ConfirmText").Contains("clipboard shared", StringComparison.Ordinal))
         {
             await app.EscapeAsync();
@@ -3391,18 +3484,7 @@ public sealed partial class AcceptanceTests
         WindowPlacement.Save(new WindowPlacement(100, 100, 1280, 840, false), Path.Combine(_directory, "window.json"));
         await using AppDriver app = await StartAsync();
         await OpenSavedSessionAsync(app, "xrdp");
-        try
-        {
-            await app.AnswerRdpCertificateAsync(TimeSpan.FromSeconds(5));
-        }
-        catch (TimeoutException)
-        {
-        }
-
-        await AppDriver.WaitAsync(
-            () => app.Text("StatusLine").StartsWith("connected · rdp · ", StringComparison.Ordinal),
-            TimeSpan.FromSeconds(30),
-            "the RDP session connects");
+        await ConnectedRdpAsync(app, what: "the RDP session connects");
         if (app.IsShown("ConfirmText") && app.Text("ConfirmText").Contains("clipboard shared", StringComparison.Ordinal))
         {
             await app.EscapeAsync();
@@ -3730,14 +3812,22 @@ public sealed partial class AcceptanceTests
 
         await using (AppDriver app = await StartAsync(env))
         {
-            // The start is done when its first screen is up (the empty start's
-            // launcher), so the window below covers the notice's own arrival
+            // The notice is raised when the window is first drawn, and the start
+            // waits for its answer before it opens anything; with saved sessions
+            // and no startup tabs the start ends in the drawer's launcher. Once
+            // that is shown, the window below covers a notice's own arrival
             // rather than the launch (vetting L-11).
-            await AppDriver.WaitAsync(
-                () => app.Find("SessionDrawer") is not null || app.Find("EmptyNewConnection") is not null,
-                Short,
-                "the empty start's first screen");
-            await AppDriver.PauseAsync(1000);
+            try
+            {
+                await AppDriver.WaitAsync(() => app.IsShown("SessionDrawer"), Short, "the start's launcher");
+            }
+            catch (TimeoutException)
+            {
+                Assert.IsFalse(app.IsShown("ConfirmText"), "the same report is offered once");
+                throw;
+            }
+
+            await AppDriver.PauseAsync(1000); // negative window, anchored on the launcher
             Assert.IsFalse(app.IsShown("ConfirmText"), "the same report is offered once");
         }
     }
@@ -3791,7 +3881,22 @@ public sealed partial class AcceptanceTests
 
         await using (AppDriver app = await StartAsync(noticeEnv))
         {
-            await AppDriver.PauseAsync(1000);
+            // The notice is raised when the window is first drawn, and the start
+            // waits for its answer before it opens anything; with no saved
+            // sessions the start ends in the connection dialog. Once that is
+            // up, the window below covers a notice's own arrival rather than
+            // the launch (vetting L-11).
+            try
+            {
+                await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null, Short, "the start's connection dialog");
+            }
+            catch (TimeoutException)
+            {
+                Assert.IsFalse(app.IsShown("ConfirmText"), "the same report is noticed only once");
+                throw;
+            }
+
+            await AppDriver.PauseAsync(1000); // negative window, anchored on the dialog
             Assert.IsFalse(app.IsShown("ConfirmText"), "the same report is noticed only once");
         }
 
@@ -4279,6 +4384,9 @@ public sealed partial class AcceptanceTests
                 // The pasted line is the positive signal; the box and the
                 // "not executed" checks follow it (vetting L-9).
                 await page.WaitForAsync("echo s-");
+                // Negative window, anchored on the pasted echo: a second line
+                // run wrongly would print t-14 after it (vetting L-9).
+                await AppDriver.PauseAsync(500);
                 Assert.IsNull(app.Find("PasteBoxText"), "no box, the setting sends it straight");
                 Assert.IsTrue(await page.ContainsAsync("echo s-"), "the paste reached the terminal");
                 Assert.IsFalse(await page.ContainsAsync("t-14"), "still bracketed");
@@ -4658,45 +4766,44 @@ public sealed partial class AcceptanceTests
         await app.OpenContextMenuAsync(app.DrawerSessionRow("nas")!);
         AutomationElement duplicate = await app.WaitMenuItemAsync("Duplicate", wait);
         IntPtr menu = await NewWindowAsync(app, before, "the row menu");
+        // A close records its reason at once (the drawer may still slide out
+        // while IsShown reads it): a new reason is the overlay closing.
+        string closeBefore = app.LastOverlayCloseReason();
         await AppDriver.PostClickAsync(menu, duplicate);
-        // The click must have run its item, or the assertion below proves
-        // nothing: the duplicated tab is the arrival's proof, and a locked
-        // desktop is Inconclusive, never a silent pass (vetting L-8).
-        bool duplicated;
-        try
+        // The arrival's proof is the overlay's own filter having taken the
+        // press, whether or not the item ran: a marker posted after the click
+        // comes back through the same filters only after it (vetting L-8). A
+        // press that closed the drawer fails with its reason first.
+        bool taken = await app.PostedMessagesTakenAsync(Short);
+        Assert.AreEqual(closeBefore, app.LastOverlayCloseReason(), "a press in the row menu closed the drawer");
+        if (!taken)
         {
-            // Duplicate adds a copy of the row (nas (2)): its appearance is the
-            // proof the posted click reached the menu (vetting L-8).
-            await AppDriver.WaitAsync(
-                () => app.DrawerSessionRow("nas (2)") is not null,
-                Short,
-                "the row menu's Duplicate");
-            duplicated = true;
-        }
-        catch (TimeoutException)
-        {
-            duplicated = false;
+            AssertPostedInputTaken("the press in the row menu");
         }
 
-        AssertPostedMouseLanded(duplicated, "the row menu's Duplicate");
-        Assert.IsTrue(app.IsShown("SessionDrawer"), "a click in the row menu closed the drawer");
+        Assert.IsTrue(app.IsShown("SessionDrawer"), $"a click in the row menu closed the drawer; last overlay close: {app.LastOverlayCloseReason()}");
 
         await app.OpenSettingsAsync();
         AutomationElement combo = app.Get("CompressionDefaultCombo");
         before = app.TopLevelWindows();
         ((ExpandCollapsePattern)combo.GetCurrentPattern(ExpandCollapsePattern.Pattern)).Expand();
         IntPtr dropDown = await NewWindowAsync(app, before, "the compression drop-down");
-        AutomationElement item = combo.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem))
-            ?? throw new InvalidOperationException("no item in the compression drop-down");
+        // The item that is not selected yet: its selection is then false
+        // before the click, and true only when the click landed (vetting L-8).
+        string current = app.ComboSelection("CompressionDefaultCombo");
+        AutomationElement item = combo.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem))
+            .Cast<AutomationElement>()
+            .FirstOrDefault(listed => listed.Current.Name != current)
+            ?? throw new InvalidOperationException($"no item other than '{current}' in the compression drop-down");
+        string target = item.Current.Name;
         await AppDriver.PostClickAsync(dropDown, item);
-        // The chosen item is the proof the click landed (vetting L-8).
         bool selected;
         try
         {
             await AppDriver.WaitAsync(
-                () => app.ComboSelection("CompressionDefaultCombo") == item.Current.Name,
+                () => app.ComboSelection("CompressionDefaultCombo") == target,
                 Short,
-                "the drop-down's item");
+                $"the drop-down's '{target}'");
             selected = true;
         }
         catch (TimeoutException)
@@ -4704,8 +4811,26 @@ public sealed partial class AcceptanceTests
             selected = false;
         }
 
-        AssertPostedMouseLanded(selected, "the card's drop-down");
         Assert.IsTrue(app.IsShown("SettingsCard"), "a click in the card's drop-down closed the settings card");
+        if (!selected)
+        {
+            AssertPostedInputTaken($"the click on the drop-down's '{target}' (still '{app.ComboSelection("CompressionDefaultCombo")}')");
+        }
+    }
+
+    /// <summary>
+    /// A posted click whose arrival was not proven: Inconclusive only when the
+    /// desktop is locked (Windows then drops posted mouse input), with that
+    /// reason; on an unlocked desktop it fails (vetting L-8).
+    /// </summary>
+    private static void AssertPostedInputTaken(string what)
+    {
+        if (AppDriver.DesktopIsLocked())
+        {
+            Assert.Inconclusive($"{what} never arrived: the desktop is locked");
+        }
+
+        Assert.Fail($"{what} never arrived, on an unlocked desktop");
     }
 
     private static async Task<IntPtr> NewWindowAsync(AppDriver app, IntPtr[] before, string what)
@@ -5679,7 +5804,9 @@ public sealed partial class AcceptanceTests
 
         (double ux, double uy) = page.CellCenter("https://example.com/x", 6);
         await page.MouseAsync(Term.WmMouseMove, ux, uy, 0);
-        await AppDriver.PauseAsync(1000); // negative window: twice the tip's delay
+        page.AskCursor();
+        await AppDriver.WaitAsync(() => LastTraceLine(hoverTrace) == "cursor hand", Short, "the hand over the detected URL");
+        await AppDriver.PauseAsync(1000); // negative window, anchored on the hand: twice the tip's delay
         Assert.IsNull(app.Find("LinkTip"), "a detected URL has no tooltip");
 
         (double fx, double fy) = page.CellCenter("file link", 5);
@@ -5689,7 +5816,7 @@ public sealed partial class AcceptanceTests
             () => LastTraceLine(hoverTrace) == "cursor default",
             Short,
             "a link that cannot open has no hand");
-        await AppDriver.PauseAsync(1000); // negative window: twice the tip's delay
+        await AppDriver.PauseAsync(1000); // negative window, anchored on the arrow: twice the tip's delay
         Assert.IsNull(app.Find("LinkTip"), "a link that cannot open has no tooltip");
 
         (ox, oy) = page.CellCenter("click here", 3);
@@ -5961,18 +6088,9 @@ public sealed partial class AcceptanceTests
         Toggle(app, "RdpLoginSave");
         app.SetValue("RdpLoginPassword", Password);
         app.Invoke("RdpLoginConnect");
-        try
-        {
-            await app.AnswerRdpCertificateAsync(TimeSpan.FromSeconds(3));
-        }
-        catch (TimeoutException)
-        {
-            // The certificate was answered on the first attempt.
-        }
-
-        await AppDriver.WaitAsync(
+        await ConnectedRdpAsync(
+            app,
             () => app.Text("StatusLine").StartsWith("connected · rdp", StringComparison.Ordinal),
-            TimeSpan.FromSeconds(30),
             "the RDP login");
         await AppDriver.WaitAsync(() => TraceText(tracePath).Contains("logon assumed", StringComparison.Ordinal), Short, "the assumed xrdp logon");
         Assert.IsNull(app.SavedPassword($"rdp:sshtest@{FixtureHost.Address}:3390"), "xrdp never confirms the logon, so nothing is saved");
@@ -6052,7 +6170,7 @@ public sealed partial class AcceptanceTests
         int waiting = Array.FindLastIndex(app.Pills(), pill => pill.Current.ItemStatus.Contains("asks", StringComparison.Ordinal));
         await app.ClosePillAsync(waiting);
         await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the waiting tab closes");
-        await AppDriver.PauseAsync(1000);
+        await AppDriver.PauseAsync(1000); // negative window, anchored on the closed tab
         Assert.IsNull(app.Find("RdpLoginDialog"), "a tab closed while it waits opens nothing");
     }
 
@@ -7375,8 +7493,9 @@ public sealed partial class AcceptanceTests
             "the off loss waits for r");
         StringAssert.Contains(off.Text(), "· press r to reconnect]");
 
-        // Three seconds is longer than the first delay: a retry would have
-        // counted an attempt on the status line by now.
+        // Negative window, anchored on the loss's own status: 1.5 s is longer
+        // than the first delay (1 s), so a retry would have counted an attempt
+        // on the status line by now.
         await AppDriver.PauseAsync(1500);
         Assert.IsFalse(app.Text("StatusLine").Contains("attempt", StringComparison.Ordinal), "nothing retries while reconnect is off");
 
@@ -8579,6 +8698,7 @@ public sealed partial class AcceptanceTests
         // Negative window: a left-out tab has time to show a relayed line.
         await AppDriver.PauseAsync(500);
         Assert.IsFalse(pageC.Text().Contains("sent-42", StringComparison.Ordinal), "a left-out tab got nothing");
+        Assert.IsFalse(pageC.Text().Contains("back-42", StringComparison.Ordinal), "a left-out tab got nothing from the second sender");
 
         page = await ShowTabAsync(app, 0);
         DataObject? clipboard = SnapshotClipboard();
@@ -9217,7 +9337,7 @@ public sealed partial class AcceptanceTests
         await app.OpenContextMenuAsync(app.Pills()[0]);
         AppDriver.Click(await app.WaitMenuItemAsync("Duplicate Tab", Short));
         await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the duplicated tab");
-        Term copyTerm = await app.ActiveTerminalAsync();
+        Term copyTerm = await app.ActiveTerminalAfterAsync(term.Hwnd); // the copy's own, not the first tab's (vetting L-12)
         await AppDriver.WaitAsync(
             () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
             Short,
@@ -9281,10 +9401,11 @@ public sealed partial class AcceptanceTests
             Short,
             "the smoothed round trip in the figure's tooltip");
 
+        Term original = await app.ActiveTerminalAsync();
         await app.OpenContextMenuAsync(app.Pills()[0]);
         AppDriver.Click(await app.WaitMenuItemAsync("Duplicate Tab", Short));
         await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the shared copy");
-        Term copy = await app.ActiveTerminalAsync();
+        Term copy = await app.ActiveTerminalAfterAsync(original.Hwnd); // the copy's own, not the first tab's (vetting L-12)
         await AppDriver.WaitAsync(
             () => app.Text("StatusLine").Contains("shared with", StringComparison.Ordinal), Short, $"the shared status: '{app.Text("StatusLine")}'");
         await AppDriver.WaitAsync(
@@ -9357,6 +9478,7 @@ public sealed partial class AcceptanceTests
             Short,
             "the startup session");
 
+        Term original = await app.ActiveTerminalAsync();
         await app.OpenContextMenuAsync(app.Pills()[0]);
         AppDriver.Click(await app.WaitMenuItemAsync("Duplicate Tab", Short));
         await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the fallback copy");
@@ -9367,8 +9489,9 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.SshConnects(2222) == 2, Short, "two connections");
         // The count alone would also accept a second attempt that never
         // connected (the line is written before the connect), so the copy must
-        // have a working shell on it, as a user would find.
-        Term copy = await app.ActiveTerminalAsync();
+        // have a working shell on it, as a user would find: the copy's own
+        // terminal, not the first tab's (vetting L-12).
+        Term copy = await app.ActiveTerminalAfterAsync(original.Hwnd);
         await copy.RunAsync("echo fallback-42");
         await copy.WaitForAsync("fallback-42", Short);
     }
@@ -9678,15 +9801,19 @@ public sealed partial class AcceptanceTests
             },
         }));
 
-        await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_TERMINAL_LOAD_DEADLINE_MS"] = "3000" });
+        // The terminal deadline is 5 s here (the app's own is 15 s), and the
+        // window below ends 10 s after the start: a background terminal that
+        // never loads fails inside it only when the app applies the seam, so
+        // an app that ignored it could not show the bug here (vetting L-13).
+        var sinceStart = Stopwatch.StartNew();
+        await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_TERMINAL_LOAD_DEADLINE_MS"] = "5000" });
         await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "both startup tabs");
 
         // The right-most tab is active now, so the first tab is the one in the
-        // background. Negative window: past the terminal deadline the test set
-        // (3 s, vetting L-13), before selecting the background tab (a selection
-        // would let its terminal load and hide the bug).
-        var settle = Stopwatch.StartNew();
-        while (settle.Elapsed < TimeSpan.FromSeconds(4))
+        // background. Negative window: past the terminal deadline the test set,
+        // before selecting the background tab (a selection would let its
+        // terminal load and hide the bug).
+        while (sinceStart.Elapsed < TimeSpan.FromSeconds(10))
         {
             if (app.Pills()[0].Current.ItemStatus.Contains("failed", StringComparison.Ordinal))
             {
@@ -9953,7 +10080,7 @@ public sealed partial class AcceptanceTests
             AutomationElement duplicate = await app.WaitMenuItemAsync("Duplicate Tab", Short);
             AppDriver.Click(duplicate);
             await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the duplicated tab");
-            Term copy = await app.ActiveTerminalAsync();
+            Term copy = await app.ActiveTerminalAfterAsync(page.Hwnd); // the copy's own, not the first tab's (vetting L-12)
             await AppDriver.PauseAsync(500); // negative window: the copy must not ask
             Assert.IsFalse(copy.Text().Contains("Password:", StringComparison.Ordinal), "the duplicated tab does not ask");
             await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the duplicated tab connects");
@@ -12034,7 +12161,8 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Text("DrawerMessage") == "a password cannot be typed here · type it in the tab", Short, "the drawer's own words");
         app.Get("DrawerFilter").SetFocus();
         await app.KeyAsync(0x0D);
-        await AppDriver.PauseAsync(1000); // a negative window: nothing may open
+        Assert.IsTrue(await app.PostedMessagesTakenAsync(Short), "the app took the Enter");
+        await AppDriver.PauseAsync(1000); // a negative window, anchored on the Enter having been taken: nothing may open
         Assert.AreEqual(pills, app.Pills().Length, "a refused target opens no tab");
         Assert.IsTrue(app.IsShown("SessionDrawer"), "the drawer stays");
         app.SetValue("DrawerFilter", "u@[::1]:2222");
@@ -12747,18 +12875,9 @@ public sealed partial class AcceptanceTests
             await OpenSavedSessionAsync(app, "xrdp");
             try
             {
-                await app.AnswerRdpCertificateAsync(Short);
-            }
-            catch (TimeoutException)
-            {
-                // The control may already trust this fixture's certificate.
-            }
-
-            try
-            {
-                await AppDriver.WaitAsync(
+                await ConnectedRdpAsync(
+                    app,
                     () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
-                    TimeSpan.FromSeconds(30),
                     "the RDP session to connect");
             }
             catch (TimeoutException)
@@ -12787,17 +12906,9 @@ public sealed partial class AcceptanceTests
         await using AppDriver app = await StartAsync(clipboardNoticed: false);
 
         await OpenSavedSessionAsync(app, "xrdp");
-        try
-        {
-            await app.AnswerRdpCertificateAsync(TimeSpan.FromSeconds(5));
-        }
-        catch (TimeoutException)
-        {
-        }
-
-        await AppDriver.WaitAsync(
+        await ConnectedRdpAsync(
+            app,
             () => app.Text("StatusLine").Contains("clipboard shared", StringComparison.Ordinal),
-            TimeSpan.FromSeconds(30),
             "the clipboard is named in the status");
         await AppDriver.WaitAsync(() => app.IsShown("ConfirmText"), Short, "the clipboard notice");
         StringAssert.Contains(app.Text("ConfirmText"), "clipboard shared with");
@@ -12812,19 +12923,11 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.IsShown("EmptyNewConnection"), Short, "the empty state after the last tab");
 
         await OpenSavedSessionAsync(app, "xrdp");
-        try
-        {
-            await app.AnswerRdpCertificateAsync(TimeSpan.FromSeconds(5));
-        }
-        catch (TimeoutException)
-        {
-        }
-
-        await AppDriver.WaitAsync(
+        await ConnectedRdpAsync(
+            app,
             () => app.Text("StatusLine").Contains("clipboard shared", StringComparison.Ordinal),
-            TimeSpan.FromSeconds(30),
             "the second connection");
-        await AppDriver.PauseAsync(500);
+        await AppDriver.PauseAsync(500); // negative window, anchored on the second connection
         Assert.IsFalse(app.IsShown("ConfirmText"), "the clipboard notice is shown once");
     }
 
@@ -14114,10 +14217,22 @@ public sealed partial class AcceptanceTests
 
         int disconnectsBefore = Regex.Count(TraceText(tracePath), @"disconnected reason=");
 
-        // The kill names this app's own connection (its client port), so the
-        // run's other connections are not touched (vetting K-1/L-16).
-        int clientPort = NewestClientPort(logOffset);
-        Note($"ssh_kill.sh {clientPort}: {Fixture("ssh_kill.sh", clientPort.ToString(CultureInfo.InvariantCulture)).Trim()}");
+        // The kill names this app's own connection: the local port of the
+        // app's one connection to the jump host, from Windows' TCP table for
+        // the app's process, never the log's newest login, which can be
+        // another process's (vetting K-1/L-16/V12-5). The fixture must have
+        // logged that same port in, or something between would make the
+        // kill miss.
+        int[] ownPorts = app.LocalPortsTo(2222);
+        Assert.AreEqual(1, ownPorts.Length, $"the app has one connection to the jump host: [{string.Join(", ", ownPorts)}]");
+        int clientPort = ownPorts[0];
+        await AppDriver.WaitAsync(
+            () => Regex.IsMatch(FixtureHost.ReadLog("modern.log")[logOffset..], $@"Accepted publickey for sshtest from \S+ port {clientPort} ssh2"),
+            Short,
+            $"the fixture's log of the app's connection from port {clientPort}");
+        string killed = Fixture("ssh_kill.sh", clientPort.ToString(CultureInfo.InvariantCulture)).Trim();
+        Note($"ssh_kill.sh {clientPort}: {killed}");
+        StringAssert.Contains(killed, "killed ", "the kill found the app's own connection");
         var watch = Stopwatch.StartNew();
         string status = string.Empty;
         string message = string.Empty;
@@ -14174,23 +14289,6 @@ public sealed partial class AcceptanceTests
         await ConnectedRdpAsync(app);
         Assert.AreEqual(1, app.Pills().Length, "it stayed in the same tab");
         StringAssert.EndsWith(LastLevel(), "authentication level 2", "a direct connection in the same tab keeps Windows' check");
-    }
-
-    /// <summary>
-    /// The client port of the newest connection the fixture accepted after
-    /// <paramref name="logOffset"/>: the "port N" in sshd's "Accepted publickey
-    /// … port N ssh2" line. The kill scripts name a connection by it.
-    /// </summary>
-    private static int NewestClientPort(int logOffset)
-    {
-        string[] accepted = FixtureHost.ReadLog("modern.log")[logOffset..]
-            .Split('\n')
-            .Where(line => line.Contains("Accepted publickey for sshtest", StringComparison.Ordinal))
-            .ToArray();
-        Assert.IsTrue(accepted.Length > 0, "the fixture accepted the connection");
-        Match port = Regex.Match(accepted[^1], @" port (\d+) ssh2");
-        Assert.IsTrue(port.Success, $"the accepted line names the client port: {accepted[^1]}");
-        return int.Parse(port.Groups[1].Value, CultureInfo.InvariantCulture);
     }
 
     /// <summary>Opens a saved session the user's way: the drawer, the row menu, Open.</summary>
