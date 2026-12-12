@@ -7,8 +7,9 @@
 #   .\ci\focus.ps1 -Ref ui-redo -Filter "FullyQualifiedName~Ssh.Tests.LayoutTests." [-Catalogue] [-WindowsRdp]
 #
 # The ref must be pushed. It refuses to start while shh-gate or shh-focus runs,
-# waits for the verdict (at most 30 minutes), and unpacks the run's zip (log,
-# TRX files, catalogue PNGs) into -Out, default artifacts\focus-<id>.
+# waits for the verdict (at most 50 minutes, 20 of them for the fixture lock),
+# and unpacks the run's zip (log, TRX files, catalogue PNGs) into -Out, default
+# artifacts\focus-<id>.
 [CmdletBinding(DefaultParameterSetName = 'Run')]
 param(
     [Parameter(ParameterSetName = 'Install', Mandatory)][switch]$Install,
@@ -24,6 +25,13 @@ $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot
 $vm = Join-Path $PSScriptRoot 'vm.ps1'
 
+# The fixture key lives in the main checkout: a git worktree has none of its
+# own (`.fixture-host` is untracked), so from a worktree this script used to
+# fail with "no fixture key" (the two CI items, Task 2).
+$gitCommon = & git -C $repo rev-parse --path-format=absolute --git-common-dir 2>$null
+$mainCheckout = if ($LASTEXITCODE -eq 0 -and $gitCommon) { Split-Path (($gitCommon -join '').Trim()) } else { $repo }
+$fixture = Join-Path $mainCheckout '.fixture-host'
+
 function Invoke-Vm([string]$Command) {
     $lines = & $vm $Command
     if ($LASTEXITCODE -ne 0) { throw "on the VM: $($lines -join ' / ')" }
@@ -34,8 +42,8 @@ function ConvertTo-Base64([string]$Text) { [Convert]::ToBase64String([Text.Encod
 
 if ($Install) {
     # Too long for a command line: copy the file through the container instead.
-    $key = Join-Path $repo '.fixture-host\id_ed25519'
-    $known = Join-Path $repo '.fixture-host\known_hosts'
+    $key = Join-Path $fixture 'id_ed25519'
+    $known = Join-Path $fixture 'known_hosts'
     $sshArgs = @('-i', $key, '-o', 'IdentitiesOnly=yes', '-o', "UserKnownHostsFile=$known", '-o', 'BatchMode=yes')
     & scp.exe @sshArgs (Join-Path $PSScriptRoot 'vm-focus.ps1') 'root@FIXTURE_HOST:/tmp/shh-focus.ps1'
     if ($LASTEXITCODE -ne 0) { throw "copying vm-focus.ps1 to the container failed ($LASTEXITCODE)" }
@@ -46,7 +54,7 @@ if (-not (Get-ScheduledTask -TaskName shh-focus -ErrorAction SilentlyContinue)) 
     `$gate = Get-ScheduledTask -TaskName shh-gate
     `$action = New-ScheduledTaskAction -Execute `$gate.Actions[0].Execute -Argument '-NoProfile -ExecutionPolicy Bypass -File C:\Users\test\focus.ps1' -WorkingDirectory 'C:\Users\test\repos\shh'
     `$principal = New-ScheduledTaskPrincipal -UserId test -LogonType Interactive -RunLevel Limited
-    `$settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Hours 1) -MultipleInstances IgnoreNew
+    `$settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 90) -MultipleInstances IgnoreNew
     Register-ScheduledTask -TaskName shh-focus -Action `$action -Principal `$principal -Settings `$settings | Out-Null
 }
 "shh-focus: " + (Get-ScheduledTask -TaskName shh-focus).State
@@ -63,14 +71,14 @@ Invoke-Vm "[IO.File]::WriteAllBytes('C:\Users\test\focus-request.json', [Convert
 Write-Host "focus $id started on the build VM: $Ref, $Filter"
 
 $statusPath = 'C:\Users\test\repos\shh\artifacts\focus.status'
-$deadline = (Get-Date).AddMinutes(30)
+$deadline = (Get-Date).AddMinutes(50)
 $last = ''
 do {
     Start-Sleep -Seconds 30
     $last = (Invoke-Vm "if (Test-Path '$statusPath') { Get-Content '$statusPath' -Tail 1 }") -join ''
     if ($last -notmatch "^$id ") { $last = '' }
 } until ($last -match "^$id focus done" -or (Get-Date) -gt $deadline)
-if ($last -notmatch "^$id focus done") { throw "no verdict for $id after 30 minutes (last: '$last')" }
+if ($last -notmatch "^$id focus done") { throw "no verdict for $id after 50 minutes (last: '$last')" }
 
 if (-not $Out) { $Out = Join-Path $repo "artifacts\focus-$id" }
 New-Item -ItemType Directory -Force $Out | Out-Null

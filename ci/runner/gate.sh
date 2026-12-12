@@ -5,7 +5,7 @@
 #   gate.sh resolve   what to run: ref, version, mode, release, skip, id
 #   gate.sh start     fail fast if the VM is away or busy; write the request; start shh-gate
 #   gate.sh stage P   print the log until phase P of build.ps1 ends; fail if it fails
-#   gate.sh wait      print the log until "<id> gate done"; the whole run has at most 60 minutes
+#   gate.sh wait      print the log until "<id> gate done"; the whole run has at most 80 minutes (20 of them for the fixture lock)
 #   gate.sh collect   copy the zip back and print the summary; fail unless green
 #   gate.sh publish   copy the exe back and make the release (RELEASE_TOKEN)
 #   gate.sh nightly-done   remember the commit a green nightly ran
@@ -23,7 +23,7 @@ KIND=gate
 SERVER=https://scm.safehex.se
 REPO=bmr/shh
 NIGHTLY_FILE="$HOME/last-green-nightly"
-WAIT_MINUTES=60   # a nightly takes about 37 minutes on the VM (2026-12-09), a release gate about 9
+WAIT_MINUTES=80   # a nightly takes about 37 minutes on the VM (2026-12-09), a release gate about 9; plus up to 20 minutes waiting for the fixture lock
 BUSY_MINUTES=20   # longest wait for a hand-started gate or probe to finish
 
 out() { echo "$1=$2" >> "${GITHUB_OUTPUT:-/dev/stdout}"; }
@@ -33,8 +33,16 @@ die() { echo "::error::$*"; echo "error: $*" >&2; exit 1; }
 # heredoc, never echo: dash's echo turns the \t in C:\Users\test into a tab.
 # PowerShell's progress records and ssh's key-exchange notice go to stderr;
 # they are shown only when the command fails.
+#
+# Once this job has started its run (start leaves $FOLLOW_STATE/beat), every
+# call also writes the heartbeat the VM task watches: with no word from the
+# runner for 120 seconds (the job was cancelled, or the runner died), the task
+# stops its run itself (vetting K-10). Not before: a wait for the VM to be free
+# must not keep a cancelled run's watchdog quiet.
 vmps() {
-    enc=$(iconv -f UTF-8 -t UTF-16LE | base64 -w0)
+    enc=$({ if [ -n "${ID:-}" ] && [ -f "$FOLLOW_STATE/beat" ]; then
+            printf "Set-Content -Path '%s' -Value (Get-Date -Format o)\n" "$HEARTBEAT"
+        fi; cat; } | iconv -f UTF-8 -t UTF-16LE | base64 -w0)
     err=$(mktemp)
     if ssh "$VM" "powershell -NoProfile -NonInteractive -EncodedCommand $enc" 2>"$err"; then
         rm -f "$err"
@@ -100,35 +108,54 @@ resolve() {
     out skip "$skip"; out id "$id"; out sha "$sha"
 }
 
+# The VM is busy with any of its three tasks: a gate started by hand while a
+# focus run tests must wait for it, as focus.sh waits for a gate (vetting K-5).
+busy() {
+    s=$(vm "@('shh-gate','shh-focus','shh-probe') | ForEach-Object { (Get-ScheduledTask -TaskName \$_ -ErrorAction SilentlyContinue).State }") \
+        || return 2
+    printf '%s' "$s" | tr -d '\r' | grep -qx Running
+}
+
 start() {
     : "${ID:?}" "${REF:?}" "${MODE:?}"
+    # No heartbeat while this job only waits for the VM: an older job's
+    # marker in the shared workspace goes first (vmps).
+    rm -f "$FOLLOW_STATE/beat"
     # No pipe here: its status would be tr's, and an unreachable VM would pass.
     state=$(vm '(Get-ScheduledTask -TaskName shh-gate).State' 2>/dev/null) \
         || die "the build VM ($VM) is unreachable"
     state=$(printf '%s' "$state" | tr -d '\r\n')
     [ -n "$state" ] || die "the build VM has no shh-gate task"
 
-    # A gate or probe started by hand on the VM (outside Forgejo, which queues
-    # its own runs) is waited for, not failed on: at most BUSY_MINUTES, so a
-    # stuck task ends the job instead of hanging it.
-    if [ "$state" = Running ]; then
-        echo "the build VM is busy (shh-gate is running); waiting up to $BUSY_MINUTES minutes"
+    # A gate, probe or focus run started by hand on the VM (outside Forgejo,
+    # which queues its own runs) is waited for, not failed on: at most
+    # BUSY_MINUTES, so a stuck task ends the job instead of hanging it.
+    busy_rc=0
+    busy || busy_rc=$?
+    if [ "$busy_rc" = 0 ]; then
+        echo "the build VM is busy (a gate, probe or focus run); waiting up to $BUSY_MINUTES minutes"
         deadline=$(( $(date +%s) + BUSY_MINUTES * 60 ))
         lost=0
-        while [ "$state" = Running ]; do
+        while :; do
             [ "$(date +%s)" -lt "$deadline" ] || die "the build VM stayed busy for $BUSY_MINUTES minutes"
             sleep 30
-            if state=$(vm '(Get-ScheduledTask -TaskName shh-gate).State' 2>/dev/null); then
-                state=$(printf '%s' "$state" | tr -d '\r\n'); lost=0
-            else
-                lost=$((lost + 1)); state=Running
+            busy_rc=0
+            busy || busy_rc=$?
+            if [ "$busy_rc" = 2 ]; then
+                lost=$((lost + 1))
                 [ $lost -ge 4 ] && die "lost the build VM while waiting for it to be free"
+            else
+                lost=0
+                [ "$busy_rc" = 0 ] || break
             fi
         done
         echo "the build VM is free"
+    elif [ "$busy_rc" = 2 ]; then
+        die "lost the build VM while asking whether it is busy"
     fi
 
     follow_reset
+    touch "$FOLLOW_STATE/beat"
     vmps >/dev/null <<EOF
 @{ id = '$ID'; ref = '$REF'; version = '${VERSION:-}'; mode = '$MODE'; heartbeat = \$true } | ConvertTo-Json | Set-Content C:\\Users\\test\\gate-request.json
 Start-ScheduledTask -TaskName shh-gate
@@ -143,11 +170,10 @@ EOF
 }
 
 # Fails when the VM can't be asked, so wait can tell a lost VM from a quiet one.
-# Every status poll also writes the heartbeat the VM task watches: with no
-# word from the runner for 30 seconds (the job was cancelled, or the runner
-# died), the task stops its run itself (ci/vm-bootstrap.ps1).
+# Like every VM call, it writes the heartbeat too (vmps; ci/vm-bootstrap.ps1
+# watches it).
 status() {
-    s=$(vm "Set-Content -Path '$HEARTBEAT' -Value (Get-Date -Format o); Get-Content '$STATUS' -ErrorAction SilentlyContinue") || return 1
+    s=$(vm "Get-Content '$STATUS' -ErrorAction SilentlyContinue") || return 1
     printf '%s\n' "$s" | tr -d '\r'
 }
 
@@ -194,16 +220,22 @@ publish() {
     [ "$code" = 404 ] || die "cannot tell whether release $VERSION exists (HTTP $code)"
     body="Gated: built and passed the release tests on the build VM. The nightly runs all tests."
     if [ "${MODE:-full}" = build-only ]; then body="Untested: built on the build VM without running the tests (mode $MODE)."; fi
-    id=$(curl -fsS -H "$auth" -H 'Content-Type: application/json' \
+    answer=$(curl -fsS -H "$auth" -H 'Content-Type: application/json' \
         -d "$(jq -n --arg t "$VERSION" --arg b "$body" '{tag_name: $t, name: $t, body: $b, draft: false, prerelease: false}')" \
-        "$api/releases" | jq -r .id)
-    curl -fsS -H "$auth" -F "attachment=@$exe" "$api/releases/$id/assets?name=Ssh.App-$VERSION.exe" \
-        | jq -r '"attached \(.name) (\(.size) bytes)"'
+        "$api/releases") || die "the release could not be created"
+    id=$(printf '%s' "$answer" | jq -r .id) || die "the release answer did not parse: $answer"
+    [ -n "$id" ] && [ "$id" != null ] || die "the release answer has no id: $answer"
+    attached=$(curl -fsS -H "$auth" -F "attachment=@$exe" "$api/releases/$id/assets?name=Ssh.App-$VERSION.exe") \
+        || die "the exe upload failed"
+    printf '%s' "$attached" | jq -r '"attached \(.name) (\(.size) bytes)"' \
+        || die "the exe upload answer did not parse: $attached"
     # The exe's SHA-256 beside it, in sha256sum's own format, so a download
     # can be checked: `sha256sum -c`, or `Get-FileHash` against its first word.
     ( cd out && sha256sum "Ssh.App-$VERSION.exe" > "Ssh.App-$VERSION.exe.sha256" ) || die "no checksum"
-    curl -fsS -H "$auth" -F "attachment=@$exe.sha256" "$api/releases/$id/assets?name=Ssh.App-$VERSION.exe.sha256" \
-        | jq -r '"attached \(.name) (\(.size) bytes)"'
+    attached=$(curl -fsS -H "$auth" -F "attachment=@$exe.sha256" "$api/releases/$id/assets?name=Ssh.App-$VERSION.exe.sha256") \
+        || die "the checksum upload failed"
+    printf '%s' "$attached" | jq -r '"attached \(.name) (\(.size) bytes)"' \
+        || die "the checksum upload answer did not parse: $attached"
     echo "released $VERSION: $SERVER/$REPO/releases/tag/$VERSION"
 }
 

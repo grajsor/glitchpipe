@@ -15,7 +15,8 @@
 # the acceptance suite; the fixture-stopping tests run last.
 # With SSH_FIXTURE_REMOTE=user@host, the fixture phase syncs tests/sshd over
 # ssh, runs up.sh there, imports its out/, and sets SSH_TEST_HOST; otherwise
-# the fixture is WSL as before.
+# the fixture is WSL as before. Every test run against the container holds its
+# run lock (ci\fixture-lock.ps1).
 # The exe is self-contained single-file win-x64 (see TOOLING.md "Publish" for why
 # IncludeAllContentForSelfExtract is required on .NET 11 WPF).
 #
@@ -159,6 +160,47 @@ function Format-TestLine {
     }
 }
 
+# The tests a filter selects, listed before the run: a filter that selects
+# nothing (a typo, a renamed test) must fail the run, and a Name= term that
+# matched nothing is named (vetting K-4; Review Focus 2: three names, one typed
+# wrong, must not be a green run of the other two).
+function Get-ListedTests {
+    param([string]$Target, [string]$Filter)
+    $listed = dotnet test $Target -c Release --no-build --list-tests --filter $Filter 2>&1
+    return @($listed | ForEach-Object { "$_" } | Where-Object { $_ -match '^\s{4}\S' } | ForEach-Object { $_.Trim() })
+}
+
+function Assert-FilterSelects {
+    param([string]$Target, [string]$Filter, [string]$What)
+    $names = @(Get-ListedTests $Target $Filter)
+    if ($names.Count -eq 0) {
+        throw "${What} selected no test: $Filter"
+    }
+
+    # Only a term that is Name= itself, at the start, after | or after (:
+    # never the tail of FullyQualifiedName= or ClassName=. --list-tests prints
+    # each test's display name, the method name, and a [DataRow] test as
+    # "Name (args)": it counts by its base name. A listed name that is fuller
+    # than the term ends in ".<term>".
+    $terms = @([regex]::Matches($Filter, '(?:^|[|(])\s*Name=([^|&()]+)') | ForEach-Object { $_.Groups[1].Value.Trim() })
+    $bases = @($names | ForEach-Object { ($_ -replace '\s*\(.*\)$', '').Trim() })
+    $missing = @($terms | Where-Object {
+            $term = $_
+            -not ($bases | Where-Object { $_ -eq $term -or $_.EndsWith(".$term") })
+        })
+    if ($missing.Count -gt 0) {
+        throw "${What}: these Name= terms matched no test: $($missing -join ', ')"
+    }
+
+    # Each ~ term (FullyQualifiedName~, ClassName~, Name~) is listed on its
+    # own: a typo in one must not stay green beside a term that matches.
+    $contains = @([regex]::Matches($Filter, '(?:^|[|(])\s*(\w+~[^|&()]+)') | ForEach-Object { $_.Groups[1].Value.Trim() })
+    $empty = @($contains | Where-Object { @(Get-ListedTests $Target $_).Count -eq 0 })
+    if ($empty.Count -gt 0) {
+        throw "${What}: these ~ terms matched no test: $($empty -join ', ')"
+    }
+}
+
 # dotnet test on one target and filter. In CI the tests the filter selects are
 # listed first (--list-tests honours --filter; a few seconds of discovery), so
 # each line can be numbered against the total; elsewhere it runs as it always did.
@@ -174,6 +216,44 @@ function Invoke-DotnetTest {
     $listed = dotnet test $Target -c Release @noBuild --list-tests --filter $Filter 2>&1
     $total = @($listed | Where-Object { $_ -match '^\s{4}\S' }).Count
     dotnet test $Target -c Release --filter $Filter @Rest | Format-TestLine -Total $total
+}
+
+# The fixture container is one LXC for every machine and every test process: a
+# run that tests against it takes /srv/shh/run.lock first and holds it until its
+# last test ends, so two runs never restart it under each other or kill each
+# other's sessions (vetting K-2, L-16). Every path here that runs tests with
+# SSH_FIXTURE_REMOTE set takes it: the acceptance fixture phase, -Acceptance
+# -NoTest and the unit/live tests. ci\fixture-lock.ps1 holds the lock itself
+# (the heartbeat, the stale takeover) and is how a test run by hand takes it.
+# The WSL-local fixture needs no lock.
+. (Join-Path $PSScriptRoot 'ci\fixture-lock.ps1')
+$script:fixtureLockRemote = $null
+$script:fixtureLockSshArgs = @()
+function Enter-RunFixtureLock {
+    $remote = $env:SSH_FIXTURE_REMOTE
+    if (-not $remote -or $script:fixtureLockRemote) {
+        return
+    }
+
+    $sshArgs = Get-FixtureSshArgs $PSScriptRoot
+    Enter-FixtureLock $remote $sshArgs $headCommit
+    $script:fixtureLockRemote = $remote
+    $script:fixtureLockSshArgs = $sshArgs
+}
+
+function Exit-RunFixtureLock {
+    if (-not $script:fixtureLockRemote) {
+        return
+    }
+
+    $remote = $script:fixtureLockRemote
+    $script:fixtureLockRemote = $null
+    try {
+        $null = Exit-FixtureLock $remote $script:fixtureLockSshArgs
+    }
+    catch {
+        Write-Warning "the fixture lock could not be released: $($_.Exception.Message)"
+    }
 }
 
 # The commit whose build and publish are in this folder, written after a
@@ -210,9 +290,17 @@ if (-not $NoTest) {
     if (-not $Acceptance) {
         Invoke-Phase 'unit/live' {
             Remove-Item Env:SSH_ACCEPTANCE -ErrorAction SilentlyContinue
-            $testArgs = @(Get-TestArgs 'unit-live')
-            Invoke-DotnetTest 'ssh.slnx' 'TestCategory!=Acceptance&TestCategory!=WindowsRdp' (@('--no-build') + $testArgs)
-            if ($LASTEXITCODE -ne 0) { throw "unit/live tests failed ($LASTEXITCODE)" }
+            # Against the container the live tests kill sessions there
+            # (ssh_kill.sh): the run lock first.
+            try {
+                Enter-RunFixtureLock
+                $testArgs = @(Get-TestArgs 'unit-live')
+                Invoke-DotnetTest 'ssh.slnx' 'TestCategory!=Acceptance&TestCategory!=WindowsRdp' (@('--no-build') + $testArgs)
+                if ($LASTEXITCODE -ne 0) { throw "unit/live tests failed ($LASTEXITCODE)" }
+            }
+            finally {
+                Exit-RunFixtureLock
+            }
         }
     }
 }
@@ -279,6 +367,10 @@ if ($Acceptance) {
         if ($NoTest) {
             # Nothing to overlap: one process runs the acceptance tests as before.
             Invoke-Phase 'acceptance' {
+                # The tests start the container's fixture themselves (up.sh)
+                # and the restart tests stop it (down.sh): the run lock
+                # first, released in the finally below.
+                Enter-RunFixtureLock
                 $trx = @(Get-TestArgs 'acceptance')
                 Invoke-DotnetTest 'tests\Ssh.Tests\Ssh.Tests.csproj' $filter $trx
                 if ($LASTEXITCODE -ne 0) { throw "acceptance tests failed ($LASTEXITCODE)" }
@@ -292,20 +384,19 @@ if ($Acceptance) {
             Invoke-Phase 'fixture' {
                 $remote = $env:SSH_FIXTURE_REMOTE
                 if ($remote) {
+                    $key = Join-Path $PSScriptRoot '.fixture-host\id_ed25519'
+                    $known = Join-Path $PSScriptRoot '.fixture-host\known_hosts'
+                    $sshArgs = Get-FixtureSshArgs $PSScriptRoot
+
+                    # One run at a time on the shared fixture (vetting K-2/L-16):
+                    # the lock is taken before the sync and held until this
+                    # run's last test ends.
+                    Enter-RunFixtureLock
+
                     # Container mode: sync the scripts and unit, start the
                     # fixture over ssh, then bring its out/ back for the tests.
                     & (Join-Path $PSScriptRoot 'tests\sshd\sync.ps1')
                     if ($LASTEXITCODE -ne 0) { throw "the fixture sync failed ($LASTEXITCODE)" }
-
-                    $key = Join-Path $PSScriptRoot '.fixture-host\id_ed25519'
-                    $known = Join-Path $PSScriptRoot '.fixture-host\known_hosts'
-                    $sshArgs = @(
-                        '-i', $key,
-                        '-o', 'IdentitiesOnly=yes',
-                        '-o', "UserKnownHostsFile=$known",
-                        '-o', 'StrictHostKeyChecking=accept-new',
-                        '-o', 'BatchMode=yes'
-                    )
                     # Stop the old daemons first: a .conf-only sync must not be
                     # tested against a process started from the previous copy.
                     $fixture = & ssh.exe @sshArgs $remote 'bash /srv/shh/tests/sshd/down.sh >/dev/null 2>&1 || true; bash /srv/shh/tests/sshd/up.sh' 2>&1
@@ -363,6 +454,9 @@ if ($Acceptance) {
 
             if ($Only) {
                 Invoke-Phase 'only' {
+                    # A filter that selects nothing, or names a test that is not
+                    # there, is not a green run (vetting K-4).
+                    Assert-FilterSelects 'tests\Ssh.Tests\Ssh.Tests.csproj' $Only 'the focused run'
                     $trx = @(Get-TestArgs 'only')
                     Invoke-DotnetTest 'tests\Ssh.Tests\Ssh.Tests.csproj' $Only (@('--no-build') + $trx)
                     if ($LASTEXITCODE -ne 0) { throw "the focused tests failed ($LASTEXITCODE)" }
@@ -438,6 +532,9 @@ if ($Acceptance) {
         if ($script:setTestHost) {
             Remove-Item Env:SSH_TEST_HOST -ErrorAction SilentlyContinue
         }
+
+        # The container's run lock belongs to this run only until its tests end.
+        Exit-RunFixtureLock
     }
 }
 
@@ -466,6 +563,9 @@ if ($Release) {
 
 }
 finally {
+    # No path leaves the container's lock held (each also releases its own).
+    Exit-RunFixtureLock
+
     # A failed phase still reports where the time went, and leaves no job behind.
     if ($script:updateJob) {
         try {

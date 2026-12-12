@@ -314,8 +314,28 @@ sudo install -d -m 755 /run/sshd
 start_instance() { # start_instance <name> <port> <config> [VAR=value ...]
   local name=$1 port=$2 conf=$3 pidfile="$OUT/$1.pid"
   shift 3
-  if [[ -s $pidfile ]] && sudo kill -0 "$(cat "$pidfile")" 2>/dev/null; then
-    say "$name already running (pid $(cat "$pidfile")) on $port"
+  # The port, not the pid file: a stale pid reused by another process used to
+  # say "already running" with nothing listening, and a missing pid file with
+  # the daemon still listening used to delete the log it was writing (vetting
+  # K-18). The port probe alone decides: adopting a same-named daemon that
+  # listens elsewhere would leave this port dead. The listener is adopted only
+  # when it runs this checkout's config ($OUT/<name>.conf, which sshd keeps
+  # in its command line, also in its "[listener]" title): another checkout's
+  # sshd would log to that checkout's out/, and this one's log would stay
+  # empty (vetting V12-15; the KDC below is told apart the same way).
+  if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
+    exec 3>&- 2>/dev/null || true
+    exec 3<&- 2>/dev/null || true
+    local running cmdline
+    running="$(sudo ss -ltnpH "sport = :$port" 2>/dev/null |
+      sed -n 's/.*pid=\([0-9][0-9]*\).*/\1/p' | head -n 1)"
+    [[ -n $running ]] || die "something listens on $port, but ss names no process for it"
+    cmdline="$(sudo cat "/proc/$running/cmdline" 2>/dev/null | tr '\0' ' ' || true)"
+    if [[ $cmdline != *"$OUT/$name.conf"* ]]; then
+      die "the listener on $port (pid $running: ${cmdline:-no command line}) is not this checkout's $name sshd; stop it with its own checkout's tests/sshd/down.sh"
+    fi
+    echo "$running" >"$pidfile"
+    say "$name already running (pid $running) on $port"
     return 0
   fi
   rm -f "$pidfile" "$OUT/$name.log"

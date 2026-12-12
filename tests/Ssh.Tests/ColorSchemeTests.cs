@@ -37,7 +37,7 @@ public sealed class ColorSchemeTests
         {
             Environment.SetEnvironmentVariable("SSH_SETTINGS", before);
             File.Delete(path);
-            _ = AppSettings.Load();
+            AppSettings.ResetForTests();
         }
     }
 }

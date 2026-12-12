@@ -113,8 +113,10 @@ public sealed class SafeFileTests
             Task holder = Task.Run(() =>
             {
                 Thread.Sleep(300);
-                reader.Dispose();
+                // The release first: the write cannot finish before it, whatever
+                // order the dispose and the signal take (vetting M-17).
                 release.Set();
+                reader.Dispose();
             });
             SafeFile.WriteAllText(path, "after the reader");
             Assert.IsTrue(release.IsSet, "the write waited for the reader to let go");

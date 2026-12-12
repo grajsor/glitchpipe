@@ -105,23 +105,33 @@ public sealed class TerminalNativeTests
         host.Output(string.Join("\r\n", Enumerable.Range(0, TerminalNative.MaxHistory).Select(i => $"line-{i}")) + "\r\n");
         WaitStableScrollbar(host);
 
-        string[] texts = ["line-31999", "Line-31999", "LINE-31999"];
+        // Seven samples and a 250 ms budget: a loaded VM's slow moment moves a
+        // sample or two, not the median, and the O(n^2) scan this guards takes
+        // seconds (vetting M-7).
+        string[] cases = ["line-31999", "Line-31999", "LINE-31999"];
+        string[] texts = [.. Enumerable.Range(0, 7).Select(i => cases[i % cases.Length])];
         var times = new List<double>();
         foreach (string text in texts)
         {
-            var watch = Stopwatch.StartNew();
-            (int total, int current) = host.Invoke(() =>
-                TerminalNative.Find(host.Control, text, forward: false, caseSensitive: false, step: false));
-            watch.Stop();
+            // The time is the native call's, measured on the dispatcher thread
+            // itself: the budget is about the scan, not about the queue
+            // (vetting M-7).
+            (int total, int current, double ms) = host.Invoke(() =>
+            {
+                var watch = Stopwatch.StartNew();
+                (int total, int current) = TerminalNative.Find(host.Control, text, forward: false, caseSensitive: false, step: false);
+                watch.Stop();
+                return (total, current, watch.Elapsed.TotalMilliseconds);
+            });
             Assert.AreEqual(1, total, $"one match for {text}");
             Assert.AreEqual(0, current);
-            times.Add(watch.Elapsed.TotalMilliseconds);
+            times.Add(ms);
         }
 
         times.Sort();
         double median = times[times.Count / 2];
         TestContext.WriteLine($"find in {TerminalNative.MaxHistory} rows: {string.Join(", ", times.Select(time => $"{time:0.0} ms"))}; median {median:0.0} ms");
-        Assert.IsTrue(median < 100, $"the find scan took {median:0.0} ms, over the 100 ms budget");
+        Assert.IsTrue(median < 250, $"the find scan took {median:0.0} ms, over the 250 ms budget");
     }
 
     [TestMethod]
@@ -238,7 +248,7 @@ public sealed class TerminalNativeTests
         {
             Assert.IsTrue(TerminalNative.SetWordDelimiters(host.Control, AppSettings.DefaultWordDelimiters));
         });
-        Thread.Sleep(600);
+        Thread.Sleep((int)GetDoubleClickTime() + 100); // the system's double-click time, not a fixed 600 ms (vetting M-8)
         host.DoubleClick(x, y);
         Assert.AreEqual("gamma", host.Invoke(() => TerminalNative.GetSelection(host.Control)));
         Assert.AreEqual("gamma", host.Invoke(() => TerminalNative.GetSelection(host.Control)));
@@ -492,20 +502,56 @@ public sealed class TerminalNativeTests
             $"size {control.ActualWidth:0}×{control.ActualHeight:0}, dpi {controlDpi:0.##}/{windowDpi:0.##}";
     });
 
+    /// <summary>
+    /// A double-click on a host whose last one is still inside the system's
+    /// double-click time would join it as a triple click; a host that has had
+    /// no click for longer needs no sleep at all (vetting M-9).
+    /// </summary>
+    private static readonly object DoubleClickGate = new();
+    private static readonly Dictionary<Host, long> LastDoubleClick = [];
+
+    private static void WaitForDoubleClickGap(Host host, bool after)
+    {
+        int gap = (int)GetDoubleClickTime() + 100;
+        long now = Environment.TickCount64;
+        lock (DoubleClickGate)
+        {
+            if (after)
+            {
+                LastDoubleClick[host] = now;
+                return;
+            }
+
+            if (!LastDoubleClick.TryGetValue(host, out long last))
+            {
+                return;
+            }
+
+            long wait = last + gap - now;
+            if (wait > 0)
+            {
+                Thread.Sleep((int)Math.Min(wait, gap));
+            }
+        }
+    }
+
     private static string TopRowWord(Host host)
-    {        host.Invoke(() => TerminalNative.SetWordDelimiters(host.Control, AppSettings.DefaultWordDelimiters));
-        Thread.Sleep((int)GetDoubleClickTime() + 100);
+    {
+        host.Invoke(() => TerminalNative.SetWordDelimiters(host.Control, AppSettings.DefaultWordDelimiters));
+        WaitForDoubleClickGap(host, after: false);
         (int x, int y) = host.Invoke(() => CellAt(host, 1, 0));
         host.DoubleClick(x, y);
+        WaitForDoubleClickGap(host, after: true);
         return host.Invoke(() => TerminalNative.GetSelection(host.Control)) ?? string.Empty;
     }
 
     private static string FirstCell(Host host)
     {
         host.Invoke(() => TerminalNative.SetWordDelimiters(host.Control, AppSettings.DefaultWordDelimiters));
-        Thread.Sleep((int)GetDoubleClickTime() + 100);
+        WaitForDoubleClickGap(host, after: false);
         (int x, int y) = host.Invoke(() => CellAt(host, 0, 0));
         host.DoubleClick(x, y);
+        WaitForDoubleClickGap(host, after: true);
         return host.Invoke(() => TerminalNative.GetSelection(host.Control)) ?? string.Empty;
     }
 

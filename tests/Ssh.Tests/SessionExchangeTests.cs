@@ -212,12 +212,27 @@ public sealed class SessionExchangeTests
     [TestMethod]
     public void An_iteration_count_over_the_ceiling_is_refused_before_deriving()
     {
-        string text = SessionExchange.Write(
-            [Full()], new Dictionary<string, string> { ["a@b"] = "pw" }, "correct horse", When, 10_000_000);
+        // Write at Fast and edit the number: deriving a real 10-million-round
+        // key only to refuse it was seconds of CPU per run (vetting M-19).
+        string text = SessionExchange.Write([Full()], new Dictionary<string, string> { ["a@b"] = "pw" }, "correct horse", When, Fast);
+        JsonObject root = JsonNode.Parse(text)!.AsObject();
+        JsonObject secrets = root["secrets"]!.AsObject();
+        secrets["iterations"] = 10_000_000;
+
+        // "Before deriving", against a measured Fast derivation: a 10-million
+        // round key would be a hundred of those, so a refusal far below ten is
+        // not deriving (vetting M-19).
+        byte[] salt = Convert.FromBase64String((string)secrets["salt"]!);
+        var fastWatch = System.Diagnostics.Stopwatch.StartNew();
+        _ = SessionExchange.DeriveKey("correct horse", salt, Fast);
+        fastWatch.Stop();
+
         var watch = System.Diagnostics.Stopwatch.StartNew();
-        Assert.ThrowsExactly<InvalidDataException>(() => SessionExchange.Read(text));
+        Assert.ThrowsExactly<InvalidDataException>(() => SessionExchange.Read(root.ToJsonString()));
         watch.Stop();
-        Assert.IsTrue(watch.ElapsedMilliseconds < 50, $"refusing took {watch.ElapsedMilliseconds} ms");
+        Assert.IsTrue(
+            watch.ElapsedMilliseconds < Math.Max(100, fastWatch.ElapsedMilliseconds * 10),
+            $"refusing took {watch.ElapsedMilliseconds} ms; a Fast derivation took {fastWatch.ElapsedMilliseconds} ms");
     }
 
     [TestMethod]

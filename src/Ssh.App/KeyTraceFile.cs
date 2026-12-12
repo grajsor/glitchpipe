@@ -95,6 +95,15 @@ public static class KeyTraceFile
         return writer;
     }
 
+    /// <summary>Closes and forgets a trace's writer (a test's cleanup; the cache never evicts).</summary>
+    internal static void Close(string path)
+    {
+        lock (WriteLock)
+        {
+            Drop(path);
+        }
+    }
+
     /// <summary>
     /// Forgets a writer whose open or write failed, so the next append opens the
     /// file again (an unwritable trace drops its line and the app goes on).

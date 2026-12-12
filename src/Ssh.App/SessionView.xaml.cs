@@ -5588,7 +5588,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             terminal.Loaded += OnLoaded;
             try
             {
-                await loaded.Task.WaitAsync(TimeSpan.FromSeconds(15));
+                await loaded.Task.WaitAsync(TerminalLoadDeadline);
             }
             finally
             {
@@ -5717,6 +5717,17 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _bridge.SettingsCursor = CursorStyleSequence;
         _bridge.Show(CursorStyleSequence);
     }
+
+    /// <summary>
+    /// How long the native terminal's Loaded event may take. A test seam
+    /// (<c>SSH_TERMINAL_LOAD_DEADLINE_MS</c>): an acceptance test that starts a
+    /// background tab shortens the wait it would otherwise spend on a terminal
+    /// that never loads here (vetting L-13). The default is the app's own 15 s.
+    /// </summary>
+    private static TimeSpan TerminalLoadDeadline =>
+        int.TryParse(Environment.GetEnvironmentVariable("SSH_TERMINAL_LOAD_DEADLINE_MS"), NumberStyles.None, CultureInfo.InvariantCulture, out int milliseconds) && milliseconds > 0
+            ? TimeSpan.FromMilliseconds(milliseconds)
+            : TimeSpan.FromSeconds(15);
 
     /// <summary>0xRRGGBB as a Win32 COLORREF (0x00BBGGRR).</summary>
     private static uint Rgb(int rgb) => (uint)(((rgb >> 16) & 0xFF) | (rgb & 0xFF00) | ((rgb & 0xFF) << 16));

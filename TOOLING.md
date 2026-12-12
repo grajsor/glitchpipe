@@ -365,6 +365,16 @@ $env:SSH_ACCEPTANCE = '1'; $env:SSH_ACCEPTANCE_EXE = "$PWD\Ssh.App.exe"
 dotnet test tests\Ssh.Tests\Ssh.Tests.csproj -c Release --no-build --filter "Name=<Test>"
 ```
 
+Against the container (`SSH_FIXTURE_REMOTE` set), any `dotnet test` by hand
+takes the container's run lock first and releases it after, in the same shell
+([The fixture](#the-fixture)); `build.ps1` does that itself:
+
+```powershell
+.\ci\fixture-lock.ps1 take
+dotnet test tests\Ssh.Tests\Ssh.Tests.csproj -c Release --no-build --filter "Name=<Test>"
+.\ci\fixture-lock.ps1 release
+```
+
 `AppDriver.WaitAsync` checks at once, then polls at 15, 25, 40, 60, 100, 150,
 then 250 ms against one `Stopwatch` deadline. `AppDriver.StartAsync` waits once
 for the process's window that holds a tab strip with a pill; it no longer waits
@@ -548,6 +558,41 @@ With `SSH_FIXTURE_REMOTE` set, `up.sh` runs over `ssh`, `out/` is copied back
 to `tests/sshd/out`, and `SSH_TEST_HOST` is set from the remote host. Without
 it, everything stays on WSL as before.
 
+**One run at a time on the container.** Every test run against the container
+holds `/srv/shh/run.lock` (`ci/fixture-lock.ps1`):
+- **Who takes it.** `build.ps1` with `SSH_FIXTURE_REMOTE` set, on every path
+  that runs tests: `-Acceptance` (before the sync, until the last test ends),
+  `-Acceptance -NoTest`, and the unit/live tests without `-Acceptance`. Also
+  the probe (`ci/vm-probe.ps1`), and by hand `.\ci\fixture-lock.ps1 take` and
+  `release` around a `dotnet test` ([Tests](#tests)). It is released on
+  failure too (`finally`).
+- **Taking it** is one ssh call, run under `flock` on the container: `mkdir -p
+  /srv/shh`, then an atomic `mkdir run.lock` and the holder line in
+  `run.lock/holder` (machine, PowerShell process id, start, ref). An
+  unreachable container (ssh exit 255) or any other error (a read-only or full
+  disk, a holder file that cannot be written) fails the run at once, with the
+  reason.
+- **A held lock** is waited for, 30 s at a time up to 20 minutes, printing the
+  holder once; then the run fails with `the fixture is in use by <holder>`.
+- **The heartbeat.** While a process holds the lock, a background job touches
+  `run.lock/holder` every 60 s. A lock whose holder file is older than 10
+  minutes by the container's clock (`find -mmin +10`) is stale: the next run
+  moves it aside and makes its own in the same flock step, with a line naming
+  the old holder.
+- **A killed run.** The VM's watchdogs (`ci/vm-bootstrap.ps1`,
+  `ci/vm-focus.ps1`), which force-kill a cancelled run's process and so skip
+  `build.ps1`'s `finally`, release the lock first when its holder line names
+  that process. Any other killed holder leaves a lock that is stale 10 minutes
+  later.
+
+The WSL fixture takes no lock (a run there is alone on it), and the lock is the
+reason the restart and kill tests may stop sessions or the daemons: no other run
+is using them. Kill scripts name their own connection (`ssh_kill.sh
+<client-port>`) and tests use per-test `/tmp` names and tmux sockets, so even
+within one run the checks stay apart. `up.sh` adopts a daemon already on a port
+only when it runs this checkout's config (`out/<name>.conf`); another
+checkout's sshd there is an error naming it.
+
 The fixture runs in WSL or the container: four sshd instances (2222–2225), an
 xrdp server (3390) and a Kerberos realm.
 
@@ -572,7 +617,9 @@ field at the absolute path of `tests\sshd\out\client_ed25519` (or
 `client_ecdsa384`, `client_rsa3072`, `client_ed25519_enc`); those keys are not
 in the `~/.ssh/id_*` list. Helper scripts the tests call: `rdp_size.sh` (the
 xrdp desktop's size), `rdp_end.sh` (ends sshtest's X session like a log-off),
-`ssh_kill.sh` (kills sshtest's sshd sessions, not the listeners).
+`ssh_kill.sh <client-port>` (kills every sshd session process of the
+connection with that client (peer) port; it refuses a port something listens
+on).
 
 ### Test isolation and switches
 
@@ -1045,7 +1092,7 @@ elsewhere):
    minutes), which holds the `gate` concurrency slot for that long.
 2. Cancel that run: Cancel in Forgejo, or `POST
    /api/v1/repos/bmr/shh/actions/runs/<run number>/cancel` with the release
-   token. Its VM task stops itself within about 30 s.
+   token. Its VM task stops itself within about two minutes.
 3. Run workflow with the tag as `ref`, `mode` `build-only` and **publish**
    ticked. It builds the stamped exe and publishes it in a few minutes, and
    the release's text says `Untested: …`.
@@ -1075,7 +1122,8 @@ at a time) is on the container `FIXTURE_HOST`. Each step calls its installed
    starts `shh-gate`.
 
    **No job hangs.** The longest a job can take is the 20-minute busy wait,
-   1 minute to start, the 60-minute gate wait, and collecting. The workflow's
+   1 minute to start, the 80-minute gate wait (up to 20 minutes of it waiting
+   for the fixture lock), and collecting. The workflow's
    `timeout-minutes: 90` ends anything longer, and the runner's own limit
    (95 minutes, `ci/runner/config.yml`) sits above it. A run still queued
    because the runner is offline is Forgejo's to time out (its abandoned-job
@@ -1101,18 +1149,21 @@ at a time) is on the container `FIXTURE_HOST`. Each step calls its installed
    - So Forgejo shows each phase as a step with its own time, and a red step
      where it broke.
    - `wait` (Finish) prints the rest until the verdict.
-   - The whole run has at most 60 minutes, counted from the first step that
-     follows it; then the task is stopped.
+   - The whole run has at most 80 minutes (a nightly takes about 37, and
+     `build.ps1` may first wait up to 20 for the fixture lock), counted from
+     the first step that follows it; then the task is stopped.
    - A ref whose `build.ps1` writes no phase lines prints its whole log in the
      first step.
    - The shared code is `ci/runner/follow.sh`.
    - **A cancelled job stops its run on the VM.** Forgejo's cancel stops only
-     the runner's step, never the VM task. So every status poll also writes
-     `C:\Users\test\<gate|focus>-heartbeat.txt`, and a run the runner started
-     (its request says `heartbeat`) has a watchdog. After 30 seconds without a
-     heartbeat, it writes `… done … failed: cancelled`, stops `testhost`,
-     `Ssh.App` and `dotnet`, and ends the task. Runs started by `ci\focus.ps1`
-     ask for no heartbeat.
+     the runner's step, never the VM task. So once `start` has started the
+     run, every call the job makes to the VM (`vmps`) also writes
+     `C:\Users\test\<gate|focus>-heartbeat.txt` (not while it only waits for
+     the VM to be free), and a run the runner started (its request says
+     `heartbeat`) has a watchdog. After 120 seconds without a heartbeat, it
+     writes `… done … failed: cancelled`, stops `testhost`, `Ssh.App` and
+     `dotnet`, releases the fixture lock when its holder is that run, and
+     ends the task. Runs started by `ci\focus.ps1` ask for no heartbeat.
 5. `collect` prints `ci\run-summary.ps1`'s summary, in folded sections:
    - results per suite;
    - each failed test with its message (not folded);
@@ -1165,7 +1216,9 @@ the Interactive task `shh-probe`. Write `C:\Users\test\probe-request.json`,
 `probe done`. It has the build and result lines and each failure's message,
 and `artifacts\probe-<n>.txt` has each run's whole output. It builds SSH.NET,
 the solution and the exe for each ref, and copies the fixture's `out/` from
-the container, which must be up. A CI run that arrives meanwhile waits for it.
+the container, which must be up, and holds the container's run lock around
+each run's tests (where that ref has `ci\fixture-lock.ps1`). A CI run that
+arrives meanwhile waits for it.
 After changing the script, copy it to the VM again.
 
 **Reading a failed run.**
@@ -1214,10 +1267,12 @@ the run, its log and its timings stay in Forgejo's run list, with the zip
     the VM;
   - `stage publish`, `stage fixture`, `stage only` and `wait` (the steps
     Build and publish, Fixture, Tests, Finish) print the log as it grows,
-    one step per phase, as the gate's do; the run has at most 50 minutes;
+    one step per phase, as the gate's do; the run has at most 70 minutes
+    (20 of them for the fixture lock);
   - `collect` prints the run's `focus-summary.txt` (`ci\run-summary.ps1`,
     folded: results, failures, phases, slowest tests, time per class), and
-    fails the run unless the verdict is `green`. The zip adds
+    fails the run unless the verdict is `green`, and then unless its TRX
+    files hold at least one test result. The zip adds
     `test-timings.csv`.
 - **It never publishes and never runs `-Full`.**
 - **Example:** the release set (what `.\build.ps1 -Acceptance` runs) is the
@@ -1240,7 +1295,8 @@ the run, its log and its timings stay in Forgejo's run list, with the zip
   phase, then only those tests. `-Catalogue` adds the catalogue
   (`SSH_CATALOGUE_OUT`).
 - **The verdict.** `ci\focus.ps1` polls `artifacts\focus.status` every
-  30 s, for at most 30 minutes. It unpacks `focus-<id>.zip` (`focus.log`,
+  30 s, for at most 50 minutes (the run may first wait up to 20 for the
+  fixture lock). It unpacks `focus-<id>.zip` (`focus.log`,
   TRX files, `catalogue\*.png`) into `artifacts\focus-<id>` and prints the
   result lines and the verdict.
 - **`ci\vm.ps1 '<PowerShell>'`** runs one command there. Example: check

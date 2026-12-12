@@ -11,8 +11,13 @@ param([Parameter(Mandatory)][string]$Command)
 
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot
-$key = Join-Path $repo '.fixture-host\id_ed25519'
-$known = Join-Path $repo '.fixture-host\known_hosts'
+# The fixture key lives in the main checkout: a git worktree has no
+# .fixture-host of its own (the two CI items, Task 2).
+$gitCommon = & git -C $repo rev-parse --path-format=absolute --git-common-dir 2>$null
+$mainCheckout = if ($LASTEXITCODE -eq 0 -and $gitCommon) { Split-Path (($gitCommon -join '').Trim()) } else { $repo }
+$fixture = Join-Path $mainCheckout '.fixture-host'
+$key = Join-Path $fixture 'id_ed25519'
+$known = Join-Path $fixture 'known_hosts'
 $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes("`$ProgressPreference = 'SilentlyContinue'; " + $Command))
 $remote = "u=`$(stat -c %U /var/lib/forgejo-runner); sudo -u `$u -H ssh build-vm 'powershell -NoProfile -NonInteractive -EncodedCommand $encoded'"
 $output = & ssh.exe -i $key -o IdentitiesOnly=yes -o "UserKnownHostsFile=$known" -o BatchMode=yes root@FIXTURE_HOST $remote 2>&1

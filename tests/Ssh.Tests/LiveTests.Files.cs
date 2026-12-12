@@ -555,7 +555,7 @@ public sealed partial class LiveTests
         RequireFixture();
         await using var relay = new TcpRelay(ModernPort) { BytesPerSecond = 1024 * 1024 };
         string remote = $"/tmp/shh-files-{Guid.NewGuid():N}";
-        RemoteRun($"mkdir -p '{remote}' && head -c 20000000 /dev/zero > '{remote}/big.bin'");
+        RemoteRun($"mkdir -p '{remote}' && head -c 5000000 /dev/zero > '{remote}/big.bin'");
         string target = Path.Combine(_directory, "target");
         Directory.CreateDirectory(target);
         long partLength = 0;
@@ -580,7 +580,7 @@ public sealed partial class LiveTests
                     };
                     var finished = new TaskCompletionSource<CopyReport>(TaskCreationOptions.RunContinuationsAsynchronously);
                     queue.Finished += report => finished.TrySetResult(report);
-                    _ = queue.Add([new CopyItem(CopyDirection.ToHere, remote, new FileEntry("big.bin", FileKind.File, 20000000, DateTime.UtcNow, false), target)]);
+                    _ = queue.Add([new CopyItem(CopyDirection.ToHere, remote, new FileEntry("big.bin", FileKind.File, 5000000, DateTime.UtcNow, false), target)]);
                     await started.Task.WaitAsync(TimeSpan.FromSeconds(30));
                     relay.Drop();
                     CopyReport report = await finished.Task.WaitAsync(TimeSpan.FromSeconds(60));
@@ -595,7 +595,7 @@ public sealed partial class LiveTests
                     Assert.AreEqual(1, parts.Length, "the cut part is kept");
                     Assert.AreEqual("big.bin.shh-part", Path.GetFileName(parts[0]), "the target holds the part");
                     partLength = new FileInfo(parts[0]).Length;
-                    Assert.IsTrue(partLength is > 0 and < 20000000, $"the part is cut short: {partLength} bytes");
+                    Assert.IsTrue(partLength is > 0 and < 5000000, $"the part is cut short: {partLength} bytes");
                 }
             }
 
@@ -603,7 +603,7 @@ public sealed partial class LiveTests
             CopyProgress resumed = await CopySlowAsync();
             Assert.IsTrue(resumed.Done >= partLength, $"it continued: the first event had {resumed.Done} bytes, the part {partLength}");
             string whole = Path.Combine(target, "big.bin");
-            Assert.AreEqual(20000000, new FileInfo(whole).Length, "the whole file");
+            Assert.AreEqual(5000000, new FileInfo(whole).Length, "the whole file");
             Assert.AreEqual(RemoteRun($"sha256sum '{remote}/big.bin' | cut -d' ' -f1").Trim().ToUpperInvariant(), Sha(whole), "the bytes are the server's");
             Assert.AreEqual(0, Directory.GetFiles(target, "*.shh-part", SearchOption.AllDirectories).Length, "no part is left");
 
@@ -616,7 +616,7 @@ public sealed partial class LiveTests
             RemoteRun($"touch '{remote}/big.bin'");
             CopyProgress restarted = await CopySlowAsync();
             Assert.IsTrue(restarted.Done < cutLength, $"it started over: the first event had {restarted.Done} bytes, the part {cutLength}");
-            Assert.AreEqual(20000000, new FileInfo(whole).Length, "the whole file after a restart");
+            Assert.AreEqual(5000000, new FileInfo(whole).Length, "the whole file after a restart");
             Assert.AreEqual(RemoteRun($"sha256sum '{remote}/big.bin' | cut -d' ' -f1").Trim().ToUpperInvariant(), Sha(whole), "the bytes after a restart");
             Assert.AreEqual(0, Directory.GetFiles(target, "*.shh-part", SearchOption.AllDirectories).Length, "no part after a restart");
         }
@@ -641,7 +641,7 @@ public sealed partial class LiveTests
                     queue.Progressed += p => first.TrySetResult(p);
                     CopyReport copy = await RunCopyAsync(
                         queue,
-                        [new CopyItem(CopyDirection.ToHere, remote, new FileEntry("big.bin", FileKind.File, 20000000, DateTime.UtcNow, false), target)],
+                        [new CopyItem(CopyDirection.ToHere, remote, new FileEntry("big.bin", FileKind.File, 5000000, DateTime.UtcNow, false), target)],
                         TimeSpan.FromSeconds(120));
                     Assert.AreEqual(1, copy.Copied, copy.Summary);
                     return await first.Task.WaitAsync(TimeSpan.FromSeconds(30));
@@ -671,7 +671,7 @@ public sealed partial class LiveTests
                     };
                     var finished = new TaskCompletionSource<CopyReport>(TaskCreationOptions.RunContinuationsAsynchronously);
                     queue.Finished += r => finished.TrySetResult(r);
-                    _ = queue.Add([new CopyItem(CopyDirection.ToHere, remote, new FileEntry("big.bin", FileKind.File, 20000000, DateTime.UtcNow, false), target)]);
+                    _ = queue.Add([new CopyItem(CopyDirection.ToHere, remote, new FileEntry("big.bin", FileKind.File, 5000000, DateTime.UtcNow, false), target)]);
                     await started.Task.WaitAsync(TimeSpan.FromSeconds(30));
                     cutRelay.Drop();
                     CopyReport cut = await finished.Task.WaitAsync(TimeSpan.FromSeconds(60));
@@ -692,7 +692,7 @@ public sealed partial class LiveTests
         RequireFixture();
         await using var relay = new TcpRelay(ModernPort) { BytesPerSecond = 1024 * 1024 };
         string remote = $"/tmp/shh-files-{Guid.NewGuid():N}";
-        RemoteRun($"mkdir -p '{remote}' && head -c 20000000 /dev/zero > '{remote}/big.bin'");
+        RemoteRun($"mkdir -p '{remote}' && head -c 5000000 /dev/zero > '{remote}/big.bin'");
         string target = Path.Combine(_directory, "target");
         Directory.CreateDirectory(target);
         try
@@ -710,9 +710,12 @@ public sealed partial class LiveTests
                     queue.Progressed += _ => started.TrySetResult();
                     var finished = new TaskCompletionSource<CopyReport>(TaskCreationOptions.RunContinuationsAsynchronously);
                     queue.Finished += report => finished.TrySetResult(report);
-                    _ = queue.Add([new CopyItem(CopyDirection.ToHere, remote, new FileEntry("big.bin", FileKind.File, 20000000, DateTime.UtcNow, false), target)]);
+                    _ = queue.Add([new CopyItem(CopyDirection.ToHere, remote, new FileEntry("big.bin", FileKind.File, 5000000, DateTime.UtcNow, false), target)]);
                     await started.Task.WaitAsync(TimeSpan.FromSeconds(30));
-                    RemoteRun($"truncate -s 10000000 '{remote}/big.bin'");
+                    // Below the 5 MB it started at, so the file shrinks and the
+                    // download meets the short read its name says (round 4's
+                    // vet, V34-7: K-20's smaller file had made this grow).
+                    RemoteRun($"truncate -s 2000000 '{remote}/big.bin'");
                     CopyReport report = await finished.Task.WaitAsync(TimeSpan.FromSeconds(60));
                     Assert.AreEqual(1, report.Failed.Count, report.Summary);
                     StringAssert.Contains(report.Failed[0].Reason, "it changed during the copy");
@@ -742,7 +745,7 @@ public sealed partial class LiveTests
         string remote = $"/tmp/shh-files-{Guid.NewGuid():N}";
         RemoteRun($"mkdir -p '{remote}'");
         string local = Path.Combine(_directory, "big.bin");
-        File.WriteAllBytes(local, new byte[20000000]);
+        File.WriteAllBytes(local, new byte[5000000]);
         var continued = new ContinuedUploads();
         try
         {
@@ -758,14 +761,14 @@ public sealed partial class LiveTests
                     var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                     queue.Progressed += p =>
                     {
-                        if (p.Done >= 10_000_000)
+                        if (p.Done >= 2_000_000)
                         {
                             started.TrySetResult();
                         }
                     };
                     var finished = new TaskCompletionSource<CopyReport>(TaskCreationOptions.RunContinuationsAsynchronously);
                     queue.Finished += r => finished.TrySetResult(r);
-                    _ = queue.Add([new CopyItem(CopyDirection.ToServer, _directory, new FileEntry("big.bin", FileKind.File, 20000000, DateTime.UtcNow, false), remote)]);
+                    _ = queue.Add([new CopyItem(CopyDirection.ToServer, _directory, new FileEntry("big.bin", FileKind.File, 5000000, DateTime.UtcNow, false), remote)]);
                     await started.Task.WaitAsync(TimeSpan.FromSeconds(30));
                     relay.Drop();
                     CopyReport cut = await finished.Task.WaitAsync(TimeSpan.FromSeconds(60));
@@ -777,7 +780,7 @@ public sealed partial class LiveTests
             long partLength = long.Parse(
                 RemoteRun($"stat -c %s '{remote}/big.bin.shh-part'").Trim(),
                 System.Globalization.CultureInfo.InvariantCulture);
-            Assert.IsTrue(partLength is > 0 and < 20000000, $"the part is cut short: {partLength} bytes");
+            Assert.IsTrue(partLength is > 0 and < 5000000, $"the part is cut short: {partLength} bytes");
 
             await using var resumeRelay = new TcpRelay(ModernPort) { BytesPerSecond = 1024 * 1024 };
             string[] resumeKey = File.ReadAllText(Path.Combine(OutDirectory, "host_ed25519.pub")).Split(' ', StringSplitOptions.RemoveEmptyEntries);
@@ -793,14 +796,14 @@ public sealed partial class LiveTests
                     queue.Progressed += p => first.TrySetResult(p);
                     CopyReport copy = await RunCopyAsync(
                         queue,
-                        [new CopyItem(CopyDirection.ToServer, _directory, new FileEntry("big.bin", FileKind.File, 20000000, DateTime.UtcNow, false), remote)],
+                        [new CopyItem(CopyDirection.ToServer, _directory, new FileEntry("big.bin", FileKind.File, 5000000, DateTime.UtcNow, false), remote)],
                         TimeSpan.FromSeconds(120));
                     Assert.AreEqual(1, copy.Copied, copy.Summary);
                     CopyProgress resumed = await first.Task.WaitAsync(TimeSpan.FromSeconds(30));
                     Assert.IsTrue(resumed.Done >= partLength, $"it continued: the first event had {resumed.Done} bytes, the part {partLength}");
                     Assert.IsTrue(
-                        resumeRelay.ToUpstream < 20000000,
-                        $"only the rest of the file went up: {resumeRelay.ToUpstream} bytes for a 20,000,000-byte file after a {partLength}-byte part");
+                        resumeRelay.ToUpstream < 5000000,
+                        $"only the rest of the file went up: {resumeRelay.ToUpstream} bytes for a 5,000,000-byte file after a {partLength}-byte part");
                     Assert.AreEqual(Sha(local), RemoteRun($"sha256sum '{remote}/big.bin' | cut -d' ' -f1").Trim().ToUpperInvariant(), "the bytes are the local file's");
                     Assert.AreEqual(string.Empty, RemoteRun($"find '{remote}' -name '*.shh-part'"), "no part is left");
 
@@ -2049,17 +2052,12 @@ public sealed partial class LiveTests
                 {
                     var desk = new TestDesk(new LocalFiles(), files) { HereFolder = _directory, ServerFolder = remote };
                     var commands = new FileCommands(desk);
+                    long sentBefore = relay.ToUpstream;
                     Task run = commands.RunAsync("rm -r pack", 80, CancellationToken.None);
-                    var watch = Stopwatch.StartNew();
-                    while (watch.Elapsed < TimeSpan.FromSeconds(30))
-                    {
-                        int left = int.Parse(RemoteRun($"ls -A '{remote}/pack' | wc -l").Trim(), System.Globalization.CultureInfo.InvariantCulture);
-                        if (left <= 4980)
-                        {
-                            relay.Drop();
-                            break;
-                        }
-                    }
+                    // The drop waits for the removes the app itself has sent
+                    // (round 4's vet, V34-8).
+                    await RemovesSentAsync(relay, sentBefore, run, desk);
+                    relay.Drop();
 
                     await run.WaitAsync(TimeSpan.FromSeconds(60));
                     Assert.AreEqual("connection lost", desk.Printed.Trim(), "one line for the command");
@@ -2082,9 +2080,14 @@ public sealed partial class LiveTests
         RequireFixture();
         string remote = $"/tmp/shh-files-{Guid.NewGuid():N}";
         RemoteRun($"mkdir -p '{remote}/pack' && for i in $(seq 1 2000); do printf x > \"{remote}/pack/f$i\"; done");
+        // A paced link, so the removes cannot all be done before the stop lands
+        // (round 4's vet, V34-8).
+        await using var relay = new TcpRelay(ModernPort) { BytesPerSecond = 256 * 1024 };
         try
         {
-            (Session session, _) = await OpenShellAsync(ModernPort, KeyAuth("client_ed25519"));
+            string[] hostKey = File.ReadAllText(Path.Combine(OutDirectory, "host_ed25519.pub")).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            string knownHosts = NewKnownHostsPath($"[127.0.0.1]:{relay.Port} {hostKey[0]} {hostKey[1]}\n");
+            (Session session, _) = await OpenShellAsync(relay.Port, KeyAuth("client_ed25519"), knownHosts: knownHosts, host: "127.0.0.1");
             await using (session)
             {
                 RemoteFiles files = session.OpenFiles(out string? refusal) ?? throw new AssertFailedException(refusal ?? "no files");
@@ -2093,22 +2096,17 @@ public sealed partial class LiveTests
                     var desk = new TestDesk(new LocalFiles(), files) { HereFolder = _directory, ServerFolder = remote };
                     var commands = new FileCommands(desk);
                     using var stop = new CancellationTokenSource();
+                    long sentBefore = relay.ToUpstream;
                     Task run = commands.RunAsync("rm -r pack", 80, stop.Token);
-                    var watch = Stopwatch.StartNew();
-                    while (watch.Elapsed < TimeSpan.FromSeconds(30))
-                    {
-                        int left = int.Parse(RemoteRun($"ls -A '{remote}/pack' | wc -l").Trim(), System.Globalization.CultureInfo.InvariantCulture);
-                        if (left <= 1980)
-                        {
-                            stop.Cancel();
-                            break;
-                        }
-                    }
+                    await RemovesSentAsync(relay, sentBefore, run, desk);
+                    stop.Cancel();
 
-                    await run;
+                    await run.WaitAsync(TimeSpan.FromSeconds(60));
                     Assert.AreEqual(1, desk.Printed.Split("stopped").Length - 1, desk.Printed);
                     Assert.IsTrue(desk.ChangedCount >= 1, "the pane was read again");
-                    int remaining = int.Parse(RemoteRun($"ls -A '{remote}/pack' | wc -l").Trim(), System.Globalization.CultureInfo.InvariantCulture);
+                    string left = RemoteRun($"if [ -d '{remote}/pack' ]; then ls -A '{remote}/pack' | wc -l; else echo gone; fi").Trim();
+                    Assert.AreNotEqual("gone", left, "the pack folder is gone: the stop came after the last remove");
+                    int remaining = int.Parse(left, System.Globalization.CultureInfo.InvariantCulture);
                     Assert.IsTrue(remaining > 0, "files are left");
                 }
             }
@@ -2540,7 +2538,10 @@ public sealed partial class LiveTests
     {
         RequireFixture();
         string remote = $"/tmp/shh-files-{Guid.NewGuid():N}";
-        RemoteRun($"mkdir -p '{remote}/pack' && mkdir -p '{remote}/pack/locked' && printf x > '{remote}/pack/locked/inside.txt' && chmod 000 '{remote}/pack/locked' && printf a > '{remote}/a.txt' && printf in > '{remote}/pack/in.txt' && " +
+        // Idempotent: a folder left locked by an earlier attempt is unlocked
+        // and removed first, so the setup cannot fail on its own leftovers
+        // (vetting K-14: a failed command is said now).
+        RemoteRun($"chmod 700 '{remote}/pack/locked' 2>/dev/null; rm -rf '{remote}'; mkdir -p '{remote}/pack' && mkdir -p '{remote}/pack/locked' && printf x > '{remote}/pack/locked/inside.txt' && chmod 000 '{remote}/pack/locked' && printf a > '{remote}/a.txt' && printf in > '{remote}/pack/in.txt' && " +
             $"printf IN > '{remote}/pack/IN.txt' && printf bad > '{remote}/pack/bad:name' && ln -s in.txt '{remote}/pack/link' && " +
             $"ln -s a.txt '{remote}/to-file' && ln -s pack '{remote}/to-folder' && head -c 20000000 /dev/zero > '{remote}/big.bin'");
         try
@@ -2686,8 +2687,8 @@ public sealed partial class LiveTests
                     RemoteRun($"head -c 20000000 /dev/zero > '{remote}/big.bin'");
                     await using var relay = new TcpRelay(ModernPort) { BytesPerSecond = 1024 * 1024 };
                     string[] hostKey = File.ReadAllText(Path.Combine(OutDirectory, "host_ed25519.pub")).Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                    string knownHosts = NewKnownHostsPath($"[127.0.0.1]:{relay.Port} {hostKey[0]} {hostKey[1]}\\n");
-                    (Session relaySession, _) = await OpenShellAsync(relay.Port, KeyAuth("client_ed25519"), knownHosts: knownHosts, host: "127.0.0.1");
+                    string knownHosts = NewKnownHostsPath($"[127.0.0.1]:{relay.Port} {hostKey[0]} {hostKey[1]}\n");
+                    (Session relaySession, _) = await OpenShellAsync(relay.Port, KeyAuth("client_ed25519"), knownHosts: knownHosts, host: "127.0.0.1", ask: _ => false);
                     await using (relaySession)
                     {
                         RemoteFiles relayFiles = relaySession.OpenFiles(out string? relayRefusal) ?? throw new AssertFailedException(relayRefusal ?? "no files");
@@ -2856,17 +2857,60 @@ public sealed partial class LiveTests
     [DllImport("ole32.dll")]
     private static extern void ReleaseStgMedium(ref STGMEDIUM medium);
 
+    /// <summary>
+    /// Waits until the app, running <c>rm -r pack</c> through <paramref name="relay"/>,
+    /// has sent its first removes: the bytes it sent since <paramref name="sentBefore"/>
+    /// pass what the folder's stat and listing take (a few KB for a few
+    /// thousand names) by about 250 removes of 110 bytes each. FileCommands
+    /// has no remove count of its own, so its own traffic is the count; no
+    /// second connection polls the server (vetting K-16, round 4's vet V34-8).
+    /// </summary>
+    private static async Task RemovesSentAsync(TcpRelay relay, long sentBefore, Task run, TestDesk desk)
+    {
+        const long RemovesStarted = 32 * 1024;
+        var watch = Stopwatch.StartNew();
+        while (relay.ToUpstream - sentBefore < RemovesStarted)
+        {
+            if (run.IsCompleted)
+            {
+                throw new AssertFailedException($"rm ended before it had sent its removes ({relay.ToUpstream - sentBefore} bytes): {desk.Printed}");
+            }
+
+            if (watch.Elapsed > TimeSpan.FromSeconds(60))
+            {
+                throw new AssertFailedException($"rm sent {relay.ToUpstream - sentBefore} bytes in 60 s: {desk.Printed}");
+            }
+
+            await Task.Delay(10);
+        }
+    }
+
     private static async Task<CopyReport> RunCopyAsync(CopyQueue queue, IReadOnlyList<CopyItem> items, TimeSpan timeout) =>
         await queue.Add(items).WaitAsync(timeout);
 
     private static string Sha(string path) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path)));
 
     /// <summary>Runs one command on the fixture as <c>sshtest</c>, through a client of its own.</summary>
-    private static string RemoteRun(string command)
+    private static string RemoteRun(string command, bool mayFail = false)
     {
         using var key = new PrivateKeyFile(KeyPath("client_ed25519"));
         using var client = new SshClient(TestHost, ModernPort, PasswordUser, key);
         client.Connect();
-        return client.RunCommand(command).Execute();
+        // CreateCommand, not RunCommand: RunCommand already executes, so a
+        // further Execute ran every command twice, the first time with no limit
+        // (round 4's vet, V12-9). A command that never ends fails in 60 s
+        // instead of hanging the test (vetting K-9).
+        using SshCommand run = client.CreateCommand(command);
+        run.CommandTimeout = TimeSpan.FromSeconds(60);
+        string output = run.Execute();
+        // A command that failed is said so here, with its own error, instead of
+        // passing as an empty result a later assertion reads as "nothing there"
+        // (vetting K-14). A check that wants a failure asks for it.
+        if (!mayFail && run.ExitStatus != 0)
+        {
+            throw new AssertFailedException($"`{command}` exited {run.ExitStatus}: {run.Error.Trim()}");
+        }
+
+        return output;
     }
 }

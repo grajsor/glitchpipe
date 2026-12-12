@@ -91,6 +91,8 @@ public sealed class Benchmarks
         // Files are made once; run.sh marks the start and writes the server-side
         // time of `cat` when it is done, then waits so client CPU can be sampled.
         // On the fixture container the script runs as root, which has no sudo.
+        // Making the files on a fresh container takes longer than a fixture
+        // command's 60 s, so the seeding has its own limit (round 4's vet, V12-14).
         Sh((FixtureHost.Remote is null ? "sudo=sudo\n" : "sudo=\n") + """
             set -e
             mkdir -p /tmp/bench && chmod 1777 /tmp/bench
@@ -115,7 +117,7 @@ public sealed class Benchmarks
             EOF
             chmod 755 /tmp/bench/run.sh
             chmod 644 /tmp/bench/*.txt
-            """);
+            """, SeedLimit);
 
         // Windows OpenSSH refuses keys other users can read: use a private copy.
         work = Path.Combine(Path.GetTempPath(), "ssh-bench");
@@ -159,28 +161,80 @@ public sealed class Benchmarks
         ? new FileInfo(Path.Combine(benchUnc, file + ".txt")).Length / (1024 * 1024)
         : long.Parse(Sh($"stat -c %s /tmp/bench/{file}.txt"), CultureInfo.InvariantCulture) / (1024 * 1024);
 
-    /// <summary>A setup script on the fixture: WSL here, or the container over ssh.</summary>
-    private static string Sh(string script) => FixtureHost.Remote is null
+    /// <summary>
+    /// A setup script on the fixture: WSL here, or the container over ssh, where
+    /// it is killed after <paramref name="limit"/> (60 s unless given).
+    /// </summary>
+    private static string Sh(string script, TimeSpan? limit = null) => FixtureHost.Remote is null
         ? Wsl(script)
-        : FixtureHost.RunRemoteBashAsync(script).GetAwaiter().GetResult();
+        : FixtureHost.RunRemoteBashAsync(script, limit).GetAwaiter().GetResult();
+
+    /// <summary>The one-time seeding's limit on the container: 75 MB of text, 1 GiB and 10 000 files.</summary>
+    private static readonly TimeSpan SeedLimit = TimeSpan.FromMinutes(10);
 
     /// <summary>
     /// The content of one of run.sh's marker files once it is there. On the
     /// container one ssh command waits for it on the server, so the client is
     /// not busy polling while it is being measured.
     /// </summary>
-    private static async Task<string> WhenThereAsync(string name)
+    private static async Task<string> WhenThereAsync(string name, CancellationToken cancellation)
     {
         if (FixtureHost.Remote is not null)
         {
-            return await FixtureHost.RunRemoteBashAsync(
-                $"while [ ! -e /tmp/bench/{name} ]; do sleep 0.05; done; cat /tmp/bench/{name}").ConfigureAwait(false);
+            // Its own ssh, so a cancelled waiter can be stopped (vetting K-19).
+            // Killing the local ssh alone does not end the loop on the fixture:
+            // it has no pty and writes nothing, so it gets neither SIGHUP nor
+            // SIGPIPE. The script prints its own pid first, and a cancel kills
+            // that pid there too (round 4's vet, V12-11).
+            using Process waiter = Process.Start(FixtureHost.StartRemote("bash -s"))
+                ?? throw new InvalidOperationException("ssh did not start");
+            _ = waiter.StandardError.ReadToEndAsync(CancellationToken.None);
+            await waiter.StandardInput.WriteAsync($"echo $$; while [ ! -e /tmp/bench/{name} ]; do sleep 0.05; done; cat /tmp/bench/{name}\n").ConfigureAwait(false);
+            waiter.StandardInput.Close();
+            Task<string?> pidLine = waiter.StandardOutput.ReadLineAsync(CancellationToken.None).AsTask();
+            try
+            {
+                await waiter.WaitForExitAsync(cancellation).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                // The pid comes as soon as the remote bash runs; a waiter
+                // cancelled before its ssh connected has none to kill there.
+                string? pid = null;
+                try
+                {
+                    pid = await pidLine.WaitAsync(TimeSpan.FromSeconds(15), CancellationToken.None).ConfigureAwait(false);
+                }
+                catch (TimeoutException)
+                {
+                    // The ssh never got the script running.
+                }
+
+                if (int.TryParse(pid, NumberStyles.None, CultureInfo.InvariantCulture, out int remotePid))
+                {
+                    _ = await FixtureHost.RunRemoteBashAsync($"kill {remotePid} 2>/dev/null; true").ConfigureAwait(false);
+                }
+
+                try
+                {
+                    waiter.Kill(entireProcessTree: true);
+                }
+                catch (InvalidOperationException)
+                {
+                    // Already gone.
+                }
+
+                throw;
+            }
+
+            _ = await pidLine.ConfigureAwait(false);
+            return (await waiter.StandardOutput.ReadToEndAsync(CancellationToken.None).ConfigureAwait(false)).Trim();
         }
 
         string path = Path.Combine(benchUnc, name);
         while (!File.Exists(path))
         {
-            await Task.Delay(50).ConfigureAwait(false);
+            await Task.Delay(50, cancellation).ConfigureAwait(false);
         }
 
         return File.ReadAllText(path);
@@ -192,50 +246,86 @@ public sealed class Benchmarks
     /// </summary>
     private static async Task<Run> MeasureAsync(string label, Func<IReadOnlyList<Process>> clients, Func<Process, string>? kind = null)
     {
-        kind ??= p => p.ProcessName;
-        Task<string> start = WhenThereAsync($"{label}-{RunId}.start");
-        Task<string> time = WhenThereAsync($"{label}-{RunId}.time");
-        var watch = Stopwatch.StartNew();
-        while (!start.IsCompleted)
+        // A waiter that is still running when a measurement fails is
+        // cancelled (and its ssh killed), not left on the fixture (vetting K-19).
+        using var waiters = new CancellationTokenSource();
+        Task<string>? start = null;
+        Task<string>? time = null;
+        try
         {
-            Assert.IsTrue(watch.Elapsed < TimeSpan.FromSeconds(60), $"{label}: run.sh never started");
-            await Task.Delay(50);
-        }
-
-        // Per process: CPU at the start, and the kind it is reported under.
-        var before = new Dictionary<int, (string Kind, double Cpu)>();
-        foreach (Process p in clients())
-        {
-            before[p.Id] = (kind(p), Cpu([p]));
-        }
-
-        double peak = 0;
-        var peakByKind = new Dictionary<string, double>();
-        watch.Restart();
-        while (!time.IsCompleted)
-        {
-            Assert.IsTrue(watch.Elapsed < TimeSpan.FromMinutes(10), $"{label}: did not finish in 10 minutes");
-            IReadOnlyList<Process> now = clients();
-            peak = Math.Max(peak, WorkingSetMb(now));
-            foreach (IGrouping<string, Process> group in now.GroupBy(p => before.TryGetValue(p.Id, out var b) ? b.Kind : kind(p)))
+            kind ??= p => p.ProcessName;
+            start = WhenThereAsync($"{label}-{RunId}.start", waiters.Token);
+            time = WhenThereAsync($"{label}-{RunId}.time", waiters.Token);
+            var watch = Stopwatch.StartNew();
+            while (!start.IsCompleted)
             {
-                peakByKind[group.Key] = Math.Max(peakByKind.GetValueOrDefault(group.Key), WorkingSetMb(group));
+                Assert.IsTrue(watch.Elapsed < TimeSpan.FromSeconds(60), $"{label}: run.sh never started");
+                await Task.Delay(50);
             }
 
-            await Task.Delay(200);
-        }
+            // Per process: CPU at the start, and the kind it is reported under.
+            var before = new Dictionary<int, (string Kind, double Cpu)>();
+            foreach (Process p in clients())
+            {
+                before[p.Id] = (kind(p), Cpu([p]));
+            }
 
-        var cpuByKind = new Dictionary<string, double>();
-        foreach (Process p in clients())
+            double peak = 0;
+            var peakByKind = new Dictionary<string, double>();
+            watch.Restart();
+            while (!time.IsCompleted)
+            {
+                Assert.IsTrue(watch.Elapsed < TimeSpan.FromMinutes(10), $"{label}: did not finish in 10 minutes");
+                IReadOnlyList<Process> now = clients();
+                peak = Math.Max(peak, WorkingSetMb(now));
+                foreach (IGrouping<string, Process> group in now.GroupBy(p => before.TryGetValue(p.Id, out var b) ? b.Kind : kind(p)))
+                {
+                    peakByKind[group.Key] = Math.Max(peakByKind.GetValueOrDefault(group.Key), WorkingSetMb(group));
+                }
+
+                await Task.Delay(200);
+            }
+
+            var cpuByKind = new Dictionary<string, double>();
+            foreach (Process p in clients())
+            {
+                (string k, double atStart) = before.TryGetValue(p.Id, out var b) ? b : (kind(p), 0);
+                cpuByKind[k] = cpuByKind.GetValueOrDefault(k) + Cpu([p]) - atStart;
+            }
+
+            double seconds = double.Parse((await time).Trim(), CultureInfo.InvariantCulture);
+            var byKind = cpuByKind.Keys.Union(peakByKind.Keys)
+                .ToDictionary(k => k, k => (cpuByKind.GetValueOrDefault(k), peakByKind.GetValueOrDefault(k)));
+            return new Run(seconds, cpuByKind.Values.Sum(), peak, byKind);
+        }
+        finally
         {
-            (string k, double atStart) = before.TryGetValue(p.Id, out var b) ? b : (kind(p), 0);
-            cpuByKind[k] = cpuByKind.GetValueOrDefault(k) + Cpu([p]) - atStart;
+            waiters.Cancel();
+
+            // A cancelled waiter has stopped its loop on the fixture before the
+            // measurement's own failure goes on (round 4's vet, V12-11).
+            await StoppedAsync(start).ConfigureAwait(false);
+            await StoppedAsync(time).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Waits for a cancelled <see cref="WhenThereAsync"/>, which kills its fixture loop; its own failure is not the test's.</summary>
+    private static async Task StoppedAsync(Task? waiter)
+    {
+        if (waiter is null)
+        {
+            return;
         }
 
-        double seconds = double.Parse((await time).Trim(), CultureInfo.InvariantCulture);
-        var byKind = cpuByKind.Keys.Union(peakByKind.Keys)
-            .ToDictionary(k => k, k => (cpuByKind.GetValueOrDefault(k), peakByKind.GetValueOrDefault(k)));
-        return new Run(seconds, cpuByKind.Values.Sum(), peak, byKind);
+        try
+        {
+            await waiter.WaitAsync(TimeSpan.FromSeconds(90)).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or TimeoutException or InvalidOperationException)
+        {
+            // Cancelled, or the kill could not be sent: the measurement's own
+            // result or failure is what the test reports.
+        }
     }
 
     private static double Cpu(IEnumerable<Process> processes) => processes.Sum(p =>
@@ -1097,7 +1187,13 @@ public sealed class Benchmarks
 
         string knownHosts = Path.Combine(work, "copy_known_hosts");
 
-        File.WriteAllText(knownHosts, Keyscan(host));
+        // The fixture's own host key, for the address and port sftp.exe dials:
+        // ssh-keyscan alone left the container's line out, and sftp.exe refused
+        // its key (the two new items, Task 2).
+        string fixtureKey = Path.Combine(outDir, "host_ed25519.pub");
+        File.WriteAllText(knownHosts, File.Exists(fixtureKey)
+            ? $"[{host}]:2222 {string.Join(' ', File.ReadAllText(fixtureKey).Trim().Split(' ')[..2])}\n"
+            : Keyscan(host));
 
         static string Keyscan(string name)
         {
@@ -1125,8 +1221,8 @@ public sealed class Benchmarks
         string localBig = Path.Combine(localRoot, "one.bin");
         string localMany = Path.Combine(localRoot, "many");
         Directory.CreateDirectory(localRoot);
-        Sh($"mkdir -p {remoteRoot}/many {remoteRoot}/into && chmod 777 {remoteRoot}/into && ([ -s {remoteRoot}/one.bin ] || head -c 1073741824 /dev/urandom > {remoteRoot}/one.bin)");
-        Sh($"if [ ! -d {remoteRoot}/many/seed ]; then mkdir -p {remoteRoot}/many/seed; for i in $(seq -w 1 10000); do head -c 4096 /dev/urandom > {remoteRoot}/many/f$i.bin; done; touch {remoteRoot}/many/seed; fi");
+        Sh($"mkdir -p {remoteRoot}/many {remoteRoot}/into && chmod 777 {remoteRoot}/into && ([ -s {remoteRoot}/one.bin ] || head -c 1073741824 /dev/urandom > {remoteRoot}/one.bin)", SeedLimit);
+        Sh($"if [ ! -d {remoteRoot}/many/seed ]; then mkdir -p {remoteRoot}/many/seed; for i in $(seq -w 1 10000); do head -c 4096 /dev/urandom > {remoteRoot}/many/f$i.bin; done; touch {remoteRoot}/many/seed; fi", SeedLimit);
 
         if (!File.Exists(localBig))
         {

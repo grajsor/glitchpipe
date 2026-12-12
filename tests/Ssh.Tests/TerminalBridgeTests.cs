@@ -323,11 +323,29 @@ public sealed class TerminalBridgeTests
 
         Task output = Task.Run(() => bridge.Output("chunk"u8));
         Assert.IsTrue(inChunk.Wait(TimeSpan.FromSeconds(5)), "the chunk is being shown");
-        Task reset = Task.Run(bridge.Reset);
-        Assert.IsFalse(reset.Wait(TimeSpan.FromMilliseconds(200)), "Reset waits for the chunk to finish");
+        // Reset on a dedicated thread whose start is observable: the wait is
+        // about Reset's own hand-off, not about the pool (vetting M-11).
+        var resetStarted = new ManualResetEventSlim();
+        Exception? resetError = null;
+        var resetter = new Thread(() =>
+        {
+            try
+            {
+                resetStarted.Set();
+                bridge.Reset();
+            }
+            catch (Exception ex)
+            {
+                resetError = ex;
+            }
+        });
+        resetter.Start();
+        Assert.IsTrue(resetStarted.Wait(TimeSpan.FromSeconds(5)), "Reset starts");
+        Assert.IsFalse(resetter.Join(TimeSpan.FromMilliseconds(200)), "Reset waits for the chunk to finish");
         release.Set();
         Assert.IsTrue(output.Wait(TimeSpan.FromSeconds(5)));
-        Assert.IsTrue(reset.Wait(TimeSpan.FromSeconds(5)));
+        Assert.IsTrue(resetter.Join(TimeSpan.FromSeconds(5)), "Reset finishes after the chunk");
+        Assert.IsNull(resetError);
 
         string all = string.Concat(shown);
         Assert.AreEqual("chunk\u001bc\u001b[3J", all, "the whole chunk, then one reset");
@@ -343,13 +361,13 @@ public sealed class TerminalBridgeTests
         byte[] chunk = new byte[64 * 1024];
         chunk.AsSpan().Fill((byte)'x');
         long input = 16L * 1024 * 1024;
-        long before = GC.GetTotalAllocatedBytes(precise: true);
+        long before = GC.GetAllocatedBytesForCurrentThread();
         for (int i = 0; i < input / chunk.Length; i++)
         {
             bridge.Output(chunk);
         }
 
-        long allocated = GC.GetTotalAllocatedBytes(precise: true) - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         double ratio = allocated / (double)input;
         TestContext.WriteLine($"allocated {allocated / (1024.0 * 1024):0.0} MB for {input / (1024 * 1024)} MB: {ratio:0.00}×");
         Assert.IsTrue(ratio < 2.5, $"output allocated {ratio:0.00}× the input");

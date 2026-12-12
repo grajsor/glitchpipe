@@ -118,7 +118,9 @@ public sealed class SessionValidationTests
         var session = new Session();
         try
         {
-            await Assert.ThrowsExactlyAsync<SshConnectException>(async () =>
+            // The exact message, not only the type: another refusal would pass
+            // a type-only check (vetting M-20).
+            SshConnectException refusal = await Assert.ThrowsExactlyAsync<SshConnectException>(async () =>
                 await session.ConnectAsync(
                     "user@127.0.0.1:1",
                     new AuthRequest { Kind = AuthKind.Password, Password = "unused" },
@@ -127,6 +129,7 @@ public sealed class SessionValidationTests
                     knownHosts,
                     _ => true,
                     terminal: "vt100"));
+            Assert.AreEqual("terminal type must be xterm-256color, xterm-direct or xterm", refusal.Message);
         }
         finally
         {

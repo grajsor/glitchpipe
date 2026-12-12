@@ -27,7 +27,30 @@ public sealed partial class LiveTests
     private const int KerberosPort = 2225;
     private const int RdpPort = 3390;
 
-    private static readonly Lazy<bool> FixtureUp = new(() => PortIsOpen(TestHost, ModernPort));
+    private static readonly Lazy<bool> FixtureUp = new(() => Probe(ModernPort));
+
+    /// <summary>
+    /// Whether the fixture answers. Three probes, 2 s apart: one miss used to
+    /// turn every live test Inconclusive, and the gate stayed green (vetting
+    /// K-3).
+    /// </summary>
+    private static bool Probe(int port)
+    {
+        for (int attempt = 1; ; attempt++)
+        {
+            if (PortIsOpen(TestHost, port))
+            {
+                return true;
+            }
+
+            if (attempt == 3)
+            {
+                return false;
+            }
+
+            Thread.Sleep(2000);
+        }
+    }
 
     private string _directory = string.Empty;
 
@@ -88,6 +111,14 @@ public sealed partial class LiveTests
     {
         if (!FixtureUp.Value)
         {
+            // The run promised the fixture (build.ps1 set SSH_FIXTURE_UP=1): a
+            // fixture that does not answer is a failed test, not a skipped one
+            // (vetting K-3).
+            if (Environment.GetEnvironmentVariable("SSH_FIXTURE_UP") == "1")
+            {
+                Assert.Fail(DownMessage(ModernPort));
+            }
+
             Assert.Inconclusive(DownMessage(ModernPort));
         }
     }
@@ -239,24 +270,76 @@ public sealed partial class LiveTests
         (Session fresh, _) = await OpenShellAsync(ModernPort, PasswordAuth());
         try
         {
+            // The window is bracketed on this connection only: two global
+            // requests with names no other connection sends, one before the
+            // refusal and one after it. Its sshd child logs what it handles in
+            // order, so a channel the refusal opened is logged between the two,
+            // and the end mark in the log means the lines before it are there
+            // (vetting K-15; round 4's vet, V34-6). Another connection's lines
+            // on this shared log can only fall in the milliseconds between them.
+            string startMark = $"shh-k15-start-{Guid.NewGuid():N}";
+            string endMark = $"shh-k15-end-{Guid.NewGuid():N}";
             int logOffset = FixtureHost.ReadLog("modern.log").Length;
+            SendLogMarker(fresh, startMark);
             SetSharedUsers(fresh, 0);
             Session? refused = fresh.OpenSharedShell(120, 40, out string? gone);
             Assert.IsNull(refused, $"a shell opens after the last user left: {gone}");
             Assert.AreEqual("the connection is gone", gone, "the refusal");
-            // A negative window: a shell wrongly opened would reach the
-            // server's DEBUG1 log, which lags the call that opened it.
-            await Task.Delay(250);
-            string tail = FixtureHost.ReadLog("modern.log")[logOffset..];
+            SendLogMarker(fresh, endMark);
+
+            string window = FixtureHost.ReadLog("modern.log")[logOffset..];
+            var wait = Stopwatch.StartNew();
+            while (!window.Contains(endMark, StringComparison.Ordinal) && wait.Elapsed < TimeSpan.FromSeconds(10))
+            {
+                await Task.Delay(50);
+                window = FixtureHost.ReadLog("modern.log")[logOffset..];
+            }
+
+            int start = window.IndexOf(startMark, StringComparison.Ordinal);
+            int end = window.IndexOf(endMark, StringComparison.Ordinal);
+            Assert.IsTrue(end >= 0, "the connection's end mark reached the log:\n" + window);
+            Assert.IsTrue(start >= 0 && start < end, "the connection's start mark is logged before its end mark:\n" + window);
+            string between = window[start..end];
+
+            // Any session channel, a shell or not, logs these two lines.
             Assert.IsFalse(
-                tail.Contains("session 1: link with channel 1", StringComparison.Ordinal),
-                "the server opened a second session channel:\n" + tail);
+                between.Contains("server_input_channel_open: ctype session", StringComparison.Ordinal) ||
+                between.Contains("session_new: session", StringComparison.Ordinal),
+                "the server opened a session channel on the refused connection:\n" + between);
         }
         finally
         {
             SetSharedUsers(fresh, 1);
             await fresh.DisposeAsync();
         }
+    }
+
+    /// <summary>
+    /// Sends an SSH global request named <paramref name="name"/>, wanting no
+    /// reply, on the session's own connection. sshd logs it at DEBUG1 as
+    /// "server_input_global_request: rtype NAME want_reply 0" in the order that
+    /// connection's messages came, so a unique name marks a place in the shared
+    /// log that belongs to this connection alone (round 4's vet, V34-6).
+    /// SSH.NET has no public call for it; its own message type is used.
+    /// </summary>
+    private static void SendLogMarker(Session session, string name)
+    {
+        object client = typeof(Session)
+            .GetField("_client", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .GetValue(session) ?? throw new AssertFailedException("the session has no connection");
+        object transport = typeof(Renci.SshNet.BaseClient)
+            .GetProperty("Session", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .GetValue(client) ?? throw new AssertFailedException("the connection has no transport");
+        object request = Activator.CreateInstance(
+            typeof(Renci.SshNet.Messages.Connection.GlobalRequestMessage),
+            BindingFlags.NonPublic | BindingFlags.Instance,
+            binder: null,
+            args: [Encoding.ASCII.GetBytes(name), false],
+            culture: CultureInfo.InvariantCulture)!;
+        typeof(Renci.SshNet.BaseClient).Assembly
+            .GetType("Renci.SshNet.ISession", throwOnError: true)!
+            .GetMethod("SendMessage")!
+            .Invoke(transport, [request]);
     }
 
     /// <summary>
@@ -278,34 +361,51 @@ public sealed partial class LiveTests
     public async Task A_dropped_connection_closes_every_shell_on_it()
     {
         RequireFixture();
-        (Session first, _) = await OpenShellAsync(ModernPort, PasswordAuth());
+        (Session first, ShellCapture firstOutput) = await OpenShellAsync(ModernPort, PasswordAuth());
         Session? second = first.OpenSharedShell(120, 40, out string? refusal);
         Assert.IsNotNull(second, refusal);
         second.StartSharedShell();
-        try
-        {
-            var firstClosed = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-            var secondClosed = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-            first.Closed += reason => firstClosed.TrySetResult(reason);
-            second.Closed += reason => secondClosed.TrySetResult(reason);
-            _ = FixtureHost.Run("ssh_kill.sh");
 
-            Task both = Task.WhenAll(firstClosed.Task, secondClosed.Task);
+        // A connection of this test's own, beside the one the kill is for
+        // (vetting K-1): the kill names its port, so this one must survive it.
+        (Session bystander, ShellCapture bystanderOutput) = await OpenShellAsync(ModernPort, PasswordAuth());
+        await using (bystander)
+        {
             try
             {
-                await both.WaitAsync(TimeSpan.FromSeconds(15));
+                var firstClosed = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+                var secondClosed = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+                first.Closed += reason => firstClosed.TrySetResult(reason);
+                second.Closed += reason => secondClosed.TrySetResult(reason);
+
+                // The connection's own client port, from the shell that runs on it.
+                await WriteAsync(first, SharedProbe);
+                string clientPort = await EchoedNumberAsync(firstOutput, "port");
+                _ = FixtureHost.Run("ssh_kill.sh", clientPort);
+
+                Task both = Task.WhenAll(firstClosed.Task, secondClosed.Task);
+                try
+                {
+                    await both.WaitAsync(TimeSpan.FromSeconds(15));
+                }
+                catch (TimeoutException)
+                {
+                    Assert.Fail("both shells closed");
+                }
+                StringAssert.Contains(firstClosed.Task.Result, "connection", "the first's reason");
+                StringAssert.Contains(secondClosed.Task.Result, "connection", "the second's reason");
             }
-            catch (TimeoutException)
+            finally
             {
-                Assert.Fail("both shells closed");
+                await second.DisposeAsync();
+                await first.DisposeAsync();
             }
-            StringAssert.Contains(firstClosed.Task.Result, "connection", "the first's reason");
-            StringAssert.Contains(secondClosed.Task.Result, "connection", "the second's reason");
-        }
-        finally
-        {
-            await second.DisposeAsync();
-            await first.DisposeAsync();
+
+            // After the kill and its checks: the other connection is untouched.
+            await WriteAsync(bystander, "echo bystander-$((3+3))\r");
+            Assert.IsTrue(
+                await bystanderOutput.WaitForAsync("bystander-6", TimeSpan.FromSeconds(10)),
+                "the kill is scoped to this test's connection:\n" + bystanderOutput.Text);
         }
     }
 
@@ -2301,8 +2401,15 @@ public sealed partial class LiveTests
 
     private static void RequireKerberosFixture()
     {
-        if (!PortIsOpen(TestHost, KerberosPort))
+        if (!Probe(KerberosPort))
         {
+            // As RequireFixture: a promised fixture that is not there fails
+            // (vetting K-3).
+            if (Environment.GetEnvironmentVariable("SSH_FIXTURE_UP") == "1")
+            {
+                Assert.Fail(DownMessage(KerberosPort));
+            }
+
             Assert.Inconclusive(DownMessage(KerberosPort));
         }
     }
@@ -2530,11 +2637,32 @@ public sealed partial class LiveTests
         Assert.IsNotNull(error);
         Assert.AreEqual("no common key exchange: server offers only diffie-hellman-group14-sha1", error.Message);
 
-        await Task.Delay(150);
-        string after = FixtureHost.ReadLog("legacy.log");
-        string appended = after.Length >= before.Length ? after[before.Length..] : after;
-        Assert.IsFalse(appended.Contains("userauth", StringComparison.OrdinalIgnoreCase), appended);
-        Assert.IsFalse(appended.Contains("Accepted", StringComparison.Ordinal), appended);
+        // The server's own kex failure is the end of this connection in its
+        // log: sshd logs it and drops the connection, so anything it logged
+        // about authentication would be before it. Wait for that line, not a
+        // fixed 150 ms (vetting K-15; round 4's vet, V34-12). SSH.NET sends its
+        // KEXINIT before it reads the server's, so the server always gets one
+        // to refuse.
+        const string KexRefused = "no matching key exchange method found";
+        string appended = string.Empty;
+        var wait = Stopwatch.StartNew();
+        while (wait.Elapsed < TimeSpan.FromSeconds(10))
+        {
+            string after = FixtureHost.ReadLog("legacy.log");
+            appended = after.Length >= before.Length ? after[before.Length..] : after;
+            if (appended.Contains(KexRefused, StringComparison.Ordinal))
+            {
+                break;
+            }
+
+            await Task.Delay(50);
+        }
+
+        int refusedAt = appended.IndexOf(KexRefused, StringComparison.Ordinal);
+        Assert.IsTrue(refusedAt >= 0, "the server logged its kex refusal:\n" + appended);
+        string upToRefusal = appended[..refusedAt];
+        Assert.IsFalse(upToRefusal.Contains("userauth", StringComparison.OrdinalIgnoreCase), upToRefusal);
+        Assert.IsFalse(upToRefusal.Contains("Accepted", StringComparison.Ordinal), upToRefusal);
     }
 
     [TestMethod]

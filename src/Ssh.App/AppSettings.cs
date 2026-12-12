@@ -211,6 +211,23 @@ public sealed record AppSettings
 
     public static AppSettings Current { get; private set; } = new();
 
+    /// <summary>
+    /// Puts the in-memory settings back to the defaults without touching disk:
+    /// a test's cleanup must not read — or write a .bad copy of — the user's
+    /// real %APPDATA%\ssh\settings.json (vetting M-15). It also clears the
+    /// unreadable-file flag a test may leave, so a later Save is not refused,
+    /// and does so under the write lock Save and Update take.
+    /// </summary>
+    internal static void ResetForTests()
+    {
+        lock (WriteGate)
+        {
+            _readFailed = false;
+            Current = new AppSettings();
+            LoadNotice = null;
+        }
+    }
+
     public static string FilePath =>
         Environment.GetEnvironmentVariable("SSH_SETTINGS") is { Length: > 0 } path
             ? path

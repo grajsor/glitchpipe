@@ -49,10 +49,7 @@ public sealed partial class AcceptanceTests
             await OpenFilesTabAsync(app);
             Assert.AreEqual(before, app.SshConnects(2222), "the file tab made no second connection");
 
-            app.SetValue("RemotePath", folder);
-            app.Get("RemotePath").SetFocus();
-            await app.KeyAsync(0x0D);
-            await AppDriver.WaitAsync(() => app.Value("RemotePath") == folder, Short, "the typed folder");
+            await NavigateAsync(app, "RemotePath", folder, "one.txt");
             await AppDriver.WaitAsync(
                 () => app.AllText().Contains("one.txt", StringComparison.Ordinal) && app.AllText().Contains("two.txt", StringComparison.Ordinal),
                 Short,
@@ -82,10 +79,8 @@ public sealed partial class AcceptanceTests
             app.ConfirmYes();
             await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "the terminal tab closes");
 
-            app.SetValue("RemotePath", folder + "/sub");
-            app.Get("RemotePath").SetFocus();
-            await app.KeyAsync(0x0D);
-            await AppDriver.WaitAsync(() => app.Value("RemotePath") == folder + "/sub", Short, "the server's pane still opens a folder");
+            // The server's pane still opens a folder.
+            await NavigateAsync(app, "RemotePath", folder + "/sub", "back.txt");
 
             await app.ClosePillAsync(0);
             await AppDriver.WaitAsync(() => app.Pills().Length == 0, Short, "the file tab closes");
@@ -166,14 +161,8 @@ public sealed partial class AcceptanceTests
         try
         {
             await OpenFilesTabAsync(app);
-            app.SetValue("LocalPath", local);
-            app.Get("LocalPath").SetFocus();
-            await app.KeyAsync(0x0D);
-            await AppDriver.WaitAsync(() => app.Value("LocalPath") == local, Short, "the local folder");
-            app.SetValue("RemotePath", remote);
-            app.Get("RemotePath").SetFocus();
-            await app.KeyAsync(0x0D);
-            await AppDriver.WaitAsync(() => app.Value("RemotePath") == remote, Short, "the server's folder");
+            await NavigateAsync(app, "LocalPath", local); // empty: its rows are the old folder's, changed
+            await NavigateAsync(app, "RemotePath", remote, "big.bin");
 
             Term console = await app.FilesTerminalAsync();
             console.Element.SetFocus();
@@ -284,14 +273,8 @@ public sealed partial class AcceptanceTests
         try
         {
             await OpenFilesTabAsync(app);
-            app.SetValue("LocalPath", local);
-            app.Get("LocalPath").SetFocus();
-            await app.KeyAsync(0x0D);
-            await AppDriver.WaitAsync(() => app.Value("LocalPath") == local, Short, "the local folder");
-            app.SetValue("RemotePath", remote);
-            app.Get("RemotePath").SetFocus();
-            await app.KeyAsync(0x0D);
-            await AppDriver.WaitAsync(() => app.Value("RemotePath") == remote, Short, "the server's folder");
+            await NavigateAsync(app, "LocalPath", local, "down.txt");
+            await NavigateAsync(app, "RemotePath", remote, "up.txt");
 
             Term console = await app.FilesTerminalAsync();
             console.Element.SetFocus();
@@ -326,7 +309,7 @@ public sealed partial class AcceptanceTests
             using (var ssh = new SshClient(FixtureHost.Address, 2222, "sshtest", key))
             {
                 ssh.Connect();
-                string listing = ssh.RunCommand($"ls -A '{remote}/sub'").Execute();
+                string listing = ServerRun(ssh, $"ls -A '{remote}/sub'");
                 Assert.IsTrue(listing.Contains("down.txt", StringComparison.Ordinal), $"the server's sub: {listing}; pane='{app.Value("RemotePath")}'");
             }
 
@@ -401,10 +384,7 @@ public sealed partial class AcceptanceTests
         try
         {
             await OpenFilesTabAsync(app);
-            app.SetValue("RemotePath", remote);
-            app.Get("RemotePath").SetFocus();
-            await app.KeyAsync(0x0D);
-            await AppDriver.WaitAsync(() => app.Value("RemotePath") == remote, Short, "the server's folder");
+            await NavigateAsync(app, "RemotePath", remote, "up.txt");
 
             Term console = await app.FilesTerminalAsync();
             console.Element.SetFocus();
@@ -427,11 +407,26 @@ public sealed partial class AcceptanceTests
             await app.ChordAsync(0x28, ctrl: true, until: () => console.Element.Current.HasKeyboardFocus);
             await AppDriver.WaitAsync(() => console.Element.Current.HasKeyboardFocus, Short, "Ctrl+Down comes back");
 
+            // The prompt is on screen since cd ..: the wait is for the one drawn
+            // after pwd's answer. Enter draws a prompt for a moment before the
+            // command runs, so the line above the last prompt must be an answer,
+            // not the entered line (vetting L-14 b, V34-4).
+            string prompt = $"{remote}>";
+            int promptsBefore = Occurrences(console.Text(), prompt);
+            int refusedBefore = Occurrences(console.Text(), "no such command");
+            bool Answered()
+            {
+                string text = console.Text();
+                string[] lines = [.. text.Split('\n').Select(line => line.TrimEnd()).Where(line => line.Length > 0)];
+                int last = Array.FindLastIndex(lines, line => line.Contains(prompt, StringComparison.Ordinal));
+                return Occurrences(text, prompt) > promptsBefore && last > 0 && !lines[last - 1].Contains(prompt, StringComparison.Ordinal);
+            }
+
             await console.TypeAsync("zzz");
             await app.ChordAsync(0x43, ctrl: true);
             await console.TypeAsync("pwd\r");
-            await console.WaitForAsync($"{remote}>", TimeSpan.FromSeconds(10));
-            Assert.IsFalse(console.Text().Contains("no such command", StringComparison.Ordinal), "Ctrl+C dropped the typed line");
+            await AppDriver.WaitAsync(Answered, TimeSpan.FromSeconds(10), "the prompt after the line typed after Ctrl+C");
+            Assert.AreEqual(refusedBefore, Occurrences(console.Text(), "no such command"), "Ctrl+C dropped the typed line");
         }
         finally
         {
@@ -489,17 +484,12 @@ public sealed partial class AcceptanceTests
         {
             await page.RunAsync($"mkdir -p '{remote}/big' && cd '{remote}/big' && seq -w 1 20000 | sed s/^/f/ | xargs touch; cd");
             await OpenFilesTabAsync(app);
-            app.SetValue("RemotePath", remote);
-            app.Get("RemotePath").SetFocus();
-            await app.KeyAsync(0x0D);
-            await AppDriver.WaitAsync(() => app.Value("RemotePath") == remote, Short, "the server's folder");
+            await NavigateAsync(app, "RemotePath", remote, "big/");
 
             // 1. A reload does not stop a folder that is opening: the folder on its way is read fresh.
-            app.SetValue("RemotePath", $"{remote}/big");
-            app.Get("RemotePath").SetFocus();
-            await app.KeyAsync(0x0D);
+            // Ctrl+R must come while big opens, so no wait for its listing here; f00001 is that wait.
+            await NavigateAsync(app, "RemotePath", $"{remote}/big", listed: false);
             await app.ChordAsync(0x52, ctrl: true);
-            await AppDriver.WaitAsync(() => app.Value("RemotePath") == $"{remote}/big", TimeSpan.FromSeconds(30), "the typed folder");
             await AppDriver.WaitAsync(() => HasRow(app, "RemoteFiles", "f00001"), TimeSpan.FromSeconds(30), "its first file");
 
             // 2. A reload with all 20,000 rows selected keeps them and keeps the app
@@ -507,7 +497,7 @@ public sealed partial class AcceptanceTests
             app.Get("RemoteFiles").SetFocus();
             await app.ChordAsync(0x41, ctrl: true);
             await AppDriver.WaitAsync(() => app.Text("StatusLine").Contains("20000 selected", StringComparison.Ordinal), TimeSpan.FromSeconds(30), "every file selected");
-            ssh.RunCommand($"touch '{remote}/big/0new'").Execute();
+            _ = ServerRun(ssh, $"touch '{remote}/big/0new'");
             await app.ChordAsync(0x52, ctrl: true);
             var slowestReload = TimeSpan.Zero;
             await AppDriver.WaitAsync(
@@ -525,7 +515,7 @@ public sealed partial class AcceptanceTests
                 "the reload's new file");
             Assert.IsLessThan(TimeSpan.FromSeconds(1), slowestReload, $"no answer during the reload took more than 1 s (slowest {slowestReload.TotalMilliseconds:F0} ms)");
             StringAssert.Contains(app.Text("StatusLine"), "20000 selected", "the reload kept the selection, and the new file is not in it");
-            ssh.RunCommand($"rm '{remote}/big/0new'").Execute();
+            _ = ServerRun(ssh, $"rm '{remote}/big/0new'");
 
             // 3. A long listing does not freeze the app: every question is answered within a second.
             Term console = await app.FilesTerminalAsync();
@@ -568,7 +558,7 @@ public sealed partial class AcceptanceTests
         finally
         {
             // The terminal may be busy with the rm, so the test removes the folder itself.
-            ssh.RunCommand($"rm -rf '{remote}'").Execute();
+            _ = ServerRun(ssh, $"rm -rf '{remote}'");
         }
     }
 
@@ -582,7 +572,18 @@ public sealed partial class AcceptanceTests
 
     /// <summary>How many of the folder's 20,000 names are left, counted on the server.</summary>
     private static int Left(SshClient ssh, string folder) =>
-        int.Parse(ssh.RunCommand($"ls -A '{folder}' 2>/dev/null | wc -l").Execute().Trim(), System.Globalization.CultureInfo.InvariantCulture);
+        int.Parse(ServerRun(ssh, $"ls -A '{folder}' 2>/dev/null | wc -l").Trim(), System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// Runs a command on the server once and returns its output. RunCommand
+    /// already runs what it makes, so a further Execute ran each command twice
+    /// (vetting V12-9).
+    /// </summary>
+    private static string ServerRun(SshClient ssh, string command)
+    {
+        using SshCommand run = ssh.CreateCommand(command);
+        return run.Execute();
+    }
 
     [TestMethod]
     public async Task The_file_panes_line_up()
@@ -747,11 +748,7 @@ public sealed partial class AcceptanceTests
         await page.RunAsync($"mkdir -p '{folder}' && printf before > '{folder}/{name}' && printf 'echo hi' > '{folder}/run.bat' && printf 'cre%s\n' ated");
         await page.WaitForAsync("created", TimeSpan.FromSeconds(10));
         await OpenFilesTabAsync(app);
-        app.SetValue("RemotePath", folder);
-        app.Get("RemotePath").SetFocus();
-        await app.KeyAsync(0x0D);
-        await AppDriver.WaitAsync(() => app.Value("RemotePath") == folder, Short, "the server's folder");
-        await AppDriver.WaitAsync(() => HasRow(app, "RemoteFiles", name), TimeSpan.FromSeconds(15), "the new file in the pane");
+        await NavigateAsync(app, "RemotePath", folder, name);
         SelectRow(app, "RemoteFiles", name);
         await app.KeyAsync(0x73); // F4
         await AppDriver.WaitAsync(() => File.Exists(opened) && File.ReadAllText(opened).Length > 0, Short, "the editor opens");
@@ -825,20 +822,18 @@ public sealed partial class AcceptanceTests
         try
         {
             await OpenFilesTabAsync(app);
-            app.SetValue("LocalPath", local);
-            app.Get("LocalPath").SetFocus();
-            await app.KeyAsync(0x0D);
-            await AppDriver.WaitAsync(() => app.Value("LocalPath") == local, Short, "the local folder");
-            app.SetValue("RemotePath", remote);
-            app.Get("RemotePath").SetFocus();
-            await app.KeyAsync(0x0D);
-            await AppDriver.WaitAsync(() => app.Value("RemotePath") == remote, Short, "the server's folder");
+            await NavigateAsync(app, "LocalPath", local, "down.txt");
+            await NavigateAsync(app, "RemotePath", remote, "up.txt");
 
             SelectRow(app, "RemoteFiles", "up.txt");
             await app.KeyAsync(0x74); // VK_F5
             await AppDriver.WaitAsync(() => app.Text("FilesProgress") == "1 copied", TimeSpan.FromSeconds(30), "the copy here");
             Assert.AreEqual("up-copy", File.ReadAllText(Path.Combine(local, "up.txt")), "the bytes on this PC");
-            Assert.IsNotNull(Row(app, "LocalFiles", "up.txt"), "the local list shows it");
+            // The positive control: the row the copy added is listed. Then a
+            // negative window, as "not selected" holds before anything settles
+            // (vetting L-21, V56-6).
+            await WaitRowAsync(app, "LocalFiles", "up.txt");
+            await AppDriver.PauseAsync(300); // A negative window: a selection the copy's listing would make has landed by now.
             Assert.IsFalse(IsSelected(app, "LocalFiles", "up.txt"), "the copied file is not selected here");
 
             await app.KeyAsync(0x09); // Tab to this PC
@@ -966,21 +961,17 @@ public sealed partial class AcceptanceTests
         try
         {
             await OpenFilesTabAsync(app);
-            app.SetValue("LocalPath", local);
-            app.Get("LocalPath").SetFocus();
-            await app.KeyAsync(0x0D);
-            await AppDriver.WaitAsync(() => app.Value("LocalPath") == local, Short, "the local folder");
-            app.SetValue("RemotePath", remote);
-            app.Get("RemotePath").SetFocus();
-            await app.KeyAsync(0x0D);
-            await AppDriver.WaitAsync(() => app.Value("RemotePath") == remote, Short, "the server's folder");
+            await NavigateAsync(app, "LocalPath", local, "note.txt");
+            await NavigateAsync(app, "RemotePath", remote, "move.txt");
 
+            // The selection is set after the row is built: wait for it rather
+            // than read it once (vetting L-21, V56-6).
             await app.KeyAsync(0x76);
             await AppDriver.WaitAsync(() => app.IsShown("FilesName"), Short, "the name field for the new folder");
             app.SetValue("FilesName", "new");
             await app.KeyAsync(0x0D);
             await AppDriver.WaitAsync(() => HasRow(app, "RemoteFiles", "new/"), Short, "the new folder");
-            Assert.IsTrue(IsSelected(app, "RemoteFiles", "new/"), "the new folder is selected");
+            await AppDriver.WaitAsync(() => HasRow(app, "RemoteFiles", "new/") && IsSelected(app, "RemoteFiles", "new/"), Short, "the new folder is selected");
 
             await app.KeyAsync(0x71);
             await AppDriver.WaitAsync(() => app.IsShown("FilesName"), Short, "the name field for the rename");
@@ -988,7 +979,7 @@ public sealed partial class AcceptanceTests
             await app.KeyAsync(0x0D);
             await AppDriver.WaitAsync(() => HasRow(app, "RemoteFiles", "old/"), Short, "the renamed folder");
             Assert.IsFalse(HasRow(app, "RemoteFiles", "new/"), "the old name is gone");
-            Assert.IsTrue(IsSelected(app, "RemoteFiles", "old/"), "the new name is selected");
+            await AppDriver.WaitAsync(() => HasRow(app, "RemoteFiles", "old/") && IsSelected(app, "RemoteFiles", "old/"), Short, "the new name is selected");
 
             await app.KeyAsync(0x76);
             await AppDriver.WaitAsync(() => app.IsShown("FilesName"), Short, "the name field for the second new folder");
@@ -1190,17 +1181,8 @@ public sealed partial class AcceptanceTests
             // edit for the next start, as logoff does (F6-1).
             string unsentList = Path.Combine(edits, "unsent-edits.json");
             await OpenFilesTabAsync(app);
-            app.SetValue("LocalPath", local);
-            app.Get("LocalPath").SetFocus();
-            await app.KeyAsync(0x0D);
-            await AppDriver.WaitAsync(() => app.Value("LocalPath") == local, Short, "the local folder for Close Without Saving");
-            app.SetValue("RemotePath", remote);
-            app.Get("RemotePath").SetFocus();
-            await app.KeyAsync(0x0D);
-            await AppDriver.WaitAsync(
-                () => app.Value("RemotePath") == remote && HasRow(app, "RemoteFiles", "keep.txt"),
-                TimeSpan.FromSeconds(10),
-                "the server's folder for Close Without Saving");
+            await NavigateAsync(app, "LocalPath", local, "Note.txt");
+            await NavigateAsync(app, "RemotePath", remote, "keep.txt");
             SelectRow(app, "RemoteFiles", "keep.txt");
             int leftOpened = File.ReadAllLines(opened).Length;
             await app.KeyAsync(0x73);
@@ -1228,17 +1210,8 @@ public sealed partial class AcceptanceTests
             // Logoff cannot ask: the next start names the unsent edits, the one
             // Close Without Saving listed too, and deletes the list (T67-7).
             await OpenFilesTabAsync(app);
-            app.SetValue("LocalPath", local);
-            app.Get("LocalPath").SetFocus();
-            await app.KeyAsync(0x0D);
-            await AppDriver.WaitAsync(() => app.Value("LocalPath") == local, Short, "the local folder for logoff");
-            app.SetValue("RemotePath", remote);
-            app.Get("RemotePath").SetFocus();
-            await app.KeyAsync(0x0D);
-            await AppDriver.WaitAsync(
-                () => app.Value("RemotePath") == remote && HasRow(app, "RemoteFiles", "keep.txt"),
-                TimeSpan.FromSeconds(10),
-                "the server's folder for logoff");
+            await NavigateAsync(app, "LocalPath", local, "Note.txt");
+            await NavigateAsync(app, "RemotePath", remote, "keep.txt");
             SelectRow(app, "RemoteFiles", "keep.txt");
             int logoffOpened = File.ReadAllLines(opened).Length;
             await app.KeyAsync(0x73);
@@ -1266,17 +1239,8 @@ public sealed partial class AcceptanceTests
             await AppDriver.WaitAsync(() => reopened.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the reopened tab connects");
             Term reopenedPage = await reopened.ActiveTerminalAsync();
             await OpenFilesTabAsync(reopened);
-            reopened.SetValue("LocalPath", local);
-            reopened.Get("LocalPath").SetFocus();
-            await reopened.KeyAsync(0x0D);
-            await AppDriver.WaitAsync(() => reopened.Value("LocalPath") == local, Short, "the local folder for the window close");
-            reopened.SetValue("RemotePath", remote);
-            reopened.Get("RemotePath").SetFocus();
-            await reopened.KeyAsync(0x0D);
-            await AppDriver.WaitAsync(
-                () => reopened.Value("RemotePath") == remote && HasRow(reopened, "RemoteFiles", "keep.txt"),
-                TimeSpan.FromSeconds(10),
-                "the server's folder for the window close");
+            await NavigateAsync(reopened, "LocalPath", local, "Note.txt");
+            await NavigateAsync(reopened, "RemotePath", remote, "keep.txt");
             SelectRow(reopened, "RemoteFiles", "keep.txt");
             int windowOpened = File.ReadAllLines(opened).Length;
             await reopened.KeyAsync(0x73);
@@ -1369,21 +1333,12 @@ public sealed partial class AcceptanceTests
         try
         {
             await OpenFilesTabAsync(app);
-            app.SetValue("LocalPath", local);
-            app.Get("LocalPath").SetFocus();
-            await app.KeyAsync(0x0D);
-            await AppDriver.WaitAsync(() => app.Value("LocalPath") == local, Short, "the local folder");
+            await NavigateAsync(app, "LocalPath", local, "down.txt");
 
             // Ctrl+click adds a row to the selection, Shift+click takes a range:
             // the gestures that pick the rows a drag carries, with real modifiers.
             IntPtr window = new(app.Window.Current.NativeWindowHandle);
-            app.SetValue("RemotePath", pick);
-            app.Get("RemotePath").SetFocus();
-            await app.KeyAsync(0x0D);
-            await AppDriver.WaitAsync(
-                () => app.Value("RemotePath") == pick && HasRow(app, "RemoteFiles", "e"),
-                TimeSpan.FromSeconds(10),
-                "the folder to pick from");
+            await NavigateAsync(app, "RemotePath", pick, "e");
             RealInput.BringToForeground(window);
             await RealInput.ClickAsync(Row(app, "RemoteFiles", "a"), window);
             await AppDriver.WaitAsync(() => SelectedCount(app, "RemoteFiles") == 1 && IsSelected(app, "RemoteFiles", "a"), Short, "a plain click picks a");
@@ -1399,10 +1354,7 @@ public sealed partial class AcceptanceTests
             Assert.IsFalse(IsSelected(app, "RemoteFiles", "a"), "a is not selected");
             Assert.IsFalse(IsSelected(app, "RemoteFiles", "b"), "b is still out");
 
-            app.SetValue("RemotePath", remote);
-            app.Get("RemotePath").SetFocus();
-            await app.KeyAsync(0x0D);
-            await AppDriver.WaitAsync(() => app.Value("RemotePath") == remote, Short, "the server's folder");
+            await NavigateAsync(app, "RemotePath", remote, "one.txt");
 
             FocusRow(app, "RemoteFiles", "one.txt");
             await app.KeyAsync(0x2D); // Insert: mark one.txt, cursor two.txt
@@ -1427,7 +1379,8 @@ public sealed partial class AcceptanceTests
                         throw new AssertFailedException($"the move did not start; progress='{app.Text("FilesProgress")}'");
                     }
                 });
-            Assert.IsFalse(HasRow(app, "LocalFiles", "down.txt"), "gone here");
+            // The list drops the row after "1 moved" is shown: wait for it (vetting L-21, V56-6).
+            await AppDriver.WaitAsync(() => !HasRow(app, "LocalFiles", "down.txt"), Short, "gone here");
 
             string dropped = Path.Combine(_directory, "dropped.txt");
             File.WriteAllText(dropped, "dropped");
@@ -1694,14 +1647,8 @@ public sealed partial class AcceptanceTests
         try
         {
             await OpenFilesTabAsync(app);
-            app.SetValue("LocalPath", local);
-            app.Get("LocalPath").SetFocus();
-            await app.KeyAsync(0x0D);
-            await AppDriver.WaitAsync(() => app.Value("LocalPath") == local, Short, "the local folder");
-            app.SetValue("RemotePath", remote);
-            app.Get("RemotePath").SetFocus();
-            await app.KeyAsync(0x0D);
-            await AppDriver.WaitAsync(() => app.Value("RemotePath") == remote, Short, "the server's folder");
+            await NavigateAsync(app, "LocalPath", local); // empty: its rows are the old folder's, changed
+            await NavigateAsync(app, "RemotePath", remote, "big.bin");
             SelectRow(app, "RemoteFiles", "big.bin");
             await app.KeyAsync(0x74);
             await AppDriver.WaitAsync(() => AppDriver.PillText(app.Pills()[1]).Contains("copying", StringComparison.Ordinal), Short, "the copying badge");
@@ -1773,6 +1720,7 @@ public sealed partial class AcceptanceTests
         File.WriteAllText(Path.Combine(local, "c.txt"), "c");
         File.WriteAllText(Path.Combine(local, "d.txt"), "d");
         Directory.CreateDirectory(paneFolder);
+        Write(paneFolder, "pane.txt", "p"); // a row x\ (empty, where the pane comes from) lacks
         Directory.CreateDirectory(insertFolder);
         Write(insertFolder, "a", "a");
         Write(insertFolder, "b", "b");
@@ -1792,10 +1740,7 @@ public sealed partial class AcceptanceTests
         try
         {
             await OpenFilesTabAsync(app);
-            app.SetValue("LocalPath", local);
-            app.Get("LocalPath").SetFocus();
-            await app.KeyAsync(0x0D);
-            await AppDriver.WaitAsync(() => app.Value("LocalPath") == local, Short, "the local folder");
+            await NavigateAsync(app, "LocalPath", local, "a.txt");
 
             SelectRow(app, "LocalFiles", "sub\\");
             await app.KeyAsync(0x0D);
@@ -1825,10 +1770,7 @@ public sealed partial class AcceptanceTests
             Assert.AreEqual(1, SelectedCount(app, "LocalFiles"), "Down leaves exactly one row");
 
             // Another folder starts fresh: nothing is selected in it.
-            app.SetValue("LocalPath", freshFolder);
-            app.Get("LocalPath").SetFocus();
-            await app.KeyAsync(0x0D);
-            await AppDriver.WaitAsync(() => app.Value("LocalPath") == freshFolder, Short, "the fresh folder");
+            await NavigateAsync(app, "LocalPath", freshFolder); // only sub\, which target has too: its rows, changed
             SelectRow(app, "LocalFiles", "sub\\");
             await app.KeyAsync(0x0D);
             await AppDriver.WaitAsync(() => app.Value("LocalPath") == Path.Combine(freshFolder, "sub"), Short, "the folder opens");
@@ -1836,10 +1778,7 @@ public sealed partial class AcceptanceTests
             Assert.IsFalse(IsSelected(app, "LocalFiles", "other.txt"), "nothing is selected in a new folder");
 
             // Insert marks rows and moves the keyboard down; marking a second time clears it.
-            app.SetValue("LocalPath", insertFolder);
-            app.Get("LocalPath").SetFocus();
-            await app.KeyAsync(0x0D);
-            await AppDriver.WaitAsync(() => app.Value("LocalPath") == insertFolder, Short, "the insert folder");
+            await NavigateAsync(app, "LocalPath", insertFolder, "a");
             FocusRow(app, "LocalFiles", "a");
             await app.KeyAsync(0x2D); // VK_INSERT
             await AppDriver.WaitAsync(() => IsSelected(app, "LocalFiles", "a"), Short, "a is marked");
@@ -1883,14 +1822,8 @@ public sealed partial class AcceptanceTests
             await AppDriver.WaitAsync(() => app.Value("LocalPath").EndsWith("\\x", StringComparison.Ordinal), Short, "x opens");
 
             // The pane in use stays in use: F5 twice, the second after the file is gone.
-            app.SetValue("LocalPath", paneFolder);
-            app.Get("LocalPath").SetFocus();
-            await app.KeyAsync(0x0D);
-            await AppDriver.WaitAsync(() => app.Value("LocalPath") == paneFolder, Short, "the pane folder");
-            app.SetValue("RemotePath", remote);
-            app.Get("RemotePath").SetFocus();
-            await app.KeyAsync(0x0D);
-            await AppDriver.WaitAsync(() => app.Value("RemotePath") == remote, Short, "the server's folder");
+            await NavigateAsync(app, "LocalPath", paneFolder, "pane.txt");
+            await NavigateAsync(app, "RemotePath", remote, "up.txt");
             SelectRow(app, "RemoteFiles", "up.txt");
             await app.KeyAsync(0x74);
             await AppDriver.WaitAsync(() => app.Text("FilesProgress") == "1 copied", TimeSpan.FromSeconds(30), "the copy here");

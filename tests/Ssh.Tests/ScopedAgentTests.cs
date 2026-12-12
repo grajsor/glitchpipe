@@ -95,8 +95,12 @@ public sealed class ScopedAgentTests
 
     private static byte[] ReadAnswer(ScopedAgentStream stream, int max = 4096)
     {
+        // One answer per read (the stream's own contract), bounded so a helper
+        // that never answers fails the test instead of hanging it (vetting
+        // M-10).
         byte[] buffer = new byte[max];
-        int count = stream.Read(buffer, 0, buffer.Length);
+        int count = stream.ReadAsync(buffer, 0, buffer.Length)
+            .WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
         if (count < 4)
         {
             return [];
@@ -321,11 +325,26 @@ public sealed class ScopedAgentTests
     {
         var agent = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
         using var stream = new ScopedAgentStream([One], _ => agent.Task);
-        Task write = Task.Run(() => stream.Write(SignRequest(One)));
-        bool returned = write.Wait(TimeSpan.FromMilliseconds(500));
+        // A dedicated thread and a 1 s budget: the path hands work to the pool,
+        // and a starved pool is not the regression this guards (vetting M-12).
+        Exception? error = null;
+        var writer = new Thread(() =>
+        {
+            try
+            {
+                stream.Write(SignRequest(One));
+            }
+            catch (Exception ex)
+            {
+                error = ex;
+            }
+        });
+        writer.Start();
+        bool returned = writer.Join(TimeSpan.FromSeconds(1));
 
         agent.SetResult([14, 7]); // let a stuck writer go either way
         Assert.IsTrue(returned, "Write waited for the agent's answer");
+        Assert.IsNull(error);
         Assert.AreSequenceEqual(new byte[] { 14, 7 }, ReadAnswer(stream));
     }
 

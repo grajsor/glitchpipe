@@ -28,8 +28,8 @@ on:
 jobs:
   focus:
     runs-on: build-vm
-    # Busy wait (20) + start (1) + run (50) + collect: under the runner's 80.
-    timeout-minutes: 78
+    # Busy wait (20) + start (1) + run (70, a 20-minute fixture-lock wait included) + collect: under the runner's 115.
+    timeout-minutes: 100
     steps:
       - name: What to run
         id: plan

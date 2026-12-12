@@ -73,6 +73,11 @@ public sealed class SingleInstance : IDisposable
         return "exe-" + Convert.ToHexString(hash, 0, 8).ToLowerInvariant();
     }
 
+    private int _iterations;
+
+    /// <summary>Test seam: how many times the listener's loop ran (vetting M-23).</summary>
+    internal int Iterations => Volatile.Read(ref _iterations);
+
     /// <summary>Starts the pipe listener on a background thread; the callback runs there.</summary>
     public void Listen(Action<string[]> onArguments)
     {
@@ -82,11 +87,15 @@ public sealed class SingleInstance : IDisposable
             return;
         }
 
+        _iterations = 0;
         _stop = new CancellationTokenSource();
         _listener = new Thread(() =>
         {
             while (!_stop.IsCancellationRequested)
             {
+                // A test seam: a spinning listener repeats this loop thousands of
+                // times in a second; a waiting one a handful (vetting M-23).
+                _ = Interlocked.Increment(ref _iterations);
                 try
                 {
                     using var server = new NamedPipeServerStream(

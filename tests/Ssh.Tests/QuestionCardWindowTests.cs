@@ -127,25 +127,40 @@ public sealed partial class AcceptanceTests
     private sealed class OtherApp : IDisposable
     {
         private readonly Thread _thread;
+
+        // Disposed only after the window thread has ended: a late Set after the
+        // 10 s timeout must not throw on that thread and end the test host.
+        private readonly ManualResetEventSlim _ready = new();
         private Dispatcher? _dispatcher;
+        private Exception? _failed;
 
         public OtherApp()
         {
-            using var ready = new ManualResetEventSlim();
             _thread = new Thread(() =>
             {
-                // At the screen's right edge, clear of shh's centred window.
-                var window = new Window { Title = "another app", Left = SystemParameters.WorkArea.Right - 280, Top = 300, Width = 260, Height = 300 };
-                window.Show();
-                Handle = new WindowInteropHelper(window).Handle;
+                try
+                {
+                    // At the screen's right edge, clear of shh's centred window.
+                    var window = new Window { Title = "another app", Left = SystemParameters.WorkArea.Right - 280, Top = 300, Width = 260, Height = 300 };
+                    window.Show();
+                    Handle = new WindowInteropHelper(window).Handle;
 
-                _dispatcher = Dispatcher.CurrentDispatcher;
-                _ = _dispatcher.BeginInvoke(ready.Set);
-                Dispatcher.Run();
+                    _dispatcher = Dispatcher.CurrentDispatcher;
+                    _ = _dispatcher.BeginInvoke(_ready.Set);
+                    Dispatcher.Run();
+                }
+                catch (Exception ex)
+                {
+                    // Caught here, reported by the test: an exception left on a
+                    // background thread ends the test host (vetting M-21).
+                    _failed = ex;
+                    _ready.Set();
+                }
             }) { IsBackground = true };
             _thread.SetApartmentState(ApartmentState.STA);
             _thread.Start();
-            ready.Wait();
+            Assert.IsTrue(_ready.Wait(TimeSpan.FromSeconds(10)), "the other app's window is ready");
+            Assert.IsNull(_failed, $"the other app's window opened: {_failed}");
         }
 
         public IntPtr Handle { get; private set; }
@@ -153,7 +168,10 @@ public sealed partial class AcceptanceTests
         public void Dispose()
         {
             _dispatcher?.InvokeShutdown();
-            _ = _thread.Join(TimeSpan.FromSeconds(5));
+            if (_thread.Join(TimeSpan.FromSeconds(5)))
+            {
+                _ready.Dispose();
+            }
         }
     }
 }
