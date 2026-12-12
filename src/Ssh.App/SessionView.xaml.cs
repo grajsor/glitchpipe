@@ -6205,7 +6205,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return;
         }
 
-        if (_session is null)
+        if (!HasShell)
         {
             TracePaste("no-session", 0);
             return;
@@ -6370,7 +6370,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     {
         string text = PasteBoxText.Text;
         PasteBox.IsOpen = false;
-        if (text.Length > 0 && _session is not null)
+        if (text.Length > 0 && HasShell)
         {
             SendPaste(text);
         }
@@ -6787,7 +6787,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             }
         }
 
-        if (tracking != MouseTracking.None && _session is not null && !shift && !_selectionGesture)
+        if (tracking != MouseTracking.None && HasShell && !shift && !_selectionGesture)
         {
             handled = true;
             ReportMouse(msg, keys, tracking);
@@ -8691,6 +8691,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     /// <summary>A local program in the tab (PLAN.md 3.15): the form's third protocol.</summary>
     internal bool IsLocal => ProtocolCombo.SelectedIndex == 2;
+
+    /// <summary>
+    /// A shell takes input: an SSH session or a local program (PLAN.md 3.15).
+    /// Paste and mouse reporting go to either; a local tab once lost both to
+    /// an SSH-only check (the wheel scrolled the scrollback as well).
+    /// </summary>
+    private bool HasShell => _session is not null || _local is not null;
 
     /// <summary>The user field's tooltip for an SSH session (PLAN.md 3.2).</summary>
     public const string SshUserHint = "the user on the server: user or DOMAIN\\user; empty: as \"if empty\" says";
