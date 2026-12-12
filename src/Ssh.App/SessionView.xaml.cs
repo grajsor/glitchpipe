@@ -4167,13 +4167,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private async void SaveOfferNever_Click(object sender, RoutedEventArgs e)
     {
         string? target = _saveOfferTarget is { Length: > 0 } offered ? offered : null;
-
-        // The offer goes before the write, so its buttons cannot be pressed
-        // while the write runs (vetting R126-4).
-        HideSaveOffer();
-        FocusTerminal();
         if (target is null)
         {
+            HideSaveOffer();
+            FocusTerminal();
             return;
         }
 
@@ -4181,15 +4178,30 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         // to the pool instead of holding the window on the file's lock (vetting
         // J-7), and it changes the settings in force at the write, not at the
         // click, so another tab's Never or a Settings Apply is kept (vetting R126-4).
+        // The offer stays, its buttons off, until the write is done: a failed
+        // write stored nothing, so the offer is still there to answer (nightly 520).
+        SaveOffer.IsEnabled = false;
         try
         {
             await Task.Run(() => AppSettings.Update(settings => settings.WithNeverOffer(target, true), out _)).ConfigureAwait(true);
+            if (!_disposed && _saveOfferTarget == target)
+            {
+                HideSaveOffer();
+                FocusTerminal();
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             if (!_disposed)
             {
                 ShowMessage($"settings could not be saved: {ex.Message}", "Bad");
+            }
+        }
+        finally
+        {
+            if (!_disposed)
+            {
+                SaveOffer.IsEnabled = true;
             }
         }
     }

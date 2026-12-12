@@ -334,10 +334,16 @@ public sealed partial class AcceptanceTests
 
             await console.TypeAsync("clear\r");
             await console.WaitForAsync($"{remote}/sub>", TimeSpan.FromSeconds(10));
+            // The first put's line is still in the text read here: wait for a
+            // second one, or rm is typed while this put still runs (nightly 520).
+            int copiedBefore = Occurrences(console.Text(), "put down.txt: 1 copied");
             await app.KeyAsync(0x26);
             await app.KeyAsync(0x26);
             await app.KeyAsync(0x0D);
-            await console.WaitForAsync("put down.txt: 1 copied", TimeSpan.FromSeconds(30));
+            await AppDriver.WaitAsync(
+                () => Occurrences(console.Text(), "put down.txt: 1 copied") > copiedBefore,
+                TimeSpan.FromSeconds(30),
+                "the recalled put copies again");
 
             await console.TypeAsync("rm down.txt\r");
             try
