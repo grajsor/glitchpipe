@@ -77,10 +77,37 @@ internal static class FixtureHost
     }
 
     /// <summary>Runs a bash script on the container, given on stdin; returns its stdout.</summary>
-    public static async Task<string> RunRemoteBashAsync(string script)
+    public static Task<string> RunRemoteBashAsync(string script) => RunBashWithAsync(StartRemote("bash -s"), script);
+
+    /// <summary>
+    /// Runs a bash script where the fixture is: on the container with
+    /// <c>SSH_FIXTURE_REMOTE</c>, else in WSL; returns its stdout.
+    /// </summary>
+    public static Task<string> RunBashAsync(string script)
+    {
+        if (Remote is not null)
+        {
+            return RunRemoteBashAsync(script);
+        }
+
+        var info = new ProcessStartInfo("wsl.exe")
+        {
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        };
+        info.ArgumentList.Add("-e");
+        info.ArgumentList.Add("bash");
+        info.ArgumentList.Add("-s");
+        return RunBashWithAsync(info, script);
+    }
+
+    private static async Task<string> RunBashWithAsync(ProcessStartInfo info, string script)
     {
         ArgumentNullException.ThrowIfNull(script);
-        using Process process = Process.Start(StartRemote("bash -s")) ?? throw new InvalidOperationException("ssh did not start");
+        using Process process = Process.Start(info) ?? throw new InvalidOperationException($"{info.FileName} did not start");
         Task<string> stdout = process.StandardOutput.ReadToEndAsync();
         Task<string> stderr = process.StandardError.ReadToEndAsync();
         await process.StandardInput.WriteAsync(script.Replace("\r\n", "\n", StringComparison.Ordinal)).ConfigureAwait(false);

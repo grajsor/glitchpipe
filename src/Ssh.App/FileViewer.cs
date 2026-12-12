@@ -313,15 +313,19 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         try
         {
             int head = (int)Math.Min(ViewerText.LookBack, _length);
+            int headRead = 0;
             if (head > 0)
             {
-                _count = await ReadAsync(0, head).ConfigureAwait(true);
+                headRead = await ReadAsync(0, head).ConfigureAwait(true);
             }
 
+            // A newer file may be open by now: its count is not this read's (F6-8).
             if (generation != _generation)
             {
                 return;
             }
+
+            _count = headRead;
 
             _encoding = ViewerText.Detect(_buffer.AsSpan(0, Math.Min(_count, ViewerText.LookBack)), source.Name);
             await LoadWindowAsync(0, generation).ConfigureAwait(true);
@@ -609,25 +613,46 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         _loading = true;
         try
         {
+            // After every await a newer file may be open: a stale move must not
+            // read its source, nor touch the buffer or the top (G-2, F6-8).
             if (rows == int.MinValue)
             {
                 _top = 0;
-                await EnsureWindowAsync(0).ConfigureAwait(true);
+                await EnsureWindowAsync(0, generation).ConfigureAwait(true);
+                if (generation != _generation)
+                {
+                    return;
+                }
             }
             else if (rows == int.MaxValue)
             {
                 await LoadWindowAsync(_length, generation).ConfigureAwait(true);
+                if (generation != _generation)
+                {
+                    return;
+                }
+
                 Rebuild();
                 int rowCount = Rows();
                 _top = _lines.Count > rowCount ? _lines[_lines.Count - rowCount].Offset : (_lines.Count > 0 ? _lines[0].Offset : 0);
             }
             else
             {
-                await EnsureWindowAsync(_top).ConfigureAwait(true);
+                await EnsureWindowAsync(_top, generation).ConfigureAwait(true);
+                if (generation != _generation)
+                {
+                    return;
+                }
+
                 int index = IndexAtTop() + rows;
                 if (index >= _lines.Count && _start + _count < _length)
                 {
                     await LoadWindowAsync(_start + _count, generation).ConfigureAwait(true);
+                    if (generation != _generation)
+                    {
+                        return;
+                    }
+
                     index = IndexAtTop() + rows;
                 }
 
@@ -635,7 +660,11 @@ public sealed class FileViewer : FrameworkElement, IDisposable
                 {
                     index = Math.Clamp(index, 0, _lines.Count - 1);
                     _top = _lines[index].Offset;
-                    await EnsureWindowAsync(_top).ConfigureAwait(true);
+                    await EnsureWindowAsync(_top, generation).ConfigureAwait(true);
+                    if (generation != _generation)
+                    {
+                        return;
+                    }
                 }
             }
 
@@ -763,9 +792,14 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         return Math.Max(0, _lines.Count - 1);
     }
 
-    private async Task EnsureWindowAsync(long top)
+    /// <summary>Loads the window around <paramref name="top"/> when needed, for the caller's file only (F6-8).</summary>
+    private async Task EnsureWindowAsync(long top, int generation)
     {
-        int generation = _generation;
+        if (generation != _generation)
+        {
+            return;
+        }
+
         int rows = Rows();
         bool outside = top < _start || top >= _start + _count;
         bool fewAfter = _lines.Count - IndexAtTop() < Math.Max(1, rows * 2);

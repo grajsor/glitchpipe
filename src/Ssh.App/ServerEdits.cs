@@ -255,6 +255,12 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
     /// <summary>The names of the edits with unsent work, in the order they were opened.</summary>
     public IReadOnlyList<string> UnsentNames => [.. _edits.Values.Where(IsUnsent).Select(edit => FileWords.Visible(edit.Name))];
 
+    /// <summary>
+    /// Whether an unsent edit's save already failed or was cancelled in this
+    /// run: its close question then also offers Close Without Saving (F6-1).
+    /// </summary>
+    public bool UnsentAfterFailedSave => _edits.Values.Any(edit => edit.SaveFailed && IsUnsent(edit));
+
     /// <summary>The unsent edits with what the logoff notice needs (host, path, copy).</summary>
     public IReadOnlyList<UnsentEdit> UnsentEdits =>
         [.. _edits.Values.Where(IsUnsent).Select(edit => new UnsentEdit(host, edit.ServerPath, edit.Copy))];
@@ -299,7 +305,7 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
             }
             catch (Exception ex) when (ex is not (OutOfMemoryException or StackOverflowException))
             {
-                Say($"{FileWords.Visible(edit.Name)} was not saved to {host} · {OneLine(ex.Message)}", "Bad");
+                Fail(edit, $"{FileWords.Visible(edit.Name)} was not saved to {host} · {OneLine(ex.Message)}");
                 saved = false;
             }
         }
@@ -363,7 +369,7 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
             }
             catch (Exception ex)
             {
-                Say($"{FileWords.Visible(edit.Name)}: not saved to {host} · {OneLine(ex.Message)}", "Bad");
+                Fail(edit, $"{FileWords.Visible(edit.Name)} was not saved to {host} · {OneLine(ex.Message)}");
             }
         }
     }
@@ -373,6 +379,19 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
         await edit.UploadGate.WaitAsync().ConfigureAwait(false);
         try
         {
+            // What it waited for may have settled it: the tab closed, or the
+            // other upload (the watcher's, or Save and Close) sent these bytes.
+            // Nothing is sent twice, and a closed tab saves nothing (F6-7).
+            if (edit.Stopped || _disposed)
+            {
+                return false;
+            }
+
+            if (!IsUnsent(edit))
+            {
+                return true;
+            }
+
             return await UploadCoreAsync(edit).ConfigureAwait(false);
         }
         finally
@@ -384,16 +403,11 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
     private async Task<bool> UploadCoreAsync(Edit edit)
     {
         string name = FileWords.Visible(edit.Name);
-        if (edit.Stopped || _disposed)
-        {
-            return true;
-        }
-
         (RemoteFiles files, CopyQueue queue) = await CurrentAsync().ConfigureAwait(false);
         FileEntry? copy = await ReadableCopyAsync(edit).ConfigureAwait(false);
         if (copy is null)
         {
-            Say($"{name} was not saved to {host} · the file is in use", "Bad");
+            Fail(edit, $"{name} was not saved to {host} · the file is in use");
             return false;
         }
 
@@ -404,7 +418,7 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
         }
         catch (Exception ex) when (ex is IOException or Renci.SshNet.Common.SshException or ObjectDisposedException or InvalidOperationException)
         {
-            Say($"{name} was not saved to {host} · {OneLine(ex.Message)}", "Bad");
+            Fail(edit, $"{name} was not saved to {host} · {OneLine(ex.Message)}");
             return false;
         }
 
@@ -418,7 +432,7 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
             bool yes = Ask is { } ask && await ask(question).ConfigureAwait(true);
             if (!yes)
             {
-                Say($"{name} was not saved to {host} · the save was cancelled", "Bad");
+                Fail(edit, $"{name} was not saved to {host} · the save was cancelled");
                 return false;
             }
         }
@@ -432,14 +446,14 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Renci.SshNet.Common.SshException or ObjectDisposedException or InvalidOperationException)
         {
-            Say($"{name} was not saved to {host} · {OneLine(ex.Message)}", "Bad");
+            Fail(edit, $"{name} was not saved to {host} · {OneLine(ex.Message)}");
             return false;
         }
 
         if (report.Copied == 0 || report.Failed.Count > 0)
         {
             string why = report.Failed.Count > 0 ? report.Failed[0].Reason : "the upload did not happen";
-            Say($"{name} was not saved to {host} · {OneLine(why)}", "Bad");
+            Fail(edit, $"{name} was not saved to {host} · {OneLine(why)}");
             return false;
         }
 
@@ -485,6 +499,17 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
 
     private void Say(string text, string? brush) => Status?.Invoke(text, brush);
 
+    /// <summary>
+    /// A save of this edit failed or was cancelled: marked before the line is
+    /// shown, so a close question asked after the line offers Close Without
+    /// Saving (F6-1).
+    /// </summary>
+    private void Fail(Edit edit, string text)
+    {
+        edit.SaveFailed = true;
+        Say(text, "Bad");
+    }
+
     /// <summary>This tab's line, and only this tab's: the editor could not start.</summary>
     private void EditorFailed(string reason) => Say($"the editor did not start: {reason}", "Bad");
 
@@ -529,6 +554,9 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
         public volatile bool Dirty;
 
         public volatile bool Stopped;
+
+        /// <summary>True once a save of this edit failed or was cancelled in this run (F6-1).</summary>
+        public volatile bool SaveFailed;
 
         public Task Worker { get; set; } = Task.CompletedTask;
     }

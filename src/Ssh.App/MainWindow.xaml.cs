@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.IO;
+using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation;
@@ -64,6 +65,9 @@ public partial class MainWindow : Window, ITabDragSink
 
     /// <summary>Tabs whose Save and Close is running: a second close does nothing (T67-14).</summary>
     private readonly HashSet<IAppTab> _closingTabs = [];
+
+    /// <summary>The window's Save and Close or the layout's Save and Open is running: a second one does nothing (F6-5).</summary>
+    private bool _savingForWindow;
     private bool _rdpClipboardNoticed;
     private readonly IReadOnlyList<CommandTarget> _commandTargets;
 
@@ -898,33 +902,101 @@ public partial class MainWindow : Window, ITabDragSink
         CloseDrawer();
         LeaveFullScreen();
         int connected = Tabs.OfType<SessionView>().Count(tab => tab.CloseQuestion is not null);
-        int copies = TabInfos.Select(info => info.View).OfType<FileView>().Count(view => view.IsCopying);
-        int edits = TabInfos.Select(info => info.View).OfType<FileView>().Count(view => view.HasUnsentEdits);
+        int copies = OpenFileViews().Count(view => view.IsCopying);
+        int edits = OpenFileViews().Sum(view => view.UnsentEditCount);
         if (CloseQuestions.ForLayout(connected, copies, layout.Name, edits) is { } question)
         {
             Action open = edits > 0 ? () => _ = OpenLayoutWithSaveAsync(layout) : () => _ = OpenLayoutAsync(layout);
-            Ask(question.Text, question.Action, open);
+            Ask(new Question
+            {
+                Text = question.Text,
+                Action = question.Action,
+                OnYes = open,
+                Source = QuestionSource.User,
+                More = edits > 0 && OpenFileViews().Any(view => view.OffersCloseWithoutSaving)
+                    ? [new QuestionChoice("Close Without Saving", () => _ = OpenLayoutWithoutSavingAsync(layout))]
+                    : [],
+            });
             return;
         }
 
         _ = OpenLayoutAsync(layout);
     }
 
+    /// <summary>The file tabs, in the strip's order.</summary>
+    private IEnumerable<FileView> OpenFileViews() => TabInfos.Select(info => info.View).OfType<FileView>();
+
     /// <summary>The layout's Save and Open: each file tab's edits first; one left keeps the layout closed (T67-7).</summary>
     private async Task OpenLayoutWithSaveAsync(SavedLayout layout)
     {
-        if (!await SaveFileEditsAsync())
+        if (_savingForWindow)
         {
             return;
         }
 
-        await OpenLayoutAsync(layout);
+        _savingForWindow = true;
+        try
+        {
+            if (!await SaveFileEditsAsync())
+            {
+                return;
+            }
+
+            await OpenLayoutAsync(layout);
+        }
+        catch (Exception ex)
+        {
+            CrashOnDispatcher(ex);
+        }
+        finally
+        {
+            _savingForWindow = false;
+        }
+    }
+
+    /// <summary>
+    /// The layout's Close Without Saving: the unsent edits stay as copies and
+    /// are listed for the next start, as logoff lists them; then the layout
+    /// opens (F6-1).
+    /// </summary>
+    private async Task OpenLayoutWithoutSavingAsync(SavedLayout layout)
+    {
+        if (_savingForWindow)
+        {
+            return;
+        }
+
+        _savingForWindow = true;
+        try
+        {
+            UnsentEditStore.Add(OpenFileViews().SelectMany(view => view.UnsentEdits));
+            await OpenLayoutAsync(layout);
+        }
+        catch (Exception ex)
+        {
+            CrashOnDispatcher(ex);
+        }
+        finally
+        {
+            _savingForWindow = false;
+        }
+    }
+
+    /// <summary>
+    /// An exception from a close that awaited a save goes the way a click's
+    /// goes: App's dispatcher handler flushes the tabs, writes the crash report
+    /// and exits (T67-22, F6-6).
+    /// </summary>
+    private void CrashOnDispatcher(Exception exception)
+    {
+        ExceptionDispatchInfo captured = ExceptionDispatchInfo.Capture(exception);
+        _ = Dispatcher.BeginInvoke(() => captured.Throw());
     }
 
     /// <summary>Saves every file tab's unsent edits; false when one tab stays open, shown.</summary>
     private async Task<bool> SaveFileEditsAsync()
     {
-        foreach (FileView files in TabInfos.Select(info => info.View).OfType<FileView>().Where(view => view.HasUnsentEdits).ToArray())
+        foreach (FileView files in OpenFileViews().Where(view => view.HasUnsentEdits).ToArray())
         {
             SelectTab(files);
             files.StopWork();
@@ -1419,13 +1491,18 @@ public partial class MainWindow : Window, ITabDragSink
     /// <summary>The connection form is already up: bring it forward instead of stacking another modal (vetting J-2).</summary>
     private void BringForwardConnectionForm()
     {
-        if (_pendingView is { IsFormShown: true } pending)
+        SessionView? form = _pendingView is { IsFormShown: true } pending
+            ? pending
+            : Tabs.OfType<SessionView>().FirstOrDefault(tab => tab.IsFormShown);
+
+        // A form that stepped aside for a question stays aside: activating its
+        // hidden window would take the keyboard from the question (F12-3).
+        if (form is null || form.IsFormSuspended)
         {
-            pending.ShowForm();
             return;
         }
 
-        Tabs.OfType<SessionView>().FirstOrDefault(tab => tab.IsFormShown)?.ShowForm();
+        form.ShowForm();
     }
 
     /// <summary>At most one connection dialog exists in the app.</summary>
@@ -1862,7 +1939,20 @@ public partial class MainWindow : Window, ITabDragSink
         bool saveEdits = view is FileView { HasUnsentEdits: true };
         if (view.CloseQuestion is { } question)
         {
-            Ask(question, saveEdits ? "Save and Close" : "Close", () => _ = CloseTabAsync(view, saveEdits), near: view);
+            Ask(new Question
+            {
+                Text = question,
+                Action = saveEdits ? "Save and Close" : "Close",
+                OnYes = () => _ = CloseTabAsync(view, saveEdits),
+                Tab = view,
+                Source = QuestionSource.User,
+                // An edit whose save already failed may never upload (a file
+                // the user may not write, a server that is gone): the tab
+                // must still be closable (F6-1).
+                More = saveEdits && view is FileView { OffersCloseWithoutSaving: true }
+                    ? [new QuestionChoice("Close Without Saving", () => CloseTabWithoutSaving(view))]
+                    : [],
+            });
             return;
         }
 
@@ -1896,6 +1986,7 @@ public partial class MainWindow : Window, ITabDragSink
                 if (!await files.SaveEditsBeforeCloseAsync())
                 {
                     SelectTab(view);
+                    TraceSaveAndClose("kept");
                     return;
                 }
             }
@@ -1904,16 +1995,49 @@ public partial class MainWindow : Window, ITabDragSink
             {
                 RemoveTab(view);
             }
+
+            if (saveEdits)
+            {
+                TraceSaveAndClose("closed");
+            }
         }
         catch (Exception ex)
         {
-            // A close that used to be synchronous must still reach the crash path (T67-22).
-            _ = CrashReport.Write(ex);
-            Environment.Exit(3);
+            // A close that used to be synchronous must still reach the crash
+            // path, all of it (T67-22, F6-6).
+            CrashOnDispatcher(ex);
         }
         finally
         {
             _ = _closingTabs.Remove(view);
+        }
+    }
+
+    /// <summary>
+    /// Close Without Saving: the edits stay as copies, are listed for the next
+    /// start as logoff lists them, and the tab closes (F6-1).
+    /// </summary>
+    private void CloseTabWithoutSaving(IAppTab view)
+    {
+        if (_closingTabs.Contains(view) || !Tabs.Contains(view))
+        {
+            return;
+        }
+
+        if (view is FileView files)
+        {
+            UnsentEditStore.Add(files.UnsentEdits);
+        }
+
+        RemoveTab(view);
+    }
+
+    /// <summary>The key trace's <c>save-and-close</c> line: how a tab's Save and Close ended, for the tests (F6-2).</summary>
+    private static void TraceSaveAndClose(string outcome)
+    {
+        if (FocusTracePath is { } path)
+        {
+            AppendKeyTrace(path, string.Create(CultureInfo.InvariantCulture, $"{DateTime.Now:O} save-and-close {outcome}"));
         }
     }
 
@@ -4736,13 +4860,51 @@ public partial class MainWindow : Window, ITabDragSink
     /// <summary>The window's Save and Close: file edits first; one left keeps the window open (T67-7).</summary>
     private async Task ConfirmWindowCloseAsync()
     {
-        if (!await SaveFileEditsAsync())
+        if (_savingForWindow)
         {
             return;
         }
 
+        _savingForWindow = true;
+        try
+        {
+            if (!await SaveFileEditsAsync())
+            {
+                return;
+            }
+
+            CloseConfirmed();
+        }
+        catch (Exception ex)
+        {
+            CrashOnDispatcher(ex);
+        }
+        finally
+        {
+            _savingForWindow = false;
+        }
+    }
+
+    /// <summary>The window's close question was answered: the whole close runs.</summary>
+    private void CloseConfirmed()
+    {
         _closeConfirmed = true;
         Close();
+    }
+
+    /// <summary>
+    /// The window's Close Without Saving: the unsent edits stay as copies and
+    /// are listed for the next start, as logoff lists them (F6-1).
+    /// </summary>
+    private void CloseWindowWithoutSaving()
+    {
+        if (_savingForWindow)
+        {
+            return;
+        }
+
+        UnsentEditStore.Add(OpenFileViews().SelectMany(view => view.UnsentEdits));
+        CloseConfirmed();
     }
 
     /// <summary>
@@ -4752,7 +4914,7 @@ public partial class MainWindow : Window, ITabDragSink
     /// </summary>
     public void CloseForSessionEnd()
     {
-        UnsentEditStore.Write(TabInfos.Select(info => info.View).OfType<FileView>().SelectMany(view => view.UnsentEdits));
+        UnsentEditStore.Add(OpenFileViews().SelectMany(view => view.UnsentEdits));
         _closeConfirmed = true;
         Close();
     }
@@ -4768,16 +4930,24 @@ public partial class MainWindow : Window, ITabDragSink
         _forwardsCard?.Close();
         _pendingView?.HideForm();
         int connected = Tabs.OfType<SessionView>().Count(tab => tab.CloseQuestion is not null);
-        int copies = TabInfos.Select(info => info.View).OfType<FileView>().Count(view => view.IsCopying);
-        int edits = TabInfos.Select(info => info.View).OfType<FileView>().Count(view => view.HasUnsentEdits);
+        int copies = OpenFileViews().Count(view => view.IsCopying);
+        int edits = OpenFileViews().Sum(view => view.UnsentEditCount);
         (string Text, string Action)? close = CloseQuestions.ForWindow(connected, copies, edits);
         if (close is { } question && !_closeConfirmed)
         {
             e.Cancel = true;
-            Ask(
-                question.Text,
-                question.Action,
-                () => _ = ConfirmWindowCloseAsync());
+            Ask(new Question
+            {
+                Text = question.Text,
+                Action = question.Action,
+                // Only edits need an awaited save; any other close runs at
+                // once, so its exceptions reach the crash handler (F6-5).
+                OnYes = edits > 0 ? () => _ = ConfirmWindowCloseAsync() : CloseConfirmed,
+                Source = QuestionSource.User,
+                More = edits > 0 && OpenFileViews().Any(view => view.OffersCloseWithoutSaving)
+                    ? [new QuestionChoice("Close Without Saving", CloseWindowWithoutSaving)]
+                    : [],
+            });
             return;
         }
 

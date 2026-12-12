@@ -188,6 +188,33 @@ public sealed class SshConfigTests
             1,
             fanResult.Notes.Count(note => note.StartsWith("include: too much read, stopped at ", StringComparison.Ordinal)),
             "a fan-out include stops at the budget");
+
+        // Nine tiny files that each include the whole folder: every simple
+        // path is about a million reads, and at ~150 bytes a file the byte cap
+        // would let several thousand through. The 1,000-file cap stops it:
+        // exactly 1,000 files are read, so their 1,000 IdentityFile lines are
+        // the host's one plus 999 noted, and the budget is noted once though
+        // many paths are refused after it (vetting T67-11, F345-4/5).
+        string tiny = Path.Combine(_directory, "tiny");
+        Directory.CreateDirectory(tiny);
+        string tinyAll = Path.Combine(tiny, "*.conf");
+        for (int i = 1; i <= 9; i++)
+        {
+            WriteConfig($"Include {tinyAll}\nHost fanned\n  IdentityFile ~/.ssh/fanned\n", Path.Combine("tiny", $"t{i}.conf"));
+        }
+
+        SshConfigResult? tinyResult = null;
+        Task tinyRead = Task.Run(() => tinyResult = SshConfig.Load(Path.Combine(tiny, "t1.conf")));
+        Assert.IsTrue(tinyRead.Wait(TimeSpan.FromSeconds(30)), "a fan-out of small files stops at the file cap");
+        Assert.IsNotNull(tinyResult);
+        CollectionAssert.Contains(
+            tinyResult.Hosts.Single(host => host.Name == "fanned").Notes.ToList(),
+            "999 more IdentityFile line(s) not imported",
+            "the 1,000-file cap, not the byte cap, stops a fan-out of small files");
+        Assert.AreEqual(
+            1,
+            tinyResult.Notes.Count(note => note.StartsWith("include: too much read, stopped at ", StringComparison.Ordinal)),
+            "a spent budget is noted once, not once per refused path");
     }
 
     [TestMethod]

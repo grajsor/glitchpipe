@@ -290,6 +290,15 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     /// <summary>The unsent edits, for the logoff notice.</summary>
     public IReadOnlyList<UnsentEdit> UnsentEdits => _edits?.UnsentEdits ?? [];
 
+    /// <summary>How many edits hold unsent work: the window and Open Layout count edits, not tabs (F6-4).</summary>
+    public int UnsentEditCount => _edits?.UnsentCount ?? 0;
+
+    /// <summary>
+    /// An unsent edit's save already failed or was cancelled in this run: the
+    /// close questions that count it also offer Close Without Saving (F6-1).
+    /// </summary>
+    public bool OffersCloseWithoutSaving => _edits?.UnsentAfterFailedSave == true;
+
     /// <summary>Stops the running copy and drags before Save and Close uploads (T67-5).</summary>
     public void StopWork()
     {

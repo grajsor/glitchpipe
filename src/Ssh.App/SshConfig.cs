@@ -658,11 +658,20 @@ public static class SshConfig
         private long _bytes;
         private int _files;
 
+        /// <summary>True once a read was refused: the tree is stopped, and noted once (F345-5).</summary>
+        public bool Spent { get; private set; }
+
         public bool Charge(long bytes)
         {
             _files++;
             _bytes += bytes;
-            return _files <= MaxFiles && _bytes <= MaxBytes;
+            if (_files > MaxFiles || _bytes > MaxBytes)
+            {
+                Spent = true;
+                return false;
+            }
+
+            return true;
         }
     }
 
@@ -723,9 +732,16 @@ public static class SshConfig
         string[] lines;
         try
         {
+            bool spent = budget.Spent;
             if (!budget.Charge(new FileInfo(path).Length))
             {
-                AddNote(notes, $"include: too much read, stopped at {path}");
+                // One note for the tree: every later file is refused at once,
+                // and each would name another path (F345-5).
+                if (!spent)
+                {
+                    AddNote(notes, $"include: too much read, stopped at {path}");
+                }
+
                 return [];
             }
 

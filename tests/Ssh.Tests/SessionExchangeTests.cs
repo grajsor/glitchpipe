@@ -144,8 +144,8 @@ public sealed class SessionExchangeTests
         Assert.ThrowsExactly<AuthenticationTagMismatchException>(() => read.Decrypt("correct horse"));
 
         // A crafted plaintext map — two keys that differ only by case, and a
-        // null value — is refused as damaged, never as another exception
-        // (vetting H-3).
+        // null value — decrypts without a crash: the last of the two names
+        // wins and the null is skipped (vetting H-3, F345-8).
         JsonObject crafted = JsonNode.Parse(text)!.AsObject();
         JsonObject craftedSecrets = crafted["secrets"]!.AsObject();
         int iterations = (int)craftedSecrets["iterations"]!;
@@ -181,11 +181,12 @@ public sealed class SessionExchangeTests
                 refused = ex;
             }
 
-            Assert.IsNull(refused, $"a crafted map is refused, not a crash ({refused?.GetType().Name}: {refused?.Message})");
+            Assert.IsNull(refused, $"a crafted map decrypts, not a crash ({refused?.GetType().Name}: {refused?.Message})");
             Assert.IsNotNull(decrypted, "a correctly encrypted crafted map decrypts");
             if (index == 0)
             {
-                Assert.AreEqual("y", decrypted["A@B"], "the last of two same-named passwords wins");
+                Assert.AreEqual(1, decrypted.Count, "two names that differ only by case are one entry");
+                Assert.AreEqual("y", decrypted["a@b"], "the last of two same-named passwords wins, under either case");
             }
             else
             {

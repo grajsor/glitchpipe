@@ -203,6 +203,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>True while the form is in its modal dialog (not in the tab).</summary>
     internal bool IsFormShown => _dialog is not null;
 
+    /// <summary>The form's dialog stepped aside (hidden) while a header question has the window.</summary>
+    internal bool IsFormSuspended => _dialog is { IsSuspended: true };
+
     /// <summary>The dialog was closed by Escape, × or Cancel; the owner decides what that means.</summary>
     internal event Action? FormCancelled;
 
@@ -4325,6 +4328,17 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
         catch (Exception ex)
         {
+            // Not a crash any more, but still a report: the next unknown
+            // thrower must be found from the user's machine (B-7, F345-3).
+            try
+            {
+                _ = CrashReport.WriteFault(ex);
+            }
+            catch (Exception report) when (report is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            {
+                // A report that cannot be written must not end the tab's cleanup.
+            }
+
             if (_connected)
             {
                 return false;
@@ -4554,6 +4568,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                     ShowMessage(ex.Message, "Bad");
                     ShowConnectScreen();
                     return false;
+                }
+                catch (Exception)
+                {
+                    // Anything else (a bug's NullReferenceException, an
+                    // ObjectDisposedException) still closes the half-built
+                    // tunnel and its jump connections; ConnectRdpAsync then
+                    // ends the attempt (F345-2).
+                    await DisposeSessionAsync(tunnel);
+                    throw;
                 }
             }
         }

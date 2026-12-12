@@ -1547,12 +1547,16 @@ public sealed partial class LiveTests
                 ModernPort,
                 AgentAuth(),
                 options: new ConnectOptions { ForwardAgent = true });
+            // The original's question says yes and counts: a sign question that
+            // goes to it by mistake still signs, so the count assertions below
+            // fail on their own and not at a refused hop (F12-1).
             int originalAsked = 0;
-            session.AgentSignQuestion = _ =>
+            Func<SignQuestion, bool> originalAsker = _ =>
             {
                 originalAsked++;
-                return false;
+                return true;
             };
+            session.AgentSignQuestion = originalAsker;
             await using (session)
             {
                 Assert.IsTrue(session.AgentForwarded);
@@ -1596,24 +1600,36 @@ public sealed partial class LiveTests
                         "the original still works after its copy closed");
                     Assert.IsTrue(session.IsConnected, "the original stays connected after its copy closed");
 
-                    // The connection's sign question goes to a tab that is
-                    // still alive: the copy has its own asker, the original
-                    // closes, and the copy's shell signs through the agent
-                    // (vetting A-9/D-4).
+                    // The connection's sign question goes to the newest tab
+                    // that is still alive (vetting A-9/D-4, F12-1). While both
+                    // live, the copy registered last and is asked; the
+                    // original, registered first, is not.
                     int asked = 0;
                     shared.AgentSignQuestion = question =>
                     {
                         asked++;
                         return true;
                     };
-                    await session.DisposeAsync();
-                    await WriteAsync(shared,
+                    string hop =
                         "ssh -F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null " +
-                        $"-o PreferredAuthentications=publickey -p {ModernPort} sshtest@127.0.0.1 'echo copy-$((7+8))'\r");
+                        $"-o PreferredAuthentications=publickey -p {ModernPort} sshtest@127.0.0.1 ";
+                    await WriteAsync(shared, hop + "'echo both-$((6+7))'\r");
+                    Assert.IsTrue(
+                        await sharedOut.WaitForAsync("both-13", TimeSpan.FromSeconds(20)),
+                        $"the copy's shell signs while both tabs live: {sharedOut.Text}");
+                    Assert.AreEqual(1, asked, "while both tabs live the newest question, the copy's, is asked");
+                    Assert.AreEqual(0, originalAsked, "while both tabs live the first registered, the original, is not asked");
+
+                    // The original asks again, so it is the newest and the
+                    // copy the first registered; then it closes, and only the
+                    // copy is left to ask.
+                    session.AgentSignQuestion = originalAsker;
+                    await session.DisposeAsync();
+                    await WriteAsync(shared, hop + "'echo copy-$((7+8))'\r");
                     Assert.IsTrue(
                         await sharedOut.WaitForAsync("copy-15", TimeSpan.FromSeconds(20)),
                         $"the copy's shell signs after the original closed: {sharedOut.Text}");
-                    Assert.AreEqual(1, asked, "the copy's own question was asked after the original closed");
+                    Assert.AreEqual(2, asked, "the copy's own question was asked after the original closed");
                     Assert.AreEqual(0, originalAsked, "the closed original was never asked");
                 }
 

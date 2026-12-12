@@ -238,8 +238,9 @@ state: `no connections`, **New Connection** and **Saved Sessions**.
   (`Connect`, `Save`, `Save & Connect`, `Cancel`) stay pinned. The main window
   takes no input while it is open. While a connection form is open (shown or
   stepped aside for a question), Settings and a second start's new connection do
-  nothing; the form is brought forward. Escape, Cancel or × closes it; closing the
-  owner closes it too and exits the app.
+  nothing; the form is brought forward only when it is shown (a form stepped
+  aside stays aside, and its question keeps the keyboard). Escape, Cancel or ×
+  closes it; closing the owner closes it too and exits the app.
 - **The form:** every option of the connection, in sections, one label column:
   `CONNECTION` (host with its port, user with `if empty` on the same row),
   `AUTHENTICATION` (method,
@@ -1113,8 +1114,10 @@ inside the save's lock and only if that file loaded, so the previous sessions
 are one step away. A file that does not load offers `Use Backup` in the
 drawer when the backup loads: the bad file is kept as `sessions.json.bad` and
 the backup becomes the file. While the file does not load, a save from the
-connection form, the drawer or Settings' Startup is refused with `sessions.json
-could not be read · fix it or use the backup`; Use Backup still works.
+connection form, the drawer or Settings' Startup is refused: the form and the
+drawer say `sessions.json could not be read · fix it or use the backup`, and
+Settings names the load error (`sessions could not be read: <error>`); Use
+Backup still works.
 
 ```json
 {
@@ -1811,23 +1814,29 @@ A value in `settings.json` that cannot be read (a wrong type) or breaks its
 rule (a number outside its range) is that setting's default, and the rest of
 the file is kept (a `scrollbackLines` above the cap is the one exception: it
 loads as the cap, and nothing is said). A file that is not a JSON object, is
-over 256 KiB or cannot be opened means the defaults for every setting. Either
-way the start shows one notice with `Open Folder`, at every start, and copies
-the file to `settings.json.bad`
+over 256 KiB or cannot be opened means the defaults for every setting. A file
+that cannot be opened (another program holds it at logon) is tried again for
+about 1 s at start (20 tries, 50 ms apart) first. Either way the start shows
+one notice with `Open Folder`, at every start until a save from Settings
+rewrites the file (a file that could not be opened is never rewritten in that
+run), and copies the file to `settings.json.bad`
 beside it (replacing an older one): `settings.json: terminalFontSize not read ·
 its default is in use · the file is kept as settings.json.bad`; with several,
 `settings.json: terminalFontSize, keepAliveSeconds not read · their defaults
 are in use · …` (the unreadable ones first, in the file's order); for the whole
-file, `settings.json could not be read · the defaults are in use · …`; without
+file, `settings.json could not be read · the defaults are in use · …`, and for
+a file that could not be opened `settings.json could not be read · the defaults
+are in use and the file is not overwritten this run · …`; without
 the ` · the file is kept as …` clause when the copy fails. An unknown word in a
 choice setting reads as that setting's default and keeps the rest of the file,
 as its row says, with no notice.
 
-A save from Settings while the file could not be read does not rewrite it: the
-new settings apply in memory (`Current`, so the tabs follow them) and the
-Settings message line says `settings.json could not be read at start · these
-settings last until the app closes`. The save offer's Never is kept in memory
-the same way.
+A save from Settings while the file could not be opened does not rewrite it:
+the new settings apply in memory (`Current`, so the tabs follow them), the
+Startup page's order is still written to `sessions.json`, and the Settings
+message line says `settings.json could not be read at start · these settings
+last until the app closes`; `Apply` stays open to show it and `OK` closes. The
+save offer's Never is kept in memory the same way.
 
 The window's normal bounds and maximized state live in
 `%APPDATA%\ssh\window.json`, not in `settings.json`: they are state, not a
@@ -2430,7 +2439,8 @@ the last bytes win. Before uploading, a server file that changed since it was
 opened or last uploaded (size or changed time) asks `<name> changed on <host>
 since it was opened here · replace it with your copy?`, and one that is gone
 asks `<name> is no longer on <host> · put your copy there?`; Cancel uploads
-nothing and the next save asks again. After an upload the line says
+nothing, the line says `<name> was not saved to <host> · the save was
+cancelled`, and the next save asks again. After an upload the line says
 `<name> saved to <host> · HH:mm:ss`; a failed one `<name> was not saved to <host> ·
 <reason>` in `Bad`, the copy stays and the next save tries again; a copy the
 editor still holds is tried every 500 ms for up to 10 s, then the line says
@@ -2448,14 +2458,23 @@ applies). If an upload fails or a conflict question is answered Cancel, the tab
 stays open and its line says `<name> was not saved to <host> · <reason>`; closing
 again asks again. With a running copy the copy's question comes first and the
 edit line follows it. The window's close question and Open Layout count unsent
-edits across file tabs: `1 edit not saved`, or `<N> edits not saved`, joins the
-other parts with `, `, and the action is `Save and Close` (window;
-` · save and close all?`) or `Save and Open` (layout; ` · save and open <name>?`).
-That action runs each file tab's Save and Close; if a tab stays open, the window
-stays open (or the layout is not opened) and that tab is shown. Logoff cannot
-ask: the unsent edits stay, and their list (host, server path, local copy) is
-written to `unsent-edits.json` beside the copies; the next start says
-`1 edit was not saved to the server` (or `<N> edits were not saved to the
+edits across file tabs (edits, not tabs): `1 edit not saved`, or `<N> edits not
+saved`, joins the other parts with `, `, and the action is `Save and Close`
+(window; ` · save and close all?`) or `Save and Open` (layout; ` · save and
+open <name>?`). That action runs each file tab's Save and Close; if a tab stays
+open, the window stays open (or the layout is not opened) and that tab is
+shown; a second `Save and Close` or `Save and Open` while one runs does
+nothing. Once a save of an edit has failed or been cancelled in this run (the
+watcher's or a Save and Close), every later close question that counts that
+edit (the tab's, the window's, Open Layout's) also offers `Close Without
+Saving`: an edit that can never upload (a file the user may not write, a
+connection that is gone) must not hold the tab or the window open. It keeps
+the local copy, lists the edit in `unsent-edits.json` as logoff does, and
+closes (the layout's opens the layout). Before any failure only the save
+action and `Cancel` are offered. Logoff cannot ask: the unsent edits stay, and
+their list (host, server path, local copy) is written to `unsent-edits.json`
+beside the copies, after any the run already listed; the next start says `1
+edit was not saved to the server` (or `<N> edits were not saved to the
 server`) with `Open Folder`, and deletes the list once shown. Edit copies older
 than a week are deleted at start,
 and closing the tab deletes each copy that still matches the server's file. An
