@@ -2227,8 +2227,8 @@ the defaults; a bad one, as above.
   and a pill's right-click or menu key opens the same menu for that pill's tab
   (whether or not it is active). An SSH tab's menu always lists Copy, Paste,
   Select All, Find…, Forwards…, Files (SFTP), Log to File, Reset Screen and
-  Scrollback, Duplicate Tab, Edit Session…, Send Input to All Tabs, Arrange
-  Tabs…, Save Layout…, Leave This Tab Out and Close Tab. Each is greyed when
+  Scrollback, Duplicate Tab, Edit Session…, Send Input to All Tabs, Leave This
+  Tab Out, Arrange Tabs…, Save Layout… and Close Tab. Each is greyed when
   it can't be used now: Copy
   without a selection; Paste, Forwards…, Files, Log to File and Send Input
   when the tab isn't connected; Leave This Tab Out while sending is off; Edit
