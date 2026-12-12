@@ -1425,7 +1425,7 @@ public sealed class SavedSessionStore
             EnsureUnchanged();
             if (File.Exists(FilePath) &&
                 _loadError is null &&
-                new SavedSessionStore(FilePath).Load().Error is null)
+                (_loaded is not null || new SavedSessionStore(FilePath).Load().Error is null))
             {
                 File.Copy(FilePath, BackupFilePath, overwrite: true);
             }

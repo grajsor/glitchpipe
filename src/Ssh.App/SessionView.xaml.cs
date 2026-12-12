@@ -1154,15 +1154,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasColour)));
     }
 
-    /// <summary>The sessions file or a folder's colour changed: read the session again and announce its colour.</summary>
-    public void RefreshColour()
+    /// <summary>The sessions file or a folder's colour changed: take the colour of the read the caller made.</summary>
+    public void RefreshColour(SavedSessionLoadResult current)
     {
+        ArgumentNullException.ThrowIfNull(current);
         if (_linkedSession is not { Name.Length: > 0 } linked)
         {
             return;
         }
 
-        SavedSessionLoadResult current = _savedStore.Load();
         SavedSession? fresh = current.Sessions.FirstOrDefault(session => string.Equals(session.Name, linked.Name, StringComparison.OrdinalIgnoreCase));
         string? freshColour = fresh is null
             ? null
