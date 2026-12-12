@@ -815,7 +815,9 @@ public sealed partial class AcceptanceTests
             await AppDriver.WaitAsync(() => app.Text("FilesProgress") == "1 copied", TimeSpan.FromSeconds(30), "the copy here");
             Assert.AreEqual("up-copy", File.ReadAllText(Path.Combine(local, "up.txt")), "the bytes on this PC");
             Assert.IsNotNull(Row(app, "LocalFiles", "up.txt"), "the local list shows it");
-            Assert.IsFalse(IsSelected(app, "LocalFiles", "up.txt"), "the copied file is not selected here");
+            // The row the copy added settles unchecked: wait for the state
+            // rather than read it once (vetting L-21).
+            await AppDriver.WaitAsync(() => !IsSelected(app, "LocalFiles", "up.txt"), Short, "the copied file is not selected here");
 
             await app.KeyAsync(0x09); // Tab to this PC
             SelectRow(app, "LocalFiles", "down.txt");
