@@ -339,7 +339,7 @@
                                                Foreground="{StaticResource Fg}"
                                                TextTrimming="CharacterEllipsis"
                                                VerticalAlignment="Center"
-                                               ToolTip="{Binding Session.Target}" />
+                                               ToolTip="{Binding Session.Tip}" />
                                     <TextBlock Grid.Column="1"
                                                Width="2"
                                                Height="14"

@@ -14,9 +14,16 @@ public sealed record LastTab(string Session, string Target, string Protocol)
     /// </summary>
     public bool Duplicate { get; init; }
 
+    /// <summary>An unsaved local tab's start folder; written only when not empty (PLAN.md 3.15).</summary>
+    public string StartIn { get; init; } = string.Empty;
+
     public static LastTab OfSession(string name) => new(name, string.Empty, "ssh");
 
     public static LastTab OfTarget(string target, bool rdp) => new(string.Empty, target, rdp ? "rdp" : "ssh");
+
+    /// <summary>An unsaved local tab: its command line (may be empty) and start folder.</summary>
+    public static LastTab OfLocal(string commandLine, string startIn) =>
+        new(string.Empty, commandLine, "local") { StartIn = startIn };
 
     /// <summary>
     /// An entry that names nothing: it keeps its place so the layout's indexes
@@ -96,6 +103,11 @@ public static class LastTabs
             {
                 tabs.Add(LastTab.OfSession(session) with { Duplicate = entry.Duplicate == true });
             }
+            else if (string.Equals(entry.Protocol, "local", StringComparison.OrdinalIgnoreCase))
+            {
+                tabs.Add(LastTab.OfLocal(target ?? string.Empty, entry.StartIn ?? string.Empty)
+                    with { Duplicate = entry.Duplicate == true });
+            }
             else if (target is { Length: > 0 })
             {
                 tabs.Add(LastTab.OfTarget(target, string.Equals(entry.Protocol, "rdp", StringComparison.OrdinalIgnoreCase))
@@ -119,7 +131,13 @@ public static class LastTabs
         [
             .. tabs.Select(tab => tab.Session.Length > 0
                 ? new TabEntry { Session = tab.Session, Duplicate = tab.Duplicate ? true : null }
-                : new TabEntry { Target = tab.Target, Protocol = tab.Protocol, Duplicate = tab.Duplicate ? true : null }),
+                : new TabEntry
+                {
+                    Target = tab.Target,
+                    Protocol = tab.Protocol,
+                    StartIn = tab.StartIn.Length > 0 ? tab.StartIn : null,
+                    Duplicate = tab.Duplicate ? true : null,
+                }),
         ];
     }
 
@@ -232,6 +250,8 @@ public static class LastTabs
         public string? Target { get; init; }
 
         public string? Protocol { get; init; }
+
+        public string? StartIn { get; init; }
 
         public bool? Duplicate { get; init; }
     }

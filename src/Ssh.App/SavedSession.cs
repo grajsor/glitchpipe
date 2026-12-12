@@ -19,6 +19,9 @@ public enum SessionProtocol
 {
     Ssh,
     Rdp,
+
+    /// <summary>A local program in its own tab (PLAN.md 3.15).</summary>
+    Local,
 }
 
 public enum RdpAudio
@@ -114,6 +117,12 @@ public sealed record SavedSession
 
     /// <summary>Terminal font family; empty means the settings' default.</summary>
     public string Font { get; init; } = string.Empty;
+
+    /// <summary>The program and its arguments for a local session, as on a command line; empty means the default shell.</summary>
+    public string Program { get; init; } = string.Empty;
+
+    /// <summary>The local program's working folder; empty means the user's profile (PLAN.md 3.15).</summary>
+    public string StartIn { get; init; } = string.Empty;
 
     /// <summary>Terminal font size in points; 0 means the settings' default.</summary>
     public int FontSize { get; init; }
@@ -417,6 +426,12 @@ public sealed record SavedSession
     [JsonIgnore]
     public string Target => TargetOf(EffectiveUser, Host, Port);
 
+    /// <summary>What the drawer row says: a local session names its program, everything else its target.</summary>
+    [JsonIgnore]
+    public string Tip => Protocol == SessionProtocol.Local
+        ? $"local · {(Program.Length > 0 ? Program : "default shell")}"
+        : Target;
+
     /// <summary>The Credential Manager target of an RDP password: <c>rdp:user@host[:port]</c>.</summary>
     [JsonIgnore]
     public string RdpCredentialTarget => RdpCredentialTargetOf(User, Host, Port);
@@ -507,125 +522,246 @@ public sealed record SavedSession
             return false;
         }
 
-        string host = session.Host.Trim();
-        if (host.Length is 0 or > 253 || host.Any(char.IsControl) || host.Any(char.IsWhiteSpace) ||
-            host.IndexOfAny(['@', ',', '#', '[', ']', '/', '\\', '?', '*']) >= 0)
+        bool local = session.Protocol == SessionProtocol.Local;
+        if (local)
         {
-            error = "host must be 1–253 characters and a valid host name or IP address";
-            return false;
-        }
-
-        try
-        {
-            _ = Session.ParseTarget(TargetOf("user", host, 22));
-        }
-        catch (Exception ex) when (ex is ArgumentException or SshConnectException)
-        {
-            error = "host must be 1–253 characters and a valid host name or IP address";
-            return false;
-        }
-
-        if (session.Port is < 1 or > 65535)
-        {
-            error = "port must be 1–65535";
-            return false;
-        }
-
-        string user = session.User.Trim();
-        bool rdpUser = session.Protocol == SessionProtocol.Rdp;
-        if (user.Length > 64 || user.Any(char.IsWhiteSpace) || user.Contains(':') ||
-            user.Any(char.IsControl) || (!rdpUser && user.Contains('@')))
-        {
-            error = rdpUser
-                ? "user must be 0–64 characters without whitespace or :"
-                : "user must be 0–64 characters without whitespace, @ or :";
-            return false;
-        }
-
-        if (session.Protocol == SessionProtocol.Rdp)
-        {
-            if (session.Auth != SavedSessionAuth.Password)
+            // Decision 6: a local session has no network, no auth and no forwarding.
+            if (session.Host.Trim().Length > 0)
             {
-                error = "rdp sessions log in with a password";
+                error = "host does not apply to a local session";
                 return false;
             }
 
-            if (!string.Equals(session.Terminal, TerminalTypes.Default, StringComparison.Ordinal))
+            if (session.User.Trim().Length > 0)
             {
-                error = "terminal does not apply to an rdp session";
+                error = "user does not apply to a local session";
                 return false;
             }
 
-            if (session.Forwards.Trim().Length > 0)
+            if (session.Auth != SavedSessionAuth.Key)
             {
-                error = "forwards do not apply to an rdp session";
-                return false;
-            }
-
-            if (session.Proxy.Trim().Length > 0)
-            {
-                error = "proxy does not apply to an rdp session";
-                return false;
-            }
-
-            if (session.X11.Trim().Length > 0)
-            {
-                error = "x11 does not apply to an rdp session";
-                return false;
-            }
-
-            if (session.ForwardAgent)
-            {
-                error = "agent forwarding does not apply to an rdp session";
-                return false;
-            }
-
-            if (session.Environment.Trim().Length > 0)
-            {
-                error = "environment does not apply to an rdp session";
-                return false;
-            }
-
-            if (session.LoginCommands.Trim().Length > 0)
-            {
-                error = "after login does not apply to an rdp session";
+                error = "auth does not apply to a local session";
                 return false;
             }
 
             if (session.KeyPath.Length > 0)
             {
-                error = "key path does not apply to an rdp session";
+                error = "key path does not apply to a local session";
+                return false;
+            }
+
+            if (!string.Equals(session.Terminal, TerminalTypes.Default, StringComparison.Ordinal))
+            {
+                error = "terminal does not apply to a local session";
+                return false;
+            }
+
+            if (session.Forwards.Trim().Length > 0)
+            {
+                error = "forwards does not apply to a local session";
+                return false;
+            }
+
+            if (session.Proxy.Trim().Length > 0)
+            {
+                error = "proxy does not apply to a local session";
+                return false;
+            }
+
+            if (session.X11.Trim().Length > 0)
+            {
+                error = "x11 does not apply to a local session";
+                return false;
+            }
+
+            if (session.ForwardAgent)
+            {
+                error = "agent forwarding does not apply to a local session";
                 return false;
             }
 
             if (session.DelegateKerberos)
             {
-                error = "kerberos delegation does not apply to an rdp session";
+                error = "kerberos delegation does not apply to a local session";
                 return false;
             }
 
             if (session.KeepAlive is not null)
             {
-                error = "keepalive does not apply to an rdp session";
+                error = "keepalive does not apply to a local session";
                 return false;
             }
 
             if (session.Compression is not null)
             {
-                error = "compression does not apply to an rdp session";
+                error = "compression does not apply to a local session";
                 return false;
             }
 
-            if (session.Font.Trim().Length > 0)
+            if (session.Jump.Trim().Length > 0)
             {
-                error = "font does not apply to an rdp session";
+                error = "jump host does not apply to a local session";
                 return false;
             }
 
-            if (session.FontSize != 0)
+            if (session.WakeMac.Length > 0)
             {
-                error = "font size does not apply to an rdp session";
+                error = "wake MAC does not apply to a local session";
                 return false;
+            }
+
+            if (session.WakeWait is not null)
+            {
+                error = "wake wait does not apply to a local session";
+                return false;
+            }
+
+            if (session.Program.Length > 1024 || session.Program.Any(char.IsControl))
+            {
+                error = "program must be 0–1024 characters and contain no control characters";
+                return false;
+            }
+
+            if (session.StartIn.Length > 1024 || session.StartIn.Any(char.IsControl))
+            {
+                error = "start folder must be 0–1024 characters and contain no control characters";
+                return false;
+            }
+        }
+        else
+        {
+            if (session.Program.Length > 0)
+            {
+                error = "program applies only to a local session";
+                return false;
+            }
+
+            if (session.StartIn.Length > 0)
+            {
+                error = "start folder applies only to a local session";
+                return false;
+            }
+
+            string host = session.Host.Trim();
+            if (host.Length is 0 or > 253 || host.Any(char.IsControl) || host.Any(char.IsWhiteSpace) ||
+                host.IndexOfAny(['@', ',', '#', '[', ']', '/', '\\', '?', '*']) >= 0)
+            {
+                error = "host must be 1–253 characters and a valid host name or IP address";
+                return false;
+            }
+
+            try
+            {
+                _ = Session.ParseTarget(TargetOf("user", host, 22));
+            }
+            catch (Exception ex) when (ex is ArgumentException or SshConnectException)
+            {
+                error = "host must be 1–253 characters and a valid host name or IP address";
+                return false;
+            }
+
+            if (session.Port is < 1 or > 65535)
+            {
+                error = "port must be 1–65535";
+                return false;
+            }
+
+            string user = session.User.Trim();
+            bool rdpUser = session.Protocol == SessionProtocol.Rdp;
+            if (user.Length > 64 || user.Any(char.IsWhiteSpace) || user.Contains(':') ||
+                user.Any(char.IsControl) || (!rdpUser && user.Contains('@')))
+            {
+                error = rdpUser
+                    ? "user must be 0–64 characters without whitespace or :"
+                    : "user must be 0–64 characters without whitespace, @ or :";
+                return false;
+            }
+
+            if (session.Protocol == SessionProtocol.Rdp)
+            {
+                if (session.Auth != SavedSessionAuth.Password)
+                {
+                    error = "rdp sessions log in with a password";
+                    return false;
+                }
+
+                if (!string.Equals(session.Terminal, TerminalTypes.Default, StringComparison.Ordinal))
+                {
+                    error = "terminal does not apply to an rdp session";
+                    return false;
+                }
+
+                if (session.Forwards.Trim().Length > 0)
+                {
+                    error = "forwards do not apply to an rdp session";
+                    return false;
+                }
+
+                if (session.Proxy.Trim().Length > 0)
+                {
+                    error = "proxy does not apply to an rdp session";
+                    return false;
+                }
+
+                if (session.X11.Trim().Length > 0)
+                {
+                    error = "x11 does not apply to an rdp session";
+                    return false;
+                }
+
+                if (session.ForwardAgent)
+                {
+                    error = "agent forwarding does not apply to an rdp session";
+                    return false;
+                }
+
+                if (session.Environment.Trim().Length > 0)
+                {
+                    error = "environment does not apply to an rdp session";
+                    return false;
+                }
+
+                if (session.LoginCommands.Trim().Length > 0)
+                {
+                    error = "after login does not apply to an rdp session";
+                    return false;
+                }
+
+                if (session.KeyPath.Length > 0)
+                {
+                    error = "key path does not apply to an rdp session";
+                    return false;
+                }
+
+                if (session.DelegateKerberos)
+                {
+                    error = "kerberos delegation does not apply to an rdp session";
+                    return false;
+                }
+
+                if (session.KeepAlive is not null)
+                {
+                    error = "keepalive does not apply to an rdp session";
+                    return false;
+                }
+
+                if (session.Compression is not null)
+                {
+                    error = "compression does not apply to an rdp session";
+                    return false;
+                }
+
+                if (session.Font.Trim().Length > 0)
+                {
+                    error = "font does not apply to an rdp session";
+                    return false;
+                }
+
+                if (session.FontSize != 0)
+                {
+                    error = "font size does not apply to an rdp session";
+                    return false;
+                }
             }
         }
 
@@ -724,15 +860,18 @@ public sealed record SavedSession
         Name = Name.Trim(),
         Folder = Folder.Trim(),
         Host = Host.Trim(),
+        Port = Protocol == SessionProtocol.Local ? 22 : Port,
         User = User.Trim(),
         KeyPath = Auth == SavedSessionAuth.Key || Protocol == SessionProtocol.Rdp ? KeyPath.Trim() : string.Empty,
         Terminal = string.IsNullOrWhiteSpace(Terminal) ? TerminalTypes.Default : Terminal.Trim(),
-        Log = Protocol == SessionProtocol.Ssh && Log,
+        Program = Program.Trim(),
+        StartIn = StartIn.Trim(),
+        Log = Protocol is SessionProtocol.Ssh or SessionProtocol.Local && Log,
         Colour = Colour.Trim(),
         Font = Font.Trim(),
         Environment = Environment.Replace("\r\n", "\n", StringComparison.Ordinal).Trim('\n'),
         LoginCommands = LoginCommands.Replace("\r\n", "\n", StringComparison.Ordinal).Trim('\n'),
-        Commands = Protocol == SessionProtocol.Ssh ? Commands.Replace("\r\n", "\n", StringComparison.Ordinal).Trim('\n') : string.Empty,
+        Commands = Protocol is SessionProtocol.Ssh or SessionProtocol.Local ? Commands.Replace("\r\n", "\n", StringComparison.Ordinal).Trim('\n') : string.Empty,
         Forwards = Forwards.Replace("\r\n", "\n", StringComparison.Ordinal).Trim('\n'),
         Proxy = Proxy.Trim(),
         Jump = Jump.Trim(),
@@ -1794,6 +1933,8 @@ public sealed class SavedSessionStore
             StartupOrder = json.StartupOrder ?? 0,
             AskUser = json.AskUser ?? false,
             Font = json.Font ?? string.Empty,
+            Program = protocol == SessionProtocol.Local ? json.Program ?? string.Empty : string.Empty,
+            StartIn = protocol == SessionProtocol.Local ? json.StartIn ?? string.Empty : string.Empty,
             FontSize = json.FontSize ?? 0,
             KeepAlive = json.KeepAlive,
             Compression = json.Compression,
@@ -1936,6 +2077,8 @@ public sealed class SavedSessionStore
         StartupOrder = session.Startup && session.StartupOrder > 0 ? session.StartupOrder : null,
         AskUser = session.AskUser,
         Font = session.Font,
+        Program = session.Protocol == SessionProtocol.Local ? session.Program : null,
+        StartIn = session.Protocol == SessionProtocol.Local ? session.StartIn : null,
         FontSize = session.FontSize,
         KeepAlive = session.KeepAlive,
         Compression = session.Compression,
@@ -1996,6 +2139,12 @@ public sealed class SavedSessionStore
         public bool? AskUser { get; init; }
 
         public string? Font { get; init; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? Program { get; init; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? StartIn { get; init; }
 
         public int? FontSize { get; init; }
 

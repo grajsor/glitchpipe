@@ -22,6 +22,12 @@ public sealed class TabTitlesTests
         Assert.AreEqual("192.168.0.8", TabTitles.For(mode, "bmr", "192.168.0.8", string.Empty));
 
     [TestMethod]
-    public void Host_needs_no_name() =>
+    public void Host_needs_no_name()
+    {
         Assert.AreEqual("192.168.0.8", TabTitles.For(TabTitleMode.Host, "bmr", "192.168.0.8", string.Empty));
+        Assert.AreEqual("pwsh", TabTitles.ForLocal(TabTitleMode.UserAtHost, "pwsh", "ps"));
+        Assert.AreEqual("ps", TabTitles.ForLocal(TabTitleMode.Name, "pwsh", "ps"));
+        Assert.AreEqual("ps", TabTitles.ForLocal(TabTitleMode.UserAtName, "pwsh", "ps"));
+        Assert.AreEqual("pwsh", TabTitles.ForLocal(TabTitleMode.Name, "pwsh", ""));
+    }
 }

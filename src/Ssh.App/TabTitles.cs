@@ -47,4 +47,15 @@ public static class TabTitles
             _ => $"{user}@{host}",
         };
     }
+
+    /// <summary>
+    /// A local tab's title (PLAN.md 3.15): the saved name where a name is shown,
+    /// else the program's name.
+    /// </summary>
+    public static string ForLocal(TabTitleMode mode, string program, string name)
+    {
+        ArgumentNullException.ThrowIfNull(program);
+        ArgumentNullException.ThrowIfNull(name);
+        return name.Length > 0 && mode is TabTitleMode.Name or TabTitleMode.UserAtName ? name : program;
+    }
 }

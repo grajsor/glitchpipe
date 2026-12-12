@@ -1257,4 +1257,54 @@ public sealed class SavedSessionStoreTests
         File.WriteAllText(fresh.BackupFilePath, "not json");
         Assert.IsFalse(fresh.HasUsableBackup(), "a bad backup is not usable");
     }
+
+    [TestMethod]
+    public void A_local_session_round_trips_and_refuses_network_fields()
+    {
+        SavedSession local = new()
+        {
+            Name = "ps", Folder = "lab", Protocol = SessionProtocol.Local, Program = "pwsh.exe -NoLogo", StartIn = @"%USERPROFILE%\src",
+            Environment = "A=b", LoginCommands = "ls", Commands = "d = dir", Log = true, Startup = true, StartupOrder = 1,
+            Font = "Consolas", FontSize = 12, Colour = "green",
+        };
+        Store.Save([local, Session()]);
+        string json = File.ReadAllText(_path);
+        StringAssert.Contains(json, "\"protocol\": \"local\"");
+        StringAssert.Contains(json, "\"program\": \"pwsh.exe -NoLogo\"");
+        Assert.AreEqual(local.Normalized(), Store.Load().Sessions.Single(s => s.Name == "ps"), "every local field comes back");
+        using (JsonDocument document = JsonDocument.Parse(json))
+        {
+            JsonElement ssh = document.RootElement.GetProperty("sessions").EnumerateArray().Single(s => s.GetProperty("name").GetString() != "ps");
+            Assert.IsFalse(ssh.TryGetProperty("program", out _) || ssh.TryGetProperty("startIn", out _), "an ssh session writes neither");
+        }
+
+        (string Field, SavedSession Session)[] refused =
+        [
+            ("host", local with { Host = "h" }), ("user", local with { User = "u" }), ("auth", local with { Auth = SavedSessionAuth.Password }),
+            ("key path", local with { KeyPath = "~/.ssh/id" }), ("terminal", local with { Terminal = TerminalTypes.Xterm }),
+            ("forwards", local with { Forwards = "D 1080" }), ("proxy", local with { Proxy = "socks5://p:1080" }), ("x11", local with { X11 = "localhost:0" }),
+            ("agent forwarding", local with { ForwardAgent = true }), ("kerberos delegation", local with { DelegateKerberos = true }),
+            ("keepalive", local with { KeepAlive = 5 }), ("compression", local with { Compression = true }), ("jump host", local with { Jump = "j" }),
+            ("wake MAC", local with { WakeMac = "aa:bb:cc:dd:ee:ff" }), ("wake wait", local with { WakeWait = 60 }),
+        ];
+        foreach ((string field, SavedSession session) in refused)
+        {
+            Assert.IsFalse(SavedSession.TryValidate(session, out string error), field);
+            Assert.AreEqual($"{field} does not apply to a local session", error, field);
+        }
+
+        Assert.IsFalse(SavedSession.TryValidate(Session() with { Program = "x" }, out string programError));
+        Assert.AreEqual("program applies only to a local session", programError);
+        Assert.IsFalse(SavedSession.TryValidate(Session() with { StartIn = "C:\\" }, out string folderError));
+        Assert.AreEqual("start folder applies only to a local session", folderError);
+        Assert.IsFalse(SavedSession.TryValidate(local with { Program = "a\u0001" }, out string controlError));
+        Assert.AreEqual("program must be 0–1024 characters and contain no control characters", controlError);
+
+        const string badFile = """
+            { "version": 5, "folders": [], "sessions": [ { "name": "w", "folder": "", "host": "h", "protocol": "local", "program": "wsl.exe" } ] }
+            """;
+        Write(badFile);
+        StringAssert.Contains(Store.Load().Error, "host does not apply to a local session");
+        Assert.AreEqual(badFile, File.ReadAllText(_path), "a bad file is reported, not changed");
+    }
 }
