@@ -41,7 +41,7 @@ public sealed class CrashReportTests
             string fault = CrashReport.WriteFault(exception);
             StringAssert.StartsWith(Path.GetFileName(fault), "fault-", "a task fault is not a crash");
             StringAssert.Contains(File.ReadAllText(fault), "the safe message");
-            Assert.AreNotEqual(fault, CrashReport.Newest(), "the crash notice's newest report is not a task fault");
+            Assert.AreEqual(path, CrashReport.Newest(), "the crash notice still finds the crash, not the task fault");
         }
         finally
         {

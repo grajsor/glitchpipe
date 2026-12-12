@@ -236,7 +236,9 @@ state: `no connections`, **New Connection** and **Saved Sessions**.
   the owner as it moves and resizes; it grows to the form up to the owner's height
   minus 48 and never past it, and its actions
   (`Connect`, `Save`, `Save & Connect`, `Cancel`) stay pinned. The main window
-  takes no input while it is open. Escape, Cancel or × closes it; closing the
+  takes no input while it is open. While a connection form is open (shown or
+  stepped aside for a question), Settings and a second start's new connection do
+  nothing; the form is brought forward. Escape, Cancel or × closes it; closing the
   owner closes it too and exits the app.
 - **The form:** every option of the connection, in sections, one label column:
   `CONNECTION` (host with its port, user with `if empty` on the same row),
@@ -2633,7 +2635,9 @@ An unhandled UI, AppDomain or observed-task exception writes
 type, message and stack (inner exceptions included), **nothing else** — no
 session options, environment, command line or window text. A fatal exception
 then exits with code 3, with no dialog because the UI may be broken. An
-unobserved task is reported but does not end the app.
+unobserved task writes `%LOCALAPPDATA%\ssh\fault-<UTC stamp>.txt` in the same
+folder and does not end the app; the next start's notice reads crash reports
+only, and both kinds are removed after 30 days.
 
 The next start shows once, in the header bar,
 `the last session ended with an error · report in <path>` with action

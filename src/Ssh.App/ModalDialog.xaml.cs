@@ -54,6 +54,7 @@ public partial class ModalDialog : Window
             return;
         }
 
+        bool wasActive = IsActive;
         _counted = false;
         if (OpenModals.TryGetValue(_owner, out StrongBox<int>? count))
         {
@@ -65,7 +66,10 @@ public partial class ModalDialog : Window
         }
 
         _owner.IsEnabled = true;
-        _owner.Activate();
+        if (wasActive)
+        {
+            _owner.Activate();
+        }
     }
 
     public ModalDialog(Window owner, FrameworkElement content, string title, string automationId)

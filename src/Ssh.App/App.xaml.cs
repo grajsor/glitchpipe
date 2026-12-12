@@ -21,15 +21,15 @@ public partial class App : Application, IDisposable
 
     private void OnHandoff(string[] args)
     {
-        MainWindow? window = _window;
-        if (window is null)
+        MainWindow? window;
+        lock (_pendingHandoffs)
         {
-            lock (_pendingHandoffs)
+            window = _window;
+            if (window is null)
             {
                 _pendingHandoffs.Add(args);
+                return;
             }
-
-            return;
         }
 
         Dispatcher.Invoke(() => window.Handoff(args));
@@ -220,18 +220,18 @@ public partial class App : Application, IDisposable
         }
 
         StartupTrace.Mark("show-called");
-        _window = window;
-        window.Show();
-        StartupTrace.Mark("show-returned");
-
-        // Handoffs that arrived while the window was being made, in order.
         string[][] queued;
         lock (_pendingHandoffs)
         {
+            _window = window;
             queued = [.. _pendingHandoffs];
             _pendingHandoffs.Clear();
         }
 
+        window.Show();
+        StartupTrace.Mark("show-returned");
+
+        // Handoffs that arrived while the window was being made, in order.
         foreach (string[] args in queued)
         {
             window.Handoff(args);

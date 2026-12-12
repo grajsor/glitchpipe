@@ -1379,7 +1379,8 @@ public partial class SessionDrawer : UserControl
                 continue;
             }
 
-            rows.Add(new LayoutRow(layout, layout.Tabs.Tabs.Count.ToString(CultureInfo.InvariantCulture), LayoutTip(layout)));
+            List<LastTab> tabs = [.. layout.Tabs.Tabs.Where(tab => tab.Session.Length > 0 || tab.Target.Length > 0)];
+            rows.Add(new LayoutRow(layout, tabs.Count.ToString(CultureInfo.InvariantCulture), LayoutTip(tabs)));
         }
 
         _layoutRows = rows;
@@ -1458,7 +1459,7 @@ public partial class SessionDrawer : UserControl
     }
 
     /// <summary>The row's tooltip: its tabs in reading order, a Duplicate marked as such.</summary>
-    private static string LayoutTip(SavedLayout layout) => string.Join(", ", layout.Tabs.Tabs.Select(tab =>
+    private static string LayoutTip(IReadOnlyList<LastTab> tabs) => string.Join(", ", tabs.Select(tab =>
     {
         string name = tab.Session.Length > 0 ? tab.Session : tab.Target;
         return tab.Duplicate ? $"{name} (duplicate)" : name;

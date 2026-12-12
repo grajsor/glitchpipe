@@ -364,9 +364,11 @@ public sealed class TabStripDrag
 
         _generation++; // a drop or cancel slide still running finishes nothing
         bool captured = _dragging;
+        bool overGroups = _overGroups;
         _pressed = false;
         _dragging = false;
         _settling = false;
+        _overGroups = false;
         foreach (TranslateTransform transform in _transforms)
         {
             transform.BeginAnimation(TranslateTransform.XProperty, null);
@@ -376,6 +378,11 @@ public sealed class TabStripDrag
         foreach (FrameworkElement container in _containers)
         {
             Panel.SetZIndex(container, 0);
+        }
+
+        if (overGroups)
+        {
+            _sink?.Cancel();
         }
 
         if (captured)

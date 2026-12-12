@@ -112,7 +112,6 @@ public partial class MainWindow : Window, ITabDragSink
         {
             Shortcuts = HandleAppKey,
             KeepOpenOn = IsInsideDrawerToggle,
-            NeedsMouseHook = () => Tabs.OfType<SessionView>().Any(tab => tab.IsRdp),
         };
         _drawer.Closed += OnDrawerClosed;
         _drawer.Closed += ShowCurrentQuestion;
@@ -984,39 +983,49 @@ public partial class MainWindow : Window, ITabDragSink
     /// <summary>A second start handed its arguments over: open them in this window (PLAN.md 7).</summary>
     internal void Handoff(IReadOnlyList<string> args)
     {
-        if (!_startupBegun.Task.IsCompleted)
+        try
         {
-            // The window is drawn before its own tabs are made: what a second
-            // start hands over comes after them, as it always did.
-            _ = _startupBegun.Task.ContinueWith(
-                _ => Dispatcher.BeginInvoke(() => Handoff(args)),
-                TaskScheduler.Default);
-            return;
-        }
-
-        BringForward();
-        ParsedCommandLine command = CommandLine.Parse(args, FindSavedSession);
-        if (command.NewConnection)
-        {
-            // A connection dialog is already up: a second start waits instead
-            // of stacking another modal on it (vetting J-2).
-            if (CanOpenDialog())
+            if (!_startupBegun.Task.IsCompleted)
             {
-                OpenNewConnection(null);
+                // The window is drawn before its own tabs are made: what a second
+                // start hands over comes after them, as it always did.
+                _ = _startupBegun.Task.ContinueWith(
+                    _ => Dispatcher.BeginInvoke(() => Handoff(args)),
+                    TaskScheduler.Default);
+                return;
             }
 
-            return;
-        }
+            BringForward();
+            ParsedCommandLine command = CommandLine.Parse(args, FindSavedSession);
+            if (command.NewConnection)
+            {
+                // A connection dialog is already up: a second start waits instead
+                // of stacking another modal on it (vetting J-2).
+                if (!CanOpenDialog())
+                {
+                    BringForwardConnectionForm();
+                    return;
+                }
 
-        if (command.OpenDrawer)
-        {
-            OpenLauncherOrDialog();
-            return;
-        }
+                OpenNewConnection(null);
+                return;
+            }
 
-        if (command.Targets.Count > 0)
+            if (command.OpenDrawer)
+            {
+                OpenLauncherOrDialog();
+                return;
+            }
+
+            if (command.Targets.Count > 0)
+            {
+                _ = OpenTargetsAsync(command.Targets);
+            }
+        }
+        catch (Exception ex) when (ex is NullReferenceException or ArgumentException or InvalidOperationException or IOException or ObjectDisposedException or InvalidCastException)
         {
-            _ = OpenTargetsAsync(command.Targets);
+            // A handoff the window cannot use is dropped; the window is still
+            // brought forward and the next one is listened for (vetting B-5/T45-7).
         }
     }
 
@@ -1364,7 +1373,25 @@ public partial class MainWindow : Window, ITabDragSink
             return;
         }
 
+        if (!CanOpenDialog())
+        {
+            BringForwardConnectionForm();
+            return;
+        }
+
         OpenNewConnection(null);
+    }
+
+    /// <summary>The connection form is already up: bring it forward instead of stacking another modal (vetting J-2).</summary>
+    private void BringForwardConnectionForm()
+    {
+        if (_pendingView is { IsFormShown: true } pending)
+        {
+            pending.ShowForm();
+            return;
+        }
+
+        Tabs.OfType<SessionView>().FirstOrDefault(tab => tab.IsFormShown)?.ShowForm();
     }
 
     /// <summary>At most one connection dialog exists in the app.</summary>
@@ -2542,6 +2569,12 @@ public partial class MainWindow : Window, ITabDragSink
         }
 
         _dropTarget = null;
+        if (!Layout.Groups.Contains(target.Group))
+        {
+            // The group went away between the drag and the drop (vetting C-2/T45-8).
+            return;
+        }
+
         if (target.Side == DropSide.Into)
         {
             Layout.Move(tab, target.Group, target.Index);
@@ -3643,7 +3676,8 @@ public partial class MainWindow : Window, ITabDragSink
         if (!CanOpenDialog())
         {
             // The connection form is up: Settings over it would stack two
-            // modals on one owner (vetting J-2).
+            // modals on one owner (vetting J-2); bring the form forward instead.
+            BringForwardConnectionForm();
             return;
         }
 
