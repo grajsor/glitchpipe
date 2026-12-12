@@ -466,11 +466,8 @@ public sealed partial class Session : IAsyncDisposable
 
     private Func<SignQuestion, bool>? _agentSignQuestion;
 
-    /// <summary>No tab is left to ask: the sign is refused, never passed silently.</summary>
-    private static readonly Func<SignQuestion, bool> DenyAgentSign = static _ => false;
-
     /// <summary>The live tab that answers a sign question now, or null when none is left.</summary>
-    internal Func<SignQuestion, bool>? NewestAgentSignQuestion => _shared?.NewestAsker;
+    internal Func<SignQuestion, bool>? NewestAgentSignQuestion => _shared?.NewestAsker ?? _agentSignQuestion;
 
     /// <summary>
     /// Whether to ask before each signature, read as each "every key" agent channel
@@ -479,10 +476,14 @@ public sealed partial class Session : IAsyncDisposable
     public Func<bool> AsksBeforeAgentSigns { get; set; } = () => false;
 
     /// <summary>True once the user allowed every signature on this connection.</summary>
-    public bool AgentSigningAllowed => Volatile.Read(ref _agentSigningAllowed) != 0;
+    public bool AgentSigningAllowed => _shared?.AgentSigningAllowed ?? Volatile.Read(ref _agentSigningAllowed) != 0;
 
     /// <summary>Stops asking for this connection: later signatures pass (PLAN.md 3.10).</summary>
-    public void AllowAgentSigning() => Volatile.Write(ref _agentSigningAllowed, 1);
+    public void AllowAgentSigning()
+    {
+        Volatile.Write(ref _agentSigningAllowed, 1);
+        _shared?.AllowAgentSigning();
+    }
 
     private void CountAgentSignature()
     {
@@ -1534,6 +1535,9 @@ public sealed partial class Session : IAsyncDisposable
         // A disposing tab must not be asked for signatures any more: the
         // connection's handler then asks the newest tab still alive (A-9).
         _shared?.RemoveAsker(_agentSignQuestion);
+        // Drop the closure over this tab's view: a closed original otherwise
+        // stays reachable through the connection for as long as a copy lives (T-3).
+        _agentSignQuestion = null;
         _monitor?.Cancel();
         _tunnelMonitor?.Cancel();
         _ = _outgoing.Writer.TryComplete();
@@ -2830,7 +2834,7 @@ public sealed partial class Session : IAsyncDisposable
                                     ? ScopedAgentStream.EveryKey(
                                         request => SshAgent.ExchangeAsync(request, TimeSpan.FromSeconds(60)),
                                         CountAgentSignature,
-                                        NewestAgentSignQuestion ?? DenyAgentSign)
+                                        request => NewestAgentSignQuestion is { } ask ? ask(request) : !AsksBeforeAgentSigns())
                                     : new AgentCountStream(SshAgent.OpenPipe(), CountAgentSignature),
                                 out Stream stream);
                             return stream;
@@ -2855,7 +2859,7 @@ public sealed partial class Session : IAsyncDisposable
                                     allowed,
                                     request => SshAgent.ExchangeAsync(request, TimeSpan.FromSeconds(60)),
                                     CountAgentSignature,
-                                    NewestAgentSignQuestion ?? (AsksBeforeAgentSigns() ? DenyAgentSign : null)),
+                                    request => NewestAgentSignQuestion is { } ask ? ask(request) : !AsksBeforeAgentSigns()),
                                 out Stream stream);
                             return stream;
                         });
@@ -3077,6 +3081,7 @@ internal sealed class SharedClient
     private readonly Action _lastRelease;
     private readonly object _askersGate = new();
     private readonly List<Func<SignQuestion, bool>> _askers = [];
+    private int _agentSigningAllowed;
     private int _count = 1;
 
     public SharedClient(SshClient client, Action lastRelease)
@@ -3108,6 +3113,12 @@ internal sealed class SharedClient
             _askers.Add(ask);
         }
     }
+
+    /// <summary>True once the user allowed every signature on this connection.</summary>
+    public bool AgentSigningAllowed => Volatile.Read(ref _agentSigningAllowed) != 0;
+
+    /// <summary>Stops asking for this connection: later signatures pass (PLAN.md 3.10).</summary>
+    public void AllowAgentSigning() => Volatile.Write(ref _agentSigningAllowed, 1);
 
     public void RemoveAsker(Func<SignQuestion, bool>? ask)
     {

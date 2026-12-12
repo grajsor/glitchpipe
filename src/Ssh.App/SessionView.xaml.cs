@@ -179,7 +179,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private string _stateWord = string.Empty;
     private string _announcedState = string.Empty;
     private bool _connected;
-    private enum TypedSecretKind
+    internal enum TypedSecretKind
     {
         None,
         Password,
@@ -261,6 +261,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private int _retryAttempt;
     private bool _awaitingReconnect;
     private TypedSecretKind _typedSecret;
+
+    /// <summary>The original's reconnect rule, handed to a Duplicate (T-1).</summary>
+    internal TypedSecretKind TypedSecret => _typedSecret;
     private SshConnectException? _retryFailure;
     private string? _saveOfferTarget;
     private ProtectedSecret? _saveOfferPassword;
@@ -1446,7 +1449,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     }
 
     /// <summary>A Duplicate on the shared connection: its own terminal, no login.</summary>
-    internal void AdoptSharedShell(Session shared, string firstTitle, LoginReuse? reuse, SavedSession? settings)
+    internal void AdoptSharedShell(Session shared, string firstTitle, LoginReuse? reuse, SavedSession? settings, TypedSecretKind typedSecret)
     {
         ArgumentNullException.ThrowIfNull(shared);
         _sharedWith = firstTitle;
@@ -1473,19 +1476,17 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         // agent handler asks the newest live tab, not the first one forever
         // (A-9).
         shared.AgentSignQuestion = question => AskAgentSign(shared, question);
-        // A copy inherits the connection's typed-secret state, as a first
-        // connect sets its own: a drop then ends the tab as the original would
-        // rather than retrying alone into a Password: prompt (A-12).
-        _typedSecret = shared.PassphraseUsed is not null
-            ? TypedSecretKind.Passphrase
-            : shared.PasswordUsed is not null ? TypedSecretKind.Password : TypedSecretKind.None;
+        // A copy takes the original's own typed-secret rule, not the shared
+        // session's stored password (T-1): a saved-password original retries
+        // alone; a typed jump/proxy secret keeps asking.
+        _typedSecret = typedSecret;
         shared.AgentSignatureUsed += OnAgentSignatureUsed;
         _loginCommands = settings?.LoginCommands ?? string.Empty;
         _firstOutput = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         shared.DataReceived += _bridge.Output;
         shared.DataReceived += NoteShellFirstOutput;
         shared.Closed += OnSessionClosed;
-        shared.Backlog.Full += () => _bridge.Show("\r\n[input backlog full · some input was not sent]\r\n");
+        shared.Backlog.Full += OnBacklogFull;
         // The shell has waited for these subscriptions: start its reader now (A-11).
         shared.StartSharedShell();
         _bridge.Session = shared;
@@ -2999,6 +3000,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             live.Closed -= OnSessionClosed;
             live.ForwardsChanged -= OnForwardsChanged;
             live.AgentSignatureUsed -= OnAgentSignatureUsed;
+            live.Backlog.Full -= OnBacklogFull;
         }
 
         _connectCancel?.Cancel();
@@ -3152,6 +3154,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             old.Closed -= OnSessionClosed;
             old.ForwardsChanged -= OnForwardsChanged;
             old.AgentSignatureUsed -= OnAgentSignatureUsed;
+            old.Backlog.Full -= OnBacklogFull;
         }
 
         _session = null;
@@ -3870,7 +3873,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         session.DataReceived += _bridge.Output;
         session.DataReceived += NoteShellFirstOutput;
         session.Closed += OnSessionClosed;
-        session.Backlog.Full += () => _bridge.Show("\r\n[input backlog full · some input was not sent]\r\n");
+        session.Backlog.Full += OnBacklogFull;
 
         try
         {
@@ -5960,6 +5963,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         int lines = normalized.TrimEnd('\n').Split('\n').Length;
         PasteBoxTitle.Text = $"paste {lines} line{(lines == 1 ? string.Empty : "s")} · Enter pastes · click the text to edit";
         PasteBoxText.Text = normalized.ReplaceLineEndings(Environment.NewLine);
+        DetachPasteBoxWindow();
         _pasteBoxWindow = Window.GetWindow(this);
         if (_pasteBoxWindow is { } window)
         {
@@ -6085,14 +6089,18 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     private void HideLinkTip()
     {
+        DetachLinkTipWindow();
+        _linkTipTimer.Stop();
+        LinkTip.IsOpen = false;
+    }
+
+    private void DetachLinkTipWindow()
+    {
         if (_linkTipWindow is { } window)
         {
             window.Deactivated -= HideLinkTipOnDeactivated;
             _linkTipWindow = null;
         }
-
-        _linkTipTimer.Stop();
-        LinkTip.IsOpen = false;
     }
 
     private void HideLinkTipOnDeactivated(object? sender, EventArgs e) => HideLinkTip();
@@ -6140,6 +6148,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         LinkTip.HorizontalOffset = left;
         LinkTip.VerticalOffset = Math.Max(0, top);
         LinkTip.IsOpen = true;
+        DetachLinkTipWindow();
         _linkTipWindow = Window.GetWindow(this);
         if (_linkTipWindow is { } window)
         {
@@ -7595,6 +7604,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         return answer.Task.Result;
     }
+
+    /// <summary>The terminal's input buffer filled: some input did not reach the server (PLAN.md 3.7).</summary>
+    private void OnBacklogFull() => _bridge.Show("\r\n[input backlog full · some input was not sent]\r\n");
 
     /// <summary>
     /// At most four status rebuilds a second while the server asks for

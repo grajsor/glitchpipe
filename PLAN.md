@@ -527,7 +527,8 @@ typed target, `{ "target": "<user@host[:port]>", "protocol": "ssh" | "rdp" }`;
 the same session may appear more than once, and a **Duplicate**'s second shell
 is recorded where it sits with `"duplicate": true` (it comes back sharing its
 original's connection, or connecting anew when the server refuses another
-shell); it waits only for its own original, never for another tab that is
+shell); it follows its original's reconnect rule, typed secret or not, and
+waits only for its own original, never for another tab that is
 still asking. A file tab is still not recorded, and a group left with nothing to
 restore is dropped. `layout` is the groups and their sizes (7), `keyboard` the
 tab that had the keyboard. **Version 1** (tabs only) reads as one strip.
@@ -591,7 +592,8 @@ refusal should decide (7.1).
   session was connected from. A typed jump-host password or passphrase counts
   the same way. A typed proxy password asks
   `Password for proxy …` there. Key, Kerberos and saved-password sessions
-  retry on their own.
+  retry on their own. A Duplicate follows its original's rule here: a
+  saved-password original retries on its own, a typed-secret one asks again.
 
 ### 3.8 Proxy
 
@@ -723,18 +725,20 @@ agent.
 - **Ask before it signs:** Settings → Connections' `ask before each
   signature` (off by default), indented under `allow agent forwarding` and
   greyed while that is off. When on, each signature the server asks the
-  forwarded agent for shows a question in the tab: `<server> asks your agent to
-  sign with <key>` (the key's comment when the agent lists it, else its
-  fingerprint) with `Allow`, `Allow for this connection` and `Deny` (Cancel).
+  forwarded agent for shows a question in the newest live tab on the connection:
+  `<server> asks your agent to sign with <key>` (the key's comment when the agent
+  lists it, else its fingerprint) with `Allow`, `Allow for this connection` and
+  `Deny` (Cancel).
   Deny, or no answer within 60 s, refuses that one signature — the server's
   program sees the agent fail; `Allow for this connection` stops asking until
-  the tab's connection ends. The `agent used N×` count includes refused
+  the connection ends. The `agent used N×` count includes refused
   signatures, as before. The question is asked off SSH.NET's receive thread,
   so the connection's other channels keep running while it waits; in the
   "every key" mode each agent channel opened while the setting is on answers
   every request through its own connection to the agent, as the scoped mode
-  does, and with the setting off it stays a plain pass-through. A question for
-  a tab that has closed is a deny (2026-12-11).
+  does, and with the setting off it stays a plain pass-through. The question is
+  resolved against the newest live tab at each signature; with no live tab left,
+  the sign is denied (2026-12-11).
 - `forwardAgent` and `forwardAllAgentKeys` in `sessions.json`; per session.
   The second is written only when true, so an old file loads scoped and
   round-trips unchanged. Imports map a source's forwarding to the session

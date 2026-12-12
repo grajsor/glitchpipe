@@ -966,7 +966,7 @@ public partial class MainWindow : Window, ITabDragSink
                 return;
             }
 
-            copy.AdoptSharedShell(shared, original.TabTitle, reuse, settings);
+            copy.AdoptSharedShell(shared, original.TabTitle, reuse, settings, original.TypedSecret);
             original.RefreshSharedStatus();
             return;
         }
@@ -4248,7 +4248,7 @@ public partial class MainWindow : Window, ITabDragSink
                     return;
                 }
 
-                copy.AdoptSharedShell(shared, view.TabTitle, reuse, settings);
+                copy.AdoptSharedShell(shared, view.TabTitle, reuse, settings, view.TypedSecret);
                 view.RefreshSharedStatus();
                 return;
             }

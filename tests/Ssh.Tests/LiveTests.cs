@@ -1547,6 +1547,12 @@ public sealed partial class LiveTests
                 ModernPort,
                 AgentAuth(),
                 options: new ConnectOptions { ForwardAgent = true });
+            int originalAsked = 0;
+            session.AgentSignQuestion = _ =>
+            {
+                originalAsked++;
+                return false;
+            };
             await using (session)
             {
                 Assert.IsTrue(session.AgentForwarded);
@@ -1575,6 +1581,21 @@ public sealed partial class LiveTests
                     Assert.IsTrue(await output.WaitForAsync("still-11", TimeSpan.FromSeconds(15)), "the connection survives both shells' agent channels");
                     Assert.IsTrue(session.IsConnected);
 
+                    // Closing a copy leaves the original's connection working
+                    // (the check T-8 says had moved away from this place).
+                    Session? closedCopy = session.OpenSharedShell(120, 40, out string? closedRefusal);
+                    Assert.IsNotNull(closedCopy, closedRefusal);
+                    await using (closedCopy)
+                    {
+                        closedCopy.StartSharedShell();
+                    }
+
+                    await WriteAsync(session, "echo after-copy-$((11+12))\r");
+                    Assert.IsTrue(
+                        await output.WaitForAsync("after-copy-23", TimeSpan.FromSeconds(15)),
+                        "the original still works after its copy closed");
+                    Assert.IsTrue(session.IsConnected, "the original stays connected after its copy closed");
+
                     // The connection's sign question goes to a tab that is
                     // still alive: the copy has its own asker, the original
                     // closes, and the copy's shell signs through the agent
@@ -1593,6 +1614,7 @@ public sealed partial class LiveTests
                         await sharedOut.WaitForAsync("copy-15", TimeSpan.FromSeconds(20)),
                         $"the copy's shell signs after the original closed: {sharedOut.Text}");
                     Assert.AreEqual(1, asked, "the copy's own question was asked after the original closed");
+                    Assert.AreEqual(0, originalAsked, "the closed original was never asked");
                 }
 
                 return true;
