@@ -271,9 +271,19 @@ public sealed class TcpRelay : IAsyncDisposable
         {
             if (gate is not null)
             {
-                _ = await Task.WhenAny(gate, pair.Closed.Task).ConfigureAwait(false);
+                _ = await Task.WhenAny(gate, pair.Closed.Task, pair.OtherEnded.Task).ConfigureAwait(false);
                 if (pair.Closed.Task.IsCompleted)
                 {
+                    return;
+                }
+
+                if (!gate.IsCompleted)
+                {
+                    // The other direction ended normally while this one was
+                    // still held: nothing is left to deliver to, so this one
+                    // ends too and the pair closes (nightly 525: a held pair
+                    // never closed after the app hung up).
+                    ended = true;
                     return;
                 }
             }
@@ -413,6 +423,9 @@ public sealed class TcpRelay : IAsyncDisposable
 
         public TaskCompletionSource Closed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+        /// <summary>Set when one direction ended normally: a direction still held at its gate ends then too.</summary>
+        public TaskCompletionSource OtherEnded { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         /// <summary>Cuts a read already in flight: <see cref="TcpRelay.Freeze"/> uses it (vetting K-7).</summary>
         public CancellationTokenSource Reads { get; } = new();
 
@@ -446,6 +459,10 @@ public sealed class TcpRelay : IAsyncDisposable
             if (Interlocked.Decrement(ref _pumps) == 0)
             {
                 Close(abort: false);
+            }
+            else
+            {
+                OtherEnded.TrySetResult();
             }
         }
 
