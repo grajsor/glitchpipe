@@ -152,13 +152,14 @@ public sealed class SessionExchangeTests
         byte[] salt = Convert.FromBase64String((string)craftedSecrets["salt"]!);
         byte[] nonce = Convert.FromBase64String((string)craftedSecrets["nonce"]!);
         byte[] key = SessionExchange.DeriveKey("correct horse", salt, iterations);
-        foreach (string plainJson in new[]
-        {
+        string[] craftedJson =
+        [
             """{"passwords":{"a@b":"x","A@B":"y"}}""",
             """{"passwords":{"a@b":null}}""",
-        })
+        ];
+        for (int index = 0; index < craftedJson.Length; index++)
         {
-            byte[] plain = System.Text.Encoding.UTF8.GetBytes(plainJson);
+            byte[] plain = System.Text.Encoding.UTF8.GetBytes(craftedJson[index]);
             byte[] data = new byte[plain.Length];
             byte[] tag = new byte[16];
             using (var aes = new AesGcm(key, 16))
@@ -169,19 +170,27 @@ public sealed class SessionExchangeTests
             craftedSecrets["data"] = Convert.ToBase64String(data);
             craftedSecrets["tag"] = Convert.ToBase64String(tag);
             SessionSecrets craftedRead = SessionExchange.Read(crafted.ToJsonString()).Secrets!;
+            IReadOnlyDictionary<string, string>? decrypted = null;
             Exception? refused = null;
             try
             {
-                _ = craftedRead.Decrypt("correct horse");
+                decrypted = craftedRead.Decrypt("correct horse");
             }
             catch (Exception ex)
             {
                 refused = ex;
             }
 
-            Assert.IsTrue(
-                refused is null or CryptographicException,
-                $"a crafted map is refused, not a crash ({refused?.GetType().Name}: {refused?.Message})");
+            Assert.IsNull(refused, $"a crafted map is refused, not a crash ({refused?.GetType().Name}: {refused?.Message})");
+            Assert.IsNotNull(decrypted, "a correctly encrypted crafted map decrypts");
+            if (index == 0)
+            {
+                Assert.AreEqual("y", decrypted["A@B"], "the last of two same-named passwords wins");
+            }
+            else
+            {
+                Assert.IsEmpty(decrypted, "a null value is skipped");
+            }
         }
     }
 

@@ -1112,7 +1112,9 @@ Before every save the file as it was is copied to `sessions.json.bak`,
 inside the save's lock and only if that file loaded, so the previous sessions
 are one step away. A file that does not load offers `Use Backup` in the
 drawer when the backup loads: the bad file is kept as `sessions.json.bad` and
-the backup becomes the file.
+the backup becomes the file. While the file does not load, a save from the
+connection form, the drawer or Settings' Startup is refused with `sessions.json
+could not be read · fix it or use the backup`; Use Backup still works.
 
 ```json
 {
@@ -1810,8 +1812,8 @@ rule (a number outside its range) is that setting's default, and the rest of
 the file is kept (a `scrollbackLines` above the cap is the one exception: it
 loads as the cap, and nothing is said). A file that is not a JSON object, is
 over 256 KiB or cannot be opened means the defaults for every setting. Either
-way the start shows one notice with `Open Folder`, at every start until a save
-from Settings rewrites the file, and copies the file to `settings.json.bad`
+way the start shows one notice with `Open Folder`, at every start, and copies
+the file to `settings.json.bad`
 beside it (replacing an older one): `settings.json: terminalFontSize not read ·
 its default is in use · the file is kept as settings.json.bad`; with several,
 `settings.json: terminalFontSize, keepAliveSeconds not read · their defaults
@@ -1820,6 +1822,12 @@ file, `settings.json could not be read · the defaults are in use · …`; witho
 the ` · the file is kept as …` clause when the copy fails. An unknown word in a
 choice setting reads as that setting's default and keeps the rest of the file,
 as its row says, with no notice.
+
+A save from Settings while the file could not be read does not rewrite it: the
+new settings apply in memory (`Current`, so the tabs follow them) and the
+Settings message line says `settings.json could not be read at start · these
+settings last until the app closes`. The save offer's Never is kept in memory
+the same way.
 
 The window's normal bounds and maximized state live in
 `%APPDATA%\ssh\window.json`, not in `settings.json`: they are state, not a

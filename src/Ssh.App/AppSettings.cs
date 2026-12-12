@@ -428,18 +428,22 @@ public sealed record AppSettings
         }
     }
 
-    public static void Save(AppSettings settings)
+    /// <summary>Writes the settings; false when this run's file could not be read, so nothing was written.</summary>
+    public static bool Save(AppSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
         if (_readFailed && File.Exists(FilePath))
         {
             // Writing the defaults over the file that could not be read would
-            // lose it, with no copy if the copy failed too (vetting J-8).
-            return;
+            // lose it, with no copy if the copy failed too (vetting J-8). The
+            // new settings still apply in memory until the app closes (T67-2).
+            Current = settings;
+            return false;
         }
 
         SafeFile.WriteAllText(FilePath, JsonSerializer.Serialize(settings, JsonOptions));
         Current = settings;
+        return true;
     }
 
     /// <summary>True when this Credential Manager target's save offer is marked never (case-insensitive).</summary>

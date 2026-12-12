@@ -1229,9 +1229,10 @@ public sealed class SavedSessionStoreTests
         var broken = new SavedSessionStore(_path);
         Assert.IsNotNull(broken.Load().Error, "a null colour is a load error");
         byte[] keptBytes = File.ReadAllBytes(_path);
-        Assert.ThrowsExactly<InvalidOperationException>(
+        InvalidOperationException refused = Assert.ThrowsExactly<InvalidOperationException>(
             () => broken.Save([Session()]),
             "a save never replaces a file that did not load");
+        Assert.AreEqual(SavedSessionStore.LoadFailedRefusal, refused.Message, "the refusal names the file and the backup");
         CollectionAssert.AreEqual(keptBytes, File.ReadAllBytes(_path), "a save never replaces a file that did not load");
         broken.UseBackup();
         Assert.IsNull(broken.Load().Error, "Use Backup is still offered after the refusal");

@@ -404,9 +404,10 @@ public partial class SettingsPage : UserControl
             return false;
         }
 
+        bool written;
         try
         {
-            AppSettings.Save(settings);
+            written = AppSettings.Save(settings);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -417,6 +418,14 @@ public partial class SettingsPage : UserControl
         settings.ApplyInterfaceFont();
         settings.ApplyTabFont();
         Saved?.Invoke();
+
+        if (!written)
+        {
+            // The file was unreadable at start: the settings apply in memory
+            // only, so say so and keep the dialog open to show it (T67-2).
+            ShowMessage("settings.json could not be read at start · these settings last until the app closes", "Warn");
+            return false;
+        }
 
         // The settings are applied before the sessions write, so a write that
         // fails leaves them in force and only keeps the dialog open.
