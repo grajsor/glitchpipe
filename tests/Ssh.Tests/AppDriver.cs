@@ -118,6 +118,71 @@ internal sealed class AppDriver : IAsyncDisposable
 
     public int ProcessId => _process.Id;
 
+    /// <summary>
+    /// The local ports of this app's own established IPv4 TCP connections to
+    /// <paramref name="remotePort"/>, from Windows' TCP table with the owning
+    /// process: a connection named by it is this app's, whatever else the
+    /// fixture is serving (vetting V12-5).
+    /// </summary>
+    public int[] LocalPortsTo(int remotePort)
+    {
+        int size = 0;
+        _ = GetExtendedTcpTable(IntPtr.Zero, ref size, false, AfInet, TcpTableOwnerPidAll, 0);
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            IntPtr table = Marshal.AllocHGlobal(size);
+            try
+            {
+                uint result = GetExtendedTcpTable(table, ref size, false, AfInet, TcpTableOwnerPidAll, 0);
+                if (result == ErrorInsufficientBuffer)
+                {
+                    continue; // the table grew between the two calls: ask again with the new size
+                }
+
+                if (result != 0)
+                {
+                    throw new Win32Exception((int)result);
+                }
+
+                // MIB_TCPTABLE_OWNER_PID: a count, then rows of six DWORDs
+                // (state, local address, local port, remote address, remote
+                // port, owning pid); ports are in network order in the low word.
+                int rows = Marshal.ReadInt32(table);
+                var ports = new List<int>();
+                for (int row = 0; row < rows; row++)
+                {
+                    IntPtr at = table + 4 + (row * 24);
+                    int state = Marshal.ReadInt32(at);
+                    int local = NetworkPort(Marshal.ReadInt32(at + 8));
+                    int remote = NetworkPort(Marshal.ReadInt32(at + 16));
+                    int owner = Marshal.ReadInt32(at + 20);
+                    if (state == MibTcpStateEstablished && remote == remotePort && owner == _process.Id)
+                    {
+                        ports.Add(local);
+                    }
+                }
+
+                return [.. ports];
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(table);
+            }
+        }
+
+        throw new InvalidOperationException("the TCP table kept growing while it was read");
+
+        static int NetworkPort(int raw) => ((raw & 0xFF) << 8) | ((raw >> 8) & 0xFF);
+    }
+
+    private const int AfInet = 2;
+    private const int TcpTableOwnerPidAll = 5;
+    private const int MibTcpStateEstablished = 5;
+    private const uint ErrorInsufficientBuffer = 122;
+
+    [DllImport("iphlpapi.dll")]
+    private static extern uint GetExtendedTcpTable(IntPtr table, ref int size, [MarshalAs(UnmanagedType.Bool)] bool order, int family, int tableClass, uint reserved);
+
     /// <summary>The app window's native handle, for RealInput's foreground check.</summary>
     public IntPtr MainWindowHandle => new(Window.Current.NativeWindowHandle);
 
@@ -339,40 +404,52 @@ internal sealed class AppDriver : IAsyncDisposable
         var started = new OrCondition(
             new PropertyCondition(AutomationElement.AutomationIdProperty, "TabPill"),
             new PropertyCondition(AutomationElement.AutomationIdProperty, "EmptyNewConnection"));
-        await WaitAsync(
-            () =>
-            {
-                // An app that has already ended (the crash seam ends it a second
-                // after its window is up) has no first screen to wait for.
-                if (process.HasExited)
+        try
+        {
+            await WaitAsync(
+                () =>
                 {
-                    return true;
-                }
-
-                try
-                {
-                    return window!.FindFirst(TreeScope.Descendants, started) is not null ||
-                        driver.FindAnywhere(new PropertyCondition(AutomationElement.AutomationIdProperty, "ConfirmText")) is not null;
-                }
-                catch (Exception ex) when (ex is COMException or ElementNotAvailableException or InvalidOperationException)
-                {
-                    // Only a window that is going away with its process may fail
-                    // to answer; anything else is a real error.
+                    // An app that has already ended (the crash seam ends it a second
+                    // after its window is up) has no first screen to wait for.
                     if (process.HasExited)
                     {
                         return true;
                     }
 
-                    if (ex is InvalidOperationException)
+                    try
                     {
-                        throw;
+                        return window!.FindFirst(TreeScope.Descendants, started) is not null ||
+                            driver.FindAnywhere(new PropertyCondition(AutomationElement.AutomationIdProperty, "ConfirmText")) is not null;
                     }
+                    catch (Exception ex) when (ex is COMException or ElementNotAvailableException or InvalidOperationException)
+                    {
+                        // Only a window that is going away with its process may fail
+                        // to answer; anything else is a real error.
+                        if (process.HasExited)
+                        {
+                            return true;
+                        }
 
-                    return false;
-                }
-            },
-            TimeSpan.FromSeconds(15),
-            "the first screen");
+                        if (ex is InvalidOperationException)
+                        {
+                            throw;
+                        }
+
+                        return false;
+                    }
+                },
+                TimeSpan.FromSeconds(15),
+                "the first screen");
+        }
+        catch
+        {
+            // No first screen: the app (and its children) is killed and the
+            // passwords saved for it are deleted, as for a window that never
+            // came (vetting K-13).
+            Elapsed();
+            await driver.DisposeAsync();
+            throw;
+        }
 
         Elapsed();
         return driver;
@@ -1177,23 +1254,26 @@ internal sealed class AppDriver : IAsyncDisposable
     /// drawer's rows live in a popup of their own (never OS input).
     /// </summary>
     /// <param name="whileHeld">Runs after the moves, with the button still
-    /// down, before the release.</param>
-    public Task DragAsync(AutomationElement element, double dx, double dy = 0, Func<Task>? whileHeld = null)
+    /// down, before the release. It may take up to <see cref="DragHeldLimit"/>;
+    /// its own failure is the drag's failure, and the button is released
+    /// either way.</param>
+    public async Task DragAsync(AutomationElement element, double dx, double dy = 0, Func<Task>? whileHeld = null)
     {
         (IntPtr hwnd, NativePoint start, NativePoint end) = ClientPoints(element, dx, dy);
         // Every step on one dedicated thread, as HoldModifiersAsync's are: an
         // await between SetCapture and ReleaseCapture would move the capture to
         // another thread and drop it (vetting K-11).
-        Exception? failure = null;
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var thread = new Thread(() =>
         {
             try
             {
                 DragOnOneThread(hwnd, start, end, whileHeld);
+                done.SetResult();
             }
             catch (Exception ex)
             {
-                failure = ex;
+                done.SetException(ex);
             }
         })
         {
@@ -1201,24 +1281,30 @@ internal sealed class AppDriver : IAsyncDisposable
             Name = "acceptance drag",
         };
         thread.Start();
-        if (!thread.Join(TimeSpan.FromSeconds(30)))
+        // The thread bounds its mid-drag step itself (DragHeldLimit) and then
+        // releases the button, so this outlasts it: a timeout here means the
+        // posting itself hung, and the callback's own failure is never replaced
+        // by it (vetting V34-9).
+        TimeSpan limit = DragHeldLimit + TimeSpan.FromSeconds(30);
+        try
         {
-            throw new TimeoutException("the drag thread did not finish");
+            await done.Task.WaitAsync(limit); // the drag's own failure, the callback's included
         }
-
-        if (failure is not null)
+        catch (TimeoutException) when (!done.Task.IsCompleted)
         {
-            ExceptionDispatchInfo.Capture(failure).Throw();
+            throw new TimeoutException($"the drag thread did not finish within {limit.TotalSeconds:0} s");
         }
-
-        return Task.CompletedTask;
     }
+
+    /// <summary>How long a drag's mid-drag step may run before the drag gives up and releases the button.</summary>
+    private static readonly TimeSpan DragHeldLimit = TimeSpan.FromMinutes(2);
 
     private static void DragOnOneThread(IntPtr hwnd, NativePoint start, NativePoint end, Func<Task>? whileHeld)
     {
         uint appThread = GetWindowThreadProcessId(hwnd, out _);
         uint dragThread = GetCurrentThreadId();
         bool attached = appThread != dragThread && AttachThreadInput(dragThread, appThread, true);
+        bool released = false;
         try
         {
             _ = SetCapture(hwnd);
@@ -1226,20 +1312,44 @@ internal sealed class AppDriver : IAsyncDisposable
             Thread.Sleep(15);
             _ = PostMessage(hwnd, WmLButtonDown, MkLButton, Point(start.X, start.Y));
             Thread.Sleep(15);
-            for (int step = 1; step <= 4; step++)
+            // Eight moves 15 ms apart, as MoveAsync posts them.
+            for (int step = 1; step <= 8; step++)
             {
-                int x = start.X + ((end.X - start.X) * step / 4);
-                int y = start.Y + ((end.Y - start.Y) * step / 4);
-                _ = PostMessage(hwnd, WmMouseMove, MkLButton, Point(x, y));
+                _ = PostMessage(
+                    hwnd,
+                    WmMouseMove,
+                    MkLButton,
+                    Point(start.X + ((end.X - start.X) * step / 8.0), start.Y + ((end.Y - start.Y) * step / 8.0)));
                 Thread.Sleep(15);
             }
 
-            whileHeld?.Invoke().GetAwaiter().GetResult();
+            if (whileHeld is not null)
+            {
+                Task held = whileHeld();
+                try
+                {
+                    held.WaitAsync(DragHeldLimit).GetAwaiter().GetResult(); // its own failure, as it threw it
+                }
+                catch (TimeoutException) when (!held.IsCompleted)
+                {
+                    throw new TimeoutException(
+                        $"the drag's mid-drag step did not finish within {DragHeldLimit.TotalSeconds:0} s; the button was released");
+                }
+            }
+
             _ = PostMessage(hwnd, WmLButtonUp, 0, Point(end.X, end.Y));
+            released = true;
             Thread.Sleep(400); // the pills' 150 ms slide and the reorder
         }
         finally
         {
+            // A mid-drag step that failed or ran out of time must not leave
+            // the button down in the app for the next step or test.
+            if (!released)
+            {
+                _ = PostMessage(hwnd, WmLButtonUp, 0, Point(end.X, end.Y));
+            }
+
             _ = ReleaseCapture();
             if (attached)
             {
@@ -2358,6 +2468,39 @@ internal sealed class AppDriver : IAsyncDisposable
         await Task.Delay(30);
         _ = PostMessage(hwnd, WmLButtonUp, 0, Point(point.X, point.Y));
         await Task.Delay(400);
+    }
+
+    /// <summary>
+    /// Whether the app's UI thread has taken every message posted to it before
+    /// this call (a posted press, say) through its message filters, within
+    /// <paramref name="timeout"/>. A marker posted to the main window after
+    /// them is written to the key trace by the app's thread filter
+    /// (MainWindow.TraceKeys); one thread's posted messages are taken in the
+    /// order they were posted, whichever of its windows they are for, so the
+    /// marker's line proves that the overlay's filter saw the earlier press,
+    /// whether or not WPF acted on it (vetting L-8).
+    /// </summary>
+    public async Task<bool> PostedMessagesTakenAsync(TimeSpan timeout)
+    {
+        long marker = Interlocked.Increment(ref _chordMarker);
+        if (!PostMessage(MainWindowHandle, ChordMarkerMessage, (nint)marker, 0))
+        {
+            throw new InvalidOperationException($"the marker could not be posted to the main window 0x{MainWindowHandle:X}");
+        }
+
+        string needle = $"chord-marker {marker}";
+        var watch = Stopwatch.StartNew();
+        while (!TraceContains(needle))
+        {
+            if (watch.Elapsed >= timeout)
+            {
+                return false;
+            }
+
+            await Task.Delay(20);
+        }
+
+        return true;
     }
 
     /// <summary>
