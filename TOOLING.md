@@ -217,7 +217,10 @@ first run a plain `dotnet build ssh.slnx -c Release` works too.
   `Microsoft.Terminal.Control.dll`, are built from microsoft/terminal at a
   pinned stable release with `fkshh.patch` and **committed** in
   `external/terminal/bin` with `SHA256SUMS`; `external/terminal/terminal.props`
-  references them from `Ssh.App` and `Ssh.Tests`. A normal build never builds
+  references them from `Ssh.App` and `Ssh.Tests`. The same build makes ConPTY's
+  `conpty.dll` and `OpenConsole.exe` (the local tab's pseudo console; the patch
+  does not touch them), committed and shipped the same way: they unpack with the
+  control, and `UnpackedCopies` cleans them with it. A normal build never builds
   them. To move to a new release (`check-updates.ps1` reports one), set `$Tag`
   and `$Commit` in `external/terminal/build.ps1`, run it, check that the patch
   still applies, run the whole suite, and commit `bin/`. The control is linked

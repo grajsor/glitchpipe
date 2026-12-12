@@ -486,7 +486,7 @@ public sealed class TerminalBridgeTests
             .Where(line => line.Length > 0)
             .Select(line => line.Split("  ", 2))
             .ToDictionary(parts => parts[1], parts => parts[0], StringComparer.OrdinalIgnoreCase);
-        Assert.HasCount(2, sums, "the managed wrapper and the native control");
+        Assert.HasCount(4, sums, "the managed wrapper, the native control, and ConPTY's conpty.dll and OpenConsole.exe");
         foreach ((string name, string expected) in sums)
         {
             string file = Path.Combine(folder, name);

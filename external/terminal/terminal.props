@@ -15,5 +15,18 @@
           CopyToOutputDirectory="PreserveNewest"
           CopyToPublishDirectory="PreserveNewest"
           Visible="false" />
+    <!-- ConPTY for the local tab (PLAN.md 3.15): conpty.dll starts the
+         OpenConsole.exe beside it, so both unpack into the same folder as the
+         control and go with it when UnpackedCopies cleans an old copy. -->
+    <None Include="$(MSBuildThisFileDirectory)bin\conpty.dll"
+          Link="conpty.dll"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest"
+          Visible="false" />
+    <None Include="$(MSBuildThisFileDirectory)bin\OpenConsole.exe"
+          Link="OpenConsole.exe"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest"
+          Visible="false" />
   </ItemGroup>
 </Project>
