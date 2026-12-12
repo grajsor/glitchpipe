@@ -487,13 +487,19 @@ public sealed class LayoutTests
             arrived = false;
         }
 
-        // A press that never arrives is Inconclusive on a locked desktop, never
-        // a silent pass (vetting M-22, as the posted-drag checks do).
+        // A press that never arrives is Inconclusive only on a locked desktop,
+        // which drops posted mouse input; on an unlocked one it fails, and it
+        // is never a silent pass (vetting M-22).
         if (!arrived)
         {
-            string why = AppDriver.DesktopIsLocked() ? "the desktop is locked" : "posted mouse input did not reach the app";
-            Assert.Inconclusive($"the press on the main window never arrived: {why}");
+            if (AppDriver.DesktopIsLocked())
+            {
+                Assert.Inconclusive("the press on the main window never arrived: the desktop is locked");
+            }
+
+            Assert.Fail("the posted press reached the app: it never arrived, on an unlocked desktop");
         }
+
         await Task.Delay(1000); // the negative window: a press must not close a modal
         Assert.IsTrue(app.IsShown("SettingsCard"), "a click in the main window leaves Settings open");
 

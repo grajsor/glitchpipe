@@ -73,12 +73,12 @@ public sealed class SingleInstance : IDisposable
         return "exe-" + Convert.ToHexString(hash, 0, 8).ToLowerInvariant();
     }
 
-    /// <summary>Starts the pipe listener on a background thread; the callback runs there.</summary>
     private int _iterations;
 
     /// <summary>Test seam: how many times the listener's loop ran (vetting M-23).</summary>
     internal int Iterations => Volatile.Read(ref _iterations);
 
+    /// <summary>Starts the pipe listener on a background thread; the callback runs there.</summary>
     public void Listen(Action<string[]> onArguments)
     {
         ArgumentNullException.ThrowIfNull(onArguments);

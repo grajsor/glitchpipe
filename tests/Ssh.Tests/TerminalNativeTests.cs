@@ -105,7 +105,11 @@ public sealed class TerminalNativeTests
         host.Output(string.Join("\r\n", Enumerable.Range(0, TerminalNative.MaxHistory).Select(i => $"line-{i}")) + "\r\n");
         WaitStableScrollbar(host);
 
-        string[] texts = ["line-31999", "Line-31999", "LINE-31999"];
+        // Seven samples and a 250 ms budget: a loaded VM's slow moment moves a
+        // sample or two, not the median, and the O(n^2) scan this guards takes
+        // seconds (vetting M-7).
+        string[] cases = ["line-31999", "Line-31999", "LINE-31999"];
+        string[] texts = [.. Enumerable.Range(0, 7).Select(i => cases[i % cases.Length])];
         var times = new List<double>();
         foreach (string text in texts)
         {
@@ -127,7 +131,7 @@ public sealed class TerminalNativeTests
         times.Sort();
         double median = times[times.Count / 2];
         TestContext.WriteLine($"find in {TerminalNative.MaxHistory} rows: {string.Join(", ", times.Select(time => $"{time:0.0} ms"))}; median {median:0.0} ms");
-        Assert.IsTrue(median < 100, $"the find scan took {median:0.0} ms, over the 100 ms budget");
+        Assert.IsTrue(median < 250, $"the find scan took {median:0.0} ms, over the 250 ms budget");
     }
 
     [TestMethod]

@@ -262,7 +262,7 @@ public sealed class SshConfigTests
         Assert.AreEqual("real", result.Hosts[0].Name);
         Assert.AreEqual(Environment.UserName, result.Hosts[0].User);
         Assert.IsTrue(result.Notes.Contains("Match blocks are not imported"));
-        Assert.IsFalse(File.Exists(marker));
+        Assert.IsFalse(File.Exists(marker), "the Match exec command never runs");
     }
 
     [TestMethod]

@@ -41,9 +41,10 @@ public sealed class DispatcherStallTraceTests
             Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
             DispatcherStallTrace.Install(dispatcher, path);
 
-            // Posted first, at Background, then blocked behind a 400 ms Normal
-            // operation: that one stall is the test's one line.
-            dispatcher.BeginInvoke(DispatcherPriority.Background, () => { });
+            // Posted first, at Input, then blocked behind a 400 ms Normal
+            // operation: that one stall is the test's positive line. Its
+            // priority is not the timer's, so the two cannot be mistaken.
+            dispatcher.BeginInvoke(DispatcherPriority.Input, () => { });
             dispatcher.BeginInvoke(DispatcherPriority.Normal, () => Thread.Sleep(400));
 
             int ticks = 0;
@@ -68,14 +69,15 @@ public sealed class DispatcherStallTraceTests
         Assert.IsTrue(thread.Join(10_000), "the dispatcher thread ended");
 
         string[] stalls = [.. ReadShared(path).Where(line => line.Contains(" stall ", StringComparison.Ordinal))];
-        // The blocked operation's line must be there. A VM that deschedules the
-        // dispatcher thread for 200 ms can log one more line, so the check is
-        // the blocked line, not the total (vetting M-23).
-        string? blocked = stalls.FirstOrDefault(line => line.Contains("priority=Background", StringComparison.Ordinal));
-        Assert.IsNotNull(blocked, "the blocked operation's stall line: " + string.Join(" | ", stalls));
+        // The blocked operation's line must be there, and the timer's three
+        // on-time ticks must give no lines. A VM that deschedules the dispatcher
+        // thread for 200 ms can log one more line, so one other line is
+        // tolerated; three ticks logged as stalls give three (vetting M-23).
+        string[] blocked = [.. stalls.Where(line => line.Contains("priority=Input", StringComparison.Ordinal))];
+        Assert.AreEqual(1, blocked.Length, "the blocked operation's stall line: " + string.Join(" | ", stalls));
         Assert.IsTrue(
-            stalls.All(line => line.Contains("waited=", StringComparison.Ordinal)),
-            "every line has its waited: " + string.Join(" | ", stalls));
+            stalls.Length - blocked.Length <= 1,
+            "the timer's on-time ticks are no stalls (one descheduled tick is tolerated): " + string.Join(" | ", stalls));
         KeyTraceFile.Close(path); // the writer cache never evicts (vetting M-24)
     }
 

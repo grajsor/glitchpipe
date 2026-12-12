@@ -95,10 +95,6 @@ public static class KeyTraceFile
         return writer;
     }
 
-    /// <summary>
-    /// Forgets a writer whose open or write failed, so the next append opens the
-    /// file again (an unwritable trace drops its line and the app goes on).
-    /// </summary>
     /// <summary>Closes and forgets a trace's writer (a test's cleanup; the cache never evicts).</summary>
     internal static void Close(string path)
     {
@@ -108,6 +104,10 @@ public static class KeyTraceFile
         }
     }
 
+    /// <summary>
+    /// Forgets a writer whose open or write failed, so the next append opens the
+    /// file again (an unwritable trace drops its line and the app goes on).
+    /// </summary>
     private static void Drop(string path)
     {
         if (Writers.Remove(path, out StreamWriter? writer))
