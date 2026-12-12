@@ -1228,7 +1228,7 @@ public sealed partial class AcceptanceTests
             await AppDriver.WaitAsync(() => File.ReadAllLines(opened).Length == windowOpened + 1, Short, "the editor opens for the window close");
             string windowCopy = File.ReadAllLines(opened)[windowOpened].Split('\t')[1];
             File.WriteAllText(windowCopy, "window");
-            reopened.Close();
+            reopened.PostClose();
             await AppDriver.WaitAsync(() => reopened.IsShown("ConfirmText"), Short, "the window's close question");
             Assert.AreEqual(
                 "1 session open, 1 edit not saved · save and close all?",
