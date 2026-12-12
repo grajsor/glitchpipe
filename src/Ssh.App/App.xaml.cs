@@ -57,10 +57,8 @@ public partial class App : Application, IDisposable
         StartupTrace.Mark("on-startup");
         base.OnStartup(e);
 
-        // Edit copies older than a week go; one still in use waits for the next start (PLAN.md 7.1).
-        ServerEdits.CleanOld(ServerEdits.Root, TimeSpan.FromDays(7));
-        ServerEdits.CleanOld(FileView.ViewRoot, TimeSpan.FromDays(7));
-        _ = SetCurrentProcessExplicitAppUserModelID(JumpListBuilder.AppId);
+        // The handlers go in before anything else that could fault, so a fault
+        // in the handoff below is reported (round 2's B-7), not lost.
         DispatcherUnhandledException += (_, args) =>
         {
             FlushTabsBeforeCrash();
@@ -108,6 +106,40 @@ public partial class App : Application, IDisposable
 
             args.SetObserved();
         };
+
+        // A second start hands its arguments over before any housekeeping of
+        // its own: no settings load, no log sweep, no edit-folder walk (B-6,
+        // J-5). Only the copy that stays does the work below.
+        _instance = new SingleInstance();
+        if (!_instance.IsFirst)
+        {
+            if (SingleInstance.TrySend(e.Args, TimeSpan.FromSeconds(5)))
+            {
+                Shutdown();
+                return;
+            }
+
+            // The first copy is not listening: this one starts as a normal window.
+        }
+        else
+        {
+            // Right after the mutex, not after the window: a second start of a
+            // slow cold start then hands over instead of opening two windows
+            // (vetting B-5). Arguments that arrive before the window exists wait.
+            _instance.Listen(OnHandoff);
+        }
+
+        _ = SetCurrentProcessExplicitAppUserModelID(JumpListBuilder.AppId);
+
+        // Edit copies older than a week go; one still in use waits for the next
+        // start (PLAN.md 7.1). Off the window's thread, so the first paint does
+        // not wait for the walk (B-6).
+        _ = Task.Run(() =>
+        {
+            ServerEdits.CleanOld(ServerEdits.Root, TimeSpan.FromDays(7));
+            ServerEdits.CleanOld(FileView.ViewRoot, TimeSpan.FromDays(7));
+        });
+
         AppSettings settings = AppSettings.Load();
         _ = LogSweep.SweepAsync(settings.EffectiveLogFolder, settings.LogKeepDays);
         settings.ApplyInterfaceFont();
@@ -143,25 +175,6 @@ public partial class App : Application, IDisposable
 
                     break;
             }
-        }
-
-        _instance = new SingleInstance();
-        if (!_instance.IsFirst)
-        {
-            if (SingleInstance.TrySend(e.Args, TimeSpan.FromSeconds(5)))
-            {
-                Shutdown();
-                return;
-            }
-
-            // The first copy is not listening: this one starts as a normal window.
-        }
-        else
-        {
-            // Right after the mutex, not after the window: a second start of a
-            // slow cold start then hands over instead of opening two windows
-            // (vetting B-5). Arguments that arrive before the window exists wait.
-            _instance.Listen(OnHandoff);
         }
 
         // With the key trace on, every queued operation at Input or lower that
