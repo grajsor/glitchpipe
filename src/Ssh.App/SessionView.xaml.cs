@@ -4313,10 +4313,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     }
 
     /// <summary>
-    /// Opens an rdp session in this tab. It uses the session's saved password;
-    /// the form's user/password asking is added with the rdp form fields.
-    /// </summary>
-    /// <summary>
     /// An RDP connect that threw must not leave the tab "connecting" for good:
     /// the guard inside refuses every later attempt then, with no way out but
     /// closing the tab (vetting A-8).
@@ -4327,17 +4323,24 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         {
             return await ConnectRdpAsyncCore(session).ConfigureAwait(true);
         }
-        catch (Exception)
+        catch (Exception ex)
         {
-            if (!_connected)
+            if (_connected)
             {
-                SetConnecting(false);
+                return false;
             }
 
-            throw;
+            // End it as a failed connect does: status line, tunnel and badge,
+            // and "connecting" cleared; nothing is rethrown (T-10).
+            OnRdpEnded(new RdpEnd(ex.Message.ReplaceLineEndings(" "), Failed: true));
+            return false;
         }
     }
 
+    /// <summary>
+    /// Opens an rdp session in this tab. It uses the session's saved password;
+    /// the form's user/password asking is added with the rdp form fields.
+    /// </summary>
     private async Task<bool> ConnectRdpAsyncCore(SavedSession session)
     {
         ArgumentNullException.ThrowIfNull(session);

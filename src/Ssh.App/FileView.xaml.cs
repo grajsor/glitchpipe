@@ -1149,8 +1149,18 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Renci.SshNet.Common.SshException)
         {
-            _viewerOpening = false;
             ShowStatus($"{entry.Name}: {ex.Message}", "Bad");
+            return;
+        }
+        finally
+        {
+            _viewerOpening = false;
+        }
+
+        if (_disposed)
+        {
+            // The tab closed during the open: nothing may be shown from it.
+            source.Dispose();
             return;
         }
 
