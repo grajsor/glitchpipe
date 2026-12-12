@@ -16,7 +16,7 @@ type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # build, publish, then the 54 release acceptance tests
+.\build.ps1 -Acceptance               # build, publish, then the 53 release acceptance tests
 .\build.ps1 -Acceptance -Full         # all 225, as the nightly's gate runs them
 
 # Against the fixture container:

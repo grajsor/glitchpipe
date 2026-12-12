@@ -558,7 +558,7 @@ public sealed record SavedSession
 
             if (session.Forwards.Trim().Length > 0)
             {
-                error = "forwards does not apply to a local session";
+                error = "forwards do not apply to a local session";
                 return false;
             }
 

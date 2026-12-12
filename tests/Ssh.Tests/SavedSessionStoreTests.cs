@@ -1290,7 +1290,7 @@ public sealed class SavedSessionStoreTests
         foreach ((string field, SavedSession session) in refused)
         {
             Assert.IsFalse(SavedSession.TryValidate(session, out string error), field);
-            Assert.AreEqual($"{field} does not apply to a local session", error, field);
+            Assert.AreEqual($"{field} {(field == "forwards" ? "do" : "does")} not apply to a local session", error, field);
         }
 
         Assert.IsFalse(SavedSession.TryValidate(Session() with { Program = "x" }, out string programError));

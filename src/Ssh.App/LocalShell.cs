@@ -35,9 +35,18 @@ public sealed class LocalShell : IShellInput, IAsyncDisposable
     private readonly Channel<byte[]> _incoming =
         Channel.CreateUnbounded<byte[]>(new UnboundedChannelOptions { SingleReader = true });
     private readonly InputBacklog _backlog = new(8 * 1024 * 1024);
-    private nint _inputWrite;
-    private nint _outputRead;
-    private int _pseudoClosed;
+
+    /// <summary>Held while the console is resized or closed, so a resize never uses a freed console.</summary>
+    private readonly Lock _consoleGate = new();
+
+    /// <summary>The program's input pipe; only <see cref="DisposeAsync"/> closes it.</summary>
+    private readonly SafeFileHandle _input;
+
+    /// <summary>The program's output pipe; only <see cref="DisposeAsync"/> closes it.</summary>
+    private readonly SafeFileHandle _output;
+
+    /// <summary>Read and set only under <see cref="_consoleGate"/>.</summary>
+    private bool _pseudoClosed;
     private int _disposed;
     private int _exitedRaised;
     private volatile bool _ended;
@@ -58,8 +67,8 @@ public sealed class LocalShell : IShellInput, IAsyncDisposable
         Bundled = bundled;
         _pseudoConsole = pseudoConsole;
         _process = process;
-        _inputWrite = inputWrite;
-        _outputRead = outputRead;
+        _input = new SafeFileHandle(inputWrite, ownsHandle: true);
+        _output = new SafeFileHandle(outputRead, ownsHandle: true);
         CommandLine = commandLine;
         Folder = folder;
         ProgramName = programName;
@@ -242,15 +251,31 @@ public sealed class LocalShell : IShellInput, IAsyncDisposable
         _ = Task.Run(WaitForExit);
     }
 
-    /// <summary>Resizes the pseudo console; a no-op once the shell is closed.</summary>
+    /// <summary>
+    /// Resizes the pseudo console; a no-op once the shell is closed. It never
+    /// waits: while a close is running it skips, since the bundled close can
+    /// take seconds and this runs on the UI thread.
+    /// </summary>
     public void Resize(uint columns, uint rows)
     {
-        if (Volatile.Read(ref _disposed) != 0 || Volatile.Read(ref _pseudoClosed) != 0)
+        if (!_consoleGate.TryEnter())
         {
             return;
         }
 
-        _ = _conpty.Resize(_pseudoConsole, Size(columns, rows));
+        try
+        {
+            if (_pseudoClosed || Volatile.Read(ref _disposed) != 0)
+            {
+                return;
+            }
+
+            _ = _conpty.Resize(_pseudoConsole, Size(columns, rows));
+        }
+        finally
+        {
+            _consoleGate.Exit();
+        }
     }
 
     /// <inheritdoc/>
@@ -303,8 +328,10 @@ public sealed class LocalShell : IShellInput, IAsyncDisposable
             // A program that ignores the close gives up the wait, not the tab.
         }
 
-        CloseInput();
-        CloseOutput();
+        // SafeHandle defers the real close until a read or write in progress
+        // returns, so Windows cannot hand the number to something else meanwhile.
+        _input.Dispose();
+        _output.Dispose();
         _process.Dispose();
     }
 
@@ -384,19 +411,16 @@ public sealed class LocalShell : IShellInput, IAsyncDisposable
     private static void ReadLoop(object? state)
     {
         var shell = (LocalShell)state!;
-        if (shell._outputRead == 0)
-        {
-            return;
-        }
 
-        using var stream = new FileStream(new SafeFileHandle(shell._outputRead, ownsHandle: false), FileAccess.Read, 1, isAsync: false);
+        // No stream over the pipe: the handle has one owner, DisposeAsync.
+        // A pipe has no position, so the offset is ignored.
         byte[] buffer = new byte[64 * 1024];
         while (true)
         {
             int read;
             try
             {
-                read = stream.Read(buffer, 0, buffer.Length);
+                read = RandomAccess.Read(shell._output, buffer, 0);
             }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException)
             {
@@ -414,13 +438,12 @@ public sealed class LocalShell : IShellInput, IAsyncDisposable
 
     private async Task WriteLoopAsync()
     {
-        using var stream = new FileStream(new SafeFileHandle(_inputWrite, ownsHandle: false), FileAccess.Write, 1, isAsync: false);
+        // Like the reader: no stream, so DisposeAsync alone closes the handle.
         await foreach (byte[] chunk in _incoming.Reader.ReadAllAsync().ConfigureAwait(false))
         {
             try
             {
-                stream.Write(chunk, 0, chunk.Length);
-                stream.Flush();
+                RandomAccess.Write(_input, chunk, 0);
             }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException)
             {
@@ -447,7 +470,16 @@ public sealed class LocalShell : IShellInput, IAsyncDisposable
 
             // Closing the console lets conhost flush and ends the output pipe.
             ClosePseudoConsoleOnce();
-            _reader?.Wait(TimeSpan.FromSeconds(10));
+            try
+            {
+                _reader?.Wait(TimeSpan.FromSeconds(10));
+            }
+            catch (AggregateException)
+            {
+                // An output handler threw and ended the reader: the program
+                // has still exited, and the tab must still hear of it.
+            }
+
             if (Volatile.Read(ref _disposed) == 0 && Interlocked.Exchange(ref _exitedRaised, 1) == 0)
             {
                 Exited?.Invoke((int)code);
@@ -459,31 +491,18 @@ public sealed class LocalShell : IShellInput, IAsyncDisposable
         }
     }
 
+    /// <summary>Closes the console exactly once, holding the gate so no resize runs meanwhile.</summary>
     private void ClosePseudoConsoleOnce()
     {
-        if (Interlocked.Exchange(ref _pseudoClosed, 1) != 0)
+        lock (_consoleGate)
         {
-            return;
-        }
+            if (_pseudoClosed)
+            {
+                return;
+            }
 
-        SafeClosePseudoConsole(_conpty, _pseudoConsole);
-    }
-
-    private void CloseInput()
-    {
-        nint handle = Interlocked.Exchange(ref _inputWrite, 0);
-        if (handle != 0)
-        {
-            Close(handle);
-        }
-    }
-
-    private void CloseOutput()
-    {
-        nint handle = Interlocked.Exchange(ref _outputRead, 0);
-        if (handle != 0)
-        {
-            Close(handle);
+            _pseudoClosed = true;
+            SafeClosePseudoConsole(_conpty, _pseudoConsole);
         }
     }
 

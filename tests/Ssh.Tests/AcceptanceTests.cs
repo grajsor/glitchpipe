@@ -15213,7 +15213,6 @@ public sealed partial class AcceptanceTests
         Math.Abs(first.Width - second.Width) <= tolerance &&
         Math.Abs(first.Height - second.Height) <= tolerance;
 
-    [TestCategory("Release")]
     [TestMethod]
     public async Task A_local_tab_runs_a_program_and_restarts_after_it_exits()
     {
@@ -15234,7 +15233,7 @@ public sealed partial class AcceptanceTests
         await term.WaitForAsync("glitch-ö€");                                  // UTF-8 both ways
         await term.TypeAsync("ping -t 127.0.0.1"); await term.EnterAsync();
         await term.WaitForAsync("127.0.0.1:");                                 // a reply line
-        await app.ChordAsync(0x43, ctrl: true);                                // a real Ctrl+C key (the key state, not a posted ^C char): win32-input-mode carries the Ctrl state
+        await app.ChordAsync(0x43, ctrl: true, keyUpAfterChar: true, until: () => term.Text().Contains("Control-C", StringComparison.Ordinal)); // a real Ctrl+C key, its ^C before its key-up: win32-input-mode carries the Ctrl state
         await term.WaitForAsync("Control-C");                                  // Ctrl+C reaches the program
         (IntPtr menu, _, string[] items) = await TabMenuAsync(app);           // the class's own helpers, as The_tab_menu_shows_only_what_applies uses them
         Assert.AreEqual("Copy|Paste|Select All|Find…|Log to File|Reset Screen and Scrollback|Send Command|Duplicate Tab|Edit Session…|Join All Tabs|Arrange Tabs…|Save Layout…|Close Tab|Settings|About",

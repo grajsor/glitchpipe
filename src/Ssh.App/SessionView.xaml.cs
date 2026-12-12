@@ -1700,6 +1700,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return false;
         }
 
+        if (_disposed)
+        {
+            // The tab closed while its terminal was being made: start nothing.
+            return false;
+        }
+
         LocalShell shell;
         try
         {
@@ -1709,12 +1715,25 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
         catch (LocalShellException ex)
         {
+            if (_disposed)
+            {
+                return false;
+            }
+
             SetConnecting(false);
             StopBusy();
             SetBadge("failed", BadBrush);
             ShowMessage(ex.Message, "Bad");
             ShowConnectScreen();
             AfterFailure();
+            return false;
+        }
+
+        if (_disposed)
+        {
+            // The tab closed while the program started: DisposeSession found no
+            // shell to close, so this one is closed here, or it would run on.
+            _ = shell.DisposeAsync().AsTask();
             return false;
         }
 

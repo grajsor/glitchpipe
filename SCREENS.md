@@ -716,7 +716,7 @@ Automation `HelpText`.
 A **local program** (PLAN.md 3.15) leads with `running · <program>` (the
 program's file name) and its tooltip and `HelpText` add the command line, the
 folder, the grid and which pseudo console runs it:
-`running · pwsh · pwsh.exe -NoLogo · in C:\\Users\\bmr · 120×40 · bundled
+`running · pwsh · pwsh.exe -NoLogo · in C:\Users\you · 120×40 · bundled
 ConPTY`, plus ` · logging to <path>` when logging. When it ends the line reads
 `ended · <name> exited with code <code>` with **Restart** and `Edit Session…`
 on the right, and the terminal carries
