@@ -53,7 +53,7 @@ public sealed class KeyTraceFileTests
 
         foreach (Thread thread in threads)
         {
-            thread.Join();
+            Assert.IsTrue(thread.Join(TimeSpan.FromSeconds(10)), "the writer thread finished");
         }
 
         // The writer stays open between appends, so every read shares its write
@@ -76,6 +76,7 @@ public sealed class KeyTraceFileTests
         string[] recreated = ReadShared(path);
         Assert.AreEqual(1, recreated.Length, "one append after a delete leaves one line");
         Assert.AreEqual("after-delete", recreated[0], "the deleted trace file is written again");
+        KeyTraceFile.Close(path); // the writer cache never evicts (vetting M-24)
     }
 
     private static string[] ReadShared(string path)

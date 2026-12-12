@@ -6,6 +6,17 @@ namespace Ssh.Tests;
 [TestClass]
 public sealed class LoginPromptTests
 {
+
+    /// <summary>
+    /// A question that is never answered must fail the test, not hang the run
+    /// (vetting M-21).
+    /// </summary>
+    private static T Bounded<T>(Task<T> task)
+    {
+        Assert.IsTrue(task.Wait(TimeSpan.FromSeconds(5)), "the question finished");
+        return task.GetAwaiter().GetResult();
+    }
+
     [TestMethod]
     public void An_echoed_answer_is_shown_and_returned()
     {
@@ -16,7 +27,7 @@ public sealed class LoginPromptTests
         Assert.IsTrue(prompt.Feed("bmr"));
         Assert.IsTrue(prompt.Feed("\r"));
 
-        Assert.AreEqual("bmr", asking.GetAwaiter().GetResult());
+        Assert.AreEqual("bmr", Bounded(asking));
         Assert.AreEqual("Username: bmr\r\n", shown.ToString());
     }
 
@@ -29,7 +40,7 @@ public sealed class LoginPromptTests
 
         Assert.IsTrue(prompt.Feed("s3cret\r"));
 
-        Assert.AreEqual("s3cret", asking.GetAwaiter().GetResult());
+        Assert.AreEqual("s3cret", Bounded(asking));
         Assert.IsFalse(shown.ToString().Contains("s3cret", StringComparison.Ordinal), shown.ToString());
         Assert.AreEqual("Password: \r\n", shown.ToString());
     }
@@ -42,11 +53,11 @@ public sealed class LoginPromptTests
 
         Task<string?> first = Start(prompt, "First: ", hidden: true);
         Assert.IsTrue(prompt.Feed("abx\u007fc\r"));
-        Assert.AreEqual("abc", first.GetAwaiter().GetResult());
+        Assert.AreEqual("abc", Bounded(first));
 
         Task<string?> second = Start(prompt, "Second: ", hidden: true);
         Assert.IsTrue(prompt.Feed("zz\x15ok\r"));
-        Assert.AreEqual("ok", second.GetAwaiter().GetResult());
+        Assert.AreEqual("ok", Bounded(second));
     }
 
     [TestMethod]
@@ -57,12 +68,12 @@ public sealed class LoginPromptTests
 
         Task<string?> escape = Start(prompt, "Password: ", hidden: true);
         Assert.IsTrue(prompt.Feed("\x1b"));
-        Assert.IsNull(escape.GetAwaiter().GetResult());
+        Assert.IsNull(Bounded(escape));
         StringAssert.Contains(shown.ToString(), "^C\r\n");
 
         Task<string?> ctrlC = Start(prompt, "Password: ", hidden: true);
         Assert.IsTrue(prompt.Feed("\x03"));
-        Assert.IsNull(ctrlC.GetAwaiter().GetResult());
+        Assert.IsNull(Bounded(ctrlC));
         Assert.AreEqual(2, shown.ToString().Split("^C\r\n").Length - 1);
     }
 
@@ -75,7 +86,7 @@ public sealed class LoginPromptTests
 
         Assert.IsTrue(prompt.Feed("a\x1b[A\x1b[200~b\x1b[201~\r"));
 
-        Assert.AreEqual("ab", asking.GetAwaiter().GetResult());
+        Assert.AreEqual("ab", Bounded(asking));
         Assert.AreEqual("Username: ab\r\n", shown.ToString());
     }
 
@@ -87,11 +98,11 @@ public sealed class LoginPromptTests
         Task<string?> lf = Start(prompt, "Password: ", hidden: true);
 
         Assert.IsTrue(prompt.Feed("pw\nrest"));
-        Assert.AreEqual("pw", lf.GetAwaiter().GetResult());
+        Assert.AreEqual("pw", Bounded(lf));
 
         Task<string?> cr = Start(prompt, "Password: ", hidden: true);
         Assert.IsTrue(prompt.Feed("pw2\rrest"));
-        Assert.AreEqual("pw2", cr.GetAwaiter().GetResult());
+        Assert.AreEqual("pw2", Bounded(cr));
         Assert.AreEqual("Password: \r\nPassword: \r\n", shown.ToString());
     }
 
@@ -106,7 +117,7 @@ public sealed class LoginPromptTests
 
         Task<string?> asking = Start(prompt, "Username: ", hidden: false);
         Assert.IsTrue(prompt.Feed("\r"));
-        Assert.AreEqual(string.Empty, asking.GetAwaiter().GetResult());
+        Assert.AreEqual(string.Empty, Bounded(asking));
         Assert.AreEqual("Username: \r\n", shown.ToString());
     }
 
@@ -120,7 +131,7 @@ public sealed class LoginPromptTests
         Task<string?> asking = Start(prompt, "Password: ", hidden: true, cancel.Token);
         cancel.Cancel();
 
-        Assert.IsNull(asking.GetAwaiter().GetResult());
+        Assert.IsNull(Bounded(asking));
         Assert.AreEqual("Password: \r\n", shown.ToString());
     }
 
@@ -135,7 +146,7 @@ public sealed class LoginPromptTests
         Assert.AreEqual(1, LoginPrompt.HiddenOpen);
 
         Assert.IsTrue(prompt.Feed("\r"));
-        Assert.AreEqual(string.Empty, asking.GetAwaiter().GetResult());
+        Assert.AreEqual(string.Empty, Bounded(asking));
         Assert.AreEqual(0, LoginPrompt.HiddenOpen);
     }
 

@@ -244,9 +244,11 @@ public sealed class SshConfigTests
     public void Match_blocks_are_skipped_but_their_commands_never_run()
     {
         string marker = Path.Combine(_directory, "must-not-exist");
+        // No inner quotes: the config's own quoting must not be what keeps the
+        // marker from being made (vetting M-22).
         string command = OperatingSystem.IsWindows()
-            ? $"cmd /c echo x > \"{marker}\""
-            : $"sh -c 'touch \"{marker}\"'";
+            ? $"cmd /c echo x > {marker}"
+            : $"touch {marker}";
         string path = WriteConfig($"""
             Match exec "{command}"
                 User ignored

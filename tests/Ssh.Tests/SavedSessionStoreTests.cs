@@ -14,7 +14,7 @@ public sealed class SavedSessionStoreTests
     [TestMethod]
     public void Startup_is_saved_and_missing_means_false()
     {
-        string path = Path.Combine(Path.GetTempPath(), "ssh-startup-" + Guid.NewGuid().ToString("N") + ".json");
+        string path = Path.Combine(_directory, "ssh-startup-" + Guid.NewGuid().ToString("N") + ".json");
         try
         {
             File.WriteAllText(path, """
@@ -142,6 +142,8 @@ public sealed class SavedSessionStoreTests
     [TestCleanup]
     public void Cleanup()
     {
+        // The store cache never evicts: drop this test's entries (vetting M-24).
+        SavedSessionStore.Forget(_path);
         if (Directory.Exists(_directory))
         {
             Directory.Delete(_directory, recursive: true);
@@ -1145,7 +1147,7 @@ public sealed class SavedSessionStoreTests
     [TestMethod]
     public void Forward_all_agent_keys_defaults_off_and_writes_only_when_true()
     {
-        string path = Path.Combine(Path.GetTempPath(), "ssh-forward-" + Guid.NewGuid().ToString("N") + ".json");
+        string path = Path.Combine(_directory, "ssh-forward-" + Guid.NewGuid().ToString("N") + ".json");
         try
         {
             File.WriteAllText(path, """{ "version": 4, "sessions": [ { "name": "a", "host": "h", "forwardAgent": true } ] }""");
@@ -1168,7 +1170,7 @@ public sealed class SavedSessionStoreTests
     [TestMethod]
     public void LoadIfChanged_reuses_an_unchanged_file_and_rereads_a_changed_one()
     {
-        string path = Path.Combine(Path.GetTempPath(), "sessions-" + Guid.NewGuid().ToString("N") + ".json");
+        string path = Path.Combine(_directory, "sessions-" + Guid.NewGuid().ToString("N") + ".json");
         try
         {
             File.WriteAllText(path, """{ "version": 4, "sessions": [] }""");

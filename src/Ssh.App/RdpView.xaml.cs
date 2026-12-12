@@ -460,6 +460,14 @@ public sealed partial class RdpView : UserControl, IDisposable
         CommitPendingResize();
         _life.LoggedIn();
         StartLogonWait();
+        // The flag can turn true after login-complete (the control's own
+        // reconnect support arrives with its connection): trace it so a test
+        // can wait for the event instead of a fixed 5 s (vetting M-5).
+        if (_control.CanAutoReconnect)
+        {
+            RdpTrace.Write("can-auto-reconnect true");
+        }
+
         RefitWhenConnected();
     }
 

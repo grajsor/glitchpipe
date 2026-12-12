@@ -103,7 +103,10 @@ public sealed class LocalFilesTests
                     {
                         dynamic item = items.Item(i);
                         string from = (string)item.ExtendedProperty("System.Recycle.DeletedFrom");
-                        if (string.Equals(from.TrimEnd('\\'), _directory.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
+                        // This test's own file, not any other item from that
+                        // folder (vetting M-16).
+                        if (string.Equals(from.TrimEnd('\\'), _directory.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase) &&
+                            string.Equals((string)item.Name, "recycled.txt", StringComparison.OrdinalIgnoreCase))
                         {
                             found.SetResult((string)item.Path);
                             return;
@@ -119,7 +122,7 @@ public sealed class LocalFilesTests
             });
             thread.SetApartmentState(ApartmentState.STA);
             thread.Start();
-            thread.Join();
+            Assert.IsTrue(thread.Join(TimeSpan.FromSeconds(30)), "the Recycle Bin lookup finished");
             recycled = await found.Task;
             Assert.IsNotNull(recycled, "the Recycle Bin has the file");
         }

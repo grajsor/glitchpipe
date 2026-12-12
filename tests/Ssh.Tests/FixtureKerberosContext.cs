@@ -72,7 +72,9 @@ internal sealed class FixtureKerberosContext : IGssapiContext, IDisposable
     {
         _process.StandardInput.Write(request + "\n");
         _process.StandardInput.Flush();
-        string answer = _process.StandardOutput.ReadLine() ?? "error gss_client.sh ended";
+        // A helper that never answers must not hang the test (vetting M-18).
+        string answer = _process.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(30)).GetAwaiter().GetResult()
+            ?? "error gss_client.sh ended";
         return answer.StartsWith("error ", StringComparison.Ordinal)
             ? throw new SshConnectException($"kerberos: {answer[6..]}")
             : answer;

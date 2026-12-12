@@ -54,18 +54,25 @@ public sealed class KnownHostsTests
         byte[] blob = Blob(1, 2, 3, 4);
         string path = Write($"example.com ssh-ed25519 {Convert.ToBase64String(blob)}\n");
         var hosts = new KnownHosts(path);
-        for (int i = 0; i < 100; i++)
+        try
         {
-            Assert.AreEqual(KnownHostsState.Known, hosts.Check("example.com", 22, "ssh-ed25519", blob).State);
+            for (int i = 0; i < 100; i++)
+            {
+                Assert.AreEqual(KnownHostsState.Known, hosts.Check("example.com", 22, "ssh-ed25519", blob).State);
+            }
+
+            Assert.AreEqual(1, hosts.ParseCount, "the unchanged file is parsed once");
+
+            KnownHosts shared = KnownHosts.For(path);
+            Assert.AreSame(shared, KnownHosts.For(path.ToUpperInvariant()), "one instance per file, whatever the case");
+            Assert.AreEqual(KnownHostsState.Known, shared.Check("example.com", 22, "ssh-ed25519", blob).State);
+            Assert.AreEqual(KnownHostsState.Known, KnownHosts.For(path).Check("example.com", 22, "ssh-ed25519", blob).State);
+            Assert.AreEqual(1, shared.ParseCount, "two checks through the shared instance parse the file once");
         }
-
-        Assert.AreEqual(1, hosts.ParseCount, "the unchanged file is parsed once");
-
-        KnownHosts shared = KnownHosts.For(path);
-        Assert.AreSame(shared, KnownHosts.For(path.ToUpperInvariant()), "one instance per file, whatever the case");
-        Assert.AreEqual(KnownHostsState.Known, shared.Check("example.com", 22, "ssh-ed25519", blob).State);
-        Assert.AreEqual(KnownHostsState.Known, KnownHosts.For(path).Check("example.com", 22, "ssh-ed25519", blob).State);
-        Assert.AreEqual(1, shared.ParseCount, "two checks through the shared instance parse the file once");
+        finally
+        {
+            KnownHosts.Forget(path); // the cache never evicts (vetting M-24)
+        }
     }
 
     [TestMethod]

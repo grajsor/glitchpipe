@@ -48,6 +48,15 @@ public sealed class KnownHosts
 
     public string Path { get; }
 
+    /// <summary>Drops the shared instance for a path (a test's cleanup; the cache never evicts).</summary>
+    internal static void Forget(string path)
+    {
+        lock (Shared)
+        {
+            Shared.Remove(System.IO.Path.GetFullPath(path));
+        }
+    }
+
     /// <summary>
     /// The process's one instance for a known_hosts file (V9): every tab and every
     /// connect shares the parsed snapshot, and the file is read once until it

@@ -48,10 +48,29 @@ internal sealed class FakeXServer : IDisposable
         {
             try
             {
-                using TcpClient client = await _listener.AcceptTcpClientAsync(_stop.Token);
+                TcpClient client = await _listener.AcceptTcpClientAsync(_stop.Token);
+                // One task per client: a client that connects and never writes
+                // must not hold the next one (vetting M-14).
+                _ = Task.Run(() => ServeAsync(client));
+            }
+            catch (Exception ex) when (ex is OperationCanceledException or IOException or SocketException or ObjectDisposedException)
+            {
+                // Stopping, or a client that went away.
+            }
+        }
+    }
+
+    private async Task ServeAsync(TcpClient client)
+    {
+        using (client)
+        {
+            try
+            {
                 NetworkStream stream = client.GetStream();
                 byte[] header = new byte[12];
-                await stream.ReadExactlyAsync(header, _stop.Token);
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
+                timeout.CancelAfter(TimeSpan.FromSeconds(5));
+                await stream.ReadExactlyAsync(header, timeout.Token);
                 bool little = header[0] == (byte)'l';
                 int name = little ? header[6] | header[7] << 8 : header[6] << 8 | header[7];
                 int data = little ? header[8] | header[9] << 8 : header[8] << 8 | header[9];

@@ -145,7 +145,7 @@ public sealed partial class AcceptanceTests
             }) { IsBackground = true };
             _thread.SetApartmentState(ApartmentState.STA);
             _thread.Start();
-            ready.Wait();
+            Assert.IsTrue(ready.Wait(TimeSpan.FromSeconds(10)), "the card's window is ready");
         }
 
         public IntPtr Handle { get; private set; }

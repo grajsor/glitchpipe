@@ -26,10 +26,23 @@ internal sealed class HttpConnectProxy : IDisposable
     /// <summary>The CONNECT target of the last request, as the client sent it.</summary>
     public string? LastTarget { get; private set; }
 
+    /// <summary>The clients being served: Dispose closes them so no copy task lingers (vetting M-13).</summary>
+    private readonly List<TcpClient> _clients = [];
+
     public void Dispose()
     {
         _stop.Cancel();
         _listener.Stop();
+        lock (_clients)
+        {
+            foreach (TcpClient client in _clients)
+            {
+                client.Dispose();
+            }
+
+            _clients.Clear();
+        }
+
         _stop.Dispose();
     }
 
@@ -45,6 +58,11 @@ internal sealed class HttpConnectProxy : IDisposable
             catch (Exception ex) when (ex is OperationCanceledException or SocketException or ObjectDisposedException)
             {
                 return;
+            }
+
+            lock (_clients)
+            {
+                _clients.Add(client);
             }
 
             _ = Task.Run(() => ServeAsync(client));
@@ -79,7 +97,7 @@ internal sealed class HttpConnectProxy : IDisposable
             await upstream.ConnectAsync(target[0], int.Parse(target[1], System.Globalization.CultureInfo.InvariantCulture));
             await stream.WriteAsync("HTTP/1.1 200 Connection established\r\n\r\n"u8.ToArray());
             NetworkStream other = upstream.GetStream();
-            await Task.WhenAny(stream.CopyToAsync(other), other.CopyToAsync(stream));
+            await Task.WhenAny(stream.CopyToAsync(other, _stop.Token), other.CopyToAsync(stream, _stop.Token));
         }
     }
 }

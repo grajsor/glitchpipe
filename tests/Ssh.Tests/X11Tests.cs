@@ -162,10 +162,20 @@ public sealed class X11Tests
         byte[] cookie = X11GateStream.NewCookie();
         using var gate = new X11GateStream(new X11Display("127.0.0.1", port - 6000, 0), cookie);
         byte[] packet = Setup(little: true, "MIT-MAGIC-COOKIE-1", cookie);
-        var watch = System.Diagnostics.Stopwatch.StartNew();
-        gate.Write(packet, 0, packet.Length);
-        watch.Stop();
-        Assert.IsTrue(watch.Elapsed < TimeSpan.FromMilliseconds(300), $"the write waited {watch.Elapsed} for the X server");
+        // A dedicated thread and a 1 s budget: the write hands work to the
+        // pool, and a starved pool is not the regression this guards (vetting
+        // M-12).
+        long waited = 0;
+        var writer = new Thread(() =>
+        {
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            gate.Write(packet, 0, packet.Length);
+            watch.Stop();
+            waited = watch.ElapsedMilliseconds;
+        });
+        writer.Start();
+        Assert.IsTrue(writer.Join(TimeSpan.FromSeconds(1)), "the write waited for the X server");
+        Assert.IsTrue(waited < 1000, $"the write waited {waited} ms for the X server");
 
         int read = await gate.ReadAsync(new byte[1], 0, 1).WaitAsync(TimeSpan.FromSeconds(10));
         Assert.AreEqual(0, read, "a refused X server ends the channel");

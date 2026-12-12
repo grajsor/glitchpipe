@@ -70,12 +70,13 @@ public sealed class SingleInstanceTests
         using var squatter = new NamedPipeServerStream(
             SingleInstance.PipeName(name), PipeDirection.In, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
         using var instance = new SingleInstance(name);
-        TimeSpan before = Process.GetCurrentProcess().TotalProcessorTime;
         instance.Listen(_ => { });
         Thread.Sleep(TimeSpan.FromSeconds(2));
-        TimeSpan used = Process.GetCurrentProcess().TotalProcessorTime - before;
 
-        // A spinning listener burns about one core for the whole two seconds.
-        Assert.IsTrue(used < TimeSpan.FromMilliseconds(800), $"the listener used {used.TotalMilliseconds:0} ms of CPU in 2 s");
+        // The listener's own loop count, not the process's CPU: tiered JIT, a
+        // GC and other tests' background work all count against the latter
+        // (vetting M-23). A waiting listener takes a handful of iterations; a
+        // spinning one thousands.
+        Assert.IsTrue(instance.Iterations < 20, $"the listener ran its loop {instance.Iterations} times in 2 s");
     }
 }

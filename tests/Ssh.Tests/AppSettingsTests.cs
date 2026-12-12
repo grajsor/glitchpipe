@@ -52,7 +52,7 @@ public sealed class AppSettingsTests
         {
             Environment.SetEnvironmentVariable("SSH_SETTINGS", before);
             File.Delete(path);
-            _ = AppSettings.Load();
+            AppSettings.ResetForTests();
         }
     }
 
@@ -78,7 +78,7 @@ public sealed class AppSettingsTests
         {
             Environment.SetEnvironmentVariable("SSH_SETTINGS", before);
             File.Delete(path);
-            _ = AppSettings.Load();
+            AppSettings.ResetForTests();
         }
     }
 
@@ -120,7 +120,7 @@ public sealed class AppSettingsTests
         {
             Environment.SetEnvironmentVariable("SSH_SETTINGS", before);
             File.Delete(path);
-            _ = AppSettings.Load();
+            AppSettings.ResetForTests();
         }
     }
 
@@ -267,7 +267,7 @@ public sealed class AppSettingsTests
             Environment.SetEnvironmentVariable("SSH_SETTINGS", before);
             File.Delete(path);
             File.Delete(path + ".bad");
-            _ = AppSettings.Load();
+            AppSettings.ResetForTests();
         }
     }
 
@@ -306,7 +306,7 @@ public sealed class AppSettingsTests
             Environment.SetEnvironmentVariable("SSH_SETTINGS", before);
             File.Delete(path);
             File.Delete(path + ".bad");
-            _ = AppSettings.Load();
+            AppSettings.ResetForTests();
         }
     }
 
@@ -356,7 +356,7 @@ public sealed class AppSettingsTests
         {
             Environment.SetEnvironmentVariable("SSH_SETTINGS", before);
             File.Delete(path);
-            _ = AppSettings.Load();
+            AppSettings.ResetForTests();
         }
     }
 
@@ -447,7 +447,7 @@ public sealed class AppSettingsTests
         {
             Environment.SetEnvironmentVariable("SSH_SETTINGS", before);
             File.Delete(path);
-            _ = AppSettings.Load();
+            AppSettings.ResetForTests();
         }
     }
 
@@ -476,7 +476,7 @@ public sealed class AppSettingsTests
         {
             Environment.SetEnvironmentVariable("SSH_SETTINGS", before);
             File.Delete(path);
-            _ = AppSettings.Load();
+            AppSettings.ResetForTests();
         }
     }
 }

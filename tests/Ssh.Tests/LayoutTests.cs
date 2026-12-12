@@ -61,7 +61,7 @@ public sealed class LayoutTests
                 Directory.Delete(_directory, recursive: true);
             }
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // The app may hold a file a moment longer; the folder is in %TEMP%.
         }
@@ -368,9 +368,14 @@ public sealed class LayoutTests
             "ProxyField", "EnvironmentField", "FontSizeField", "KeyPathField",
         })
         {
+            // Only these are conditional; every other field must be there, so a
+            // renamed id fails instead of leaving the check smaller (vetting
+            // M-3).
+            bool conditional = id is "ProxyField" or "EnvironmentField" or "KeyPathField";
             if (app.Find(id) is not { } field)
             {
-                continue; // where shown
+                Assert.IsTrue(conditional, $"{id} is in the form");
+                continue;
             }
 
             Rect bounds = field.Current.BoundingRectangle;
@@ -460,9 +465,18 @@ public sealed class LayoutTests
         await app.OpenSettingsAsync();
         await AppDriver.WaitAsync(() => app.IsShown("EditorField"), Short, "Settings opens on the page it closed on");
 
-        // A click on the disabled main window must not reach it, so the modal stays.
+        // A click on the disabled main window must not reach it, so the modal
+        // stays. First prove the posted press arrived: the app records window
+        // presses in SSH_PRESS_TRACE, and a press that never arrives would make
+        // the negative check pass by itself (vetting M-22).
         var window = new IntPtr(app.Window.Current.NativeWindowHandle);
+        string pressTrace = app.TracePath(".press.txt");
+        int pressesBefore = File.Exists(pressTrace) ? File.ReadAllText(pressTrace).Split("msg=0x0201").Length : 0;
         await AppDriver.PostClickAsync(window, app.Get("TabStrip"));
+        await AppDriver.WaitAsync(
+            () => File.Exists(pressTrace) && File.ReadAllText(pressTrace).Split("msg=0x0201").Length > pressesBefore,
+            Short,
+            "the posted press reached the app");
         await Task.Delay(1000); // the negative window: a press must not close a modal
         Assert.IsTrue(app.IsShown("SettingsCard"), "a click in the main window leaves Settings open");
 
@@ -672,6 +686,7 @@ public sealed class LayoutTests
         Assert.IsTrue(plusButton.Right <= menuButton.Left && menuButton.Right <= minimizeButton.Left,
             $"the buttons are + then menu, left of the caption buttons: {plusButton} {menuButton} {minimizeButton}");
 
+        int overflowing = 0;
         foreach (AutomationElement strip in app.AllStrips())
         {
             Rect bounds = strip.Current.BoundingRectangle;
@@ -705,6 +720,7 @@ public sealed class LayoutTests
                 continue;
             }
 
+            overflowing++;
             Assert.IsNotNull(arrow, $"the overflowing strip {strip.Current.Name} shows its arrows: {report}");
             AutomationElement furthest = pills[^1];
             for (int press = 0; press < 40 && furthest.Current.BoundingRectangle.Right > bounds.Right + 1; press++)
@@ -717,6 +733,10 @@ public sealed class LayoutTests
             Assert.IsTrue(lastBounds.Right <= bounds.Right + 1 && lastBounds.Left >= bounds.Left - 1,
                 $"the last pill of {strip.Current.Name} comes into view: {lastBounds} in {bounds}");
         }
+
+        // Both title-bar strips overflow in this window: one strip is not enough
+        // for the check to mean anything (vetting M-2).
+        Assert.IsTrue(overflowing >= 2, $"{overflowing} strips took the overflow branch");
     }
 
     /// <summary>Presses a scroll arrow until it is dimmed at its end (at most <paramref name="limit"/> times), each press moving the strip.</summary>

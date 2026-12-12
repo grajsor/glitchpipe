@@ -437,23 +437,21 @@ public sealed class WindowsRdpTests
         await ConnectedAsync(app);
         await LoggedOnAsync(app);
 
-        // CanAutoReconnect can still be false at login-complete.
-        await Task.Delay(5000);
+        // CanAutoReconnect can still be false at login-complete: the app traces
+        // it when it turns true, so wait for that event, not 5 s (vetting M-5).
+        await AppDriver.WaitAsync(
+            () => TraceText().Contains("can-auto-reconnect true", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(30),
+            "the control's auto-reconnect support");
         foreach ((int width, int height) in Sizes)
         {
             string before = SizeText(app);
-            string resizingSize = string.Empty;
             app.Resize(width, height);
             bool landed = await WatchAsync(app, TimeSpan.FromSeconds(60), () =>
             {
                 string status = app.Text("StatusLine");
                 Assert.IsFalse(status.StartsWith("reconnecting", StringComparison.Ordinal),
                     $"a resize reconnect says it is resizing, not reconnecting: {Status(app)}");
-                Match resizing = Regex.Match(status, @"^resizing to (\d+)×(\d+) by reconnecting$");
-                if (resizing.Success)
-                {
-                    resizingSize = $"{resizing.Groups[1].Value}x{resizing.Groups[2].Value}";
-                }
 
                 // The connected status appends its own suffixes after the resize
                 // clause (" · clipboard shared", an unverified certificate's,
@@ -465,8 +463,10 @@ public sealed class WindowsRdpTests
                     (IsConnected(app) && SizeText(app) != before && resized);
             });
             Assert.IsTrue(landed && IsConnected(app), $"a {width}x{height} window reconnects at its size: {Status(app)}");
-            StringAssert.Contains(TraceText(), $"resize reconnect-started {SizeText(app)}");
-            Assert.AreEqual(SizeText(app), resizingSize, $"the resize line named the size the round landed at: {Status(app)}");
+            // The size the round landed at comes from the trace, which every
+            // round writes; sampling the transient status line can miss it
+            // (vetting M-1).
+            StringAssert.Contains(TraceText(), $"resize reconnect-started {width}x{height}");
         }
     }
 
@@ -918,10 +918,18 @@ public sealed class WindowsRdpTests
     private static extern bool IsWindowVisible(IntPtr hwnd);
 
     /// <summary>Whether the control's own connection bar (a top-level <c>BBarWindowClass</c> window) is on screen.</summary>
-    private static bool ShowsConnectionBar(AppDriver app) =>
-        app.TopLevelWindows().Any(hwnd =>
-            IsWindowVisible(hwnd) &&
-            string.Equals(AutomationElement.FromHandle(hwnd).Current.ClassName, "BBarWindowClass", StringComparison.Ordinal));
+    private static bool ShowsConnectionBar(AppDriver app)
+    {
+        string[] classes = [.. app.TopLevelWindows().Select(hwnd =>
+        {
+            string name = AutomationElement.FromHandle(hwnd).Current.ClassName;
+            return IsWindowVisible(hwnd) ? name : $"{name} (hidden)";
+        })];
+        // A class name that never matches anything must not make the negative
+        // check pass silently: the classes it looked at are named (vetting M-22).
+        Console.WriteLine($"the app's top-level window classes: {string.Join(", ", classes)}");
+        return classes.Any(name => string.Equals(name, "BBarWindowClass", StringComparison.Ordinal));
+    }
 
     private static bool FullScreenSameRect(Rect first, Rect second, double tolerance) =>
         Math.Abs(first.Left - second.Left) <= tolerance &&

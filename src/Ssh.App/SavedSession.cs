@@ -917,6 +917,15 @@ public sealed class SavedSessionStore
     /// The one store every reader of <paramref name="filePath"/> shares; the path
     /// is looked up each time, so a test's own <c>SSH_SESSIONS</c> file is honoured.
     /// </summary>
+    /// <summary>Drops the shared store for a path (a test's cleanup; the cache never evicts).</summary>
+    internal static void Forget(string filePath)
+    {
+        lock (SharedLock)
+        {
+            SharedStores.Remove(Path.GetFullPath(filePath));
+        }
+    }
+
     public static SavedSessionStore SharedFor(string? filePath = null)
     {
         string path = Path.GetFullPath(filePath ?? DefaultPath);
