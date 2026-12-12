@@ -716,7 +716,6 @@ internal sealed class AppDriver : IAsyncDisposable
         "LoginCommandsField", "KeyPathField", "MessageLine", "PasswordField", "PortField", "ProtocolCombo", "ProxyField",
         "SaveSessionButton", "StartupCheck", "TargetField", "TerminalCombo", "UserField", "UserModeCombo", "X11Field",
         "HostKeyState", "HostKeyStateRow", "ForgetHostKeysButton",
-        "ProgramField", "StartInField", "BrowseStartInButton",
     ];
 
     /// <summary>A test may only touch a form element while its dialog is open; nothing opens it implicitly.</summary>
@@ -3802,6 +3801,16 @@ internal sealed class AppDriver : IAsyncDisposable
         await ShowDrawerAsync();
         AutomationElement row = DrawerSessionRow(name)
             ?? throw new InvalidOperationException($"saved session {name} not found in the drawer");
+        await OpenContextMenuAsync(row);
+        Click(await WaitMenuItemAsync(item, TimeSpan.FromSeconds(5)));
+    }
+
+    /// <summary>The drawer, the built-in local entry's menu and one of its items (PLAN.md 3.15).</summary>
+    public async Task DrawerLocalMenuAsync(string item)
+    {
+        await ShowDrawerAsync();
+        AutomationElement row = Find("DrawerLocalRow")
+            ?? throw new InvalidOperationException("the local entry is not in the drawer");
         await OpenContextMenuAsync(row);
         Click(await WaitMenuItemAsync(item, TimeSpan.FromSeconds(5)));
     }

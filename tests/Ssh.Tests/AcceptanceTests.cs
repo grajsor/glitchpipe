@@ -15218,20 +15218,31 @@ public sealed partial class AcceptanceTests
     public async Task A_local_tab_runs_a_program_and_restarts_after_it_exits()
     {
         await using AppDriver app = await StartAsync();                     // no sessions: the form opens
-        app.SelectCombo("ProtocolCombo", "local");
-        Assert.IsFalse(app.IsShown("TargetField"), "no host for a local program");
-        Assert.IsFalse(app.IsShown("AuthCombo"), "no authentication");
-        app.SetValue("ProgramField", "cmd.exe /q /k prompt $G");
-        app.SetValue("StartInField", _directory);
-        app.Invoke("ConnectButton");
+        await app.ShowDrawerAsync();                                         // the form's Cancel, then the drawer
+        Assert.IsTrue(app.IsShown("DrawerLocalRow"), "the drawer has its built-in local entry");
+        Assert.AreEqual("local", app.Get("DrawerLocalRow").Current.Name, "the entry is named local");
+        Assert.AreEqual(0, app.DrawerRows().Length, "the entry is not a row of the session tree");
+        Assert.IsTrue(app.Get("DrawerLocalRow").Current.BoundingRectangle.Bottom <= app.Get("DrawerTree").Current.BoundingRectangle.Top + 1,
+            "the entry is first, above the sessions");
+        await app.DrawerLocalMenuAsync("Edit…");
+        await AppDriver.WaitAsync(() => app.IsShown("LocalProgramField"), Short, "Edit… opens the local program's box");
+        app.SetValue("LocalProgramField", "cmd.exe /q /k prompt $G");
+        app.Invoke("LocalProgramSave");
+        await AppDriver.WaitAsync(() => app.Find("LocalProgramDialog") is null, Short, "Save closes the box");
+        await app.DrawerLocalMenuAsync("Open");
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("running · cmd", StringComparison.Ordinal), Short, "the program runs");
         Assert.AreEqual("cmd", app.PillTitle(0), "the tab is named after the program");
         StringAssert.EndsWith(app.Get("StatusLine").Current.HelpText, " · bundled ConPTY", "the published exe carries conpty.dll and OpenConsole.exe");
         Term term = await app.ActiveTerminalAsync();
         await term.TypeAsync("cd"); await term.EnterAsync();
-        await term.WaitForAsync(_directory);                                   // message via WaitForAsync's own timeout text
+        string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        await AppDriver.WaitAsync(() => term.Text().Split('\n').Any(line => string.Equals(line.Trim(), profile, StringComparison.OrdinalIgnoreCase)), Short, $"cd prints {profile}: it starts in the profile folder"); // the whole line, not a folder under it
         await term.TypeAsync("echo glitch-ö€"); await term.EnterAsync();
         await term.WaitForAsync("glitch-ö€");                                  // UTF-8 both ways
+        SetClipboardText("echo pasted-local");
+        await app.ChordAsync(0x56, ctrl: true, shift: true, until: () => term.Text().Contains("echo pasted-local", StringComparison.Ordinal)); // Ctrl+Shift+V
+        await term.EnterAsync();
+        await AppDriver.WaitAsync(() => term.Text().Split('\n').Any(line => line.Trim() == "pasted-local"), Short, "a paste reaches a local program"); // echo's own output line
         await term.TypeAsync("ping -t 127.0.0.1"); await term.EnterAsync();
         await term.WaitForAsync("127.0.0.1:");                                 // a reply line
         await app.ChordAsync(0x43, ctrl: true, keyUpAfterChar: true, until: () => term.Text().Contains("Control-C", StringComparison.Ordinal)); // a real Ctrl+C key, its ^C before its key-up: win32-input-mode carries the Ctrl state
@@ -15246,5 +15257,13 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual("Restart", app.Text("StatusReconnect"), "a local tab restarts, it does not reconnect");
         await term.TypeAsync("r");
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("running · cmd", StringComparison.Ordinal), Short, "r starts it again");
+        (menu, _, _) = await TabMenuAsync(app);
+        AppDriver.Click(await app.WaitMenuItemAsync("Edit Session…", Short));
+        await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "the menu closes before Edit Session");
+        await AppDriver.WaitAsync(() => app.IsShown("LocalProgramField"), Short, "Edit Session on a local tab opens the program's box");
+        Assert.AreEqual("cmd.exe /q /k prompt $G", app.Value("LocalProgramField"), "the box shows the saved program");
+        Assert.IsNull(app.Find("ConnectDialog"), "a local tab has no connection form");
+        app.Invoke("LocalProgramCancel");
+        await AppDriver.WaitAsync(() => app.Find("LocalProgramDialog") is null, Short, "Cancel closes the box");
     }
 }

@@ -303,8 +303,9 @@ state: `no connections`, **New Connection** and **Saved Sessions**.
   the tab, and a failure ends the tab like Open's.
 - **On a connected tab:** the tab menu's `Edit Session…` opens the form again
   for the tab's own session (on an SSH or RDP tab; not on a tab that is still
-  making its first connection). `Save` there saves and says ` · the font changes
-  now, the rest at the next connect`; `Connect` or `Save & Connect` asks
+  making its first connection; a local tab's opens the `local program` box,
+  3.15). `Save` there saves and says ` · the font changes now, the rest at the
+  next connect`; `Connect` or `Save & Connect` asks
   `reconnect <tab> with these settings?` (action `Reconnect`, Cancel the
   default) instead of dropping the live connection. Cancel keeps the form and
   the connection; Reconnect closes the form and connects again in the same tab
@@ -524,11 +525,10 @@ terminal tab in its place. The window writes `tabs.json` beside
 moves (after the startup tabs have opened, however the app started), and when
 the window closes: `{ "version": 2, "tabs": [...], "layout": {...},
 "keyboard": <tab index> }`. Each tab is `{ "session": "<name>" }` or, for a
-typed target, `{ "target": "<user@host[:port]>", "protocol": "ssh" | "rdp" }` or, for an
-unsaved local program, `{ "target": "<command line, may be empty>",
-"startIn": "<folder>", "protocol": "local" }`, which reopens started (there is
-nothing to ask); the same session may appear more than once, and a
-**Duplicate**'s second shell
+typed target, `{ "target": "<user@host[:port]>", "protocol": "ssh" | "rdp" }`
+or, for a local program (3.15), `{ "protocol": "local" }`, which reopens
+started with the current `localProgram` (there is nothing to ask); the same
+session may appear more than once, and a **Duplicate**'s second shell
 is recorded where it sits with `"duplicate": true` (it comes back sharing its
 original's connection, or connecting anew when the server refuses another
 shell); it follows its original's reconnect rule, typed secret or not, and
@@ -1106,15 +1106,20 @@ no IPv4 ARP entry.
 
 ### 3.15 Local programs
 
-A saved session, or the form as typed, may be `local` instead of `ssh` or
-`rdp`: the tab runs a program on this PC in the app's own terminal, under a
-Windows pseudo console. `program` is a command line as typed — the program and
-its arguments (`pwsh.exe -NoLogo`, `wsl.exe -d Ubuntu`, `cmd.exe`,
+The drawer's built-in `local` entry (4.2) opens a new tab that runs a program
+on this PC in the app's own terminal, under a Windows pseudo console. It is not
+a saved session and not a protocol: `sessions.json` has no `local`. Its only
+setting is the program, `settings.json`'s `localProgram` (5): a command line
+as typed —
+the program and its arguments (`pwsh.exe -NoLogo`, `wsl.exe -d Ubuntu`,
 `"C:\Program Files\Git\bin\bash.exe" -l`); empty means `pwsh.exe` when
-PowerShell 7 is on the path, else `powershell.exe`. `%VAR%` in it and in
-`startIn` is expanded, as Windows Terminal does. `startIn` is the working
-folder; empty is the user's profile folder, and a folder that does not exist
-fails the start with `start folder not found: <folder>`.
+PowerShell 7 is on the path, else `powershell.exe`, else `cmd.exe`. `%VAR%` in
+it is expanded, as Windows Terminal does. The entry's **Edit…** and a local
+tab's **Edit Session…** open the `local program` box (one row, `program`;
+Save, Cancel). A running tab keeps its program; a new one applies at the next
+start or restart. The program always starts in the user's profile folder. It
+has no environment variables, after-start lines, saved commands or font of its
+own (Settings' terminal font); Log to File in the tab menu works.
 
 The control's own bundled `conpty.dll` (built from microsoft/terminal with the
 control, unpacked beside it) is loaded by full path from the app's folder and
@@ -1129,32 +1134,21 @@ ConPTY asks for win32-input-mode and the control honours it, so a program gets
 full key events (PSReadLine's Ctrl+Space, Shift+Enter). Those bytes mean
 nothing to an SSH server, so a local tab neither sends to nor receives from
 Send Input to All Tabs and its menu has neither that item nor Leave This Tab
-Out. Pastes, saved commands and AFTER START lines are text, which ConPTY takes
-in either mode.
-
-These apply: name, folder, colour, startup, font and size, log, environment
-variables (added to the program's environment, replacing an inherited one of
-the same name, case ignored), the AFTER START lines (typed into the program
-after its first output, as AFTER LOGIN is for SSH) and saved commands.
-Everything else is refused with `<field> does not apply to a local session`:
-host, user, auth other than the default, key path, terminal type, forwards,
-proxy, x11, agent forwarding, kerberos delegation, keepalive, compression,
-jump host, wake MAC and wake wait; `program` and `startIn` on an SSH or RDP
-session are refused with `program applies only to a local session` and
-`start folder applies only to a local session`.
+Out. Pastes are text, which ConPTY takes in either mode; paste and mouse
+reporting (the wheel in a full-screen program) go to the program as in an SSH
+tab.
 
 The running tab's status line says `running · <program name>` (the file name
 of the first token without its extension) and its tooltip adds
 ` · <command line> · in <folder> · <cols>×<rows> · bundled ConPTY` (or
 ` · Windows' ConPTY`), plus ` · logging to <path>` when logging. Its title is
-the saved name in the name modes and the program name otherwise and for an
-unsaved tab; closing it asks as a connected tab does.
+the program name; closing it asks as a connected tab does.
 
 When the program ends, the terminal keeps its text and shows
 `[<name> exited with code <code> · press r to restart]` after the last output;
 the status says `ended · <name> exited with code <code>` (`Dim` for 0, `Bad`
 otherwise), the pill says `closed`, and the Reconnect button reads
-**Restart**. `r` and Restart start the same settings again; Escape leaves it
+**Restart**. `r` and Restart start the current `localProgram`; Escape leaves it
 ended. A code above 65535 or below 0 (an NTSTATUS) is shown as `0x` and eight
 upper-case hex digits.
 
@@ -1162,9 +1156,9 @@ Closing a tab or the window closes the pseudo console, as Windows Terminal
 does: the program gets the console's close event and Windows ends it. There is
 no job object, so programs it started on their own (`start notepad`) keep
 running. A dispose gives up waiting after 5 s; nothing waits on the UI thread.
-A failed start shows `cannot start <program>: <Windows' message>` (or the
-folder line) in the form's message line, the pill `failed` and the form, as a
-failed SSH connect does.
+A failed start ends the tab as an exit does: the terminal shows
+`[cannot start <program>: <Windows' message> · press r to restart]`, the pill
+says `failed`, and Restart, `r` and Edit Session… (the program's box) are there.
 
 ## 4. Saved sessions
 
@@ -1207,10 +1201,6 @@ Backup still works.
 }
 ```
 
-A `local` session carries `program` and `startIn` and none of the network
-fields: `{ "name": "ps", "folder": "", "protocol": "local", "program":
-"pwsh.exe -NoLogo", "startIn": "" }`.
-
 | Field | Rule |
 |---|---|
 | `folders` | every folder, empty ones included, 1–40 characters each without control characters, unique ignoring case, first spelling kept; in the file's order (the drawer's order) |
@@ -1237,8 +1227,7 @@ fields: `{ "name": "ps", "folder": "", "protocol": "local", "program":
 | `forwardAgent` | as in 3.10; false when missing |
 | `x11` | an X11 display as in 3.11; empty is off |
 | `delegateKerberos` | as in 3.12; false when missing |
-| `protocol` | `ssh` (default when missing), `rdp` (3.13) or `local` (3.15) |
-| `program`, `startIn` | for `local` only: the command line and working folder (3.15), each 0–1024 characters without control characters; empty is the default shell and the user's profile. Absent for `ssh` and `rdp` |
+| `protocol` | `ssh` (default when missing) or `rdp` (3.13) |
 | `rdp` | for `rdp` only: the six settings of 3.13; absent for `ssh` |
 
 **Session logs:** a session with `log`, or `Log to File` ticked in a connected
@@ -1383,6 +1372,12 @@ its message and handle), the window moving, resizing, minimizing or being
 deactivated. The app puts the last reason on the `Saved sessions` button's
 HelpText, where a test's timeout names it.
 
+- **The `local` entry:** a fixed row above the tree, drawn like a session row
+  and always there above every folder and session (3.15). Enter or a
+  double-click opens a new tab running the local program; its tooltip is
+  `local · <program>` or `local · default shell`. Right-click gives `Open` and
+  `Edit…` (the `local program` box). It cannot be deleted, renamed, moved,
+  duplicated or made a startup session.
 - **The tree:** the saved sessions under folder headers, sessions without a
   folder first, then the folders in the file's order; a folder header has a
   chevron, its name and the sessions' count; `⚡` marks a session that connects
@@ -1852,7 +1847,7 @@ to `%APPDATA%\ssh\settings.json`:
 |---|---|---|
 | `interfaceFont` | Cascadia Mono | one installed monospace family; Theme.xaml's fallbacks stay behind it |
 | `terminalFont`, `terminalFontSize` | Cascadia Mono, 10 | a monospace family; 6–36 pt |
-| `tabTitle` | `name` | what a tab pill says: `userAtHost`, `userAtName`, `name` (the saved session's name, as SecureCRT) or `host`; a tab with no saved session (a target typed into the form) shows the host in the name modes |
+| `tabTitle` | `name` | what a tab pill says: `userAtHost`, `userAtName`, `name` (the saved session's name, as SecureCRT) or `host`; a tab with no saved session (a target typed into the form) shows the host in the name modes; a local tab always shows its program's name (3.15) |
 | `tabFont`, `tabFontWidth` | Segoe UI, `normal` (Windows Terminal's tab font) | the tab titles' font: any installed family, not only monospace, so a narrow one fits more of each title; width `normal`, `semiCondensed` or `condensed`, where the family has it: in Settings the width choice is greyed, keeping its value, with the note `this font has one width` when the chosen family has only one (most do; Bahnschrift has three), since WPF does not narrow a font that has no narrow face (the user, 2026-12-10: the width seemed to do nothing). A font is a family name: `\`, `/` and `:` (and URI schemes) are refused as `font must be a font family name` |
 | `cursorShape` | `block` | the terminal cursor: `block`, `underline` or `bar`; an unknown value reads as `block` and the rest of the file is kept; a program's cursor reset (DECSCUSR 0, ESC [ 0 q or ESC [ q) brings back this cursor and its blink, not the terminal's built-in default |
 | `cursorBlink` | true | whether the cursor blinks; Windows' animation effects off always means steady |
@@ -1871,6 +1866,7 @@ to `%APPDATA%\ssh\settings.json`:
 | `reconnectDelaysSeconds` | `[5, 15, 30, 60]` | the delays between the attempts, in seconds: 1 to 10 whole numbers of 1–3600, the last repeating; read with or without spaces; a bad list reads as the default and the rest of the file is kept |
 | `reconnectGiveUpMinutes` | 10 | minutes before a lost connection stops retrying, 0–1440, 0 never; a bad value reads as 10 and the rest of the file is kept |
 | `wakeProgram` | (empty) | a program that wakes a host (gowake); it gets `-mac`, `-check-host`, `-check-port` and `-skip-check`; empty sends the packet on this network |
+| `localProgram` | (empty) | the local program (3.15), edited in the drawer's `local program` box: a command line, 0–1024 characters without control characters (`local program must be 0–1024 characters and contain no control characters`); empty is `pwsh.exe`, else `powershell.exe`, else `cmd.exe`; `%VAR%` is expanded |
 | `editor` | (empty) | the program a server file opens in with `F4 Edit`; empty opens it in Windows' app for its type, and in Notepad when there is none; a type Windows would run is edited (its `edit` action, else Notepad), never run (7.1) |
 | `viewer` | (empty) | the program a file opens in with `F3 View`; empty shows it in the app's own viewer (7.1) |
 | `wordDelimiters` | SecureCRT's: every printable ASCII character but letters, digits and `_` | at most 100 printable characters; whitespace always ends a word |
@@ -2238,8 +2234,9 @@ the defaults; a bad one, as above.
   when the tab isn't connected; Leave This Tab Out while sending is off; Edit
   Session… during the first connect. An RDP tab lists only the tab items. A
   local program's tab lists neither Forwards…, Files (SFTP), Send Input to All
-  Tabs nor Leave This Tab Out, and it is never a source or a target of the
-  relay. It ends with a separator, Settings and About, also on a file tab and with no
+  Tabs nor Leave This Tab Out, it is never a source or a target of the relay,
+  and its Edit Session… opens the `local program` box (3.15). It ends with a
+  separator, Settings and About, also on a file tab and with no
   tab (then it is only Settings and About, without the separator); a pill's own
   menu has no About. About opens a box with the app's name, who made it, the
   version, the build's date and time, and facts about the exe. The box blocks

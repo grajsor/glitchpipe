@@ -375,11 +375,11 @@ public sealed class LocalShell : IShellInput, IAsyncDisposable
             ? code.ToString(CultureInfo.InvariantCulture)
             : "0x" + ((uint)code).ToString("X8", CultureInfo.InvariantCulture);
 
-    /// <summary>PowerShell 7 when it is on the path, else Windows PowerShell.</summary>
+    /// <summary>PowerShell 7 when it is on the path, else Windows PowerShell when it is, else cmd.</summary>
     public static string DefaultProgram(Func<string, bool> onPath)
     {
         ArgumentNullException.ThrowIfNull(onPath);
-        return onPath("pwsh.exe") ? "pwsh.exe" : "powershell.exe";
+        return onPath("pwsh.exe") ? "pwsh.exe" : onPath("powershell.exe") ? "powershell.exe" : "cmd.exe";
     }
 
     /// <summary>Whether Windows' search finds <paramref name="fileName"/> (SearchPathW, no extra path).</summary>

@@ -76,7 +76,22 @@ public partial class SessionDrawer : UserControl
                 HideLayoutNameField();
             }
         };
+        DrawerLocal.GotKeyboardFocus += (_, e) =>
+        {
+            // Tab into the one-row list puts the keyboard on its row, not on the list.
+            if (ReferenceEquals(e.OriginalSource, DrawerLocal))
+            {
+                _ = DrawerLocalRow.Focus();
+            }
+        };
+        RefreshLocalTip();
     }
+
+    /// <summary>The built-in local entry was opened: a new tab runs the local program (PLAN.md 3.15).</summary>
+    public event Action? LocalOpenRequested;
+
+    /// <summary>The local entry's Edit…: the window opens the local program's box (PLAN.md 3.15).</summary>
+    public event Action? LocalEditRequested;
 
     /// <summary>Open, Open in New Tab and Edit were asked for a session row.</summary>
     public event Action<SavedSession>? OpenRequested;
@@ -145,6 +160,20 @@ public partial class SessionDrawer : UserControl
         }
     }
 
+    /// <summary>The local entry's tooltip names the program the next local tab runs (PLAN.md 3.15).</summary>
+    public void RefreshLocalTip() => DrawerLocalRow.ToolTip = LocalTip(AppSettings.Current.LocalProgram);
+
+    /// <summary><c>local · program</c>, or <c>local · default shell</c> while the program is empty.</summary>
+    internal static string LocalTip(string program)
+    {
+        ArgumentNullException.ThrowIfNull(program);
+        string trimmed = program.Trim();
+        return trimmed.Length > 0 ? $"local · {trimmed}" : "local · default shell";
+    }
+
+    /// <summary>The local entry shows while the filter is empty or part of <c>local</c>, case ignored.</summary>
+    private bool LocalShown => DrawerLocal.Visibility == Visibility.Visible;
+
     /// <summary>A sheet or an action left a line for the drawer's message line.</summary>
     public void ShowStatus(string message) => SetMessage(message, "Dim");
 
@@ -170,6 +199,10 @@ public partial class SessionDrawer : UserControl
             ? (current.Kind, current.Folder, current.Session?.Name ?? string.Empty)
             : null;
         string filter = DrawerFilter.Text;
+        DrawerLocal.Visibility = "local".Contains(filter.Trim(), StringComparison.OrdinalIgnoreCase)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        RefreshLocalTip();
         ShowLayouts();
         _rows = [.. SessionTree.Build(_sessions, _store.Folders, filter, _collapsed)
             .Select(row => row.Kind == SessionTreeRowKind.Session && row.Session is { } session
@@ -276,6 +309,11 @@ public partial class SessionDrawer : UserControl
                 // No session and no target: Enter opens the first matching layout.
                 LayoutOpenRequested?.Invoke(_layoutRows[0].Layout);
             }
+            else if (LocalShown)
+            {
+                // Only the local entry matches: Enter opens it (PLAN.md 3.15).
+                LocalOpenRequested?.Invoke();
+            }
         }
         else if (e.Key == Key.Down)
         {
@@ -321,6 +359,15 @@ public partial class SessionDrawer : UserControl
         }
 
         bool folder = row.Kind == SessionTreeRowKind.Folder;
+
+        // Up from the first row goes to the local entry above the tree (PLAN.md 3.15).
+        if (e.Key == Key.Up && Keyboard.Modifiers == ModifierKeys.None && LocalShown &&
+            _rows.Count > 0 && ReferenceEquals(row, _rows[0]))
+        {
+            e.Handled = true;
+            _ = DrawerLocalRow.Focus();
+            return;
+        }
 
         // With Alt held, Windows sends the arrow as a system key: WPF reports
         // Key.System and the arrow in SystemKey (the user's keyboard,
@@ -408,6 +455,51 @@ public partial class SessionDrawer : UserControl
             SetCollapsed(row.Folder, !_collapsed.Contains(row.Folder));
         }
     }
+
+    /// <summary>
+    /// The local entry's keys (PLAN.md 3.15): Enter opens it, the edit key
+    /// opens its box, Down goes into the tree and Up back to the filter.
+    /// </summary>
+    private void DrawerLocal_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (AppSettings.Current.KeyMap.Matches(KeyCommand.DrawerEdit, e))
+        {
+            e.Handled = true;
+            LocalEditRequested?.Invoke();
+            return;
+        }
+
+        switch (e.Key)
+        {
+            case Key.Enter:
+                e.Handled = true;
+                LocalOpenRequested?.Invoke();
+                break;
+            case Key.Down when Keyboard.Modifiers == ModifierKeys.None:
+                e.Handled = true;
+                MoveIntoTree();
+                break;
+            case Key.Up when Keyboard.Modifiers == ModifierKeys.None:
+                e.Handled = true;
+                FocusFilter();
+                break;
+        }
+    }
+
+    private void DrawerLocal_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (ItemsControl.ContainerFromElement(DrawerLocal, e.OriginalSource as DependencyObject) is ListBoxItem)
+        {
+            LocalOpenRequested?.Invoke();
+        }
+    }
+
+    /// <summary>The tooltip reads the setting as it opens, so an edit shows at once.</summary>
+    private void DrawerLocalRow_ToolTipOpening(object sender, ToolTipEventArgs e) => RefreshLocalTip();
+
+    private void LocalOpen_Click(object sender, RoutedEventArgs e) => LocalOpenRequested?.Invoke();
+
+    private void LocalEdit_Click(object sender, RoutedEventArgs e) => LocalEditRequested?.Invoke();
 
     internal static T? FindAncestor<T>(DependencyObject? current)
         where T : DependencyObject

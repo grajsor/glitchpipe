@@ -436,26 +436,6 @@ Catalogue: `01-new-form.png`, `02-new-advanced-a/b.png`, `03-ssh-edit-a/b.png`,
   button then reads `Hide Advanced`.
 - RDP shows the `RDP` section instead of `TERMINAL`: four `FormCheck` boxes 26
   apart, then `audio` and `keys` as choice fields.
-- `local` (PLAN.md 3.15) puts `program` right under the protocol row — a
-  value-wide `TextBox`, `the program and its arguments, as on a command line;
-  empty: pwsh.exe, or powershell.exe without PowerShell 7` — then `start in`,
-  the value column's `*` with **Browse…** after it (Windows' folder picker).
-  For it the `AFTER LOGIN` heading reads `AFTER START` and its and
-  `ENVIRONMENT`'s hints are the local program's words.
-- Visibility, by protocol:
-
-  | element | ssh | rdp | local |
-  |---|---|---|---|
-  | host, user, `AUTHENTICATION`, `NETWORK` | shown | shown | hidden |
-  | `method` row | shown | hidden | hidden |
-  | password and key rows | per the method | password | hidden |
-  | host-key state | as for ssh | hidden | hidden |
-  | `program`, `start in` | hidden | hidden | shown |
-  | `TERMINAL` heading, `font`, `log to file`, environment/after-start/saved commands | shown | hidden | shown |
-  | terminal type | shown | hidden | hidden |
-  | `RDP` section | hidden | shown | hidden |
-  | keepalive, compression, proxy and FORWARDING | shown | hidden | hidden |
-
 - Fields that do not apply are hidden, not disabled (DESIGNGUIDE 1, rule 11).
 - The actions: `Connect` (wider, `MinWidth` 96, padding `18,5`), `Save`,
   `Save & Connect`, `Cancel`; then the message line, 13 px, `Bad` for an error
@@ -592,6 +572,7 @@ Catalogue: `07-drawer.png`.
 ```
 ┌ saved sessions ────────────┐
 │ [ filter               ]   │
+│ local                      │
 │ scratch                    │
 │ ▾ home                  2  │
 │   nas                   ⚡  │
@@ -621,6 +602,12 @@ Catalogue: `07-drawer.png`.
   (`Button.Small`, 8 px apart, one at a time, never beside a question), right
   of its text.
 - Rename is in place (a field in the row); the row menus are section 6's.
+- **`local` (PLAN.md 3.15):** a fixed row at the top of the list, above every
+  folder and session, drawn as a session row without a folder; its tooltip is
+  `local · <program>` or `local · default shell`, and its menu is `Open` and
+  `Edit…`. `Edit…` opens the **`local program` box**: the connection dialog's
+  frame, title `local program`, one `FormRow` (`program` in the 144 column, a
+  500 field at the value edge), and `Save` and `Cancel` at the bottom right.
 - **`layouts` (above the tree):** a `layouts` heading (`Dim`, 11 px, margin
   `8,2,8,4`), the inline name field while saving or renaming (margin
   `8,0,8,6`; the field fills the row, then `Save` — `Rename` while renaming —

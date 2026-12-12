@@ -27,6 +27,9 @@ public partial class MainWindow : Window, ITabDragSink
     private ModalDialog? _settingsDialog;
     private ModalDialog? _settingsCache;
     private ModalDialog? _aboutDialog;
+
+    /// <summary>The local program's box, while it is open (PLAN.md 3.15).</summary>
+    private ModalDialog? _localProgramDialog;
     private Overlay? _forwardsCard;
     private ForwardsCard? _forwardsContent;
     private SettingsPage? _settingsContent;
@@ -128,6 +131,8 @@ public partial class MainWindow : Window, ITabDragSink
         _drawerContent.QuickConnectRequested += QuickConnect;
         _drawerContent.OpenInNewTabRequested += OpenSavedInNewTab;
         _drawerContent.EditRequested += EditSaved;
+        _drawerContent.LocalOpenRequested += OpenLocal;
+        _drawerContent.LocalEditRequested += EditLocalProgram;
         _drawerContent.SessionsChanged += () =>
         {
             // One read for every tab: the drawer read the file for its own
@@ -305,6 +310,76 @@ public partial class MainWindow : Window, ITabDragSink
     {
         CloseDrawer();
         OpenInNewTab(session);
+    }
+
+    /// <summary>The drawer's local entry: a new tab runs the local program (PLAN.md 3.15).</summary>
+    private async void OpenLocal()
+    {
+        CloseDrawer();
+        if (AddTab() is { } view)
+        {
+            SelectTab(view);
+            _ = await view.StartLocalTabAsync();
+        }
+    }
+
+    /// <summary>
+    /// The local program's box (PLAN.md 3.15): the local entry's Edit… and
+    /// Edit Session… on a local tab. A running local tab keeps its program;
+    /// the saved one is used at the next start or restart.
+    /// </summary>
+    private void EditLocalProgram()
+    {
+        LeaveFullScreen();
+        if (_localProgramDialog is { } already)
+        {
+            already.Activate();
+            return;
+        }
+
+        if (!CanOpenDialog())
+        {
+            BringForwardConnectionForm();
+            return;
+        }
+
+        if (_settingsDialog is { } settings)
+        {
+            settings.Activate();
+            return;
+        }
+
+        CloseDrawer();
+        var content = new LocalProgramPage();
+        var dialog = new ModalDialog(this, content, "local program", "LocalProgramDialog");
+        content.CancelRequested += dialog.RequestCancel;
+        content.Saved += closes =>
+        {
+            _drawerContent.RefreshLocalTip();
+            if (closes)
+            {
+                CloseLocalProgram(dialog);
+            }
+        };
+        dialog.Cancelled += () => CloseLocalProgram(dialog);
+        _localProgramDialog = dialog;
+        dialog.ShowOver();
+    }
+
+    /// <summary>Closes the local program's box; the keyboard goes back to the active tab.</summary>
+    private void CloseLocalProgram(ModalDialog dialog)
+    {
+        if (!ReferenceEquals(_localProgramDialog, dialog))
+        {
+            return;
+        }
+
+        _localProgramDialog = null;
+        dialog.CloseForm();
+        if (WindowState != WindowState.Minimized && IsActive)
+        {
+            _active?.RefreshFocus();
+        }
     }
 
     /// <summary>Edit fills the pending dialog, filled in; it does not connect.</summary>
@@ -758,6 +833,7 @@ public partial class MainWindow : Window, ITabDragSink
         }
 
         var pending = new List<(SessionView View, SavedSession Session)>();
+        var locals = new List<SessionView>();
         var tabsByIndex = new List<IAppTab?>();
         var duplicates = new List<(SessionView Copy, SessionView Original)>();
         // The sessions met so far, by name: a Duplicate shares the nearest
@@ -768,19 +844,15 @@ public partial class MainWindow : Window, ITabDragSink
         {
             if (record.Session.Length == 0 && string.Equals(record.Protocol, "local", StringComparison.Ordinal))
             {
-                // An unsaved local tab comes back started: there is nothing to ask (PLAN.md 3.15).
+                // A local tab comes back started: there is nothing to ask (PLAN.md 3.15).
                 if (AddTab() is { } localView)
                 {
+                    localView.MakeLocal();
                     tabsByIndex.Add(localView);
                     try
                     {
                         await localView.PrepareTerminalAsync();
-                        pending.Add((localView, new SavedSession
-                        {
-                            Protocol = SessionProtocol.Local,
-                            Program = record.Target,
-                            StartIn = record.StartIn,
-                        }));
+                        locals.Add(localView);
                     }
                     catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException or TimeoutException)
                     {
@@ -913,6 +985,11 @@ public partial class MainWindow : Window, ITabDragSink
         foreach ((SessionView view, SavedSession session) in pending)
         {
             starts[view] = StartupTabAsync(view, session);
+        }
+
+        foreach (SessionView view in locals.Where(Tabs.Contains))
+        {
+            starts[view] = view.StartLocalTabAsync();
         }
 
         // A duplicate comes after its own original is connected, and shares the
@@ -1307,6 +1384,7 @@ public partial class MainWindow : Window, ITabDragSink
     {
         CloseDrawer();
         var view = new SessionView { OwnerWindow = this };
+        view.LocalEditRequested += EditLocalProgram;
         view.FullScreenRequested += on =>
         {
             if (!ReferenceEquals(view, _active))
@@ -1477,7 +1555,7 @@ public partial class MainWindow : Window, ITabDragSink
 
             if (view.RecordLocal)
             {
-                return LastTab.OfLocal(view.RecordProgram, view.RecordStartIn);
+                return LastTab.OfLocal();
             }
 
             string target = view.RecordTarget;
@@ -4481,6 +4559,18 @@ public partial class MainWindow : Window, ITabDragSink
 
     private async void DuplicateTab(SessionView view)
     {
+        if (view.IsLocal)
+        {
+            // A local tab's copy is another local tab, with the program as it is saved now (PLAN.md 3.15).
+            if (AddTab() is { } local)
+            {
+                PlaceDuplicate(local, view);
+                _ = await local.StartLocalTabAsync();
+            }
+
+            return;
+        }
+
         // A copy connects like the original: same target, auth, key and
         // terminal type; a typed password or unlocked key is reused from
         // memory (never written), and an RDP copy asks again. A connected SSH
@@ -4977,6 +5067,11 @@ public partial class MainWindow : Window, ITabDragSink
         if (_aboutDialog is { } about)
         {
             CloseAbout(about);
+        }
+
+        if (_localProgramDialog is { } localProgram)
+        {
+            CloseLocalProgram(localProgram);
         }
 
         _forwardsCard?.Close();

@@ -19,8 +19,9 @@ public sealed class LocalShellTests
     [TestMethod]
     public void Names_the_program_and_its_exit_code()
     {
-        Assert.AreEqual("pwsh.exe", LocalShell.DefaultProgram(name => name == "pwsh.exe"));
-        Assert.AreEqual("powershell.exe", LocalShell.DefaultProgram(_ => false));
+        Assert.AreEqual("pwsh.exe", LocalShell.DefaultProgram(name => name == "pwsh.exe"), "pwsh first");
+        Assert.AreEqual("powershell.exe", LocalShell.DefaultProgram(name => name == "powershell.exe"), "then Windows PowerShell");
+        Assert.AreEqual("cmd.exe", LocalShell.DefaultProgram(_ => false), "cmd last");
         Assert.AreEqual("pwsh", LocalShell.ProgramNameOf("\"C:\\Program Files\\PowerShell\\7\\pwsh.exe\" -NoLogo"), "a quoted path with spaces");
         Assert.AreEqual("wsl", LocalShell.ProgramNameOf("wsl.exe -d Ubuntu"));
         Assert.AreEqual("cmd", LocalShell.ProgramNameOf("cmd"));
