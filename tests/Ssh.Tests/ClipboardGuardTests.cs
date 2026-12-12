@@ -103,7 +103,7 @@ public sealed class ClipboardGuardTests
         Assert.AreEqual($"a{E}]52{C}", string.Concat(shown), "the rest of it is dropped, and nothing is shown for an empty chunk");
 
         shown.Clear();
-        bridge.Session = new Session();
+        bridge.Shell = new Session();
         bridge.Output(System.Text.Encoding.UTF8.GetBytes("login banner"));
         Assert.AreEqual("login banner", string.Concat(shown), "a new connection's first lines are not swallowed");
     }

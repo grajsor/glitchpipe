@@ -1507,7 +1507,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         shared.Backlog.Full += OnBacklogFull;
         // The shell has waited for these subscriptions: start its reader now (A-11).
         shared.StartSharedShell();
-        _bridge.Session = shared;
+        _bridge.Shell = shared;
         _connected = true;
         HasConnected = true;
         StartLatencyTimer();
@@ -3040,7 +3040,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         // The tab closes, or the app exits or logs off: the log's tail and its
         // stopped line are written before the process can end (vetting R45-1).
         StopLog(update: false, wait: true);
-        _bridge.Session = null;
+        _bridge.Shell = null;
         if (_mouseFilter is not null)
         {
             ComponentDispatcher.ThreadFilterMessage -= _mouseFilter;
@@ -3187,7 +3187,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         _session = null;
-        _bridge.Session = null;
+        _bridge.Shell = null;
         _connected = false;
         if (old is not null)
         {
@@ -3989,7 +3989,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             _forwardsBaselineSet = true;
         }
 
-        _bridge.Session = session;
+        _bridge.Shell = session;
         _connected = true;
         HasConnected = true;
         StartLatencyTimer();
@@ -7209,7 +7209,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 session.AgentSignatureUsed -= OnAgentSignatureUsed;
             }
 
-            _bridge.Session = null;
+            _bridge.Shell = null;
             _connected = false;
             SyncFormForwards();
             TabForwardsChanged?.Invoke();
