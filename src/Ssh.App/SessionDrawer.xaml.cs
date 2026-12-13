@@ -83,19 +83,16 @@ public partial class SessionDrawer : UserControl
                 HideLayoutNameField();
             }
         };
-        DrawerLocal.GotKeyboardFocus += (_, e) =>
-        {
-            // Tab into the one-row list puts the keyboard on its row, not on the list.
-            if (ReferenceEquals(e.OriginalSource, DrawerLocal))
-            {
-                _ = DrawerLocalRow.Focus();
-            }
-        };
+        // The list a right-click, ▾ and Alt+Down open: one menu, filled as it opens.
+        DrawerLaunch.ContextMenu = new ContextMenu();
         RefreshLocalTip();
     }
 
     /// <summary>The built-in local entry was opened: a new tab runs the local program (PLAN.md 3.15).</summary>
     public event Action? LocalOpenRequested;
+
+    /// <summary>A shell picked from the launch button's list: the window saves it as the local program and launches it (PLAN.md 3.15).</summary>
+    public event Action<string>? LocalProgramPicked;
 
     /// <summary>The local entry's Edit…: the window opens the local program's box (PLAN.md 3.15).</summary>
     public event Action? LocalEditRequested;
@@ -167,23 +164,35 @@ public partial class SessionDrawer : UserControl
         }
     }
 
-    /// <summary>The local entry's tooltip and its bracketed name, read from the settings as they are now.</summary>
+    /// <summary>The launch button's text, name and tooltip, read from the settings as they are now.</summary>
     public void RefreshLocalTip()
     {
         string program = AppSettings.Current.LocalProgram;
-        DrawerLocalRow.ToolTip = LocalTip(program);
+        DrawerLaunch.ToolTip = LocalTip(program);
         if (!string.Equals(program, _localLabelFor, StringComparison.Ordinal))
         {
             // Looking the default shell up on the path reads the disk: once per program, not per refill.
             _localLabelFor = program;
-            _localLabel = LocalLabel(program, LocalShell.IsOnPath);
+            _localLabel = LaunchLabel(program, LocalShell.IsOnPath);
         }
 
-        DrawerLocalText.Text = _localLabel;
+        DrawerLaunchText.Text = _localLabel;
+        AutomationProperties.SetName(DrawerLaunch, _localLabel);
     }
 
-    /// <summary><c>[ name ]</c>: the local program's name as a local tab's title has it (PLAN.md 4.2).</summary>
-    internal static string LocalLabel(string program, Func<string, bool> onPath)
+    /// <summary>The shells the launch button's list offers, in this order, when Windows finds them (PLAN.md 3.15).</summary>
+    internal static readonly (string Program, string Title)[] Shells =
+    [
+        ("pwsh.exe", "PowerShell (pwsh.exe)"),
+        ("powershell.exe", "Windows PowerShell (powershell.exe)"),
+        ("cmd.exe", "Command Prompt (cmd.exe)"),
+    ];
+
+    /// <summary>
+    /// <c>Launch PowerShell (pwsh.exe)</c> for a listed shell, <c>Launch name</c>
+    /// for any other program; an empty program is the default shell (PLAN.md 4.2).
+    /// </summary>
+    internal static string LaunchLabel(string program, Func<string, bool> onPath)
     {
         string commandLine = Environment.ExpandEnvironmentVariables(program).Trim();
         if (commandLine.Length == 0)
@@ -192,7 +201,15 @@ public partial class SessionDrawer : UserControl
         }
 
         string name = LocalShell.ProgramNameOf(commandLine);
-        return name.Length > 0 ? $"[ {name} ]" : "[ local ]";
+        foreach ((string shell, string title) in Shells)
+        {
+            if (string.Equals(name, Path.GetFileNameWithoutExtension(shell), StringComparison.OrdinalIgnoreCase))
+            {
+                return $"Launch {title}";
+            }
+        }
+
+        return name.Length > 0 ? $"Launch {name}" : "Launch local";
     }
 
     /// <summary><c>local · program</c>, or <c>local · default shell</c> while the program is empty.</summary>
@@ -373,9 +390,9 @@ public partial class SessionDrawer : UserControl
         }
         else if (e.Key == Key.Up && Keyboard.Modifiers == ModifierKeys.None)
         {
-            // The local entry is above the filter now (PLAN.md 4.2).
+            // The launch button is above the filter (PLAN.md 4.2).
             e.Handled = true;
-            _ = DrawerLocalRow.Focus();
+            _ = DrawerLaunch.Focus();
         }
         else if (e.Key == Key.Escape && DrawerQuestion.Visibility == Visibility.Visible)
         {
@@ -516,7 +533,12 @@ public partial class SessionDrawer : UserControl
     /// The local entry's keys (PLAN.md 3.15): Enter opens it, the edit key
     /// opens its box, Down goes to the filter.
     /// </summary>
-    private void DrawerLocal_PreviewKeyDown(object sender, KeyEventArgs e)
+    /// <summary>
+    /// The launch button and its ▾: Enter launches (▾ opens the list), Alt+Down
+    /// opens the list, the edit key opens the program's box, Down returns to the
+    /// filter, Left and Right move between the two buttons (PLAN.md 4.2).
+    /// </summary>
+    private void DrawerLaunch_PreviewKeyDown(object sender, KeyEventArgs e)
     {
         if (AppSettings.Current.KeyMap.Matches(KeyCommand.DrawerEdit, e))
         {
@@ -525,11 +547,27 @@ public partial class SessionDrawer : UserControl
             return;
         }
 
+        bool more = ReferenceEquals(sender, DrawerLaunchMore);
+        if (e.Key == Key.System && e.SystemKey == Key.Down && Keyboard.Modifiers == ModifierKeys.Alt)
+        {
+            e.Handled = true;
+            OpenLaunchList();
+            return;
+        }
+
         switch (e.Key)
         {
-            case Key.Enter:
+            case Key.Enter when Keyboard.Modifiers == ModifierKeys.None:
                 e.Handled = true;
-                LocalOpenRequested?.Invoke();
+                if (more)
+                {
+                    OpenLaunchList();
+                }
+                else
+                {
+                    LocalOpenRequested?.Invoke();
+                }
+
                 break;
             case Key.Down when Keyboard.Modifiers == ModifierKeys.None:
                 e.Handled = true;
@@ -538,23 +576,93 @@ public partial class SessionDrawer : UserControl
             case Key.Up when Keyboard.Modifiers == ModifierKeys.None:
                 e.Handled = true;
                 break;
+            case Key.Right when Keyboard.Modifiers == ModifierKeys.None && !more:
+                e.Handled = true;
+                _ = DrawerLaunchMore.Focus();
+                break;
+            case Key.Left when Keyboard.Modifiers == ModifierKeys.None && more:
+                e.Handled = true;
+                _ = DrawerLaunch.Focus();
+                break;
         }
     }
 
-    private void DrawerLocal_MouseDoubleClick(object sender, MouseButtonEventArgs e)
-    {
-        if (ItemsControl.ContainerFromElement(DrawerLocal, e.OriginalSource as DependencyObject) is ListBoxItem)
-        {
-            LocalOpenRequested?.Invoke();
-        }
-    }
+    private void DrawerLaunch_Click(object sender, RoutedEventArgs e) => LocalOpenRequested?.Invoke();
+
+    private void DrawerLaunchMore_Click(object sender, RoutedEventArgs e) => OpenLaunchList();
 
     /// <summary>The tooltip reads the setting as it opens, so an edit shows at once.</summary>
-    private void DrawerLocalRow_ToolTipOpening(object sender, ToolTipEventArgs e) => RefreshLocalTip();
+    private void DrawerLaunch_ToolTipOpening(object sender, ToolTipEventArgs e) => RefreshLocalTip();
 
-    private void LocalOpen_Click(object sender, RoutedEventArgs e) => LocalOpenRequested?.Invoke();
+    /// <summary>A right-click or the menu key on the launch button: the same list ▾ opens, filled now.</summary>
+    private void DrawerLaunch_ContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        if (DrawerLaunch.ContextMenu is { } menu)
+        {
+            FillLaunchList(menu);
+            menu.PlacementTarget = DrawerLaunch;
+            menu.Placement = PlacementMode.MousePoint;
+            menu.MinWidth = 0;
+        }
+    }
 
-    private void LocalEdit_Click(object sender, RoutedEventArgs e) => LocalEditRequested?.Invoke();
+    /// <summary>▾ and Alt+Down: the list under the launch button, the keyboard in it.</summary>
+    private void OpenLaunchList()
+    {
+        if (DrawerLaunch.ContextMenu is not { } menu)
+        {
+            return;
+        }
+
+        FillLaunchList(menu);
+        // Under the whole card and as wide, as the mock-up drew it.
+        menu.PlacementTarget = DrawerLaunchCard;
+        menu.Placement = PlacementMode.Bottom;
+        menu.MinWidth = DrawerLaunchCard.ActualWidth;
+        menu.IsOpen = true;
+    }
+
+    /// <summary>
+    /// The installed shells, the one the button launches ticked, then Edit…
+    /// (DESIGNGUIDE, Menus: one menu for ▾ and the right-click). A pick is
+    /// saved as the local program and launched.
+    /// </summary>
+    private void FillLaunchList(ContextMenu menu)
+    {
+        menu.Items.Clear();
+        string current = LocalShell.ProgramNameOf(EffectiveLocalProgram());
+        foreach ((string program, string title) in Shells)
+        {
+            if (!string.Equals(program, "cmd.exe", StringComparison.OrdinalIgnoreCase) && !LocalShell.IsOnPath(program))
+            {
+                continue;
+            }
+
+            var item = new MenuItem
+            {
+                Header = title,
+                IsCheckable = true,
+                IsChecked = string.Equals(current, Path.GetFileNameWithoutExtension(program), StringComparison.OrdinalIgnoreCase),
+            };
+            AutomationProperties.SetAutomationId(item, $"LaunchShell_{Path.GetFileNameWithoutExtension(program)}");
+            string picked = program;
+            item.Click += (_, _) => LocalProgramPicked?.Invoke(picked);
+            _ = menu.Items.Add(item);
+        }
+
+        _ = menu.Items.Add(new Separator());
+        var edit = new MenuItem { Header = "Edit…" };
+        AutomationProperties.SetAutomationId(edit, "LaunchEdit");
+        edit.Click += (_, _) => LocalEditRequested?.Invoke();
+        _ = menu.Items.Add(edit);
+    }
+
+    /// <summary>The program the button launches: the setting, or the default shell while it is empty.</summary>
+    private static string EffectiveLocalProgram()
+    {
+        string commandLine = Environment.ExpandEnvironmentVariables(AppSettings.Current.LocalProgram).Trim();
+        return commandLine.Length > 0 ? commandLine : LocalShell.DefaultProgram(LocalShell.IsOnPath);
+    }
 
     internal static T? FindAncestor<T>(DependencyObject? current)
         where T : DependencyObject

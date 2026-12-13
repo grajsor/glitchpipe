@@ -3821,12 +3821,12 @@ internal sealed class AppDriver : IAsyncDisposable
         Click(await WaitMenuItemAsync(item, TimeSpan.FromSeconds(5)));
     }
 
-    /// <summary>The drawer, the built-in local entry's menu and one of its items (PLAN.md 3.15).</summary>
+    /// <summary>The drawer, the launch card's menu (its right-click) and one of its items (PLAN.md 3.15).</summary>
     public async Task DrawerLocalMenuAsync(string item)
     {
         await ShowDrawerAsync();
-        AutomationElement row = Find("DrawerLocalRow")
-            ?? throw new InvalidOperationException("the local entry is not in the drawer");
+        AutomationElement row = Find("DrawerLaunch")
+            ?? throw new InvalidOperationException("the launch card is not in the drawer");
         await OpenContextMenuAsync(row);
         Click(await WaitMenuItemAsync(item, TimeSpan.FromSeconds(5)));
     }

@@ -10,6 +10,49 @@
              automation:AutomationProperties.Name="saved sessions"
              automation:AutomationProperties.AutomationId="SessionDrawer">
     <UserControl.Resources>
+        <!-- A part of the launch card: no fill of its own, the rows' hover, and
+             the rows' selection with the accent line while it has the keyboard
+             (SCREENS.md 7.6). Tag "right" rounds the right corners, else the left. -->
+        <Style x:Key="LaunchPart" TargetType="Button">
+            <Setter Property="Foreground" Value="{StaticResource Bright}" />
+            <Setter Property="FontFamily" Value="{DynamicResource Mono}" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="Transparent"
+                                BorderBrush="Transparent"
+                                BorderThickness="1"
+                                CornerRadius="5,0,0,5"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter Margin="{TemplateBinding Padding}"
+                                              HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="Tag" Value="right">
+                                <Setter TargetName="Bd" Property="CornerRadius" Value="0,5,5,0" />
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource RowHover}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource RowSel}" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource RowSel}" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource Acc}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <local:SessionRowAutomationIdConverter x:Key="RowAutomationId" />
         <local:SessionRowAutomationNameConverter x:Key="RowAutomationName" />
         <local:SessionRowIndentConverter x:Key="RowIndent" />
@@ -40,10 +83,6 @@
 
         <!-- The built-in local entry's menu (PLAN.md 3.15): it is not a saved
              session, so it has only these two. -->
-        <ContextMenu x:Key="DrawerLocalMenu" x:Shared="False">
-            <MenuItem Header="Open" Click="LocalOpen_Click" />
-            <MenuItem Header="Edit…" Click="LocalEdit_Click" />
-        </ContextMenu>
 
         <!-- A saved layout row's menu (PLAN.md 4.5). -->
         <ContextMenu x:Key="DrawerLayoutMenu" x:Shared="False">
@@ -83,65 +122,70 @@
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <!-- The local entry (PLAN.md 3.15, 4.2): a heading of its own above
-                 the sessions, with a line under it; not one of them. -->
+            <!-- The launch card (PLAN.md 3.15, 4.2): drawn as one of the drawer's
+                 cards. Its left part opens a local tab with the program it names
+                 in one click; ▾, a right-click or Alt+Down lists the installed
+                 shells (a pick becomes the program and launches) and Edit… for
+                 any other program. Above the sessions, a line under it. -->
             <StackPanel Grid.Row="0">
-                <ListBox x:Name="DrawerLocal"
-                         Margin="6,6,6,6"
-                         BorderThickness="0"
-                         Background="Transparent"
-                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                         ScrollViewer.VerticalScrollBarVisibility="Disabled"
-                         PreviewKeyDown="DrawerLocal_PreviewKeyDown"
-                         MouseDoubleClick="DrawerLocal_MouseDoubleClick"
-                         automation:AutomationProperties.Name="Local program"
-                         automation:AutomationProperties.AutomationId="DrawerLocal">
-                    <ListBox.ItemContainerStyle>
-                        <Style TargetType="ListBoxItem">
-                            <Setter Property="Height" Value="28" />
-                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                            <Setter Property="Padding" Value="0" />
-                            <Setter Property="Background" Value="Transparent" />
-                            <Setter Property="Template">
-                                <Setter.Value>
-                                    <ControlTemplate TargetType="ListBoxItem">
-                                        <Border x:Name="Row"
-                                                Background="{TemplateBinding Background}"
-                                                BorderBrush="Transparent"
-                                                BorderThickness="1"
-                                                CornerRadius="4">
-                                            <ContentPresenter />
-                                        </Border>
-                                        <ControlTemplate.Triggers>
-                                            <Trigger Property="IsMouseOver" Value="True">
-                                                <Setter TargetName="Row" Property="Background" Value="{StaticResource RowHover}" />
-                                            </Trigger>
-                                            <!-- Selected only while it has the keyboard: the
-                                                 tree keeps its own selection meanwhile. -->
-                                            <Trigger Property="IsKeyboardFocused" Value="True">
-                                                <Setter TargetName="Row" Property="Background" Value="{StaticResource RowSel}" />
-                                                <Setter TargetName="Row" Property="BorderBrush" Value="{StaticResource Acc}" />
-                                            </Trigger>
-                                        </ControlTemplate.Triggers>
-                                    </ControlTemplate>
-                                </Setter.Value>
-                            </Setter>
-                        </Style>
-                    </ListBox.ItemContainerStyle>
-                    <ListBoxItem x:Name="DrawerLocalRow"
-                                 ContextMenu="{StaticResource DrawerLocalMenu}"
-                                 ToolTipOpening="DrawerLocalRow_ToolTipOpening"
-                                 automation:AutomationProperties.Name="local"
-                                 automation:AutomationProperties.AutomationId="DrawerLocalRow">
-                        <TextBlock x:Name="DrawerLocalText"
-                                   Margin="7,0,8,0"
-                                   Foreground="{StaticResource Bright}"
-                                   FontWeight="Bold"
-                                   TextTrimming="CharacterEllipsis"
-                                   VerticalAlignment="Center"
-                                   automation:AutomationProperties.AutomationId="DrawerLocalText" />
-                    </ListBoxItem>
-                </ListBox>
+                <Border x:Name="DrawerLaunchCard"
+                        Margin="6,6,6,6"
+                        Height="30"
+                        Background="{StaticResource Bg}"
+                        BorderBrush="{StaticResource Line}"
+                        BorderThickness="1"
+                        CornerRadius="6">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="1" />
+                            <ColumnDefinition Width="30" />
+                        </Grid.ColumnDefinitions>
+                        <Button x:Name="DrawerLaunch"
+                                Style="{StaticResource LaunchPart}"
+                                Padding="9,0,8,0"
+                                Click="DrawerLaunch_Click"
+                                PreviewKeyDown="DrawerLaunch_PreviewKeyDown"
+                                ContextMenuOpening="DrawerLaunch_ContextMenuOpening"
+                                ToolTipOpening="DrawerLaunch_ToolTipOpening"
+                                ToolTip="local"
+                                automation:AutomationProperties.AutomationId="DrawerLaunch">
+                            <DockPanel LastChildFill="True">
+                                <!-- ▶ in the accent: this card starts something. -->
+                                <Path DockPanel.Dock="Left"
+                                      Data="M0,0 L6,4 L0,8 Z"
+                                      Fill="{StaticResource Acc}"
+                                      Width="6"
+                                      Height="8"
+                                      Margin="0,0,8,0"
+                                      VerticalAlignment="Center" />
+                                <TextBlock x:Name="DrawerLaunchText"
+                                           TextTrimming="CharacterEllipsis"
+                                           VerticalAlignment="Center"
+                                           automation:AutomationProperties.AutomationId="DrawerLaunchText" />
+                            </DockPanel>
+                        </Button>
+                        <Rectangle Grid.Column="1" Fill="{StaticResource Line}" />
+                        <Button x:Name="DrawerLaunchMore"
+                                Grid.Column="2"
+                                Tag="right"
+                                Style="{StaticResource LaunchPart}"
+                                HorizontalContentAlignment="Center"
+                                ToolTip="other programs"
+                                Click="DrawerLaunchMore_Click"
+                                PreviewKeyDown="DrawerLaunch_PreviewKeyDown"
+                                automation:AutomationProperties.Name="Local programs"
+                                automation:AutomationProperties.AutomationId="DrawerLaunchMore">
+                            <!-- The combo box's chevron: 8 × 4, dim as the rows' folder chevrons. -->
+                            <Path Data="M0.5,0.5 L4,3.5 L7.5,0.5"
+                                  Width="8"
+                                  Height="4"
+                                  Stretch="None"
+                                  Stroke="{StaticResource Dim}"
+                                  StrokeThickness="1.1" />
+                        </Button>
+                    </Grid>
+                </Border>
                 <Rectangle Height="1" Fill="{StaticResource Line}" />
             </StackPanel>
 

@@ -8,142 +8,152 @@
              PreviewKeyDown="Sheet_PreviewKeyDown"
              automation:AutomationProperties.Name="Import"
              automation:AutomationProperties.AutomationId="ImportSheet">
-    <!-- PLAN.md 4.3, spec 6: the import sheet on the form's grid. Its frame is
-         the 1 px border and the 16 px padding DialogValueEdgeX counts. -->
+    <!-- PLAN.md 4.3, spec 6: the import sheet on the form's grid, in one section
+         card. DialogValueEdgeX counts its 1 px border, its 16 px padding and the
+         card's 1 px frame and 10 px padding. -->
     <Border Background="{StaticResource Panel}"
             BorderBrush="{StaticResource Line}"
             BorderThickness="1"
             Padding="16">
         <Grid>
             <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <TextBlock Grid.Row="0" Text="IMPORT" Style="{StaticResource SectionHeading}" Margin="0,0,0,8" />
+            <!-- The sheet's one section card (DESIGNGUIDE, Cards); its actions under it. -->
+            <HeaderedContentControl Grid.Row="0" Style="{StaticResource SectionCard}" Header="import" Margin="0">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <DockPanel Style="{StaticResource FormRow}" LastChildFill="True">
+                        <TextBlock Text="from" Style="{StaticResource FormLabel}" VerticalAlignment="Center" />
+                        <ComboBox x:Name="ImportSourceCombo"
+                                  Width="{StaticResource NameWidth}"
+                                  HorizontalAlignment="Left"
+                                  SelectionChanged="ImportSourceCombo_SelectionChanged"
+                                  automation:AutomationProperties.Name="Import from"
+                                  automation:AutomationProperties.AutomationId="ImportSourceCombo" />
+                        <Button x:Name="ImportBrowseButton"
+                                Content="Browse…"
+                                Margin="8,0,0,0"
+                                Visibility="Collapsed"
+                                Click="ImportBrowse_Click"
+                                automation:AutomationProperties.Name="Browse import file"
+                                automation:AutomationProperties.AutomationId="ImportBrowseButton" />
+                        <TextBlock x:Name="ImportPathText"
+                                   Style="{StaticResource Status}"
+                                   VerticalAlignment="Center"
+                                   Margin="8,0,0,0"
+                                   TextTrimming="CharacterEllipsis"
+                                   automation:AutomationProperties.AutomationId="ImportPathText" />
+                    </DockPanel>
 
-            <DockPanel Grid.Row="1" Style="{StaticResource FormRow}" LastChildFill="True">
-                <TextBlock Text="from" Style="{StaticResource FormLabel}" VerticalAlignment="Center" />
-                <ComboBox x:Name="ImportSourceCombo"
-                          Width="{StaticResource NameWidth}"
-                          HorizontalAlignment="Left"
-                          SelectionChanged="ImportSourceCombo_SelectionChanged"
-                          automation:AutomationProperties.Name="Import from"
-                          automation:AutomationProperties.AutomationId="ImportSourceCombo" />
-                <Button x:Name="ImportBrowseButton"
-                        Content="Browse…"
-                        Margin="8,0,0,0"
-                        Visibility="Collapsed"
-                        Click="ImportBrowse_Click"
-                        automation:AutomationProperties.Name="Browse import file"
-                        automation:AutomationProperties.AutomationId="ImportBrowseButton" />
-                <TextBlock x:Name="ImportPathText"
-                           Style="{StaticResource Status}"
-                           VerticalAlignment="Center"
-                           Margin="8,0,0,0"
-                           TextTrimming="CharacterEllipsis"
-                           automation:AutomationProperties.AutomationId="ImportPathText" />
-            </DockPanel>
+                    <!-- The table's own 1 px frame, not a card: a card is not nested in the section card. -->
+                    <Border Grid.Row="1"
+                            Margin="0,6,0,0"
+                            BorderBrush="{StaticResource Line}"
+                            BorderThickness="1"
+                            CornerRadius="4">
+                        <ListView x:Name="ImportList"
+                                  Style="{StaticResource SessionsList}"
+                                  ItemContainerStyle="{StaticResource SessionsListItem}"
+                                  automation:AutomationProperties.Name="Import preview"
+                                  automation:AutomationProperties.AutomationId="ImportList">
+                            <ListView.View>
+                                <GridView ColumnHeaderContainerStyle="{StaticResource SessionsGridViewHeader}">
+                                    <GridViewColumn Header="" Width="32">
+                                        <GridViewColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <CheckBox IsChecked="{Binding Selected, Mode=TwoWay}"
+                                                          IsEnabled="{Binding CanSelect}"
+                                                          automation:AutomationProperties.Name="{Binding Name, StringFormat=Import {0}}" />
+                                            </DataTemplate>
+                                        </GridViewColumn.CellTemplate>
+                                    </GridViewColumn>
+                                    <GridViewColumn Header="name" Width="150" DisplayMemberBinding="{Binding Name}" />
+                                    <GridViewColumn Header="folder" Width="110" DisplayMemberBinding="{Binding Folder}" />
+                                    <GridViewColumn Header="host" Width="200" DisplayMemberBinding="{Binding HostName}" />
+                                    <GridViewColumn Header="port" Width="60" DisplayMemberBinding="{Binding Port}" />
+                                    <GridViewColumn Header="user" Width="110" DisplayMemberBinding="{Binding User}" />
+                                    <GridViewColumn Header="auth" Width="80" DisplayMemberBinding="{Binding Auth}" />
+                                    <GridViewColumn Header="key" Width="160" DisplayMemberBinding="{Binding KeyDisplay}" />
+                                    <GridViewColumn Header="notes" Width="300" DisplayMemberBinding="{Binding Note}" />
+                                </GridView>
+                            </ListView.View>
+                        </ListView>
+                    </Border>
 
-            <Border Grid.Row="2" Style="{StaticResource Card}" Margin="0,6,0,0">
-                <ListView x:Name="ImportList"
-                          Style="{StaticResource SessionsList}"
-                          ItemContainerStyle="{StaticResource SessionsListItem}"
-                          automation:AutomationProperties.Name="Import preview"
-                          automation:AutomationProperties.AutomationId="ImportList">
-                    <ListView.View>
-                        <GridView ColumnHeaderContainerStyle="{StaticResource SessionsGridViewHeader}">
-                            <GridViewColumn Header="" Width="32">
-                                <GridViewColumn.CellTemplate>
-                                    <DataTemplate>
-                                        <CheckBox IsChecked="{Binding Selected, Mode=TwoWay}"
-                                                  IsEnabled="{Binding CanSelect}"
-                                                  automation:AutomationProperties.Name="{Binding Name, StringFormat=Import {0}}" />
-                                    </DataTemplate>
-                                </GridViewColumn.CellTemplate>
-                            </GridViewColumn>
-                            <GridViewColumn Header="name" Width="150" DisplayMemberBinding="{Binding Name}" />
-                            <GridViewColumn Header="folder" Width="110" DisplayMemberBinding="{Binding Folder}" />
-                            <GridViewColumn Header="host" Width="200" DisplayMemberBinding="{Binding HostName}" />
-                            <GridViewColumn Header="port" Width="60" DisplayMemberBinding="{Binding Port}" />
-                            <GridViewColumn Header="user" Width="110" DisplayMemberBinding="{Binding User}" />
-                            <GridViewColumn Header="auth" Width="80" DisplayMemberBinding="{Binding Auth}" />
-                            <GridViewColumn Header="key" Width="160" DisplayMemberBinding="{Binding KeyDisplay}" />
-                            <GridViewColumn Header="notes" Width="300" DisplayMemberBinding="{Binding Note}" />
-                        </GridView>
-                    </ListView.View>
-                </ListView>
-            </Border>
+                    <TextBlock x:Name="ImportGlobalNotes"
+                               Grid.Row="2"
+                               Style="{StaticResource FieldNote}"
+                               automation:AutomationProperties.AutomationId="ImportGlobalNotes" />
 
-            <TextBlock x:Name="ImportGlobalNotes"
-                       Grid.Row="3"
-                       Style="{StaticResource FieldNote}"
-                       automation:AutomationProperties.AutomationId="ImportGlobalNotes" />
+                    <!-- An export file with passwords: they come in only with its passphrase. -->
+                    <DockPanel x:Name="ImportPasswordsRow"
+                               Grid.Row="3"
+                               Style="{StaticResource FormRow}"
+                               Visibility="Collapsed">
+                        <TextBlock Text="passwords" Style="{StaticResource FormLabel}" />
+                        <CheckBox x:Name="ImportPasswordsCheck"
+                                  Style="{StaticResource FormCheck}"
+                                  Margin="0"
+                                  Content="import saved passwords"
+                                  IsChecked="True"
+                                  Checked="ImportPasswordsCheck_Changed"
+                                  Unchecked="ImportPasswordsCheck_Changed"
+                                  automation:AutomationProperties.Name="Import saved passwords"
+                                  automation:AutomationProperties.AutomationId="ImportPasswordsCheck" />
+                        <TextBlock Text="passphrase"
+                                   Style="{StaticResource FieldLabel}"
+                                   VerticalAlignment="Center"
+                                   Margin="12,0,8,0" />
+                        <PasswordBox x:Name="ImportPassphraseField"
+                                     Width="{StaticResource ChoiceWidth}"
+                                     VerticalAlignment="Center"
+                                     automation:AutomationProperties.Name="Passphrase of the export file"
+                                     automation:AutomationProperties.AutomationId="ImportPassphraseField" />
+                    </DockPanel>
 
-            <!-- An export file with passwords: they come in only with its passphrase. -->
-            <DockPanel x:Name="ImportPasswordsRow"
-                       Grid.Row="4"
-                       Style="{StaticResource FormRow}"
-                       Visibility="Collapsed">
-                <TextBlock Text="passwords" Style="{StaticResource FormLabel}" />
-                <CheckBox x:Name="ImportPasswordsCheck"
-                          Style="{StaticResource FormCheck}"
-                          Margin="0"
-                          Content="import saved passwords"
-                          IsChecked="True"
-                          Checked="ImportPasswordsCheck_Changed"
-                          Unchecked="ImportPasswordsCheck_Changed"
-                          automation:AutomationProperties.Name="Import saved passwords"
-                          automation:AutomationProperties.AutomationId="ImportPasswordsCheck" />
-                <TextBlock Text="passphrase"
-                           Style="{StaticResource FieldLabel}"
-                           VerticalAlignment="Center"
-                           Margin="12,0,8,0" />
-                <PasswordBox x:Name="ImportPassphraseField"
-                             Width="{StaticResource ChoiceWidth}"
-                             VerticalAlignment="Center"
-                             automation:AutomationProperties.Name="Passphrase of the export file"
-                             automation:AutomationProperties.AutomationId="ImportPassphraseField" />
-            </DockPanel>
+                    <DockPanel Grid.Row="4" Style="{StaticResource FormRow}">
+                        <TextBlock Text="folder" Style="{StaticResource FormLabel}" VerticalAlignment="Center" />
+                        <TextBox x:Name="ImportFolderField"
+                                 Width="{StaticResource ChoiceWidth}"
+                                 HorizontalAlignment="Left"
+                                 Text="ssh config"
+                                 ToolTip="the folder for imported sessions that come without one"
+                                 TextChanged="ImportFolderField_TextChanged"
+                                 automation:AutomationProperties.Name="Import folder"
+                                 automation:AutomationProperties.AutomationId="ImportFolderField" />
+                    </DockPanel>
+                </Grid>
+            </HeaderedContentControl>
 
-            <Grid Grid.Row="5" Margin="0,8,0,0">
+            <Grid Grid.Row="1" Margin="0,8,0,0">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="{StaticResource LabelColumnWidth}" />
-                    <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <TextBlock Text="folder" Style="{StaticResource FormLabel}" VerticalAlignment="Center" />
-                <TextBox x:Name="ImportFolderField"
-                         Grid.Column="1"
-                         Width="{StaticResource ChoiceWidth}"
-                         HorizontalAlignment="Left"
-                         Text="ssh config"
-                         ToolTip="the folder for imported sessions that come without one"
-                         TextChanged="ImportFolderField_TextChanged"
-                         automation:AutomationProperties.Name="Import folder"
-                         automation:AutomationProperties.AutomationId="ImportFolderField" />
                 <TextBlock x:Name="ImportMessage"
-                           Grid.Column="2"
                            Style="{StaticResource Message}"
                            Foreground="{StaticResource Dim}"
                            VerticalAlignment="Center"
-                           Margin="12,0,0,0"
                            automation:AutomationProperties.AutomationId="ImportMessage" automation:AutomationProperties.LiveSetting="Polite" />
                 <Button x:Name="ImportCancelButton"
-                        Grid.Column="3"
+                        Grid.Column="1"
                         Content="Cancel"
                         Margin="0,0,8,0"
                         Click="ImportCancel_Click"
                         automation:AutomationProperties.Name="Cancel import"
                         automation:AutomationProperties.AutomationId="ImportCancelButton" />
                 <Button x:Name="ImportSessionsButton"
-                        Grid.Column="4"
+                        Grid.Column="2"
                         Content="Import 0 sessions"
                         Click="ImportSessions_Click"
                         automation:AutomationProperties.Name="Import sessions"

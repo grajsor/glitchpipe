@@ -133,6 +133,7 @@ public partial class MainWindow : Window, ITabDragSink
         _drawerContent.EditRequested += EditSaved;
         _drawerContent.LocalOpenRequested += OpenLocal;
         _drawerContent.LocalEditRequested += EditLocalProgram;
+        _drawerContent.LocalProgramPicked += PickLocalProgram;
         _drawerContent.SessionsChanged += () =>
         {
             // One read for every tab: the drawer read the file for its own
@@ -321,6 +322,33 @@ public partial class MainWindow : Window, ITabDragSink
             SelectTab(view);
             _ = await view.StartLocalTabAsync();
         }
+    }
+
+    /// <summary>
+    /// A shell picked from the launch card's list (PLAN.md 3.15): saved as the
+    /// local program, as the box saves it (its font is kept), and launched.
+    /// </summary>
+    private void PickLocalProgram(string program)
+    {
+        AppSettings before = AppSettings.Current;
+        try
+        {
+            _ = AppSettings.Update(latest => latest with { LocalProgram = program }, out _);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _drawerContent.ShowStatus($"settings could not be saved: {ex.Message}");
+            return;
+        }
+
+        _drawerContent.RefreshLocalTip();
+        AppSettings after = AppSettings.Current;
+        foreach (IAppTab tab in Tabs)
+        {
+            tab.SettingsChanged(before, after);
+        }
+
+        OpenLocal();
     }
 
     /// <summary>
