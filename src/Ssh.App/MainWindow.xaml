@@ -85,6 +85,10 @@
                       IsCheckable="True"
                       Click="TabMenuSendInput_Click"
                       automation:AutomationProperties.AutomationId="TabMenuSendInput" />
+            <MenuItem Header="Leave This Tab Out"
+                      IsCheckable="True"
+                      Click="TabMenuLeaveOut_Click"
+                      automation:AutomationProperties.AutomationId="TabMenuLeaveOut" />
             <MenuItem Header="Join All Tabs"
                       Click="TabMenuJoin_Click"
                       automation:AutomationProperties.AutomationId="TabMenuJoin" />
@@ -94,10 +98,6 @@
             <MenuItem Header="Save Layout…"
                       Click="TabMenuSaveLayout_Click"
                       automation:AutomationProperties.AutomationId="TabMenuSaveLayout" />
-            <MenuItem Header="Leave This Tab Out"
-                      IsCheckable="True"
-                      Click="TabMenuLeaveOut_Click"
-                      automation:AutomationProperties.AutomationId="TabMenuLeaveOut" />
             <MenuItem Header="Close Tab"
                       Click="CloseTabMenu_Click"
                       automation:AutomationProperties.AutomationId="TabMenuClose" />
@@ -150,9 +150,27 @@
                                     <Image Style="{StaticResource TabActivityMark}"
                                            Visibility="{Binding View.ShowsActivityMarkNow, Converter={StaticResource BoolToVis}}"
                                            automation:AutomationProperties.AutomationId="TabActivityMark" />
-                                    <Image Style="{StaticResource TabInputMark}"
-                                           Visibility="{Binding View.ReceivesInput, Converter={StaticResource BoolToVis}}"
-                                           automation:AutomationProperties.AutomationId="TabInputMark" />
+                                    <!-- Sending to all tabs: the mark is a button, blue while the tab
+                                         receives, dimmed while it is left out; a click switches (PLAN.md 5). -->
+                                    <Button Style="{StaticResource TabInputToggle}"
+                                            Visibility="{Binding View.ShowsInputToggle, Converter={StaticResource BoolToVis}}"
+                                            shell:WindowChrome.IsHitTestVisibleInChrome="True"
+                                            ToolTip="{Binding View.InputToggleTip}"
+                                            Click="TabInputToggle_Click"
+                                            automation:AutomationProperties.Name="{Binding View.TabAutomationName, StringFormat=Input to all tabs: {0}}"
+                                            automation:AutomationProperties.AutomationId="TabInputButton">
+                                        <Grid>
+                                            <Image Style="{StaticResource TabInputMark}"
+                                                   Margin="0"
+                                                   Visibility="{Binding View.ReceivesInput, Converter={StaticResource BoolToVis}}"
+                                                   automation:AutomationProperties.AutomationId="TabInputMark" />
+                                            <Image Style="{StaticResource TabInputMark}"
+                                                   Margin="0"
+                                                   Opacity="0.35"
+                                                   Visibility="{Binding View.ShowsLeftOutMark, Converter={StaticResource BoolToVis}}"
+                                                   automation:AutomationProperties.AutomationId="TabLeftOutMark" />
+                                        </Grid>
+                                    </Button>
                                     <Grid x:Name="TabTitleClip"
                                           MaxWidth="{Binding (local:MainWindow.PillTitleWidth), RelativeSource={RelativeSource Self}}"
                                           ClipToBounds="True"

@@ -142,7 +142,7 @@ and [README.md](README.md) is for people using the app.
 .\build.ps1 -NoTest            # publish only
 .\build.ps1 -NoUpdateCheck     # skip the dependency report at the end
 .\build.ps1 -Acceptance        # then the 53 release UI acceptance tests (opens windows)
-.\build.ps1 -Acceptance -Full  # all 225, as the nightly's gate runs them
+.\build.ps1 -Acceptance -Full  # all 226, as the nightly's gate runs them
 ```
 
 `build.ps1`, in order: makes the patched SSH.NET package if it is missing
@@ -217,7 +217,10 @@ first run a plain `dotnet build ssh.slnx -c Release` works too.
   `Microsoft.Terminal.Control.dll`, are built from microsoft/terminal at a
   pinned stable release with `fkshh.patch` and **committed** in
   `external/terminal/bin` with `SHA256SUMS`; `external/terminal/terminal.props`
-  references them from `Ssh.App` and `Ssh.Tests`. A normal build never builds
+  references them from `Ssh.App` and `Ssh.Tests`. The same build makes ConPTY's
+  `conpty.dll` and `OpenConsole.exe` (the local tab's pseudo console; the patch
+  does not touch them), committed and shipped the same way: they unpack with the
+  control, and `UnpackedCopies` cleans them with it. A normal build never builds
   them. To move to a new release (`check-updates.ps1` reports one), set `$Tag`
   and `$Commit` in `external/terminal/build.ps1`, run it, check that the patch
   still applies, run the whole suite, and commit `bin/`. The control is linked
@@ -1061,7 +1064,7 @@ release set (`.\build.ps1 -Acceptance`, 53 tests, about 8 minutes) on a
 release. Branches and fix rounds run focused tests by hand.
 
 **The release set.** A test that a release must run has
-`[TestCategory("Release")]` (53 of the 225 acceptance tests). Every other
+`[TestCategory("Release")]` (53 of the 226 acceptance tests). Every other
 acceptance test is nightly-only, so **a new test never makes a release slower
 unless someone decides it should**: write it without the label, and add the
 label only when the plan says so. The unit, live and terminal-native tests run

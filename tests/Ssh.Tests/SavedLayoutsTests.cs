@@ -41,13 +41,14 @@ public sealed class SavedLayoutsTests
         var store = new SavedLayouts(_path);
         Assert.AreEqual(0, store.Read().Count, "no file is no layouts");
         Assert.AreEqual("layout 1", store.NextName());
-        LastTabsFile two = new([LastTab.OfSession("a"), LastTab.OfSession("a") with { Duplicate = true }, LastTab.OfTarget("u@h", rdp: false)],
+        LastTabsFile two = new([LastTab.OfSession("a"), LastTab.OfSession("a") with { Duplicate = true }, LastTab.OfTarget("u@h", rdp: false), LastTab.OfLocal()],
             new LayoutRecord("columns", [0.4, 0.6], [new LayoutRecord(null, null, null, [0, 1], 1), new LayoutRecord(null, null, null, [2], 2)], null, null), 2);
         store.Save(new SavedLayout("pair", two));
         SavedLayout read = new SavedLayouts(_path).Read().Single();
         Assert.AreEqual("pair", read.Name);
-        Assert.AreEqual("a|a|u@h", string.Join('|', read.Tabs.Tabs.Select(tab => tab.Session.Length > 0 ? tab.Session : tab.Target)));
+        Assert.AreEqual("a|a|u@h|", string.Join('|', read.Tabs.Tabs.Select(tab => tab.Session.Length > 0 ? tab.Session : tab.Target)));
         Assert.IsTrue(read.Tabs.Tabs[1].Duplicate, "a Duplicate stays marked");
+        Assert.AreEqual("local", read.Tabs.Tabs[3].Protocol, "an unsaved local tab comes back as local");
         Assert.AreEqual(0.4, read.Tabs.Layout!.Sizes![0], 1e-9, "the sizes come back");
         Assert.AreEqual(2, read.Tabs.Keyboard, "the keyboard tab comes back");
         Assert.AreEqual("layout 1", store.NextName(), "pair does not take a number");

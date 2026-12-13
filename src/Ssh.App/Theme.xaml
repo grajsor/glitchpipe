@@ -484,6 +484,26 @@
         <Setter Property="Source" Value="{StaticResource TabInput}" />
     </Style>
 
+    <!-- The input mark inside a tab pill while sending to all tabs: a
+         borderless button the size of the mark, the gap after it as the mark had. -->
+    <Style x:Key="TabInputToggle" TargetType="Button">
+        <Setter Property="Margin" Value="0,0,4,0" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border Background="{TemplateBinding Background}">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- The x inside a tab pill: closes that tab. 18 px, inside the pill's hit area. -->
     <Style x:Key="TabClose" TargetType="Button">
         <Setter Property="Width" Value="18" />

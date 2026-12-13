@@ -2,10 +2,12 @@
 # external/terminal/build.ps1 - build Microsoft's terminal control from a pinned
 # microsoft/terminal release with fkshh.patch: the native
 # Microsoft.Terminal.Control.dll (the VT parser and renderer) and the managed
-# WPF wrapper Microsoft.Terminal.Wpf.dll, into external/terminal/bin, with
-# their SHA-256 sums in external/terminal/bin/SHA256SUMS.
+# WPF wrapper Microsoft.Terminal.Wpf.dll, plus ConPTY's conpty.dll and the
+# OpenConsole.exe it starts (the local tab's pseudo console, unpatched), into
+# external/terminal/bin, with their SHA-256 sums in
+# external/terminal/bin/SHA256SUMS.
 #
-# The two DLLs are COMMITTED and Ssh.App.csproj references them directly: a
+# The four files are COMMITTED and terminal.props ships them directly: a
 # normal build never runs this script, and no build machine needs the C++
 # tools. Run it only to move to a new Microsoft release (check-updates.ps1 says
 # when) or to change fkshh.patch; then run the suite and commit bin/ with the
@@ -137,6 +139,16 @@ try {
         Fail "the control was not linked with its PGO profile (the linker's summary: $(if ($used) { $used.Line.Trim() } else { 'none' }))"
     }
 
+    # --- ConPTY: conpty.dll and the OpenConsole.exe it starts beside itself ---
+    # The local tab's pseudo console (PLAN.md 3.15). Windows' own copy redraws
+    # the screen on a resize and moves some sequences ahead of their text; this
+    # release's passes the program's output through. fkshh.patch touches
+    # neither, so both are upstream's code as tagged.
+    & $msbuild src\winconpty\dll\winconptydll.vcxproj @props
+    if ($LASTEXITCODE -ne 0) { Fail "conpty.dll failed to build ($LASTEXITCODE)" }
+    & $msbuild src\host\exe\Host.EXE.vcxproj @props
+    if ($LASTEXITCODE -ne 0) { Fail "OpenConsole.exe failed to build ($LASTEXITCODE)" }
+
     # --- the managed wrapper ---
     # net8.0-windows only (the app is .NET 11); not strong-named (.NET Core
     # ignores strong names, and upstream only delay-signs with Microsoft's key).
@@ -158,15 +170,17 @@ finally {
 
 $native = Join-Path $source 'bin\x64\Release\Microsoft.Terminal.Control\Microsoft.Terminal.Control.dll'
 $managed = Join-Path $source 'bin\AnyCPU\Release\WpfTerminalControl\net8.0-windows\Microsoft.Terminal.Wpf.dll'
-foreach ($file in $native, $managed) {
+$conpty = Join-Path $source 'bin\x64\Release\conpty.dll'
+$openConsole = Join-Path $source 'bin\x64\Release\OpenConsole.exe'
+foreach ($file in $native, $managed, $conpty, $openConsole) {
     if (-not (Test-Path $file)) { Fail "the build produced no $file" }
 }
 
 # --- into the repository ---------------------------------------------------------
 New-Item -ItemType Directory $bin -Force | Out-Null
-Copy-Item $native, $managed $bin -Force
-# The tests check that the DLLs the app ships are these (TerminalBridgeTests).
-$sums = foreach ($name in 'Microsoft.Terminal.Control.dll', 'Microsoft.Terminal.Wpf.dll') {
+Copy-Item $native, $managed, $conpty, $openConsole $bin -Force
+# The tests check that the files the app ships are these (TerminalBridgeTests).
+$sums = foreach ($name in 'Microsoft.Terminal.Control.dll', 'Microsoft.Terminal.Wpf.dll', 'conpty.dll', 'OpenConsole.exe') {
     '{0}  {1}' -f (Get-FileHash (Join-Path $bin $name) -Algorithm SHA256).Hash.ToLowerInvariant(), $name
 }
 Set-Content -LiteralPath (Join-Path $bin 'SHA256SUMS') -Value ($sums -join "`n") -Encoding ascii

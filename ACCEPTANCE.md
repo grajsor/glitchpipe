@@ -17,7 +17,7 @@ type while they run.
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
 .\build.ps1 -Acceptance               # build, publish, then the 53 release acceptance tests
-.\build.ps1 -Acceptance -Full         # all 225, as the nightly's gate runs them
+.\build.ps1 -Acceptance -Full         # all 226, as the nightly's gate runs them
 
 # Against the fixture container:
 $env:SSH_FIXTURE_REMOTE = 'root@<container>'
@@ -31,8 +31,8 @@ never starts (a locked desktop, where posted mouse input does not reach the
 app) is skipped (Inconclusive, with the reason). Once a drag starts, it is
 checked in full. The drags are on the "By hand" list either way.
 
-The whole suite is 1,118 tests (876 unit and live, 225 acceptance, 17 Windows
-RDP); `-Full` runs the 225 acceptance ones.
+The whole suite is 1,121 tests (878 unit and live, 226 acceptance, 17 Windows
+RDP); `-Full` runs the 226 acceptance ones.
 
 Without `SSH_ACCEPTANCE=1` they are skipped, so a plain `dotnet test` never
 opens a window. Each test gets its own `known_hosts`, `sessions.json`,
@@ -42,7 +42,7 @@ clipboard is snapshotted and put back in full around the copy and paste tests.
 Two tests stop and restart the fixture (`down.sh` / `up.sh`). The label in
 the code says which tests a release runs: `[TestCategory("Release")]` marks
 the release set (53), and every other acceptance test is nightly-only (the
-nightly runs all 225). The release set is listed by
+nightly runs all 226). The release set is listed by
 `dotnet test tests\Ssh.Tests\Ssh.Tests.csproj --list-tests --filter "TestCategory=Acceptance&TestCategory=Release"`,
 and everything else by the same command with `TestCategory!=Release`.
 A new test is nightly-only unless the plan says otherwise; see
@@ -196,6 +196,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | An opened session whose jump names a missing session ends `failed` with `jump host … is not a saved session` on the status line and no dialog | `A_jump_that_is_not_saved_says_so_on_open` |
 | The dialog's Cancel on a reconnect closes it and keeps the ended tab (links and terminal output); a late login is disposed when it completes and never reconnects | `Cancel_stops_a_reconnect_from_edit_session` |
 | `r` after `exit` reconnects in the same tab; `r` for a typed password after exit asks in the terminal, no dialog | `An_ended_tab_keeps_its_terminal_and_offers_reconnect`, `R_after_exit_asks_its_password_in_the_terminal` |
+| The drawer's fixed `local` entry: its `Edit…` sets the program in the `local program` box, Open runs it in a new tab, a paste reaches it, and the tab's Edit Session… shows the box; the tab is named after the program, shows `running · cmd` with ` · bundled ConPTY` in the tooltip, offers no Forwards…, Files, Send Input to All Tabs or Leave This Tab Out, reports `ended · cmd exited with code 3` with **Restart**, and `r` starts it again; typed `ö€` echoes back and Ctrl+C stops a `ping -t` | `A_local_tab_runs_a_program_and_restarts_after_it_exits` |
 | A tab is made by Connect, not by +: Connect adds the tab and closes the dialog; a failed Connect keeps it; Cancel removes a tab that never connected and keeps one with history; with no tabs the window shows `no connections`, New Connection and Saved Sessions | `Connect_from_the_dialog_adds_the_tab_and_closes_it`, `A_failed_connect_keeps_the_dialog_and_cancel_removes_the_tab`, `A_new_tab_opens_the_drawer_as_a_launcher`, `Cancel_stops_a_reconnect_from_edit_session` |
 | With agent forwarding off in Settings the form shows only `agent forwarding is off in Settings`; allowing it shows `forward agent` at once, and `every key in the agent` one box in under it, greyed until `forward agent` is on | `Agent_options_hide_with_the_switch_and_grey_under_forward_agent` |
 | The rdp options are on the same grid, one form row apart, and switching ssh → rdp → ssh keeps every value at the value edge (the shared user row excepted) with no rows overlapping | by eye |
@@ -381,7 +382,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | SecureCRT sessions: every setting, folders, the global key, `.pub` and `${…}` paths, a missing key's fallback, auth order, session firewall as jump host, RDP sessions with their settings/port/notes, refusals and notes | `SecureCrtImportTests`, `Import_from_securecrt` |
 | Export and import through the dialogs: jump note, passphrase rules, a wrong passphrase writes nothing, passwords land in Credential Manager, a second import is all `already saved`; the import `passwords` label sits in the label column; a Save As or Browse dialog opened from a sheet is above it | `Export_and_import_a_file_with_its_passwords` |
 | The import's 2,000 limit (the method keeps its old name) | `Import_limit_refuses_over_100` |
-| `settings.json` round-trips; a bad value is its default and the rest of the file is kept, a file that is not JSON means the defaults, and either way `LoadNotice` names what was not read and the file is copied to `settings.json.bad`; font, size and keepalive limits; only monospace families; the tab title, tab font and width default, round-trip as words, and an unknown one means the defaults; `keys` round-trips and a clashing `keys` loads the rest of the file with the default keys | `AppSettingsTests` |
+| `settings.json` round-trips; a bad value is its default and the rest of the file is kept, a file that is not JSON means the defaults, and either way `LoadNotice` names what was not read and the file is copied to `settings.json.bad`; font, size and keepalive limits; only monospace families; the tab title, tab font and width default, round-trip as words, and an unknown one means the defaults; `keys` round-trips and a clashing `keys` loads the rest of the file with the default keys; `localProgram` defaults to empty, round-trips, and refuses control characters | `AppSettingsTests` |
 | Every command's default key (43 commands, unique names; the eight tab-menu commands have none); `keys` read with unknown names and unreadable keys dropped and a clash dropping every change; each rule's message (never, typing, a clash, another place's, a swap allowed, go to tab's modifiers, Backspace alone never); `Plus` and `Backspace` written and read; `none` read in any case and written, allowed for every command and clashing with nothing, never matching (Shift+Tab is no longer everywhere, a digit never goes to a tab) and shown as nothing | `KeyMapTests` |
 | The settings message after Save is on its own row: it does not overlap the form and sits above the action row | `Settings_card_keeps_its_actions_in_view` |
 
@@ -392,6 +393,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | The 16 ANSI colours are exact; the 256 cube and grey ramp; a 24-bit gradient without banding | `Ansi_256_and_truecolor_render_exactly` (every cell compared from a window capture) |
 | vim gets `Esc`; less on 200 000 lines; htop and tmux; `Ctrl+C` interrupts; a multi-line paste (paste box) is bracketed; the server's OSC 52 sets the clipboard by default, and with `let the server set the clipboard` off it leaves the clipboard alone, leaves nothing on the screen and the status line says `clipboard write blocked`; emoji and CJK take two cells; resize reaches `stty size`; `exit` leaves the scrollback readable | `Programs_keys_paste_and_wide_characters` |
 | 50 MB stays responsive; nothing is dropped; endless output does not grow memory and `Ctrl+C` lands at once | `A_flood_stays_bounded_and_ctrl_c_is_prompt` |
+| A local program under the bundled ConPTY, with Windows' own as the fallback: the default is pwsh, then powershell, then cmd; the program's name and its exit code (decimal, or `0x` and eight hex digits); the environment and the start folder reach it; a resize reaches it; the last output arrives before the exit; nothing is written to an ended program; a missing program or start folder says why | `Names_the_program_and_its_exit_code`, `Runs_a_program_through_a_pseudo_console` |
 | Input is bounded at 8 MiB: a server that stops reading returns promptly, refuses new writes, raises the full message once, and private bytes grow by under 32 MiB | `LiveTests.A_server_that_stops_reading_bounds_the_input`, `InputBacklogTests` |
 | Five tabs with `top`; a hidden tab keeps receiving output; vim survives switching; the server going away closes every tab readably; closing the window asks once with the count | `Five_tabs_and_a_server_going_away` |
 | Double-click copies the word; a program that takes the mouse gets SGR reports | `Double_click_and_shift_gestures_copy_the_selection` |
@@ -667,3 +669,15 @@ keep your own `known_hosts` untouched, start the exe with
 - [ ] **`agent used` during a real workload:** on a server with a forwarded
       agent, run `git fetch` through the hop and watch the status line count
       its signatures.
+- [ ] **A local tab running vim and htop in `wsl.exe`** (the drawer's `local`,
+      Edit…, program `wsl.exe`): the terminal's colours, mouse reporting,
+      alternate screen and a window resize behave as they do over SSH, and
+      leaving vim restores the scrollback.
+- [ ] **A local tab with the program empty (pwsh):** PSReadLine's colours and
+      `Ctrl+R` (history search) work, and a `Ctrl+Space` chord reaches the
+      prompt.
+- [ ] **Closing a local tab with a running `ping -t`:** the tab closes at
+      once, the window stays responsive, and the `ping` ends.
+- [ ] **Quitting the app with two local tabs running:** the close question
+      lists them like connected tabs, both programs end, and the app exits
+      within a few seconds.

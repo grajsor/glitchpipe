@@ -27,6 +27,9 @@ public partial class MainWindow : Window, ITabDragSink
     private ModalDialog? _settingsDialog;
     private ModalDialog? _settingsCache;
     private ModalDialog? _aboutDialog;
+
+    /// <summary>The local program's box, while it is open (PLAN.md 3.15).</summary>
+    private ModalDialog? _localProgramDialog;
     private Overlay? _forwardsCard;
     private ForwardsCard? _forwardsContent;
     private SettingsPage? _settingsContent;
@@ -128,6 +131,8 @@ public partial class MainWindow : Window, ITabDragSink
         _drawerContent.QuickConnectRequested += QuickConnect;
         _drawerContent.OpenInNewTabRequested += OpenSavedInNewTab;
         _drawerContent.EditRequested += EditSaved;
+        _drawerContent.LocalOpenRequested += OpenLocal;
+        _drawerContent.LocalEditRequested += EditLocalProgram;
         _drawerContent.SessionsChanged += () =>
         {
             // One read for every tab: the drawer read the file for its own
@@ -305,6 +310,76 @@ public partial class MainWindow : Window, ITabDragSink
     {
         CloseDrawer();
         OpenInNewTab(session);
+    }
+
+    /// <summary>The drawer's local entry: a new tab runs the local program (PLAN.md 3.15).</summary>
+    private async void OpenLocal()
+    {
+        CloseDrawer();
+        if (AddTab() is { } view)
+        {
+            SelectTab(view);
+            _ = await view.StartLocalTabAsync();
+        }
+    }
+
+    /// <summary>
+    /// The local program's box (PLAN.md 3.15): the local entry's Edit… and
+    /// Edit Session… on a local tab. A running local tab keeps its program;
+    /// the saved one is used at the next start or restart.
+    /// </summary>
+    private void EditLocalProgram()
+    {
+        LeaveFullScreen();
+        if (_localProgramDialog is { } already)
+        {
+            already.Activate();
+            return;
+        }
+
+        if (!CanOpenDialog())
+        {
+            BringForwardConnectionForm();
+            return;
+        }
+
+        if (_settingsDialog is { } settings)
+        {
+            settings.Activate();
+            return;
+        }
+
+        CloseDrawer();
+        var content = new LocalProgramPage();
+        var dialog = new ModalDialog(this, content, "local program", "LocalProgramDialog");
+        content.CancelRequested += dialog.RequestCancel;
+        content.Saved += closes =>
+        {
+            _drawerContent.RefreshLocalTip();
+            if (closes)
+            {
+                CloseLocalProgram(dialog);
+            }
+        };
+        dialog.Cancelled += () => CloseLocalProgram(dialog);
+        _localProgramDialog = dialog;
+        dialog.ShowOver();
+    }
+
+    /// <summary>Closes the local program's box; the keyboard goes back to the active tab.</summary>
+    private void CloseLocalProgram(ModalDialog dialog)
+    {
+        if (!ReferenceEquals(_localProgramDialog, dialog))
+        {
+            return;
+        }
+
+        _localProgramDialog = null;
+        dialog.CloseForm();
+        if (WindowState != WindowState.Minimized && IsActive)
+        {
+            _active?.RefreshFocus();
+        }
     }
 
     /// <summary>Edit fills the pending dialog, filled in; it does not connect.</summary>
@@ -758,6 +833,7 @@ public partial class MainWindow : Window, ITabDragSink
         }
 
         var pending = new List<(SessionView View, SavedSession Session)>();
+        var locals = new List<SessionView>();
         var tabsByIndex = new List<IAppTab?>();
         var duplicates = new List<(SessionView Copy, SessionView Original)>();
         // The sessions met so far, by name: a Duplicate shares the nearest
@@ -766,6 +842,31 @@ public partial class MainWindow : Window, ITabDragSink
         int created = Tabs.Count;
         foreach ((LastTab record, SavedSession? session) in opens)
         {
+            if (record.Session.Length == 0 && string.Equals(record.Protocol, "local", StringComparison.Ordinal))
+            {
+                // A local tab comes back started: there is nothing to ask (PLAN.md 3.15).
+                if (AddTab() is { } localView)
+                {
+                    localView.MakeLocal();
+                    tabsByIndex.Add(localView);
+                    try
+                    {
+                        await localView.PrepareTerminalAsync();
+                        locals.Add(localView);
+                    }
+                    catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException or TimeoutException)
+                    {
+                        localView.ShowStartupError($"terminal could not start: {ex.Message}");
+                    }
+                }
+                else
+                {
+                    tabsByIndex.Add(null);
+                }
+
+                continue;
+            }
+
             if (record.Session.Length == 0 && record.Target.Length == 0)
             {
                 tabsByIndex.Add(null);
@@ -884,6 +985,11 @@ public partial class MainWindow : Window, ITabDragSink
         foreach ((SessionView view, SavedSession session) in pending)
         {
             starts[view] = StartupTabAsync(view, session);
+        }
+
+        foreach (SessionView view in locals.Where(Tabs.Contains))
+        {
+            starts[view] = view.StartLocalTabAsync();
         }
 
         // A duplicate comes after its own original is connected, and shares the
@@ -1278,6 +1384,7 @@ public partial class MainWindow : Window, ITabDragSink
     {
         CloseDrawer();
         var view = new SessionView { OwnerWindow = this };
+        view.LocalEditRequested += EditLocalProgram;
         view.FullScreenRequested += on =>
         {
             if (!ReferenceEquals(view, _active))
@@ -1362,7 +1469,7 @@ public partial class MainWindow : Window, ITabDragSink
     /// <summary>Relays one tab's typed input to the other connected SSH tabs not left out.</summary>
     private void RelayUserInput(SessionView source, string text, bool paste)
     {
-        if (!_sendToAll || source.LeftOut || !source.IsConnected || source.IsRdp)
+        if (!_sendToAll || source.LeftOut || !source.IsConnected || source.IsRdp || source.IsLocal)
         {
             return;
         }
@@ -1370,7 +1477,7 @@ public partial class MainWindow : Window, ITabDragSink
         foreach (IAppTab tab in Tabs)
         {
             if (tab is SessionView target && !ReferenceEquals(target, source) &&
-                target.IsConnected && !target.IsRdp && !target.LeftOut)
+                target.IsConnected && !target.IsRdp && !target.IsLocal && !target.LeftOut)
             {
                 target.ReceiveOtherInput(text, paste);
             }
@@ -1381,11 +1488,12 @@ public partial class MainWindow : Window, ITabDragSink
     private void RecomputeInputTargets()
     {
         List<SessionView> receivers = _sendToAll
-            ? [.. Tabs.OfType<SessionView>().Where(view => view.IsConnected && !view.IsRdp && !view.LeftOut)]
+            ? [.. Tabs.OfType<SessionView>().Where(view => view.IsConnected && !view.IsRdp && !view.IsLocal && !view.LeftOut)]
             : [];
         foreach (SessionView view in Tabs.OfType<SessionView>())
         {
             bool receives = receivers.Contains(view);
+            view.ShowsInputToggle = _sendToAll && view.IsConnected && !view.IsRdp && !view.IsLocal;
             view.ReceivesInput = receives;
             view.SetInputToTabs(receives ? receivers.Count : 0);
         }
@@ -1444,6 +1552,11 @@ public partial class MainWindow : Window, ITabDragSink
             if (view.IsSharedShell && view.LinkedSessionName is { Length: > 0 } shared)
             {
                 return LastTab.OfSession(shared) with { Duplicate = true };
+            }
+
+            if (view.RecordLocal)
+            {
+                return LastTab.OfLocal();
             }
 
             string target = view.RecordTarget;
@@ -4106,6 +4219,24 @@ public partial class MainWindow : Window, ITabDragSink
     private void RememberCloseReason(Overlay overlay) =>
         AutomationProperties.SetHelpText(DrawerButton, overlay.LastCloseReason);
 
+    /// <summary>The tab menu, as the menu button opens it (the active tab, Settings and About), at a screen point in pixels.</summary>
+    private void OpenTabMenuAt(Point screen)
+    {
+        if (FindResource("TabMenu") is not ContextMenu menu || menu.IsOpen)
+        {
+            return;
+        }
+
+        // Placed relative to the menu button, so the menu is the button's own
+        // (Settings and About), at the clicked point.
+        Point offset = TabMenuButton.PointFromScreen(screen);
+        menu.PlacementTarget = TabMenuButton;
+        menu.Placement = PlacementMode.Relative;
+        menu.HorizontalOffset = offset.X;
+        menu.VerticalOffset = offset.Y;
+        menu.IsOpen = true;
+    }
+
     private void TabMenuButton_Click(object sender, RoutedEventArgs e)
     {
         if (FindResource("TabMenu") is not ContextMenu menu)
@@ -4156,7 +4287,9 @@ public partial class MainWindow : Window, ITabDragSink
         bool find = view?.TerminalShowing == true;
         bool forwards = view?.HasForwardsMenu == true;
         bool sharedForwards = view?.IsSharedShell == true;
+        bool local = view?.IsLocal == true;
         bool ssh = view is { IsRdp: false };
+        bool sshNoLocal = ssh && !local;
         bool sendsInput = view is { IsConnected: true, IsRdp: false };
         bool canLog = sendsInput;
         bool reset = view?.TerminalShowing == true;
@@ -4201,9 +4334,9 @@ public partial class MainWindow : Window, ITabDragSink
         SetTabItem(menu, "TabMenuPaste", paste, null);
         ShowTabItem(menu, "TabMenuSelectAll", ssh && selectAll);
         ShowTabItem(menu, "TabMenuFind", ssh && find);
-        ShowTabItem(menu, "TabMenuForwards", ssh);
+        ShowTabItem(menu, "TabMenuForwards", sshNoLocal);
         SetTabItem(menu, "TabMenuForwards", forwards, sharedForwards ? view!.SharedForwardsOwner : null);
-        ShowTabItem(menu, "TabMenuFiles", ssh);
+        ShowTabItem(menu, "TabMenuFiles", sshNoLocal);
         SetTabItem(menu, "TabMenuFiles", files, null);
         ShowTabItem(menu, "TabMenuLog", ssh);
         SetTabItem(menu, "TabMenuLog", canLog, null);
@@ -4217,7 +4350,7 @@ public partial class MainWindow : Window, ITabDragSink
         ShowTabItem(menu, "TabMenuSendCommand", view is { IsRdp: false });
         SetTabItem(menu, "TabMenuSendCommand", view is { IsRdp: false, IsConnected: true }, null);
         SetTabItem(menu, "TabMenuEditSession", view is not null && !(view.IsConnecting && !view.HasConnected), null);
-        ShowTabItem(menu, "TabMenuSendInput", ssh);
+        ShowTabItem(menu, "TabMenuSendInput", sshNoLocal);
         SetTabItem(menu, "TabMenuSendInput", sendsInput, null);
         // Join All Tabs joins groups, so it is there only while there is a tab
         // and more than one group (rule 11); with one group it is greyed.
@@ -4230,7 +4363,7 @@ public partial class MainWindow : Window, ITabDragSink
         ShowTabItem(menu, "TabMenuSaveLayout", tab);
         SetTabItem(menu, "TabMenuSaveLayout", CurrentRecord().Tabs.Count > 0, null);
         SetTabItemCheck(menu, "TabMenuSendInput", _sendToAll);
-        ShowTabItem(menu, "TabMenuLeaveOut", ssh);
+        ShowTabItem(menu, "TabMenuLeaveOut", sshNoLocal);
         SetTabItem(menu, "TabMenuLeaveOut", sendsInput && _sendToAll, null);
         SetTabItemCheck(menu, "TabMenuLeaveOut", view?.LeftOut == true);
         ShowTabItem(menu, "TabMenuClose", tab);
@@ -4313,6 +4446,20 @@ public partial class MainWindow : Window, ITabDragSink
     {
         _sendToAll = !_sendToAll;
         RecomputeInputTargets();
+    }
+
+    /// <summary>
+    /// The pill's input mark (PLAN.md 5): a click leaves that tab out of the
+    /// input sent to all tabs, or takes it back, without selecting the tab.
+    /// </summary>
+    private void TabInputToggle_Click(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true; // not a click on the pill itself
+        if (sender is FrameworkElement { DataContext: TabInfo { View: SessionView view } })
+        {
+            view.LeftOut = !view.LeftOut;
+            RecomputeInputTargets();
+        }
     }
 
     private void TabMenuLeaveOut_Click(object sender, RoutedEventArgs e)
@@ -4445,6 +4592,18 @@ public partial class MainWindow : Window, ITabDragSink
 
     private async void DuplicateTab(SessionView view)
     {
+        if (view.IsLocal)
+        {
+            // A local tab's copy is another local tab, with the program as it is saved now (PLAN.md 3.15).
+            if (AddTab() is { } local)
+            {
+                PlaceDuplicate(local, view);
+                _ = await local.StartLocalTabAsync();
+            }
+
+            return;
+        }
+
         // A copy connects like the original: same target, auth, key and
         // terminal type; a typed password or unlocked key is reused from
         // memory (never written), and an RDP copy asks again. A connected SSH
@@ -4778,7 +4937,7 @@ public partial class MainWindow : Window, ITabDragSink
             case KeyCommand.EditSession when _active is SessionView view && !(view.IsConnecting && !view.HasConnected):
                 view.ShowForm();
                 break;
-            case KeyCommand.InputToAllTabs when _active is SessionView { IsRdp: false, IsConnected: true }:
+            case KeyCommand.InputToAllTabs when _active is SessionView { IsRdp: false, IsLocal: false, IsConnected: true }:
                 _sendToAll = !_sendToAll;
                 RecomputeInputTargets();
                 break;
@@ -4943,6 +5102,11 @@ public partial class MainWindow : Window, ITabDragSink
             CloseAbout(about);
         }
 
+        if (_localProgramDialog is { } localProgram)
+        {
+            CloseLocalProgram(localProgram);
+        }
+
         _forwardsCard?.Close();
         _pendingView?.HideForm();
         int connected = Tabs.OfType<SessionView>().Count(tab => tab.CloseQuestion is not null);
@@ -5009,7 +5173,20 @@ public partial class MainWindow : Window, ITabDragSink
 
     private IntPtr WindowProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        _ = wParam;
+        if (msg == WmNcRButtonUp && wParam == HtCaption)
+        {
+            // A right-click on the title bar's free space opens the tab menu, as
+            // the menu button does, instead of Windows' window menu (PLAN.md 7);
+            // Alt+Space still opens that one.
+            handled = true;
+            // The click's own screen position: WPF does not track the mouse
+            // over the title bar, so after a menu has closed it no longer knows
+            // where it is and "at the mouse" lands in the top-left corner.
+            long position = lParam.ToInt64();
+            OpenTabMenuAt(new Point((short)(position & 0xFFFF), (short)((position >> 16) & 0xFFFF)));
+            return IntPtr.Zero;
+        }
+
         if (msg == WmGetMinMaxInfo && lParam != IntPtr.Zero)
         {
             IntPtr monitor = MonitorFromWindow(hwnd, MonitorDefaultToNearest);
@@ -5035,6 +5212,8 @@ public partial class MainWindow : Window, ITabDragSink
     }
 
     private const int WmGetMinMaxInfo = 0x0024;
+    private const int WmNcRButtonUp = 0x00A5;
+    private static readonly IntPtr HtCaption = 2;
     private const uint MonitorDefaultToNearest = 2;
 
     [DllImport("user32.dll")]

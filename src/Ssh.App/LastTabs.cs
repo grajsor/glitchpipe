@@ -18,6 +18,9 @@ public sealed record LastTab(string Session, string Target, string Protocol)
 
     public static LastTab OfTarget(string target, bool rdp) => new(string.Empty, target, rdp ? "rdp" : "ssh");
 
+    /// <summary>The built-in local tab (PLAN.md 3.15): its program comes from settings, so it records nothing else.</summary>
+    public static LastTab OfLocal() => new(string.Empty, string.Empty, "local");
+
     /// <summary>
     /// An entry that names nothing: it keeps its place so the layout's indexes
     /// still name the tabs they were written for (vetting C-4).
@@ -96,6 +99,11 @@ public static class LastTabs
             {
                 tabs.Add(LastTab.OfSession(session) with { Duplicate = entry.Duplicate == true });
             }
+            else if (string.Equals(entry.Protocol, "local", StringComparison.OrdinalIgnoreCase))
+            {
+                // An older entry may carry a command line; the program now comes from settings.
+                tabs.Add(LastTab.OfLocal() with { Duplicate = entry.Duplicate == true });
+            }
             else if (target is { Length: > 0 })
             {
                 tabs.Add(LastTab.OfTarget(target, string.Equals(entry.Protocol, "rdp", StringComparison.OrdinalIgnoreCase))
@@ -119,7 +127,13 @@ public static class LastTabs
         [
             .. tabs.Select(tab => tab.Session.Length > 0
                 ? new TabEntry { Session = tab.Session, Duplicate = tab.Duplicate ? true : null }
-                : new TabEntry { Target = tab.Target, Protocol = tab.Protocol, Duplicate = tab.Duplicate ? true : null }),
+                : new TabEntry
+                {
+                    // A local tab is { "protocol": "local" } only.
+                    Target = tab.Protocol == "local" && tab.Target.Length == 0 ? null : tab.Target,
+                    Protocol = tab.Protocol,
+                    Duplicate = tab.Duplicate ? true : null,
+                }),
         ];
     }
 

@@ -334,12 +334,19 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private bool _relayingPaste;
     private bool _leftOut;
     private bool _receivesInput;
+    private bool _showsInputToggle;
     private int _inputToTabs;
     private string _terminalType = TerminalTypes.Default;
     private bool _openingSaved;
     private bool _usedSavedPassword;
 
     private Session? _session;
+
+    /// <summary>The local program running in this tab, if any (PLAN.md 3.15).</summary>
+    private LocalShell? _local;
+
+    /// <summary>The tab was made for the drawer's local entry: it runs the local program (PLAN.md 3.15).</summary>
+    private bool _localTab;
 
     /// <summary>The shell's first output, so AFTER LOGIN can wait for the prompt (PLAN.md 3.4).</summary>
     private TaskCompletionSource? _firstOutput;
@@ -448,6 +455,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     /// <summary>The tab's saved session or target is now known, or changed: tabs.json should follow.</summary>
     public event Action? RecordChanged;
+
+    /// <summary>Edit Session… on a local tab: the window opens the local program's box (PLAN.md 3.15).</summary>
+    public event Action? LocalEditRequested;
 
     public UIElement Element => this;
 
@@ -558,7 +568,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     internal bool CanEditForwards => IsConnected && TerminalShowing;
 
     /// <summary>The tab menu's Forwards… is only for a connected SSH tab.</summary>
-    internal bool HasForwardsMenu => IsConnected && TerminalShowing && _sharedWith.Length == 0;
+    internal bool HasForwardsMenu => IsConnected && TerminalShowing && _sharedWith.Length == 0 && !IsLocal;
 
     /// <summary>True for a tab that adopted a shell on another tab's connection.</summary>
     internal bool IsSharedShell => _sharedWith.Length > 0;
@@ -1507,7 +1517,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         shared.Backlog.Full += OnBacklogFull;
         // The shell has waited for these subscriptions: start its reader now (A-11).
         shared.StartSharedShell();
-        _bridge.Session = shared;
+        _bridge.Shell = shared;
         _connected = true;
         HasConnected = true;
         StartLatencyTimer();
@@ -1631,6 +1641,184 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _ = await ConnectAsync();
     }
 
+    /// <summary>
+    /// Makes this tab the drawer's local entry and starts the local program in
+    /// it (PLAN.md 3.15): the entry, a Duplicate of a local tab and a reopened
+    /// one come here. False when the program did not start.
+    /// </summary>
+    public Task<bool> StartLocalTabAsync()
+    {
+        MakeLocal();
+        return StartLocalAsync();
+    }
+
+    /// <summary>
+    /// Marks this tab local before its program starts, so tabs.json records it
+    /// as local even while it waits or if the program does not start.
+    /// </summary>
+    internal void MakeLocal()
+    {
+        _connectFromForm = false;
+        if (!_localTab)
+        {
+            _localTab = true;
+            RecordChanged?.Invoke();
+        }
+    }
+
+    /// <summary>
+    /// Starts the settings' local program under a pseudo console in this tab
+    /// (PLAN.md 3.15), read again at every start so r and Restart use an
+    /// edited one. <c>%VAR%</c> is expanded; empty is pwsh.exe, else
+    /// powershell.exe, else cmd.exe. It starts in the user's profile folder.
+    /// </summary>
+    private async Task<bool> StartLocalAsync()
+    {
+        StopReconnect();
+        HideSaveOffer();
+        _loginCommandsRun?.Cancel();
+        _loginCommands = string.Empty;
+        _font = string.Empty;
+        _fontSize = 0;
+
+        string commandLine = Environment.ExpandEnvironmentVariables(AppSettings.Current.LocalProgram).Trim();
+        if (commandLine.Length == 0)
+        {
+            commandLine = LocalShell.DefaultProgram(LocalShell.IsOnPath);
+        }
+
+        string folder = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        _titleUser = string.Empty;
+        _titleHost = LocalShell.ProgramNameOf(commandLine);
+        _titleName = string.Empty;
+        RefreshTitle();
+
+        ShowTerminalSurface();
+        SetConnecting(true);
+        _askedField = null;
+        SetBadge("connecting", AccBrush);
+        ShowMessage(string.Empty, "Dim");
+        SetStatus($"starting {LocalShell.ProgramNameOf(commandLine)}", DimBrush);
+        StartBusy();
+        try
+        {
+            await PrepareTerminalAsync();
+            ApplyTerminalFont();
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or COMException or TimeoutException)
+        {
+            SetConnecting(false);
+            StopBusy();
+            SetBadge("failed", BadBrush);
+            ShowMessage($"terminal could not start: {ex.Message}", "Bad");
+            ShowConnectScreen();
+            return false;
+        }
+
+        if (_disposed)
+        {
+            // The tab closed while its terminal was being made: start nothing.
+            return false;
+        }
+
+        LocalShell shell;
+        try
+        {
+            uint columns = _columns;
+            uint rows = _rows;
+            shell = await Task.Run(() => LocalShell.Open(commandLine, folder, [], columns, rows));
+        }
+        catch (LocalShellException ex)
+        {
+            if (_disposed)
+            {
+                return false;
+            }
+
+            // A local tab has no form to go back to: it ends as an exit does,
+            // with the reason in the terminal, Restart, r, and Edit Session…
+            // for the program's box (PLAN.md 3.15).
+            SetConnecting(false);
+            StopBusy();
+            _bridge.Show($"\r\n[{ex.Message} · press r to restart]\r\n");
+            ShowEnded(ex.Message, "failed", BadBrush);
+            return false;
+        }
+
+        if (_disposed)
+        {
+            // The tab closed while the program started: DisposeSession found no
+            // shell to close, so this one is closed here, or it would run on.
+            _ = shell.DisposeAsync().AsTask();
+            return false;
+        }
+
+        _firstOutput = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        shell.DataReceived += _bridge.Output;
+        shell.DataReceived += NoteShellFirstOutput;
+        shell.Exited += code => OnLocalExited(shell, code);
+        _local = shell;
+        _bridge.Shell = shell;
+        _connected = true;
+        HasConnected = true;
+        SetConnecting(false);
+        StopBusy();
+        shell.StartReading();
+
+        // The tab is titled by the program's name, whatever the title mode.
+        _titleUser = string.Empty;
+        _titleHost = shell.ProgramName;
+        _titleName = string.Empty;
+        RefreshTitle();
+
+        // The log is the tab's own Log to File: a start keeps what this tab chose.
+        _logFailure = string.Empty;
+        _clipboardBlocked = false;
+        StartLogIfWanted();
+        ClearBadge();
+        ResetActivity();
+        RefreshActivityMark();
+        UpdateConnectedStatus();
+        RecordChanged?.Invoke();
+        ShowMessage(string.Empty, "Dim");
+        HideForm();
+        FocusTerminal();
+        return true;
+    }
+
+    /// <summary>
+    /// The local program ended: the terminal keeps its text, the tab says how it
+    /// ended, and r or Restart starts it again (PLAN.md 3.15).
+    /// </summary>
+    private void OnLocalExited(LocalShell shell, int code)
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            _ = Dispatcher.BeginInvoke(() => OnLocalExited(shell, code));
+            return;
+        }
+
+        if (_disposed || !ReferenceEquals(_local, shell))
+        {
+            return;
+        }
+
+        StopLog(update: false);
+        shell.DataReceived -= _bridge.Output;
+        shell.DataReceived -= NoteShellFirstOutput;
+        _bridge.Shell = null;
+        _local = null;
+        _connected = false;
+        ResetActivity();
+        RefreshActivityMark();
+        _ = shell.DisposeAsync().AsTask();
+        ResetTerminalModes();
+        string name = shell.ProgramName;
+        string text = LocalShell.ExitCodeText(code);
+        _bridge.Show($"\r\n[{name} exited with code {text} · press r to restart]\r\n");
+        ShowEnded($"{name} exited with code {text}", "closed", code == 0 ? DimBrush : BadBrush);
+    }
+
     public void RefreshFocus()
     {
         if (!IsActive)
@@ -1750,6 +1938,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     internal void ShowForm()
     {
+        if (IsLocal)
+        {
+            // A local tab has no form: its one setting is the program's box (PLAN.md 3.15).
+            LocalEditRequested?.Invoke();
+            return;
+        }
+
         ShowStatusLinks(false);
         if (_dialog is { } already)
         {
@@ -1838,6 +2033,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         StatusLinks.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        if (show)
+        {
+            // A local program starts again; a connection reconnects (PLAN.md 3.15).
+            string wayOn = IsLocal ? "Restart" : "Reconnect";
+            StatusReconnect.Content = wayOn;
+            AutomationProperties.SetName(StatusReconnect, wayOn);
+        }
 
         // An ended RDP tab says why in the middle of its area too (PLAN.md 3.13).
         bool card = show && IsRdp;
@@ -1933,7 +2135,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _connectFromForm = false;
         _awaitingReconnect = true; // the status buttons (and r) may start again
         SetBadge(badge, brush);
-        SetStatus($"disconnected · {reason}", brush);
+        SetStatus($"{(IsLocal ? "ended" : "disconnected")} · {reason}", brush);
         ShowStatusLinks(true);
         if (_terminal is not null)
         {
@@ -2627,7 +2829,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     {
         if (_titleHost.Length > 0)
         {
-            TabTitle = TabTitles.For(AppSettings.Current.TabTitle, _titleUser, _titleHost, _titleName);
+            // A local tab is its program's name in every title mode (PLAN.md 3.15).
+            TabTitle = IsLocal
+                ? _titleHost
+                : TabTitles.For(AppSettings.Current.TabTitle, _titleUser, _titleHost, _titleName);
         }
     }
 
@@ -3040,7 +3245,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         // The tab closes, or the app exits or logs off: the log's tail and its
         // stopped line are written before the process can end (vetting R45-1).
         StopLog(update: false, wait: true);
-        _bridge.Session = null;
+        _bridge.Shell = null;
+        if (_local is { } localShell)
+        {
+            _local = null;
+            _ = localShell.DisposeAsync().AsTask();
+        }
         if (_mouseFilter is not null)
         {
             ComponentDispatcher.ThreadFilterMessage -= _mouseFilter;
@@ -3187,7 +3397,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         _session = null;
-        _bridge.Session = null;
+        _bridge.Shell = null;
         _connected = false;
         if (old is not null)
         {
@@ -3989,7 +4199,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             _forwardsBaselineSet = true;
         }
 
-        _bridge.Session = session;
+        _bridge.Shell = session;
         _connected = true;
         HasConnected = true;
         StartLatencyTimer();
@@ -5761,6 +5971,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _columns = Math.Max(columns, 1);
         _rows = Math.Max(rows, 1);
         _session?.Resize(_columns, _rows);
+        _local?.Resize(_columns, _rows);
         if (IsConnected)
         {
             UpdateConnectedStatus();
@@ -5925,7 +6136,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return;
         }
 
-        if (_session is null)
+        if (!HasShell)
         {
             TracePaste("no-session", 0);
             return;
@@ -6090,7 +6301,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     {
         string text = PasteBoxText.Text;
         PasteBox.IsOpen = false;
-        if (text.Length > 0 && _session is not null)
+        if (text.Length > 0 && HasShell)
         {
             SendPaste(text);
         }
@@ -6507,7 +6718,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             }
         }
 
-        if (tracking != MouseTracking.None && _session is not null && !shift && !_selectionGesture)
+        if (tracking != MouseTracking.None && HasShell && !shift && !_selectionGesture)
         {
             handled = true;
             ReportMouse(msg, keys, tracking);
@@ -7209,7 +7420,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 session.AgentSignatureUsed -= OnAgentSignatureUsed;
             }
 
-            _bridge.Session = null;
+            _bridge.Shell = null;
             _connected = false;
             SyncFormForwards();
             TabForwardsChanged?.Invoke();
@@ -7301,6 +7512,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return;
         }
 
+        if (IsLocal)
+        {
+            StopReconnect();
+            _ = await StartLocalAsync();
+            return;
+        }
+
         _retryAttempt++;
         _retryFailure = null;
         SetStatus($"reconnecting · attempt {_retryAttempt}", WarnBrush);
@@ -7373,7 +7591,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 _retryTimer?.Stop();
                 _lostAt = DateTime.UtcNow;
                 _retryAttempt = 0;
-                _bridge.Show("[reconnecting]\r\n");
+                _bridge.Show(IsLocal ? "[restarting]\r\n" : "[reconnecting]\r\n");
                 await RetryAsync();
             }
         });
@@ -7393,6 +7611,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         {
             if (Set(ref _leftOut, value))
             {
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ShowsLeftOutMark)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(InputToggleTip)));
                 UpdateConnectedStatus();
             }
         }
@@ -7404,6 +7624,30 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         get => _receivesInput;
         set => Set(ref _receivesInput, value);
     }
+
+    /// <summary>
+    /// The pill's input mark is a button while sending is on and this tab can
+    /// take part: a click leaves it out or takes it back (PLAN.md 5).
+    /// </summary>
+    public bool ShowsInputToggle
+    {
+        get => _showsInputToggle;
+        set
+        {
+            if (Set(ref _showsInputToggle, value))
+            {
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ShowsLeftOutMark)));
+            }
+        }
+    }
+
+    /// <summary>The dimmed mark of a tab left out while sending is on.</summary>
+    public bool ShowsLeftOutMark => _showsInputToggle && _leftOut;
+
+    /// <summary>The input mark's tooltip says what a click does.</summary>
+    public string InputToggleTip => _leftOut
+        ? "left out of the input sent to all tabs · click to take it back"
+        : "receives the input sent to all tabs · click to leave it out";
 
     /// <summary>How many tabs receive the typed input, this one included; 0 when sending is off.</summary>
     public void SetInputToTabs(int count)
@@ -7494,6 +7738,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>Whether a typed tab is RDP, for tabs.json.</summary>
     public bool RecordRdp => IsRdp;
 
+    /// <summary>Whether this tab's record is the local program (PLAN.md 3.15).</summary>
+    public bool RecordLocal => IsLocal;
+
     /// <summary>Fills a reopened typed tab's form without connecting.</summary>
     public void PrefillTarget(string target, bool rdp)
     {
@@ -7536,7 +7783,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     private async void StartLog()
     {
-        if (_log is not null || LogOpening || IsRdp || _session is not { } session)
+        if (_log is not null || LogOpening || IsRdp)
+        {
+            return;
+        }
+
+        Session? session = _session;
+        LocalShell? local = _local;
+        if (session is null && local is null)
         {
             return;
         }
@@ -7544,12 +7798,16 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         string name = _titleName.Length > 0 ? _titleName : _titleHost;
         if (name.Length == 0)
         {
-            name = session.Host;
+            name = local?.ProgramName ?? session?.Host ?? string.Empty;
         }
 
-        string header = string.Create(
-            CultureInfo.InvariantCulture,
-            $"== {session.User}@{session.Host}:{session.Port} · started {DateTime.Now:yyyy-MM-dd HH:mm:ss} ==");
+        string header = local is { } localShell
+            ? string.Create(
+                CultureInfo.InvariantCulture,
+                $"== local · {localShell.CommandLine} · in {localShell.Folder} · started {DateTime.Now:yyyy-MM-dd HH:mm:ss} ==")
+            : string.Create(
+                CultureInfo.InvariantCulture,
+                $"== {session!.User}@{session.Host}:{session.Port} · started {DateTime.Now:yyyy-MM-dd HH:mm:ss} ==");
         int generation = ++_logGeneration;
         _logOpening = generation;
         try
@@ -7562,7 +7820,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             // that waits out the SMB timeout, so it is done off the window's
             // thread (vetting I-5).
             SessionLog log = await Task.Run(() => SessionLog.Start(folder, name, header, timestamps)).ConfigureAwait(true);
-            if (generation != _logGeneration || _log is not null || IsRdp || _session is null)
+            if (generation != _logGeneration || _log is not null || IsRdp || (_session is null && _local is null))
             {
                 // The tab stopped wanting a log meanwhile: close what it made.
                 _ = Task.Run(log.Dispose);
@@ -7635,6 +7893,21 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     private void UpdateConnectedStatus()
     {
+        if (_local is { } local)
+        {
+            string localWarnings =
+                (_logFailure.Length > 0 ? $" · log not written: {_logFailure}" : string.Empty) +
+                (_clipboardBlocked ? " · clipboard write blocked" : string.Empty);
+            string localDetails = _log is not null ? " · logging" : string.Empty;
+            string localVisible = $"running · {local.ProgramName}{localWarnings}{localDetails}";
+            string localFull =
+                $"{localVisible} · {local.CommandLine} · in {local.Folder} · {_columns}×{_rows} · " +
+                $"{(local.Bundled ? "bundled ConPTY" : "Windows' ConPTY")}" +
+                (_log is not null ? $" · logging to {_log.Path}" : string.Empty);
+            SetStatus(localVisible, localWarnings.Length > 0 ? WarnBrush : DimBrush, localFull);
+            return;
+        }
+
         if (_session is not { } session)
         {
             return;
@@ -8359,6 +8632,16 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     }
 
     internal bool IsRdp => ProtocolCombo.SelectedIndex == 1;
+
+    /// <summary>The tab runs the local program, not a connection (PLAN.md 3.15).</summary>
+    internal bool IsLocal => _localTab;
+
+    /// <summary>
+    /// A shell takes input: an SSH session or a local program (PLAN.md 3.15).
+    /// Paste and mouse reporting go to either; a local tab once lost both to
+    /// an SSH-only check (the wheel scrolled the scrollback as well).
+    /// </summary>
+    private bool HasShell => _session is not null || _local is not null;
 
     /// <summary>The user field's tooltip for an SSH session (PLAN.md 3.2).</summary>
     public const string SshUserHint = "the user on the server: user or DOMAIN\\user; empty: as \"if empty\" says";

@@ -5052,7 +5052,7 @@ public sealed partial class AcceptanceTests
             .Cast<AutomationElement>()
             .Select(item => item.Current.Name)];
         Assert.AreEqual(
-            "Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Log to File|Reset Screen and Scrollback|Send Command|Duplicate Tab|Edit Session…|Send Input to All Tabs|Join All Tabs|Arrange Tabs…|Save Layout…|Leave This Tab Out|Close Tab",
+            "Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Log to File|Reset Screen and Scrollback|Send Command|Duplicate Tab|Edit Session…|Send Input to All Tabs|Leave This Tab Out|Join All Tabs|Arrange Tabs…|Save Layout…|Close Tab",
             string.Join('|', items),
             "a pill's menu is the tab menu");
         int separators = root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Separator)).Count;
@@ -5096,7 +5096,7 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
 
         (IntPtr menu, AutomationElement root, string[] items) = await TabMenuAsync(app);
-        Assert.AreEqual("Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Log to File|Reset Screen and Scrollback|Send Command|Duplicate Tab|Edit Session…|Send Input to All Tabs|Join All Tabs|Arrange Tabs…|Save Layout…|Leave This Tab Out|Close Tab|Settings|About", string.Join('|', items), "an SSH tab's items are the same in the same places");
+        Assert.AreEqual("Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Log to File|Reset Screen and Scrollback|Send Command|Duplicate Tab|Edit Session…|Send Input to All Tabs|Leave This Tab Out|Join All Tabs|Arrange Tabs…|Save Layout…|Close Tab|Settings|About", string.Join('|', items), "an SSH tab's items are the same in the same places");
         Assert.IsFalse((await app.WaitMenuItemAsync("Copy", Short)).Current.IsEnabled, "Copy is greyed without a selection");
         Assert.IsFalse((await app.WaitMenuItemAsync("Leave This Tab Out", Short)).Current.IsEnabled, "leave-out is greyed while sending is off");
         string[] greyedBeforeSelection = ["Copy", "Leave This Tab Out", "Join All Tabs"];
@@ -5108,13 +5108,38 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual(3, separators, "separators around Reset and before Settings");
         await CloseTabMenuAsync(app, menu);
 
+        // A right-click on the title bar's free space opens the same menu as the
+        // menu button, not Windows' window menu (PLAN.md 7).
+        IntPtr[] beforeTitle = app.TopLevelWindows();
+        System.Windows.Point clicked = app.PostTitleBarRightClick(0.4);
+        IntPtr titleMenu = await NewWindowAsync(app, beforeTitle, "the title bar's menu");
+        Rect titleBounds = AutomationElement.FromHandle(titleMenu).Current.BoundingRectangle;
+        Assert.AreEqual(clicked.X, titleBounds.Left, 2, "the menu opens where the title bar was clicked (x)");
+        Assert.AreEqual(clicked.Y, titleBounds.Top, 2, "the menu opens where the title bar was clicked (y)");
+        string[] titleItems = [.. AutomationElement.FromHandle(titleMenu)
+            .FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.MenuItem))
+            .Cast<AutomationElement>()
+            .Select(item => item.Current.Name)];
+        Assert.AreEqual(string.Join('|', items), string.Join('|', titleItems), "the title bar opens the menu button's menu");
+        await CloseTabMenuAsync(app, titleMenu);
+        // A second right-click elsewhere opens it there too: the click's own
+        // position, not WPF's idea of the mouse (it has none over the title bar
+        // once a menu has closed, and the menu went to the top-left corner).
+        beforeTitle = app.TopLevelWindows();
+        clicked = app.PostTitleBarRightClick(0.6);
+        titleMenu = await NewWindowAsync(app, beforeTitle, "the title bar's second menu");
+        titleBounds = AutomationElement.FromHandle(titleMenu).Current.BoundingRectangle;
+        Assert.AreEqual(clicked.X, titleBounds.Left, 2, "a second right-click opens the menu where it was (x)");
+        Assert.AreEqual(clicked.Y, titleBounds.Top, 2, "a second right-click opens the menu where it was (y)");
+        await CloseTabMenuAsync(app, titleMenu);
+
         Term page = await app.ActiveTerminalAsync();
         await page.RunAsync("printf 'MenuCopyWord\\n'");
         await page.WaitForAsync("MenuCopyWord");
         (double x, double y) = page.CellCenter("MenuCopyWord", 3);
         await page.DoubleClickAsync(x, y);
         (menu, _, items) = await TabMenuAsync(app);
-        Assert.AreEqual("Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Log to File|Reset Screen and Scrollback|Send Command|Duplicate Tab|Edit Session…|Send Input to All Tabs|Join All Tabs|Arrange Tabs…|Save Layout…|Leave This Tab Out|Close Tab|Settings|About", string.Join('|', items), "a selection adds Copy");
+        Assert.AreEqual("Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Log to File|Reset Screen and Scrollback|Send Command|Duplicate Tab|Edit Session…|Send Input to All Tabs|Leave This Tab Out|Join All Tabs|Arrange Tabs…|Save Layout…|Close Tab|Settings|About", string.Join('|', items), "a selection adds Copy");
         Assert.IsTrue((await app.WaitMenuItemAsync("Copy", Short)).Current.IsEnabled, "a selection enables Copy");
         await CloseTabMenuAsync(app, menu);
 
@@ -8712,6 +8737,18 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual(ToggleState.Off, await ToggleOfAsync(app, "Leave This Tab Out"), "a tab still in is not checked");
         await app.EscapeAsync();
 
+        // The pill's mark does the same in one click (PLAN.md 5): c's dimmed
+        // mark takes it back, a second click leaves it out again, and neither
+        // click changes the active tab.
+        Assert.IsNotNull(PillPart(app.Pills()[2], "TabLeftOutMark"), "a left-out tab shows a dimmed mark while sending is on");
+        AppDriver.Click(PillPart(app.Pills()[2], "TabInputButton") ?? throw new AssertFailedException("c's pill has no input mark button"));
+        await AppDriver.WaitAsync(() => InputMarked(app.Pills()[2]), Short, "the pill's mark takes c back in");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").Contains(" · input to 3 tabs", StringComparison.Ordinal), Short, "three receive again");
+        Assert.AreEqual("on", app.Pills()[0].Current.ItemStatus, "the mark's click keeps the active tab");
+        AppDriver.Click(PillPart(app.Pills()[2], "TabInputButton") ?? throw new AssertFailedException("c's pill has no input mark button"));
+        await AppDriver.WaitAsync(() => !InputMarked(app.Pills()[2]), Short, "a second click leaves c out again");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").Contains(" · input to 2 tabs", StringComparison.Ordinal), Short, "two receive again");
+
         page = await ShowTabAsync(app, 0);
         await page.RunAsync("echo sent-$((7*6))");
         await page.WaitForAsync("sent-42");
@@ -8794,6 +8831,10 @@ public sealed partial class AcceptanceTests
             await AppDriver.WaitAsync(() => app.Pills()[index].Current.ItemStatus == "on", Short, $"tab {index} is active");
             return already ? await app.ActiveTerminalAsync() : await app.ActiveTerminalAfterAsync(before.Hwnd);
         }
+
+        static AutomationElement? PillPart(AutomationElement pill, string automationId) =>
+            pill.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, automationId)) is { } part &&
+            !part.Current.IsOffscreen ? part : null;
 
         static bool InputMarked(AutomationElement pill) =>
             pill.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "TabInputMark")) is { } mark &&
@@ -15213,4 +15254,57 @@ public sealed partial class AcceptanceTests
         Math.Abs(first.Top - second.Top) <= tolerance &&
         Math.Abs(first.Width - second.Width) <= tolerance &&
         Math.Abs(first.Height - second.Height) <= tolerance;
+
+    [TestMethod]
+    public async Task A_local_tab_runs_a_program_and_restarts_after_it_exits()
+    {
+        await using AppDriver app = await StartAsync();                     // no sessions: the form opens
+        await app.ShowDrawerAsync();                                         // the form's Cancel, then the drawer
+        Assert.IsTrue(app.IsShown("DrawerLocalRow"), "the drawer has its built-in local entry");
+        Assert.AreEqual("local", app.Get("DrawerLocalRow").Current.Name, "the entry is named local");
+        Assert.AreEqual(0, app.DrawerRows().Length, "the entry is not a row of the session tree");
+        Assert.IsTrue(app.Get("DrawerLocalRow").Current.BoundingRectangle.Bottom <= app.Get("DrawerTree").Current.BoundingRectangle.Top + 1,
+            "the entry is first, above the sessions");
+        await app.DrawerLocalMenuAsync("Edit…");
+        await AppDriver.WaitAsync(() => app.IsShown("LocalProgramField"), Short, "Edit… opens the local program's box");
+        app.SetValue("LocalProgramField", "cmd.exe /q /k prompt $G");
+        app.Invoke("LocalProgramSave");
+        await AppDriver.WaitAsync(() => app.Find("LocalProgramDialog") is null, Short, "Save closes the box");
+        await app.DrawerLocalMenuAsync("Open");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("running · cmd", StringComparison.Ordinal), Short, "the program runs");
+        Assert.AreEqual("cmd", app.PillTitle(0), "the tab is named after the program");
+        StringAssert.EndsWith(app.Get("StatusLine").Current.HelpText, " · bundled ConPTY", "the published exe carries conpty.dll and OpenConsole.exe");
+        Term term = await app.ActiveTerminalAsync();
+        await term.TypeAsync("cd"); await term.EnterAsync();
+        string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        await AppDriver.WaitAsync(() => term.Text().Split('\n').Any(line => string.Equals(line.Trim(), profile, StringComparison.OrdinalIgnoreCase)), Short, $"cd prints {profile}: it starts in the profile folder"); // the whole line, not a folder under it
+        await term.TypeAsync("echo glitch-ö€"); await term.EnterAsync();
+        await term.WaitForAsync("glitch-ö€");                                  // UTF-8 both ways
+        SetClipboardText("echo pasted-local");
+        await app.ChordAsync(0x56, ctrl: true, shift: true, until: () => term.Text().Contains("echo pasted-local", StringComparison.Ordinal)); // Ctrl+Shift+V
+        await term.EnterAsync();
+        await AppDriver.WaitAsync(() => term.Text().Split('\n').Any(line => line.Trim() == "pasted-local"), Short, "a paste reaches a local program"); // echo's own output line
+        await term.TypeAsync("ping -t 127.0.0.1"); await term.EnterAsync();
+        await term.WaitForAsync("127.0.0.1:");                                 // a reply line
+        await app.ChordAsync(0x43, ctrl: true, keyUpAfterChar: true, until: () => term.Text().Contains("Control-C", StringComparison.Ordinal)); // a real Ctrl+C key, its ^C before its key-up: win32-input-mode carries the Ctrl state
+        await term.WaitForAsync("Control-C");                                  // Ctrl+C reaches the program
+        (IntPtr menu, _, string[] items) = await TabMenuAsync(app);           // the class's own helpers, as The_tab_menu_shows_only_what_applies uses them
+        Assert.AreEqual("Copy|Paste|Select All|Find…|Log to File|Reset Screen and Scrollback|Send Command|Duplicate Tab|Edit Session…|Join All Tabs|Arrange Tabs…|Save Layout…|Close Tab|Settings|About",
+            string.Join('|', items), "a local tab's menu has no Forwards, Files, Send Input to All Tabs or Leave This Tab Out");
+        await CloseTabMenuAsync(app, menu);
+        await term.TypeAsync("exit 3"); await term.EnterAsync();
+        await AppDriver.WaitAsync(() => app.Text("StatusLine") == "ended · cmd exited with code 3", Short, "the exit is reported");
+        await term.WaitForAsync("[cmd exited with code 3 · press r to restart]");
+        Assert.AreEqual("Restart", app.Text("StatusReconnect"), "a local tab restarts, it does not reconnect");
+        await term.TypeAsync("r");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("running · cmd", StringComparison.Ordinal), Short, "r starts it again");
+        (menu, _, _) = await TabMenuAsync(app);
+        AppDriver.Click(await app.WaitMenuItemAsync("Edit Session…", Short));
+        await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "the menu closes before Edit Session");
+        await AppDriver.WaitAsync(() => app.IsShown("LocalProgramField"), Short, "Edit Session on a local tab opens the program's box");
+        Assert.AreEqual("cmd.exe /q /k prompt $G", app.Value("LocalProgramField"), "the box shows the saved program");
+        Assert.IsNull(app.Find("ConnectDialog"), "a local tab has no connection form");
+        app.Invoke("LocalProgramCancel");
+        await AppDriver.WaitAsync(() => app.Find("LocalProgramDialog") is null, Short, "Cancel closes the box");
+    }
 }

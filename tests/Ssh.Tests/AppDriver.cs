@@ -970,6 +970,21 @@ internal sealed class AppDriver : IAsyncDisposable
         _ = PostMessage(hwnd, 0x0202, 0, Point(x, y));
     }
 
+    /// <summary>
+    /// A right-click on the title bar's free space, as Windows reports it to the
+    /// window: WM_NCRBUTTONDOWN and WM_NCRBUTTONUP on HTCAPTION, posted (no OS input).
+    /// </summary>
+    public System.Windows.Point PostTitleBarRightClick(double across = 0.5)
+    {
+        IntPtr hwnd = new(Window.Current.NativeWindowHandle);
+        Rect bounds = Window.Current.BoundingRectangle;
+        var at = new System.Windows.Point(Math.Round(bounds.Left + (bounds.Width * across)), Math.Round(bounds.Top + 8));
+        nint point = Point(at.X, at.Y);
+        _ = PostMessage(hwnd, 0x00A4, 2, point);
+        _ = PostMessage(hwnd, 0x00A5, 2, point);
+        return at;
+    }
+
     public async Task OpenContextMenuAsync(AutomationElement element)
     {
         // The Menu key goes to whichever window has the keyboard, so the
@@ -2632,7 +2647,9 @@ internal sealed class AppDriver : IAsyncDisposable
         return Task.Delay(30);
     }
 
-    [DllImport("user32.dll")]
+    // The W entry point, so no posted WM_CHAR goes through the ANSI code page
+    // (see Term.PostMessage).
+    [DllImport("user32.dll", EntryPoint = "PostMessageW")]
     private static extern bool PostMessage(IntPtr hwnd, uint message, nint wParam, nint lParam);
 
     /// <summary>
@@ -2643,6 +2660,9 @@ internal sealed class AppDriver : IAsyncDisposable
     /// calls can resume on another pool thread, where the keyboard state and
     /// the attachment do not exist. The evidence is kept in
     /// <see cref="LastChordDiagnostics"/> for a timeout.
+    /// <paramref name="keyUpAfterChar"/> posts the key's key-up only after the
+    /// app has handled its key-down, so the character that key-down made
+    /// reaches the window first, as with a real keyboard.
     /// </summary>
     public Task ChordAsync(
         int virtualKey,
@@ -2650,7 +2670,8 @@ internal sealed class AppDriver : IAsyncDisposable
         bool shift = false,
         bool alt = false,
         Func<bool>? until = null,
-        TimeSpan? timeout = null)
+        TimeSpan? timeout = null,
+        bool keyUpAfterChar = false)
     {
         TimeSpan limit = timeout ?? TimeSpan.FromSeconds(10);
         Exception? failure = null;
@@ -2658,7 +2679,7 @@ internal sealed class AppDriver : IAsyncDisposable
         {
             try
             {
-                ChordOnOneThread(virtualKey, ctrl, shift, alt, until ?? (() => true), limit);
+                ChordOnOneThread(virtualKey, ctrl, shift, alt, until ?? (() => true), limit, keyUpAfterChar);
             }
             catch (Exception ex)
             {
@@ -2689,7 +2710,8 @@ internal sealed class AppDriver : IAsyncDisposable
         bool shift,
         bool alt,
         Func<bool> until,
-        TimeSpan timeout)
+        TimeSpan timeout,
+        bool keyUpAfterChar)
     {
         IntPtr main = new(Window.Current.NativeWindowHandle);
         uint appThread = GetWindowThreadProcessId(main, out _);
@@ -2779,6 +2801,22 @@ internal sealed class AppDriver : IAsyncDisposable
             long beforeTrace = TraceLength();
             postThread = GetCurrentThreadId();
             _ = PostMessage(target, altKey ? 0x104u : 0x100u, virtualKey, down);
+            if (keyUpAfterChar)
+            {
+                // Posted back to back, the key-up is queued before the
+                // WM_CHAR that TranslateMessage posts while the key-down is
+                // handled, so the window sees the key-up first; a real keyboard
+                // never does that, and a terminal forwarding every key event
+                // (ConPTY's win32-input-mode) then loses Ctrl+C. A marker after
+                // the key-down is taken only after the key-down was handled,
+                // so the key-up posted once its trace line is written comes
+                // after the character.
+                long keyDownMarker = Interlocked.Increment(ref _chordMarker);
+                _ = PostMessage(target, ChordMarkerMessage, (nint)keyDownMarker, 0);
+                WaitForChordMarker(keyDownMarker, timeout, "the chord's key-down");
+                evidence.Append(CultureInfo.InvariantCulture, $"key-down-marker={keyDownMarker} ");
+            }
+
             _ = PostMessage(target, altKey ? 0x105u : 0x101u, virtualKey, up);
 
             var watch = Stopwatch.StartNew();
@@ -2874,7 +2912,7 @@ internal sealed class AppDriver : IAsyncDisposable
     }
 
     /// <summary>Waits for the app's marker line, queued after the chord key and every modifier key-up.</summary>
-    private void WaitForChordMarker(long marker, TimeSpan timeout)
+    private void WaitForChordMarker(long marker, TimeSpan timeout, string drained = "the chord's key-ups")
     {
         long began = AppDriver.CountTime || WaitTrace.Path is not null ? Stopwatch.GetTimestamp() : 0;
         bool timedOut = false;
@@ -2887,7 +2925,7 @@ internal sealed class AppDriver : IAsyncDisposable
                 if (watch.Elapsed >= timeout)
                 {
                     throw new TimeoutException(
-                        $"the app did not drain the chord's key-ups within {timeout.TotalSeconds:0} s (marker {marker}); key trace: {KeyTracePath}");
+                        $"the app did not drain {drained} within {timeout.TotalSeconds:0} s (marker {marker}); key trace: {KeyTracePath}");
                 }
 
                 Thread.Sleep(5);
@@ -3167,7 +3205,7 @@ internal sealed class AppDriver : IAsyncDisposable
     /// <summary>A no-op message the app traces; it is queued after the chord's last key-up.</summary>
     private const uint ChordMarkerMessage = 0x8001;
 
-    [DllImport("user32.dll", SetLastError = true)]
+    [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW", SetLastError = true)]
     private static extern IntPtr SendMessageTimeout(
         IntPtr hwnd,
         uint message,
@@ -3782,6 +3820,16 @@ internal sealed class AppDriver : IAsyncDisposable
         Click(await WaitMenuItemAsync(item, TimeSpan.FromSeconds(5)));
     }
 
+    /// <summary>The drawer, the built-in local entry's menu and one of its items (PLAN.md 3.15).</summary>
+    public async Task DrawerLocalMenuAsync(string item)
+    {
+        await ShowDrawerAsync();
+        AutomationElement row = Find("DrawerLocalRow")
+            ?? throw new InvalidOperationException("the local entry is not in the drawer");
+        await OpenContextMenuAsync(row);
+        Click(await WaitMenuItemAsync(item, TimeSpan.FromSeconds(5)));
+    }
+
     /// <summary>Opens a saved session: the drawer, the row menu, Open.</summary>
     public Task OpenSavedAsync(string name) => DrawerMenuAsync(name, "Open");
 
@@ -4258,11 +4306,14 @@ internal sealed class Term
         public int Y;
     }
 
-    [DllImport("user32.dll")]
+    // The W entry point: without a CharSet .NET binds PostMessageA, and Windows
+    // converts a posted WM_CHAR through the ANSI code page (U+20AC arrived as
+    // 0xAC, 2026-12-13).
+    [DllImport("user32.dll", EntryPoint = "PostMessageW")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool PostMessage(IntPtr hwnd, uint message, nint wParam, nint lParam);
 
-    [DllImport("user32.dll", SetLastError = true)]
+    [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW", SetLastError = true)]
     private static extern IntPtr SendMessageTimeout(
         IntPtr hwnd, uint message, IntPtr wParam, nint lParam, uint flags, uint timeout, out IntPtr result);
 

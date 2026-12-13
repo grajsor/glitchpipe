@@ -143,6 +143,7 @@ public sealed class AppSettingsTests
             Assert.IsFalse(AppSettings.Current.ReopenTabs, "the last tabs do not reopen by default");
             Assert.AreEqual(0, AppSettings.Current.LogKeepDays, "logs are kept by default");
             Assert.IsEmpty(AppSettings.Current.Keys, "no key changed by default");
+            Assert.AreEqual(string.Empty, AppSettings.Current.LocalProgram, "the local entry runs the default shell by default");
 
             var chosen = new AppSettings
             {
@@ -151,6 +152,7 @@ public sealed class AppSettingsTests
                 TerminalFontSize = 14,
                 Editor = @"C:\Tools\edit.exe",
                 Viewer = @"C:\Tools\look.exe",
+                LocalProgram = "wsl.exe -d Ubuntu",
                 LogFolder = @"C:\Logs",
                 Commands = "stamp = echo app-$((40+2))\nboth = echo app-both",
                 LogTimestamps = true,
@@ -167,6 +169,7 @@ public sealed class AppSettingsTests
             StringAssert.Contains(File.ReadAllText(path), "\"terminalFontSize\": 14");
             StringAssert.Contains(File.ReadAllText(path), "\"editor\": \"C:\\\\Tools\\\\edit.exe\"");
             StringAssert.Contains(File.ReadAllText(path), "\"viewer\": \"C:\\\\Tools\\\\look.exe\"");
+            StringAssert.Contains(File.ReadAllText(path), "\"localProgram\": \"wsl.exe -d Ubuntu\"");
             StringAssert.Contains(File.ReadAllText(path), "\"logFolder\": \"C:\\\\Logs\"");
             StringAssert.Contains(File.ReadAllText(path), "stamp = echo app-");
             StringAssert.Contains(File.ReadAllText(path), "\"logTimestamps\": true");
@@ -214,6 +217,8 @@ public sealed class AppSettingsTests
             Assert.AreEqual(ReconnectSchedule.DelaysRule, delaysError, "the delays rule");
             Assert.IsFalse(AppSettings.TryValidate(new AppSettings { ReconnectGiveUpMinutes = -1 }, out string giveUpError), "a negative give-up time is refused");
             Assert.AreEqual(ReconnectSchedule.GiveUpRule, giveUpError, "the give-up rule");
+            Assert.IsFalse(AppSettings.TryValidate(new AppSettings { LocalProgram = "pwsh\u0001" }, out string localError), "a control character in the local program is refused");
+            Assert.AreEqual("local program must be 0–1024 characters and contain no control characters", localError, "the local program rule");
 
             File.WriteAllText(path, """{ "keys": { "closeTab": "Ctrl+Shift+T" }, "terminalFont": "Consolas" }""");
             AppSettings clash = AppSettings.Load();

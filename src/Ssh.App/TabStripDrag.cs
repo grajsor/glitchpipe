@@ -76,14 +76,14 @@ public sealed class TabStripDrag
     private static DependencyObject? Parent(DependencyObject element) =>
         element is Visual or Visual3D ? VisualTreeHelper.GetParent(element) : LogicalTreeHelper.GetParent(element);
 
-    private static bool IsCloseButton(DependencyObject? source)
+    private static bool IsPillButton(DependencyObject? source)
     {
         DependencyObject? current = source;
         while (current is not null)
         {
             if (current is Button button)
             {
-                return AutomationProperties.GetAutomationId(button) == "TabCloseButton";
+                return AutomationProperties.GetAutomationId(button) is "TabCloseButton" or "TabInputButton";
             }
 
             current = Parent(current);
@@ -106,7 +106,7 @@ public sealed class TabStripDrag
         }
 
         DependencyObject? source = e.OriginalSource as DependencyObject;
-        if (source is null || IsCloseButton(source))
+        if (source is null || IsPillButton(source))
         {
             return;
         }

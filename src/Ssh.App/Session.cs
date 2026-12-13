@@ -210,7 +210,7 @@ public delegate void SessionDataHandler(ReadOnlySpan<byte> data);
 /// <c>known_hosts</c>, and raw shell bytes are raised through
 /// <see cref="DataReceived"/>.
 /// </summary>
-public sealed partial class Session : IAsyncDisposable
+public sealed partial class Session : IShellInput, IAsyncDisposable
 {
     // 32 KiB keeps each read's string under the large-object threshold
     // (documentation/BENCHMARKS.md). SSH_READ_KIB=64 is the measuring seam for

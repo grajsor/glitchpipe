@@ -746,7 +746,7 @@ public sealed class TerminalBridge : ITerminalConnection
     private volatile string? _settingsCursor;
     private volatile SessionLog? _log;
     private volatile bool _serverSetsClipboard = true;
-    private volatile Session? _session;
+    private volatile IShellInput? _shell;
     private readonly ClipboardGuard _clipboardGuard = new();
 
     /// <summary>How many <see cref="ShowCore"/> calls are on this thread's stack: answers made there are not user input.</summary>
@@ -784,19 +784,19 @@ public sealed class TerminalBridge : ITerminalConnection
     /// <see cref="ClipboardGuard"/> over: a connection that broke in the middle
     /// of a cancelled OSC 52 must not swallow the next one's first lines.
     /// </summary>
-    public Session? Session
+    public IShellInput? Shell
     {
-        get => _session;
+        get => _shell;
         set
         {
-            if (ReferenceEquals(_session, value))
+            if (ReferenceEquals(_shell, value))
             {
                 return;
             }
 
             lock (_showGate)
             {
-                _session = value;
+                _shell = value;
                 _clipboardGuard.Reset();
             }
 
@@ -1033,9 +1033,9 @@ public sealed class TerminalBridge : ITerminalConnection
                 Volatile.Write(ref _echoSent, Stopwatch.GetTimestamp());
             }
 
-            if (Session is { } session)
+            if (Shell is { } shell)
             {
-                _ = session.Write(Encoding.UTF8.GetBytes(text), takeOwnership: true);
+                _ = shell.Write(Encoding.UTF8.GetBytes(text), takeOwnership: true);
             }
             else
             {

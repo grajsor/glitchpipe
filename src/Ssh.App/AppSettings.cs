@@ -46,6 +46,9 @@ public sealed record AppSettings
     public const string DefaultWordDelimiters = " !\"#$%&'()*+,-./:;<=>?@[\\]^`{|}~";
     public const int MaxWordDelimiters = 100;
 
+    /// <summary>The local program's longest command line.</summary>
+    public const int MaxLocalProgram = 1024;
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNameCaseInsensitive = true,
@@ -80,6 +83,9 @@ public sealed record AppSettings
 
     /// <summary>A program that wakes a host (PLAN.md 3.14); empty sends the packet on this network.</summary>
     public string WakeProgram { get; init; } = string.Empty;
+
+    /// <summary>The command line the built-in local entry runs (PLAN.md 3.15); empty is the default shell.</summary>
+    public string LocalProgram { get; init; } = string.Empty;
 
     /// <summary>The program a server file opens in with F4; empty is Windows' app for its type (PLAN.md 5, 7.1).</summary>
     public string Editor { get; init; } = string.Empty;
@@ -412,6 +418,7 @@ public sealed record AppSettings
         read = Fix(read.LogKeepDays is < 0 or > MaxLogKeepDays, "logKeepDays", s => s with { LogKeepDays = defaults.LogKeepDays });
         read = Fix(read.Keys is null || KeyProblem(read.Keys) is not null, "keys", s => s with { Keys = new KeyList() });
         read = Fix(read.WakeProgram is null, "wakeProgram", s => s with { WakeProgram = defaults.WakeProgram });
+        read = Fix(BadLocalProgram(read.LocalProgram), "localProgram", s => s with { LocalProgram = defaults.LocalProgram });
         read = Fix(read.Editor is null, "editor", s => s with { Editor = defaults.Editor });
         read = Fix(read.Viewer is null, "viewer", s => s with { Viewer = defaults.Viewer });
 
@@ -529,6 +536,10 @@ public sealed record AppSettings
         delays.Count is < 1 or > ReconnectSchedule.MaxDelays ||
         delays.Any(seconds => seconds is < 1 or > ReconnectSchedule.MaxDelaySeconds);
 
+    /// <summary>True when the local program is too long or holds a control character.</summary>
+    private static bool BadLocalProgram(string? program) =>
+        program is null || program.Length > MaxLocalProgram || program.Any(char.IsControl);
+
     public static bool TryValidate(AppSettings settings, out string error)
     {
         ArgumentNullException.ThrowIfNull(settings);
@@ -613,6 +624,12 @@ public sealed record AppSettings
         if (KeyProblem(settings.Keys) is { } keyProblem)
         {
             error = $"keys: {keyProblem}";
+            return false;
+        }
+
+        if (BadLocalProgram(settings.LocalProgram))
+        {
+            error = $"local program must be 0–{MaxLocalProgram} characters and contain no control characters";
             return false;
         }
 
