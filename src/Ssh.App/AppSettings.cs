@@ -154,6 +154,10 @@ public sealed record AppSettings
     [JsonConverter(typeof(ColorSchemeConverter))]
     public ColorScheme ColorScheme { get; init; } = ColorScheme.Xterm;
 
+    /// <summary>The app's own background shade (PLAN.md 5); the terminal's colours are <see cref="ColorScheme"/>.</summary>
+    [JsonConverter(typeof(WindowColoursConverter))]
+    public WindowColours WindowColours { get; init; } = WindowColours.BlueGrey;
+
     /// <summary>What a bell from the remote does; a bad value reads as flash (PLAN.md 5).</summary>
     [JsonConverter(typeof(BellConverter))]
     public Bell Bell { get; init; } = Bell.Flash;
@@ -687,6 +691,15 @@ public sealed record AppSettings
                 TabFontWidth.SemiCondensed => FontStretches.SemiCondensed,
                 _ => FontStretches.Normal,
             };
+        }
+    }
+
+    /// <summary>Puts <see cref="WindowColours"/> into the palette the theme's brushes bind to. UI thread only.</summary>
+    public void ApplyWindowColours()
+    {
+        if (Application.Current is not null)
+        {
+            Palette.Current.Apply(WindowColours);
         }
     }
 }

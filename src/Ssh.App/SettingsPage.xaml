@@ -142,6 +142,15 @@
                                 </ComboBox>
                             </DockPanel>
                             <DockPanel Style="{StaticResource FormRow}">
+                                <TextBlock Text="window colours" Style="{StaticResource FormLabel}" />
+                                <ComboBox x:Name="WindowColoursCombo"
+                                          Width="{StaticResource ChoiceWidth}"
+                                          HorizontalAlignment="Left"
+                                          ToolTip="the app's own background; the terminal has its own colours below"
+                                          automation:AutomationProperties.Name="Window colours"
+                                          automation:AutomationProperties.AutomationId="WindowColoursCombo" />
+                            </DockPanel>
+                            <DockPanel Style="{StaticResource FormRow}">
                                 <TextBlock Text="colours" Style="{StaticResource FormLabel}" />
                                 <ComboBox x:Name="ColorSchemeCombo"
                                           Width="{StaticResource ChoiceWidth}"

@@ -7124,11 +7124,38 @@ public sealed partial class AcceptanceTests
             "the menu is painted");
         string Pixel(int x, int y) => pixels[(y * width) + x];
         Assert.AreEqual("#3B4457", Pixel(width / 2, 0), "the menu edge is BtnLine");
-        Assert.AreEqual("#1B1E24", Pixel(width / 2, 2), "the menu band is Panel");
+        Assert.AreEqual("#141922", Pixel(width / 2, 2), "the menu band is Panel");
         AutomationElement menuRoot = AutomationElement.FromHandle(menu);
         Assert.AreEqual((int)Math.Round(menuRoot.Current.BoundingRectangle.Width), width, "no shadow margin");
         await app.EscapeAsync();
         await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "Escape closes the row menu");
+
+        // The window colours setting repaints with no restart (PLAN.md 5): a
+        // menu opened after Apply has the new shade's Panel.
+        await app.OpenSettingsAsync();
+        await AppDriver.WaitAsync(() => app.IsShown("WindowColoursCombo"), Short, "the appearance page");
+        app.SelectCombo("WindowColoursCombo", "dark blue");
+        app.Invoke("ApplySettingsButton");
+        await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "saved", Short, "saved");
+        using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SettingsPath)))
+        {
+            Assert.AreEqual("darkBlue", document.RootElement.GetProperty("windowColours").GetString(), "the shade is saved");
+        }
+
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(() => !app.IsShown("WindowColoursCombo"), Short, "Settings closed");
+        await app.ShowDrawerAsync();
+        before = app.TopLevelWindows();
+        await app.OpenContextMenuAsync(app.DrawerSessionRow("a")!);
+        _ = await app.WaitMenuItemAsync("Edit", Short);
+        menu = await NewWindowAsync(app, before, "the row menu again");
+        (width, _, pixels) = await PixelsAsync(
+            () => AppDriver.WindowPixels(menu),
+            shot => shot.Pixels[shot.Width / 2] == "#3B4457",
+            "the menu is painted again");
+        Assert.AreEqual("#0D1219", Pixel(width / 2, 2), "the menu band is dark blue's Panel, with no restart");
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "Escape closes the row menu again");
 
         await app.OpenSavedAsync("a");
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "a tab for its menu");

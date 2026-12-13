@@ -84,9 +84,9 @@ colours never leave that surface.)
 
 | Token | Hex | Role |
 |---|---|---|
-| `Bg` | `#14161A` | the window behind everything, a modal dialog's background |
-| `Panel` | `#1B1E24` | raised surfaces: headers, cards, side panels, sheets, menus, popups, tooltips, a dialog's frame |
-| `Line` | `#2B303A` | every 1 px border and divider: a header's edge, cards, rows, a panel's edge, a table header |
+| `Bg` | `#0F131A` | the window behind everything, a modal dialog's background |
+| `Panel` | `#141922` | raised surfaces: headers, cards, side panels, sheets, menus, popups, tooltips, a dialog's frame |
+| `Line` | `#262D3A` | every 1 px border and divider: a header's edge, cards, rows, a panel's edge, a table header |
 | `Fg` | `#D7DBE3` | body text, field text, sentences, table rows |
 | `Dim` | `#8A93A3` | labels, notes, hints, status text, table headers, inactive tabs, metadata |
 | `Bright` | `#FFFFFF` | form and dialog titles, a brand, an active tab's text, button text, the check mark |
@@ -99,8 +99,11 @@ colours never leave that surface.)
 | `FieldLine` | `#626B7D` | an unfocused input, combo or checkbox border |
 | `RowHover` | `#1E2229` | a hovered table, list or tree row, a hovered tab, a brand under the pointer |
 | `RowSel` | `#263043` | a selected row or combo item, a drag ghost, a drop target |
+| `Bar` | `#202836` | a group header's fill in a list or tree |
 | `Thumb` | `#3A414E` | a scrollbar thumb |
 | `ThumbHover` | `#4D5667` | a hovered or dragged scrollbar thumb |
+
+`Bg`, `Panel`, `Line` and `Bar` come in three shades the user picks; the table shows the default. Every other token is the same in all three.
 
 ### Semantic
 
@@ -138,15 +141,15 @@ WCAG ratios, computed from the palette (not estimated):
 
 | Pair | Ratio |
 |---|---|
-| `Fg` on `Bg` | 13.05:1 |
-| `Fg` on `Panel` | 12.03:1 |
+| `Fg` on `Bg` | 13.94:1 |
+| `Fg` on `Panel` | 13.54:1 |
 | `Fg` on `Input` | 13.62:1 |
-| `Dim` on `Bg` | 5.85:1 |
-| `Dim` on `Panel` | 5.39:1 |
-| `Acc` on `Bg` | 7.50:1 |
-| `Ok` on `Bg` | 8.18:1 |
-| `Warn` on `Bg` | 9.31:1 |
-| `Bad` on `Bg` | 6.06:1 |
+| `Dim` on `Bg` | 6.25:1 |
+| `Dim` on `Panel` | 6.07:1 |
+| `Acc` on `Bg` | 8.01:1 |
+| `Ok` on `Bg` | 8.73:1 |
+| `Warn` on `Bg` | 9.94:1 |
+| `Bad` on `Bg` | 6.47:1 |
 | `Bright` on `BtnBg` | 13.03:1 |
 | `Fg` on `RowSel` | 9.54:1 |
 | `Dim` on `RowSel` | 4.28:1 |

@@ -5,9 +5,11 @@
                     xmlns:sys="clr-namespace:System;assembly=System.Runtime">
 
     <!-- ===================== 3.1 core palette ===================== -->
-    <SolidColorBrush x:Key="Bg" Color="#14161A" />
-    <SolidColorBrush x:Key="Panel" Color="#1B1E24" />
-    <SolidColorBrush x:Key="Line" Color="#2B303A" />
+    <!-- Bound, not literal: a bound brush is never frozen, so the window
+         colours setting repaints every user at once (Palette.cs, PLAN.md 5). -->
+    <SolidColorBrush x:Key="Bg" Color="{Binding Bg, Source={x:Static local:Palette.Current}}" />
+    <SolidColorBrush x:Key="Panel" Color="{Binding Panel, Source={x:Static local:Palette.Current}}" />
+    <SolidColorBrush x:Key="Line" Color="{Binding Line, Source={x:Static local:Palette.Current}}" />
     <SolidColorBrush x:Key="Fg" Color="#D7DBE3" />
     <SolidColorBrush x:Key="Dim" Color="#8A93A3" />
     <SolidColorBrush x:Key="Bright" Color="#FFFFFF" />
@@ -20,6 +22,7 @@
     <SolidColorBrush x:Key="FieldLine" Color="#626B7D" />
     <SolidColorBrush x:Key="RowHover" Color="#1E2229" />
     <SolidColorBrush x:Key="RowSel" Color="#263043" />
+    <SolidColorBrush x:Key="Bar" Color="{Binding Bar, Source={x:Static local:Palette.Current}}" />
     <SolidColorBrush x:Key="Thumb" Color="#3A414E" />
     <SolidColorBrush x:Key="ThumbHover" Color="#4D5667" />
     <SolidColorBrush x:Key="MarkBg" Color="#3D3A1E" />
