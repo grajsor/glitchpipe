@@ -868,8 +868,9 @@ glyphs; the status line reads `<name> · <size> · 37 % · cp437 · wrap off`.
 
 The five colour names are `red`, `amber`, `green`, `blue`, `violet`
 (`Violet #B58CFF`); a saved session's colour is a 2 × 14 vertical mark, 6 px before
-everything else in its tab pill and 6 px after the name in its drawer row,
-and a folder's colour is the same mark on its row. Settings → **Commands** (the seventh page) holds
+everything else in its tab pill and last in its drawer row, after the `⚡`,
+and a folder's colour is the same mark last on its row, after the count, so
+every mark in the drawer is in one column at the rows' right edge. Settings → **Commands** (the seventh page) holds
 the app's `commands` box; the form's Advanced area has the session's own
 `SAVED COMMANDS` box. The import notice reads `<N> sessions found in
 <source> · import them?` with one `Import…` action.

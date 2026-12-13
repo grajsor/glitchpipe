@@ -451,7 +451,9 @@
                                                TextTrimming="CharacterEllipsis"
                                                VerticalAlignment="Center"
                                                ToolTip="{Binding Session.Target}" />
-                                    <TextBlock Grid.Column="1"
+                                    <!-- Last in the row, as on a folder header: every colour
+                                         mark is in one column at the right edge. -->
+                                    <TextBlock Grid.Column="2"
                                                Width="2"
                                                Height="14"
                                                Margin="6,0,0,0"
@@ -460,7 +462,7 @@
                                                Visibility="{Binding HasColour, Converter={StaticResource BoolToVis}}"
                                                automation:AutomationProperties.Name="{Binding Colour}"
                                                automation:AutomationProperties.AutomationId="DrawerRowColour" />
-                                    <TextBlock Grid.Column="2"
+                                    <TextBlock Grid.Column="1"
                                                Text="{Binding Session.StartupMark}"
                                                Foreground="{StaticResource Warn}"
                                                Margin="6,0,0,0"
@@ -502,7 +504,7 @@
                                                  automation:AutomationProperties.Name="Folder name"
                                                  automation:AutomationProperties.AutomationId="DrawerFolderRenameField" />
                                     </Grid>
-                                    <TextBlock Grid.Column="2"
+                                    <TextBlock Grid.Column="3"
                                                Width="2"
                                                Height="14"
                                                Margin="6,0,0,0"
@@ -511,7 +513,7 @@
                                                Visibility="{Binding HasFolderColour, Converter={StaticResource BoolToVis}}"
                                                automation:AutomationProperties.Name="{Binding FolderColour}"
                                                automation:AutomationProperties.AutomationId="DrawerFolderColour" />
-                                    <TextBlock Grid.Column="3"
+                                    <TextBlock Grid.Column="2"
                                                Text="{Binding Count}"
                                                FontSize="11"
                                                Foreground="{StaticResource Dim}"
