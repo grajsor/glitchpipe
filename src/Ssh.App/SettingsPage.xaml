@@ -604,8 +604,12 @@
                                                 <RowDefinition Height="Auto" />
                                             </Grid.RowDefinitions>
                                             <Grid Grid.Row="0">
+                                                <!-- As tall as its sessions: one row high when empty, at
+                                                     most ten rows (2 + 10 × 28), then it scrolls. -->
                                                 <ListBox x:Name="StartupList"
-                                                         Height="168"
+                                                         MinHeight="30"
+                                                         MaxHeight="282"
+                                                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                                          Background="{StaticResource Bg}"
                                                          BorderBrush="{StaticResource Line}"
                                                          BorderThickness="1"
@@ -647,10 +651,15 @@
                                                         </Style>
                                                     </ListBox.ItemContainerStyle>
                                                 </ListBox>
+                                                <!-- Inside the box where a row's name would be; a long
+                                                     reason (a sessions file that does not load) wraps and
+                                                     the box grows with it. -->
                                                 <TextBlock x:Name="StartupEmpty"
                                                            Style="{StaticResource FieldHint}"
-                                                           HorizontalAlignment="Center"
+                                                           Margin="10,7,10,7"
+                                                           HorizontalAlignment="Left"
                                                            VerticalAlignment="Center"
+                                                           TextWrapping="Wrap"
                                                            Text="no session connects at startup"
                                                            automation:AutomationProperties.AutomationId="StartupEmpty" />
                                             </Grid>
@@ -715,12 +724,14 @@
                                VerticalAlignment="Top"
                                Height="{Binding ActualHeight, ElementName=FormPages}"
                                Visibility="Hidden">
-                        <!-- The note, the examples and the box are one card that
-                             fills the page's height (the dialog keeps one size). -->
+                        <!-- The note, the examples and the box are one card, as tall
+                             as its content: the box grows with its lines up to the
+                             page's height (the dialog keeps one size), then scrolls. -->
                         <HeaderedContentControl Style="{StaticResource SectionCard}"
                                                 Header="commands"
                                                 Width="{StaticResource FormGridWidth}"
                                                 HorizontalAlignment="Left"
+                                                VerticalAlignment="Top"
                                                 Margin="0,0,0,12">
                             <DockPanel>
                                 <!-- What the box is for, above it: nothing on this page
@@ -757,7 +768,7 @@
                                              Grid.Column="1"
                                              Width="{StaticResource SectionValueWidth}"
                                              HorizontalAlignment="Left"
-                                             VerticalAlignment="Stretch"
+                                             VerticalAlignment="Top"
                                              VerticalContentAlignment="Stretch"
                                              AcceptsReturn="True"
                                              TextWrapping="NoWrap"

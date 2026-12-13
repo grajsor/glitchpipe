@@ -561,10 +561,14 @@ field at `ChoiceWidth`, `seconds; the last repeats` 8 px after it) and
 `give up after` (`NumberWidth`, `minutes, 0 for never`), both greyed while the
 switch is off — `wake`, `agent forwarding`), Files (one card: the editor, then
 the viewer), Startup (`connect at startup`: the `order` list in the drawer's
-row look with Up, Down and Remove under it, then the `add` row, then
+row look, as tall as its sessions — one 28 px row high when empty, with
+`no session connects at startup` (or why the sessions file does not load,
+wrapped) where a name would be, at most ten rows, then it scrolls — with Up,
+Down and Remove under it, then the `add` row, then
 `reopen the tabs from last time` as a `FormCheck`), Keyboard and Commands
-(`commands`: the note, the examples and the box, one card as tall as the
-page).
+(`commands`: the note, the examples and the box; the box is as tall as its
+lines, one line when empty, and grows up to the page's height, then scrolls;
+the card ends under it).
 
 The Keyboard page is on the form grid like every page, but as tall as the
 tallest other page, so the dialog keeps its size: its list scrolls inside it,
