@@ -263,8 +263,9 @@ The largest radius in the system is 6. No 12–16 px “friendly” cards.
 - Focus: **1 px `Acc`** on the control's own border; never a glow.
 - Busy: a **2 px** `Acc` line at the top of the surface that is busy; never a
   spinner.
-- There is no elevation system. A card is a slightly lighter surface with a
-  1 px border; a popup is `Panel` with a `BtnLine` border; no shadows.
+- There is no elevation system. A card is a surface one step lighter or darker
+  than what it sits on, with a 1 px border; a popup is `Panel` with a `BtnLine`
+  border; no shadows.
 
 ### The modal dialog
 
@@ -402,7 +403,8 @@ centred.
 
 ### Cards
 
-`Panel` fill, 1 px `Line` border, radius 6, no shadow. Do not nest cards; use
+`Panel` fill, 1 px `Line` border, radius 6, no shadow. A card on a `Panel`
+surface (a group of rows in a side panel) takes `Bg` as its fill. Do not nest cards; use
 section headings and dividers inside one. A card shown inside a dialog drops
 its own frame and takes the dialog's value edge.
 

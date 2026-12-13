@@ -346,7 +346,6 @@
                          automation:AutomationProperties.AutomationId="DrawerTree">
                     <ListBox.ItemContainerStyle>
                         <Style TargetType="ListBoxItem">
-                            <Setter Property="Height" Value="28" />
                             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
                             <Setter Property="Padding" Value="0" />
                             <Setter Property="Background" Value="Transparent" />
@@ -356,14 +355,54 @@
                             <Setter Property="Template">
                                 <Setter.Value>
                                     <ControlTemplate TargetType="ListBoxItem">
-                                        <Border x:Name="Row"
-                                                Background="{TemplateBinding Background}"
-                                                BorderBrush="Transparent"
-                                                BorderThickness="1"
-                                                CornerRadius="4">
-                                            <ContentPresenter />
+                                        <!-- Gap: see-through but hit-testable, so the space between
+                                             bars and cards still belongs to a row for the drag. -->
+                                        <Border x:Name="Gap" Background="Transparent" Padding="0">
+                                            <!-- Card: this row's piece of its card's frame. -->
+                                            <Border x:Name="Card"
+                                                    Background="{StaticResource Bg}"
+                                                    BorderBrush="{StaticResource Line}"
+                                                    BorderThickness="1,1,1,0"
+                                                    CornerRadius="0">
+                                                <Border x:Name="Row"
+                                                        Height="27"
+                                                        Background="{TemplateBinding Background}"
+                                                        BorderBrush="Transparent"
+                                                        BorderThickness="1"
+                                                        CornerRadius="0">
+                                                    <ContentPresenter />
+                                                </Border>
+                                            </Border>
                                         </Border>
                                         <ControlTemplate.Triggers>
+                                            <DataTrigger Binding="{Binding CardFirst}" Value="True">
+                                                <Setter TargetName="Gap" Property="Padding" Value="0,2,0,0" />
+                                                <Setter TargetName="Card" Property="CornerRadius" Value="6,6,0,0" />
+                                                <Setter TargetName="Row" Property="CornerRadius" Value="5,5,0,0" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding CardLast}" Value="True">
+                                                <Setter TargetName="Gap" Property="Padding" Value="0,0,0,2" />
+                                                <Setter TargetName="Card" Property="BorderThickness" Value="1" />
+                                                <Setter TargetName="Card" Property="CornerRadius" Value="0,0,6,6" />
+                                                <Setter TargetName="Row" Property="CornerRadius" Value="0,0,5,5" />
+                                            </DataTrigger>
+                                            <MultiDataTrigger>
+                                                <MultiDataTrigger.Conditions>
+                                                    <Condition Binding="{Binding CardFirst}" Value="True" />
+                                                    <Condition Binding="{Binding CardLast}" Value="True" />
+                                                </MultiDataTrigger.Conditions>
+                                                <Setter TargetName="Gap" Property="Padding" Value="0,2,0,2" />
+                                                <Setter TargetName="Card" Property="CornerRadius" Value="6" />
+                                                <Setter TargetName="Row" Property="CornerRadius" Value="5" />
+                                            </MultiDataTrigger>
+                                            <!-- A folder header: no card, a 28 px bar with a gap above and below. -->
+                                            <DataTrigger Binding="{Binding Kind}" Value="{x:Static local:SessionTreeRowKind.Folder}">
+                                                <Setter TargetName="Gap" Property="Padding" Value="0,2,0,2" />
+                                                <Setter TargetName="Card" Property="Background" Value="Transparent" />
+                                                <Setter TargetName="Card" Property="BorderThickness" Value="0" />
+                                                <Setter TargetName="Row" Property="Height" Value="28" />
+                                                <Setter TargetName="Row" Property="CornerRadius" Value="6" />
+                                            </DataTrigger>
                                             <Trigger Property="IsMouseOver" Value="True">
                                                 <Setter TargetName="Row" Property="Background" Value="{StaticResource RowHover}" />
                                             </Trigger>
@@ -386,6 +425,7 @@
                             <Style.Triggers>
                                 <DataTrigger Binding="{Binding Kind}" Value="{x:Static local:SessionTreeRowKind.Folder}">
                                     <Setter Property="ContextMenu" Value="{StaticResource DrawerFolderMenu}" />
+                                    <Setter Property="Background" Value="{StaticResource Bar}" />
                                 </DataTrigger>
                             </Style.Triggers>
                         </Style>

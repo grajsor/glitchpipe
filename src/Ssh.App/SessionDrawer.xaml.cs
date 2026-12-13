@@ -204,7 +204,7 @@ public partial class SessionDrawer : UserControl
             : Visibility.Collapsed;
         RefreshLocalTip();
         ShowLayouts();
-        _rows = [.. SessionTree.Build(_sessions, _store.Folders, filter, _collapsed)
+        _rows = [.. SessionTree.WithCards(SessionTree.Build(_sessions, _store.Folders, filter, _collapsed))
             .Select(row => row.Kind == SessionTreeRowKind.Session && row.Session is { } session
                 ? row with { Colour = _store.ColourOf(session) }
                 : row.Kind == SessionTreeRowKind.Folder && _store.FolderColours.TryGetValue(row.Folder, out string? folderColour)

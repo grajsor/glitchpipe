@@ -39,7 +39,7 @@ terminal window (WPF cannot, so a card is a popup of its own).
 
 | Token | What uses it |
 |---|---|
-| `Bg` | the window behind everything, the modal dialog's background |
+| `Bg` | the window behind everything, the modal dialog's background, a card of sessions in the drawer |
 | `Panel` | the header, cards, the drawer, the sheets, menus, tooltips, the dialog frame, popups |
 | `Line` | every 1 px border and divider: the header's bottom, cards, rows, the drawer's edge, the table header |
 | `Fg` | body text, field text, forward sentences, table rows |
@@ -595,9 +595,12 @@ Catalogue: `07-drawer.png`.
   `Line` on its right edge; it slides in over 150 ms (at once with animations
   off) and puts the keyboard in its filter.
 - `saved sessions` is a `SectionHeading` at margin `14,12,14,8`; the filter is a
-  full-width text box at `14,0,14,10`; rows are 28 px, a session in a folder
-  sitting 16 px further in (26 vs 10); hover `RowHover`, selected `RowSel`; a
-  folder header shows a chevron, its name and a count; `⚡` marks a session that
+  full-width text box at `14,0,14,10`; a folder header is a 28 px `Bar` strip,
+  radius 6, with a chevron, its name and a count; the sessions shown under it
+  are one card (`Bg` fill, 1 px `Line` frame, radius 6, a 1 px `Line` between
+  rows), and so are the sessions without a folder; a row's content is 28 px, a
+  session in a folder sitting 16 px further in (26 vs 10); 4 px between a bar and
+  a card; hover `RowHover`, selected `RowSel`; `⚡` marks a session that
   connects at startup.
 - The footer is two rows at the 14 px edges, every button `Button.Small` and
   one height: `New Session` and `New Folder` on the first; `Import…` and

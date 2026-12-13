@@ -1398,7 +1398,7 @@ HelpText, where a test's timeout names it.
   folder first, then the folders in the file's order; a folder header has a
   chevron, its name and the sessions' count; `⚡` marks a session that connects
   at startup. The rows keep `sessions.json`'s order: nothing sorts them
-  automatically. Rows are 28 px, `RowHover`, the selected row `RowSel`;
+  automatically. A folder header is a filled bar and the sessions shown under it are one bordered card, as are the sessions without a folder; a row's content is 28 px, `RowHover`, the selected row `RowSel`;
   collapse state lives only in this window. Empty: `no saved sessions yet ·
   New Session or Import…`.
 - **The filter:** case-insensitive words, each matching name, folder, host or
