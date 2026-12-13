@@ -52,9 +52,30 @@ public partial class App : Application, IDisposable
         }
     }
 
+    /// <summary>The thread pool's minimum worker threads (PLAN.md 3.6).</summary>
+    internal const int MinWorkerThreads = 64;
+
+    /// <summary>
+    /// Lets many connections start at once (PLAN.md 3.6). An SSH connect blocks
+    /// a pool thread and each connection needs more for its reads; past the
+    /// default minimum (one per core) .NET adds threads only slowly, so ten
+    /// startup sessions took 2.7 s where one takes 0.4 s (0.8 s with this,
+    /// measured on the build VM, 2026-12-13). Threads are still made only when
+    /// needed; the minimum only removes the wait before each new one.
+    /// </summary>
+    private static void RaiseThreadPoolMinimum()
+    {
+        ThreadPool.GetMinThreads(out int workers, out int completionPorts);
+        if (workers < MinWorkerThreads)
+        {
+            _ = ThreadPool.SetMinThreads(MinWorkerThreads, completionPorts);
+        }
+    }
+
     protected override void OnStartup(StartupEventArgs e)
     {
         StartupTrace.Mark("on-startup");
+        RaiseThreadPoolMinimum();
         base.OnStartup(e);
 
         // The handlers go in before anything else that could fault, so a fault

@@ -503,7 +503,13 @@ selected
 while its native terminal is prepared (a terminal created while its tab is in
 the background never gets WPF's `Loaded`), then the **right-most** tab is
 selected and all connections start concurrently, so a slow host does not hold
-the others. The right-most tab is active and has the keyboard whether or not
+the others. The app raises .NET's thread-pool minimum to 64 worker threads at
+start: an SSH connect blocks a pool thread, and with the default minimum (one
+per core) ten startup sessions took 2.7 s to connect where one takes 0.4 s;
+with it, 0.8 s (build VM, 8 cores, 2026-12-13). Connections start only after
+every terminal is prepared and the layout is restored, so each shell opens at
+its final size; starting each one as soon as its own terminal is ready was
+measured and dropped (the first tab would gain about 1.1 s, the last nothing). The right-most tab is active and has the keyboard whether or not
 it is asking; a tab on its left that is waiting for an answer says `asks` on
 its pill until it is shown.
 Command-line targets are opened the same way, but their first tab is selected. A background terminal created
