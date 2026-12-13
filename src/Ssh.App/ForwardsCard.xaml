@@ -111,13 +111,14 @@
                 </ListBox.ItemTemplate>
             </ListBox>
 
-            <Border Grid.Row="2"
-                    BorderBrush="{StaticResource Line}"
-                    BorderThickness="0,1,0,0"
-                    Margin="0,10,0,0"
-                    Padding="0,10,0,0">
+            <!-- The add part is a section card (DESIGNGUIDE, Cards): on the dialog's
+                 Panel when the editor drops its frame, inside the live card's
+                 Panel otherwise. -->
+            <HeaderedContentControl Grid.Row="2"
+                                    Style="{StaticResource SectionCard}"
+                                    Header="add"
+                                    Margin="0,10,0,0">
                 <StackPanel>
-                    <TextBlock Text="ADD" Style="{StaticResource SectionHeading}" />
                     <Grid Margin="0,3">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="{StaticResource LabelColumnWidth}" />
@@ -197,7 +198,7 @@
                                automation:AutomationProperties.AutomationId="ForwardError"
                                automation:AutomationProperties.LiveSetting="Polite" />
                 </StackPanel>
-            </Border>
+            </HeaderedContentControl>
 
             <Grid Grid.Row="3" Margin="0,8,0,0">
                 <Grid.ColumnDefinitions>
