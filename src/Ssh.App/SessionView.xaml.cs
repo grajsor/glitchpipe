@@ -157,6 +157,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private readonly ObservableCollection<string> _keys = [];
     private readonly ObservableCollection<SavedSession> _savedSessions = [];
     private readonly SavedSessionStore _savedStore = new();
+
+    /// <summary>The load this tab's lists show: an unchanged file does not refill them.</summary>
+    private SavedSessionLoadResult? _shownSaved;
     private bool _savedReadOnly;
     private string _savedError = string.Empty;
 
@@ -711,7 +714,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         RecordChanged?.Invoke();
         _forwardsBaseline = text;
         _forwardsBaselineSet = true;
-        _savedStore.Load();
+        _ = _savedStore.LoadIfChanged();
         RaiseForwardsChanged();
         return null;
     }
@@ -2254,13 +2257,19 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private void LoadSavedSessions()
     {
         SavedSessionLoadResult result = _savedStore.LoadIfChanged();
-        _savedSessions.Clear();
-        foreach (SavedSession session in result.Sessions
-                     .OrderBy(session => session.Folder.Length == 0 ? 0 : 1)
-                     .ThenBy(session => session.Folder, StringComparer.OrdinalIgnoreCase)
-                     .ThenBy(session => session.Name, StringComparer.OrdinalIgnoreCase))
+        if (!ReferenceEquals(result, _shownSaved))
         {
-            _savedSessions.Add(session);
+            // The cache hands back the same result while the file is unchanged:
+            // then the list already shows it (2,000 sessions cost about 40 ms to refill).
+            _shownSaved = result;
+            _savedSessions.Clear();
+            foreach (SavedSession session in result.Sessions
+                         .OrderBy(session => session.Folder.Length == 0 ? 0 : 1)
+                         .ThenBy(session => session.Folder, StringComparer.OrdinalIgnoreCase)
+                         .ThenBy(session => session.Name, StringComparer.OrdinalIgnoreCase))
+            {
+                _savedSessions.Add(session);
+            }
         }
 
         _savedReadOnly = result.Error is not null;
@@ -2964,7 +2973,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         LoadSavedSessions(); // the page or another tab may have changed the file
         // The file's own order is the drawer's order; _savedSessions is sorted
         // for the form's lists (PLAN.md 4.2).
-        var sessions = _savedStore.Load().Sessions.ToList();
+        var sessions = _savedStore.LoadIfChanged().Sessions.ToList();
         (IReadOnlyList<SavedSession> ordered, int startupOrder) =
             SavedSessionStore.StartupForForm(sessions, originalName, session.Startup);
         sessions = [.. ordered];

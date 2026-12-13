@@ -1052,22 +1052,86 @@ public sealed class SavedSessionStore
     /// </summary>
     public SavedSessionLoadResult LoadIfChanged()
     {
-        FileStamp stamp = Stamp();
-        if (_cachedResult is not null && stamp == _cachedStamp)
+        lock (_readLock)
         {
-            return _cachedResult;
+            FileStamp stamp = Stamp();
+            if (_cachedResult is not null && stamp == _cachedStamp)
+            {
+                return _cachedResult;
+            }
+
+            if (SharedParse(stamp) is { } shared)
+            {
+                Adopt(shared, stamp);
+                return shared;
+            }
+
+            return LoadAndCache(stamp);
+        }
+    }
+
+    /// <summary>
+    /// The shared store's parse of the file as it is now (<paramref name="stamp"/>),
+    /// read once for every store of that file: the drawer, each tab and the sheets
+    /// keep their own store, so each save still refuses a file that changed since
+    /// that store read it, but they do not parse it each (PLAN.md 4.1). Null for
+    /// the shared store itself, or when the file moved on while it was read.
+    /// </summary>
+    private SavedSessionLoadResult? SharedParse(FileStamp stamp)
+    {
+        SavedSessionStore shared = SharedFor(FilePath);
+        if (ReferenceEquals(shared, this))
+        {
+            return null;
         }
 
-        SavedSessionLoadResult result = Load();
-        // The stamp the read was taken under: a save that landed while it read
-        // then shows as a change next time instead of being hidden (V19).
+        SavedSessionLoadResult result = shared.Read();
+        lock (shared._readLock)
+        {
+            return result.Error is null && ReferenceEquals(result, shared._cachedResult) && shared._cachedStamp == stamp ? result : null;
+        }
+    }
+
+    /// <summary>Takes a parse of the file at <paramref name="stamp"/> as this store's own load.</summary>
+    private void Adopt(SavedSessionLoadResult result, FileStamp stamp)
+    {
+        _loaded = stamp;
+        _loadedVersion = result.Version;
+        _loadError = null;
+        _folders = result.Folders;
+        _folderColours = new Dictionary<string, string>(result.FolderColours, StringComparer.OrdinalIgnoreCase);
+        _sessions = result.Sessions;
+        _cachedResult = result;
+        _cachedStamp = stamp;
+    }
+
+    /// <summary>
+    /// Reads the file now, whatever its stamp, and keeps the result as the cache
+    /// (the drawer, every tab and the sheets share this store: PLAN.md 4.1).
+    /// </summary>
+    public SavedSessionLoadResult Load()
+    {
+        lock (_readLock)
+        {
+            return LoadAndCache(Stamp());
+        }
+    }
+
+    /// <summary>
+    /// A load kept as the cache under <paramref name="stamp"/>, the stamp the read
+    /// was taken under: a save that landed while it read then shows as a change
+    /// next time instead of being hidden (V19). A result with an error is never kept.
+    /// </summary>
+    private SavedSessionLoadResult LoadAndCache(FileStamp stamp)
+    {
+        SavedSessionLoadResult result = LoadFile();
         bool keep = result.Error is null;
         _cachedResult = keep ? result : null;
         _cachedStamp = keep ? stamp : null;
         return result;
     }
 
-    public SavedSessionLoadResult Load()
+    private SavedSessionLoadResult LoadFile()
     {
         // The stamp is taken before the read and is what this load records: a
         // save by another window between the two is then a change this window
@@ -1426,6 +1490,17 @@ public sealed class SavedSessionStore
         IReadOnlyList<string> folders,
         IReadOnlyDictionary<string, string>? colours = null)
     {
+        lock (_readLock)
+        {
+            CommitLocked(sessions, folders, colours);
+        }
+    }
+
+    private void CommitLocked(
+        IReadOnlyList<SavedSession> sessions,
+        IReadOnlyList<string> folders,
+        IReadOnlyDictionary<string, string>? colours)
+    {
         var keptColours = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach ((string folder, string colour) in colours ?? _folderColours)
         {
@@ -1453,6 +1528,30 @@ public sealed class SavedSessionStore
             _loadError = null;
             _loadedVersion = CurrentVersion;
             _loaded = Stamp();
+
+            // What was just written is the cache: the reload after a save reads
+            // nothing (every caller passes the prepared lists a load would give).
+            _cachedResult = new SavedSessionLoadResult(sessions, null, FileExists: true, CurrentVersion) { Folders = folders, FolderColours = keptColours };
+            _cachedStamp = _loaded;
+            Publish(_cachedResult, _loaded.Value);
+        }
+    }
+
+    /// <summary>
+    /// Hands a save's result to the shared store, so every other store of the
+    /// file adopts it instead of parsing what this one just wrote (PLAN.md 4.1).
+    /// </summary>
+    private void Publish(SavedSessionLoadResult written, FileStamp stamp)
+    {
+        SavedSessionStore shared = SharedFor(FilePath);
+        if (ReferenceEquals(shared, this))
+        {
+            return;
+        }
+
+        lock (shared._readLock)
+        {
+            shared.Adopt(written, stamp);
         }
     }
 
