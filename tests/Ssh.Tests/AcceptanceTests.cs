@@ -4002,6 +4002,32 @@ public sealed partial class AcceptanceTests
         Assert.IsTrue(
             message.Bottom <= apply.Top,
             $"the saved message {message} is not above the action row (Apply is {apply})");
+
+        // A short page does not scroll through the tallest page's room (PLAN.md 5;
+        // the user, 2026-12-13: at a small window Files and Commands scrolled off).
+        // Each wait is on a state that is false on the Terminal page before the switch.
+        app.Invoke("SettingsPageFiles");
+        await AppDriver.WaitAsync(
+            () => app.IsShown("EditorField") && !pattern.Current.VerticallyScrollable,
+            Short,
+            "the Files page, which does not scroll at 900 × 520");
+        app.Invoke("SettingsPageTerminal");
+        await AppDriver.WaitAsync(() => pattern.Current.VerticallyScrollable, Short, "the Terminal page scrolls again");
+
+        // Another page is shown from its top, not at the last page's offset (the
+        // user, 2026-12-13). Connections is taller than the area here too.
+        pattern.SetScrollPercent(ScrollPattern.NoScroll, 100);
+        await AppDriver.WaitAsync(() => pattern.Current.VerticalScrollPercent >= 99, Short, "Terminal scrolled to its bottom");
+        app.Invoke("SettingsPageConnections");
+        await AppDriver.WaitAsync(
+            () => app.IsShown("KeepAliveDefaultField") && pattern.Current.VerticallyScrollable && pattern.Current.VerticalScrollPercent <= 0.5,
+            Short,
+            "the Connections page, shown from its top");
+        app.Invoke("SettingsPageCommands");
+        await AppDriver.WaitAsync(
+            () => app.IsShown("SettingsCommands") && !pattern.Current.VerticallyScrollable,
+            Short,
+            "the Commands page, which does not scroll at 900 × 520");
     }
 
     [TestCategory("Release")]

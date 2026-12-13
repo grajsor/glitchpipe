@@ -113,8 +113,9 @@
                           automation:AutomationProperties.Name="Settings form"
                           automation:AutomationProperties.AutomationId="FormScroll">
                 <Grid>
-                    <!-- The form's five pages share one cell; the Keyboard page
-                         takes their height and scrolls inside it (PLAN.md 5). -->
+                    <!-- The form's five pages share one cell, one shown at a time;
+                         FitForm gives the area the tallest page's height and the
+                         Keyboard and Commands pages that height (PLAN.md 5). -->
                     <Grid x:Name="FormPages">
                         <StackPanel x:Name="PageAppearance"
                                     MaxWidth="{StaticResource FormGridWidth}"
@@ -260,7 +261,7 @@
                                     MaxWidth="{StaticResource FormGridWidth}"
                                     HorizontalAlignment="Left"
                                     Margin="0,0,0,12"
-                                    Visibility="Hidden">
+                                    Visibility="Collapsed">
                             <!-- PLAN.md 6: copy and paste, as SecureCRT. -->
                             <HeaderedContentControl Style="{StaticResource SectionCard}" Header="copy and paste">
                                 <StackPanel>
@@ -424,7 +425,7 @@
                                     MaxWidth="{StaticResource FormGridWidth}"
                                     HorizontalAlignment="Left"
                                     Margin="0,0,0,12"
-                                    Visibility="Hidden">
+                                    Visibility="Collapsed">
                             <HeaderedContentControl Style="{StaticResource SectionCard}" Header="defaults">
                                 <StackPanel>
                                     <DockPanel Style="{StaticResource FormRow}">
@@ -537,7 +538,7 @@
                                     MaxWidth="{StaticResource FormGridWidth}"
                                     HorizontalAlignment="Left"
                                     Margin="0,0,0,12"
-                                    Visibility="Hidden">
+                                    Visibility="Collapsed">
                             <HeaderedContentControl Style="{StaticResource SectionCard}">
                                 <StackPanel>
                                     <!-- PLAN.md 5, 7.1: the editor a server file opens in. -->
@@ -589,7 +590,7 @@
                                     MaxWidth="{StaticResource FormGridWidth}"
                                     HorizontalAlignment="Left"
                                     Margin="0,0,0,12"
-                                    Visibility="Hidden">
+                                    Visibility="Collapsed">
                             <HeaderedContentControl Style="{StaticResource SectionCard}" Header="connect at startup">
                                 <StackPanel>
                                     <TextBlock Style="{StaticResource FieldHint}"
@@ -722,8 +723,7 @@
                          page's values end. -->
                     <DockPanel x:Name="PageCommands"
                                VerticalAlignment="Top"
-                               Height="{Binding ActualHeight, ElementName=FormPages}"
-                               Visibility="Hidden">
+                               Visibility="Collapsed">
                         <!-- The note, the examples and the box are one card, as tall
                              as its content: the box grows with its lines up to the
                              page's height (the dialog keeps one size), then scrolls. -->
@@ -784,8 +784,7 @@
                     </DockPanel>
                     <DockPanel x:Name="PageKeyboard"
                                VerticalAlignment="Top"
-                               Height="{Binding ActualHeight, ElementName=FormPages}"
-                               Visibility="Hidden">
+                               Visibility="Collapsed">
                         <!-- Under the list, at the value edge. -->
                         <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Left" Margin="155,12,0,12">
                             <Button x:Name="KeysPutBackButton"

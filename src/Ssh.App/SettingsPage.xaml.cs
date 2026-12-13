@@ -69,9 +69,13 @@ public partial class SettingsPage : UserControl
     }
 
     /// <summary>
-    /// The form scrolls when the dialog is shorter than its content, so the
-    /// actions stay on screen at the minimum window; the dialog sets this page's
-    /// MaxHeight to its content area's (ModalDialog.UpdateHeight).
+    /// The form area is as tall as the tallest form page, or as the dialog
+    /// allows if that is less (the dialog sets this page's MaxHeight to its
+    /// content area's, ModalDialog.UpdateHeight), so the dialog keeps one size
+    /// on every page. Only the shown page is laid out (the others are
+    /// collapsed), so a page scrolls only when it is itself taller than the
+    /// area, and the actions stay on screen at the minimum window. The
+    /// Keyboard and Commands pages take the area's height and scroll inside.
     /// </summary>
     private void FitForm()
     {
@@ -83,20 +87,42 @@ public partial class SettingsPage : UserControl
         _fitting = true;
         try
         {
-            if (double.IsNaN(MaxHeight) || double.IsPositiveInfinity(MaxHeight))
-            {
-                FormScroll.MaxHeight = double.PositiveInfinity;
-                return;
-            }
-
-            double chrome = FooterBar.ActualHeight
-                + FooterBar.Margin.Top + FooterBar.Margin.Bottom;
-            FormScroll.MaxHeight = Math.Max(0, MaxHeight - chrome);
+            double room = double.IsNaN(MaxHeight) || double.IsPositiveInfinity(MaxHeight)
+                ? double.PositiveInfinity
+                : Math.Max(0, MaxHeight - FooterBar.ActualHeight - FooterBar.Margin.Top - FooterBar.Margin.Bottom);
+            double height = Math.Min(TallestFormPage(), room);
+            FormScroll.Height = height;
+            PageKeyboard.Height = height;
+            PageCommands.Height = height;
         }
         finally
         {
             _fitting = false;
         }
+    }
+
+    /// <summary>
+    /// The tallest of the five form pages as laid out now (the interface font
+    /// changes it). A collapsed page measures nothing, so each is measured
+    /// hidden: laid out, not shown.
+    /// </summary>
+    private double TallestFormPage()
+    {
+        double tallest = 0;
+        foreach (FrameworkElement page in FormPages.Children.OfType<FrameworkElement>())
+        {
+            Visibility shown = page.Visibility;
+            if (shown == Visibility.Collapsed)
+            {
+                page.Visibility = Visibility.Hidden;
+            }
+
+            page.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            tallest = Math.Max(tallest, page.DesiredSize.Height);
+            page.Visibility = shown;
+        }
+
+        return tallest;
     }
 
     private bool _fitting;
@@ -123,6 +149,8 @@ public partial class SettingsPage : UserControl
         FillForm(AppSettings.Current);
         LoadStartup();
         SelectPage(page ?? _lastPage);
+        // Again at each open: a saved interface font changes the pages' heights.
+        _ = Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, FitForm);
         // Deferred: the page is not laid out yet when the dialog opens.
         _ = Dispatcher.BeginInvoke(
             System.Windows.Threading.DispatcherPriority.Input,
@@ -140,10 +168,15 @@ public partial class SettingsPage : UserControl
         _lastPage = index;
         for (int i = 0; i < _pagePanels.Length; i++)
         {
-            // Hidden, not Collapsed: every page takes the tallest page's space,
-            // so the dialog's height (and the category list) never moves.
-            _pagePanels[i].Visibility = i == index ? Visibility.Visible : Visibility.Hidden;
+            // Collapsed: only the shown page is in the scroll extent, so a short
+            // page never scrolls; FitForm keeps the area at the tallest page's
+            // height, so the dialog's height (and the category list) never moves.
+            _pagePanels[i].Visibility = i == index ? Visibility.Visible : Visibility.Collapsed;
         }
+
+        // One scroller for every page: a page shown is shown from its top, not
+        // at the offset the last page was scrolled to.
+        FormScroll.ScrollToTop();
     }
 
     private void SelectPage(int index)
@@ -493,6 +526,8 @@ public partial class SettingsPage : UserControl
         }
 
         Saved?.Invoke(before, settings);
+        // The interface font may have changed the pages' heights.
+        _ = Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, FitForm);
 
         // The settings are applied before the sessions write, so a write that
         // fails leaves them in force and only keeps the dialog open. The

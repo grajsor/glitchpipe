@@ -1793,8 +1793,11 @@ closes, hidden; each open fills every value from the saved settings again and
 clears any message left from before, so a cancelled edit never shows. Only the
 first open builds it (2026-12-10: each open used to build a new page and
 window, about 400 ms). The dialog keeps one size, the tallest
-form page's, whichever page shows; the Keyboard page is a list as tall as
-that, which scrolls. `Ctrl+Tab` and `Ctrl+Shift+Tab` move to the
+form page's (or as tall as the window allows, if less), whichever page shows;
+a page scrolls only when it is itself taller than that, so a short page never
+scrolls through empty room (2026-12-13: in a small window every page scrolled
+the tallest page's height), and a page is shown from its top; the Keyboard page is a list as tall as that,
+which scrolls. `Ctrl+Tab` and `Ctrl+Shift+Tab` move to the
 next and previous page, wrapping; a Save with a refused value selects that
 value's page, focuses its field and shows the message.
 
