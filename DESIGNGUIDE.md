@@ -179,6 +179,7 @@ family; the stack above stays behind it.
 | Window / body / fields / table cells | 13 px | normal | `Fg` |
 | Form title, dialog title, brand | 13 px | bold | `Bright` |
 | Section heading (an eyebrow) | 12 px | normal | `Dim` |
+| A section card's name | 13 px | normal | `Fg` |
 | Tooltip, a small card's title | 12 px | normal | `Fg` / `Dim` |
 | Labels, notes, hints, status line, badges, table header, metadata | 11 px | normal | `Dim`, or the state colour |
 | Tab title | 12 px | normal | `Dim` / `Fg` / `Bright` |
@@ -191,7 +192,7 @@ There are no 16, 18, 20 or 24 px headings. If something needs emphasis, use
 
 - **Labels are lowercase:** `name`, `size`.
 - **Actions are Title Case:** `Save`, `Cancel`.
-- **Section eyebrows are uppercase:** `GENERAL`.
+- **Section eyebrows are uppercase:** `GENERAL`; a section card's name is lowercase: `general`.
 - **No exclamation marks and no emoji.** Unicode glyphs are controls: `×`
   close, `≡` the main menu, `▾` a drop-down, `+` new, `·` separators, `…` for something that opens or
   truncates.
@@ -407,6 +408,15 @@ centred.
 surface (a group of rows in a side panel) takes `Bg` as its fill. Do not nest cards; use
 section headings and dividers inside one. A card shown inside a dialog drops
 its own frame and takes the dialog's value edge.
+
+**A section card** groups a form's rows under a name: a card as above, with a
+28 px `Bar` head across its top (its corners follow the card's, radius 5
+inside the frame), a 1 px `Line` under the head, and the name in it at 13 px
+`Fg`, lowercase, 10 px in. Inside: 10 px padding at the sides, 4 px under the
+head and above the bottom, the form's rows with no line between them; 10 px
+between two section cards. The form grid sits inside the padding, so its
+value column is the form's less 22 (the frame and the padding). A card with
+no name has no head. A screen uses section cards or eyebrows, not both.
 
 ### The modal dialog
 

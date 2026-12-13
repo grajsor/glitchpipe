@@ -99,6 +99,9 @@
     <sys:Double x:Key="FormValueWidth">500</sys:Double>
     <!-- The form grid: its label column and its value column. -->
     <sys:Double x:Key="FormGridWidth">644</sys:Double>
+    <!-- The value column inside a section card: the 644 grid less the card's
+         1 px frame and 10 px padding on each side, less the 144 labels. -->
+    <sys:Double x:Key="SectionValueWidth">478</sys:Double>
     <!-- The dialog's width is FormMetrics.Width: this frame, the grid and the
          scroll bar's gutter. The Forwards card takes it in the main window so
          both modes look the same. -->
@@ -1073,6 +1076,50 @@
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="CornerRadius" Value="6" />
         <Setter Property="SnapsToDevicePixels" Value="True" />
+    </Style>
+
+    <!-- A section card (DESIGNGUIDE, Cards): a Bg card on a Panel surface, its
+         name in a 28 px Bar head with a Line under it. No Header: no head. The
+         rows inside keep the form's rows; SectionValueWidth is their value
+         column. Not a tab stop: Tab goes from field to field as before. -->
+    <Style x:Key="SectionCard" TargetType="HeaderedContentControl">
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="IsTabStop" Value="False" />
+        <Setter Property="Margin" Value="0,0,0,10" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="HeaderedContentControl">
+                    <Border Background="{StaticResource Bg}"
+                            BorderBrush="{StaticResource Line}"
+                            BorderThickness="1"
+                            CornerRadius="6"
+                            SnapsToDevicePixels="True">
+                        <DockPanel>
+                            <Border x:Name="Head"
+                                    DockPanel.Dock="Top"
+                                    Height="29"
+                                    Background="{StaticResource Bar}"
+                                    BorderBrush="{StaticResource Line}"
+                                    BorderThickness="0,0,0,1"
+                                    CornerRadius="5,5,0,0">
+                                <TextBlock Text="{Binding Header, RelativeSource={RelativeSource TemplatedParent}}"
+                                           Foreground="{StaticResource Fg}"
+                                           FontSize="13"
+                                           Margin="10,0"
+                                           VerticalAlignment="Center"
+                                           TextTrimming="CharacterEllipsis" />
+                            </Border>
+                            <ContentPresenter Margin="10,4,10,4" />
+                        </DockPanel>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="Header" Value="{x:Null}">
+                            <Setter TargetName="Head" Property="Visibility" Value="Collapsed" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
     </Style>
 
     <!-- One quiet Dim sentence inside the terminal well, before a connect. -->
