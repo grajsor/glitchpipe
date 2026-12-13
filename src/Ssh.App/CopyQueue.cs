@@ -1321,6 +1321,24 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
                     Report(entry.Name, toFolder, done, total, work, fileWatch);
                     source.MaxReadAhead = Math.Max(2, _pace.Limit / ReadBlock);
                 }
+
+                if (!_stopped)
+                {
+                    // Stamped on the open file, after the last byte is flushed:
+                    // by path it is an open, a set and a close of its own, about
+                    // 23 ms a file on a share over VPN (PLAN.md 7.1, 2026-12-13).
+                    try
+                    {
+                        await partStream.FlushAsync(CancellationToken.None).ConfigureAwait(false);
+                        File.SetLastWriteTimeUtc(partStream.SafeFileHandle, entry.Changed);
+                    }
+                    catch
+                    {
+                        partStream.Dispose();
+                        DeleteLocal(part);
+                        throw;
+                    }
+                }
             }
         }
 
@@ -1347,7 +1365,6 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
 
         try
         {
-            File.SetLastWriteTimeUtc(part, entry.Changed);
             if (Directory.Exists(destination) || (!overwriteThis && File.Exists(destination)))
             {
                 DeleteLocal(part);
