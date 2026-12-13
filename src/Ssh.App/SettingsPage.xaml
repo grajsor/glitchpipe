@@ -24,63 +24,87 @@
                 <ColumnDefinition Width="12" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
-            <ListBox x:Name="SettingsCategories"
-                     Grid.Column="0"
-                     VerticalAlignment="Top"
-                     Background="Transparent"
-                     BorderThickness="0"
-                     SelectionChanged="SettingsCategories_SelectionChanged"
-                     automation:AutomationProperties.Name="Settings categories"
-                     automation:AutomationProperties.AutomationId="SettingsCategories">
-                <ListBox.ItemContainerStyle>
-                    <Style TargetType="ListBoxItem">
-                        <Setter Property="Height" Value="28" />
-                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                        <Setter Property="Padding" Value="0" />
-                        <Setter Property="Background" Value="Transparent" />
-                        <Setter Property="Foreground" Value="{StaticResource Fg}" />
-                        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-                        <Setter Property="Template">
-                            <Setter.Value>
-                                <ControlTemplate TargetType="ListBoxItem">
-                                    <Border x:Name="Row"
-                                            Background="{TemplateBinding Background}"
-                                            BorderBrush="Transparent"
-                                            BorderThickness="1"
-                                            CornerRadius="4">
-                                        <ContentPresenter Margin="8,0" VerticalAlignment="Center" />
-                                    </Border>
-                                    <ControlTemplate.Triggers>
-                                        <Trigger Property="IsMouseOver" Value="True">
-                                            <Setter TargetName="Row" Property="Background" Value="{StaticResource RowHover}" />
-                                        </Trigger>
-                                        <Trigger Property="IsSelected" Value="True">
-                                            <Setter TargetName="Row" Property="Background" Value="{StaticResource RowSel}" />
-                                        </Trigger>
-                                        <Trigger Property="IsKeyboardFocused" Value="True">
-                                            <Setter TargetName="Row" Property="BorderBrush" Value="{StaticResource Acc}" />
-                                        </Trigger>
-                                    </ControlTemplate.Triggers>
-                                </ControlTemplate>
-                            </Setter.Value>
-                        </Setter>
-                    </Style>
-                </ListBox.ItemContainerStyle>
-                <ListBoxItem Content="Appearance"
-                             automation:AutomationProperties.AutomationId="SettingsPageAppearance" />
-                <ListBoxItem Content="Terminal"
-                             automation:AutomationProperties.AutomationId="SettingsPageTerminal" />
-                <ListBoxItem Content="Connections"
-                             automation:AutomationProperties.AutomationId="SettingsPageConnections" />
-                <ListBoxItem Content="Files"
-                             automation:AutomationProperties.AutomationId="SettingsPageFiles" />
-                <ListBoxItem Content="Startup"
-                             automation:AutomationProperties.AutomationId="SettingsPageStartup" />
-                <ListBoxItem Content="Keyboard"
-                             automation:AutomationProperties.AutomationId="SettingsPageKeyboard" />
-                <ListBoxItem Content="Commands"
-                             automation:AutomationProperties.AutomationId="SettingsPageCommands" />
-            </ListBox>
+            <!-- The drawer's edge: a 1 px Line down the column's right side,
+                 the card 12 px before it (SCREENS 7.5). -->
+            <Border Grid.Column="0"
+                    BorderBrush="{StaticResource Line}"
+                    BorderThickness="0,0,1,0"
+                    Padding="0,0,12,0">
+                <ListBox x:Name="SettingsCategories"
+                         VerticalAlignment="Top"
+                         Background="Transparent"
+                         BorderThickness="0"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                         SelectionChanged="SettingsCategories_SelectionChanged"
+                         automation:AutomationProperties.Name="Settings categories"
+                         automation:AutomationProperties.AutomationId="SettingsCategories">
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem">
+                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                            <Setter Property="Padding" Value="0" />
+                            <Setter Property="Background" Value="Transparent" />
+                            <Setter Property="Foreground" Value="{StaticResource Fg}" />
+                            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="ListBoxItem">
+                                        <!-- Card: this row's piece of the card's frame, as the
+                                             drawer's rows draw theirs (SessionDrawer.xaml). -->
+                                        <Border x:Name="Card"
+                                                Background="{StaticResource Bg}"
+                                                BorderBrush="{StaticResource Line}"
+                                                BorderThickness="1,1,1,0"
+                                                CornerRadius="0">
+                                            <Border x:Name="Row"
+                                                    Height="27"
+                                                    Background="{TemplateBinding Background}"
+                                                    BorderBrush="Transparent"
+                                                    BorderThickness="1"
+                                                    CornerRadius="0">
+                                                <ContentPresenter Margin="8,0" VerticalAlignment="Center" />
+                                            </Border>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="Tag" Value="first">
+                                                <Setter TargetName="Card" Property="CornerRadius" Value="6,6,0,0" />
+                                                <Setter TargetName="Row" Property="CornerRadius" Value="5,5,0,0" />
+                                            </Trigger>
+                                            <Trigger Property="Tag" Value="last">
+                                                <Setter TargetName="Card" Property="BorderThickness" Value="1" />
+                                                <Setter TargetName="Card" Property="CornerRadius" Value="0,0,6,6" />
+                                                <Setter TargetName="Row" Property="CornerRadius" Value="0,0,5,5" />
+                                            </Trigger>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="Row" Property="Background" Value="{StaticResource RowHover}" />
+                                            </Trigger>
+                                            <Trigger Property="IsSelected" Value="True">
+                                                <Setter TargetName="Row" Property="Background" Value="{StaticResource RowSel}" />
+                                            </Trigger>
+                                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                                <Setter TargetName="Row" Property="BorderBrush" Value="{StaticResource Acc}" />
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                        </Style>
+                    </ListBox.ItemContainerStyle>
+                    <ListBoxItem Content="Appearance" Tag="first"
+                                 automation:AutomationProperties.AutomationId="SettingsPageAppearance" />
+                    <ListBoxItem Content="Terminal"
+                                 automation:AutomationProperties.AutomationId="SettingsPageTerminal" />
+                    <ListBoxItem Content="Connections"
+                                 automation:AutomationProperties.AutomationId="SettingsPageConnections" />
+                    <ListBoxItem Content="Files"
+                                 automation:AutomationProperties.AutomationId="SettingsPageFiles" />
+                    <ListBoxItem Content="Startup"
+                                 automation:AutomationProperties.AutomationId="SettingsPageStartup" />
+                    <ListBoxItem Content="Keyboard"
+                                 automation:AutomationProperties.AutomationId="SettingsPageKeyboard" />
+                    <ListBoxItem Content="Commands" Tag="last"
+                                 automation:AutomationProperties.AutomationId="SettingsPageCommands" />
+                </ListBox>
+            </Border>
             <ScrollViewer x:Name="FormScroll"
                           Grid.Column="2"
                           VerticalScrollBarVisibility="Auto"
@@ -96,6 +120,8 @@
                                     MaxWidth="{StaticResource FormGridWidth}"
                                     HorizontalAlignment="Left"
                                     Margin="0,0,0,12">
+                            <HeaderedContentControl Style="{StaticResource SectionCard}">
+                                <StackPanel>
                             <DockPanel Style="{StaticResource FormRow}">
                                 <TextBlock Text="interface font" Style="{StaticResource FormLabel}" />
                                 <ComboBox x:Name="InterfaceFontCombo"
@@ -107,7 +133,7 @@
                             </DockPanel>
                             <DockPanel Style="{StaticResource FormRow}">
                                 <TextBlock Text="terminal font" Style="{StaticResource FormLabel}" />
-                                <Grid Width="{StaticResource FormValueWidth}" HorizontalAlignment="Left">
+                                <Grid Width="{StaticResource SectionValueWidth}" HorizontalAlignment="Left">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="Auto" />
@@ -172,7 +198,7 @@
                             </ItemsControl>
                             <DockPanel Style="{StaticResource FormRow}">
                                 <TextBlock Text="tab font" Style="{StaticResource FormLabel}" VerticalAlignment="Top" Margin="0,5,0,0" />
-                                <StackPanel Width="{StaticResource FormValueWidth}" HorizontalAlignment="Left">
+                                <StackPanel Width="{StaticResource SectionValueWidth}" HorizontalAlignment="Left">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
@@ -226,6 +252,8 @@
                                           automation:AutomationProperties.Name="Blink the cursor"
                                           automation:AutomationProperties.AutomationId="CursorBlinkCheck" />
                             </DockPanel>
+                                </StackPanel>
+                            </HeaderedContentControl>
                         </StackPanel>
 
                         <StackPanel x:Name="PageTerminal"
@@ -234,10 +262,11 @@
                                     Margin="0,0,0,12"
                                     Visibility="Hidden">
                             <!-- PLAN.md 6: copy and paste, as SecureCRT. -->
-                            <TextBlock Text="COPY AND PASTE" Style="{StaticResource SectionHeading}" />
+                            <HeaderedContentControl Style="{StaticResource SectionCard}" Header="copy and paste">
+                                <StackPanel>
                             <DockPanel Style="{StaticResource FormRow}">
                                 <TextBlock Text="word delimiters" Style="{StaticResource FormLabel}" />
-                                <Grid Width="{StaticResource FormValueWidth}" HorizontalAlignment="Left">
+                                <Grid Width="{StaticResource SectionValueWidth}" HorizontalAlignment="Left">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="Auto" />
@@ -281,10 +310,13 @@
                                       ToolTip="how tmux and vim copy to this PC · off: a program on the server cannot replace what you copied"
                                       automation:AutomationProperties.AutomationId="ServerSetsClipboardCheck" />
 
-                            <TextBlock Text="SCROLLBACK" Style="{StaticResource SectionHeading}" />
+                                </StackPanel>
+                            </HeaderedContentControl>
+                            <HeaderedContentControl Style="{StaticResource SectionCard}" Header="scrollback">
+                                <StackPanel>
                             <DockPanel Style="{StaticResource FormRow}">
                                 <TextBlock Text="scrollback lines" Style="{StaticResource FormLabel}" VerticalAlignment="Top" Margin="0,5,0,0" />
-                                <StackPanel Width="{StaticResource FormValueWidth}" HorizontalAlignment="Left">
+                                <StackPanel Width="{StaticResource SectionValueWidth}" HorizontalAlignment="Left">
                                     <TextBox x:Name="ScrollbackLinesField"
                                              Width="{StaticResource NumberWidth}"
                                              HorizontalAlignment="Left"
@@ -300,7 +332,10 @@
                                       Content="scroll to the bottom when I type or paste"
                                       automation:AutomationProperties.AutomationId="ScrollToBottomOnInputCheck" />
 
-                            <TextBlock Text="BELL" Style="{StaticResource SectionHeading}" />
+                                </StackPanel>
+                            </HeaderedContentControl>
+                            <HeaderedContentControl Style="{StaticResource SectionCard}" Header="bell">
+                                <StackPanel>
                             <DockPanel Style="{StaticResource FormRow}">
                                 <TextBlock Text="bell" Style="{StaticResource FormLabel}" />
                                 <ComboBox x:Name="BellCombo"
@@ -348,12 +383,15 @@
                                 </StackPanel>
                             </DockPanel>
 
-                            <TextBlock Text="LOGS" Style="{StaticResource SectionHeading}" />
+                                </StackPanel>
+                            </HeaderedContentControl>
+                            <HeaderedContentControl Style="{StaticResource SectionCard}" Header="logs">
+                                <StackPanel>
                             <DockPanel Style="{StaticResource FormRow}">
                                 <TextBlock Text="log folder" Style="{StaticResource FormLabel}" VerticalAlignment="Top" Margin="0,5,0,0" />
-                                <StackPanel Width="{StaticResource FormValueWidth}" HorizontalAlignment="Left">
+                                <StackPanel Width="{StaticResource SectionValueWidth}" HorizontalAlignment="Left">
                                     <TextBox x:Name="LogFolderField"
-                                             Width="{StaticResource FormValueWidth}"
+                                             Width="{StaticResource SectionValueWidth}"
                                              HorizontalAlignment="Left"
                                              ToolTip="where session logs are written; made at the first log"
                                              automation:AutomationProperties.Name="Log folder"
@@ -380,6 +418,8 @@
                                                Margin="8,0,0,0" />
                                 </StackPanel>
                             </DockPanel>
+                                </StackPanel>
+                            </HeaderedContentControl>
 
                         </StackPanel>
 
@@ -388,7 +428,8 @@
                                     HorizontalAlignment="Left"
                                     Margin="0,0,0,12"
                                     Visibility="Hidden">
-                            <TextBlock Text="DEFAULTS" Style="{StaticResource SectionHeading}" />
+                            <HeaderedContentControl Style="{StaticResource SectionCard}" Header="defaults">
+                                <StackPanel>
                             <DockPanel Style="{StaticResource FormRow}">
                                 <TextBlock Text="keepalive" Style="{StaticResource FormLabel}" />
                                 <StackPanel Orientation="Horizontal">
@@ -413,7 +454,10 @@
                                 </ComboBox>
                             </DockPanel>
 
-                            <TextBlock Text="RECONNECT" Style="{StaticResource SectionHeading}" />
+                                </StackPanel>
+                            </HeaderedContentControl>
+                            <HeaderedContentControl Style="{StaticResource SectionCard}" Header="reconnect">
+                                <StackPanel>
                             <CheckBox x:Name="ReconnectCheck"
                                       Style="{StaticResource FormCheck}"
                                       Content="reconnect automatically"
@@ -448,10 +492,13 @@
                                 </StackPanel>
                             </DockPanel>
 
-                            <TextBlock Text="WAKE" Style="{StaticResource SectionHeading}" />
+                                </StackPanel>
+                            </HeaderedContentControl>
+                            <HeaderedContentControl Style="{StaticResource SectionCard}" Header="wake">
+                                <StackPanel>
                             <DockPanel Style="{StaticResource FormRow}">
                                 <TextBlock Text="wake program" Style="{StaticResource FormLabel}" />
-                                <Grid Width="{StaticResource FormValueWidth}" HorizontalAlignment="Left">
+                                <Grid Width="{StaticResource SectionValueWidth}" HorizontalAlignment="Left">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="Auto" />
@@ -470,7 +517,10 @@
                                 </Grid>
                             </DockPanel>
 
-                            <TextBlock Text="AGENT FORWARDING" Style="{StaticResource SectionHeading}" />
+                                </StackPanel>
+                            </HeaderedContentControl>
+                            <HeaderedContentControl Style="{StaticResource SectionCard}" Header="agent forwarding">
+                                <StackPanel>
                             <CheckBox x:Name="AgentForwardingCheck"
                                       Style="{StaticResource FormCheck}"
                                       Content="allow agent forwarding"
@@ -485,6 +535,8 @@
                                       Content="ask before each signature"
                                       IsEnabled="{Binding IsChecked, ElementName=AgentForwardingCheck}"
                                       automation:AutomationProperties.AutomationId="AskBeforeAgentSignsCheck" />
+                                </StackPanel>
+                            </HeaderedContentControl>
                         </StackPanel>
 
                         <StackPanel x:Name="PageFiles"
@@ -492,10 +544,12 @@
                                     HorizontalAlignment="Left"
                                     Margin="0,0,0,12"
                                     Visibility="Hidden">
+                            <HeaderedContentControl Style="{StaticResource SectionCard}">
+                                <StackPanel>
                             <!-- PLAN.md 5, 7.1: the editor a server file opens in. -->
                             <DockPanel Style="{StaticResource FormRow}">
                                 <TextBlock Text="editor" Style="{StaticResource FormLabel}" />
-                                <Grid Width="{StaticResource FormValueWidth}" HorizontalAlignment="Left">
+                                <Grid Width="{StaticResource SectionValueWidth}" HorizontalAlignment="Left">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="Auto" />
@@ -515,7 +569,7 @@
                             </DockPanel>
                             <DockPanel Style="{StaticResource FormRow}">
                                 <TextBlock Text="viewer" Style="{StaticResource FormLabel}" />
-                                <Grid Width="{StaticResource FormValueWidth}" HorizontalAlignment="Left">
+                                <Grid Width="{StaticResource SectionValueWidth}" HorizontalAlignment="Left">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="Auto" />
@@ -533,6 +587,8 @@
                                             automation:AutomationProperties.AutomationId="BrowseViewerButton" />
                                 </Grid>
                             </DockPanel>
+                                </StackPanel>
+                            </HeaderedContentControl>
                         </StackPanel>
 
                         <StackPanel x:Name="PageStartup"
@@ -540,14 +596,15 @@
                                     HorizontalAlignment="Left"
                                     Margin="0,0,0,12"
                                     Visibility="Hidden">
-                            <TextBlock Text="CONNECT AT STARTUP" Style="{StaticResource SectionHeading}" />
+                            <HeaderedContentControl Style="{StaticResource SectionCard}" Header="connect at startup">
+                                <StackPanel>
                             <TextBlock Style="{StaticResource FieldHint}"
                                        Margin="144,0,0,6"
                                        TextWrapping="Wrap"
                                        Text="these open left to right when the app starts; the last one is active" />
                             <DockPanel Style="{StaticResource FormRow}">
                                 <TextBlock Text="order" Style="{StaticResource FormLabel}" VerticalAlignment="Top" Margin="0,5,0,0" />
-                                <Grid Width="{StaticResource FormValueWidth}" HorizontalAlignment="Left">
+                                <Grid Width="{StaticResource SectionValueWidth}" HorizontalAlignment="Left">
                                     <Grid.RowDefinitions>
                                         <RowDefinition Height="Auto" />
                                         <RowDefinition Height="Auto" />
@@ -626,7 +683,7 @@
                             </DockPanel>
                             <DockPanel Style="{StaticResource FormRow}">
                                 <TextBlock Text="add" Style="{StaticResource FormLabel}" />
-                                <Grid Width="{StaticResource FormValueWidth}" HorizontalAlignment="Left">
+                                <Grid Width="{StaticResource SectionValueWidth}" HorizontalAlignment="Left">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="Auto" />
@@ -649,6 +706,8 @@
                                       Style="{StaticResource FormCheck}"
                                       Content="reopen the tabs from last time"
                                       automation:AutomationProperties.AutomationId="ReopenTabsCheck" />
+                                </StackPanel>
+                            </HeaderedContentControl>
                         </StackPanel>
                     </Grid>
 
