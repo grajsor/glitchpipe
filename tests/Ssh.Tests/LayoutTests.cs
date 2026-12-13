@@ -329,12 +329,14 @@ public sealed class LayoutTests
 
     /// <summary>
     /// A dialog's value edge: its 1 px border, its 16 px content margin and the
-    /// 144 label column. Settings adds its 152 px category list and 12 px gap,
-    /// and its section card's 1 px frame and 10 px padding.
+    /// 144 label column; in the connection dialog and Settings, a section
+    /// card's 1 px frame and 10 px padding too. Settings adds its 152 px
+    /// category list and 12 px gap.
     /// </summary>
     internal static double DialogValueEdgeX(AppDriver app, string dialogId) =>
         Bounds(app, dialogId).Left + ((1 + 16 + 144) * Scale(app))
-        + (dialogId == "SettingsDialog" ? (164 + 11) * Scale(app) : 0);
+        + (dialogId is "ConnectDialog" or "SettingsDialog" ? 11 * Scale(app) : 0)
+        + (dialogId == "SettingsDialog" ? 164 * Scale(app) : 0);
 
     /// <summary>Whether a list item is the selected one (the settings categories).</summary>
     private static bool IsSelectedItem(AppDriver app, string automationId) =>
