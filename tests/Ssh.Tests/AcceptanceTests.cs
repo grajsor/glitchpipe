@@ -7130,7 +7130,7 @@ public sealed partial class AcceptanceTests
         await app.EscapeAsync();
         await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "Escape closes the row menu");
 
-        // The window colours setting repaints with no restart (PLAN.md 5): a
+        // The window theme setting repaints with no restart (PLAN.md 5): a
         // menu opened after Apply has the new shade's Panel.
         await app.OpenSettingsAsync();
         await AppDriver.WaitAsync(() => app.IsShown("WindowColoursCombo"), Short, "the appearance page");

@@ -512,8 +512,8 @@ Catalogue: `06-settings-appearance.png`, `06-settings-terminal.png`,
 │ Appearance   │ interface font  [ Cascadia Mono ▾ ]                      │
 │ Terminal     │ terminal font   [ Cascadia Mono ▾ ]  size [ 13 ]         │
 │ Connections  │ tab title       [ user@host ▾ ]                          │
-│              │ window colours  [ blue-grey ▾ ]                          │
-│ Files        │ colours         [ xterm ▾ ]                              │
+│              │ window theme      [ blue-grey ▾ ]                        │
+│ Files        │ terminal colours  [ xterm ▾ ]                            │
 │ Startup      │                 ▮▮▮▮▮▮▮▮▮▮▮▮▮▮▮▮                         │
 │              │ tab font        [ Segoe UI ▾ ]     width [ normal ▾ ]    │
 │              │ cursor          [ block ▾ ]                              │
@@ -526,7 +526,7 @@ Catalogue: `06-settings-appearance.png`, `06-settings-terminal.png`,
 The category list is 152 px wide with a 12 px gap, so the dialog is 164 px
 wider than the connection form; the page keeps the form's 144 + 500 grid and
 its styles, so its labels and values line up with the form's. Only the chosen
-page shows: Appearance (the rows above; `window colours` is a `ChoiceWidth` combo above `colours`: `grey`, `blue-grey`, `dark blue`), Terminal (`COPY AND PASTE`,
+page shows: Appearance (the rows above; `window theme` is a `ChoiceWidth` combo above `terminal colours`: `grey`, `blue-grey`, `dark blue`), Terminal (`COPY AND PASTE`,
 `SCROLLBACK`, `BELL`, `LOGS`; `BELL` is `bell`, then `tone` (72 px, `Hz`) with
 a `Play` button 8 px after the hint, then `length` (72 px, `ms`); `LOGS` is
 the log folder with its note, `timestamp each line`, then `keep logs` (60 px,
