@@ -4002,6 +4002,22 @@ public sealed partial class AcceptanceTests
         Assert.IsTrue(
             message.Bottom <= apply.Top,
             $"the saved message {message} is not above the action row (Apply is {apply})");
+
+        // A short page does not scroll through the tallest page's room (PLAN.md 5;
+        // the user, 2026-12-13: at a small window Files and Commands scrolled off).
+        // Each wait is on a state that is false on the Terminal page before the switch.
+        app.Invoke("SettingsPageFiles");
+        await AppDriver.WaitAsync(
+            () => app.IsShown("EditorField") && !pattern.Current.VerticallyScrollable,
+            Short,
+            "the Files page, which does not scroll at 900 × 520");
+        app.Invoke("SettingsPageTerminal");
+        await AppDriver.WaitAsync(() => pattern.Current.VerticallyScrollable, Short, "the Terminal page scrolls again");
+        app.Invoke("SettingsPageCommands");
+        await AppDriver.WaitAsync(
+            () => app.IsShown("SettingsCommands") && !pattern.Current.VerticallyScrollable,
+            Short,
+            "the Commands page, which does not scroll at 900 × 520");
     }
 
     [TestCategory("Release")]

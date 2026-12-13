@@ -576,8 +576,12 @@ Down and Remove under it, then the `add` row, then
 lines, one line when empty, and grows up to the page's height, then scrolls;
 the card ends under it).
 
+Only the shown page is laid out; the form area is as tall as the tallest
+form page, or as the window allows, so a page scrolls only when it is itself
+taller than the area (in a small window, Terminal does; Files never does).
+
 The Keyboard page is on the form grid like every page, but as tall as the
-tallest other page, so the dialog keeps its size: its list scrolls inside it,
+form area, so the dialog keeps its size: its list scrolls inside it,
 its scroll bar in the dialog's gutter so the boxes end where every page's
 values end, with `Put back every key` under the list at the value edge. Its
 section cards are the places (`everywhere`, `sessions drawer`, `file tab`,
