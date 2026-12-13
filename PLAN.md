@@ -1115,7 +1115,7 @@ no IPv4 ARP entry.
 
 ### 3.15 Local programs
 
-The drawer's built-in `local` entry (4.2) opens a new tab that runs a program
+The drawer's built-in local entry (4.2) opens a new tab that runs a program
 on this PC in the app's own terminal, under a Windows pseudo console. It is not
 a saved session and not a protocol: `sessions.json` has no `local`. Its
 settings are the program, `settings.json`'s `localProgram` (5), and a font of
@@ -1390,12 +1390,15 @@ its message and handle), the window moving, resizing, minimizing or being
 deactivated. The app puts the last reason on the `Saved sessions` button's
 HelpText, where a test's timeout names it.
 
-- **The `local` entry:** a fixed row above the tree, drawn like a session row
-  and always there above every folder and session (3.15). Enter or a
-  double-click opens a new tab running the local program; its tooltip is
-  `local · <program>` or `local · default shell`. Right-click gives `Open` and
-  `Edit…` (the `local program` box). It cannot be deleted, renamed, moved,
-  duplicated or made a startup session.
+- **The local entry:** a fixed row at the top of the drawer, above the
+  `saved sessions` heading, with a line under it: it is not one of the
+  sessions (3.15). It reads the local program's name in brackets, as a local
+  tab's title has it: `[ pwsh ]`, `[ cmd ]`. Enter or a double-click opens a
+  new tab running the local program; its tooltip is `local · <program>` or
+  `local · default shell`. Right-click gives `Open` and `Edit…` (the
+  `local program` box). The filter does not hide it. Up from the filter
+  reaches it and Down from it returns to the filter. It cannot be deleted,
+  renamed, moved, duplicated or made a startup session.
 - **The tree:** the saved sessions under folder headers, sessions without a
   folder first, then the folders in the file's order; a folder header has a
   chevron, its name and the sessions' count; `⚡` marks a session that connects

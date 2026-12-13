@@ -66,7 +66,9 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         _ = menu.Items.Add(_copyItem);
         menu.Opened += (_, _) => _copyItem.IsEnabled = HasSelection;
         ContextMenu = menu;
-        Palette.Current.PropertyChanged += OnPaletteChanged;
+        // Weak: a viewer is closed with Close(), never disposed, so a plain
+        // subscription to the app-wide palette would keep every viewer alive.
+        PropertyChangedEventManager.AddHandler(Palette.Current, OnPaletteChanged, string.Empty);
     }
 
     // OnRender reads the Bg brush itself; a bound brush's colour change does
@@ -364,11 +366,7 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         await DrainPendingMovesAsync().ConfigureAwait(true);
     }
 
-    public void Dispose()
-    {
-        Palette.Current.PropertyChanged -= OnPaletteChanged;
-        Close();
-    }
+    public void Dispose() => Close();
 
     public void Close()
     {
