@@ -198,7 +198,7 @@ Settings, the Forwards editor, Import and Export.
 | Class | Holds |
 |---|---|
 | number (72) | port, font size, keepalive, click drift, scrollback lines, a forward's port |
-| choice (200) | protocol, if empty (178 inside the form's card), method, type, compression, audio, keys, tab title, tab width, a forward's direction, folder, passwords |
+| choice (200) | protocol, if empty (inside the form's card it fills the user row's rest), method, type, compression, audio, keys, tab title, tab width, a forward's direction, folder, passwords |
 | name (336) | jump host, font, a saved session's name, password, proxy password, key, environment |
 | value (500) | host, key path, forwards list, word delimiters, notes |
 
@@ -212,8 +212,8 @@ The one exception to "everything starts at the value edge" is the inline
 Inside a section card (the connection form, Settings) the value column is **478**
 (`SectionValueWidth`): the card's 1 px frame and 10 px padding on each side
 come out of the 644, so the value edge is 11 px further right and a value
-that spans the column ends 11 px sooner. The form's user row fits it with a
-178 `if empty` choice: 200, 12, the label, 16 px of slack, 178.
+that spans the column ends 11 px sooner. In the form's user row the `if empty` choice fills what is left
+after the user field, 12, the label and 8 (about 196 at 13 px Cascadia Mono).
 
 ---
 
