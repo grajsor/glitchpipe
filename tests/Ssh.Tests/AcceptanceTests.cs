@@ -4013,6 +4013,16 @@ public sealed partial class AcceptanceTests
             "the Files page, which does not scroll at 900 × 520");
         app.Invoke("SettingsPageTerminal");
         await AppDriver.WaitAsync(() => pattern.Current.VerticallyScrollable, Short, "the Terminal page scrolls again");
+
+        // Another page is shown from its top, not at the last page's offset (the
+        // user, 2026-12-13). Connections is taller than the area here too.
+        pattern.SetScrollPercent(ScrollPattern.NoScroll, 100);
+        await AppDriver.WaitAsync(() => pattern.Current.VerticalScrollPercent >= 99, Short, "Terminal scrolled to its bottom");
+        app.Invoke("SettingsPageConnections");
+        await AppDriver.WaitAsync(
+            () => app.IsShown("KeepAliveDefaultField") && pattern.Current.VerticallyScrollable && pattern.Current.VerticalScrollPercent <= 0.5,
+            Short,
+            "the Connections page, shown from its top");
         app.Invoke("SettingsPageCommands");
         await AppDriver.WaitAsync(
             () => app.IsShown("SettingsCommands") && !pattern.Current.VerticallyScrollable,

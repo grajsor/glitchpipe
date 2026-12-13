@@ -173,6 +173,10 @@ public partial class SettingsPage : UserControl
             // height, so the dialog's height (and the category list) never moves.
             _pagePanels[i].Visibility = i == index ? Visibility.Visible : Visibility.Collapsed;
         }
+
+        // One scroller for every page: a page shown is shown from its top, not
+        // at the offset the last page was scrolled to.
+        FormScroll.ScrollToTop();
     }
 
     private void SelectPage(int index)
