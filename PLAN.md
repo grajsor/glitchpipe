@@ -569,7 +569,7 @@ refusal should decide (7.1).
   `ShellStream.Closed` only for the server's channel close, so a loss is "no
   channel close within 500 ms of the end".
 - **The tab keeps its terminal and scrollback** and says how it will retry.
-  With `reconnect automatically` on (Settings → Connections' `RECONNECT`, the
+  With `reconnect automatically` on (Settings → Connections' `reconnect`, the
   default) it writes
   `[connection lost: reason · reconnecting in 5 s · r retries now]` and
   connects again after the first delay; after each failed attempt the status
@@ -1777,15 +1777,16 @@ window as the connection form (3.1, 10), 164 wider than it — a 152 px category
 list and a 12 px gap, then the form's 144 + 500 grid — with its styles; the
 main window takes no input while it is open. The categories are **Appearance**
 (interface font, terminal font and size, tab title, colours and their swatches,
-tab font and width, cursor shape and blink), **Terminal** (`COPY AND PASTE`,
-`SCROLLBACK`, `BELL` — the bell, its tone's pitch and length, and `Play`,
+tab font and width, cursor shape and blink), **Terminal** (`copy and paste`,
+`scrollback`, `bell` — the bell, its tone's pitch and length, and `Play`,
 which sounds the typed values without saving them), **Connections**
-(`DEFAULTS`, `RECONNECT` — `reconnect automatically` and, under it, the retry
-delays and the give-up time — `WAKE`, `AGENT FORWARDING` — the master switch
+(`defaults`, `reconnect` — `reconnect automatically` and, under it, the retry
+delays and the give-up time — `wake`, `agent forwarding` — the master switch
 and the option to ask before each forwarded signature), **Files** (the editor),
 **Startup**
 (the sessions that connect at startup, in their order) and **Keyboard** (every
-command's key); only the chosen page shows. The first open in a run
+command's key); only the chosen page shows. Each section is a card with its
+name on top (SCREENS.md 7.5). The first open in a run
 shows Appearance; later opens show the page that was showing when Settings last
 closed (this run only, never saved). Settings keeps its window and page after it
 closes, hidden; each open fills every value from the saved settings again and
@@ -1798,9 +1799,9 @@ next and previous page, wrapping; a Save with a refused value selects that
 value's page, focuses its field and shows the message.
 
 **Keyboard:** every command that has a key, and the tab menu's commands that
-have none by default, under `EVERYWHERE` (the window's
+have none by default, under `everywhere` (the window's
 keys: they work in a terminal, the file tab and the drawer, and win over a
-place's own key), `SESSIONS DRAWER`, `FILE TAB`, `FIND BAR` and `PASTE BOX`:
+place's own key), `sessions drawer`, `file tab`, `find bar` and `paste box`:
 
 | Place | Commands (setting name, default) |
 |---|---|
@@ -1858,7 +1859,7 @@ nothing there: `saved sessions`, `Copy`, a menu item without shortcut text. A
 key moved away from is no longer the app's: from a terminal it reaches the
 shell again.
 
-**Startup:** `CONNECT AT STARTUP` lists the startup sessions in the order their
+**Startup:** `connect at startup` lists the startup sessions in the order their
 tabs open (left to right; the last is active), each as its name or
 `folder / name`, with `Up`, `Down` and `Remove` under it for the selected row
 and an `add` row (`Add`) for a saved session not in the list, appended at the

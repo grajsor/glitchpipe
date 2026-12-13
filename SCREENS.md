@@ -39,7 +39,7 @@ terminal window (WPF cannot, so a card is a popup of its own).
 
 | Token | What uses it |
 |---|---|
-| `Bg` | the window behind everything, the modal dialog's background, a card of sessions in the drawer |
+| `Bg` | the window behind everything, the modal dialog's background, a card of sessions in the drawer, Settings' category card and section cards |
 | `Panel` | the header, cards, the drawer, the sheets, menus, tooltips, the dialog frame, popups |
 | `Line` | every 1 px border and divider: the header's bottom, cards, rows, the drawer's edge, the table header |
 | `Fg` | body text, field text, forward sentences, table rows |
@@ -54,7 +54,7 @@ terminal window (WPF cannot, so a card is a popup of its own).
 | `FieldLine` | an unfocused input, combo or checkbox border |
 | `RowHover` | a hovered table or drawer row, a hovered pill, the brand under the pointer |
 | `RowSel` | a selected row or combo item, the drag ghost, the drop target |
-| `Bar` | a folder's header in the drawer |
+| `Bar` | a folder's header in the drawer, a section card's head in Settings |
 | `Thumb` | a scrollbar thumb |
 | `ThumbHover` | a hovered or dragged scrollbar thumb |
 | `Ok` | success text, the quiet activity checkmark |
@@ -115,9 +115,11 @@ of the pill (badge, close) stays in the interface font.
   `Open in browser`, `Save to session`, `Defaults`, `Apply`, `OK`.
 - **Section eyebrows:** `CONNECTION`, `AUTHENTICATION`,
   `TERMINAL`, `RDP`, `SAVED SESSION`, `NETWORK`, `FORWARDING`, `ENVIRONMENT`,
-  `AFTER LOGIN`, `COPY AND PASTE`, `SCROLLBACK`, `BELL`, `LOGS`, `DEFAULTS`,
-  `RECONNECT`, `WAKE`, `AGENT FORWARDING`, `CONNECT AT STARTUP`, `EVERYWHERE`,
-  `SESSIONS DRAWER`, `FILE TAB`, `FIND BAR`, `PASTE BOX`, `IMPORT`, `EXPORT`, `ADD`.
+  `AFTER LOGIN`, `IMPORT`, `EXPORT`, `ADD`.
+- **Section card names (Settings):** `copy and paste`, `scrollback`, `bell`,
+  `logs`, `defaults`, `reconnect`, `wake`, `agent forwarding`,
+  `connect at startup`, `everywhere`, `sessions drawer`, `file tab`,
+  `find bar`, `paste box`, `commands`.
 - **Glyphs that are controls:** `×` close, `≡` the tab menu, `▾` a drop-down, `+` new tab, `⚡` connect
   at startup, `⤒` no folder, `↑`/`↓` find, `·` separators, `…` for something
   that opens or truncates.
@@ -206,6 +208,11 @@ tab font and width.
 
 The one exception to "everything starts at the value edge" is the inline
 `if empty` label and its choice, which follow the user field on its row.
+
+Inside a section card (Settings) the value column is **478**
+(`SectionValueWidth`): the card's 1 px frame and 10 px padding on each side
+come out of the 644, so the value edge is 11 px further right and a value
+that spans the column ends 11 px sooner.
 
 ---
 
@@ -508,44 +515,63 @@ Catalogue: `06-settings-appearance.png`, `06-settings-terminal.png`,
 `06-settings-startup.png`.
 
 ```
-┌─ settings ────────────────────────────────────────────────────────── × ─┐
-│ Appearance   │ interface font  [ Cascadia Mono ▾ ]                      │
-│ Terminal     │ terminal font   [ Cascadia Mono ▾ ]  size [ 13 ]         │
-│ Connections  │ tab title       [ user@host ▾ ]                          │
-│              │ window theme      [ blue-grey ▾ ]                        │
-│ Files        │ terminal colours  [ xterm ▾ ]                            │
-│ Startup      │                 ▮▮▮▮▮▮▮▮▮▮▮▮▮▮▮▮                         │
-│              │ tab font        [ Segoe UI ▾ ]     width [ normal ▾ ]    │
-│              │ cursor          [ block ▾ ]                              │
-│              │ blink           [x] blink the cursor                     │
-│              │                                                          │
-│              │           [Defaults]          [Cancel] [Apply] [OK]      │
+┌─ settings ─────────────────────────────────────────────────────────── × ─┐
+│ ╭────────────╮ │ ╭──────────────────────────────────────────────────╮    │
+│ │ Appearance │ │ │▓ copy and paste                                 ▓│    │
+│ ├────────────┤ │ ├──────────────────────────────────────────────────┤    │
+│ │▒Terminal  ▒│ │ │ word delimiters [ !"#$%&'()*+,-./:;<=> ] [Default]│   │
+│ ├────────────┤ │ │ click drift     [ 5 ] pixels                     │    │
+│ │ Connections│ │ │                 [x] right-click pastes (…)       │    │
+│ ├────────────┤ │ │                 [x] edit a paste with line …     │    │
+│ │ Files      │ │ │                 [ ] let the server set the …     │    │
+│ ├────────────┤ │ ╰──────────────────────────────────────────────────╯    │
+│ │ Startup    │ │ ╭──────────────────────────────────────────────────╮    │
+│ ├────────────┤ │ │▓ scrollback                                     ▓│    │
+│ │ Keyboard   │ │ ├──────────────────────────────────────────────────┤    │
+│ ├────────────┤ │ │ scrollback lines [ 10000 ]                       │    │
+│ │ Commands   │ │ │                  applies to new tabs …           │    │
+│ ╰────────────╯ │ │                  [x] scroll to the bottom …      │    │
+│                │ ╰──────────────────────────────────────────────────╯    │
+│                │   … bell, logs                                          │
+├──────────────────────────────────────────────────────────────────────────┤
+│ [Defaults]                                     [Cancel] [Apply] [  OK  ] │
 └──────────────────────────────────────────────────────────────────────────┘
 ```
 
-The category list is 152 px wide with a 12 px gap, so the dialog is 164 px
-wider than the connection form; the page keeps the form's 144 + 500 grid and
-its styles, so its labels and values line up with the form's. Only the chosen
-page shows: Appearance (the rows above; `window theme` is a `ChoiceWidth` combo above `terminal colours`: `grey`, `blue-grey`, `dark blue`), Terminal (`COPY AND PASTE`,
-`SCROLLBACK`, `BELL`, `LOGS`; `BELL` is `bell`, then `tone` (72 px, `Hz`) with
-a `Play` button 8 px after the hint, then `length` (72 px, `ms`); `LOGS` is
-the log folder with its note, `timestamp each line`, then `keep logs` (60 px,
-`days · 0 keeps them all` 8 px after it)), Connections (`DEFAULTS`, `RECONNECT`
-— `reconnect automatically` as a `FormCheck`, then `retry after` (the delays
+The category list is one card in a 152 px column: `Bg`, a 1 px `Line` frame,
+radius 6, a 1 px `Line` between its 28 px rows, the name 10 px in; hover
+`RowHover`, selected `RowSel`, the keyboard's `Acc` border, drawn inside the
+card. The column has the drawer's edge, a 1 px `Line` down its right side, 12
+px after the card; then a 12 px gap. So the dialog is 164 px wider than the
+connection form, and the page keeps the form's 144 + 500 grid and its styles.
+Every section is a **section card** (DESIGNGUIDE, Cards): `Bg`, 1 px `Line`,
+radius 6, a 28 px `Bar` head with the section's name (13 px `Fg`, lowercase,
+10 px in) and a 1 px `Line` under it; the form's rows inside with no line
+between them, 4 px under the head and above the bottom; 10 px between cards;
+the value column 478 (section 5). A page without sections is one card with
+no head. Only the chosen page shows: Appearance (one card: the rows above;
+`window theme` is a `ChoiceWidth` combo above `terminal colours`: `grey`,
+`blue-grey`, `dark blue`), Terminal (`copy and paste`, `scrollback`, `bell`,
+`logs`; `bell` is `bell`, then `tone` (72 px, `Hz`) with a `Play` button 8 px
+after the hint, then `length` (72 px, `ms`); `logs` is the log folder with its
+note, `timestamp each line`, then `keep logs` (60 px, `days · 0 keeps them
+all` 8 px after it)), Connections (`defaults`, `reconnect` —
+`reconnect automatically` as a `FormCheck`, then `retry after` (the delays
 field at `ChoiceWidth`, `seconds; the last repeats` 8 px after it) and
 `give up after` (`NumberWidth`, `minutes, 0 for never`), both greyed while the
-switch is off — `WAKE`, `AGENT FORWARDING`),
-Files (the editor, then the viewer), Startup (`CONNECT AT STARTUP`: the `order` list in the
-drawer's row look with Up, Down and Remove under it, then the `add` row, then
-`reopen the tabs from last time` as a `FormCheck`) and Keyboard. The
-selected item uses the drawer's selected-row look.
+switch is off — `wake`, `agent forwarding`), Files (one card: the editor, then
+the viewer), Startup (`connect at startup`: the `order` list in the drawer's
+row look with Up, Down and Remove under it, then the `add` row, then
+`reopen the tabs from last time` as a `FormCheck`), Keyboard and Commands
+(`commands`: the note, the examples and the box, one card as tall as the
+page).
 
 The Keyboard page is on the form grid like every page, but as tall as the
 tallest other page, so the dialog keeps its size: its list scrolls inside it,
 its scroll bar in the dialog's gutter so the boxes end where every page's
 values end, with `Put back every key` under the list at the value edge. Its
-eyebrows are the places (`EVERYWHERE`, `SESSIONS DRAWER`, `FILE TAB`,
-`FIND BAR`, `PASTE BOX`). A row is a form row: the label in the 144 label
+section cards are the places (`everywhere`, `sessions drawer`, `file tab`,
+`find bar`, `paste box`). A row is a form row: the label in the 144 label
 column (130 for the text, one line in the interface font, so labels stay
 short: `second paste`, `to command line`), the changed row's 6 px round `Acc`
 dot 4 px before the value edge, then the key in a read-only box across the
@@ -558,7 +584,7 @@ go to tab; `none` for a command with no key). Inside the box at its right end:
 the footer's message line.
 
 ```
-EVERYWHERE
+▓ everywhere ▓
 sessions        [ Shift+Tab                                        ]
 close tab     • [ Alt+W                                          ↺ ]
 find            [ Ctrl+Shift+F               press the new key     ]
