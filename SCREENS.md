@@ -99,7 +99,7 @@ of the pill (badge, close) stays in the interface font.
 
 | Role | Here |
 |---|---|
-| Section heading, 12 px `Dim` | `CONNECTION`, `ADD` |
+| Section heading, 12 px `Dim` | `IMPORT`, `EXPORT` |
 | 12 px | the tooltip, the busy line's title, the paste box's title |
 | 11 px | labels, notes, hints, the status line, badges, the table header, the version |
 | Tab title, 12 px in the tab font | `Dim` / `Fg` / `Bright` |
@@ -113,13 +113,13 @@ of the pill (badge, close) stays in the interface font.
   `Show Advanced`, `Edit forwards…`, `New Session`, `New Folder`, `Import…`,
   `Export…`, `Reconnect`, `Edit Session…`, `Add`, `Done`, `Remove`,
   `Open in browser`, `Save to session`, `Defaults`, `Apply`, `OK`.
-- **Section eyebrows:** `CONNECTION`, `AUTHENTICATION`,
-  `TERMINAL`, `RDP`, `SAVED SESSION`, `NETWORK`, `FORWARDING`, `ENVIRONMENT`,
-  `AFTER LOGIN`, `IMPORT`, `EXPORT`, `ADD`.
-- **Section card names (Settings):** `copy and paste`, `scrollback`, `bell`,
-  `logs`, `defaults`, `reconnect`, `wake`, `agent forwarding`,
-  `connect at startup`, `everywhere`, `sessions drawer`, `file tab`,
-  `find bar`, `paste box`, `commands`.
+- **Section eyebrows:** `IMPORT`, `EXPORT`.
+- **Section card names:** `connection`, `authentication`, `terminal`, `rdp`,
+  `saved session`, `network`, `forwarding`, `environment`, `after login`,
+  `saved commands`, `add` (the Forwards editor), `copy and paste`,
+  `scrollback`, `bell`, `logs`, `defaults`, `reconnect`, `wake`,
+  `agent forwarding`, `connect at startup`, `everywhere`, `sessions drawer`,
+  `file tab`, `find bar`, `paste box`, `commands`.
 - **Glyphs that are controls:** `×` close, `≡` the tab menu, `▾` a drop-down, `+` new tab, `⚡` connect
   at startup, `⤒` no folder, `↑`/`↓` find, `·` separators, `…` for something
   that opens or truncates.
@@ -198,7 +198,7 @@ Settings, the Forwards editor, Import and Export.
 | Class | Holds |
 |---|---|
 | number (72) | port, font size, keepalive, click drift, scrollback lines, a forward's port |
-| choice (200) | protocol, if empty, method, type, compression, audio, keys, tab title, tab width, a forward's direction, folder, passwords |
+| choice (200) | protocol, if empty (178 inside the form's card), method, type, compression, audio, keys, tab title, tab width, a forward's direction, folder, passwords |
 | name (336) | jump host, font, a saved session's name, password, proxy password, key, environment |
 | value (500) | host, key path, forwards list, word delimiters, notes |
 
@@ -209,10 +209,10 @@ tab font and width.
 The one exception to "everything starts at the value edge" is the inline
 `if empty` label and its choice, which follow the user field on its row.
 
-Inside a section card (Settings) the value column is **478**
+Inside a section card (the connection form, Settings) the value column is **478**
 (`SectionValueWidth`): the card's 1 px frame and 10 px padding on each side
 come out of the 644, so the value edge is 11 px further right and a value
-that spans the column ends 11 px sooner.
+that spans the column ends 11 px sooner. The form's user row fits it with a 178 `if empty` choice: 200, 12, the label, 16 px of slack, 178.
 
 ---
 
@@ -401,26 +401,28 @@ Catalogue: `01-new-form.png`, `02-new-advanced-a/b.png`, `03-ssh-edit-a/b.png`,
 `05-rdp-edit-a/b.png`, `12-smallest-window-a/b.png`, `15-form-forwards.png`.
 
 ```
-┌─ new connection ───────────────────────────────────── × ─┐
-│ CONNECTION                                                │
-│ protocol    [ ssh ▾ ]                                     │
-│ host        [ nas.lan                    ] port [ 22 ]    │
-│ user        [ bmr ]  if empty [ Windows user ▾ ]          │
-│ AUTHENTICATION                                            │
-│ method      [ key ▾ ]                                     │
-│ key         [ default ▾ ] [Browse…]                       │
-│ TERMINAL                                                  │
-│ type        [ xterm-256color ▾ ]                          │
-│ font        [ default ▾ ]  size [   ]                     │
-│ SAVED SESSION                                             │
-│ name        [ nas ]                                       │
-│ folder      [ home ▾ ]                                    │
-│ [x] connect at startup                                    │
-│ [ ] log to file                                           │
-│ [Show Advanced]                                           │
-│ [ Connect ] [Save] [Save & Connect] [Cancel]              │
-│ message line                                              │
-└───────────────────────────────────────────────────────────┘
+┌─ new connection ─────────────────────────────────────── × ─┐
+│ ╭─────────────────────────────────────────────────────╮    │
+│ │▓ connection                                        ▓│    │
+│ ├─────────────────────────────────────────────────────┤    │
+│ │ protocol    [ ssh ▾ ]                               │    │
+│ │ host        [ nas.lan               ] port [ 22 ]   │    │
+│ │ user        [ bmr      ] if empty [ Windows user ▾ ]│    │
+│ ╰─────────────────────────────────────────────────────╯    │
+│ ╭─────────────────────────────────────────────────────╮    │
+│ │▓ authentication                                    ▓│    │
+│ ├─────────────────────────────────────────────────────┤    │
+│ │ method      [ key ▾ ]                               │    │
+│ │ key         [ default ▾             ] [Browse…]     │    │
+│ ╰─────────────────────────────────────────────────────╯    │
+│   … terminal (or rdp), saved session                       │
+│ [Show Advanced]                                            │
+│   … network, forwarding, environment, after login,         │
+│     saved commands                                         │
+├────────────────────────────────────────────────────────────┤
+│ [ Connect ] [Save] [Save & Connect] [Cancel]               │
+│ message line                                               │
+└────────────────────────────────────────────────────────────┘
 ```
 
 - The dialog's caption is the form's title (`new connection`, or the saved
@@ -429,11 +431,14 @@ Catalogue: `01-new-form.png`, `02-new-advanced-a/b.png`, `03-ssh-edit-a/b.png`,
   bar's gutter wide (about 695), centred, as tall as the form up to the
   window's height; the fields scroll inside, and the actions are pinned at the
   bottom above a 1 px `Line`.
-- Sections are `SectionHeading` eyebrows: `CONNECTION`, `AUTHENTICATION`,
-  `TERMINAL`, `RDP` (rdp only), `SAVED SESSION`, then `Show Advanced` and
-  `NETWORK`, `FORWARDING`, `ENVIRONMENT`, `AFTER LOGIN`.
+- Every section is a **section card** (DESIGNGUIDE, Cards; Settings' style):
+  `connection`, `authentication`, `terminal`, `rdp` (rdp only, in place of
+  `terminal`), `saved session`, then `Show Advanced` (a button at the cards'
+  left edge, 10 px under the card above) and `network`, `forwarding`,
+  `environment`, `after login`, `saved commands`. Inside a card the value
+  column is 478 (section 5); the first card is 12 px under the dialog's top.
 - Every row is a `FormRow`: a `FormLabel` in the 144 column, then its value at
-  the value edge in a 72 / 200 / 336 / 500 field. Host + port, font + size and
+  the card's value edge in a 72 / 200 / 336 / 478 field. Host + port, font + size and
   the user row's inline `if empty` end at the value edge.
 - The password row's state line is a `Status` sentence in a horizontal
   `PasswordStateRow` (margin `144,3,0,0`, below the password row): `saved · leave empty to use it` with
@@ -442,10 +447,9 @@ Catalogue: `01-new-form.png`, `02-new-advanced-a/b.png`, `03-ssh-edit-a/b.png`,
   when a password is saved and its target is also marked never. The row is
   also shown for a key session whose target has a never mark. A small
   button, not a link: the app has no link style.
-- `Show Advanced` reveals the network, forwarding, environment and after-login
-  sections; the
+- `Show Advanced` reveals the network, forwarding, environment, after-login and saved-commands cards; the
   button then reads `Hide Advanced`.
-- RDP shows the `RDP` section instead of `TERMINAL`: four `FormCheck` boxes 26
+- RDP shows the `rdp` card instead of `terminal`, and in `network` only the jump host and wake rows: four `FormCheck` boxes 26
   apart, then `audio` and `keys` as choice fields.
 - Fields that do not apply are hidden, not disabled (DESIGNGUIDE 1, rule 11).
 - The actions: `Connect` (wider, `MinWidth` 96, padding `18,5`), `Save`,
@@ -456,7 +460,7 @@ Catalogue: `01-new-form.png`, `02-new-advanced-a/b.png`, `03-ssh-edit-a/b.png`,
 
 Catalogue: `15-form-forwards.png`, `16-forwards-editor.png`.
 
-In the form, under `FORWARDING`, the `ports` row lists the saved forwards:
+In the form, in the `forwarding` card, the `ports` row lists the saved forwards:
 
 ```
 │ ports       localhost:4096 here → 127.0.0.1:4096 on BUILD_VM_HOST   │
@@ -478,8 +482,7 @@ same control is the live tab's Forwards card:
 ┌─ Forwards ───────────────────────────────────────────────────────────┐
 │ localhost:4096 here → 127.0.0.1:4096 on BUILD_VM_HOST                  │
 │ L 4096:127.0.0.1:4096 · listening          [Open in browser] [Remove]│
-│ ─────────────────────────────────────────────────────────────────────│
-│ ADD                                                                   │
+│ ▓ add ▓                                                               │
 │ direction  [ local → server ▾ ]                                       │
 │ port       [ 4096 ] to [ 127.0.0.1:4096                    ]  [Add]   │
 │ or a line  [                                                       ]   │
@@ -493,7 +496,7 @@ same control is the live tab's Forwards card:
   and the state in its colour (`Dim` listening, `Bad` failed, `Warn` a target
   that refused); a 1 px `Line` between rows; `Open in browser` (L forwards
   only) and `Remove` on the right.
-- The add grid uses the 144 label column: `direction` (choice), `port` (number)
+- The add part is a section card `add` 10 px under the list; its grid uses the 144 label column: `direction` (choice), `port` (number)
   `to` the target (fills), `or a line` (fills). The notation note is a
   `FieldNote`; a preview or a refusal is a `FieldNote` in `Dim` or `Bad`.
 - The footer, live (the card): `changes are for this tab only` in `Dim` and
