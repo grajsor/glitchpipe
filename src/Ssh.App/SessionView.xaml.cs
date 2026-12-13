@@ -8668,7 +8668,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>Which parts of the form a protocol has (PLAN.md 3.13).</summary>
     private void ApplyProtocolVisibility()
     {
-        if (RdpPanel is null || AuthRow is null || TerminalRow is null || FontRow is null || SshOnlyAdvancedPanel is null || LogCheck is null)
+        if (RdpPanel is null || AuthRow is null || TerminalRow is null || FontRow is null || SshOnlyAdvancedPanel is null || LogCheck is null || TerminalSection is null || SshOnlyNetworkRows is null)
         {
             return;
         }
@@ -8677,11 +8677,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         UserField.ToolTip = rdp ? RdpUserHint : SshUserHint;
         RdpPanel.Visibility = rdp ? Visibility.Visible : Visibility.Collapsed;
         AuthRow.Visibility = rdp ? Visibility.Collapsed : Visibility.Visible;
-        TerminalHeading.Visibility = rdp ? Visibility.Collapsed : Visibility.Visible;
+        TerminalSection.Visibility = rdp ? Visibility.Collapsed : Visibility.Visible;
         TerminalRow.Visibility = rdp ? Visibility.Collapsed : Visibility.Visible;
         FontRow.Visibility = rdp ? Visibility.Collapsed : Visibility.Visible;
         LogCheck.Visibility = rdp ? Visibility.Collapsed : Visibility.Visible;
         SshOnlyAdvancedPanel.Visibility = rdp ? Visibility.Collapsed : Visibility.Visible;
+        SshOnlyNetworkRows.Visibility = rdp ? Visibility.Collapsed : Visibility.Visible;
         ApplyAuthVisibility();
         UpdateHostKeyState();
     }

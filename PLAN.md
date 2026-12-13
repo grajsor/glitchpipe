@@ -244,15 +244,15 @@ state: `no connections`, **New Connection** and **Saved Sessions**.
   nothing; the form is brought forward only when it is shown (a form stepped
   aside stays aside, and its question keeps the keyboard). Escape, Cancel or ×
   closes it; closing the owner closes it too and exits the app.
-- **The form:** every option of the connection, in sections, one label column:
-  `CONNECTION` (host with its port, user with `if empty` on the same row),
-  `AUTHENTICATION` (method,
-  password with `save password`, key with `Browse…`), `TERMINAL` (type, font
-  and size; an SSH session), `RDP` (its six settings, 3.13; an RDP session),
-  `SAVED SESSION` (name, folder, `connect at startup`, `log to file`); then
-  `Show Advanced` (3.4, 3.5: `NETWORK` with the jump host and the wake rows;
-  `FORWARDING`, the session's forwards as a list under `ports` with `Edit
-  forwards…`; `ENVIRONMENT`; `AFTER LOGIN`), `Connect`,
+- **The form:** every option of the connection, in section cards (SCREENS.md
+  7.3), one label column: `connection` (host with its port, user with `if empty` on the same row),
+  `authentication` (method,
+  password with `save password`, key with `Browse…`), `terminal` (type, font
+  and size; an SSH session), `rdp` (its six settings, 3.13; an RDP session),
+  `saved session` (name, folder, `connect at startup`, `log to file`); then
+  `Show Advanced` (3.4, 3.5: `network` with the jump host and the wake rows;
+  `forwarding`, the session's forwards as a list under `ports` with `Edit
+  forwards…`; `environment`; `after login`; `saved commands`), `Connect`,
   `Save`, `Save & Connect`, and the message line. Rows that do not apply to
   the method are hidden.
 - **The key field:** `default`, the `~/.ssh/id_*` files, every key a saved
@@ -417,8 +417,8 @@ One forward per line, as OpenSSH writes them; IPv6 in brackets; at most 32:
   listed among the status line's warnings as
   `exposed beyond this machine: …` and turns it `Warn`, and the form shows
   `exposed beyond this machine: …` under the forwards list.
-- **In the form** the session's forwards are a list in the `FORWARDING` row
-  under the label `ports`: one row per forward with its sentence in 13 px and
+- **In the form** the session's forwards are a list in the `forwarding` card's
+  row under the label `ports`: one row per forward with its sentence in 13 px and
   its OpenSSH line in 11 px `Dim` under it, a 1 px rule between rows, the
   sentence reading as the table below; `none` when there are none. `Edit
   forwards…` under the rows opens the editor, the one control below.
@@ -1237,7 +1237,7 @@ Backup still works.
 | `startupOrder` | this session's place among the startup tabs, 1, 2, 3 …; 0 or missing is no place, and a bad or negative value reads as 0 while the rest of the file is kept (3.6, 5) |
 | `keepAlive`, `compression` | null is Settings'; else 0–3600 / true or false |
 | `environment`, `forwards` | lines as in 3.4 and 3.5 |
-| `loginCommands` | the AFTER LOGIN lines as in 3.4, joined with `\n`; empty is none |
+| `loginCommands` | the `after login` lines as in 3.4, joined with `\n`; empty is none |
 | `proxy` | as in 3.8; empty is none |
 | `jump` | another saved session's name, as in 3.9; empty is none |
 | `wakeMac` | the host's MAC for wake-on-LAN (3.14), canonical lower-case; empty is no wake |

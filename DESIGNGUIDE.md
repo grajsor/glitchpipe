@@ -405,9 +405,11 @@ centred.
 ### Cards
 
 `Panel` fill, 1 px `Line` border, radius 6, no shadow. A card on a `Panel`
-surface (a group of rows in a side panel) takes `Bg` as its fill. Do not nest cards; use
-section headings and dividers inside one. A card shown inside a dialog drops
-its own frame and takes the dialog's value edge.
+surface (a group of rows in a side panel) takes `Bg` as its fill. Do not nest
+cards; use section headings and dividers inside one. The one exception is a
+section card on a `Panel` card or popup (an editor's part, the drawer's
+groups), which takes `Bg`. A card shown inside a dialog drops its own frame
+and takes the dialog's value edge.
 
 **A section card** groups a form's rows under a name: a card as above, with a
 28 px `Bar` head across its top (its corners follow the card's, radius 5
