@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Globalization;
 using System.IO;
 using System.Windows;
@@ -65,7 +66,12 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         _ = menu.Items.Add(_copyItem);
         menu.Opened += (_, _) => _copyItem.IsEnabled = HasSelection;
         ContextMenu = menu;
+        Palette.Current.PropertyChanged += OnPaletteChanged;
     }
+
+    // OnRender reads the Bg brush itself; a bound brush's colour change does
+    // not repaint a manual drawing, so the palette change asks for one.
+    private void OnPaletteChanged(object? sender, PropertyChangedEventArgs e) => InvalidateVisual();
 
     private static SolidColorBrush MakeSelectionBrush()
     {
@@ -358,7 +364,11 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         await DrainPendingMovesAsync().ConfigureAwait(true);
     }
 
-    public void Dispose() => Close();
+    public void Dispose()
+    {
+        Palette.Current.PropertyChanged -= OnPaletteChanged;
+        Close();
+    }
 
     public void Close()
     {
