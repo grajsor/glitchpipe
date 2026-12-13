@@ -102,8 +102,8 @@
                                                     <ColumnDefinition Width="Auto" />
                                                     <ColumnDefinition Width="12" />
                                                     <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="8" />
                                                     <ColumnDefinition Width="*" />
-                                                    <ColumnDefinition Width="Auto" />
                                                 </Grid.ColumnDefinitions>
                                                 <TextBox x:Name="UserField"
                                                          Width="{StaticResource ChoiceWidth}"
@@ -115,10 +115,11 @@
                                                            Style="{StaticResource FieldLabel}"
                                                            VerticalAlignment="Center" />
                                                 <!-- PuTTY's "when username is not specified" (PLAN.md 3.2). -->
-                                                <!-- 178, not the 200 choice: inside a card the row has 478 (user 200, 12, "if empty", 16 px of slack, this). -->
+                                                <!-- Fills the rest of the row (inside a card it has 478: user 200, 12,
+                                                     "if empty", 8, this; about 196 at 13 px Cascadia Mono), so
+                                                     "Windows user (name)" is not cut and a wider font only narrows it. -->
                                                 <ComboBox x:Name="UserModeCombo"
                                                           Grid.Column="4"
-                                                          Width="178"
                                                           SelectedIndex="0"
                                                           automation:AutomationProperties.Name="If the user is empty"
                                                           automation:AutomationProperties.AutomationId="UserModeCombo">

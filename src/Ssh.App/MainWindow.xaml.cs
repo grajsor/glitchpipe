@@ -2396,7 +2396,7 @@ public partial class MainWindow : Window, ITabDragSink
         AutomationProperties.SetAutomationId(strip.Plus, first ? "NewTabButton" : "GroupNewTabButton");
     }
 
-    /// <summary>One group's strip: its pills, its scroller, its own ‹ › arrows and its 1 px bottom edge.</summary>
+    /// <summary>One group's strip: its pills, its scroller and its own ‹ › arrows; no bottom line (SCREENS.md 7.1: the header has none).</summary>
     private GroupStrip BuildStrip(TabGroup<IAppTab> group)
     {
         ObservableCollection<TabInfo> infos = new(group.Tabs.Select(InfoOf));
@@ -2452,7 +2452,7 @@ public partial class MainWindow : Window, ITabDragSink
         AutomationProperties.SetName(plus, "New tab");
         plus.Click += (_, _) => NewTabIn(group);
 
-        // The pills, then ‹ › and +, then empty room; a 1 px bottom edge.
+        // The pills, then ‹ › and +, then empty room.
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(4, 0, 0, 0) };
         buttons.Children.Add(left);
         buttons.Children.Add(right);
@@ -2464,15 +2464,6 @@ public partial class MainWindow : Window, ITabDragSink
         grid.Children.Add(scroller);
         Grid.SetColumn(buttons, 1);
         grid.Children.Add(buttons);
-        var edge = new System.Windows.Shapes.Rectangle
-        {
-            Height = 1,
-            Fill = (Brush)FindResource("Line"),
-            VerticalAlignment = VerticalAlignment.Bottom,
-            IsHitTestVisible = false,
-        };
-        Grid.SetColumnSpan(edge, 3);
-        grid.Children.Add(edge);
 
         var drag = new TabStripDrag(items, (from, to) => MoveWithinGroup(group, from, to), index => group.Tabs[index], this);
         _drags.Add(drag);
