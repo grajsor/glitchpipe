@@ -350,12 +350,22 @@ public partial class MainWindow : Window, ITabDragSink
         }
 
         CloseDrawer();
+        AppSettings before = AppSettings.Current;
         var content = new LocalProgramPage();
         var dialog = new ModalDialog(this, content, "local program", "LocalProgramDialog");
         content.CancelRequested += dialog.RequestCancel;
         content.Saved += closes =>
         {
             _drawerContent.RefreshLocalTip();
+
+            // As Settings does on Save: this window's tabs take what changed (a local tab its font).
+            AppSettings after = AppSettings.Current;
+            foreach (IAppTab tab in Tabs)
+            {
+                tab.SettingsChanged(before, after);
+            }
+
+            before = after;
             if (closes)
             {
                 CloseLocalProgram(dialog);

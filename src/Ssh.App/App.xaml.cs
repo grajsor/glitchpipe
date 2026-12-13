@@ -165,6 +165,7 @@ public partial class App : Application, IDisposable
         _ = LogSweep.SweepAsync(settings.EffectiveLogFolder, settings.LogKeepDays);
         settings.ApplyInterfaceFont();
         settings.ApplyTabFont();
+        settings.ApplyWindowColours();
 
         if (Environment.GetEnvironmentVariable("SSH_TRACE_BINDINGS") is { Length: > 0 } tracePath)
         {

@@ -31,7 +31,9 @@ public sealed record SessionTreeRow(
     int Count,
     bool Expanded,
     string Colour = "",
-    string FolderColour = "")
+    string FolderColour = "",
+    bool CardFirst = false,
+    bool CardLast = false)
 {
     public bool HasColour => Colour.Length > 0;
 
@@ -110,6 +112,32 @@ public static class SessionTree
         }
 
         return rows;
+    }
+
+    /// <summary>
+    /// The same rows with each session marked as the first or last of its
+    /// card: the run of session rows between two folder headers, or before
+    /// the first. Look only; Build's rows are left as they are.
+    /// </summary>
+    public static IReadOnlyList<SessionTreeRow> WithCards(IReadOnlyList<SessionTreeRow> rows)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        var marked = new List<SessionTreeRow>(rows.Count);
+        for (int at = 0; at < rows.Count; at++)
+        {
+            SessionTreeRow row = rows[at];
+            if (row.Kind != SessionTreeRowKind.Session)
+            {
+                marked.Add(row);
+                continue;
+            }
+
+            bool first = at == 0 || rows[at - 1].Kind != SessionTreeRowKind.Session;
+            bool last = at == rows.Count - 1 || rows[at + 1].Kind != SessionTreeRowKind.Session;
+            marked.Add(row with { CardFirst = first, CardLast = last });
+        }
+
+        return marked;
     }
 
     /// <summary>The folder a drop on row <paramref name="index"/> means; past the end or no row is no folder.</summary>

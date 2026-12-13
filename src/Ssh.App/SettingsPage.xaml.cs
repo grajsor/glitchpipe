@@ -55,6 +55,11 @@ public partial class SettingsPage : UserControl
             _ = ColorSchemeCombo.Items.Add(ColorSchemes.DisplayName(scheme));
         }
 
+        foreach (WindowColours colours in Enum.GetValues<WindowColours>())
+        {
+            _ = WindowColoursCombo.Items.Add(Palette.DisplayName(colours));
+        }
+
         _categoryItems = [.. SettingsCategories.Items.OfType<ListBoxItem>()];
         _pagePanels = [PageAppearance, PageTerminal, PageConnections, PageFiles, PageStartup, PageKeyboard, PageCommands];
         BuildKeyRows();
@@ -204,6 +209,7 @@ public partial class SettingsPage : UserControl
 
         TabTitleCombo.SelectedIndex = (int)settings.TabTitle;
         ColorSchemeCombo.SelectedIndex = (int)settings.ColorScheme;
+        WindowColoursCombo.SelectedIndex = (int)settings.WindowColours;
         BellCombo.SelectedIndex = (int)settings.Bell;
         BellToneField.Text = settings.BellToneHertz.ToString(CultureInfo.InvariantCulture);
         BellLengthField.Text = settings.BellToneMilliseconds.ToString(CultureInfo.InvariantCulture);
@@ -415,6 +421,7 @@ public partial class SettingsPage : UserControl
             TabFontWidth = TabFontWidthCombo.SelectedIndex >= 0 ? (TabFontWidth)TabFontWidthCombo.SelectedIndex : TabFontWidth.Condensed,
             CursorShape = CursorShapeCombo.SelectedIndex >= 0 ? (CursorShape)CursorShapeCombo.SelectedIndex : CursorShape.Block,
             ColorScheme = ColorSchemeCombo.SelectedIndex >= 0 ? (ColorScheme)ColorSchemeCombo.SelectedIndex : ColorScheme.Xterm,
+            WindowColours = WindowColoursCombo.SelectedIndex >= 0 ? (WindowColours)WindowColoursCombo.SelectedIndex : WindowColours.BlueGrey,
             Bell = BellCombo.SelectedIndex >= 0 ? (Bell)BellCombo.SelectedIndex : Bell.Flash,
             BellToneHertz = int.TryParse(BellToneField.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int bellHertz)
                 ? bellHertz
@@ -478,6 +485,11 @@ public partial class SettingsPage : UserControl
             before.TabFontWidth != settings.TabFontWidth)
         {
             settings.ApplyTabFont();
+        }
+
+        if (before.WindowColours != settings.WindowColours)
+        {
+            settings.ApplyWindowColours();
         }
 
         Saved?.Invoke(before, settings);

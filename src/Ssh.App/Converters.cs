@@ -50,7 +50,7 @@ public sealed class SessionRowAutomationNameConverter : IValueConverter
 public sealed class SessionRowIndentConverter : IValueConverter
 {
     public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
-        => value is string { Length: > 0 } ? new System.Windows.Thickness(26, 0, 8, 0) : new System.Windows.Thickness(10, 0, 8, 0);
+        => value is string { Length: > 0 } ? new System.Windows.Thickness(25, 0, 7, 0) : new System.Windows.Thickness(9, 0, 7, 0);
 
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
         => throw new NotSupportedException();

@@ -1115,20 +1115,22 @@ no IPv4 ARP entry.
 
 ### 3.15 Local programs
 
-The drawer's built-in `local` entry (4.2) opens a new tab that runs a program
+The drawer's built-in local entry (4.2) opens a new tab that runs a program
 on this PC in the app's own terminal, under a Windows pseudo console. It is not
-a saved session and not a protocol: `sessions.json` has no `local`. Its only
-setting is the program, `settings.json`'s `localProgram` (5): a command line
+a saved session and not a protocol: `sessions.json` has no `local`. Its
+settings are the program, `settings.json`'s `localProgram` (5), and a font of
+its own (`localFont`, `localFontSize`). The program is a command line
 as typed —
 the program and its arguments (`pwsh.exe -NoLogo`, `wsl.exe -d Ubuntu`,
 `"C:\Program Files\Git\bin\bash.exe" -l`); empty means `pwsh.exe` when
 PowerShell 7 is on the path, else `powershell.exe`, else `cmd.exe`. `%VAR%` in
 it is expanded, as Windows Terminal does. The entry's **Edit…** and a local
-tab's **Edit Session…** open the `local program` box (one row, `program`;
-Save, Cancel). A running tab keeps its program; a new one applies at the next
-start or restart. The program always starts in the user's profile folder. It
-has no environment variables, after-start lines, saved commands or font of its
-own (Settings' terminal font); Log to File in the tab menu works.
+tab's **Edit Session…** open the `local program` box (`program`, then `font`
+with its `size`, as the connection form's font row; Save, Cancel). A running tab
+keeps its program; a new one applies at the next start or restart. The font and
+size apply to this window's open local tabs on Save. The program always starts
+in the user's profile folder. It has no environment variables, after-start
+lines or saved commands of its own; Log to File in the tab menu works.
 
 The control's own bundled `conpty.dll` (built from microsoft/terminal with the
 control, unpacked beside it) is loaded by full path from the app's folder and
@@ -1388,17 +1390,20 @@ its message and handle), the window moving, resizing, minimizing or being
 deactivated. The app puts the last reason on the `Saved sessions` button's
 HelpText, where a test's timeout names it.
 
-- **The `local` entry:** a fixed row above the tree, drawn like a session row
-  and always there above every folder and session (3.15). Enter or a
-  double-click opens a new tab running the local program; its tooltip is
-  `local · <program>` or `local · default shell`. Right-click gives `Open` and
-  `Edit…` (the `local program` box). It cannot be deleted, renamed, moved,
-  duplicated or made a startup session.
+- **The local entry:** a fixed row at the top of the drawer, above the
+  `saved sessions` heading, with a line under it: it is not one of the
+  sessions (3.15). It reads the local program's name in brackets, as a local
+  tab's title has it: `[ pwsh ]`, `[ cmd ]`. Enter or a double-click opens a
+  new tab running the local program; its tooltip is `local · <program>` or
+  `local · default shell`. Right-click gives `Open` and `Edit…` (the
+  `local program` box). The filter does not hide it. Up from the filter
+  reaches it and Down from it returns to the filter. It cannot be deleted,
+  renamed, moved, duplicated or made a startup session.
 - **The tree:** the saved sessions under folder headers, sessions without a
   folder first, then the folders in the file's order; a folder header has a
   chevron, its name and the sessions' count; `⚡` marks a session that connects
   at startup. The rows keep `sessions.json`'s order: nothing sorts them
-  automatically. Rows are 28 px, `RowHover`, the selected row `RowSel`;
+  automatically. A folder header is a filled bar and the sessions shown under it are one bordered card, as are the sessions without a folder; a row's content is 28 px, `RowHover`, the selected row `RowSel`;
   collapse state lives only in this window. Empty: `no saved sessions yet ·
   New Session or Import…`.
 - **The filter:** case-insensitive words, each matching name, folder, host or
@@ -1867,7 +1872,8 @@ to `%APPDATA%\ssh\settings.json`:
 | `tabFont`, `tabFontWidth` | Segoe UI, `normal` (Windows Terminal's tab font) | the tab titles' font: any installed family, not only monospace, so a narrow one fits more of each title; width `normal`, `semiCondensed` or `condensed`, where the family has it: in Settings the width choice is greyed, keeping its value, with the note `this font has one width` when the chosen family has only one (most do; Bahnschrift has three), since WPF does not narrow a font that has no narrow face (the user, 2026-12-10: the width seemed to do nothing). A font is a family name: `\`, `/` and `:` (and URI schemes) are refused as `font must be a font family name` |
 | `cursorShape` | `block` | the terminal cursor: `block`, `underline` or `bar`; an unknown value reads as `block` and the rest of the file is kept; a program's cursor reset (DECSCUSR 0, ESC [ 0 q or ESC [ q) brings back this cursor and its blink, not the terminal's built-in default |
 | `cursorBlink` | true | whether the cursor blinks; Windows' animation effects off always means steady |
-| `colorScheme` | xterm | the terminal's palette: `xterm`, `campbell`, `oneHalfDark`, `solarizedDark` or `tango`, shown as display names with a 16-colour strip under the `colours` row; a change repaints every open terminal; an unknown value reads as `xterm` and the rest of the file is kept |
+| `windowColours` | `blueGrey` | the app's own background (`Bg`, `Panel`, `Line`, and the drawer's folder bars), edited as the `window theme` row on the Appearance page: `grey`, `blueGrey` or `darkBlue`, shown as `grey`, `blue-grey` and `dark blue`; a change repaints every open window on Save, with no restart; the terminal keeps its own colours (`colorScheme`); an unknown value reads as `blueGrey` and the rest of the file is kept |
+| `colorScheme` | xterm | the terminal's palette: `xterm`, `campbell`, `oneHalfDark`, `solarizedDark` or `tango`, shown as display names with a 16-colour strip under the `terminal colours` row; a change repaints every open terminal; an unknown value reads as `xterm` and the rest of the file is kept |
 | `bell` | flash | what a bell from the remote does: `off`, `flash`, `beep` or `flashAndBeep`, shown as `off`, `flash`, `beep`, `flash and beep`; a BEL that ends a title, link or DCS string never rings; an unknown value reads as `flash` and the rest of the file is kept |
 | `bellToneHertz` | 800 | the pitch of the bell's tone, 200–4000 Hz |
 | `bellToneMilliseconds` | 120 | its length, 20–1000 ms; a bell rings at most once per 500 ms or once per tone, whichever is longer |
@@ -1883,6 +1889,8 @@ to `%APPDATA%\ssh\settings.json`:
 | `reconnectGiveUpMinutes` | 10 | minutes before a lost connection stops retrying, 0–1440, 0 never; a bad value reads as 10 and the rest of the file is kept |
 | `wakeProgram` | (empty) | a program that wakes a host (gowake); it gets `-mac`, `-check-host`, `-check-port` and `-skip-check`; empty sends the packet on this network |
 | `localProgram` | (empty) | the local program (3.15), edited in the drawer's `local program` box: a command line, 0–1024 characters without control characters (`local program must be 0–1024 characters and contain no control characters`); empty is `pwsh.exe`, else `powershell.exe`, else `cmd.exe`; `%VAR%` is expanded |
+| `localFont` | (empty) | a local tab's terminal font (3.15), edited in the `local program` box: one monospace family; empty is `terminalFont` |
+| `localFontSize` | 0 | a local tab's font size in points, 6–36 (`font size must be 6–36`); 0 is `terminalFontSize` |
 | `editor` | (empty) | the program a server file opens in with `F4 Edit`; empty opens it in Windows' app for its type, and in Notepad when there is none; a type Windows would run is edited (its `edit` action, else Notepad), never run (7.1) |
 | `viewer` | (empty) | the program a file opens in with `F3 View`; empty shows it in the app's own viewer (7.1) |
 | `wordDelimiters` | SecureCRT's: every printable ASCII character but letters, digits and `_` | at most 100 printable characters; whitespace always ends a word |

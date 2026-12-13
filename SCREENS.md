@@ -39,7 +39,7 @@ terminal window (WPF cannot, so a card is a popup of its own).
 
 | Token | What uses it |
 |---|---|
-| `Bg` | the window behind everything, the modal dialog's background |
+| `Bg` | the window behind everything, the modal dialog's background, a card of sessions in the drawer |
 | `Panel` | the header, cards, the drawer, the sheets, menus, tooltips, the dialog frame, popups |
 | `Line` | every 1 px border and divider: the header's bottom, cards, rows, the drawer's edge, the table header |
 | `Fg` | body text, field text, forward sentences, table rows |
@@ -54,6 +54,7 @@ terminal window (WPF cannot, so a card is a popup of its own).
 | `FieldLine` | an unfocused input, combo or checkbox border |
 | `RowHover` | a hovered table or drawer row, a hovered pill, the brand under the pointer |
 | `RowSel` | a selected row or combo item, the drag ghost, the drop target |
+| `Bar` | a folder's header in the drawer |
 | `Thumb` | a scrollbar thumb |
 | `ThumbHover` | a hovered or dragged scrollbar thumb |
 | `Ok` | success text, the quiet activity checkmark |
@@ -511,7 +512,8 @@ Catalogue: `06-settings-appearance.png`, `06-settings-terminal.png`,
 │ Appearance   │ interface font  [ Cascadia Mono ▾ ]                      │
 │ Terminal     │ terminal font   [ Cascadia Mono ▾ ]  size [ 13 ]         │
 │ Connections  │ tab title       [ user@host ▾ ]                          │
-│ Files        │ colours         [ xterm ▾ ]                              │
+│              │ window theme      [ blue-grey ▾ ]                        │
+│ Files        │ terminal colours  [ xterm ▾ ]                            │
 │ Startup      │                 ▮▮▮▮▮▮▮▮▮▮▮▮▮▮▮▮                         │
 │              │ tab font        [ Segoe UI ▾ ]     width [ normal ▾ ]    │
 │              │ cursor          [ block ▾ ]                              │
@@ -524,7 +526,7 @@ Catalogue: `06-settings-appearance.png`, `06-settings-terminal.png`,
 The category list is 152 px wide with a 12 px gap, so the dialog is 164 px
 wider than the connection form; the page keeps the form's 144 + 500 grid and
 its styles, so its labels and values line up with the form's. Only the chosen
-page shows: Appearance (the rows above), Terminal (`COPY AND PASTE`,
+page shows: Appearance (the rows above; `window theme` is a `ChoiceWidth` combo above `terminal colours`: `grey`, `blue-grey`, `dark blue`), Terminal (`COPY AND PASTE`,
 `SCROLLBACK`, `BELL`, `LOGS`; `BELL` is `bell`, then `tone` (72 px, `Hz`) with
 a `Play` button 8 px after the hint, then `length` (72 px, `ms`); `LOGS` is
 the log folder with its note, `timestamp each line`, then `keep logs` (60 px,
@@ -573,16 +575,20 @@ without saving, `Defaults` fills the built-in values without writing them.
 Catalogue: `07-drawer.png`.
 
 ```
-┌ saved sessions ────────────┐
+┌────────────────────────────┐
+│ [ pwsh ]                   │
+├────────────────────────────┤
+│ saved sessions             │
 │ [ filter               ]   │
-│ local                      │
-│ scratch                    │
-│ ▾ home                  2  │
-│   nas                   ⚡  │
-│   pi                       │
-│ ▸ work                  5  │
-│ ▾ empty-one             0  │
-│                            │
+│ ╭────────────────────────╮ │
+│ │ scratch                │ │
+│ ╰────────────────────────╯ │
+│ ▓ ▸ work              5 ▓  │
+│ ▓ ▾ home              2 ▓  │
+│ ╭────────────────────────╮ │
+│ │   nas                ⚡ │ │
+│ │   pi                   │ │
+│ ╰────────────────────────╯ │
 │ message line               │
 │ [New Session] [New Folder] │
 │ [Import…] [Export…]     ⚙  │
@@ -593,9 +599,12 @@ Catalogue: `07-drawer.png`.
   `Line` on its right edge; it slides in over 150 ms (at once with animations
   off) and puts the keyboard in its filter.
 - `saved sessions` is a `SectionHeading` at margin `14,12,14,8`; the filter is a
-  full-width text box at `14,0,14,10`; rows are 28 px, a session in a folder
-  sitting 16 px further in (26 vs 10); hover `RowHover`, selected `RowSel`; a
-  folder header shows a chevron, its name and a count; `⚡` marks a session that
+  full-width text box at `14,0,14,10`; a folder header is a 28 px `Bar` strip,
+  radius 6, with a chevron, its name and a count; the sessions shown under it
+  are one card (`Bg` fill, 1 px `Line` frame, radius 6, a 1 px `Line` between
+  rows), and so are the sessions without a folder; a row's content is 28 px, a
+  session in a folder sitting 16 px further in (26 vs 10); 4 px between a bar and
+  a card; hover `RowHover`, selected `RowSel`; `⚡` marks a session that
   connects at startup.
 - The footer is two rows at the 14 px edges, every button `Button.Small` and
   one height: `New Session` and `New Folder` on the first; `Import…` and
@@ -605,12 +614,16 @@ Catalogue: `07-drawer.png`.
   (`Button.Small`, 8 px apart, one at a time, never beside a question), right
   of its text.
 - Rename is in place (a field in the row); the row menus are section 6's.
-- **`local` (PLAN.md 3.15):** a fixed row at the top of the list, above every
-  folder and session, drawn as a session row without a folder; its tooltip is
+- **The local entry (PLAN.md 3.15):** a 28 px row at the very top, 6 px from
+  the drawer's top and sides, above `saved sessions`: the program's name in
+  brackets (`[ pwsh ]`), 13 px bold `Bright`, starting at the 14 px edge, with
+  a 1 px `Line` across the drawer's whole width 6 px under it; its tooltip is
   `local · <program>` or `local · default shell`, and its menu is `Open` and
   `Edit…`. `Edit…` opens the **`local program` box**: the connection dialog's
-  frame, title `local program`, one `FormRow` (`program` in the 144 column, a
-  500 field at the value edge), and `Save` and `Cancel` at the bottom right.
+  frame, title `local program`, two `FormRow`s (`program` in the 144 column
+  with a 500 field at the value edge; `font`, a font combo filling the value
+  width with `size` and a `NumberWidth` field at its right, as the connection
+  form's font row), and `Save` and `Cancel` at the bottom right.
 - **`layouts` (above the tree):** a `layouts` heading (`Dim`, 11 px, margin
   `8,2,8,4`), the inline name field while saving or renaming (margin
   `8,0,8,6`; the field fills the row, then `Save` — `Rename` while renaming —
@@ -855,8 +868,9 @@ glyphs; the status line reads `<name> · <size> · 37 % · cp437 · wrap off`.
 
 The five colour names are `red`, `amber`, `green`, `blue`, `violet`
 (`Violet #B58CFF`); a saved session's colour is a 2 × 14 vertical mark, 6 px before
-everything else in its tab pill and 6 px after the name in its drawer row,
-and a folder's colour is the same mark on its row. Settings → **Commands** (the seventh page) holds
+everything else in its tab pill and last in its drawer row, after the `⚡`,
+and a folder's colour is the same mark last on its row, after the count, so
+every mark in the drawer is in one column at the rows' right edge. Settings → **Commands** (the seventh page) holds
 the app's `commands` box; the form's Advanced area has the session's own
 `SAVED COMMANDS` box. The import notice reads `<N> sessions found in
 <source> · import them?` with one `Import…` action.

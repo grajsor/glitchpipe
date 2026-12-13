@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Globalization;
 using System.IO;
 using System.Windows;
@@ -65,7 +66,14 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         _ = menu.Items.Add(_copyItem);
         menu.Opened += (_, _) => _copyItem.IsEnabled = HasSelection;
         ContextMenu = menu;
+        // Weak: a viewer is closed with Close(), never disposed, so a plain
+        // subscription to the app-wide palette would keep every viewer alive.
+        PropertyChangedEventManager.AddHandler(Palette.Current, OnPaletteChanged, string.Empty);
     }
+
+    // OnRender reads the Bg brush itself; a bound brush's colour change does
+    // not repaint a manual drawing, so the palette change asks for one.
+    private void OnPaletteChanged(object? sender, PropertyChangedEventArgs e) => InvalidateVisual();
 
     private static SolidColorBrush MakeSelectionBrush()
     {

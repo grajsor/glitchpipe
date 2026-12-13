@@ -7,11 +7,12 @@
              Focusable="True"
              automation:AutomationProperties.Name="local program"
              automation:AutomationProperties.AutomationId="LocalProgramPage">
-    <!-- PLAN.md 3.15: the drawer's local entry has one setting, its program.
+    <!-- PLAN.md 3.15: the drawer's local entry has its program and a font.
          The dialog has the title and the frame; the page is the form's
          144 + 500 grid, as the RDP login page. -->
     <Grid Width="{StaticResource FormGridWidth}" HorizontalAlignment="Left">
         <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -37,7 +38,31 @@
                      automation:AutomationProperties.AutomationId="LocalProgramField" />
         </DockPanel>
 
-        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+        <DockPanel Grid.Row="2" Style="{StaticResource FormRow}">
+            <TextBlock Text="font" Style="{StaticResource FormLabel}" />
+            <Grid Width="{StaticResource FormValueWidth}" HorizontalAlignment="Left">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <!-- default (the settings'), or a monospace family (PLAN.md 3.15). -->
+                <ComboBox x:Name="FontCombo"
+                          Style="{StaticResource FontCombo}"
+                          SelectedIndex="0"
+                          automation:AutomationProperties.Name="Local terminal font"
+                          automation:AutomationProperties.AutomationId="LocalFontCombo" />
+                <TextBlock Grid.Column="1" Text="size" Style="{StaticResource FieldLabel}" Margin="12,0,8,0" />
+                <TextBox x:Name="FontSizeField"
+                         Grid.Column="2"
+                         Width="{StaticResource NumberWidth}"
+                         ToolTip="points; empty uses the default size"
+                         automation:AutomationProperties.Name="Local terminal font size"
+                         automation:AutomationProperties.AutomationId="LocalFontSizeField" />
+            </Grid>
+        </DockPanel>
+
+        <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
             <Button x:Name="SaveButton"
                     Content="Save"
                     MinWidth="96"

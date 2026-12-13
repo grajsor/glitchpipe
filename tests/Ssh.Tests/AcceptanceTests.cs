@@ -7124,11 +7124,38 @@ public sealed partial class AcceptanceTests
             "the menu is painted");
         string Pixel(int x, int y) => pixels[(y * width) + x];
         Assert.AreEqual("#3B4457", Pixel(width / 2, 0), "the menu edge is BtnLine");
-        Assert.AreEqual("#1B1E24", Pixel(width / 2, 2), "the menu band is Panel");
+        Assert.AreEqual("#141922", Pixel(width / 2, 2), "the menu band is Panel");
         AutomationElement menuRoot = AutomationElement.FromHandle(menu);
         Assert.AreEqual((int)Math.Round(menuRoot.Current.BoundingRectangle.Width), width, "no shadow margin");
         await app.EscapeAsync();
         await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "Escape closes the row menu");
+
+        // The window theme setting repaints with no restart (PLAN.md 5): a
+        // menu opened after Apply has the new shade's Panel.
+        await app.OpenSettingsAsync();
+        await AppDriver.WaitAsync(() => app.IsShown("WindowColoursCombo"), Short, "the appearance page");
+        app.SelectCombo("WindowColoursCombo", "dark blue");
+        app.Invoke("ApplySettingsButton");
+        await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "saved", Short, "saved");
+        using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SettingsPath)))
+        {
+            Assert.AreEqual("darkBlue", document.RootElement.GetProperty("windowColours").GetString(), "the shade is saved");
+        }
+
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(() => !app.IsShown("WindowColoursCombo"), Short, "Settings closed");
+        await app.ShowDrawerAsync();
+        before = app.TopLevelWindows();
+        await app.OpenContextMenuAsync(app.DrawerSessionRow("a")!);
+        _ = await app.WaitMenuItemAsync("Edit", Short);
+        menu = await NewWindowAsync(app, before, "the row menu again");
+        (width, _, pixels) = await PixelsAsync(
+            () => AppDriver.WindowPixels(menu),
+            shot => shot.Pixels[shot.Width / 2] == "#3B4457",
+            "the menu is painted again");
+        Assert.AreEqual("#0D1219", Pixel(width / 2, 2), "the menu band is dark blue's Panel, with no restart");
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "Escape closes the row menu again");
 
         await app.OpenSavedAsync("a");
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "a tab for its menu");
@@ -15270,6 +15297,8 @@ public sealed partial class AcceptanceTests
         app.SetValue("LocalProgramField", "cmd.exe /q /k prompt $G");
         app.Invoke("LocalProgramSave");
         await AppDriver.WaitAsync(() => app.Find("LocalProgramDialog") is null, Short, "Save closes the box");
+        await app.ShowDrawerAsync();
+        Assert.AreEqual("[ cmd ]", app.Text("DrawerLocalText"), "the entry reads the program's name in brackets");
         await app.DrawerLocalMenuAsync("Open");
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("running · cmd", StringComparison.Ordinal), Short, "the program runs");
         Assert.AreEqual("cmd", app.PillTitle(0), "the tab is named after the program");
@@ -15306,5 +15335,24 @@ public sealed partial class AcceptanceTests
         Assert.IsNull(app.Find("ConnectDialog"), "a local tab has no connection form");
         app.Invoke("LocalProgramCancel");
         await AppDriver.WaitAsync(() => app.Find("LocalProgramDialog") is null, Short, "Cancel closes the box");
+
+        // The box's font row (PLAN.md 3.15): a refused size says why, a saved
+        // one is written and the running local tab takes it at once.
+        int columns = Grid(app).Columns;
+        (menu, _, _) = await TabMenuAsync(app);
+        AppDriver.Click(await app.WaitMenuItemAsync("Edit Session…", Short));
+        await AppDriver.WaitAsync(() => app.IsShown("LocalFontSizeField"), Short, "the box again, with its font row");
+        Assert.AreEqual(string.Empty, app.Value("LocalFontSizeField"), "empty is the default size");
+        app.SetValue("LocalFontSizeField", "99");
+        app.Invoke("LocalProgramSave");
+        await AppDriver.WaitAsync(() => app.Text("LocalProgramMessage") == "font size must be 6–36", Short, "a refused size");
+        app.SetValue("LocalFontSizeField", "20");
+        app.Invoke("LocalProgramSave");
+        await AppDriver.WaitAsync(() => app.Find("LocalProgramDialog") is null, Short, "Save closes the box");
+        await AppDriver.WaitAsync(() => Grid(app).Columns < columns, Short, "the running local tab is at 20 pt: fewer columns");
+        using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SettingsPath)))
+        {
+            Assert.AreEqual(20, document.RootElement.GetProperty("localFontSize").GetInt32(), "the size is saved");
+        }
     }
 }

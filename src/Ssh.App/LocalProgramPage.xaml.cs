@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -6,16 +7,44 @@ using System.Windows.Media;
 namespace Ssh.App;
 
 /// <summary>
-/// The local program's box (PLAN.md 3.15): one row, the program, and Save or
+/// The local program's box (PLAN.md 3.15): its program and font, and Save or
 /// Cancel. Save checks it as the settings do and writes settings.json; a
 /// running local tab keeps its program until it starts again.
 /// </summary>
 public partial class LocalProgramPage : UserControl
 {
+    private const string DefaultFontItem = "default";
+
     public LocalProgramPage()
     {
         InitializeComponent();
         ProgramField.Text = AppSettings.Current.LocalProgram;
+
+        AppSettings current = AppSettings.Current;
+        FontCombo.Items.Add(DefaultFontItem);
+        if (current.LocalFont.Length > 0)
+        {
+            FontCombo.Items.Add(current.LocalFont); // kept even if not installed here: the terminal falls back
+        }
+
+        FontCombo.SelectedItem = current.LocalFont.Length > 0 ? current.LocalFont : DefaultFontItem;
+        FontSizeField.Text = current.LocalFontSize > 0 ? current.LocalFontSize.ToString(CultureInfo.InvariantCulture) : string.Empty;
+
+        // The full monospace list is filled on first use, as the connection form does.
+        FontCombo.DropDownOpened += (_, _) =>
+        {
+            object? selected = FontCombo.SelectedItem;
+            foreach (string family in MonospaceFonts.All)
+            {
+                if (!FontCombo.Items.Contains(family))
+                {
+                    FontCombo.Items.Add(family);
+                }
+            }
+
+            FontCombo.SelectedItem = selected;
+        };
+
         Loaded += (_, _) =>
         {
             ProgramField.Focus();
@@ -32,17 +61,25 @@ public partial class LocalProgramPage : UserControl
     private void Save_Click(object sender, RoutedEventArgs e)
     {
         string program = ProgramField.Text.Trim();
-        if (!AppSettings.TryValidate(AppSettings.Current with { LocalProgram = program }, out string error))
+        string font = FontCombo.SelectedItem is string family && family != DefaultFontItem ? family : string.Empty;
+
+        // Empty is 0 (the default size); anything not a number is -1, which validation refuses.
+        int size = FontSizeField.Text.Trim() is not { Length: > 0 } text ? 0 :
+            int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out int parsed) ? parsed : -1;
+        if (!AppSettings.TryValidate(AppSettings.Current with { LocalProgram = program, LocalFont = font, LocalFontSize = size }, out string error))
         {
             ShowMessage(error, "Bad");
-            ProgramField.Focus();
+            Control field = error.StartsWith("font size", StringComparison.Ordinal) ? FontSizeField
+                : error.StartsWith("font", StringComparison.Ordinal) ? FontCombo
+                : ProgramField;
+            field.Focus();
             return;
         }
 
         bool written;
         try
         {
-            written = AppSettings.Update(latest => latest with { LocalProgram = program }, out _);
+            written = AppSettings.Update(latest => latest with { LocalProgram = program, LocalFont = font, LocalFontSize = size }, out _);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

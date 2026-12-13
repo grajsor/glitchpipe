@@ -87,6 +87,12 @@ public sealed record AppSettings
     /// <summary>The command line the built-in local entry runs (PLAN.md 3.15); empty is the default shell.</summary>
     public string LocalProgram { get; init; } = string.Empty;
 
+    /// <summary>A local tab's terminal font (PLAN.md 3.15); empty is <see cref="TerminalFont"/>.</summary>
+    public string LocalFont { get; init; } = string.Empty;
+
+    /// <summary>A local tab's font size in points (PLAN.md 3.15); 0 is <see cref="TerminalFontSize"/>.</summary>
+    public int LocalFontSize { get; init; }
+
     /// <summary>The program a server file opens in with F4; empty is Windows' app for its type (PLAN.md 5, 7.1).</summary>
     public string Editor { get; init; } = string.Empty;
 
@@ -153,6 +159,10 @@ public sealed record AppSettings
     /// <summary>The terminal's ANSI palette; a bad value reads as xterm (PLAN.md 5).</summary>
     [JsonConverter(typeof(ColorSchemeConverter))]
     public ColorScheme ColorScheme { get; init; } = ColorScheme.Xterm;
+
+    /// <summary>The app's own background shade (PLAN.md 5); the terminal's colours are <see cref="ColorScheme"/>.</summary>
+    [JsonConverter(typeof(WindowColoursConverter))]
+    public WindowColours WindowColours { get; init; } = WindowColours.BlueGrey;
 
     /// <summary>What a bell from the remote does; a bad value reads as flash (PLAN.md 5).</summary>
     [JsonConverter(typeof(BellConverter))]
@@ -419,6 +429,8 @@ public sealed record AppSettings
         read = Fix(read.Keys is null || KeyProblem(read.Keys) is not null, "keys", s => s with { Keys = new KeyList() });
         read = Fix(read.WakeProgram is null, "wakeProgram", s => s with { WakeProgram = defaults.WakeProgram });
         read = Fix(BadLocalProgram(read.LocalProgram), "localProgram", s => s with { LocalProgram = defaults.LocalProgram });
+        read = Fix(read.LocalFont is null || (read.LocalFont.Length > 0 && !IsFontName(read.LocalFont)), "localFont", s => s with { LocalFont = defaults.LocalFont });
+        read = Fix(read.LocalFontSize != 0 && read.LocalFontSize is < MinFontSize or > MaxFontSize, "localFontSize", s => s with { LocalFontSize = defaults.LocalFontSize });
         read = Fix(read.Editor is null, "editor", s => s with { Editor = defaults.Editor });
         read = Fix(read.Viewer is null, "viewer", s => s with { Viewer = defaults.Viewer });
 
@@ -633,6 +645,18 @@ public sealed record AppSettings
             return false;
         }
 
+        if (settings.LocalFont.Length > 0 && !IsFontName(settings.LocalFont))
+        {
+            error = "font must be a font family name";
+            return false;
+        }
+
+        if (settings.LocalFontSize != 0 && settings.LocalFontSize is < MinFontSize or > MaxFontSize)
+        {
+            error = $"font size must be {MinFontSize}–{MaxFontSize}";
+            return false;
+        }
+
         error = string.Empty;
         return true;
     }
@@ -687,6 +711,15 @@ public sealed record AppSettings
                 TabFontWidth.SemiCondensed => FontStretches.SemiCondensed,
                 _ => FontStretches.Normal,
             };
+        }
+    }
+
+    /// <summary>Puts <see cref="WindowColours"/> into the palette the theme's brushes bind to. UI thread only.</summary>
+    public void ApplyWindowColours()
+    {
+        if (Application.Current is not null)
+        {
+            Palette.Current.Apply(WindowColours);
         }
     }
 }

@@ -639,6 +639,7 @@ internal sealed class AppDriver : IAsyncDisposable
         ["TerminalFontSizeField"] = "SettingsPageAppearance",
         ["TabTitleCombo"] = "SettingsPageAppearance",
         ["ColorSchemeCombo"] = "SettingsPageAppearance",
+        ["WindowColoursCombo"] = "SettingsPageAppearance",
         ["ColorSchemeSwatches"] = "SettingsPageAppearance",
         ["TabFontCombo"] = "SettingsPageAppearance",
         ["TabFontWidthCombo"] = "SettingsPageAppearance",

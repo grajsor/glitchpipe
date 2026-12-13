@@ -23,7 +23,14 @@ public sealed class ThemeTests
 
         double field = Luminance(Color("FieldLine"));
         Assert.IsTrue(Contrast(field, Luminance(Color("Input"))) >= 3.0, "FieldLine on Input");
-        Assert.IsTrue(Contrast(field, Luminance(Color("Panel"))) >= 3.0, "FieldLine on Panel");
+
+        // Panel is bound to the window colours palette (PLAN.md 5), so it has no
+        // hex in the file: every shade is checked.
+        foreach (Ssh.App.WindowColours colours in Enum.GetValues<Ssh.App.WindowColours>())
+        {
+            string panel = $"#{Ssh.App.Palette.Of(colours).Panel:X6}";
+            Assert.IsTrue(Contrast(field, Luminance(panel)) >= 3.0, $"FieldLine on Panel, {colours}");
+        }
     }
 
     private static double Luminance(string hex)
@@ -50,7 +57,12 @@ public sealed class ThemeTests
             try
             {
                 string path = Path.Combine(FixtureHost.RepoRoot, "src", "Ssh.App", "Theme.xaml");
-                var theme = (ResourceDictionary)XamlReader.Parse(File.ReadAllText(path));
+                // Parsed loose, outside the app: the theme's local: types (the palette
+                // its brushes bind to) need their assembly named to be found.
+                string xaml = File.ReadAllText(path).Replace(
+                    "xmlns:local=\"clr-namespace:Ssh.App\"", "xmlns:local=\"clr-namespace:Ssh.App;assembly=Ssh.App\"", StringComparison.Ordinal);
+                StringAssert.Contains(xaml, "assembly=Ssh.App", "the theme declares xmlns:local as this test expects");
+                var theme = (ResourceDictionary)XamlReader.Parse(xaml);
                 Assert.IsTrue(theme.Contains(typeof(ContextMenu)), "ContextMenu style");
                 Assert.IsTrue(theme.Contains(typeof(MenuItem)), "MenuItem style");
                 Assert.IsTrue(theme.Contains(typeof(Separator)), "Separator style");

@@ -77,52 +77,17 @@
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <TextBlock Grid.Row="0"
-                       Text="saved sessions"
-                       Style="{StaticResource SectionHeading}"
-                       Margin="14,12,14,8" />
-
-            <TextBox x:Name="DrawerFilter"
-                     Grid.Row="1"
-                     Margin="14,0,14,10"
-                     TextChanged="DrawerFilter_TextChanged"
-                     PreviewKeyDown="DrawerFilter_PreviewKeyDown"
-                     ToolTip="filter by name, folder, host or user"
-                     automation:AutomationProperties.Name="Filter saved sessions"
-                     automation:AutomationProperties.AutomationId="DrawerFilter" />
-
-            <!-- Over the filter while a session is dragged: letting go here takes it
-                 out of its folder. It lights up (RowSel) when a drop would do that. -->
-            <Border x:Name="DrawerNoFolderBar"
-                    Grid.Row="1"
-                    Margin="14,0,14,10"
-                    Style="{StaticResource DrawerNoFolderBar}"
-                    Visibility="Collapsed"
-                    automation:AutomationProperties.Name="No folder"
-                    automation:AutomationProperties.AutomationId="DrawerNoFolderBar">
-                <TextBlock Text="⤒ no folder"
-                           Foreground="{StaticResource Fg}"
-                           VerticalAlignment="Center"
-                           automation:AutomationProperties.AutomationId="DrawerNoFolderBar" />
-            </Border>
-
-            <Grid Grid.Row="2" Margin="6,0,6,6">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="*" />
-                </Grid.RowDefinitions>
-                <!-- The built-in local entry (PLAN.md 3.15): always first, a row
-                     of its own outside the tree, so the tree's rows, drag and
-                     filter are untouched. It looks like a session row. -->
+            <!-- The local entry (PLAN.md 3.15, 4.2): a heading of its own above
+                 the sessions, with a line under it; not one of them. -->
+            <StackPanel Grid.Row="0">
                 <ListBox x:Name="DrawerLocal"
-                         Grid.Row="0"
+                         Margin="6,6,6,6"
                          BorderThickness="0"
                          Background="Transparent"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled"
@@ -168,13 +133,54 @@
                                  ToolTipOpening="DrawerLocalRow_ToolTipOpening"
                                  automation:AutomationProperties.Name="local"
                                  automation:AutomationProperties.AutomationId="DrawerLocalRow">
-                        <TextBlock Text="local"
-                                   Margin="10,0,8,0"
-                                   Foreground="{StaticResource Fg}"
+                        <TextBlock x:Name="DrawerLocalText"
+                                   Margin="7,0,8,0"
+                                   Foreground="{StaticResource Bright}"
+                                   FontWeight="Bold"
                                    TextTrimming="CharacterEllipsis"
-                                   VerticalAlignment="Center" />
+                                   VerticalAlignment="Center"
+                                   automation:AutomationProperties.AutomationId="DrawerLocalText" />
                     </ListBoxItem>
                 </ListBox>
+                <Rectangle Height="1" Fill="{StaticResource Line}" />
+            </StackPanel>
+
+            <TextBlock Grid.Row="1"
+                       Text="saved sessions"
+                       Style="{StaticResource SectionHeading}"
+                       Margin="14,12,14,8" />
+
+            <TextBox x:Name="DrawerFilter"
+                     Grid.Row="2"
+                     Margin="14,0,14,10"
+                     TextChanged="DrawerFilter_TextChanged"
+                     PreviewKeyDown="DrawerFilter_PreviewKeyDown"
+                     ToolTip="filter by name, folder, host or user"
+                     automation:AutomationProperties.Name="Filter saved sessions"
+                     automation:AutomationProperties.AutomationId="DrawerFilter" />
+
+            <!-- Over the filter while a session is dragged: letting go here takes it
+                 out of its folder. It lights up (RowSel) when a drop would do that. -->
+            <Border x:Name="DrawerNoFolderBar"
+                    Grid.Row="2"
+                    Margin="14,0,14,10"
+                    Style="{StaticResource DrawerNoFolderBar}"
+                    Visibility="Collapsed"
+                    automation:AutomationProperties.Name="No folder"
+                    automation:AutomationProperties.AutomationId="DrawerNoFolderBar">
+                <TextBlock Text="⤒ no folder"
+                           Foreground="{StaticResource Fg}"
+                           VerticalAlignment="Center"
+                           automation:AutomationProperties.AutomationId="DrawerNoFolderBar" />
+            </Border>
+
+            <Grid Grid.Row="3" Margin="6,0,6,6">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
                 <!-- The saved layouts (PLAN.md 4.5, SCREENS.md 7.6): their own
                      list above the tree, so the tree's drag, filter and folders
                      are untouched. Hidden while there is no layout and no name
@@ -346,7 +352,6 @@
                          automation:AutomationProperties.AutomationId="DrawerTree">
                     <ListBox.ItemContainerStyle>
                         <Style TargetType="ListBoxItem">
-                            <Setter Property="Height" Value="28" />
                             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
                             <Setter Property="Padding" Value="0" />
                             <Setter Property="Background" Value="Transparent" />
@@ -356,14 +361,54 @@
                             <Setter Property="Template">
                                 <Setter.Value>
                                     <ControlTemplate TargetType="ListBoxItem">
-                                        <Border x:Name="Row"
-                                                Background="{TemplateBinding Background}"
-                                                BorderBrush="Transparent"
-                                                BorderThickness="1"
-                                                CornerRadius="4">
-                                            <ContentPresenter />
+                                        <!-- Gap: see-through but hit-testable, so the space between
+                                             bars and cards still belongs to a row for the drag. -->
+                                        <Border x:Name="Gap" Background="Transparent" Padding="0">
+                                            <!-- Card: this row's piece of its card's frame. -->
+                                            <Border x:Name="Card"
+                                                    Background="{StaticResource Bg}"
+                                                    BorderBrush="{StaticResource Line}"
+                                                    BorderThickness="1,1,1,0"
+                                                    CornerRadius="0">
+                                                <Border x:Name="Row"
+                                                        Height="27"
+                                                        Background="{TemplateBinding Background}"
+                                                        BorderBrush="Transparent"
+                                                        BorderThickness="1"
+                                                        CornerRadius="0">
+                                                    <ContentPresenter />
+                                                </Border>
+                                            </Border>
                                         </Border>
                                         <ControlTemplate.Triggers>
+                                            <DataTrigger Binding="{Binding CardFirst}" Value="True">
+                                                <Setter TargetName="Gap" Property="Padding" Value="0,2,0,0" />
+                                                <Setter TargetName="Card" Property="CornerRadius" Value="6,6,0,0" />
+                                                <Setter TargetName="Row" Property="CornerRadius" Value="5,5,0,0" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding CardLast}" Value="True">
+                                                <Setter TargetName="Gap" Property="Padding" Value="0,0,0,2" />
+                                                <Setter TargetName="Card" Property="BorderThickness" Value="1" />
+                                                <Setter TargetName="Card" Property="CornerRadius" Value="0,0,6,6" />
+                                                <Setter TargetName="Row" Property="CornerRadius" Value="0,0,5,5" />
+                                            </DataTrigger>
+                                            <MultiDataTrigger>
+                                                <MultiDataTrigger.Conditions>
+                                                    <Condition Binding="{Binding CardFirst}" Value="True" />
+                                                    <Condition Binding="{Binding CardLast}" Value="True" />
+                                                </MultiDataTrigger.Conditions>
+                                                <Setter TargetName="Gap" Property="Padding" Value="0,2,0,2" />
+                                                <Setter TargetName="Card" Property="CornerRadius" Value="6" />
+                                                <Setter TargetName="Row" Property="CornerRadius" Value="5" />
+                                            </MultiDataTrigger>
+                                            <!-- A folder header: no card, a 28 px bar with a gap above and below. -->
+                                            <DataTrigger Binding="{Binding Kind}" Value="{x:Static local:SessionTreeRowKind.Folder}">
+                                                <Setter TargetName="Gap" Property="Padding" Value="0,2,0,2" />
+                                                <Setter TargetName="Card" Property="Background" Value="Transparent" />
+                                                <Setter TargetName="Card" Property="BorderThickness" Value="0" />
+                                                <Setter TargetName="Row" Property="Height" Value="28" />
+                                                <Setter TargetName="Row" Property="CornerRadius" Value="6" />
+                                            </DataTrigger>
                                             <Trigger Property="IsMouseOver" Value="True">
                                                 <Setter TargetName="Row" Property="Background" Value="{StaticResource RowHover}" />
                                             </Trigger>
@@ -386,6 +431,7 @@
                             <Style.Triggers>
                                 <DataTrigger Binding="{Binding Kind}" Value="{x:Static local:SessionTreeRowKind.Folder}">
                                     <Setter Property="ContextMenu" Value="{StaticResource DrawerFolderMenu}" />
+                                    <Setter Property="Background" Value="{StaticResource Bar}" />
                                 </DataTrigger>
                             </Style.Triggers>
                         </Style>
@@ -405,7 +451,9 @@
                                                TextTrimming="CharacterEllipsis"
                                                VerticalAlignment="Center"
                                                ToolTip="{Binding Session.Target}" />
-                                    <TextBlock Grid.Column="1"
+                                    <!-- Last in the row, as on a folder header: every colour
+                                         mark is in one column at the right edge. -->
+                                    <TextBlock Grid.Column="2"
                                                Width="2"
                                                Height="14"
                                                Margin="6,0,0,0"
@@ -414,7 +462,7 @@
                                                Visibility="{Binding HasColour, Converter={StaticResource BoolToVis}}"
                                                automation:AutomationProperties.Name="{Binding Colour}"
                                                automation:AutomationProperties.AutomationId="DrawerRowColour" />
-                                    <TextBlock Grid.Column="2"
+                                    <TextBlock Grid.Column="1"
                                                Text="{Binding Session.StartupMark}"
                                                Foreground="{StaticResource Warn}"
                                                Margin="6,0,0,0"
@@ -456,7 +504,7 @@
                                                  automation:AutomationProperties.Name="Folder name"
                                                  automation:AutomationProperties.AutomationId="DrawerFolderRenameField" />
                                     </Grid>
-                                    <TextBlock Grid.Column="2"
+                                    <TextBlock Grid.Column="3"
                                                Width="2"
                                                Height="14"
                                                Margin="6,0,0,0"
@@ -465,7 +513,7 @@
                                                Visibility="{Binding HasFolderColour, Converter={StaticResource BoolToVis}}"
                                                automation:AutomationProperties.Name="{Binding FolderColour}"
                                                automation:AutomationProperties.AutomationId="DrawerFolderColour" />
-                                    <TextBlock Grid.Column="3"
+                                    <TextBlock Grid.Column="2"
                                                Text="{Binding Count}"
                                                FontSize="11"
                                                Foreground="{StaticResource Dim}"
@@ -494,12 +542,12 @@
 
             <!-- The ghost that follows the pointer while a session row is dragged. -->
             <Canvas x:Name="DrawerGhostLayer"
-                    Grid.RowSpan="5"
+                    Grid.RowSpan="6"
                     Panel.ZIndex="10"
                     IsHitTestVisible="False" />
 
             <!-- The drawer's own message line; its questions are asked here too. -->
-            <Grid Grid.Row="3" Margin="14,4,14,6">
+            <Grid Grid.Row="4" Margin="14,4,14,6">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
@@ -547,7 +595,7 @@
             </Grid>
 
             <!-- Two rows, as the sketch: the session actions, then the drawer's own. -->
-            <Grid Grid.Row="4" Margin="14,0,14,14">
+            <Grid Grid.Row="5" Margin="14,0,14,14">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
