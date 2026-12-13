@@ -897,10 +897,24 @@ index e68da32..59a9bb9 100644
          /// <summary>
          /// Binds the channel to the remote host.
 diff --git a/src/Renci.SshNet/ForwardedPortDynamic.cs b/src/Renci.SshNet/ForwardedPortDynamic.cs
-index 7210b40..41b43f8 100644
+index 7210b40..0f3e571 100644
 --- a/src/Renci.SshNet/ForwardedPortDynamic.cs
 +++ b/src/Renci.SshNet/ForwardedPortDynamic.cs
-@@ -502,7 +502,7 @@ private bool HandleSocks4(Socket socket, IChannelDirectTcpip channel, TimeSpan t
+@@ -238,8 +238,11 @@ private void AcceptCompleted(object sender, SocketAsyncEventArgs e)
+             // accept new connection
+             StartAccept(e);
+ 
+-            // process connection
+-            ProcessAccept(clientSocket);
++            // fkshh.19: each connection is served on a thread of its own. Inline, it
++            // held a pool thread for the connection's whole life, and when the
++            // accept above completed at once (a second connection already waiting)
++            // the nested call served that one first, so this one waited for it to close.
++            _ = ThreadAbstraction.ExecuteThreadLongRunning(() => ProcessAccept(clientSocket));
+         }
+ 
+         private void ProcessAccept(Socket clientSocket)
+@@ -502,7 +505,7 @@ private bool HandleSocks4(Socket socket, IChannelDirectTcpip channel, TimeSpan t
  
              RaiseRequestReceived(host, port);
  
@@ -909,7 +923,7 @@ index 7210b40..41b43f8 100644
  
              SocketAbstraction.SendByte(socket, 0x00);
  
-@@ -511,11 +511,13 @@ private bool HandleSocks4(Socket socket, IChannelDirectTcpip channel, TimeSpan t
+@@ -511,11 +514,13 @@ private bool HandleSocks4(Socket socket, IChannelDirectTcpip channel, TimeSpan t
                  SocketAbstraction.SendByte(socket, 0x5a);
                  SocketAbstraction.Send(socket, portBuffer, 0, portBuffer.Length);
                  SocketAbstraction.Send(socket, ipBuffer, 0, ipBuffer.Length);
@@ -923,7 +937,7 @@ index 7210b40..41b43f8 100644
              return false;
          }
  
-@@ -607,11 +609,12 @@ private bool HandleSocks5(Socket socket, IChannelDirectTcpip channel, TimeSpan t
+@@ -607,11 +612,12 @@ private bool HandleSocks5(Socket socket, IChannelDirectTcpip channel, TimeSpan t
  
              RaiseRequestReceived(host, port);
  
@@ -938,10 +952,18 @@ index 7210b40..41b43f8 100644
              return true;
          }
 diff --git a/src/Renci.SshNet/ForwardedPortLocal.cs b/src/Renci.SshNet/ForwardedPortLocal.cs
-index 9bf5c05..534f1f5 100644
+index 9bf5c05..ba58064 100644
 --- a/src/Renci.SshNet/ForwardedPortLocal.cs
 +++ b/src/Renci.SshNet/ForwardedPortLocal.cs
-@@ -39,6 +39,13 @@ public class ForwardedPortLocal : ForwardedPort
+@@ -5,6 +5,7 @@
+ 
+ using Microsoft.Extensions.Logging;
+ 
++using Renci.SshNet.Abstractions;
+ using Renci.SshNet.Common;
+ 
+ namespace Renci.SshNet
+@@ -39,6 +40,13 @@ public class ForwardedPortLocal : ForwardedPort
          /// </summary>
          public uint Port { get; private set; }
  
@@ -955,7 +977,21 @@ index 9bf5c05..534f1f5 100644
          /// <summary>
          /// Gets a value indicating whether port forwarding is started.
          /// </summary>
-@@ -281,6 +288,27 @@ private void ProcessAccept(Socket clientSocket)
+@@ -268,8 +276,11 @@ private void AcceptCompleted(object sender, SocketAsyncEventArgs e)
+             // accept new connection
+             StartAccept(e);
+ 
+-            // process connection
+-            ProcessAccept(clientSocket);
++            // fkshh.19: each connection is served on a thread of its own. Inline, it
++            // held a pool thread for the connection's whole life, and when the
++            // accept above completed at once (a second connection already waiting)
++            // the nested call served that one first, so this one waited for it to close.
++            _ = ThreadAbstraction.ExecuteThreadLongRunning(() => ProcessAccept(clientSocket));
+         }
+ 
+         private void ProcessAccept(Socket clientSocket)
+@@ -281,6 +292,27 @@ private void ProcessAccept(Socket clientSocket)
                  return;
              }
  
@@ -983,6 +1019,20 @@ index 9bf5c05..534f1f5 100644
              // capture the countdown event that we're adding a count to, as we need to make sure that we'll be signaling
              // that same instance; the instance field for the countdown event is re-initialized when the port is restarted
              // and at that time there may still be pending requests
+diff --git a/src/Renci.SshNet/ForwardedPortRemote.cs b/src/Renci.SshNet/ForwardedPortRemote.cs
+index 3d9393d..0d6b4ab 100644
+--- a/src/Renci.SshNet/ForwardedPortRemote.cs
++++ b/src/Renci.SshNet/ForwardedPortRemote.cs
+@@ -246,7 +246,8 @@ private void Session_ChannelOpening(object sender, MessageEventArgs<ChannelOpenM
+                         return;
+                     }
+ 
+-                    ThreadAbstraction.ExecuteThread(() =>
++                    // fkshh.19: a thread of its own, not a pool thread held for the connection's life.
++                    _ = ThreadAbstraction.ExecuteThreadLongRunning(() =>
+                         {
+                             // capture the countdown event that we're adding a count to, as we need to make sure that we'll be signaling
+                             // that same instance; the instance field for the countdown event is re-initialize when the port is restarted
 diff --git a/src/Renci.SshNet/ForwardingGate.cs b/src/Renci.SshNet/ForwardingGate.cs
 new file mode 100644
 index 0000000..3c7b4d2
@@ -2891,14 +2941,14 @@ index 9985e16..e411505 100644
  
          private static readonly Dictionary<string, MessageMetadata> MessagesByName = CreateMessagesByNameMapping();
 diff --git a/version.json b/version.json
-index 47fd8a1..0e25b42 100644
+index 47fd8a1..c9c8ae9 100644
 --- a/version.json
 +++ b/version.json
 @@ -1,6 +1,6 @@
  {
    "$schema": "https://raw.githubusercontent.com/dotnet/Nerdbank.GitVersioning/main/src/NerdBank.GitVersioning/version.schema.json",
 -  "version": "2026.0.1",
-+  "version": "2026.0.1-fkshh.18",
++  "version": "2026.0.1-fkshh.19",
    "assemblyVersion": {
      "precision": "revision"
    },

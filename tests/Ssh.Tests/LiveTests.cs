@@ -928,7 +928,59 @@ public sealed partial class LiveTests
                 Assert.AreEqual(0, reply[1], "the SOCKS connect succeeded");
                 StringAssert.StartsWith(await ReadLineAsync(stream), "SSH-2.0-OpenSSH", "through D");
             }
+
+            // A burst held open (fkshh.19): every connection is served at once, even one
+            // whose accept completed inside another's, and none holds a pool thread for
+            // its life. 8 through L and 2 through D: 10 unauthenticated connections, the
+            // fixture server's MaxStartups before it starts refusing some.
+            int busyBefore = BusyPoolThreads();
+            var held = new List<TcpClient>();
+            try
+            {
+                TcpClient[] burst = [.. Enumerable.Range(0, 8).Select(_ => new TcpClient())];
+                held.AddRange(burst);
+                await Task.WhenAll(burst.Select(client => client.ConnectAsync(System.Net.IPAddress.Loopback, local)));
+                string[] banners = await Task.WhenAll(burst.Select(client => ReadLineAsync(client.GetStream()).WaitAsync(TimeSpan.FromSeconds(10))));
+                Assert.IsTrue(banners.All(line => line.StartsWith("SSH-2.0-OpenSSH", StringComparison.Ordinal)), "every connection of an L burst is served while the others stay open");
+
+                TcpClient[] socksBurst = [.. Enumerable.Range(0, 2).Select(_ => new TcpClient())];
+                held.AddRange(socksBurst);
+                await Task.WhenAll(socksBurst.Select(client => client.ConnectAsync(System.Net.IPAddress.Loopback, socks)));
+                string[] socksBanners = await Task.WhenAll(socksBurst.Select(async client =>
+                {
+                    NetworkStream stream = client.GetStream();
+                    await stream.WriteAsync(new byte[] { 5, 1, 0, 5, 1, 0, 1, 127, 0, 0, 1, ModernPort >> 8, ModernPort & 0xFF });
+                    byte[] answer = new byte[12];
+                    await stream.ReadExactlyAsync(answer).AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+                    return await ReadLineAsync(stream).WaitAsync(TimeSpan.FromSeconds(10));
+                }));
+                Assert.IsTrue(socksBanners.All(line => line.StartsWith("SSH-2.0-OpenSSH", StringComparison.Ordinal)), "every connection of a D burst is served while the others stay open");
+
+                Assert.IsTrue(BusyPoolThreads() - busyBefore < 4, $"no held forwarded connection holds a pool thread (busy before {busyBefore}, now {BusyPoolThreads()})");
+            }
+            finally
+            {
+                held.ForEach(client => client.Dispose());
+            }
         }
+    }
+
+    /// <summary>
+    /// The pool's busy worker threads, the least of five looks 50 ms apart: the test's
+    /// own continuations borrow a thread for a moment, a blocked one stays busy.
+    /// </summary>
+    private static int BusyPoolThreads()
+    {
+        int least = int.MaxValue;
+        for (int look = 0; look < 5; look++)
+        {
+            ThreadPool.GetMaxThreads(out int most, out _);
+            ThreadPool.GetAvailableThreads(out int available, out _);
+            least = Math.Min(least, most - available);
+            Thread.Sleep(50); // a sampling window, not a wait for a state
+        }
+
+        return least;
     }
 
     [TestMethod]

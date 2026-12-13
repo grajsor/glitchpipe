@@ -187,8 +187,11 @@ at once the window a paced channel's extended data uses, and a window adjust
 from a read never throws; fkshh.17 waits for a channel's window without a
 time limit (a program that stops reading no longer ends the tab after 10 s)
 and opens an SFTP client on a connection with a handshake time limit; fkshh.18
-also ends that wait when the channel closed just before it began), as package
-`SSH.NET 2026.0.1-fkshh.18`, the only source for SSH.NET
+also ends that wait when the channel closed just before it began; fkshh.19
+serves each forwarded connection, local, dynamic or remote, on a thread of its
+own: two arriving together no longer wait for each other, and none holds a
+thread-pool thread for its life), as package
+`SSH.NET 2026.0.1-fkshh.19`, the only source for SSH.NET
 (`nuget.config`). The patch is written to be offered upstream; what upstream
 takes leaves it.
 
