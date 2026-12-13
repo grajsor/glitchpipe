@@ -2525,7 +2525,9 @@ the same way; the same time with another size is skipped. An existing folder is
 continued into. A name Windows cannot hold is skipped with its
 reason, for a copy, a move and a delete alike; a selected link is followed to a file (a link to a folder is skipped
 `a link to a folder`), links inside a copied folder are skipped `a link`, and a
-device or pipe is `not a file`. The changed time is kept. After each queue both
+device or pipe is `not a file`. The changed time is kept; a download stamps it
+on the open file before closing it, one round trip less a file on a slow share
+(Z: over VPN, 2026-12-13: a stamp by path cost 23 ms a file). After each queue both
 panes reload; nothing is selected in the receiving pane. While copying the
 pill says `copying`, closing the tab asks `stop the copy and close <title>?`,
 and the window's close question counts running copies and unsent edits. The local pane works
