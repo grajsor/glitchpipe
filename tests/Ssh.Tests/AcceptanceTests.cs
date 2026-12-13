@@ -15297,6 +15297,8 @@ public sealed partial class AcceptanceTests
         app.SetValue("LocalProgramField", "cmd.exe /q /k prompt $G");
         app.Invoke("LocalProgramSave");
         await AppDriver.WaitAsync(() => app.Find("LocalProgramDialog") is null, Short, "Save closes the box");
+        await app.ShowDrawerAsync();
+        Assert.AreEqual("[ cmd ]", app.Text("DrawerLocalText"), "the entry reads the program's name in brackets");
         await app.DrawerLocalMenuAsync("Open");
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("running · cmd", StringComparison.Ordinal), Short, "the program runs");
         Assert.AreEqual("cmd", app.PillTitle(0), "the tab is named after the program");

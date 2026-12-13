@@ -77,52 +77,17 @@
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <TextBlock Grid.Row="0"
-                       Text="saved sessions"
-                       Style="{StaticResource SectionHeading}"
-                       Margin="14,12,14,8" />
-
-            <TextBox x:Name="DrawerFilter"
-                     Grid.Row="1"
-                     Margin="14,0,14,10"
-                     TextChanged="DrawerFilter_TextChanged"
-                     PreviewKeyDown="DrawerFilter_PreviewKeyDown"
-                     ToolTip="filter by name, folder, host or user"
-                     automation:AutomationProperties.Name="Filter saved sessions"
-                     automation:AutomationProperties.AutomationId="DrawerFilter" />
-
-            <!-- Over the filter while a session is dragged: letting go here takes it
-                 out of its folder. It lights up (RowSel) when a drop would do that. -->
-            <Border x:Name="DrawerNoFolderBar"
-                    Grid.Row="1"
-                    Margin="14,0,14,10"
-                    Style="{StaticResource DrawerNoFolderBar}"
-                    Visibility="Collapsed"
-                    automation:AutomationProperties.Name="No folder"
-                    automation:AutomationProperties.AutomationId="DrawerNoFolderBar">
-                <TextBlock Text="⤒ no folder"
-                           Foreground="{StaticResource Fg}"
-                           VerticalAlignment="Center"
-                           automation:AutomationProperties.AutomationId="DrawerNoFolderBar" />
-            </Border>
-
-            <Grid Grid.Row="2" Margin="6,0,6,6">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="*" />
-                </Grid.RowDefinitions>
-                <!-- The built-in local entry (PLAN.md 3.15): always first, a row
-                     of its own outside the tree, so the tree's rows, drag and
-                     filter are untouched. It looks like a session row. -->
+            <!-- The local entry (PLAN.md 3.15, 4.2): a heading of its own above
+                 the sessions, with a line under it; not one of them. -->
+            <StackPanel Grid.Row="0">
                 <ListBox x:Name="DrawerLocal"
-                         Grid.Row="0"
+                         Margin="6,6,6,6"
                          BorderThickness="0"
                          Background="Transparent"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled"
@@ -168,13 +133,54 @@
                                  ToolTipOpening="DrawerLocalRow_ToolTipOpening"
                                  automation:AutomationProperties.Name="local"
                                  automation:AutomationProperties.AutomationId="DrawerLocalRow">
-                        <TextBlock Text="local"
-                                   Margin="10,0,8,0"
-                                   Foreground="{StaticResource Fg}"
+                        <TextBlock x:Name="DrawerLocalText"
+                                   Margin="7,0,8,0"
+                                   Foreground="{StaticResource Bright}"
+                                   FontWeight="Bold"
                                    TextTrimming="CharacterEllipsis"
-                                   VerticalAlignment="Center" />
+                                   VerticalAlignment="Center"
+                                   automation:AutomationProperties.AutomationId="DrawerLocalText" />
                     </ListBoxItem>
                 </ListBox>
+                <Rectangle Height="1" Fill="{StaticResource Line}" />
+            </StackPanel>
+
+            <TextBlock Grid.Row="1"
+                       Text="saved sessions"
+                       Style="{StaticResource SectionHeading}"
+                       Margin="14,12,14,8" />
+
+            <TextBox x:Name="DrawerFilter"
+                     Grid.Row="2"
+                     Margin="14,0,14,10"
+                     TextChanged="DrawerFilter_TextChanged"
+                     PreviewKeyDown="DrawerFilter_PreviewKeyDown"
+                     ToolTip="filter by name, folder, host or user"
+                     automation:AutomationProperties.Name="Filter saved sessions"
+                     automation:AutomationProperties.AutomationId="DrawerFilter" />
+
+            <!-- Over the filter while a session is dragged: letting go here takes it
+                 out of its folder. It lights up (RowSel) when a drop would do that. -->
+            <Border x:Name="DrawerNoFolderBar"
+                    Grid.Row="2"
+                    Margin="14,0,14,10"
+                    Style="{StaticResource DrawerNoFolderBar}"
+                    Visibility="Collapsed"
+                    automation:AutomationProperties.Name="No folder"
+                    automation:AutomationProperties.AutomationId="DrawerNoFolderBar">
+                <TextBlock Text="⤒ no folder"
+                           Foreground="{StaticResource Fg}"
+                           VerticalAlignment="Center"
+                           automation:AutomationProperties.AutomationId="DrawerNoFolderBar" />
+            </Border>
+
+            <Grid Grid.Row="3" Margin="6,0,6,6">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
                 <!-- The saved layouts (PLAN.md 4.5, SCREENS.md 7.6): their own
                      list above the tree, so the tree's drag, filter and folders
                      are untouched. Hidden while there is no layout and no name
@@ -534,12 +540,12 @@
 
             <!-- The ghost that follows the pointer while a session row is dragged. -->
             <Canvas x:Name="DrawerGhostLayer"
-                    Grid.RowSpan="5"
+                    Grid.RowSpan="6"
                     Panel.ZIndex="10"
                     IsHitTestVisible="False" />
 
             <!-- The drawer's own message line; its questions are asked here too. -->
-            <Grid Grid.Row="3" Margin="14,4,14,6">
+            <Grid Grid.Row="4" Margin="14,4,14,6">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
@@ -587,7 +593,7 @@
             </Grid>
 
             <!-- Two rows, as the sketch: the session actions, then the drawer's own. -->
-            <Grid Grid.Row="4" Margin="14,0,14,14">
+            <Grid Grid.Row="5" Margin="14,0,14,14">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />

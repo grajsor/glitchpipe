@@ -575,16 +575,20 @@ without saving, `Defaults` fills the built-in values without writing them.
 Catalogue: `07-drawer.png`.
 
 ```
-┌ saved sessions ────────────┐
+┌────────────────────────────┐
+│ [ pwsh ]                   │
+├────────────────────────────┤
+│ saved sessions             │
 │ [ filter               ]   │
-│ local                      │
-│ scratch                    │
-│ ▾ home                  2  │
-│   nas                   ⚡  │
-│   pi                       │
-│ ▸ work                  5  │
-│ ▾ empty-one             0  │
-│                            │
+│ ╭────────────────────────╮ │
+│ │ scratch                │ │
+│ ╰────────────────────────╯ │
+│ ▓ ▸ work              5 ▓  │
+│ ▓ ▾ home              2 ▓  │
+│ ╭────────────────────────╮ │
+│ │   nas                ⚡ │ │
+│ │   pi                   │ │
+│ ╰────────────────────────╯ │
 │ message line               │
 │ [New Session] [New Folder] │
 │ [Import…] [Export…]     ⚙  │
@@ -610,8 +614,10 @@ Catalogue: `07-drawer.png`.
   (`Button.Small`, 8 px apart, one at a time, never beside a question), right
   of its text.
 - Rename is in place (a field in the row); the row menus are section 6's.
-- **`local` (PLAN.md 3.15):** a fixed row at the top of the list, above every
-  folder and session, drawn as a session row without a folder; its tooltip is
+- **The local entry (PLAN.md 3.15):** a 28 px row at the very top, 6 px from
+  the drawer's top and sides, above `saved sessions`: the program's name in
+  brackets (`[ pwsh ]`), 13 px bold `Bright`, starting at the 14 px edge, with
+  a 1 px `Line` across the drawer's whole width 6 px under it; its tooltip is
   `local · <program>` or `local · default shell`, and its menu is `Open` and
   `Edit…`. `Edit…` opens the **`local program` box**: the connection dialog's
   frame, title `local program`, one `FormRow` (`program` in the 144 column, a

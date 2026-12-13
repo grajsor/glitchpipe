@@ -27,6 +27,8 @@ public partial class SessionDrawer : UserControl
     private readonly SavedSessionStore _store = new();
     private SavedSessionLoadResult? _announcedResult;
     private readonly HashSet<string> _collapsed = new(StringComparer.OrdinalIgnoreCase);
+    private string? _localLabelFor;
+    private string _localLabel = string.Empty;
     private readonly SessionRowDrag _drag;
     private IReadOnlyList<SavedSession> _sessions = [];
     private IReadOnlyList<SessionTreeRow> _rows = [];
@@ -160,8 +162,33 @@ public partial class SessionDrawer : UserControl
         }
     }
 
-    /// <summary>The local entry's tooltip names the program the next local tab runs (PLAN.md 3.15).</summary>
-    public void RefreshLocalTip() => DrawerLocalRow.ToolTip = LocalTip(AppSettings.Current.LocalProgram);
+    /// <summary>The local entry's tooltip and its bracketed name, read from the settings as they are now.</summary>
+    public void RefreshLocalTip()
+    {
+        string program = AppSettings.Current.LocalProgram;
+        DrawerLocalRow.ToolTip = LocalTip(program);
+        if (!string.Equals(program, _localLabelFor, StringComparison.Ordinal))
+        {
+            // Looking the default shell up on the path reads the disk: once per program, not per refill.
+            _localLabelFor = program;
+            _localLabel = LocalLabel(program, LocalShell.IsOnPath);
+        }
+
+        DrawerLocalText.Text = _localLabel;
+    }
+
+    /// <summary><c>[ name ]</c>: the local program's name as a local tab's title has it (PLAN.md 4.2).</summary>
+    internal static string LocalLabel(string program, Func<string, bool> onPath)
+    {
+        string commandLine = Environment.ExpandEnvironmentVariables(program).Trim();
+        if (commandLine.Length == 0)
+        {
+            commandLine = LocalShell.DefaultProgram(onPath);
+        }
+
+        string name = LocalShell.ProgramNameOf(commandLine);
+        return name.Length > 0 ? $"[ {name} ]" : "[ local ]";
+    }
 
     /// <summary><c>local · program</c>, or <c>local · default shell</c> while the program is empty.</summary>
     internal static string LocalTip(string program)
@@ -171,8 +198,8 @@ public partial class SessionDrawer : UserControl
         return trimmed.Length > 0 ? $"local · {trimmed}" : "local · default shell";
     }
 
-    /// <summary>The local entry shows while the filter is empty or part of <c>local</c>, case ignored.</summary>
-    private bool LocalShown => DrawerLocal.Visibility == Visibility.Visible;
+    /// <summary>The filter's text is part of the word local: Enter with nothing else matching opens the local entry, as before.</summary>
+    private bool LocalMatchesFilter => "local".Contains(DrawerFilter.Text.Trim(), StringComparison.OrdinalIgnoreCase);
 
     /// <summary>A sheet or an action left a line for the drawer's message line.</summary>
     public void ShowStatus(string message) => SetMessage(message, "Dim");
@@ -199,9 +226,6 @@ public partial class SessionDrawer : UserControl
             ? (current.Kind, current.Folder, current.Session?.Name ?? string.Empty)
             : null;
         string filter = DrawerFilter.Text;
-        DrawerLocal.Visibility = "local".Contains(filter.Trim(), StringComparison.OrdinalIgnoreCase)
-            ? Visibility.Visible
-            : Visibility.Collapsed;
         RefreshLocalTip();
         ShowLayouts();
         _rows = [.. SessionTree.WithCards(SessionTree.Build(_sessions, _store.Folders, filter, _collapsed))
@@ -309,7 +333,7 @@ public partial class SessionDrawer : UserControl
                 // No session and no target: Enter opens the first matching layout.
                 LayoutOpenRequested?.Invoke(_layoutRows[0].Layout);
             }
-            else if (LocalShown)
+            else if (LocalMatchesFilter)
             {
                 // Only the local entry matches: Enter opens it (PLAN.md 3.15).
                 LocalOpenRequested?.Invoke();
@@ -320,6 +344,12 @@ public partial class SessionDrawer : UserControl
             e.Handled = true;
             FlushFilter();
             MoveIntoTree();
+        }
+        else if (e.Key == Key.Up && Keyboard.Modifiers == ModifierKeys.None)
+        {
+            // The local entry is above the filter now (PLAN.md 4.2).
+            e.Handled = true;
+            _ = DrawerLocalRow.Focus();
         }
         else if (e.Key == Key.Escape && DrawerQuestion.Visibility == Visibility.Visible)
         {
@@ -360,12 +390,12 @@ public partial class SessionDrawer : UserControl
 
         bool folder = row.Kind == SessionTreeRowKind.Folder;
 
-        // Up from the first row goes to the local entry above the tree (PLAN.md 3.15).
-        if (e.Key == Key.Up && Keyboard.Modifiers == ModifierKeys.None && LocalShown &&
+        // Up from the first row goes to the filter above the tree (PLAN.md 4.2).
+        if (e.Key == Key.Up && Keyboard.Modifiers == ModifierKeys.None &&
             _rows.Count > 0 && ReferenceEquals(row, _rows[0]))
         {
             e.Handled = true;
-            _ = DrawerLocalRow.Focus();
+            FocusFilter();
             return;
         }
 
@@ -458,7 +488,7 @@ public partial class SessionDrawer : UserControl
 
     /// <summary>
     /// The local entry's keys (PLAN.md 3.15): Enter opens it, the edit key
-    /// opens its box, Down goes into the tree and Up back to the filter.
+    /// opens its box, Down goes to the filter.
     /// </summary>
     private void DrawerLocal_PreviewKeyDown(object sender, KeyEventArgs e)
     {
@@ -477,11 +507,10 @@ public partial class SessionDrawer : UserControl
                 break;
             case Key.Down when Keyboard.Modifiers == ModifierKeys.None:
                 e.Handled = true;
-                MoveIntoTree();
+                FocusFilter();
                 break;
             case Key.Up when Keyboard.Modifiers == ModifierKeys.None:
                 e.Handled = true;
-                FocusFilter();
                 break;
         }
     }
