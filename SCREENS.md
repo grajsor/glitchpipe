@@ -212,7 +212,8 @@ The one exception to "everything starts at the value edge" is the inline
 Inside a section card (the connection form, Settings) the value column is **478**
 (`SectionValueWidth`): the card's 1 px frame and 10 px padding on each side
 come out of the 644, so the value edge is 11 px further right and a value
-that spans the column ends 11 px sooner. The form's user row fits it with a 178 `if empty` choice: 200, 12, the label, 16 px of slack, 178.
+that spans the column ends 11 px sooner. The form's user row fits it with a
+178 `if empty` choice: 200, 12, the label, 16 px of slack, 178.
 
 ---
 
@@ -438,8 +439,8 @@ Catalogue: `01-new-form.png`, `02-new-advanced-a/b.png`, `03-ssh-edit-a/b.png`,
   `environment`, `after login`, `saved commands`. Inside a card the value
   column is 478 (section 5); the first card is 12 px under the dialog's top.
 - Every row is a `FormRow`: a `FormLabel` in the 144 column, then its value at
-  the card's value edge in a 72 / 200 / 336 / 478 field. Host + port, font + size and
-  the user row's inline `if empty` end at the value edge.
+  the card's value edge in a 72 / 200 / 336 / 478 field. Host + port, font +
+  size and the user row's inline `if empty` end at the value column's end.
 - The password row's state line is a `Status` sentence in a horizontal
   `PasswordStateRow` (margin `144,3,0,0`, below the password row): `saved · leave empty to use it` with
   `Forget saved password`, or `never offered` with `ask again`, both
@@ -447,10 +448,11 @@ Catalogue: `01-new-form.png`, `02-new-advanced-a/b.png`, `03-ssh-edit-a/b.png`,
   when a password is saved and its target is also marked never. The row is
   also shown for a key session whose target has a never mark. A small
   button, not a link: the app has no link style.
-- `Show Advanced` reveals the network, forwarding, environment, after-login and saved-commands cards; the
-  button then reads `Hide Advanced`.
-- RDP shows the `rdp` card instead of `terminal`, and in `network` only the jump host and wake rows: four `FormCheck` boxes 26
-  apart, then `audio` and `keys` as choice fields.
+- `Show Advanced` reveals the network, forwarding, environment, after-login
+  and saved-commands cards; the button then reads `Hide Advanced`.
+- RDP shows the `rdp` card instead of `terminal` (four `FormCheck` boxes 26
+  apart, then `audio` and `keys` as choice fields), and in `network` only the
+  jump host and wake rows.
 - Fields that do not apply are hidden, not disabled (DESIGNGUIDE 1, rule 11).
 - The actions: `Connect` (wider, `MinWidth` 96, padding `18,5`), `Save`,
   `Save & Connect`, `Cancel`; then the message line, 13 px, `Bad` for an error
@@ -496,8 +498,9 @@ same control is the live tab's Forwards card:
   and the state in its colour (`Dim` listening, `Bad` failed, `Warn` a target
   that refused); a 1 px `Line` between rows; `Open in browser` (L forwards
   only) and `Remove` on the right.
-- The add part is a section card `add` 10 px under the list; its grid uses the 144 label column: `direction` (choice), `port` (number)
-  `to` the target (fills), `or a line` (fills). The notation note is a
+- The add part is a section card `add` 10 px under the list; its grid uses
+  the 144 label column: `direction` (choice), `port` (number) `to` the target
+  (fills), `or a line` (fills). The notation note is a
   `FieldNote`; a preview or a refusal is a `FieldNote` in `Dim` or `Bad`.
 - The footer, live (the card): `changes are for this tab only` in `Dim` and
   `Save to session` on the left (a tab opened from a saved session, while its
