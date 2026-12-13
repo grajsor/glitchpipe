@@ -1600,7 +1600,9 @@ public sealed partial class AcceptanceTests
         await app.OpenContextMenuAsync(app.Pills()[0]);
         AppDriver.Click(await app.WaitMenuItemAsync("Duplicate Tab", Short));
         await AppDriver.WaitAsync(() => app.Pills().Length == 4, Short, "a fourth tab");
-        AutomationElement keyboard = app.Pills().First(pill => pill.Current.ItemStatus.StartsWith("on", StringComparison.Ordinal));
+        // Its name, read now: the arrangements below rebuild the strips, and an
+        // element read after that may be gone (UIA ElementNotAvailable).
+        string keyboard = app.Pills().First(pill => pill.Current.ItemStatus.StartsWith("on", StringComparison.Ordinal)).Current.Name;
 
         (IntPtr arrangeMenu, _, _) = await TabMenuAsync(app);
         AppDriver.Click(await app.WaitMenuItemAsync("Arrange Tabs…", Short));
@@ -1611,7 +1613,7 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual(1, app.GroupPills(0).Length, "the keyboard tab alone in the top-left group");
         Assert.AreEqual(4, app.Pills().Length, "every tab is in the grid");
         Assert.IsTrue(app.Pills()[0].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal), "the keyboard tab fronts the first slot");
-        Assert.AreEqual(keyboard.Current.Name, app.Pills()[0].Current.Name, "the keyboard tab is the first slot's");
+        Assert.AreEqual(keyboard, app.Pills()[0].Current.Name, "the keyboard tab is the first slot's");
 
         // One strip: every tab back in one strip, the keyboard tab in front.
         (IntPtr pickerMenu, _, _) = await TabMenuAsync(app);
@@ -1621,7 +1623,7 @@ public sealed partial class AcceptanceTests
         app.Invoke("ArrangeOneStrip");
         await AppDriver.WaitAsync(() => app.AllStrips().Length == 1, Short, "one strip again");
         Assert.AreEqual(4, app.Pills().Length, "the four tabs in the one strip");
-        Assert.IsTrue(app.Pills().Any(pill => pill.Current.Name == keyboard.Current.Name && pill.Current.ItemStatus.StartsWith("on", StringComparison.Ordinal)), "the keyboard tab is on");
+        Assert.IsTrue(app.Pills().Any(pill => pill.Current.Name == keyboard && pill.Current.ItemStatus.StartsWith("on", StringComparison.Ordinal)), "the keyboard tab is on");
 
         // A split on group 1's left: the new group is the first, and each strip
         // shows its own group's tabs (the first strip is not the old one's list).
