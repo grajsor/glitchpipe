@@ -519,7 +519,7 @@ Catalogue: `06-settings-appearance.png`, `06-settings-terminal.png`,
 │ ╭────────────╮ │ ╭──────────────────────────────────────────────────╮    │
 │ │ Appearance │ │ │▓ copy and paste                                 ▓│    │
 │ ├────────────┤ │ ├──────────────────────────────────────────────────┤    │
-│ │▒Terminal  ▒│ │ │ word delimiters [ !"#$%&'()*+,-./:;<=> ] [Default]│   │
+│ │▒Terminal  ▒│ │ │ word delimiters [ !"#$%&'()*+,-./:;<= ] [Default]│    │
 │ ├────────────┤ │ │ click drift     [ 5 ] pixels                     │    │
 │ │ Connections│ │ │                 [x] right-click pastes (…)       │    │
 │ ├────────────┤ │ │                 [x] edit a paste with line …     │    │
