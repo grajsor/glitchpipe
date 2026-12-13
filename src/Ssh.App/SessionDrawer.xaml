@@ -188,14 +188,12 @@
                 </Border>
             </StackPanel>
 
-            <TextBlock Grid.Row="1"
-                       Text="saved sessions"
-                       Style="{StaticResource SectionHeading}"
-                       Margin="14,12,14,8" />
-
+            <!-- No heading: the filter sits between the launch card and the
+                 tree, 10 px from each (the card's 6 px margin + 4 above; 8 + the
+                 tree's first 2 px gap below), its sides on the card's. -->
             <TextBox x:Name="DrawerFilter"
                      Grid.Row="2"
-                     Margin="14,0,14,10"
+                     Margin="6,4,6,8"
                      TextChanged="DrawerFilter_TextChanged"
                      PreviewKeyDown="DrawerFilter_PreviewKeyDown"
                      ToolTip="filter by name, folder, host or user"
@@ -206,7 +204,7 @@
                  out of its folder. It lights up (RowSel) when a drop would do that. -->
             <Border x:Name="DrawerNoFolderBar"
                     Grid.Row="2"
-                    Margin="14,0,14,10"
+                    Margin="6,4,6,8"
                     Style="{StaticResource DrawerNoFolderBar}"
                     Visibility="Collapsed"
                     automation:AutomationProperties.Name="No folder"

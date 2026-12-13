@@ -99,7 +99,6 @@ of the pill (badge, close) stays in the interface font.
 
 | Role | Here |
 |---|---|
-| Section heading, 12 px `Dim` | `saved sessions` (the drawer) |
 | 12 px | the tooltip, the busy line's title, the paste box's title |
 | 11 px | labels, notes, hints, the status line, badges, the table header, the version |
 | Tab title, 12 px in the tab font | `Dim` / `Fg` / `Bright` |
@@ -618,8 +617,7 @@ Catalogue: `07-drawer.png`.
 │ ╭────────────────────┬───╮ │
 │ │ ▶ Launch PowerSh…  │ ▾ │ │
 │ ╰────────────────────┴───╯ │
-│ saved sessions             │
-│ [ filter               ]   │
+│ [ filter                 ] │
 │ ╭────────────────────────╮ │
 │ │ scratch                │ │
 │ ╰────────────────────────╯ │
@@ -638,8 +636,9 @@ Catalogue: `07-drawer.png`.
 - A popup **300 px** wide and as tall as the content area, `Panel`, a 1 px
   `Line` on its right edge; it slides in over 150 ms (at once with animations
   off) and puts the keyboard in its filter.
-- `saved sessions` is a `SectionHeading` at margin `14,12,14,8`; the filter is a
-  full-width text box at `14,0,14,10`; a folder header is a 28 px `Bar` strip,
+- No heading (2026-12-13: `saved sessions` was removed): the filter is a
+  full-width text box at `6,4,6,8`, its sides on the launch card's and 10 px
+  from the card above and from the tree's first row below; a folder header is a 28 px `Bar` strip,
   radius 6, with a chevron, its name and a count; the sessions shown under it
   are one card (`Bg` fill, 1 px `Line` frame, radius 6, a 1 px `Line` between
   rows), and so are the sessions without a folder; a row's content is 28 px, a
@@ -655,7 +654,7 @@ Catalogue: `07-drawer.png`.
   of its text.
 - Rename is in place (a field in the row); the row menus are section 6's.
 - **The launch card (PLAN.md 3.15):** at the very top, 6 px from the drawer's
-  top and sides, above `saved sessions`: a card as the session rows' (`Bg`, a
+  top and sides, above the filter: a card as the session rows' (`Bg`, a
   1 px `Line`, radius 6), 30 px tall, with no rule under it (2026-12-13: a
   1 px `Line` across the drawer was removed). Its left part is a 6 × 8 `Acc` ▶, 8 px, then
   `Launch <title>` in 13 px `Bright`, cut with … (`Launch PowerShell
