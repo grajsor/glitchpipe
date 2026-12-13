@@ -1346,7 +1346,12 @@ native terminal and the remote desktop without resizing either. It slides in ove
 150 ms, ease-out, and slides back out the same way when it closes from inside
 the app (a click outside, Escape, the corner, opening a session); it appears
 and goes at once with Windows' animations off, and goes at once when the
-window moves, resizes, minimizes or loses activation. Opening it
+window moves, resizes, minimizes or loses activation. The slide-in starts
+once the popup has drawn three frames off its edge, so it never starts on a
+late first frame. A reload that finds the same rows (most openings) keeps the
+tree's list as it is, its rows built, instead of a new list that WPF builds
+again row by row (2,000 sessions on the build VM: 100–280 ms on each opening).
+Opening it
 focuses the filter. Its key toggles it too: `Shift+Tab` unless the Keyboard
 page says otherwise (5), from a terminal and the file tab
 included, so a shell never gets that key; in a sheet, a card or the question

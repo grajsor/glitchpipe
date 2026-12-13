@@ -31,7 +31,12 @@ public partial class SessionDrawer : UserControl
     private string _localLabel = string.Empty;
     private readonly SessionRowDrag _drag;
     private IReadOnlyList<SavedSession> _sessions = [];
-    private IReadOnlyList<SessionTreeRow> _rows = [];
+    /// <summary>
+    /// The tree's rows. An unchanged reload keeps this list (PLAN.md 4.2): a new
+    /// one makes WPF build every visible row again, 100–280 ms with 2,000
+    /// sessions on each opening of the drawer (build VM, 2026-12-13).
+    /// </summary>
+    private List<SessionTreeRow> _rows = [];
     private string? _error;
     private IReadOnlyList<SavedSession>? _undoSessions;
     private IReadOnlyList<string>? _undoFolders;
@@ -228,21 +233,24 @@ public partial class SessionDrawer : UserControl
         string filter = DrawerFilter.Text;
         RefreshLocalTip();
         ShowLayouts();
-        _rows = [.. SessionTree.WithCards(SessionTree.Build(_sessions, _store.Folders, filter, _collapsed))
+        List<SessionTreeRow> fresh = [.. SessionTree.WithCards(SessionTree.Build(_sessions, _store.Folders, filter, _collapsed))
             .Select(row => row.Kind == SessionTreeRowKind.Session && row.Session is { } session
                 ? row with { Colour = _store.ColourOf(session) }
                 : row.Kind == SessionTreeRowKind.Folder && _store.FolderColours.TryGetValue(row.Folder, out string? folderColour)
                     ? row with { FolderColour = folderColour }
                     : row)];
         _loading = true;
-        DrawerTree.ItemsSource = _rows;
+        bool swapped = UpdateRows(fresh);
         _loading = false;
 
         SessionTreeRow? selected = selectFirst ? null : FindSelected(before);
         selected ??= _rows.FirstOrDefault(row => row.Kind == SessionTreeRowKind.Session);
+        bool moved = !ReferenceEquals(DrawerTree.SelectedItem, selected);
         DrawerTree.SelectedItem = selected;
-        if (selected is not null)
+        if (selected is not null && (swapped || moved))
         {
+            // Only when the selection or the list changed: it lays the tree out
+            // at once, building any row not built yet.
             DrawerTree.ScrollIntoView(selected);
         }
 
@@ -263,6 +271,24 @@ public partial class SessionDrawer : UserControl
             // A refused target (a password, a malformed host) says why while it is typed.
             SetMessage(typed?.Error is { } error ? DrawerRefusal(error) : string.Empty, typed?.Error is null ? "Dim" : "Bad");
         }
+    }
+
+    /// <summary>
+    /// Makes the tree show <paramref name="fresh"/> (PLAN.md 4.2): the same rows
+    /// keep the list the tree has, built as they are; any change gives it a new
+    /// one. True when the list was replaced. (Changing rows one by one in place
+    /// left UI Automation with rows it could not reach, 2026-12-13.)
+    /// </summary>
+    private bool UpdateRows(List<SessionTreeRow> fresh)
+    {
+        if (ReferenceEquals(DrawerTree.ItemsSource, _rows) && _rows.SequenceEqual(fresh))
+        {
+            return false;
+        }
+
+        _rows = fresh;
+        DrawerTree.ItemsSource = _rows;
+        return true;
     }
 
     /// <summary>
