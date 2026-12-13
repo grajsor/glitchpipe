@@ -731,23 +731,26 @@ public partial class SettingsPage : UserControl
     internal const double KeyDotWidth = 14;
 
     /// <summary>
-    /// Builds a row per command under its place's eyebrow (PLAN.md 5), on the
-    /// form grid: the label, the key in a box from the value edge to the
+    /// Builds a row per command in its place's section card (PLAN.md 5), on
+    /// the form grid: the label, the key in a box from the value edge to the
     /// value column's end, the key left in it; ↺ and the waiting hint sit
     /// inside the box at its right end.
     /// </summary>
     private void BuildKeyRows()
     {
         KeyPlace? place = null;
+        StackPanel? rows = null;
         foreach (KeyCommandInfo info in KeyCommands.All)
         {
             if (info.Place != place)
             {
                 place = info.Place;
-                _ = KeyRows.Children.Add(new TextBlock
+                rows = new StackPanel();
+                _ = KeyRows.Children.Add(new HeaderedContentControl
                 {
-                    Text = PlaceHeading(info.Place),
-                    Style = (Style)FindResource("SectionHeading"),
+                    Header = PlaceHeading(info.Place),
+                    Content = rows,
+                    Style = (Style)FindResource("SectionCard"),
                 });
             }
 
@@ -839,18 +842,18 @@ public partial class SettingsPage : UserControl
             grid.Children.Add(label);
             grid.Children.Add(dot);
             grid.Children.Add(value);
-            _ = KeyRows.Children.Add(grid);
+            _ = rows!.Children.Add(grid);
             _keyRows.Add(row);
         }
     }
 
     private static string PlaceHeading(KeyPlace place) => place switch
     {
-        KeyPlace.Drawer => "SESSIONS DRAWER",
-        KeyPlace.FileTab => "FILE TAB",
-        KeyPlace.FindBar => "FIND BAR",
-        KeyPlace.PasteBox => "PASTE BOX",
-        _ => "EVERYWHERE",
+        KeyPlace.Drawer => "sessions drawer",
+        KeyPlace.FileTab => "file tab",
+        KeyPlace.FindBar => "find bar",
+        KeyPlace.PasteBox => "paste box",
+        _ => "everywhere",
     };
 
     /// <summary>A key as the page shows it: <c>Alt+1…9</c> for go to tab, <c>none</c> for no key.</summary>
