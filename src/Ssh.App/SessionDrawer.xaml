@@ -126,7 +126,7 @@
                  cards. Its left part opens a local tab with the program it names
                  in one click; ▾, a right-click or Alt+Down lists the installed
                  shells (a pick becomes the program and launches) and Edit… for
-                 any other program. Above the sessions, a line under it. -->
+                 any other program. Above the sessions; no rule under it. -->
             <StackPanel Grid.Row="0">
                 <Border x:Name="DrawerLaunchCard"
                         Margin="6,6,6,6"
@@ -186,7 +186,6 @@
                         </Button>
                     </Grid>
                 </Border>
-                <Rectangle Height="1" Fill="{StaticResource Line}" />
             </StackPanel>
 
             <TextBlock Grid.Row="1"

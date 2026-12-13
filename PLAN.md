@@ -1396,7 +1396,7 @@ deactivated. The app puts the last reason on the `Saved sessions` button's
 HelpText, where a test's timeout names it.
 
 - **The launch card:** a fixed card at the top of the drawer, above the
-  `saved sessions` heading, with a line under it: it is not one of the
+  `saved sessions` heading: it is not one of the
   sessions (3.15). It names what it launches: `Launch PowerShell (pwsh.exe)`,
   `Launch Windows PowerShell (powershell.exe)`, `Launch Command Prompt
   (cmd.exe)`, or `Launch <name>` for any other program (2026-12-13: it read

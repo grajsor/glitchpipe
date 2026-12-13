@@ -618,7 +618,6 @@ Catalogue: `07-drawer.png`.
 │ ╭────────────────────┬───╮ │
 │ │ ▶ Launch PowerSh…  │ ▾ │ │
 │ ╰────────────────────┴───╯ │
-├────────────────────────────┤
 │ saved sessions             │
 │ [ filter               ]   │
 │ ╭────────────────────────╮ │
@@ -657,8 +656,8 @@ Catalogue: `07-drawer.png`.
 - Rename is in place (a field in the row); the row menus are section 6's.
 - **The launch card (PLAN.md 3.15):** at the very top, 6 px from the drawer's
   top and sides, above `saved sessions`: a card as the session rows' (`Bg`, a
-  1 px `Line`, radius 6), 30 px tall, with a 1 px `Line` across the drawer's
-  whole width 6 px under it. Its left part is a 6 × 8 `Acc` ▶, 8 px, then
+  1 px `Line`, radius 6), 30 px tall, with no rule under it (2026-12-13: a
+  1 px `Line` across the drawer was removed). Its left part is a 6 × 8 `Acc` ▶, 8 px, then
   `Launch <title>` in 13 px `Bright`, cut with … (`Launch PowerShell
   (pwsh.exe)`, `Launch Windows PowerShell (powershell.exe)`, `Launch Command
   Prompt (cmd.exe)`, or `Launch <name>` for another program); a 1 px `Line`
