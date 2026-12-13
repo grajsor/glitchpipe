@@ -15315,19 +15315,28 @@ public sealed partial class AcceptanceTests
     {
         await using AppDriver app = await StartAsync();                     // no sessions: the form opens
         await app.ShowDrawerAsync();                                         // the form's Cancel, then the drawer
-        Assert.IsTrue(app.IsShown("DrawerLocalRow"), "the drawer has its built-in local entry");
-        Assert.AreEqual("local", app.Get("DrawerLocalRow").Current.Name, "the entry is named local");
-        Assert.AreEqual(0, app.DrawerRows().Length, "the entry is not a row of the session tree");
-        Assert.IsTrue(app.Get("DrawerLocalRow").Current.BoundingRectangle.Bottom <= app.Get("DrawerTree").Current.BoundingRectangle.Top + 1,
-            "the entry is first, above the sessions");
+        Assert.IsTrue(app.IsShown("DrawerLaunch"), "the drawer has its launch card");
+        StringAssert.StartsWith(app.Get("DrawerLaunch").Current.Name, "Launch ", "the card names what one click launches");
+        Assert.AreEqual(0, app.DrawerRows().Length, "the card is not a row of the session tree");
+        Assert.IsTrue(app.Get("DrawerLaunch").Current.BoundingRectangle.Bottom <= app.Get("DrawerTree").Current.BoundingRectangle.Top + 1,
+            "the card is first, above the sessions");
         await app.DrawerLocalMenuAsync("Edit…");
         await AppDriver.WaitAsync(() => app.IsShown("LocalProgramField"), Short, "Edit… opens the local program's box");
         app.SetValue("LocalProgramField", "cmd.exe /q /k prompt $G");
         app.Invoke("LocalProgramSave");
         await AppDriver.WaitAsync(() => app.Find("LocalProgramDialog") is null, Short, "Save closes the box");
         await app.ShowDrawerAsync();
-        Assert.AreEqual("[ cmd ]", app.Text("DrawerLocalText"), "the entry reads the program's name in brackets");
-        await app.DrawerLocalMenuAsync("Open");
+        Assert.AreEqual("Launch Command Prompt (cmd.exe)", app.Text("DrawerLaunchText"), "the card names the program it launches");
+        Assert.AreEqual("Launch Command Prompt (cmd.exe)", app.Get("DrawerLaunch").Current.Name, "and is named so");
+
+        // ▾ lists the installed shells, the one the card launches ticked, then Edit… (PLAN.md 3.15).
+        app.Invoke("DrawerLaunchMore");
+        AutomationElement cmdItem = await app.WaitMenuItemAsync("Command Prompt (cmd.exe)", Short);
+        Assert.AreEqual(ToggleState.On, ((TogglePattern)cmdItem.GetCurrentPattern(TogglePattern.Pattern)).Current.ToggleState, "the card's shell is ticked");
+        _ = await app.WaitMenuItemAsync("Edit…", Short);
+        await app.EscapeAsync();                                                // closes the list
+        await app.ShowDrawerAsync();                                            // still open, or open again
+        app.Invoke("DrawerLaunch");                                             // one click launches
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("running · cmd", StringComparison.Ordinal), Short, "the program runs");
         Assert.AreEqual("cmd", app.PillTitle(0), "the tab is named after the program");
         StringAssert.EndsWith(app.Get("StatusLine").Current.HelpText, " · bundled ConPTY", "the published exe carries conpty.dll and OpenConsole.exe");

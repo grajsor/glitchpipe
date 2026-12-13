@@ -142,14 +142,6 @@
     </Style>
 
 
-    <!-- H2 eyebrow: write the text uppercase. -->
-    <Style x:Key="SectionHeading" TargetType="TextBlock">
-        <Setter Property="FontFamily" Value="{DynamicResource Mono}" />
-        <Setter Property="FontSize" Value="12" />
-        <Setter Property="Foreground" Value="{StaticResource Dim}" />
-        <Setter Property="Margin" Value="0,18,0,8" />
-    </Style>
-
     <!-- 16.1: the app's icon in the header's corner is the saved-sessions button. -->
     <Style x:Key="BrandButton" TargetType="Button">
         <Setter Property="Background" Value="Transparent" />

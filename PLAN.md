@@ -1115,7 +1115,7 @@ no IPv4 ARP entry.
 
 ### 3.15 Local programs
 
-The drawer's built-in local entry (4.2) opens a new tab that runs a program
+The drawer's launch card (4.2) opens a new tab that runs a program
 on this PC in the app's own terminal, under a Windows pseudo console. It is not
 a saved session and not a protocol: `sessions.json` has no `local`. Its
 settings are the program, `settings.json`'s `localProgram` (5), and a font of
@@ -1395,14 +1395,19 @@ its message and handle), the window moving, resizing, minimizing or being
 deactivated. The app puts the last reason on the `Saved sessions` button's
 HelpText, where a test's timeout names it.
 
-- **The local entry:** a fixed row at the top of the drawer, above the
-  `saved sessions` heading, with a line under it: it is not one of the
-  sessions (3.15). It reads the local program's name in brackets, as a local
-  tab's title has it: `[ pwsh ]`, `[ cmd ]`. Enter or a double-click opens a
-  new tab running the local program; its tooltip is `local · <program>` or
-  `local · default shell`. Right-click gives `Open` and `Edit…` (the
-  `local program` box). The filter does not hide it. Up from the filter
-  reaches it and Down from it returns to the filter. It cannot be deleted,
+- **The launch card:** a fixed card at the top of the drawer, above the
+  filter: it is not one of the
+  sessions (3.15). It names what it launches: `Launch PowerShell (pwsh.exe)`,
+  `Launch Windows PowerShell (powershell.exe)`, `Launch Command Prompt
+  (cmd.exe)`, or `Launch <name>` for any other program (2026-12-13: it read
+  `[ pwsh ]`). One click or Enter opens a new tab running the local program;
+  its tooltip is `local · <program>` or `local · default shell`. Its ▾, a
+  right-click or Alt+Down lists the shells Windows finds (`cmd.exe` always),
+  the card's one ticked, then `Edit…` (the `local program` box); a picked
+  shell becomes the local program (the font is kept) and opens a tab at
+  once. The filter does not hide it. Up from the filter reaches it, Down
+  from it returns to the filter, and Left and Right move between its two
+  parts. It cannot be deleted,
   renamed, moved, duplicated or made a startup session.
 - **The tree:** the saved sessions under folder headers, sessions without a
   folder first, then the folders in the file's order; a folder header has a
@@ -1524,12 +1529,12 @@ and the import/export sheets are 4.2's siblings: 5, 4.3 and 4.4.
 ### 4.3 Import
 
 `Import…` in the drawer closes it and opens a **sheet** over the content area
-on the form's grid: an `IMPORT` heading, then a `from` row (`from` label, the
-source picker, `Browse…` when the source needs a file, then the path), the
-preview table, the notes at the value edge, the `passwords` row (its `passwords`
-label in the label column, the checkbox at the value edge and the passphrase
-field) and the `folder` row with the message and the two
-actions. A sheet is not
+on the form's grid, its rows in one `import` section card: a `from` row
+(`from` label, the source picker, `Browse…` when the source needs a file, then
+the path), the preview table, the notes at the value edge, the `passwords` row
+(its `passwords` label in the label column, the checkbox at the value edge and
+the passphrase field) and the `folder` row; the message and the two actions
+are under the card. A sheet is not
 light-dismissed: only `Cancel`, Escape outside a field, or the import closes
 it, so a stray click never loses the preview. It follows the window when it
 moves or resizes and hides while the window is minimized. After it closes, a
@@ -1688,11 +1693,11 @@ else `%APPDATA%\VanDyke\Config` (`SSH_SECURECRT_CONFIG` for tests);
 ### 4.4 Export
 
 `Export…` in the drawer closes it and opens a **sheet** like the import's over
-the content area, on the same grid: an `EXPORT` heading, the table, the
-`passwords` row (the `passwords` label, then `include saved passwords` at the
-value edge), its `passphrase` row (the
-two boxes with `again` between them) when ticked, the note at the value edge and
-the message with the two actions. It lists every saved session with a checkbox,
+the content area, on the same grid, its rows in one `export` section card: the
+table, the `passwords` row (the `passwords` label, then `include saved
+passwords` at the value edge), its `passphrase` row (the two boxes with `again`
+between them) when ticked and the note at the value edge; the message and the
+two actions are under the card. It lists every saved session with a checkbox,
 all ticked.
 Notes say `has saved password` and, when a ticked session's jump host is
 unticked, `jump host bastion not exported`. `Export N sessions…` opens a Save dialog

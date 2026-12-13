@@ -99,7 +99,6 @@ of the pill (badge, close) stays in the interface font.
 
 | Role | Here |
 |---|---|
-| Section heading, 12 px `Dim` | `IMPORT`, `EXPORT` |
 | 12 px | the tooltip, the busy line's title, the paste box's title |
 | 11 px | labels, notes, hints, the status line, badges, the table header, the version |
 | Tab title, 12 px in the tab font | `Dim` / `Fg` / `Bright` |
@@ -113,8 +112,7 @@ of the pill (badge, close) stays in the interface font.
   `Show Advanced`, `Edit forwards…`, `New Session`, `New Folder`, `Import…`,
   `Export…`, `Reconnect`, `Edit Session…`, `Add`, `Done`, `Remove`,
   `Open in browser`, `Save to session`, `Defaults`, `Apply`, `OK`.
-- **Section eyebrows:** `IMPORT`, `EXPORT`.
-- **Section card names:** `connection`, `authentication`, `terminal`, `rdp`,
+- **Section card names:** `import`, `export`, `connection`, `authentication`, `terminal`, `rdp`,
   `saved session`, `network`, `forwarding`, `environment`, `after login`,
   `saved commands`, `add` (the Forwards editor), `copy and paste`,
   `scrollback`, `bell`, `logs`, `defaults`, `reconnect`, `wake`,
@@ -616,10 +614,10 @@ Catalogue: `07-drawer.png`.
 
 ```
 ┌────────────────────────────┐
-│ [ pwsh ]                   │
-├────────────────────────────┤
-│ saved sessions             │
-│ [ filter               ]   │
+│ ╭────────────────────┬───╮ │
+│ │ ▶ Launch PowerSh…  │ ▾ │ │
+│ ╰────────────────────┴───╯ │
+│ [ filter                 ] │
 │ ╭────────────────────────╮ │
 │ │ scratch                │ │
 │ ╰────────────────────────╯ │
@@ -638,8 +636,9 @@ Catalogue: `07-drawer.png`.
 - A popup **300 px** wide and as tall as the content area, `Panel`, a 1 px
   `Line` on its right edge; it slides in over 150 ms (at once with animations
   off) and puts the keyboard in its filter.
-- `saved sessions` is a `SectionHeading` at margin `14,12,14,8`; the filter is a
-  full-width text box at `14,0,14,10`; a folder header is a 28 px `Bar` strip,
+- No heading (2026-12-13: `saved sessions` was removed): the filter is a
+  full-width text box at `6,4,6,8`, its sides on the launch card's and 10 px
+  from the card above and from the tree's first row below; a folder header is a 28 px `Bar` strip,
   radius 6, with a chevron, its name and a count; the sessions shown under it
   are one card (`Bg` fill, 1 px `Line` frame, radius 6, a 1 px `Line` between
   rows), and so are the sessions without a folder; a row's content is 28 px, a
@@ -654,12 +653,19 @@ Catalogue: `07-drawer.png`.
   (`Button.Small`, 8 px apart, one at a time, never beside a question), right
   of its text.
 - Rename is in place (a field in the row); the row menus are section 6's.
-- **The local entry (PLAN.md 3.15):** a 28 px row at the very top, 6 px from
-  the drawer's top and sides, above `saved sessions`: the program's name in
-  brackets (`[ pwsh ]`), 13 px bold `Bright`, starting at the 14 px edge, with
-  a 1 px `Line` across the drawer's whole width 6 px under it; its tooltip is
-  `local · <program>` or `local · default shell`, and its menu is `Open` and
-  `Edit…`. `Edit…` opens the **`local program` box**: the connection dialog's
+- **The launch card (PLAN.md 3.15):** at the very top, 6 px from the drawer's
+  top and sides, above the filter: a card as the session rows' (`Bg`, a
+  1 px `Line`, radius 6), 30 px tall, with no rule under it (2026-12-13: a
+  1 px `Line` across the drawer was removed). Its left part is a 6 × 8 `Acc` ▶, 8 px, then
+  `Launch <title>` in 13 px `Bright`, cut with … (`Launch PowerShell
+  (pwsh.exe)`, `Launch Windows PowerShell (powershell.exe)`, `Launch Command
+  Prompt (cmd.exe)`, or `Launch <name>` for another program); a 1 px `Line`
+  divider; then a 30 px part with the 8 × 4 `Dim` chevron. Each part has the
+  rows' `RowHover` and, with the keyboard, `RowSel` with an `Acc` line. The
+  tooltip is `local · <program>` or `local · default shell`. ▾ opens the list
+  under the card and as wide; a right-click opens it at the pointer: the
+  installed shells by title, the card's one ticked, a separator, `Edit…`.
+  `Edit…` opens the **`local program` box**: the connection dialog's
   frame, title `local program`, two `FormRow`s (`program` in the 144 column
   with a 500 field at the value edge; `font`, a font combo filling the value
   width with `size` and a `NumberWidth` field at its right, as the connection
@@ -684,53 +690,60 @@ Catalogue: `07-drawer.png`.
 Catalogue: `10-import.png`.
 
 ```
-IMPORT
-from      [ ssh config ▾ ]  [Browse…] path
-┌ table ────────────────────────────────────────────────────────┐
-│ ☐  name    folder  host        port  user  auth  key  notes    │
-│ ☑  nas     home    nas.lan     22    bmr   key        …        │
-└───────────────────────────────────────────────────────────────┘
-notes at the value edge
-passwords  [x] import saved passwords  passphrase [••••••••]
-folder     [ home ]            message        [Cancel] [Import 3 sessions]
+╭ import ─────────────────────────────────────────────────────────╮
+│ from      [ ssh config ▾ ]  [Browse…] path                      │
+│ ┌ table ──────────────────────────────────────────────────────┐ │
+│ │ ☐  name    folder  host        port  user  auth  key  notes │ │
+│ │ ☑  nas     home    nas.lan     22    bmr   key        …     │ │
+│ └─────────────────────────────────────────────────────────────┘ │
+│ notes at the value edge                                         │
+│ passwords  [x] import saved passwords  passphrase [••••••••]    │
+│ folder     [ home ]                                             │
+╰─────────────────────────────────────────────────────────────────╯
+message                                   [Cancel] [Import 3 sessions]
 ```
 
 - A sheet over the whole content area: `Panel`, a 1 px `Line`, 16 px padding;
-  not light-dismissed; it follows the window.
+  not light-dismissed; it follows the window. Its rows are in one section
+  card, `import`, which fills the sheet down to the action row (DESIGNGUIDE,
+  Cards); the message and the two buttons are under the card.
 - `from` is a `FormRow`: the 336 name combo, `Browse…` 8 after it (for a file
   source), the path 8 after that.
-- The table is section 6's: a 32 px checkbox column, name/folder/host/port/
+- The table is section 6's, in a 1 px `Line` frame with radius 4 (not a
+  card: a card is not nested in the section card): a 32 px checkbox column, name/folder/host/port/
   user/auth/key and a flexible notes column (`Warn` for what is left behind,
   `Bad` for refusals).
 - `ImportGlobalNotes` is a `FieldNote` at the value edge.
 - The `passwords` row is a `FormRow` with the `passwords` label, the
   `FormCheck` at the value edge, then the inline `passphrase` label and the
   choice password box. It shows only for an export file that has passwords.
-- The footer: the 144 label column, the choice folder field, the message 12
-  after it, then `Cancel` and `Import N sessions`.
+- `folder` is the card's last `FormRow`: the choice field at the value edge.
+- Under the card, 8 px down: the message, then `Cancel` and
+  `Import N sessions` at the right.
 
 ### 7.8 Export
 
 Catalogue: `11-export.png`.
 
 ```
-EXPORT
-┌ table ────────────────────────────────────────────────────────┐
-│ ☑  name    folder  host        port  user  auth  notes         │
-│ ☑  nas     home    nas.lan     22    bmr   password  …         │
-└───────────────────────────────────────────────────────────────┘
-passwords  [ ] include saved passwords
-passphrase [••••••••]  again [••••••••]
-the file has no passwords: password sessions ask for theirs on the first connect
-message                                  [Cancel] [Export 2 sessions…]
+╭ export ─────────────────────────────────────────────────────────╮
+│ ┌ table ──────────────────────────────────────────────────────┐ │
+│ │ ☑  name    folder  host        port  user  auth  notes      │ │
+│ │ ☑  nas     home    nas.lan     22    bmr   password  …      │ │
+│ └─────────────────────────────────────────────────────────────┘ │
+│ passwords  [ ] include saved passwords                          │
+│ passphrase [••••••••]  again [••••••••]                         │
+│ the file has no passwords: password sessions ask for theirs …   │
+╰─────────────────────────────────────────────────────────────────╯
+message                                 [Cancel] [Export 2 sessions…]
 ```
 
-- The same sheet frame and table.
+- The same sheet frame, one section card (`export`) and framed table.
 - The `passwords` row is a `FormRow`: the `passwords` label, the `FormCheck`
   `include saved passwords` at the value edge. Ticking it reveals the
   `passphrase` row (two choice password boxes, the inline `again` 12 after).
-- `ExportNote` is a `FieldNote` at the value edge; the message and the two
-  buttons close the sheet.
+- `ExportNote` is a `FieldNote` at the value edge, the card's last line; the
+  message and the two buttons are under the card.
 
 ### 7.9 The status line
 
