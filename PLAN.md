@@ -1175,7 +1175,14 @@ says `failed`, and Restart, `r` and Edit Session… (the program's box) are ther
 
 `%APPDATA%\ssh\sessions.json`, version 5. It holds what was typed, never a
 secret. The file is parsed once and again only when its size or time changes;
-every part of the app that only reads it shares that result.
+every part of the app shares that result, the drawer, each tab and the import
+and export sheets included, and a save hands what it wrote to the others, so
+nothing reads the file back after the app's own write. Each of those keeps its
+own view all the same: a save still refuses a file that changed since that part
+read it (`sessions.json changed outside this window · reload to see it`).
+A tab refills its session lists only when the file changed (2,000 sessions on
+the build VM: a drawer edit was about 400 ms on the window's thread, mostly two
+re-reads of the file just written).
 
 Before every save the file as it was is copied to `sessions.json.bak`,
 inside the save's lock and only if that file loaded, so the previous sessions

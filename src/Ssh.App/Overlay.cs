@@ -32,6 +32,9 @@ public sealed class Overlay
 {
     private static readonly Duration SlideDuration = new(TimeSpan.FromMilliseconds(150));
 
+    /// <summary>Frames the popup draws, off its edge, before the slide-in's clock starts.</summary>
+    private const int SettleFrames = 3;
+
     private readonly Window _window;
     private readonly FrameworkElement _area;
     private readonly FrameworkElement _content;
@@ -164,27 +167,40 @@ public sealed class Overlay
 
         if (_kind == OverlayKind.Drawer && SystemParameters.ClientAreaAnimation)
         {
-            // Off its edge until the popup window exists and has drawn once:
-            // the slide used to start here, while the window was still being
-            // made, laid out and given the filter's focus, so its first frames
-            // were lost and it slid in chopped (the user, 2026-12-10; the slide
-            // out, with nothing to build, was always smooth). Loaded runs after
-            // the render pass that first shows the popup.
+            // Off its edge until the popup window exists and has drawn: the
+            // slide's clock starts on its first frame, so when the new popup's
+            // first frames came late (made, laid out, focused, drawn as a
+            // layered window), it jumped part of its 150 ms and slid in chopped
+            // (the user, 2026-12-10 and 2026-12-13; the slide out, on a window
+            // already drawn, was always smooth). It now waits for the frames
+            // that draw the popup, and starts on a steady one.
             var slide = new TranslateTransform(-_content.Width, 0);
             _content.RenderTransform = slide;
             int generation = _generation;
-            _ = _window.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+            int framesLeft = SettleFrames;
+            void OnFrame(object? sender, EventArgs e)
             {
-                if (generation == _generation && ReferenceEquals(_content.RenderTransform, slide))
+                if (generation != _generation || !ReferenceEquals(_content.RenderTransform, slide))
                 {
-                    slide.BeginAnimation(
-                        TranslateTransform.XProperty,
-                        new DoubleAnimation(0, SlideDuration)
-                        {
-                            EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut },
-                        });
+                    CompositionTarget.Rendering -= OnFrame;
+                    return;
                 }
-            });
+
+                if (--framesLeft > 0)
+                {
+                    return;
+                }
+
+                CompositionTarget.Rendering -= OnFrame;
+                slide.BeginAnimation(
+                    TranslateTransform.XProperty,
+                    new DoubleAnimation(0, SlideDuration)
+                    {
+                        EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut },
+                    });
+            }
+
+            _ = _window.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => CompositionTarget.Rendering += OnFrame);
         }
 
         // A press already queued when the overlay opened belongs to what was

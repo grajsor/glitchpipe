@@ -1196,9 +1196,28 @@ public sealed class SavedSessionStoreTests
             SavedSessionLoadResult released = store.LoadIfChanged();
             Assert.IsNull(released.Error, "once the file is released, the same stamp loads again: " + released.Error);
             Assert.AreEqual(2, released.Sessions.Count, "the sessions load after the release");
+
+            // The drawer, each tab and the sheets keep stores of their own but share
+            // one parse (PLAN.md 4.1): a second store of the unchanged file takes the
+            // first one's, a save hands its result over, and a store that read the file
+            // before that save still refuses to write over it.
+            var drawer = new SavedSessionStore(path);
+            var tab = new SavedSessionStore(path);
+            var late = new SavedSessionStore(path);
+            SavedSessionLoadResult seen = drawer.LoadIfChanged();
+            Assert.AreSame(seen, tab.LoadIfChanged(), "a second store of an unchanged file takes the parse the first one made");
+            _ = late.LoadIfChanged();
+            drawer.Save([.. seen.Sessions, Session("z", host: "z.lan")]);
+            SavedSessionLoadResult afterSave = tab.LoadIfChanged();
+            Assert.AreEqual(3, afterSave.Sessions.Count, "the other store sees the save");
+            Assert.AreSame(afterSave, tab.LoadIfChanged(), "and keeps it as its cache");
+            Assert.AreSame(drawer.LoadIfChanged(), afterSave, "the other store takes the save's own result: nothing parses what was just written");
+            InvalidOperationException refused = Assert.ThrowsExactly<InvalidOperationException>(() => late.Save([.. seen.Sessions]), "a store that read the file before the save refuses to write over it");
+            StringAssert.Contains(refused.Message, "changed outside this window");
         }
         finally
         {
+            SavedSessionStore.Forget(path);
             File.Delete(path);
         }
     }
