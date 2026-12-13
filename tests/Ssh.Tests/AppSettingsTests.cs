@@ -266,6 +266,14 @@ public sealed class AppSettingsTests
                 $"{name} could not be read · the defaults are in use · the file is kept as {badName}",
                 AppSettings.LoadNotice,
                 "the start says the file was not read");
+
+            Assert.AreEqual(string.Empty, new AppSettings().LocalFont, "a local tab has no font of its own by default");
+            Assert.AreEqual(0, new AppSettings().LocalFontSize, "nor a size");
+            Assert.IsTrue(AppSettings.TryValidate(new AppSettings { LocalFont = "Consolas", LocalFontSize = 20 }, out _), "a local font and size are accepted");
+            Assert.IsFalse(AppSettings.TryValidate(new AppSettings { LocalFontSize = 99 }, out string localSize), "a local size out of range is refused");
+            Assert.AreEqual("font size must be 6–36", localSize);
+            Assert.IsFalse(AppSettings.TryValidate(new AppSettings { LocalFont = "a:b" }, out string localFont), "a local font that is no family name is refused");
+            Assert.AreEqual("font must be a font family name", localFont);
         }
         finally
         {

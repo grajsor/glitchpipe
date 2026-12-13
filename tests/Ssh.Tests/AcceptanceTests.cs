@@ -15335,5 +15335,24 @@ public sealed partial class AcceptanceTests
         Assert.IsNull(app.Find("ConnectDialog"), "a local tab has no connection form");
         app.Invoke("LocalProgramCancel");
         await AppDriver.WaitAsync(() => app.Find("LocalProgramDialog") is null, Short, "Cancel closes the box");
+
+        // The box's font row (PLAN.md 3.15): a refused size says why, a saved
+        // one is written and the running local tab takes it at once.
+        int columns = Grid(app).Columns;
+        (menu, _, _) = await TabMenuAsync(app);
+        AppDriver.Click(await app.WaitMenuItemAsync("Edit Session…", Short));
+        await AppDriver.WaitAsync(() => app.IsShown("LocalFontSizeField"), Short, "the box again, with its font row");
+        Assert.AreEqual(string.Empty, app.Value("LocalFontSizeField"), "empty is the default size");
+        app.SetValue("LocalFontSizeField", "99");
+        app.Invoke("LocalProgramSave");
+        await AppDriver.WaitAsync(() => app.Text("LocalProgramMessage") == "font size must be 6–36", Short, "a refused size");
+        app.SetValue("LocalFontSizeField", "20");
+        app.Invoke("LocalProgramSave");
+        await AppDriver.WaitAsync(() => app.Find("LocalProgramDialog") is null, Short, "Save closes the box");
+        await AppDriver.WaitAsync(() => Grid(app).Columns < columns, Short, "the running local tab is at 20 pt: fewer columns");
+        using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SettingsPath)))
+        {
+            Assert.AreEqual(20, document.RootElement.GetProperty("localFontSize").GetInt32(), "the size is saved");
+        }
     }
 }

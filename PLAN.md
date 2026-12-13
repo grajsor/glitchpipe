@@ -1117,18 +1117,20 @@ no IPv4 ARP entry.
 
 The drawer's built-in `local` entry (4.2) opens a new tab that runs a program
 on this PC in the app's own terminal, under a Windows pseudo console. It is not
-a saved session and not a protocol: `sessions.json` has no `local`. Its only
-setting is the program, `settings.json`'s `localProgram` (5): a command line
+a saved session and not a protocol: `sessions.json` has no `local`. Its
+settings are the program, `settings.json`'s `localProgram` (5), and a font of
+its own (`localFont`, `localFontSize`). The program is a command line
 as typed —
 the program and its arguments (`pwsh.exe -NoLogo`, `wsl.exe -d Ubuntu`,
 `"C:\Program Files\Git\bin\bash.exe" -l`); empty means `pwsh.exe` when
 PowerShell 7 is on the path, else `powershell.exe`, else `cmd.exe`. `%VAR%` in
 it is expanded, as Windows Terminal does. The entry's **Edit…** and a local
-tab's **Edit Session…** open the `local program` box (one row, `program`;
-Save, Cancel). A running tab keeps its program; a new one applies at the next
-start or restart. The program always starts in the user's profile folder. It
-has no environment variables, after-start lines, saved commands or font of its
-own (Settings' terminal font); Log to File in the tab menu works.
+tab's **Edit Session…** open the `local program` box (`program`, then `font`
+with its `size`, as the connection form's font row; Save, Cancel). A running tab
+keeps its program; a new one applies at the next start or restart. The font and
+size apply to this window's open local tabs on Save. The program always starts
+in the user's profile folder. It has no environment variables, after-start
+lines or saved commands of its own; Log to File in the tab menu works.
 
 The control's own bundled `conpty.dll` (built from microsoft/terminal with the
 control, unpacked beside it) is loaded by full path from the app's folder and
@@ -1884,6 +1886,8 @@ to `%APPDATA%\ssh\settings.json`:
 | `reconnectGiveUpMinutes` | 10 | minutes before a lost connection stops retrying, 0–1440, 0 never; a bad value reads as 10 and the rest of the file is kept |
 | `wakeProgram` | (empty) | a program that wakes a host (gowake); it gets `-mac`, `-check-host`, `-check-port` and `-skip-check`; empty sends the packet on this network |
 | `localProgram` | (empty) | the local program (3.15), edited in the drawer's `local program` box: a command line, 0–1024 characters without control characters (`local program must be 0–1024 characters and contain no control characters`); empty is `pwsh.exe`, else `powershell.exe`, else `cmd.exe`; `%VAR%` is expanded |
+| `localFont` | (empty) | a local tab's terminal font (3.15), edited in the `local program` box: one monospace family; empty is `terminalFont` |
+| `localFontSize` | 0 | a local tab's font size in points, 6–36 (`font size must be 6–36`); 0 is `terminalFontSize` |
 | `editor` | (empty) | the program a server file opens in with `F4 Edit`; empty opens it in Windows' app for its type, and in Notepad when there is none; a type Windows would run is edited (its `edit` action, else Notepad), never run (7.1) |
 | `viewer` | (empty) | the program a file opens in with `F3 View`; empty shows it in the app's own viewer (7.1) |
 | `wordDelimiters` | SecureCRT's: every printable ASCII character but letters, digits and `_` | at most 100 printable characters; whitespace always ends a word |

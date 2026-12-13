@@ -620,8 +620,10 @@ Catalogue: `07-drawer.png`.
   a 1 px `Line` across the drawer's whole width 6 px under it; its tooltip is
   `local · <program>` or `local · default shell`, and its menu is `Open` and
   `Edit…`. `Edit…` opens the **`local program` box**: the connection dialog's
-  frame, title `local program`, one `FormRow` (`program` in the 144 column, a
-  500 field at the value edge), and `Save` and `Cancel` at the bottom right.
+  frame, title `local program`, two `FormRow`s (`program` in the 144 column
+  with a 500 field at the value edge; `font`, a font combo filling the value
+  width with `size` and a `NumberWidth` field at its right, as the connection
+  form's font row), and `Save` and `Cancel` at the bottom right.
 - **`layouts` (above the tree):** a `layouts` heading (`Dim`, 11 px, margin
   `8,2,8,4`), the inline name field while saving or renaming (margin
   `8,0,8,6`; the field fills the row, then `Save` — `Rename` while renaming —

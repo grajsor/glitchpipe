@@ -1681,8 +1681,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         HideSaveOffer();
         _loginCommandsRun?.Cancel();
         _loginCommands = string.Empty;
-        _font = string.Empty;
-        _fontSize = 0;
+        _font = AppSettings.Current.LocalFont;
+        _fontSize = AppSettings.Current.LocalFontSize;
 
         string commandLine = Environment.ExpandEnvironmentVariables(AppSettings.Current.LocalProgram).Trim();
         if (commandLine.Length == 0)
@@ -2807,6 +2807,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         UpdateAgentForwardingState();
+        if (IsLocal)
+        {
+            // A local tab's font is the settings' own pair (PLAN.md 3.15): an edit in its box shows at once.
+            _font = AppSettings.Current.LocalFont;
+            _fontSize = AppSettings.Current.LocalFontSize;
+        }
+
         ApplyTerminalFont();
         if (_terminal is not null && (before.CursorShape != after.CursorShape || before.CursorBlink != after.CursorBlink))
         {
