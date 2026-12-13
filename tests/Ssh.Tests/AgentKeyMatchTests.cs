@@ -15,6 +15,7 @@ namespace Ssh.Tests;
 public sealed class AgentKeyMatchTests
 {
     // A throwaway test key, generated for these tests only (passphrase below).
+    // Secret scanners: allowlisted in .gitleaks.toml at the repository root.
     private const string EncryptedKey = """
         -----BEGIN OPENSSH PRIVATE KEY-----
         b3BlbnNzaC1rZXktdjEAAAAACmFlczI1Ni1jdHIAAAAGYmNyeXB0AAAAGAAAABA2KRHo+J

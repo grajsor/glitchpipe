@@ -1,0 +1,9 @@
+# gitleaks (https://github.com/gitleaks/gitleaks) reads this file from the
+# repository root. Its default rules stay on; the allowlist names the one known
+# false alarm.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "A throwaway ed25519 test key, encrypted with test-passphrase and generated only for AgentKeyMatchTests; it opens nothing."
+paths = ['''tests/Ssh\.Tests/AgentKeyMatchTests\.cs''']
