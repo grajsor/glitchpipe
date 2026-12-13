@@ -4219,16 +4219,21 @@ public partial class MainWindow : Window, ITabDragSink
     private void RememberCloseReason(Overlay overlay) =>
         AutomationProperties.SetHelpText(DrawerButton, overlay.LastCloseReason);
 
-    /// <summary>The tab menu, as the menu button opens it (the active tab, Settings and About), at the pointer.</summary>
-    private void OpenTabMenuAtPointer()
+    /// <summary>The tab menu, as the menu button opens it (the active tab, Settings and About), at a screen point in pixels.</summary>
+    private void OpenTabMenuAt(Point screen)
     {
         if (FindResource("TabMenu") is not ContextMenu menu || menu.IsOpen)
         {
             return;
         }
 
+        // Placed relative to the menu button, so the menu is the button's own
+        // (Settings and About), at the clicked point.
+        Point offset = TabMenuButton.PointFromScreen(screen);
         menu.PlacementTarget = TabMenuButton;
-        menu.Placement = PlacementMode.MousePoint;
+        menu.Placement = PlacementMode.Relative;
+        menu.HorizontalOffset = offset.X;
+        menu.VerticalOffset = offset.Y;
         menu.IsOpen = true;
     }
 
@@ -5174,7 +5179,11 @@ public partial class MainWindow : Window, ITabDragSink
             // the menu button does, instead of Windows' window menu (PLAN.md 7);
             // Alt+Space still opens that one.
             handled = true;
-            OpenTabMenuAtPointer();
+            // The click's own screen position: WPF does not track the mouse
+            // over the title bar, so after a menu has closed it no longer knows
+            // where it is and "at the mouse" lands in the top-left corner.
+            long position = lParam.ToInt64();
+            OpenTabMenuAt(new Point((short)(position & 0xFFFF), (short)((position >> 16) & 0xFFFF)));
             return IntPtr.Zero;
         }
 

@@ -5111,13 +5111,26 @@ public sealed partial class AcceptanceTests
         // A right-click on the title bar's free space opens the same menu as the
         // menu button, not Windows' window menu (PLAN.md 7).
         IntPtr[] beforeTitle = app.TopLevelWindows();
-        app.PostTitleBarRightClick();
+        System.Windows.Point clicked = app.PostTitleBarRightClick(0.4);
         IntPtr titleMenu = await NewWindowAsync(app, beforeTitle, "the title bar's menu");
+        Rect titleBounds = AutomationElement.FromHandle(titleMenu).Current.BoundingRectangle;
+        Assert.AreEqual(clicked.X, titleBounds.Left, 2, "the menu opens where the title bar was clicked (x)");
+        Assert.AreEqual(clicked.Y, titleBounds.Top, 2, "the menu opens where the title bar was clicked (y)");
         string[] titleItems = [.. AutomationElement.FromHandle(titleMenu)
             .FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.MenuItem))
             .Cast<AutomationElement>()
             .Select(item => item.Current.Name)];
         Assert.AreEqual(string.Join('|', items), string.Join('|', titleItems), "the title bar opens the menu button's menu");
+        await CloseTabMenuAsync(app, titleMenu);
+        // A second right-click elsewhere opens it there too: the click's own
+        // position, not WPF's idea of the mouse (it has none over the title bar
+        // once a menu has closed, and the menu went to the top-left corner).
+        beforeTitle = app.TopLevelWindows();
+        clicked = app.PostTitleBarRightClick(0.6);
+        titleMenu = await NewWindowAsync(app, beforeTitle, "the title bar's second menu");
+        titleBounds = AutomationElement.FromHandle(titleMenu).Current.BoundingRectangle;
+        Assert.AreEqual(clicked.X, titleBounds.Left, 2, "a second right-click opens the menu where it was (x)");
+        Assert.AreEqual(clicked.Y, titleBounds.Top, 2, "a second right-click opens the menu where it was (y)");
         await CloseTabMenuAsync(app, titleMenu);
 
         Term page = await app.ActiveTerminalAsync();

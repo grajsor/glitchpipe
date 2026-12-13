@@ -974,13 +974,15 @@ internal sealed class AppDriver : IAsyncDisposable
     /// A right-click on the title bar's free space, as Windows reports it to the
     /// window: WM_NCRBUTTONDOWN and WM_NCRBUTTONUP on HTCAPTION, posted (no OS input).
     /// </summary>
-    public void PostTitleBarRightClick()
+    public System.Windows.Point PostTitleBarRightClick(double across = 0.5)
     {
         IntPtr hwnd = new(Window.Current.NativeWindowHandle);
         Rect bounds = Window.Current.BoundingRectangle;
-        nint point = Point(bounds.Left + (bounds.Width / 2), bounds.Top + 8);
+        var at = new System.Windows.Point(Math.Round(bounds.Left + (bounds.Width * across)), Math.Round(bounds.Top + 8));
+        nint point = Point(at.X, at.Y);
         _ = PostMessage(hwnd, 0x00A4, 2, point);
         _ = PostMessage(hwnd, 0x00A5, 2, point);
+        return at;
     }
 
     public async Task OpenContextMenuAsync(AutomationElement element)
