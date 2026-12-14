@@ -104,6 +104,50 @@ public static class TerminalNative
     }
 
     /// <summary>
+    /// Colours keywords in the output while it is drawn, the text unchanged.
+    /// <paramref name="spec"/> holds entries split by '\n': "RRGGBB\tw\ttext"
+    /// (a whole word, case ignored) or "RRGGBB\tr\tpattern" (an ICU regex, case
+    /// ignored; one ICU refuses is left out). Empty turns highlighting off.
+    /// </summary>
+    public static void SetKeywords(TerminalControl control, string spec)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        ArgumentNullException.ThrowIfNull(spec);
+        Marshal.ThrowExceptionForHR(FkshhSetKeywords(Handle(control), spec));
+    }
+
+    /// <summary>
+    /// The test seam: the keyword spans the next frame paints, as
+    /// "row,x1,x2,RRGGBB;" each (row from the view's top, x2 exclusive), in row
+    /// then column order; "" when none.
+    /// </summary>
+    internal static string KeywordSpans(TerminalControl control)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        IntPtr pointer = FkshhGetKeywordSpans(Handle(control));
+        if (pointer == IntPtr.Zero)
+        {
+            return string.Empty;
+        }
+
+        try
+        {
+            return Marshal.PtrToStringUni(pointer) ?? string.Empty;
+        }
+        finally
+        {
+            Marshal.FreeCoTaskMem(pointer);
+        }
+    }
+
+    /// <summary>The test seam: how many plain-word or regex keyword scans the terminal has made.</summary>
+    internal static int KeywordScans(TerminalControl control, bool regex)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        return FkshhGetKeywordScans(Handle(control), regex ? 1 : 0);
+    }
+
+    /// <summary>
     /// Underlines the link under the pointer, as Windows Terminal does on hover:
     /// the renderer draws it until the hovered cell changes. Says what the
     /// visible cell (zero-based) holds. <see cref="ClearHoveredCell"/> takes
@@ -308,6 +352,15 @@ public static class TerminalNative
 
     [DllImport(Dll, CallingConvention = CallingConvention.StdCall, ExactSpelling = true)]
     private static extern int FkshhGetPatternScans(IntPtr terminal);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.StdCall, CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern int FkshhSetKeywords(IntPtr terminal, [MarshalAs(UnmanagedType.LPWStr)] string spec);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.StdCall, ExactSpelling = true)]
+    private static extern IntPtr FkshhGetKeywordSpans(IntPtr terminal);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.StdCall, ExactSpelling = true)]
+    private static extern int FkshhGetKeywordScans(IntPtr terminal, int which);
 
     [DllImport(Dll, CallingConvention = CallingConvention.StdCall, ExactSpelling = true)]
     private static extern IntPtr TerminalGetSelection(IntPtr terminal);

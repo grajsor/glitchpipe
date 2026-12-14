@@ -1,5 +1,5 @@
 diff --git a/src/cascadia/TerminalControl/HwndTerminal.cpp b/src/cascadia/TerminalControl/HwndTerminal.cpp
-index 2b32d77..93978f4 100644
+index 2b32d77..98df5bc 100644
 --- a/src/cascadia/TerminalControl/HwndTerminal.cpp
 +++ b/src/cascadia/TerminalControl/HwndTerminal.cpp
 @@ -39,6 +39,10 @@
@@ -13,7 +13,7 @@ index 2b32d77..93978f4 100644
  RECT HwndTerminal::TsfDataProvider::GetViewport()
  {
      const auto hwnd = GetHwnd();
-@@ -303,7 +307,7 @@
+@@ -303,9 +307,27 @@
  
      _renderEngine = std::move(engine);
  
@@ -21,8 +21,36 @@ index 2b32d77..93978f4 100644
 +    _terminal->Create({ 80, 25 }, fkshhHistorySize.load(), *_renderer);
      _terminal->SetWriteInputCallback([=](std::wstring_view input) noexcept { _WriteTextToConnection(input); });
      _terminal->SetCopyToClipboardCallback([=](wil::zwstring_view text) noexcept { _CopyTextToSystemClipboard(text, {}, {}); });
++
++    // fkshh: the keyword regexes are rescanned by a one-shot renderer timer the
++    // core starts when a frame shows a changed screen: at most every 100 ms in
++    // a flood, never on a still screen. Registered before painting starts, so
++    // the renderer's timer list never grows under the render thread; both
++    // callbacks run there, with the console lock held.
++    _fkshhKeywordTimer = _renderer->RegisterTimer("fkshh keywords", [this](::Microsoft::Console::Render::Renderer& renderer, ::Microsoft::Console::Render::TimerHandle) {
++        if (_terminal->FkshhRescanKeywordRegexes())
++        {
++            renderer.TriggerRedrawAll();
++        }
++    });
++    _terminal->FkshhSetKeywordRegexDue([this]() {
++        if (_renderer && !_renderer->IsTimerRunning(_fkshhKeywordTimer))
++        {
++            _renderer->StartTimer(_fkshhKeywordTimer, std::chrono::milliseconds(100));
++        }
++    });
      _renderer->EnablePainting();
-@@ -729,6 +733,315 @@
+ 
+     _multiClickTime = std::chrono::milliseconds{ GetDoubleClickTime() };
+@@ -327,6 +349,7 @@
+     // These two callbacks have a dangling reference to `this`; let's just clear them
+     _terminal->SetWriteInputCallback(nullptr);
+     _terminal->SetCopyToClipboardCallback(nullptr);
++    _terminal->FkshhSetKeywordRegexDue(nullptr);
+ 
+     if (auto localHwnd{ _hwnd.release() })
+     {
+@@ -729,6 +752,382 @@
      return false;
  }
  
@@ -335,11 +363,78 @@ index 2b32d77..93978f4 100644
 +    return publicTerminal->_fkshhPatternScans;
 +}
 +
++// fkshh: keywords coloured while drawing, the text unchanged. Entries are
++// split by '\n'; each is "RRGGBB\tw\ttext" (a whole word, case ignored) or
++// "RRGGBB\tr\tpattern" (an ICU regex, case ignored; one ICU refuses is left
++// out). Null or empty turns highlighting off. Redraws the screen.
++HRESULT _stdcall FkshhSetKeywords(void* terminal, LPCWSTR spec)
++try
++{
++    const auto publicTerminal = static_cast<HwndTerminal*>(terminal);
++    if (!publicTerminal || !publicTerminal->_terminal || !publicTerminal->_renderer)
++    {
++        return E_INVALIDARG;
++    }
++
++    const auto lock = publicTerminal->_terminal->LockForWriting();
++    publicTerminal->_terminal->FkshhSetKeywords(spec ? std::wstring_view{ spec } : std::wstring_view{});
++    publicTerminal->_renderer->TriggerRedrawAll();
++    return S_OK;
++}
++CATCH_RETURN()
++
++// fkshh: the test seam: the keyword spans the next frame paints, as
++// "row,x1,x2,RRGGBB;" each (row from the viewport's top, x2 exclusive), in row
++// then column order; "" when none, null on failure. Freed with CoTaskMemFree.
++const wchar_t* _stdcall FkshhGetKeywordSpans(void* terminal)
++try
++{
++    const auto publicTerminal = static_cast<HwndTerminal*>(terminal);
++    if (!publicTerminal || !publicTerminal->_terminal)
++    {
++        return nullptr;
++    }
++
++    std::wstring text;
++    {
++        const auto lock = publicTerminal->_terminal->LockForWriting();
++        const auto top = publicTerminal->_terminal->GetViewport().Top();
++        for (const auto& span : publicTerminal->_terminal->FkshhKeywordSpans())
++        {
++            wchar_t entry[64];
++            swprintf_s(entry, L"%d,%d,%d,%02X%02X%02X;", span.y - top, span.x1, span.x2, span.color & 0xff, (span.color >> 8) & 0xff, (span.color >> 16) & 0xff);
++            text += entry;
++        }
++    }
++
++    auto returnText = wil::make_cotaskmem_string_nothrow(text.c_str());
++    return returnText.release();
++}
++catch (...)
++{
++    LOG_CAUGHT_EXCEPTION();
++    return nullptr;
++}
++
++// fkshh: the test seam: how many plain (which = 0) or regex (which = 1)
++// keyword scans this terminal has made. Zero for a null terminal.
++int _stdcall FkshhGetKeywordScans(void* terminal, int which)
++{
++    const auto publicTerminal = static_cast<HwndTerminal*>(terminal);
++    if (!publicTerminal || !publicTerminal->_terminal)
++    {
++        return 0;
++    }
++
++    const auto lock = publicTerminal->_terminal->LockForWriting();
++    return publicTerminal->_terminal->FkshhKeywordScans(which != 0);
++}
++
  // Returns the selected text in the terminal.
  const wchar_t* _stdcall TerminalGetSelection(void* terminal)
  try
 diff --git a/src/cascadia/TerminalControl/HwndTerminal.hpp b/src/cascadia/TerminalControl/HwndTerminal.hpp
-index 68ffc73..347c4ec 100644
+index 68ffc73..2101cef 100644
 --- a/src/cascadia/TerminalControl/HwndTerminal.hpp
 +++ b/src/cascadia/TerminalControl/HwndTerminal.hpp
 @@ -4,6 +4,7 @@
@@ -350,7 +445,7 @@ index 68ffc73..347c4ec 100644
  #include "../../renderer/inc/FontInfoDesired.hpp"
  #include "../../types/IControlAccessibilityInfo.h"
  #include "../../tsf/Handle.h"
-@@ -58,6 +59,32 @@
+@@ -58,6 +59,40 @@
  __declspec(dllexport) void _stdcall TerminalSendKeyEvent(void* terminal, WORD vkey, WORD scanCode, WORD flags, bool keyDown);
  __declspec(dllexport) void _stdcall TerminalSendCharEvent(void* terminal, wchar_t ch, WORD flags, WORD scanCode);
  __declspec(dllexport) void _stdcall TerminalSetFocused(void* terminal, bool focused);
@@ -380,10 +475,18 @@ index 68ffc73..347c4ec 100644
 +// fkshh: how many times the detected-URL patterns were rebuilt for this
 +// terminal (the test seam; the app does not call it).
 +__declspec(dllexport) int _stdcall FkshhGetPatternScans(void* terminal);
++
++// fkshh: keywords coloured while drawing: the list ("RRGGBB\tw\ttext" or
++// "RRGGBB\tr\tpattern" entries split by '\n'; null or empty is off), and the
++// test seams: the spans the next frame paints ("row,x1,x2,RRGGBB;" each, freed
++// with CoTaskMemFree) and how many plain (0) or regex (1) scans were made.
++__declspec(dllexport) HRESULT _stdcall FkshhSetKeywords(void* terminal, LPCWSTR spec);
++__declspec(dllexport) const wchar_t* _stdcall FkshhGetKeywordSpans(void* terminal);
++__declspec(dllexport) int _stdcall FkshhGetKeywordScans(void* terminal, int which);
  };
  
  struct HwndTerminal : ::Microsoft::Console::Types::IControlAccessibilityInfo
-@@ -123,6 +150,26 @@
+@@ -123,6 +158,30 @@
      TsfDataProvider _tsfDataProvider{ this };
      Microsoft::Console::TSF::Handle _tsfHandle;
  
@@ -407,10 +510,14 @@ index 68ffc73..347c4ec 100644
 +    uint64_t _fkshhPatternsTick{ 0 }; // GetTickCount64 of the last rebuild (E-6)
 +    int _fkshhPatternScans{ 0 };
 +
++    // fkshh: the renderer timer that rescans the keyword regexes (a one-shot
++    // the core asks for when the screen changed; at most every 100 ms).
++    ::Microsoft::Console::Render::TimerHandle _fkshhKeywordTimer{};
++
      friend HRESULT _stdcall CreateTerminal(HWND parentHwnd, _Out_ void** hwnd, _Out_ void** terminal);
      friend HRESULT _stdcall TerminalTriggerResize(_In_ void* terminal, _In_ til::CoordType width, _In_ til::CoordType height, _Out_ til::size* dimensions);
      friend HRESULT _stdcall TerminalTriggerResizeWithDimension(_In_ void* terminal, _In_ til::size dimensions, _Out_ til::size* dimensionsInPixels);
-@@ -135,6 +182,20 @@
+@@ -135,6 +194,23 @@
      friend void _stdcall TerminalSendCharEvent(void* terminal, wchar_t ch, WORD scanCode, WORD flags);
      friend void _stdcall TerminalSetTheme(void* terminal, TerminalTheme theme, LPCWSTR fontFamily, til::CoordType fontSize, int newDpi);
      friend void _stdcall TerminalSetFocused(void* terminal, bool focused);
@@ -424,6 +531,9 @@ index 68ffc73..347c4ec 100644
 +    friend const wchar_t* _stdcall FkshhGetHyperlinkAt(void* terminal, int column, int row);
 +    friend int _stdcall FkshhSetHoveredCell(void* terminal, int column, int row);
 +    friend int _stdcall FkshhGetPatternScans(void* terminal);
++    friend HRESULT _stdcall FkshhSetKeywords(void* terminal, LPCWSTR spec);
++    friend const wchar_t* _stdcall FkshhGetKeywordSpans(void* terminal);
++    friend int _stdcall FkshhGetKeywordScans(void* terminal, int which);
 +
 +    // fkshh: rebuilds the detected-URL patterns when the screen changed since
 +    // the last rebuild (V24: hovering a still screen costs no rescan).
@@ -432,10 +542,10 @@ index 68ffc73..347c4ec 100644
      void _UpdateFont(int newDpi);
      void _WriteTextToConnection(const std::wstring_view text) noexcept;
 diff --git a/src/cascadia/TerminalControl/dll/Microsoft.Terminal.Control.def b/src/cascadia/TerminalControl/dll/Microsoft.Terminal.Control.def
-index 60ce76f..890e8ac 100644
+index 60ce76f..893b02f 100644
 --- a/src/cascadia/TerminalControl/dll/Microsoft.Terminal.Control.def
 +++ b/src/cascadia/TerminalControl/dll/Microsoft.Terminal.Control.def
-@@ -21,3 +21,16 @@
+@@ -21,3 +21,19 @@
    TerminalTriggerResize
    TerminalTriggerResizeWithDimension
    TerminalUserScroll
@@ -443,12 +553,15 @@ index 60ce76f..890e8ac 100644
 +  ; fkshh
 +  FkshhClearSearch
 +  FkshhGetHyperlinkAt
++  FkshhGetKeywordScans
++  FkshhGetKeywordSpans
 +  FkshhGetPatternScans
 +  FkshhGetSelection
 +  FkshhSearch
 +  FkshhSelectAll
 +  FkshhSetHistorySize
 +  FkshhSetHoveredCell
++  FkshhSetKeywords
 +  FkshhSetSnapOnInput
 +  FkshhSetUrlDetection
 +  FkshhSetWordDelimiters
@@ -465,11 +578,430 @@ index 2af748b..a5611fe 100644
  
        <Reference>
          <!-- Do not propagate microsoft.ui.xaml upwards as a private dependency. -->
+diff --git a/src/cascadia/TerminalCore/Terminal.cpp b/src/cascadia/TerminalCore/Terminal.cpp
+index b2d8cd8..97c1b0d 100644
+--- a/src/cascadia/TerminalCore/Terminal.cpp
++++ b/src/cascadia/TerminalCore/Terminal.cpp
+@@ -1446,6 +1446,404 @@
+     return PointTree{ std::move(intervals) };
+ }
+ 
++// fkshh: keywords coloured while drawing (FkshhSetKeywords).
++
++// The lowercase of every UTF-16 code unit, from one LCMapStringEx call (as the
++// words are lowercased); surrogates map to themselves.
++static const wchar_t* fkshhLowercaseTable()
++{
++    static const auto table = [] {
++        constexpr int count = 0x10000;
++        auto source = std::make_unique<wchar_t[]>(count);
++        auto mapped = std::make_unique<wchar_t[]>(count);
++        for (int i = 0; i < count; ++i)
++        {
++            source[i] = static_cast<wchar_t>(i);
++        }
++
++        if (LCMapStringEx(LOCALE_NAME_INVARIANT, LCMAP_LOWERCASE, source.get(), count, mapped.get(), count, nullptr, nullptr, 0) != count)
++        {
++            // One character at a time when the whole range does not map one to one.
++            for (int i = 0; i < count; ++i)
++            {
++                wchar_t out[4]{};
++                mapped[i] = LCMapStringEx(LOCALE_NAME_INVARIANT, LCMAP_LOWERCASE, &source[i], 1, &out[0], 4, nullptr, nullptr, 0) == 1 ? out[0] : source[i];
++            }
++        }
++
++        for (int i = 0xD800; i < 0xE000; ++i)
++        {
++            mapped[i] = static_cast<wchar_t>(i);
++        }
++
++        return mapped;
++    }();
++    return table.get();
++}
++
++static bool fkshhIsWordChar(const wchar_t c) noexcept
++{
++    return c == L'_' || IsCharAlphaNumericW(c);
++}
++
++void Terminal::FkshhRegexCloser::operator()(URegularExpression* re) const noexcept
++{
++    uregex_close(re);
++}
++
++void Terminal::FkshhSetKeywords(std::wstring_view spec)
++{
++    const auto lower = fkshhLowercaseTable();
++    _fkshhWords.clear();
++    _fkshhWordFirsts.clear();
++    _fkshhWordFirstBits.clear();
++    _fkshhRegexes.clear();
++    _fkshhRegexHits.clear();
++    _fkshhKeywordSpans.clear();
++    _fkshhSpansKey.reset();
++    _fkshhRegexKey.reset();
++
++    while (!spec.empty())
++    {
++        const auto newline = spec.find(L'\n');
++        auto entry = spec.substr(0, newline);
++        spec = newline == std::wstring_view::npos ? std::wstring_view{} : spec.substr(newline + 1);
++        if (!entry.empty() && entry.back() == L'\r')
++        {
++            entry.remove_suffix(1);
++        }
++
++        // "RRGGBB\tw\ttext" or "RRGGBB\tr\tpattern"
++        if (entry.size() < 10 || entry[6] != L'\t' || entry[8] != L'\t' || (entry[7] != L'w' && entry[7] != L'r'))
++        {
++            continue;
++        }
++
++        uint32_t rgb = 0;
++        auto valid = true;
++        for (size_t i = 0; i < 6; ++i)
++        {
++            const auto c = entry[i];
++            uint32_t digit = 0;
++            if (c >= L'0' && c <= L'9')
++            {
++                digit = c - L'0';
++            }
++            else if (c >= L'a' && c <= L'f')
++            {
++                digit = c - L'a' + 10;
++            }
++            else if (c >= L'A' && c <= L'F')
++            {
++                digit = c - L'A' + 10;
++            }
++            else
++            {
++                valid = false;
++            }
++            rgb = (rgb << 4) | digit;
++        }
++
++        if (!valid)
++        {
++            continue;
++        }
++
++        // 0xffBBGGRR, as the Atlas engine stores colours.
++        const uint32_t color = 0xff000000u | ((rgb & 0xff) << 16) | (rgb & 0xff00) | ((rgb >> 16) & 0xff);
++        const auto text = entry.substr(9);
++
++        if (entry[7] == L'w')
++        {
++            FkshhKeywordWord word;
++            word.text.reserve(text.size());
++            for (const auto c : text)
++            {
++                word.text.push_back(lower[c]);
++            }
++            word.color = color;
++            word.checkBefore = fkshhIsWordChar(text.front());
++            word.checkAfter = fkshhIsWordChar(text.back());
++            _fkshhWords.push_back(std::move(word));
++        }
++        else
++        {
++            UErrorCode status = U_ZERO_ERROR;
++            auto re = til::ICU::CreateRegex(text, UREGEX_CASE_INSENSITIVE, &status);
++            if (U_SUCCESS(status) && re)
++            {
++                _fkshhRegexes.push_back(FkshhKeywordRegex{ std::unique_ptr<URegularExpression, FkshhRegexCloser>{ re.release() }, color });
++            }
++        }
++    }
++
++    // By first character, longest first (stable: the first of two equal words wins).
++    std::stable_sort(_fkshhWords.begin(), _fkshhWords.end(), [](const FkshhKeywordWord& a, const FkshhKeywordWord& b) {
++        return a.text.front() != b.text.front() ? a.text.front() < b.text.front() : a.text.size() > b.text.size();
++    });
++
++    if (!_fkshhWords.empty())
++    {
++        _fkshhWordFirstBits.assign(0x10000 / 64, 0);
++        for (uint32_t i = 0; i < _fkshhWords.size(); ++i)
++        {
++            const auto first = _fkshhWords[i].text.front();
++            if (_fkshhWordFirsts.empty() || _fkshhWordFirsts.back().first != first)
++            {
++                _fkshhWordFirsts.push_back({ first, { i, i } });
++            }
++            _fkshhWordFirsts.back().second.second = i + 1;
++            _fkshhWordFirstBits[first >> 6] |= uint64_t{ 1 } << (first & 63);
++        }
++    }
++}
++
++void Terminal::FkshhSetKeywordRegexDue(std::function<void()> due) noexcept
++{
++    _fkshhRegexDue = std::move(due);
++}
++
++Terminal::FkshhKeywordKey Terminal::_fkshhKeywordKey() const noexcept
++{
++    const auto& buffer = _activeBuffer();
++    return FkshhKeywordKey{
++        .buffer = &buffer,
++        .mutation = buffer.GetLastMutationId(),
++        .visStart = _VisibleStartIndex(),
++        .visEnd = _VisibleEndIndex(),
++        .width = buffer.GetSize().Width(),
++    };
++}
++
++// The plain scan: in each visible row, leftmost then longest, no overlaps; a
++// word whose first (last) character is a word character needs a non-word
++// character (or the row's edge) before (after) it. Words are matched within
++// a row.
++void Terminal::_fkshhScanWords(const TextBuffer& buffer, const til::CoordType visStart, const til::CoordType visEnd)
++{
++    const auto lower = fkshhLowercaseTable();
++    const auto bits = _fkshhWordFirstBits.data();
++
++    for (auto y = visStart; y <= visEnd; ++y)
++    {
++        const auto& row = buffer.GetRowByOffset(y);
++        const auto text = row.GetText();
++        const auto length = text.size();
++        size_t i = 0;
++        while (i < length)
++        {
++            const auto first = lower[text[i]];
++            if ((bits[first >> 6] & (uint64_t{ 1 } << (first & 63))) == 0)
++            {
++                ++i;
++                continue;
++            }
++
++            const auto range = std::lower_bound(_fkshhWordFirsts.begin(), _fkshhWordFirsts.end(), first, [](const auto& entry, const wchar_t value) {
++                return entry.first < value;
++            });
++
++            size_t matched = 0;
++            uint32_t color = 0;
++            for (auto w = range->second.first; w < range->second.second; ++w)
++            {
++                const auto& word = _fkshhWords[w];
++                const auto size = word.text.size();
++                if (size > length - i)
++                {
++                    continue;
++                }
++
++                auto same = true;
++                for (size_t k = 1; k < size; ++k)
++                {
++                    if (lower[text[i + k]] != word.text[k])
++                    {
++                        same = false;
++                        break;
++                    }
++                }
++
++                if (same &&
++                    (!word.checkBefore || i == 0 || !fkshhIsWordChar(text[i - 1])) &&
++                    (!word.checkAfter || i + size == length || !fkshhIsWordChar(text[i + size])))
++                {
++                    matched = size;
++                    color = word.color;
++                    break;
++                }
++            }
++
++            if (matched == 0)
++            {
++                ++i;
++                continue;
++            }
++
++            _fkshhKeywordSpans.push_back(Microsoft::Console::Render::FkshhKeywordSpan{
++                .y = y,
++                .x1 = row.GetLeadingColumnAtCharOffset(gsl::narrow_cast<ptrdiff_t>(i)),
++                .x2 = row.GetLeadingColumnAtCharOffset(gsl::narrow_cast<ptrdiff_t>(i + matched)),
++                .color = color,
++            });
++            i += matched;
++        }
++    }
++}
++
++std::span<const Microsoft::Console::Render::FkshhKeywordSpan> Terminal::FkshhKeywordSpans() noexcept
++try
++{
++    if (_fkshhWords.empty() && _fkshhRegexes.empty())
++    {
++        return {};
++    }
++
++    const auto key = _fkshhKeywordKey();
++    if (_fkshhSpansKey == key)
++    {
++        return _fkshhKeywordSpans;
++    }
++
++    _fkshhSpansKey.reset();
++    _fkshhKeywordSpans.clear();
++    const auto& buffer = *key.buffer;
++
++    if (!_fkshhWords.empty())
++    {
++        _fkshhScanWords(buffer, key.visStart, key.visEnd);
++        ++_fkshhPlainScans;
++    }
++
++    // The plain hits are in (y, x1) order; a kept regex hit must still hold
++    // its text and not overlap a plain hit.
++    const auto plainCount = _fkshhKeywordSpans.size();
++    for (const auto& hit : _fkshhRegexHits)
++    {
++        if (hit.y < key.visStart || hit.y > key.visEnd ||
++            buffer.GetRowByOffset(hit.y).GetText(hit.x1, hit.x2) != hit.text)
++        {
++            continue;
++        }
++
++        const auto plainEnd = _fkshhKeywordSpans.begin() + plainCount;
++        auto overlaps = false;
++        for (auto it = std::lower_bound(_fkshhKeywordSpans.begin(), plainEnd, hit.y, [](const auto& span, const til::CoordType value) {
++                 return span.y < value;
++             });
++             it != plainEnd && it->y == hit.y;
++             ++it)
++        {
++            if (it->x1 < hit.x2 && hit.x1 < it->x2)
++            {
++                overlaps = true;
++                break;
++            }
++        }
++
++        if (!overlaps)
++        {
++            _fkshhKeywordSpans.push_back(Microsoft::Console::Render::FkshhKeywordSpan{ .y = hit.y, .x1 = hit.x1, .x2 = hit.x2, .color = hit.color });
++        }
++    }
++
++    if (_fkshhKeywordSpans.size() > plainCount)
++    {
++        std::stable_sort(_fkshhKeywordSpans.begin(), _fkshhKeywordSpans.end(), [](const auto& a, const auto& b) {
++            return a.y != b.y ? a.y < b.y : a.x1 < b.x1;
++        });
++    }
++
++    _fkshhSpansKey = key;
++    return _fkshhKeywordSpans;
++}
++catch (...)
++{
++    LOG_CAUGHT_EXCEPTION();
++    _fkshhKeywordSpans.clear();
++    _fkshhSpansKey.reset();
++    return {};
++}
++
++// The renderer's call: the spans, and when there are regexes and the screen
++// differs from the last regex scan's, the due callback (which starts the
++// rescan timer). Checked on every frame, not only when the spans are rebuilt,
++// because the test seam may have rebuilt them first.
++std::span<const Microsoft::Console::Render::FkshhKeywordSpan> Terminal::FkshhGetKeywordSpans() noexcept
++{
++    const auto spans = FkshhKeywordSpans();
++    if (!_fkshhRegexes.empty() && _fkshhRegexDue && _fkshhRegexKey != _fkshhKeywordKey())
++    {
++        try
++        {
++            _fkshhRegexDue();
++        }
++        CATCH_LOG();
++    }
++    return spans;
++}
++
++// The rescan timer's call: finds every regex in the visible rows (as
++// _getPatterns does), one hit per row of a match. Returns whether it scanned.
++bool Terminal::FkshhRescanKeywordRegexes() noexcept
++try
++{
++    if (_fkshhRegexes.empty())
++    {
++        return false;
++    }
++
++    const auto key = _fkshhKeywordKey();
++    if (_fkshhRegexKey == key)
++    {
++        return false;
++    }
++
++    const auto& buffer = *key.buffer;
++    std::vector<FkshhRegexHit> hits;
++    auto text = ICU::UTextFromTextBuffer(buffer, key.visStart, key.visEnd + 1);
++
++    for (const auto& regex : _fkshhRegexes)
++    {
++        const auto re = regex.re.get();
++        UErrorCode status = U_ZERO_ERROR;
++        uregex_setUText(re, &text, &status);
++
++        if (U_SUCCESS(status) && uregex_find(re, -1, &status))
++        {
++            do
++            {
++                // Half-open, buffer-absolute: split into one hit per row.
++                const auto range = ICU::BufferRangeFromMatch(&text, re);
++                for (auto y = range.start.y; y <= range.end.y; ++y)
++                {
++                    const auto x1 = y == range.start.y ? range.start.x : 0;
++                    const auto x2 = y == range.end.y ? range.end.x : key.width;
++                    if (x1 < x2)
++                    {
++                        hits.push_back(FkshhRegexHit{ y, x1, x2, regex.color, std::wstring{ buffer.GetRowByOffset(y).GetText(x1, x2) } });
++                    }
++                }
++            } while (uregex_findNext(re, &status));
++        }
++
++        // Let go of the buffer's text.
++        status = U_ZERO_ERROR;
++        uregex_setText(re, u"", 0, &status);
++    }
++
++    _fkshhRegexHits = std::move(hits);
++    _fkshhRegexKey = key;
++    _fkshhSpansKey.reset();
++    ++_fkshhRegexScans;
++    return true;
++}
++catch (...)
++{
++    LOG_CAUGHT_EXCEPTION();
++    return false;
++}
++
+ // NOTE: This is the version of AddMark that comes from the UI. The VT api call into this too.
+ void Terminal::AddMarkFromUI(ScrollbarData mark,
+                              til::CoordType y)
 diff --git a/src/cascadia/TerminalCore/Terminal.hpp b/src/cascadia/TerminalCore/Terminal.hpp
-index f333054..6360ac5 100644
+index f333054..d9a6b24 100644
 --- a/src/cascadia/TerminalCore/Terminal.hpp
 +++ b/src/cascadia/TerminalCore/Terminal.hpp
-@@ -216,6 +216,14 @@
+@@ -41,6 +41,9 @@
+     class Terminal;
+ }
+ 
++// fkshh: ICU's regex type (icu.h), kept by the keyword regexes.
++struct URegularExpression;
++
+ // fwdecl unittest classes
+ #ifdef UNIT_TESTING
+ namespace TerminalCoreUnitTests
+@@ -216,6 +219,26 @@
      bool IsSelectionActive() const noexcept override;
      bool IsBlockSelection() const noexcept override;
      void ClearSelection() override;
@@ -481,6 +1013,226 @@ index f333054..6360ac5 100644
 +    // fkshh: URL detection, which Windows Terminal turns on from its settings.
 +    void FkshhSetDetectUrls(bool enabled) { _detectURLs = enabled; _updateUrlDetection(); }
 +    bool FkshhDetectsUrls() const noexcept { return _detectURLs; }
++    // fkshh: keywords coloured while drawing (FkshhSetKeywords). The spec is
++    // the export's: "RRGGBB\tw\ttext" or "RRGGBB\tr\tpattern" entries split by
++    // '\n'; empty turns it off. The caller holds the write lock; the renderer
++    // asks for the spans with the console lock held.
++    void FkshhSetKeywords(std::wstring_view spec);
++    std::span<const Microsoft::Console::Render::FkshhKeywordSpan> FkshhGetKeywordSpans() noexcept override;
++    // The same spans without asking for a regex rescan (the test seam reads
++    // them from another thread than the renderer's, whose timers it must not start).
++    std::span<const Microsoft::Console::Render::FkshhKeywordSpan> FkshhKeywordSpans() noexcept;
++    void FkshhSetKeywordRegexDue(std::function<void()> due) noexcept;
++    bool FkshhRescanKeywordRegexes() noexcept;
++    int FkshhKeywordScans(bool regex) const noexcept { return regex ? _fkshhRegexScans : _fkshhPlainScans; }
      void SelectNewRegion(const til::point coordStart, const til::point coordEnd) override;
      til::point GetSelectionAnchor() const noexcept override;
      til::point GetSelectionEnd() const noexcept override;
+@@ -435,6 +458,56 @@
+     void _InvalidatePatternTree();
+     void _InvalidateFromCoords(const til::point start, const til::point end);
+ 
++    // fkshh: the keywords (FkshhSetKeywords) and what was found of them.
++    struct FkshhKeywordWord
++    {
++        std::wstring text; // lowercased
++        uint32_t color = 0;
++        bool checkBefore = false; // its first character is a word character
++        bool checkAfter = false; // its last character is a word character
++    };
++    struct FkshhRegexCloser
++    {
++        void operator()(URegularExpression* re) const noexcept;
++    };
++    struct FkshhKeywordRegex
++    {
++        std::unique_ptr<URegularExpression, FkshhRegexCloser> re;
++        uint32_t color = 0;
++    };
++    struct FkshhRegexHit
++    {
++        til::CoordType y = 0;
++        til::CoordType x1 = 0;
++        til::CoordType x2 = 0;
++        uint32_t color = 0;
++        std::wstring text; // the cells' text when found; the hit is kept while they hold it
++    };
++    struct FkshhKeywordKey
++    {
++        const TextBuffer* buffer = nullptr;
++        uint64_t mutation = 0;
++        til::CoordType visStart = 0;
++        til::CoordType visEnd = 0;
++        til::CoordType width = 0;
++        bool operator==(const FkshhKeywordKey&) const = default;
++    };
++    FkshhKeywordKey _fkshhKeywordKey() const noexcept;
++    void _fkshhScanWords(const TextBuffer& buffer, til::CoordType visStart, til::CoordType visEnd);
++    // Words sorted by first character, longest first; the first characters'
++    // ranges in it, sorted; a bit per first character for the quick skip.
++    std::vector<FkshhKeywordWord> _fkshhWords;
++    std::vector<std::pair<wchar_t, std::pair<uint32_t, uint32_t>>> _fkshhWordFirsts;
++    std::vector<uint64_t> _fkshhWordFirstBits;
++    std::vector<FkshhKeywordRegex> _fkshhRegexes;
++    std::vector<FkshhRegexHit> _fkshhRegexHits;
++    std::vector<Microsoft::Console::Render::FkshhKeywordSpan> _fkshhKeywordSpans;
++    std::optional<FkshhKeywordKey> _fkshhSpansKey; // empty: the spans are stale
++    std::optional<FkshhKeywordKey> _fkshhRegexKey; // the last regex scan's screen
++    std::function<void()> _fkshhRegexDue;
++    int _fkshhPlainScans = 0;
++    int _fkshhRegexScans = 0;
++
+     // Since virtual keys are non-zero, you assume that this field is empty/invalid if it is.
+     struct KeyEventCodes
+     {
+diff --git a/src/renderer/atlas/AtlasEngine.cpp b/src/renderer/atlas/AtlasEngine.cpp
+index 727f010..d48e192 100644
+--- a/src/renderer/atlas/AtlasEngine.cpp
++++ b/src/renderer/atlas/AtlasEngine.cpp
+@@ -324,6 +324,9 @@
+ 
+         _api.selectionSpans = til::point_span_subspan_within_rect(info.selectionSpans, dr);
+ 
++        // fkshh: not clipped; _fkshhDrawKeywords looks each row's spans up.
++        _api.keywordSpans = info.keywordSpans;
++
+         const u32 newSelectionColor{ static_cast<COLORREF>(info.selectionBackground) | 0xff000000 };
+         if (_api.s->misc->selectionColor != newSelectionColor)
+         {
+@@ -395,6 +398,50 @@
+     }
+ }
+ 
++// fkshh: paints the text colour of the keyword spans in this row between begX
++// and endX (exclusive), as _fillColorBitmap paints the foreground plane; the
++// background and underline colours stay the line's own.
++void AtlasEngine::_fkshhDrawKeywords(const u16 row, const u16 begX, const u16 endX) noexcept
++{
++    const auto spans = _api.keywordSpans;
++    if (spans.empty())
++    {
++        return;
++    }
++
++    const til::CoordType y = row + _api.viewportOffset.y;
++    const til::CoordType offsetX = _api.viewportOffset.x;
++    auto it = std::lower_bound(spans.begin(), spans.end(), y, [](const FkshhKeywordSpan& span, const til::CoordType value) {
++        return span.y < value;
++    });
++
++    const auto bitmap = _p.colorBitmap.begin() + _p.colorBitmapDepthStride + _p.colorBitmapRowStride * row;
++    const auto shift = gsl::narrow_cast<u8>(_p.rows[row]->lineRendition != LineRendition::SingleWidth);
++
++    for (; it != spans.end() && it->y == y; ++it)
++    {
++        const auto x1 = std::max<til::CoordType>(it->x1 - offsetX, begX);
++        const auto x2 = std::min<til::CoordType>(it->x2 - offsetX, endX);
++        if (x1 >= x2)
++        {
++            continue;
++        }
++
++        const auto color = it->color;
++        const auto beg = bitmap + (gsl::narrow_cast<size_t>(x1) << shift);
++        const auto end = bitmap + (gsl::narrow_cast<size_t>(x2) << shift);
++        for (auto cell = beg; cell != end; ++cell)
++        {
++            if (*cell != color)
++            {
++                _p.colorBitmapGenerations[1].bump();
++                std::fill(cell, end, color);
++                break;
++            }
++        }
++    }
++}
++
+ // Method Description:
+ // - Applies the given highlighting colors to the columns in the highlighted regions within a given range.
+ // - Resumes from the last partially painted region if any.
+@@ -528,6 +575,9 @@
+     // Apply the current foreground and background colors to the cells
+     _fillColorBitmap(y, x, columnEnd, _api.currentForeground, _api.currentBackground, _api.currentUnderlineColor);
+ 
++    // fkshh: keywords' text colour, under Find's highlights and the selection
++    _fkshhDrawKeywords(y, x, columnEnd);
++
+     // Apply the highlighting colors to the highlighted cells
+     RETURN_IF_FAILED(_drawHighlighted(_api.searchHighlights, y, x, columnEnd, highlightFg, highlightBg));
+     RETURN_IF_FAILED(_drawHighlighted(_api.searchHighlightFocused, y, x, columnEnd, highlightFocusFg, highlightFocusBg));
+diff --git a/src/renderer/atlas/AtlasEngine.h b/src/renderer/atlas/AtlasEngine.h
+index 6b5336d..fe4335a 100644
+--- a/src/renderer/atlas/AtlasEngine.h
++++ b/src/renderer/atlas/AtlasEngine.h
+@@ -91,6 +91,7 @@
+         ATLAS_ATTR_COLD void _mapReplacementCharacter(u32 from, u32 to, ShapedRow& row);
+         void _fillColorBitmap(const size_t y, const size_t x1, const size_t x2, const u32 fgColor, const u32 bgColor, const u32 ulColor) noexcept;
+         [[nodiscard]] HRESULT _drawHighlighted(std::span<const til::point_span>& highlights, const u16 row, const u16 begX, const u16 endX, const u32 fgColor, const u32 bgColor) noexcept;
++        void _fkshhDrawKeywords(const u16 row, const u16 begX, const u16 endX) noexcept;
+ 
+         // AtlasEngine.api.cpp
+         void _resolveTransparencySettings() noexcept;
+@@ -172,6 +173,8 @@
+             std::span<const til::point_span> searchHighlights;
+             std::span<const til::point_span> searchHighlightFocused;
+             std::span<const til::point_span> selectionSpans;
++            // fkshh: the keyword spans of the frame (sorted by y, then x1; buffer rows).
++            std::span<const FkshhKeywordSpan> keywordSpans;
+ 
+             // dirtyRect is a computed value based on invalidatedRows.
+             til::rect dirtyRect;
+diff --git a/src/renderer/base/renderer.cpp b/src/renderer/base/renderer.cpp
+index 83a18ec..454a93e 100644
+--- a/src/renderer/base/renderer.cpp
++++ b/src/renderer/base/renderer.cpp
+@@ -1804,6 +1804,7 @@
+     info.searchHighlightFocused = _pData->GetSearchHighlightFocused();
+     info.selectionSpans = _pData->GetSelectionSpans();
+     info.selectionBackground = _renderSettings.GetColorTableEntry(TextColor::SELECTION_BACKGROUND);
++    info.keywordSpans = _pData->FkshhGetKeywordSpans();
+     return pEngine->PrepareRenderInfo(std::move(info));
+ }
+ 
+diff --git a/src/renderer/inc/IRenderData.hpp b/src/renderer/inc/IRenderData.hpp
+index 6c70abe..1e739aa 100644
+--- a/src/renderer/inc/IRenderData.hpp
++++ b/src/renderer/inc/IRenderData.hpp
+@@ -42,6 +42,16 @@
+     using TimerDuration = std::chrono::duration<TimerRepr, std::ratio<1, 10000000>>;
+     using TimerCallback = std::function<void(Renderer&, TimerHandle)>;
+ 
++    // fkshh: a keyword's cells in one row (FkshhSetKeywords): y a buffer row,
++    // x2 exclusive, color 0xffBBGGRR as the Atlas engine stores colours.
++    struct FkshhKeywordSpan
++    {
++        til::CoordType y;
++        til::CoordType x1;
++        til::CoordType x2;
++        uint32_t color;
++    };
++
+     class IRenderData
+     {
+     public:
+@@ -66,6 +76,9 @@
+         virtual std::wstring GetHyperlinkUri(uint16_t id) const = 0;
+         virtual std::wstring GetHyperlinkCustomId(uint16_t id) const = 0;
+         virtual std::vector<size_t> GetPatternId(const til::point location) const = 0;
++        // fkshh: the keyword spans of the visible rows, sorted by (y, x1); not
++        // pure, so only the terminal core implements it.
++        virtual std::span<const FkshhKeywordSpan> FkshhGetKeywordSpans() noexcept { return {}; }
+ 
+         // This block used to be IUiaData.
+         virtual std::pair<COLORREF, COLORREF> GetAttributeColors(const TextAttribute& attr) const noexcept = 0;
+diff --git a/src/renderer/inc/IRenderEngine.hpp b/src/renderer/inc/IRenderEngine.hpp
+index 5916482..15f856a 100644
+--- a/src/renderer/inc/IRenderEngine.hpp
++++ b/src/renderer/inc/IRenderEngine.hpp
+@@ -34,6 +34,7 @@
+         const til::point_span* searchHighlightFocused;
+         std::span<const til::point_span> selectionSpans;
+         til::color selectionBackground;
++        std::span<const FkshhKeywordSpan> keywordSpans; // fkshh
+     };
+ 
+     enum class GridLines

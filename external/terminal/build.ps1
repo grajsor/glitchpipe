@@ -3,7 +3,8 @@
 # microsoft/terminal release with fkshh.patch: the native
 # Microsoft.Terminal.Control.dll (the VT parser and renderer) and the managed
 # WPF wrapper Microsoft.Terminal.Wpf.dll, plus ConPTY's conpty.dll and the
-# OpenConsole.exe it starts (the local tab's pseudo console, unpatched), into
+# OpenConsole.exe it starts (the local tab's pseudo console, behaving as
+# upstream's), into
 # external/terminal/bin, with their SHA-256 sums in
 # external/terminal/bin/SHA256SUMS.
 #
@@ -13,7 +14,7 @@
 # when) or to change fkshh.patch; then run the suite and commit bin/ with the
 # new $Tag/$Commit here.
 #
-# What the patch adds to the native DLL (eleven exports; nothing upstream
+# What the patch adds to the native DLL (fourteen exports; nothing upstream
 # changes behaviour), and the FkshhPgd link option below:
 #   FkshhSetHistorySize(lines)            history for terminals created after the call (was a literal 9001)
 #   FkshhSetWordDelimiters(term, chars)   the core's word delimiters (the WPF control never set them)
@@ -26,6 +27,9 @@
 #   FkshhGetHyperlinkAt(term, col, row)   the link at a visible cell, or null
 #   FkshhSetHoveredCell(term, col, row)   underline the link under the pointer, as Windows Terminal does on hover
 #   FkshhGetPatternScans(term)            how often the URL patterns were rebuilt (the test seam)
+#   FkshhSetKeywords(term, spec)          colour keywords (words, ICU regexes) while drawing, the text unchanged
+#   FkshhGetKeywordSpans(term)            the keyword spans the next frame paints (the test seam)
+#   FkshhGetKeywordScans(term, which)     how many plain or regex keyword scans were made (the test seam)
 #
 # The control is linked with Microsoft's PGO profile for the release branch
 # ($PgoDatabase below, pinned by SHA-256), as Microsoft's own build is.
@@ -142,8 +146,9 @@ try {
     # --- ConPTY: conpty.dll and the OpenConsole.exe it starts beside itself ---
     # The local tab's pseudo console (PLAN.md 3.15). Windows' own copy redraws
     # the screen on a resize and moves some sequences ahead of their text; this
-    # release's passes the program's output through. fkshh.patch touches
-    # neither, so both are upstream's code as tagged.
+    # release's passes the program's output through. fkshh.patch changes
+    # neither's behaviour: OpenConsole.exe compiles the patch's keyword hook in
+    # the shared renderer, which only the terminal core implements.
     & $msbuild src\winconpty\dll\winconptydll.vcxproj @props
     if ($LASTEXITCODE -ne 0) { Fail "conpty.dll failed to build ($LASTEXITCODE)" }
     & $msbuild src\host\exe\Host.EXE.vcxproj @props

@@ -181,6 +181,46 @@ public sealed class TerminalNativeTests
     }
 
     [TestMethod]
+    public void Keywords_are_whole_words_case_ignored_and_cost_nothing_when_off()
+    {
+        using var host = Host.Start(9_001);
+        host.Output("ERROR errors error: x[FAIL]y warning\r\n漢字 error\r\n");
+        WaitUntil(() => host.Invoke(() => host.Control.Columns) > 0);
+        Assert.AreEqual("", host.Invoke(() => TerminalNative.KeywordSpans(host.Control)), "off: no spans");
+        host.Output("more\r\n");
+        Assert.AreEqual(0, host.Invoke(() => TerminalNative.KeywordScans(host.Control, regex: false)), "off: no scan");
+        host.Invoke(() => TerminalNative.SetKeywords(host.Control, "E74856\tw\terror\nE74856\tw\t[fail]\nF9F1A5\tw\twarn\nF9F1A5\tw\twarning"));
+        Assert.AreEqual(
+            "0,0,5,E74856;0,13,18,E74856;0,21,27,E74856;0,29,36,F9F1A5;1,5,10,E74856;",
+            host.Invoke(() => TerminalNative.KeywordSpans(host.Control)),
+            "ERROR, error (before its colon), [FAIL] inside x…y, warning over warn, and error after two wide characters; not errors");
+        int scans = host.Invoke(() => TerminalNative.KeywordScans(host.Control, regex: false));
+        _ = host.Invoke(() => TerminalNative.KeywordSpans(host.Control));
+        Assert.AreEqual(scans, host.Invoke(() => TerminalNative.KeywordScans(host.Control, regex: false)), "a still screen is not scanned again");
+        host.Invoke(() => TerminalNative.SetKeywords(host.Control, ""));
+        Assert.AreEqual("", host.Invoke(() => TerminalNative.KeywordSpans(host.Control)), "off again");
+    }
+
+    [TestMethod]
+    public void A_keyword_regex_is_found_by_its_timer_and_dropped_when_its_cells_change()
+    {
+        using var host = Host.Start(9_001);
+        host.Output("disk at 91% used\r\n");
+        WaitUntil(() => host.Invoke(() => host.Control.Columns) > 0);
+        host.Invoke(() => TerminalNative.SetKeywords(host.Control, "F9F1A5\tr\t\\d+% used"));
+        WaitUntil(() => host.Invoke(() => TerminalNative.KeywordSpans(host.Control)) == "0,8,16,F9F1A5;");
+        int found = host.Invoke(() => TerminalNative.KeywordScans(host.Control, regex: true));
+        host.Output("\u001b[1;9Hxx");   // overwrite "91" in place
+        // At once, before the rescan (its timer waits 100 ms): the kept hit's
+        // cells no longer hold its text, so it is not drawn.
+        string atOnce = host.Invoke(() => TerminalNative.KeywordSpans(host.Control));
+        Assert.AreEqual(found, host.Invoke(() => TerminalNative.KeywordScans(host.Control, regex: true)), "read before the rescan");
+        Assert.AreEqual("", atOnce, "the old hit goes as soon as its cells change");
+        WaitUntil(() => host.Invoke(() => TerminalNative.KeywordScans(host.Control, regex: true)) > found);
+        Assert.AreEqual("", host.Invoke(() => TerminalNative.KeywordSpans(host.Control)), "the rescan finds nothing in the new text");
+    }
+
+    [TestMethod]
     public void A_hovered_link_is_reported_and_moving_away_clears_it()
     {
         using var host = Host.Start(9_001);
@@ -310,6 +350,7 @@ public sealed class TerminalNativeTests
     [TestMethod]
     [TestCategory("Benchmark")]
     [DataRow("plain")]
+    [DataRow("plain-keywords")]
     [DataRow("colour")]
     public void Native_output_throughput(string kind)
     {
@@ -319,11 +360,19 @@ public sealed class TerminalNativeTests
         }
 
         var text = new System.Text.StringBuilder();
-        if (kind == "plain")
+        if (kind is "plain" or "plain-keywords")
         {
+            // Every 50th line ends with a keyword, for both kinds, so the two
+            // runs feed the same bytes.
             for (int i = 0; text.Length < 48 * 1024 * 1024; i++)
             {
-                text.Append(i).Append(" the quick brown fox jumps over the lazy dog 0123456789 abcdefghijklmnopqrstuvwxyz\r\n");
+                text.Append(i).Append(" the quick brown fox jumps over the lazy dog 0123456789 abcdefghijklmnopqrstuvwxyz");
+                if (i % 50 == 0)
+                {
+                    text.Append(" error");
+                }
+
+                text.Append("\r\n");
             }
         }
         else
@@ -345,6 +394,11 @@ public sealed class TerminalNativeTests
         using var host = Host.Start(9_001);
         host.Output("warm up\r\n");
         WaitUntil(() => host.Invoke(() => host.Control.Columns) > 0);
+        if (kind == "plain-keywords")
+        {
+            host.Invoke(() => TerminalNative.SetKeywords(host.Control, "E74856\tw\terror\nE74856\tw\tfailed\nE74856\tw\tfatal\nF9F1A5\tw\twarning\nF9F1A5\tw\ttimeout"));
+        }
+
         GC.Collect();
         using Process self = Process.GetCurrentProcess();
         TimeSpan cpuBefore = self.TotalProcessorTime;

@@ -223,8 +223,9 @@ first run a plain `dotnet build ssh.slnx -c Release` works too.
   `external/terminal/bin` with `SHA256SUMS`; `external/terminal/terminal.props`
   references them from `Ssh.App` and `Ssh.Tests`. The same build makes ConPTY's
   `conpty.dll` and `OpenConsole.exe` (the local tab's pseudo console; the patch
-  does not touch them), committed and shipped the same way: they unpack with the
-  control, and `UnpackedCopies` cleans them with it. A normal build never builds
+  does not change what they do: OpenConsole compiles the keyword hook in the
+  shared renderer, unused there), committed and shipped the same way: they
+  unpack with the control, and `UnpackedCopies` cleans them with it. A normal build never builds
   them. To move to a new release (`check-updates.ps1` reports one), set `$Tag`
   and `$Commit` in `external/terminal/build.ps1`, run it, check that the patch
   still applies, run the whole suite, and commit `bin/`. The control is linked
