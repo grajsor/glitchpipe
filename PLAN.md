@@ -2855,9 +2855,11 @@ A development build never checks, and an empty key means no network call at
 all. Only a release whose tag is `YYMMDD.N` and newer than the running build
 (compared as date, then number) and that has both `Ssh.App-<tag>.exe` and
 `Ssh.App-<tag>.exe.sig` is offered. A release without a `.sig` is never
-offered (`<tag> is not signed`). The exe is downloaded into the settings
-folder's `updates\` (a `.part` file, renamed when complete; a verified file
-is reused) and its signature is checked: ECDSA P-256 over the SHA-256 of the
+offered (`<tag> is not signed`). The exe is downloaded into
+`%LOCALAPPDATA%\ssh\updates\`, not the roaming settings folder (a test's
+`SSH_SETTINGS` folder holds its own `updates\`), as a `.part` file renamed
+when complete, at most 512 MB (a larger answer is refused as it streams);
+a verified file is reused. Its signature is checked: ECDSA P-256 over the SHA-256 of the
 exe's bytes, DER (`DSASignatureFormat.Rfc3279DerSequence`), base64, with the
 built-in key. A signature that does not verify is not offered (`<tag> not
 offered: its signature does not verify`) and the downloaded file is deleted.
@@ -2879,7 +2881,10 @@ to `<exe>.old` (deleting an older `.old` first), copies the new exe to
 the close question. A failed step puts the old exe back and the card shows
 the error in `Bad`. The new instance deletes `<exe>.old` (retrying for up to
 5 s while the old process ends) and reopens the recorded tabs as a crash
-reopen does, with the layout kept, whatever `reopenTabs` says.
+reopen does, with the layout kept, whatever `reopenTabs` says. It never
+hands itself to the closing window as a second start would: with
+`--after-update` it waits up to 30 s for the old copy to exit and release the
+single-instance lock, and only then (or after the 30 s) carries on.
 
 Settings → Startup has `check for updates (once a day, from scm.safehex.se)`.
 About has a line under the version: `not checked yet` before the first check,
@@ -2897,7 +2902,8 @@ they disagree), asks the passphrase, signs, and uploads
 `Ssh.App-<tag>.exe.sig` to the release (with `-NoUpload` it writes
 `<exe>.sig` beside the file instead and never touches the network); it
 refuses when the release already has a `.sig`. The passphrase is asked and
-never stored, and the token is never printed.
+never stored, the token is never printed, and every request checks the
+server's TLS certificate.
 
 ## 8. Look
 

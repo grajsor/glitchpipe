@@ -32,7 +32,10 @@ public abstract record UpdateResult
 public static class UpdateCheck
 {
     private const string ForgejoBase = "https://scm.safehex.se/api/v1/repos/bmr/shh";
-    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(30) };
+    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMinutes(10) };
+
+    /// <summary>A release exe is about 80 MB; a larger answer is refused as it streams.</summary>
+    private const long MaxDownload = 512L * 1024 * 1024;
 
     /// <summary>
     /// Picks the release in <paramref name="latestJson"/> when it is a
@@ -152,9 +155,7 @@ public static class UpdateCheck
             ? versionOverride.Trim()
             : buildTag;
         string baseUrl = overrideUrl ?? ForgejoBase;
-        string updatesDir = Path.Combine(
-            Path.GetDirectoryName(AppSettings.FilePath) ?? Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-            "updates");
+        string updatesDir = UpdatesFolder();
         try
         {
             using HttpResponseMessage latest = await Http
@@ -198,8 +199,26 @@ public static class UpdateCheck
                     .ConfigureAwait(false))
                 {
                     exeResponse.EnsureSuccessStatusCode();
+                    if (exeResponse.Content.Headers.ContentLength is > MaxDownload)
+                    {
+                        throw new IOException($"the download is larger than {MaxDownload / (1024 * 1024)} MB");
+                    }
+
                     await using FileStream file = new(part, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true);
-                    await exeResponse.Content.CopyToAsync(file, cancellationToken).ConfigureAwait(false);
+                    await using Stream body = await exeResponse.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+                    byte[] buffer = new byte[81920];
+                    long total = 0;
+                    int read;
+                    while ((read = await body.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
+                    {
+                        total += read;
+                        if (total > MaxDownload)
+                        {
+                            throw new IOException($"the download is larger than {MaxDownload / (1024 * 1024)} MB");
+                        }
+
+                        await file.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+                    }
                 }
 
                 if (!UpdateSignature.Verify(part, signature, key))
@@ -230,6 +249,17 @@ public static class UpdateCheck
             return new UpdateResult.Failed($"could not check for updates: {ex.Message}");
         }
     }
+
+    /// <summary>
+    /// Where downloads go: <c>%LOCALAPPDATA%\ssh\updates</c>, not the roaming
+    /// settings folder (an 80 MB exe must not travel with a roaming profile);
+    /// a test's <c>SSH_SETTINGS</c> folder keeps its own.
+    /// </summary>
+    private static string UpdatesFolder() =>
+        Environment.GetEnvironmentVariable("SSH_SETTINGS") is { Length: > 0 } settings &&
+        Path.GetDirectoryName(settings) is { Length: > 0 } folder
+            ? Path.Combine(folder, "updates")
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ssh", "updates");
 
     /// <summary>The running release's tag (without the header's <c>v</c>), or empty for a dev build.</summary>
     private static string ReleaseTag()

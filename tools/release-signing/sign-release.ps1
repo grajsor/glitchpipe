@@ -40,10 +40,10 @@ function Get-Release([string]$Token) {
     }
 
     try {
-        return Invoke-RestMethod -SkipCertificateCheck -Uri "$ApiBase/releases/tags/$Tag" -Headers $headers
+        return Invoke-RestMethod -Uri "$ApiBase/releases/tags/$Tag" -Headers $headers
     }
     catch {
-        $all = @(Invoke-RestMethod -SkipCertificateCheck -Uri "$ApiBase/releases?limit=50" -Headers $headers)
+        $all = @(Invoke-RestMethod -Uri "$ApiBase/releases?limit=50" -Headers $headers)
         $found = $all | Where-Object { $_.tag_name -eq $Tag } | Select-Object -First 1
         if ($null -eq $found) {
             throw "release $Tag not found"
@@ -87,8 +87,8 @@ if (-not $File) {
     New-Item -ItemType Directory -Path $downloadDir -Force | Out-Null
     $File = Join-Path $downloadDir $assetName
     $shaFile = Join-Path $downloadDir "$assetName.sha256"
-    Invoke-WebRequest -SkipCertificateCheck -Uri $exeAsset.browser_download_url -OutFile $File
-    Invoke-WebRequest -SkipCertificateCheck -Uri $shaAsset.browser_download_url -OutFile $shaFile
+    Invoke-WebRequest -Uri $exeAsset.browser_download_url -OutFile $File
+    Invoke-WebRequest -Uri $shaAsset.browser_download_url -OutFile $shaFile
     $expected = (((Get-Content -LiteralPath $shaFile -Raw).Trim() -split '\s+')[0]).ToLowerInvariant()
     $actualDownload = (Get-FileHash -LiteralPath $File -Algorithm SHA256).Hash.ToLowerInvariant()
     if ($actualDownload -ne $expected) {
@@ -184,7 +184,7 @@ $assetName = "Ssh.App-$Tag.exe.sig"
 $sigTemp = Join-Path ([System.IO.Path]::GetTempPath()) ("glitchpipe-sign-" + [System.Guid]::NewGuid().ToString('N') + ".sig")
 [System.IO.File]::WriteAllText($sigTemp, $signatureBase64, $utf8)
 try {
-    Invoke-RestMethod -SkipCertificateCheck -Method Post `
+    Invoke-RestMethod -Method Post `
         -Uri "$ApiBase/releases/$($release.id)/assets?name=$assetName" `
         -Headers @{ Authorization = "token $token" } `
         -Form @{ attachment = Get-Item -LiteralPath $sigTemp } | Out-Null
