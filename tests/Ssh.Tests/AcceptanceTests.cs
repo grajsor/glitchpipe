@@ -840,6 +840,18 @@ public sealed partial class AcceptanceTests
         Assert.IsFalse(
             Enumerable.Range(17, 6).SelectMany(c => shot.CellPixels(c, 0)).Contains("#E74856"),
             "errors is not");
+
+        await app.OpenSettingsAsync();
+        Toggle(app, "HighlightCheck");
+        app.Invoke("OkSettingsButton");
+        await AppDriver.WaitAsync(() => !app.IsShown("SettingsCard"), Short, "the settings card closed");
+        TerminalPixels off = await PixelsAsync(
+            () => page.CaptureAsync("build ERROR here errors", 0, 0).GetAwaiter().GetResult(),
+            s => !Enumerable.Range(6, 5).SelectMany(c => s.CellPixels(c, 0)).Contains("#E74856"),
+            "off takes the colour away at once");
+        Assert.IsFalse(
+            Enumerable.Range(6, 5).SelectMany(c => off.CellPixels(c, 0)).Contains("#E74856"),
+            "off takes the colour away at once");
     }
 
     [TestMethod]

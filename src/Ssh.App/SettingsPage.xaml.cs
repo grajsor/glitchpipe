@@ -3,6 +3,7 @@ using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Automation;
 using System.Windows.Automation.Peers;
 using System.Windows.Input;
@@ -73,6 +74,7 @@ public partial class SettingsPage : UserControl
         AgentKeyField.SelectionChanged += (_, _) => HideAgentPassphrase();
         KeyChoices.WatchNewKey(AgentKeyField, OpenAgentNewKey);
         TabFontCombo.SelectionChanged += (_, _) => ShowTabFontWidths();
+        TerminalFontCombo.SelectionChanged += (_, _) => ShowHighlightPreview();
         Loaded += (_, _) => FitForm();
         SizeChanged += (_, _) => FitForm();
     }
@@ -536,6 +538,11 @@ public partial class SettingsPage : UserControl
         AgentForwardingCheck.IsChecked = settings.AgentForwarding;
         AskBeforeAgentSignsCheck.IsChecked = settings.AskBeforeAgentSigns;
         WordDelimitersField.Text = settings.WordDelimiters;
+        HighlightCheck.IsChecked = settings.HighlightKeywords;
+        HighlightRedField.Text = settings.HighlightRed;
+        HighlightYellowField.Text = settings.HighlightYellow;
+        HighlightGreenField.Text = settings.HighlightGreen;
+        HighlightCyanField.Text = settings.HighlightCyan;
         ClickDriftField.Text = settings.ClickDriftPixels.ToString(CultureInfo.InvariantCulture);
         RightClickPastesCheck.IsChecked = settings.RightClickPastes;
         EditMultiLinePasteCheck.IsChecked = settings.EditMultiLinePaste;
@@ -552,6 +559,7 @@ public partial class SettingsPage : UserControl
 
         ShowMessage(string.Empty, "Dim");
         ShowKeys();
+        ShowHighlightPreview();
     }
 
     /// <summary>
@@ -712,6 +720,11 @@ public partial class SettingsPage : UserControl
                 ? scrollback
                 : -1,
             WordDelimiters = WordDelimitersField.Text,
+            HighlightKeywords = HighlightCheck.IsChecked == true,
+            HighlightRed = HighlightRedField.Text,
+            HighlightYellow = HighlightYellowField.Text,
+            HighlightGreen = HighlightGreenField.Text,
+            HighlightCyan = HighlightCyanField.Text,
             ClickDriftPixels = int.TryParse(ClickDriftField.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int drift)
                 ? drift
                 : -1,
@@ -752,6 +765,10 @@ public partial class SettingsPage : UserControl
                 : error.StartsWith("give up", StringComparison.Ordinal) ? ReconnectGiveUpField
                 : error.StartsWith("scrollback", StringComparison.Ordinal) ? ScrollbackLinesField
                 : error.StartsWith("word", StringComparison.Ordinal) ? WordDelimitersField
+                : error.StartsWith("highlight red", StringComparison.Ordinal) ? HighlightRedField
+                : error.StartsWith("highlight yellow", StringComparison.Ordinal) ? HighlightYellowField
+                : error.StartsWith("highlight green", StringComparison.Ordinal) ? HighlightGreenField
+                : error.StartsWith("highlight cyan", StringComparison.Ordinal) ? HighlightCyanField
                 : error.StartsWith("click drift", StringComparison.Ordinal) ? ClickDriftField
                 : error.StartsWith("bell tone", StringComparison.Ordinal) ? BellToneField
                 : error.StartsWith("bell length", StringComparison.Ordinal) ? BellLengthField
@@ -1325,8 +1342,74 @@ public partial class SettingsPage : UserControl
         ShowMessage("every key put back · Apply or OK saves them", "Dim");
     }
 
-    private void ColorSchemeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e) =>
+    private void ColorSchemeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
         ShowSwatches(ColorSchemeCombo.SelectedIndex >= 0 ? (ColorScheme)ColorSchemeCombo.SelectedIndex : ColorScheme.Xterm);
+        ShowHighlightPreview();
+    }
+
+    private static readonly string[] HighlightSamples =
+    [
+        "13:15:54 WARN  disk /var at 91% used",
+        "13:15:55 ERROR connect to db-02 failed: timeout",
+        "[  OK  ] Started Daily apt download activities.",
+    ];
+
+    private void HighlightField_TextChanged(object sender, TextChangedEventArgs e) => ShowHighlightPreview();
+
+    private void HighlightCheck_Changed(object sender, RoutedEventArgs e) => ShowHighlightPreview();
+
+    /// <summary>Rebuilds the card's swatches and preview from the form's scheme and words, saved or not.</summary>
+    private void ShowHighlightPreview()
+    {
+        ColorScheme scheme = ColorSchemeCombo.SelectedIndex >= 0 ? (ColorScheme)ColorSchemeCombo.SelectedIndex : ColorScheme.Xterm;
+        (int background, int foreground, int[] colours) = ColorSchemes.Palette(scheme);
+        HighlightPreview.Background = Brush(background);
+        HighlightRedSwatch.Background = Brush(colours[9]);
+        HighlightYellowSwatch.Background = Brush(colours[11]);
+        HighlightGreenSwatch.Background = Brush(colours[10]);
+        HighlightCyanSwatch.Background = Brush(colours[14]);
+
+        AppSettings preview = AppSettings.Current with
+        {
+            HighlightKeywords = HighlightCheck.IsChecked == true,
+            ColorScheme = scheme,
+            HighlightRed = HighlightRedField.Text,
+            HighlightYellow = HighlightYellowField.Text,
+            HighlightGreen = HighlightGreenField.Text,
+            HighlightCyan = HighlightCyanField.Text,
+        };
+        string family = TerminalFontCombo.SelectedItem as string ?? AppSettings.Current.TerminalFont;
+        FontFamily font = new(string.IsNullOrWhiteSpace(family) ? AppSettings.DefaultFont : family);
+        TextBlock[] lines = [HighlightLine1, HighlightLine2, HighlightLine3];
+        for (int index = 0; index < lines.Length; index++)
+        {
+            TextBlock line = lines[index];
+            line.Foreground = Brush(foreground);
+            line.FontFamily = font;
+            line.Inlines.Clear();
+            string text = HighlightSamples[index];
+            int at = 0;
+            foreach ((int start, int length, int colour) in KeywordHighlight.Match(text, preview))
+            {
+                if (start > at)
+                {
+                    line.Inlines.Add(new Run(text[at..start]));
+                }
+
+                line.Inlines.Add(new Run(text.Substring(start, length)) { Foreground = Brush(colour) });
+                at = start + length;
+            }
+
+            if (at < text.Length)
+            {
+                line.Inlines.Add(new Run(text[at..]));
+            }
+        }
+    }
+
+    private static SolidColorBrush Brush(int rgb) =>
+        new(Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb));
 
     /// <summary>The chosen scheme's 16 ANSI colours as a strip under the row, before Save.</summary>
     private void ShowSwatches(ColorScheme scheme)
