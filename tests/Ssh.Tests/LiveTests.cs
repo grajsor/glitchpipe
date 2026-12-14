@@ -2193,19 +2193,24 @@ public sealed partial class LiveTests
     public async Task A_program_that_stops_reading_keeps_its_tab()
     {
         RequireFixture();
-        (Session session, ShellCapture output) = await OpenShellAsync(ModernPort, KeyAuth("client_ed25519"));
+        // The connection's timeout at 3 s (the app's is 10 s): the program
+        // stops reading for longer than it either way (the 2026-12-14 slow-test findings, D).
+        (Session session, ShellCapture output) = await OpenShellAsync(
+            ModernPort,
+            KeyAuth("client_ed25519"),
+            options: new ConnectOptions { Timeout = TimeSpan.FromSeconds(3) });
         await using (session)
         {
             string? closed = null;
             session.Closed += reason => closed = reason;
             // The user's case: a paste into something busy. Raw mode first, so the
-            // tty keeps every byte; then 15 s of not reading; then exactly what was sent.
-            await WriteAsync(session, "stty raw -echo; echo raw-$((1+1)); sleep 15; head -c 4000000 >/dev/null; stty sane; echo drained-$((40+2))\r");
+            // tty keeps every byte; then 5 s of not reading; then exactly what was sent.
+            await WriteAsync(session, "stty raw -echo; echo raw-$((1+1)); sleep 5; head -c 4000000 >/dev/null; stty sane; echo drained-$((40+2))\r");
             Assert.IsTrue(await output.WaitForAsync("raw-2", TimeSpan.FromSeconds(10)), output.Text);
             WriteBytes(session, 4_000_000);
             // A negative window: the program does not read for longer than the
-            // connection timeout (10 s), so the tab must still be up afterwards.
-            DateTime deadline = DateTime.UtcNow + TimeSpan.FromSeconds(12);
+            // connection timeout (3 s), so the tab must still be up afterwards.
+            DateTime deadline = DateTime.UtcNow + TimeSpan.FromSeconds(4);
             while (DateTime.UtcNow < deadline && closed is null)
             {
                 await Task.Delay(50);
@@ -2388,8 +2393,8 @@ public sealed partial class LiveTests
 
     /// <summary>
     /// A person answering the host-key question takes longer than the
-    /// connection's 10 s timeout: the answer must still count (the user,
-    /// 2026-12-02: the question "timed out almost instantly").
+    /// connection's timeout (the app's 10 s, here 3 s): the answer must still
+    /// count (the user, 2026-12-02: the question "timed out almost instantly").
     /// </summary>
     [TestMethod]
     public async Task A_slow_host_key_answer_still_connects()
@@ -2400,12 +2405,13 @@ public sealed partial class LiveTests
             auth,
             ask: _ =>
             {
-                Thread.Sleep(TimeSpan.FromSeconds(13));
+                Thread.Sleep(TimeSpan.FromSeconds(4));
                 return true;
-            });
+            },
+            options: new ConnectOptions { Timeout = TimeSpan.FromSeconds(3) });
         await using (session)
         {
-            Assert.IsTrue(session.IsConnected, "a host key accepted after 13 s still connects");
+            Assert.IsTrue(session.IsConnected, "a host key accepted after 4 s, past the 3 s timeout, still connects");
         }
     }
 

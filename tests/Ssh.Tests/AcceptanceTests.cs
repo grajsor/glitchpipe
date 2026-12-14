@@ -1664,8 +1664,10 @@ public sealed partial class AcceptanceTests
             // A prints after a delay while B is the active tab.
             AppDriver.Click(app.Pills()[0]);
             await WaitActiveAsync(app, first);
-            await first.RunAsync("PS1='$ '; sleep 3; echo done-42");
-            await first.WaitForAsync("sleep 3; echo done-42");
+            // 1.5 s covers the switch to B; a print before it fails the wait
+            // below instead of passing it (the 2026-12-14 slow-test findings, D).
+            await first.RunAsync("PS1='$ '; sleep 1.5; echo done-42");
+            await first.WaitForAsync("sleep 1.5; echo done-42");
             AppDriver.Click(app.Pills()[1]);
             await WaitActiveAsync(app, second);
 
@@ -1706,7 +1708,8 @@ public sealed partial class AcceptanceTests
             AppDriver.Click(app.Pills()[0]);
             await WaitActiveAsync(app, first);
             await first.TypeAsync("q"); // htop ends
-            await first.RunAsync("tput smcup; sleep 3; printf '\\a'; sleep 20; tput rmcup");
+            // As above: a bell before B is active would fail the wait, not pass it.
+            await first.RunAsync("tput smcup; sleep 1.5; printf '\\a'; sleep 20; tput rmcup");
             AppDriver.Click(app.Pills()[1]);
             await WaitActiveAsync(app, second);
             await AppDriver.WaitAsync(() => app.Pills()[0].Current.ItemStatus == "off · bell", TimeSpan.FromSeconds(10), "a bell on the alternate screen marks the background tab");
@@ -15138,17 +15141,20 @@ public sealed partial class AcceptanceTests
             Assert.IsTrue(end - held - 1 < 0 || !int.TryParse(lines[end - held - 1].TrimEnd(), out _), "a numbered line is missing or out of order");
 
             // An endless flood: memory must level off, and Ctrl+C must land fast.
+            // Sampled at 2 s and 6 s (it was 3 s and 10 s; the working set is
+            // already level at 3 s, 243 then 239 MB in nightly 565), with the
+            // same growth allowed a second (the 2026-12-14 slow-test findings, D).
             await page.RunAsync("yes flood-line-with-some-width-to-it");
-            await AppDriver.PauseAsync(3000);
+            await AppDriver.PauseAsync(2000);
             double early = app.WorkingSetMb();
-            await AppDriver.PauseAsync(7000);
+            await AppDriver.PauseAsync(4000);
             double late = app.WorkingSetMb();
             watch.Restart();
             await page.CtrlAsync('c');
             await page.RunAsync("echo stop-$((10+10))");
             await page.WaitForAsync("stop-20", TimeSpan.FromSeconds(30));
-            Note($"yes: working set {early:0} MB at 3 s, {late:0} MB at 10 s; Ctrl+C → prompt in {watch.ElapsedMilliseconds} ms");
-            Assert.IsTrue(late - early < 150, $"memory grew {late - early:0} MB in 7 s of `yes`");
+            Note($"yes: working set {early:0} MB at 2 s, {late:0} MB at 6 s; Ctrl+C → prompt in {watch.ElapsedMilliseconds} ms");
+            Assert.IsTrue(late - early < 85, $"memory grew {late - early:0} MB in 4 s of `yes`");
             Assert.IsTrue(watch.ElapsedMilliseconds < 5000, $"Ctrl+C took {watch.ElapsedMilliseconds} ms to show");
         }
     }
