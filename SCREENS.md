@@ -548,7 +548,9 @@ same control is the live tab's Forwards card:
 
 Catalogue: `06-settings-appearance.png`, `06-settings-terminal.png`,
 `06-settings-highlight.png` (the highlight card, switched on),
-`06-settings-connections.png`, `06-settings-agent-keys.png` (the agent keys
+`20-update-pill.png` and `20-update-card.png` (a release offered by a
+loopback server in the catalogue), `06-settings-connections.png`,
+`06-settings-agent-keys.png` (the agent keys
 card, a test agent's two keys), `06-settings-files.png`,
 `06-settings-startup.png`.
 

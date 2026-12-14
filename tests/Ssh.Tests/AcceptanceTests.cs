@@ -8496,7 +8496,7 @@ public sealed partial class AcceptanceTests
     }
 
     /// <summary>A tiny releases API on a free loopback port: releases/latest, the exe and its .sig.</summary>
-    private static (HttpListener Listener, Task Loop, string BaseUrl) StartUpdateServer(byte[] exeBytes, string signature, string tag)
+    internal static (HttpListener Listener, Task Loop, string BaseUrl) StartUpdateServer(byte[] exeBytes, string signature, string tag)
     {
         int port = FreePort();
         string baseUrl = $"http://127.0.0.1:{port}";
