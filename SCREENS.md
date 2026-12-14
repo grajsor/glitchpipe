@@ -58,7 +58,7 @@ terminal window (WPF cannot, so a card is a popup of its own).
 | `Thumb` | a scrollbar thumb |
 | `ThumbHover` | a hovered or dragged scrollbar thumb |
 | `Ok` | success text, the quiet activity checkmark, the version row's `click to update` link |
-| `Warn` | warnings, the question card's questions, a forward target that refused |
+| `Warn` | warnings, the question card's questions, a forward target that refused, the version row's `(update <tag> refused: bad signature)` |
 | `Bad` | errors, a failed pill, a failed forward, a refused saved password |
 | `CloseHover` | the close caption button under the pointer |
 | `CloseDown` | the close caption button pressed |
@@ -278,18 +278,26 @@ content area.
 One window for the connection form, Settings and About. The connection dialog's
 content is the form's `ConnectScreen`; Settings' content is `SettingsPage`; About
 is `AboutPage`, 440 wide, with `AppMark` (the glitched prompt), the name, the build and facts about
-the exe. On the version row, 8 px after `AboutVersion`, same font and size,
-`AboutVersionNote` says `(checking…)` in `Dim`, then `(up to date)` in `Acc` or
-`click to update` in `Ok`; the link is a `Hyperlink` (`AboutUpdateLink`),
-underlined on hover only, Enter and Space work, and clicking closes About and
-opens the update card. The `updates` row (`AboutUpdate`) says `not checked
-yet`, `up to date`, `<tag> is ready`, `<tag> not offered: its signature does
-not verify`, `<tag> is not signed`, `checks are off`, `dev build: no updates`,
-or the last failure's message; a long version note wraps before the dialog's
-edge. Its automation id is the caller's (`ConnectDialog`, `SettingsDialog`,
-`AboutDialog`), and so are its title and close ids. Escape, `Cancel` and `×`
-close it; the main window takes no input while it shows. Import and Export are
-`Overlay` sheets, not dialogs (7.7, 7.8).
+the exe; it has no `updates` row. On the version row, 8 px after
+`AboutVersion`, same font and size, `AboutVersionNote` says:
+
+| State | Note after `v261214.2` | Colour | Tooltip |
+|---|---|---|---|
+| checking | `(checking…)` | `Dim` | none |
+| up to date | `(up to date)` | `Acc` | none |
+| a newer signed release is ready | `click to update` (the link, as today) | `Ok` | none |
+| the check failed (network, disk) | `(couldn't check for updates)` | `Dim` | the failure's message |
+| the newest release has no `.sig` yet | `(update <tag> not signed yet)` | `Dim` | none |
+| the `.sig` does not verify | `(update <tag> refused: bad signature)` | `Warn` | `<tag> not offered: its signature does not verify` |
+| dev build, no key built in, no `YYMMDD.N` release | nothing | | |
+
+The note's tooltip is also its automation `HelpText`; a long note wraps before
+the dialog's edge. The link is a `Hyperlink` (`AboutUpdateLink`), underlined on
+hover only, Enter and Space work, and clicking closes About and opens the
+update card. Its automation id is the caller's (`ConnectDialog`,
+`SettingsDialog`, `AboutDialog`), and so are its title and close ids. Escape,
+`Cancel` and `×` close it; the main window takes no input while it shows.
+Import and Export are `Overlay` sheets, not dialogs (7.7, 7.8).
 
 ### Menus
 

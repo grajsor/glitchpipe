@@ -83,35 +83,45 @@ public sealed class UpdateTests
         UpdateOffer same = UpdateCheck.Choose(Latest("261299.1", withSignature: true), "261299.1");
         Assert.IsNull(same.Tag, "the same release is not offered");
         Assert.AreEqual("up to date", same.Reason, "the same release is up to date");
+        Assert.AreEqual(NotOfferedKind.UpToDate, same.Kind, "the same release's kind");
 
         UpdateOffer older = UpdateCheck.Choose(Latest("261299.1", withSignature: true), "261299.2");
         Assert.IsNull(older.Tag, "an older release is not offered");
         Assert.AreEqual("up to date", older.Reason, "an older release is up to date");
+        Assert.AreEqual(NotOfferedKind.UpToDate, older.Kind, "an older release's kind");
 
         UpdateOffer next = UpdateCheck.Choose(Latest("261299.10", withSignature: true), "261299.9");
         Assert.AreEqual("261299.10", next.Tag, "10 is newer than 9");
 
         UpdateOffer unsigned = UpdateCheck.Choose(Latest("261299.1", withSignature: false), "261213.2");
-        Assert.IsNull(unsigned.Tag, "an unsigned release is not offered");
+        Assert.IsNull(unsigned.ExeUrl, "an unsigned release is not offered");
+        Assert.IsNull(unsigned.SigUrl, "an unsigned release has no signature asset");
         Assert.AreEqual("261299.1 is not signed", unsigned.Reason, "an unsigned release says so");
+        Assert.AreEqual(NotOfferedKind.NotSigned, unsigned.Kind, "an unsigned release's kind");
+        Assert.AreEqual("261299.1", unsigned.Tag, "an unsigned release keeps its tag");
 
         UpdateOffer versioned = UpdateCheck.Choose(Latest("v1.2", withSignature: true), "261213.2");
         Assert.IsNull(versioned.Tag, "v1.2 is not offered");
         Assert.AreEqual("no release", versioned.Reason, "a non-YYMMDD.N tag is no release");
+        Assert.AreEqual(NotOfferedKind.NoRelease, versioned.Kind, "v1.2 is no release");
 
         UpdateOffer nightly = UpdateCheck.Choose(Latest("nightly", withSignature: true), "261213.2");
         Assert.IsNull(nightly.Tag, "nightly is not offered");
         Assert.AreEqual("no release", nightly.Reason, "nightly is no release");
+        Assert.AreEqual(NotOfferedKind.NoRelease, nightly.Kind, "nightly is no release");
 
         UpdateOffer empty = UpdateCheck.Choose("{}", "261213.2");
         Assert.IsNull(empty.Tag, "an empty object is not offered");
         Assert.AreEqual("no release", empty.Reason, "an empty object is no release");
+        Assert.AreEqual(NotOfferedKind.NoRelease, empty.Kind, "an empty object is no release");
 
-        Assert.AreEqual(("(checking…)", false), UpdateCheck.VersionNote(null, checking: true), "while it checks");
-        Assert.AreEqual(("click to update", true), UpdateCheck.VersionNote(new UpdateResult.Ready("261299.1", "x.exe", null), checking: false), "a ready update is a link");
-        Assert.AreEqual(("(up to date)", false), UpdateCheck.VersionNote(new UpdateResult.NotOffered("up to date"), checking: false), "the latest says so");
-        Assert.AreEqual(("", false), UpdateCheck.VersionNote(new UpdateResult.NotOffered("261299.1 not offered: its signature does not verify"), checking: false), "a refused release adds nothing to the version row");
-        Assert.AreEqual(("", false), UpdateCheck.VersionNote(new UpdateResult.Failed("could not check for updates: x"), checking: false), "a failure adds nothing to the version row");
+        Assert.AreEqual(("(checking…)", VersionNoteKind.Plain, (string?)null), UpdateCheck.VersionNote(null, checking: true), "while it checks");
+        Assert.AreEqual(("click to update", VersionNoteKind.Link, (string?)null), UpdateCheck.VersionNote(new UpdateResult.Ready("261299.1", "x.exe", null), checking: false), "a ready update is a link");
+        Assert.AreEqual(("(up to date)", VersionNoteKind.UpToDate, (string?)null), UpdateCheck.VersionNote(new UpdateResult.NotOffered("up to date", NotOfferedKind.UpToDate), checking: false), "the latest says so");
+        Assert.AreEqual(("(update 261299.1 refused: bad signature)", VersionNoteKind.Warning, "261299.1 not offered: its signature does not verify"), UpdateCheck.VersionNote(new UpdateResult.NotOffered("261299.1 not offered: its signature does not verify", NotOfferedKind.BadSignature, "261299.1"), checking: false), "a refused release warns");
+        Assert.AreEqual(("(update 261299.1 not signed yet)", VersionNoteKind.Plain, (string?)null), UpdateCheck.VersionNote(new UpdateResult.NotOffered("261299.1 is not signed", NotOfferedKind.NotSigned, "261299.1"), checking: false), "an unsigned release waits");
+        Assert.AreEqual(("(couldn't check for updates)", VersionNoteKind.Plain, "could not check for updates: x"), UpdateCheck.VersionNote(new UpdateResult.Failed("could not check for updates: x"), checking: false), "a failure says so, the reason in the tooltip");
+        Assert.AreEqual(("", VersionNoteKind.Plain, (string?)null), UpdateCheck.VersionNote(new UpdateResult.NotOffered("dev build: no updates", NotOfferedKind.DevBuild), checking: false), "a dev build adds nothing");
     }
 
     /// <summary>Runs one tools/release-signing script; -Passphrase is a SecureString.</summary>

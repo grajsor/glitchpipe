@@ -34,7 +34,6 @@ public partial class MainWindow : Window, ITabDragSink
     private bool _updateChecking;
     private DispatcherTimer? _updateTimer;
     private UpdateResult? _updateResult;
-    private string _updateStatus = string.Empty;
 
     /// <summary>The local program's box, while it is open (PLAN.md 3.15).</summary>
     private ModalDialog? _localProgramDialog;
@@ -170,7 +169,6 @@ public partial class MainWindow : Window, ITabDragSink
         };
         _updateCard.Closed += OnOverlayClosed;
         _updateCard.Closed += ShowCurrentQuestion;
-        _updateStatus = InitialUpdateStatus();
 
         Loaded += (_, _) => StartupTrace.Mark("loaded");
     }
@@ -4177,7 +4175,7 @@ public partial class MainWindow : Window, ITabDragSink
             return;
         }
 
-        var content = new AboutPage(_updateStatus);
+        var content = new AboutPage();
         var dialog = new ModalDialog(this, content, "about", "AboutDialog", blocksOwner: false);
         dialog.Width = 440;
         content.CloseRequested += dialog.RequestCancel;
@@ -4212,26 +4210,6 @@ public partial class MainWindow : Window, ITabDragSink
     }
 
     // ----------------------------------------------------------------- update
-
-    /// <summary>What About says before any check has run (PLAN.md Updates).</summary>
-    private static string InitialUpdateStatus()
-    {
-        if (!AppSettings.Current.CheckForUpdates)
-        {
-            return "checks are off";
-        }
-
-        bool overrideUrl = Environment.GetEnvironmentVariable("SSH_UPDATE_URL") is { Length: > 0 };
-        if (!AppVersion.Current().StartsWith('v') && !overrideUrl)
-        {
-            return "dev build: no updates";
-        }
-
-        string key = Environment.GetEnvironmentVariable("SSH_UPDATE_KEY") is { Length: > 0 } given
-            ? given
-            : UpdateKey.PublicKey;
-        return key.Trim().Length == 0 ? "checks are off" : "not checked yet";
-    }
 
     /// <summary>30 s after the window shows, then every 24 hours while it runs (PLAN.md Updates).</summary>
     private void StartUpdateTimer()
@@ -4292,34 +4270,26 @@ public partial class MainWindow : Window, ITabDragSink
         {
             case UpdateResult.Ready ready:
                 _updateReady = ready;
-                _updateStatus = $"{ready.Tag} is ready";
                 UpdatePill.Content = $"update {ready.Tag}";
                 AutomationProperties.SetName(UpdatePill, $"GlitchPipe {ready.Tag} is ready: open the update card");
                 UpdatePill.Visibility = _updateDismissed ? Visibility.Collapsed : Visibility.Visible;
                 RequestStripLayout();
                 break;
-            case UpdateResult.NotOffered notOffered:
+            case UpdateResult.NotOffered:
+            case UpdateResult.Failed:
                 _updateReady = null;
-                _updateStatus = notOffered.Reason;
-                UpdatePill.Visibility = Visibility.Collapsed;
-                RequestStripLayout();
-                break;
-            case UpdateResult.Failed failed:
-                _updateReady = null;
-                _updateStatus = failed.Message;
                 UpdatePill.Visibility = Visibility.Collapsed;
                 RequestStripLayout();
                 break;
         }
 
-        _aboutContent?.SetUpdateState(_updateStatus);
         SetAboutVersionNote(result, checking: false);
     }
 
     private void SetAboutVersionNote(UpdateResult? result, bool checking)
     {
-        (string text, bool isLink) = UpdateCheck.VersionNote(result, checking);
-        _aboutContent?.SetVersionNote(text, isLink);
+        (string text, VersionNoteKind kind, string? detail) = UpdateCheck.VersionNote(result, checking);
+        _aboutContent?.SetVersionNote(text, kind, detail);
     }
 
     private void UpdatePill_Click(object sender, RoutedEventArgs e) => OpenUpdateCard();

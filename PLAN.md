@@ -2889,14 +2889,21 @@ single-instance lock, and only then (or after the 30 s) carries on.
 
 Settings → Startup has `check for updates (once a day, from scm.safehex.se)`.
 Opening About runs a check at once, even with `checkForUpdates` off (a dev
-build and a missing key still check nothing). On the version row, right after
-the version, About says `(checking…)` in `Dim`, then `(up to date)` in the
-accent blue or `click to update` in green; the link closes About and opens the
-update card, the same as the pill, also after Later hid the pill. Anything
-else adds nothing to the version row. About's `updates` row says `not checked
-yet` before the first check, `up to date`, `<tag> is ready`, `<tag> not
-offered: its signature does not verify`, `<tag> is not signed`, `checks are
-off`, `dev build: no updates`, or the last failure's message.
+build and a missing key still check nothing). About has no `updates` row; the
+note after the version, right after it, is:
+
+| State | Note after `v261214.2` | Colour | Tooltip |
+|---|---|---|---|
+| checking | `(checking…)` | `Dim` | none |
+| up to date | `(up to date)` | `Acc` | none |
+| a newer signed release is ready | `click to update` (the link, as today) | `Ok` | none |
+| the check failed (network, disk) | `(couldn't check for updates)` | `Dim` | the failure's message |
+| the newest release has no `.sig` yet | `(update <tag> not signed yet)` | `Dim` | none |
+| the `.sig` does not verify | `(update <tag> refused: bad signature)` | `Warn` | `<tag> not offered: its signature does not verify` |
+| dev build, no key built in, no `YYMMDD.N` release | nothing | | |
+
+The link closes About and opens the update card, the same as the pill, also
+after Later hid the pill. A long note wraps before the dialog's edge.
 
 Releases are signed on the user's own PC with a key no server holds
 (`C:\utils\signing-keys\`): `tools/release-signing/new-update-key.ps1`

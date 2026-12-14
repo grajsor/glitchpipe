@@ -7,13 +7,34 @@ using System.Threading.Tasks;
 
 namespace Ssh.App;
 
+public enum NotOfferedKind
+{
+    UpToDate,
+    NotSigned,
+    BadSignature,
+    DevBuild,
+    NoKey,
+    ChecksOff,
+    NoRelease,
+    Other,
+}
+
+public enum VersionNoteKind
+{
+    Plain,
+    UpToDate,
+    Link,
+    Warning,
+}
+
 /// <summary>What the latest release is and whether it is offered (PLAN.md Updates).</summary>
 public sealed record UpdateOffer(
     string? Tag,
     string? ExeUrl,
     string? SigUrl,
     string? PageUrl,
-    string Reason);
+    string Reason,
+    NotOfferedKind Kind = NotOfferedKind.Other);
 
 /// <summary>The result of one update check (PLAN.md Updates).</summary>
 public abstract record UpdateResult
@@ -22,7 +43,7 @@ public abstract record UpdateResult
     public sealed record Ready(string Tag, string ExePath, string? PageUrl) : UpdateResult;
 
     /// <summary>Nothing is offered, and <see cref="Reason"/> says why.</summary>
-    public sealed record NotOffered(string Reason) : UpdateResult;
+    public sealed record NotOffered(string Reason, NotOfferedKind Kind = NotOfferedKind.Other, string? Tag = null) : UpdateResult;
 
     /// <summary>The check itself failed (network, disk); <see cref="Message"/> says how.</summary>
     public sealed record Failed(string Message) : UpdateResult;
@@ -44,7 +65,7 @@ public static class UpdateCheck
     /// </summary>
     public static UpdateOffer Choose(string latestJson, string current)
     {
-        UpdateOffer noRelease = new(null, null, null, null, "no release");
+        UpdateOffer noRelease = new(null, null, null, null, "no release", NotOfferedKind.NoRelease);
         try
         {
             using JsonDocument document = JsonDocument.Parse(latestJson);
@@ -70,7 +91,7 @@ public static class UpdateCheck
 
             if (date < currentDate || (date == currentDate && number <= currentNumber))
             {
-                return new UpdateOffer(null, null, null, null, "up to date");
+                return new UpdateOffer(null, null, null, null, "up to date", NotOfferedKind.UpToDate);
             }
 
             string? exeName = $"Ssh.App-{tag}.exe";
@@ -112,7 +133,7 @@ public static class UpdateCheck
 
             if (exeUrl is null || sigUrl is null)
             {
-                return new UpdateOffer(null, null, null, null, $"{tag} is not signed");
+                return new UpdateOffer(tag, null, null, null, $"{tag} is not signed", NotOfferedKind.NotSigned);
             }
 
             return new UpdateOffer(tag, exeUrl, sigUrl, pageUrl, "update available");
@@ -124,18 +145,23 @@ public static class UpdateCheck
     }
 
     /// <summary>The note after the version on About's version row (PLAN.md Updates).</summary>
-    public static (string Text, bool IsLink) VersionNote(UpdateResult? result, bool checking)
+    public static (string Text, VersionNoteKind Kind, string? Detail) VersionNote(UpdateResult? result, bool checking)
     {
         if (checking)
         {
-            return ("(checking…)", false);
+            return ("(checking…)", VersionNoteKind.Plain, null);
         }
 
         return result switch
         {
-            UpdateResult.Ready => ("click to update", true),
-            UpdateResult.NotOffered { Reason: "up to date" } => ("(up to date)", false),
-            _ => ("", false),
+            UpdateResult.Ready => ("click to update", VersionNoteKind.Link, null),
+            UpdateResult.NotOffered { Kind: NotOfferedKind.UpToDate } => ("(up to date)", VersionNoteKind.UpToDate, null),
+            UpdateResult.NotOffered { Kind: NotOfferedKind.NotSigned, Tag: { } tag } =>
+                ($"(update {tag} not signed yet)", VersionNoteKind.Plain, null),
+            UpdateResult.NotOffered { Kind: NotOfferedKind.BadSignature } refused =>
+                ($"(update {refused.Tag} refused: bad signature)", VersionNoteKind.Warning, refused.Reason),
+            UpdateResult.Failed failed => ("(couldn't check for updates)", VersionNoteKind.Plain, failed.Message),
+            _ => ("", VersionNoteKind.Plain, null),
         };
     }
 
@@ -147,7 +173,7 @@ public static class UpdateCheck
     {
         if (!manual && !AppSettings.Current.CheckForUpdates)
         {
-            return new UpdateResult.NotOffered("checks are off");
+            return new UpdateResult.NotOffered("checks are off", NotOfferedKind.ChecksOff);
         }
 
         string? overrideUrl = Environment.GetEnvironmentVariable("SSH_UPDATE_URL") is { Length: > 0 } url
@@ -156,7 +182,7 @@ public static class UpdateCheck
         string buildTag = ReleaseTag();
         if (buildTag.Length == 0 && overrideUrl is null)
         {
-            return new UpdateResult.NotOffered("dev build: no updates");
+            return new UpdateResult.NotOffered("dev build: no updates", NotOfferedKind.DevBuild);
         }
 
         string key = Environment.GetEnvironmentVariable("SSH_UPDATE_KEY") is { Length: > 0 } keyOverride
@@ -164,7 +190,7 @@ public static class UpdateCheck
             : UpdateKey.PublicKey;
         if (key.Length == 0)
         {
-            return new UpdateResult.NotOffered("checks are off");
+            return new UpdateResult.NotOffered("checks are off", NotOfferedKind.NoKey);
         }
 
         string current = Environment.GetEnvironmentVariable("SSH_UPDATE_VERSION") is { Length: > 0 } versionOverride
@@ -182,7 +208,7 @@ public static class UpdateCheck
             UpdateOffer offer = Choose(latestJson, current);
             if (offer.Tag is null || offer.ExeUrl is null || offer.SigUrl is null)
             {
-                return new UpdateResult.NotOffered(offer.Reason);
+                return new UpdateResult.NotOffered(offer.Reason, offer.Kind, offer.Tag);
             }
 
             string tag = offer.Tag;
@@ -240,7 +266,7 @@ public static class UpdateCheck
                 if (!UpdateSignature.Verify(part, signature, key))
                 {
                     TryDelete(part);
-                    return new UpdateResult.NotOffered($"{tag} not offered: its signature does not verify");
+                    return new UpdateResult.NotOffered($"{tag} not offered: its signature does not verify", NotOfferedKind.BadSignature, tag);
                 }
 
                 File.Move(part, target, overwrite: true);
