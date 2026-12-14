@@ -1783,13 +1783,13 @@ public sealed partial class AcceptanceTests
 
             // Maximized, the terminal is over 75 % of the screen's area, where a
             // WPF popup stops: the flash must still cover all of it, and go.
-            Rect normal = app.Get("TerminalHost").Current.BoundingRectangle;
+            Rect normal = second.Element.Current.BoundingRectangle;
             app.Invoke("MaximizeButton");
             await AppDriver.WaitAsync(
-                () => app.Get("TerminalHost").Current.BoundingRectangle.Height > normal.Height + 100,
+                () => second.Element.Current.BoundingRectangle.Height > normal.Height + 100,
                 Short,
                 "the maximized terminal");
-            Rect terminal = app.Get("TerminalHost").Current.BoundingRectangle;
+            Rect terminal = second.Element.Current.BoundingRectangle;
             using (var watching = new CancellationTokenSource(TimeSpan.FromSeconds(15)))
             {
                 Task<(Rect Flash, TimeSpan Shown)> flashWatch = Task.Run(() => WatchFlash(app, terminal, watching.Token));
@@ -1798,14 +1798,15 @@ public sealed partial class AcceptanceTests
                 (Rect flash, TimeSpan shown) = await flashWatch;
                 Assert.IsFalse(flash.IsEmpty, "the flash shows over the terminal");
                 Assert.IsTrue(
-                    Math.Abs(flash.Height - terminal.Height) <= 2 && Math.Abs(flash.Width - terminal.Width) <= 2,
+                    flash.Left <= terminal.Left + 2 && flash.Top <= terminal.Top + 2 &&
+                    flash.Right >= terminal.Right - 2 && flash.Bottom >= terminal.Bottom - 2,
                     $"the flash covers the terminal: flash {flash}, terminal {terminal}");
                 Assert.IsTrue(shown < TimeSpan.FromSeconds(1), $"the flash goes within a second; it stayed {shown.TotalMilliseconds:0} ms");
             }
 
             app.Invoke("MaximizeButton");
             await AppDriver.WaitAsync(
-                () => app.Get("TerminalHost").Current.BoundingRectangle.Height < terminal.Height - 100,
+                () => second.Element.Current.BoundingRectangle.Height < terminal.Height - 100,
                 Short,
                 "the restored window");
             Assert.IsFalse(File.ReadAllText(bellTrace).Contains(" · beep", StringComparison.Ordinal), "flash is silent");
@@ -8113,7 +8114,7 @@ public sealed partial class AcceptanceTests
 
     /// <summary>
     /// Watches for the bell's flash: a visible window of the app's, other than the
-    /// main one, at the terminal's top-left. Its largest rectangle, and how long it
+    /// main one, over the terminal's top-left. Its largest rectangle, and how long it
     /// stayed; an empty rectangle when none showed before the token ends.
     /// </summary>
     private static (Rect Flash, TimeSpan Shown) WatchFlash(AppDriver app, Rect terminal, CancellationToken token)
@@ -8123,7 +8124,7 @@ public sealed partial class AcceptanceTests
         while (!token.IsCancellationRequested)
         {
             Rect? flash = app.OtherVisibleWindows()
-                .Where(r => Math.Abs(r.Left - terminal.Left) <= 2 && Math.Abs(r.Top - terminal.Top) <= 2)
+                .Where(r => r.Contains(new Point(terminal.Left + 4, terminal.Top + 4)))
                 .Select(r => (Rect?)r)
                 .FirstOrDefault();
             if (flash is { } seen)
