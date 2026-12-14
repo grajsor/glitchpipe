@@ -267,6 +267,18 @@ public sealed class Catalogue
                 await AppDriver.WaitAsync(() => updating.IsShown("UpdateCard"), TimeSpan.FromSeconds(5), "the update card");
                 await Task.Delay(300);
                 Shot(updating, "20-update-card");
+
+                // About's version row offers the same update (PLAN.md Updates).
+                await updating.EscapeAsync();
+                await AppDriver.WaitAsync(() => !updating.IsShown("UpdateCard"), TimeSpan.FromSeconds(5), "the card closed");
+                updating.Invoke("TabMenuButton");
+                AppDriver.Click(await updating.WaitMenuItemAsync("About", TimeSpan.FromSeconds(5)));
+                await AppDriver.WaitAsync(
+                    () => updating.Find("AboutDialog") is not null && updating.Text("AboutVersionNote") == "click to update",
+                    TimeSpan.FromSeconds(30),
+                    "About offers the update");
+                await Task.Delay(300);
+                Shot(updating, "20-update-about");
             }
             finally
             {
