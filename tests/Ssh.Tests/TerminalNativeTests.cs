@@ -344,6 +344,7 @@ public sealed class TerminalNativeTests
     [TestMethod]
     [TestCategory("Benchmark")]
     [DataRow("plain")]
+    [DataRow("plain-keywords")]
     [DataRow("colour")]
     public void Native_output_throughput(string kind)
     {
@@ -353,11 +354,19 @@ public sealed class TerminalNativeTests
         }
 
         var text = new System.Text.StringBuilder();
-        if (kind == "plain")
+        if (kind is "plain" or "plain-keywords")
         {
+            // Every 50th line ends with a keyword, for both kinds, so the two
+            // runs feed the same bytes.
             for (int i = 0; text.Length < 48 * 1024 * 1024; i++)
             {
-                text.Append(i).Append(" the quick brown fox jumps over the lazy dog 0123456789 abcdefghijklmnopqrstuvwxyz\r\n");
+                text.Append(i).Append(" the quick brown fox jumps over the lazy dog 0123456789 abcdefghijklmnopqrstuvwxyz");
+                if (i % 50 == 0)
+                {
+                    text.Append(" error");
+                }
+
+                text.Append("\r\n");
             }
         }
         else
@@ -379,6 +388,11 @@ public sealed class TerminalNativeTests
         using var host = Host.Start(9_001);
         host.Output("warm up\r\n");
         WaitUntil(() => host.Invoke(() => host.Control.Columns) > 0);
+        if (kind == "plain-keywords")
+        {
+            host.Invoke(() => TerminalNative.SetKeywords(host.Control, "E74856\tw\terror\nE74856\tw\tfailed\nE74856\tw\tfatal\nF9F1A5\tw\twarning\nF9F1A5\tw\ttimeout"));
+        }
+
         GC.Collect();
         using Process self = Process.GetCurrentProcess();
         TimeSpan cpuBefore = self.TotalProcessorTime;
