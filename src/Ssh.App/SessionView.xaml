@@ -200,6 +200,7 @@
                                                     <ColumnDefinition Width="Auto" />
                                                 </Grid.ColumnDefinitions>
                                                 <ComboBox x:Name="KeyPathField"
+                                                          ItemContainerStyle="{StaticResource KeyListItem}"
                                                           ToolTip="default: the keys OpenSSH tries in ~/.ssh; Browse… picks any other key file"
                                                           automation:AutomationProperties.Name="Key path"
                                                           automation:AutomationProperties.AutomationId="KeyPathField" />

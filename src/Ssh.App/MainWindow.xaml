@@ -61,6 +61,9 @@
             <MenuItem Header="Files (SFTP)"
                       Click="TabMenuFiles_Click"
                       automation:AutomationProperties.AutomationId="TabMenuFiles" />
+            <MenuItem Header="Install Public Key…"
+                      Click="TabMenuInstallKey_Click"
+                      automation:AutomationProperties.AutomationId="TabMenuInstallKey" />
             <MenuItem Header="Log to File"
                       IsCheckable="True"
                       Click="TabMenuLog_Click"

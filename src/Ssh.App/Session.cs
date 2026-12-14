@@ -1372,6 +1372,56 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Install Public Key… (PLAN.md 2.3): runs <see cref="PublicKeyInstall.Command"/>
+    /// for <paramref name="line"/> over this connection, a command channel of
+    /// its own, never typed into the shell. True when it added the line, false
+    /// when the key was there already; null with <paramref name="refusal"/>
+    /// (the server's first error line) when it could not.
+    /// </summary>
+    public bool? InstallPublicKey(string line, out string? refusal)
+    {
+        ArgumentNullException.ThrowIfNull(line);
+        refusal = null;
+        SharedClient? owner = _shared;
+        SshClient? client = _client;
+        if (owner is null || client is not { IsConnected: true } || !owner.TryAdd())
+        {
+            refusal = "the connection is gone";
+            return null;
+        }
+
+        try
+        {
+            using SshCommand command = client.CreateCommand(PublicKeyInstall.Command(line));
+            command.CommandTimeout = TimeSpan.FromSeconds(30);
+            string output = command.Execute();
+            if (output.Contains(PublicKeyInstall.Added, StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            if (output.Contains(PublicKeyInstall.Already, StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            string error = command.Error.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault()
+                ?? $"the command ended with {command.ExitStatus?.ToString(CultureInfo.InvariantCulture) ?? "no status"}";
+            refusal = OneLine(error);
+            return null;
+        }
+        catch (Exception ex) when (ex is SshException or SshConnectionException or SocketException or ObjectDisposedException or InvalidOperationException)
+        {
+            refusal = ex is SshOperationTimeoutException ? "the server did not answer" : DescribeFilesRefusal(ex) == "the connection is gone" ? "the connection is gone" : OneLine(ex.Message);
+            return null;
+        }
+        finally
+        {
+            owner.Release();
+        }
+    }
+
     private static string DescribeFilesRefusal(Exception ex) =>
         ex is SshConnectionException
             ? "the connection is gone"

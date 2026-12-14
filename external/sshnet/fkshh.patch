@@ -2948,7 +2948,24 @@ index 47fd8a1..c9c8ae9 100644
  {
    "$schema": "https://raw.githubusercontent.com/dotnet/Nerdbank.GitVersioning/main/src/NerdBank.GitVersioning/version.schema.json",
 -  "version": "2026.0.1",
-+  "version": "2026.0.1-fkshh.19",
++  "version": "2026.0.1-fkshh.20",
    "assemblyVersion": {
      "precision": "revision"
    },
+diff --git a/src/Renci.SshNet/Security/Cryptography/Bcrypt.cs b/src/Renci.SshNet/Security/Cryptography/Bcrypt.cs
+index 3b0eada..2d26c38 100644
+--- a/src/Renci.SshNet/Security/Cryptography/Bcrypt.cs
++++ b/src/Renci.SshNet/Security/Cryptography/Bcrypt.cs
+@@ -26,7 +26,11 @@ namespace Renci.SshNet.Security.Cryptography
+     /// BCrypt Pbkdf implementation.
+     /// This was originally based on https://github.com/hierynomus/sshj/blob/master/src/main/java/com/hierynomus/sshj/userauth/keyprovider/bcrypt/BCrypt.java .
+     /// </summary>
+-    internal sealed class BCrypt
++    /// <remarks>
++    /// fkshh.20: public, so a client can encrypt a new key in OpenSSH's own
++    /// format (bcrypt_pbkdf) as ssh-keygen does.
++    /// </remarks>
++    public sealed class BCrypt
+     {
+         // Blowfish parameters
+         private const int BLOWFISH_NUM_ROUNDS = 16;

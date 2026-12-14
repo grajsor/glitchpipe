@@ -885,6 +885,42 @@
         </Setter>
     </Style>
 
+    <!-- The key list's items (PLAN.md 2.3): as any list item, and New key…,
+         the last, under a line in the accent colour. -->
+    <Style x:Key="KeyListItem" TargetType="ComboBoxItem" BasedOn="{StaticResource {x:Type ComboBoxItem}}">
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ComboBoxItem">
+                    <StackPanel>
+                        <Border x:Name="Rule"
+                                Height="1"
+                                Margin="4,3,4,3"
+                                Background="{StaticResource Line}"
+                                Visibility="Collapsed" />
+                        <Border x:Name="Bd"
+                                Background="Transparent"
+                                CornerRadius="4"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter x:Name="Text" Margin="{TemplateBinding Padding}" VerticalAlignment="Center" />
+                        </Border>
+                    </StackPanel>
+                    <ControlTemplate.Triggers>
+                        <DataTrigger Binding="{Binding}" Value="{x:Static local:KeyChoices.NewKey}">
+                            <Setter TargetName="Rule" Property="Visibility" Value="Visible" />
+                            <Setter TargetName="Text" Property="TextElement.Foreground" Value="{StaticResource Acc}" />
+                        </DataTrigger>
+                        <Trigger Property="IsHighlighted" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource BtnBg}" />
+                        </Trigger>
+                        <Trigger Property="IsSelected" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource RowSel}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <Style TargetType="ComboBox">
         <Setter Property="Background" Value="{StaticResource Input}" />
         <Setter Property="BorderBrush" Value="{StaticResource FieldLine}" />

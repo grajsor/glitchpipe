@@ -4340,6 +4340,7 @@ public partial class MainWindow : Window, ITabDragSink
             ShowTabItem(menu, "TabMenuFind", false);
             ShowTabItem(menu, "TabMenuForwards", false);
             ShowTabItem(menu, "TabMenuFiles", false);
+            ShowTabItem(menu, "TabMenuInstallKey", false);
             ShowTabItem(menu, "TabMenuLog", false);
             ShowTabItem(menu, "TabMenuReset", false);
             ShowTabItem(menu, "TabMenuSeparator1", false);
@@ -4370,6 +4371,8 @@ public partial class MainWindow : Window, ITabDragSink
         SetTabItem(menu, "TabMenuForwards", forwards, sharedForwards ? view!.SharedForwardsOwner : null);
         ShowTabItem(menu, "TabMenuFiles", sshNoLocal);
         SetTabItem(menu, "TabMenuFiles", files, null);
+        ShowTabItem(menu, "TabMenuInstallKey", sshNoLocal);
+        SetTabItem(menu, "TabMenuInstallKey", view?.CanInstallPublicKey == true, null);
         ShowTabItem(menu, "TabMenuLog", ssh);
         SetTabItem(menu, "TabMenuLog", canLog, null);
         SetTabItemCheck(menu, "TabMenuLog", view?.IsLogging == true);
@@ -4536,6 +4539,15 @@ public partial class MainWindow : Window, ITabDragSink
     }
 
     private static SessionView? ViewFromMenu(object sender) => TabFromMenu(sender) as SessionView;
+
+    /// <summary>Install Public Key… (PLAN.md 2.3): the install box for the menu's tab.</summary>
+    private void TabMenuInstallKey_Click(object sender, RoutedEventArgs e)
+    {
+        if (ActivateFromMenu(sender) is { } terminal)
+        {
+            terminal.InstallPublicKeyFromMenu();
+        }
+    }
 
     private void TabMenuFiles_Click(object sender, RoutedEventArgs e)
     {

@@ -1,0 +1,94 @@
+using System.IO;
+using System.Security.AccessControl;
+using System.Security.Principal;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Renci.SshNet;
+using Renci.SshNet.Common;
+using Ssh.App;
+
+namespace Ssh.Tests;
+
+[TestClass]
+public sealed class KeyMakerTests
+{
+    /// <summary>
+    /// New key… (PLAN.md 2.3): a key with and without a passphrase reads back
+    /// with SSH.NET as the key its .pub names, a wrong passphrase is refused,
+    /// nothing is written over, the key file is the Windows user's alone, and
+    /// the next free name and the name checks are as the plan says.
+    /// </summary>
+    [TestMethod]
+    public void A_new_key_reads_back_with_its_pub_and_is_kept_to_its_owner()
+    {
+        string folder = Path.Combine(Path.GetTempPath(), "keymaker-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            Assert.AreEqual("id_ed25519", KeyMaker.FreeName(folder));
+            string plain = Path.Combine(folder, KeyMaker.FreeName(folder));
+            string plainLine = KeyMaker.Write(plain, null, "me@pc");
+            StringAssert.StartsWith(plainLine, "ssh-ed25519 ");
+            StringAssert.EndsWith(plainLine, " me@pc");
+            Assert.AreEqual(plainLine + "\n", File.ReadAllText(plain + ".pub"), "the .pub holds the public line");
+            StringAssert.StartsWith(File.ReadAllText(plain), "-----BEGIN OPENSSH PRIVATE KEY-----\n");
+            Assert.AreEqual(PublicBase64(plainLine), Convert.ToBase64String(new PrivateKeyFile(plain).HostKeyAlgorithms.First().Data), "the key is the one its .pub names");
+
+            Assert.AreEqual("id_ed25519_2", KeyMaker.FreeName(folder), "a taken name moves on");
+            string locked = Path.Combine(folder, "id_ed25519_2");
+            string lockedLine = KeyMaker.Write(locked, "right horse", "me@pc");
+            Assert.AreEqual(PublicBase64(lockedLine), Convert.ToBase64String(new PrivateKeyFile(locked, "right horse").HostKeyAlgorithms.First().Data), "the passphrase opens it");
+            Assert.ThrowsExactly<SshPassPhraseNullOrEmptyException>(() => new PrivateKeyFile(locked), "it is encrypted");
+            Assert.Throws<Exception>(() => new PrivateKeyFile(locked, "wrong"), "a wrong passphrase does not open it");
+            Assert.AreNotEqual(PublicBase64(plainLine), PublicBase64(lockedLine), "two keys differ");
+
+            // OpenSSH itself reads both (Windows ships ssh-keygen).
+            string keygen = Path.Combine(Environment.SystemDirectory, "OpenSSH", "ssh-keygen.exe");
+            Assert.IsTrue(File.Exists(keygen), $"no {keygen}");
+            Assert.AreEqual(PublicBase64(plainLine), PublicBase64(KeygenPublic(keygen, plain, string.Empty)), "ssh-keygen reads the plain key");
+            Assert.AreEqual(PublicBase64(lockedLine), PublicBase64(KeygenPublic(keygen, locked, "right horse")), "ssh-keygen opens the encrypted key");
+
+            string before = File.ReadAllText(plain);
+            IOException exists = Assert.ThrowsExactly<IOException>(() => KeyMaker.Write(plain, null, "me@pc"));
+            Assert.AreEqual("id_ed25519 exists", exists.Message);
+            Assert.AreEqual(before, File.ReadAllText(plain), "nothing is written over");
+            File.Delete(Path.Combine(folder, "id_ed25519_2"));
+            Assert.ThrowsExactly<IOException>(() => KeyMaker.Write(locked, null, "me@pc"), "a .pub alone takes the name too");
+
+            FileSecurity security = new FileInfo(plain).GetAccessControl();
+            Assert.IsTrue(security.AreAccessRulesProtected, "nothing is inherited");
+            AuthorizationRuleCollection rules = security.GetAccessRules(true, true, typeof(SecurityIdentifier));
+            using WindowsIdentity me = WindowsIdentity.GetCurrent();
+            Assert.AreEqual(1, rules.Count, "one rule");
+            Assert.AreEqual(me.User, ((FileSystemAccessRule)rules[0]!).IdentityReference, "the Windows user's");
+
+            Assert.AreEqual("enter a name", KeyMaker.Refusal("  "));
+            Assert.AreEqual("a name, not a path", KeyMaker.Refusal(@"..\id"));
+            Assert.AreEqual("a name, not a path", KeyMaker.Refusal("keys/id"));
+            Assert.AreEqual("the name ends in .pub", KeyMaker.Refusal("id.pub"));
+            Assert.IsNull(KeyMaker.Refusal("work_ed25519"));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    private static string PublicBase64(string line) => line.Split(' ')[1];
+
+    /// <summary><c>ssh-keygen -y</c>: the public line OpenSSH reads from a key file.</summary>
+    private static string KeygenPublic(string keygen, string key, string passphrase)
+    {
+        var start = new System.Diagnostics.ProcessStartInfo(keygen) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true };
+        foreach (string argument in new[] { "-y", "-P", passphrase, "-f", key })
+        {
+            start.ArgumentList.Add(argument);
+        }
+
+        using System.Diagnostics.Process process = System.Diagnostics.Process.Start(start)!;
+        string output = process.StandardOutput.ReadToEnd();
+        string error = process.StandardError.ReadToEnd();
+        process.WaitForExit();
+        Assert.AreEqual(0, process.ExitCode, $"ssh-keygen -y: {error}");
+        return output.Trim();
+    }
+}

@@ -2392,6 +2392,74 @@ public sealed partial class LiveTests
     }
 
     /// <summary>
+    /// Install Public Key… (PLAN.md 2.3) over a live connection, on a user no
+    /// other test gives keys: the .pub line is cleaned, added once (a second
+    /// install finds it), a file without a final line break keeps its last
+    /// line whole, a missing ~/.ssh is made 700 with the file 600, and the key
+    /// then logs in.
+    /// </summary>
+    [TestMethod]
+    public async Task An_installed_public_key_logs_in()
+    {
+        RequireFixture();
+        Assert.AreEqual("ssh-ed25519 AAAAC3Nz me@pc", PublicKeyInstall.Clean("ssh-ed25519 AAAAC3Nz me@pc\n"));
+        Assert.AreEqual("ssh-ed25519 AAAAC3Nz mepcrm-rf", PublicKeyInstall.Clean("ssh-ed25519 AAAAC3Nz me'pc;$(rm -rf)"), "a comment keeps no shell character");
+        Assert.AreEqual("ssh-rsa AAAAB3Nz", PublicKeyInstall.Clean("ssh-rsa AAAAB3Nz"));
+        Assert.IsNull(PublicKeyInstall.Clean("not a key"));
+        Assert.IsNull(PublicKeyInstall.Clean("ssh-ed25519 AAAA;rm"));
+
+        string folder = Path.Combine(Path.GetTempPath(), "installkey-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        string key = Path.Combine(folder, "id_ed25519");
+        string line = PublicKeyInstall.Clean(KeyMaker.Write(key, null, "install@test"))!;
+        const string Home = "/home/sshtestnosftp";
+        string before = (await FixtureHost.RunBashAsync($"sudo -n test -e {Home}/.ssh && echo there || echo none")).Trim();
+        if (before == "there")
+        {
+            await FixtureHost.RunBashAsync($"sudo -n rm -rf {Home}/.ssh.fkshh-backup && sudo -n cp -a {Home}/.ssh {Home}/.ssh.fkshh-backup");
+        }
+
+        try
+        {
+            // A file whose last line has no line break.
+            await FixtureHost.RunBashAsync(
+                $"sudo -n rm -rf {Home}/.ssh && sudo -n -u sshtestnosftp sh -c 'mkdir -m 700 {Home}/.ssh && printf %s \"ssh-ed25519 AAAAexisting old\" > {Home}/.ssh/authorized_keys && chmod 600 {Home}/.ssh/authorized_keys'");
+            (Session session, _) = await OpenShellAsync(ModernPort, PasswordAuth(), user: "sshtestnosftp");
+            await using (session)
+            {
+                Assert.IsTrue(session.InstallPublicKey(line, out string? refusal), refusal);
+                Assert.IsFalse(session.InstallPublicKey(line, out refusal), $"a second install finds it: {refusal}");
+            }
+
+            string file = await FixtureHost.RunBashAsync($"sudo -n cat {Home}/.ssh/authorized_keys");
+            Assert.AreEqual($"ssh-ed25519 AAAAexisting old\n{line}\n", file.Replace("\r", string.Empty, StringComparison.Ordinal), "the old last line stays whole and the key is added once");
+
+            (Session byKey, _) = await OpenShellAsync(ModernPort, new AuthRequest { Kind = AuthKind.Key, KeyPath = key }, user: "sshtestnosftp");
+            await using (byKey)
+            {
+                Assert.IsTrue(byKey.IsConnected, "the installed key logs in");
+            }
+
+            // No ~/.ssh at all: made 700, the file 600.
+            await FixtureHost.RunBashAsync($"sudo -n rm -rf {Home}/.ssh");
+            (Session fresh, _) = await OpenShellAsync(ModernPort, PasswordAuth(), user: "sshtestnosftp");
+            await using (fresh)
+            {
+                Assert.IsTrue(fresh.InstallPublicKey(line, out string? refusal), refusal);
+            }
+
+            Assert.AreEqual("700 600", (await FixtureHost.RunBashAsync($"sudo -n stat -c %a {Home}/.ssh {Home}/.ssh/authorized_keys | tr '\\n' ' '")).Trim(), "OpenSSH's own modes");
+        }
+        finally
+        {
+            await FixtureHost.RunBashAsync(before == "there"
+                ? $"sudo -n rm -rf {Home}/.ssh && sudo -n mv {Home}/.ssh.fkshh-backup {Home}/.ssh"
+                : $"sudo -n rm -rf {Home}/.ssh");
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    /// <summary>
     /// A person answering the host-key question takes longer than the
     /// connection's timeout (the app's 10 s, here 3 s): the answer must still
     /// count (the user, 2026-12-02: the question "timed out almost instantly").

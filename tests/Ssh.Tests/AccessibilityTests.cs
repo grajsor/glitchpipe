@@ -72,6 +72,8 @@ public sealed class AccessibilityTests
             ("SettingsPage.xaml", "SettingsMessage"),
             ("ImportSheet.xaml", "ImportMessage"),
             ("ExportSheet.xaml", "ExportMessage"),
+            ("NewKeyPage.xaml", "NewKeyMessage"),
+            ("InstallKeyPage.xaml", "InstallKeyMessage"),
         ];
         foreach ((string file, string id) in lines)
         {

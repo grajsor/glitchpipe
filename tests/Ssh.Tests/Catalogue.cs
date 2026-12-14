@@ -80,6 +80,14 @@ public sealed class Catalogue
             await Task.Delay(300);
             Shot(app, "01-new-form");
 
+            // New key…, a page of the dialog (PLAN.md 2.3); Escape goes back without making one.
+            app.SelectCombo("KeyPathField", "New key…");
+            await AppDriver.WaitAsync(() => app.Find("NewKeyName") is not null, TimeSpan.FromSeconds(5), "the new key box");
+            await Task.Delay(300);
+            Shot(app, "19-new-key");
+            await app.EscapeAsync();
+            await AppDriver.WaitAsync(() => app.Find("NewKeyName") is null, TimeSpan.FromSeconds(5), "the form back");
+
             app.Invoke("AdvancedButton");
             await AppDriver.WaitAsync(() => app.Find("JumpCombo") is not null, TimeSpan.FromSeconds(5), "the advanced options");
             await TwoShotsAsync(app, "02-new-advanced");

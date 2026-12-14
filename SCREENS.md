@@ -456,6 +456,21 @@ Catalogue: `01-new-form.png`, `02-new-advanced-a/b.png`, `03-ssh-edit-a/b.png`,
   `Save & Connect`, `Cancel`; then the message line, 13 px, `Bad` for an error
   and `Warn` for a question. `Connect` is always in view at 900 × 520.
 
+### 7.3a New key… and Install Public Key…
+
+Catalogue: `19-new-key.png`. PLAN.md 2.3.
+
+- The key list (the form's `key`, the install box's `key`) ends with
+  `New key…` under a 1 px `Line` rule, in `Acc` (`KeyListItem` in Theme.xaml).
+- `new key` is a page of the dialog it was opened from (title
+  `new key · <form title>`): `name`, `passphrase`, `again` on the form's
+  144 + 500 grid, the message line above them (`Bad`), `Make key` (wider) and
+  `Cancel` at the right. Escape goes back.
+- `install public key · <tab>` is a dialog over the window: the message line
+  (`Dim` while it explains, `Ok` after an install, `Bad` for a refusal), `key`,
+  then `Install` and `Cancel`; after an install `Use key for <name>` (when it
+  applies) and `Close`.
+
 ### 7.4 The forwards list in the form and the one editor
 
 Catalogue: `15-form-forwards.png`, `16-forwards-editor.png`.
