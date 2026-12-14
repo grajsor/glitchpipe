@@ -13,6 +13,7 @@
 # The VM side is ci/vm-focus.ps1 (C:\Users\test\focus.ps1, task shh-focus),
 # the same one ci\focus.ps1 starts from the development machine.
 set -eu
+. "$(dirname "$0")/infra.sh"
 
 VM=build-vm
 REPO_DIR='C:\Users\test\repos\shh'

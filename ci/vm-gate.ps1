@@ -11,12 +11,15 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'infra.ps1')
+$fixtureUser = Get-InfraValue 'FIXTURE_USER'
+$fixtureHost = Get-InfraValue 'FIXTURE_HOST'
 $repo = Split-Path $PSScriptRoot
 Set-Location $repo
 $artifacts = Join-Path $repo 'artifacts'
 $log = Join-Path $artifacts 'gate.log'
 
-$env:SSH_FIXTURE_REMOTE = 'root@FIXTURE_HOST'
+$env:SSH_FIXTURE_REMOTE = "$fixtureUser@$fixtureHost"
 $env:SSH_TRX = '1'
 $env:SSH_KEY_TRACE_DIR = Join-Path $artifacts 'key-traces'
 New-Item -ItemType Directory -Force $env:SSH_KEY_TRACE_DIR | Out-Null

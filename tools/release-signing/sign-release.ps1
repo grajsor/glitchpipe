@@ -5,7 +5,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)][string]$Tag,
-    [string]$Folder = 'C:\utils\signing-keys',
+    [string]$Folder,
     [System.Security.SecureString]$Passphrase,
     [string]$File,
     [switch]$NoUpload
@@ -14,9 +14,13 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $ProgressPreference = 'SilentlyContinue'
+. (Join-Path (Split-Path (Split-Path $PSScriptRoot)) 'ci\infra.ps1')
+if (-not $Folder) {
+    $Folder = Split-Path -Parent (Get-InfraFile)
+}
 
 $ApiBase = 'https://scm.safehex.se/api/v1/repos/bmr/shh'
-$TokenFile = 'TOKEN_FILE'
+$TokenFile = ''
 
 if ($Tag -notmatch '^\d{6}\.\d+$') {
     Write-Error "bad tag '$Tag': YYMMDD.N"
@@ -179,6 +183,7 @@ if ($NoUpload) {
     exit 0
 }
 
+$TokenFile = Get-InfraValue 'TOKEN_FILE'
 $token = Read-Token
 $release = Get-Release $token
 $existing = @($release.assets) | Where-Object { $_.name -like '*.sig' } | Select-Object -First 1

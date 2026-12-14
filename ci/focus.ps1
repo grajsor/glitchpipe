@@ -22,6 +22,11 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'infra.ps1')
+$fixtureUser = Get-InfraValue 'FIXTURE_USER'
+$fixtureHost = Get-InfraValue 'FIXTURE_HOST'
+$buildVmUser = Get-InfraValue 'BUILD_VM_USER'
+$buildVmHost = Get-InfraValue 'BUILD_VM_HOST'
 $repo = Split-Path $PSScriptRoot
 $vm = Join-Path $PSScriptRoot 'vm.ps1'
 
@@ -45,9 +50,10 @@ if ($Install) {
     $key = Join-Path $fixture 'id_ed25519'
     $known = Join-Path $fixture 'known_hosts'
     $sshArgs = @('-i', $key, '-o', 'IdentitiesOnly=yes', '-o', "UserKnownHostsFile=$known", '-o', 'BatchMode=yes')
-    & scp.exe @sshArgs (Join-Path $PSScriptRoot 'vm-focus.ps1') 'root@FIXTURE_HOST:/tmp/shh-focus.ps1'
+    & scp.exe @sshArgs (Join-Path $PSScriptRoot 'vm-focus.ps1') "$fixtureUser@${fixtureHost}:/tmp/shh-focus.ps1"
     if ($LASTEXITCODE -ne 0) { throw "copying vm-focus.ps1 to the container failed ($LASTEXITCODE)" }
-    & ssh.exe @sshArgs root@FIXTURE_HOST 'chmod 644 /tmp/shh-focus.ps1; u=$(stat -c %U /var/lib/forgejo-runner); sudo -u $u -H scp -q /tmp/shh-focus.ps1 build-vm:C:/Users/test/focus.ps1; rc=$?; rm -f /tmp/shh-focus.ps1; exit $rc'
+    $vmTarget = "$buildVmUser@${buildVmHost}:C:/Users/test/focus.ps1"
+    & ssh.exe @sshArgs "$fixtureUser@$fixtureHost" "chmod 644 /tmp/shh-focus.ps1; u=`$(stat -c %U /var/lib/forgejo-runner); sudo -u `$u -H scp -q /tmp/shh-focus.ps1 $vmTarget; rc=`$?; rm -f /tmp/shh-focus.ps1; exit `$rc"
     if ($LASTEXITCODE -ne 0) { throw "copying vm-focus.ps1 to the VM failed ($LASTEXITCODE)" }
     Invoke-Vm @"
 if (-not (Get-ScheduledTask -TaskName shh-focus -ErrorAction SilentlyContinue)) {

@@ -12,6 +12,7 @@
 #
 # The VM side is ci/vm-bootstrap.ps1 (C:\Users\test\gate.ps1) and ci/vm-gate.ps1.
 set -eu
+. "$(dirname "$0")/infra.sh"
 
 VM=build-vm
 REPO_DIR='C:\Users\test\repos\shh'

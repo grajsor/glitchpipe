@@ -1,8 +1,8 @@
 #!/bin/sh
-# install.sh - the Forgejo runner on the CI container (FIXTURE_HOST), as root.
+# install.sh - the Forgejo runner on the CI container (the CI box), as root.
 # Idempotent: run it again after changing anything in ci/runner/.
 #
-#   scp -r ci/runner root@FIXTURE_HOST:/root/shh-ci && ssh root@FIXTURE_HOST sh /root/shh-ci/install.sh
+#   scp -r ci/runner root@<the CI box>:/root/shh-ci && ssh root@<the CI box> sh /root/shh-ci/install.sh
 #
 # The runner is only an SSH gateway to the build VM: jobs run as the
 # unprivileged user "runner" on this container (host executor, label
@@ -22,6 +22,7 @@ HOME_DIR=/var/lib/forgejo-runner
 ETC=/etc/forgejo-runner
 LIB=/usr/local/lib/shh-ci
 HERE=$(cd "$(dirname "$0")" && pwd)
+. "$HERE/infra.sh"
 
 apt-get update -q >/dev/null
 apt-get install -y -q git curl jq openssh-client nodejs >/dev/null
@@ -52,10 +53,10 @@ fi
 if [ ! -f "$HOME_DIR/.ssh/pi_trigger" ]; then
     su runner -c "ssh-keygen -q -t ed25519 -N '' -C 'shh-ci-pi-trigger' -f $HOME_DIR/.ssh/pi_trigger"
 fi
-cat > "$HOME_DIR/.ssh/config" <<'EOF'
+cat > "$HOME_DIR/.ssh/config" <<EOF
 Host signer
-    HostName SIGNER_HOST
-    User gltrigger
+    HostName $SIGNER_HOST
+    User $SIGNER_TRIGGER_USER
     IdentityFile ~/.ssh/pi_trigger
     IdentitiesOnly yes
     BatchMode yes
@@ -63,8 +64,8 @@ Host signer
     ConnectTimeout 10
 
 Host build-vm
-    HostName BUILD_VM_HOST
-    User test
+    HostName $BUILD_VM_HOST
+    User $BUILD_VM_USER
     IdentityFile ~/.ssh/id_ed25519
     IdentitiesOnly yes
     BatchMode yes
@@ -72,7 +73,10 @@ Host build-vm
     ConnectTimeout 15
     ServerAliveInterval 30
 EOF
-cat "$HERE/vm_known_hosts" "$HERE/pi_known_hosts" > "$HOME_DIR/.ssh/known_hosts"
+{
+    printf '%s %s\n' "$BUILD_VM_HOST" "$BUILD_VM_HOSTKEY"
+    printf '%s %s\n' "$SIGNER_HOST" "$SIGNER_HOSTKEY"
+} > "$HOME_DIR/.ssh/known_hosts"
 chown runner:runner "$HOME_DIR/.ssh/known_hosts"
 chmod 644 "$HOME_DIR/.ssh/known_hosts"
 chown runner:runner "$HOME_DIR/.ssh/config"
@@ -81,7 +85,7 @@ chmod 600 "$HOME_DIR/.ssh/config"
 # The job's steps run this copy, not one from the repository, so a branch's
 # workflow file cannot change what the gateway does.
 install -d -m 755 "$LIB"
-for script in gate.sh focus.sh follow.sh; do
+for script in gate.sh focus.sh follow.sh infra.sh; do
     if [ -f "$HERE/$script" ]; then
         install -m 755 "$HERE/$script" "$LIB/$script"
     fi
