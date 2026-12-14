@@ -39,6 +39,57 @@ public sealed class UpdateTests
         }
     }
 
+    [TestMethod]
+    public void Only_a_newer_signed_release_is_offered()
+    {
+        static string Latest(string tag, bool withSignature)
+        {
+            var assets = new List<string>
+            {
+                $$"""{"name":"Ssh.App-{{tag}}.exe","browser_download_url":"https://example.test/{{tag}}/Ssh.App-{{tag}}.exe"}""",
+            };
+            if (withSignature)
+            {
+                assets.Add($$"""{"name":"Ssh.App-{{tag}}.exe.sig","browser_download_url":"https://example.test/{{tag}}/Ssh.App-{{tag}}.exe.sig"}""");
+            }
+
+            return $$"""{"tag_name":"{{tag}}","html_url":"https://example.test/{{tag}}/release","assets":[{{string.Join(",", assets)}}]}""";
+        }
+
+        UpdateOffer offered = UpdateCheck.Choose(Latest("261299.1", withSignature: true), "261213.2");
+        Assert.AreEqual("261299.1", offered.Tag, "a newer signed release is offered");
+        Assert.AreEqual("https://example.test/261299.1/Ssh.App-261299.1.exe", offered.ExeUrl, "the exe asset URL");
+        Assert.AreEqual("https://example.test/261299.1/Ssh.App-261299.1.exe.sig", offered.SigUrl, "the signature asset URL");
+        Assert.AreEqual("https://example.test/261299.1/release", offered.PageUrl, "the release page URL");
+
+        UpdateOffer same = UpdateCheck.Choose(Latest("261299.1", withSignature: true), "261299.1");
+        Assert.IsNull(same.Tag, "the same release is not offered");
+        Assert.AreEqual("up to date", same.Reason, "the same release is up to date");
+
+        UpdateOffer older = UpdateCheck.Choose(Latest("261299.1", withSignature: true), "261299.2");
+        Assert.IsNull(older.Tag, "an older release is not offered");
+        Assert.AreEqual("up to date", older.Reason, "an older release is up to date");
+
+        UpdateOffer next = UpdateCheck.Choose(Latest("261299.10", withSignature: true), "261299.9");
+        Assert.AreEqual("261299.10", next.Tag, "10 is newer than 9");
+
+        UpdateOffer unsigned = UpdateCheck.Choose(Latest("261299.1", withSignature: false), "261213.2");
+        Assert.IsNull(unsigned.Tag, "an unsigned release is not offered");
+        Assert.AreEqual("261299.1 is not signed", unsigned.Reason, "an unsigned release says so");
+
+        UpdateOffer versioned = UpdateCheck.Choose(Latest("v1.2", withSignature: true), "261213.2");
+        Assert.IsNull(versioned.Tag, "v1.2 is not offered");
+        Assert.AreEqual("no release", versioned.Reason, "a non-YYMMDD.N tag is no release");
+
+        UpdateOffer nightly = UpdateCheck.Choose(Latest("nightly", withSignature: true), "261213.2");
+        Assert.IsNull(nightly.Tag, "nightly is not offered");
+        Assert.AreEqual("no release", nightly.Reason, "nightly is no release");
+
+        UpdateOffer empty = UpdateCheck.Choose("{}", "261213.2");
+        Assert.IsNull(empty.Tag, "an empty object is not offered");
+        Assert.AreEqual("no release", empty.Reason, "an empty object is no release");
+    }
+
     /// <summary>Runs one tools/release-signing script; -Passphrase is a SecureString.</summary>
     private static int RunScript(string script, string folder, string? passphrase = null, params string[] arguments)
     {

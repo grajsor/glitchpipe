@@ -212,6 +212,9 @@ public sealed record AppSettings
     /// <summary>Reopen the tabs recorded in tabs.json at startup (PLAN.md 3.6); off by default.</summary>
     public bool ReopenTabs { get; init; }
 
+    /// <summary>Check for a newer signed release once a day (PLAN.md Updates); on by default.</summary>
+    public bool CheckForUpdates { get; init; } = true;
+
     /// <summary>
     /// The commands whose key was changed on the Keyboard page, name → key
     /// (PLAN.md 5); empty means every default. A wrong-typed value reads as
