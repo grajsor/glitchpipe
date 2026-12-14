@@ -11390,9 +11390,13 @@ public sealed partial class AcceptanceTests
     /// Posts a drag until the expected pill order appears. WPF sometimes drops
     /// mouse messages posted to a window (for instance while the desktop is
     /// locked, or the real pointer is elsewhere); retrying the same gesture
-    /// separates that from a broken drag. Three losses fail the test.
+    /// separates that from a broken drag. Three losses skip the test, unless
+    /// <paramref name="inputReaches"/>: an earlier drag in the same test landed,
+    /// so posted input reaches this window and a drag that moves nothing is the
+    /// app's (2026-12-14: a drag past the first pill dropped onto nothing, and
+    /// the skip hid it for three days).
     /// </summary>
-    private async Task DragPillUntilAsync(AppDriver app, int index, double dx, string[] expected, string what)
+    private async Task DragPillUntilAsync(AppDriver app, int index, double dx, string[] expected, string what, bool inputReaches = false)
     {
         string[] before = app.PillNames();
         for (int attempt = 1; attempt <= 3; attempt++)
@@ -11413,6 +11417,11 @@ public sealed partial class AcceptanceTests
             }
 
             Note($"{what}: the posted drag did not reach the app (attempt {attempt} of 3)");
+        }
+
+        if (inputReaches)
+        {
+            Assert.Fail($"{what}: three drags moved nothing, though an earlier drag in this test landed; pills [{string.Join(" | ", app.PillNames())}]");
         }
 
         AssertPostedMouseLanded(false, $"{what}: three posted drags; pills [{string.Join(" | ", app.PillNames())}]");
@@ -11556,7 +11565,8 @@ public sealed partial class AcceptanceTests
                 1,
                 -(((moving.X + (moving.Width / 2)) - front.X) + 50),
                 TabOrderAfterClosing,
-                "the dragged pill to land first");
+                "the dragged pill to land first",
+                inputReaches: true);
             string[] final = app.PillNames();
             CollectionAssert.AreEqual(TabOrderAfterClosing, final, $"after the drag back to the front: [{string.Join(" | ", final)}]");
 

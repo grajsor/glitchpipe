@@ -20,6 +20,9 @@ public interface ITabDragSink
 
     /// <summary>The gesture ended without a drop.</summary>
     void Cancel();
+
+    /// <summary>Whether <paramref name="screenPoint"/> is over a strip other than <paramref name="strip"/> (the title bar's segments sit side by side).</summary>
+    bool OverAnotherStrip(ItemsControl strip, Point screenPoint);
 }
 
 /// <summary>
@@ -196,8 +199,12 @@ public sealed class TabStripDrag
 
     /// <summary>
     /// True when the pointer is more than the strip's height above or below it,
-    /// or that far past either end of the part of the strip on screen: the
-    /// strips of the title bar's groups sit side by side (PLAN.md 7).
+    /// or that far past either end of the part of the strip on screen and over
+    /// another group's strip: the strips of the title bar's groups sit side by
+    /// side (PLAN.md 7). Past an end over anything else (the app's icon, the
+    /// title bar's free room) it is still a reorder, and the pill stops at that
+    /// end: a drag past the first pill lands first (2026-12-14: it became a
+    /// drop onto nothing, since the strip is only as wide as its pills).
     /// </summary>
     private bool LeavesTheStrip(MouseEventArgs e)
     {
@@ -210,7 +217,12 @@ public sealed class TabStripDrag
 
         FrameworkElement shown = _viewport ??= FindViewport(_strip);
         Point along = e.GetPosition(shown);
-        return along.X < -slack || along.X > shown.ActualWidth + slack;
+        if (along.X >= -slack && along.X <= shown.ActualWidth + slack)
+        {
+            return false;
+        }
+
+        return _sink is not null && _sink.OverAnotherStrip(_strip, _strip.PointToScreen(at));
     }
 
     private FrameworkElement? _viewport;
