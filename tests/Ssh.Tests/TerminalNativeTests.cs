@@ -209,9 +209,15 @@ public sealed class TerminalNativeTests
         WaitUntil(() => host.Invoke(() => host.Control.Columns) > 0);
         host.Invoke(() => TerminalNative.SetKeywords(host.Control, "F9F1A5\tr\t\\d+% used"));
         WaitUntil(() => host.Invoke(() => TerminalNative.KeywordSpans(host.Control)) == "0,8,16,F9F1A5;");
+        int found = host.Invoke(() => TerminalNative.KeywordScans(host.Control, regex: true));
         host.Output("\u001b[1;9Hxx");   // overwrite "91" in place
-        WaitUntil(() => host.Invoke(() => TerminalNative.KeywordScans(host.Control, regex: true)) >= 2);
-        Assert.AreEqual("", host.Invoke(() => TerminalNative.KeywordSpans(host.Control)), "the old hit is gone and the new text does not match");
+        // At once, before the rescan (its timer waits 100 ms): the kept hit's
+        // cells no longer hold its text, so it is not drawn.
+        string atOnce = host.Invoke(() => TerminalNative.KeywordSpans(host.Control));
+        Assert.AreEqual(found, host.Invoke(() => TerminalNative.KeywordScans(host.Control, regex: true)), "read before the rescan");
+        Assert.AreEqual("", atOnce, "the old hit goes as soon as its cells change");
+        WaitUntil(() => host.Invoke(() => TerminalNative.KeywordScans(host.Control, regex: true)) > found);
+        Assert.AreEqual("", host.Invoke(() => TerminalNative.KeywordSpans(host.Control)), "the rescan finds nothing in the new text");
     }
 
     [TestMethod]
