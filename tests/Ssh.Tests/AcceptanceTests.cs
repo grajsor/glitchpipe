@@ -8643,9 +8643,13 @@ public sealed partial class AcceptanceTests
         await using (AppDriver app = await StartAsync())
         {
             await AppDriver.WaitAsync(
-                () => app.Pills().Length == 4 && app.GroupPills(1).Length == 1,
+                () => app.Pills().Length == 4 &&
+                    app.GroupPills(0).Length == 3 &&
+                    app.GroupPills(1).Length == 1 &&
+                    app.GroupPills(0)[2].Current.Name == "a tab" &&
+                    app.GroupPills(1)[0].Current.Name == "c tab",
                 Short,
-                "the four tabs came back, c in its own group");
+                "the four tabs came back, c in its own group, the duplicate titled a tab");
             Assert.AreEqual(4, app.Pills().Length, "every terminal tab came back");
             Assert.AreEqual("b tab,a tab,a tab", string.Join(',', app.GroupPills(0).Select(pill => pill.Current.Name)), "the first group's tabs, in order");
             Assert.AreEqual("c tab", string.Join(',', app.GroupPills(1).Select(pill => pill.Current.Name)), "c came back in its group");
