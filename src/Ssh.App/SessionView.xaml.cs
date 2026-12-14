@@ -2812,6 +2812,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             _ = TerminalNative.SetSnapOnInput(_terminal, AppSettings.Current.ScrollToBottomOnInput);
         }
 
+        if (_terminal is not null && KeywordHighlight.Spec(before) != KeywordHighlight.Spec(after))
+        {
+            TerminalNative.SetKeywords(_terminal, KeywordHighlight.Spec(after));
+        }
+
         _bridge.ServerSetsClipboard = AppSettings.Current.ServerSetsClipboard;
         if (AppSettings.Current.ServerSetsClipboard && _clipboardBlocked)
         {
@@ -6072,6 +6077,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         TerminalNative.SetUrlDetection(terminal, true);
+        TerminalNative.SetKeywords(terminal, KeywordHighlight.Spec(AppSettings.Current));
 
         _terminalHost = FindHwndHost(terminal);
         _terminalHwnd = _terminalHost?.Handle ?? IntPtr.Zero;

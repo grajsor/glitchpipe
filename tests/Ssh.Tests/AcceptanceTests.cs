@@ -812,6 +812,37 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task Keywords_are_coloured_in_the_output()
+    {
+        File.WriteAllText(
+            Path.Combine(_directory, "settings.json"),
+            JsonSerializer.Serialize(new
+            {
+                highlightKeywords = true,
+                colorScheme = "campbell",
+                highlightRed = "error",
+                highlightYellow = string.Empty,
+                highlightGreen = string.Empty,
+                highlightCyan = string.Empty,
+            }));
+        await using AppDriver app = await StartAsync();
+        _ = await app.ConnectAsync(Modern, password: Password);
+        Term page = await app.ActiveTerminalAsync();
+        await page.RunAsync("printf 'build ERROR here errors\\n'; echo kw-$((2+2))");
+        await page.WaitForAsync("kw-4");
+        TerminalPixels shot = await PixelsAsync(
+            () => page.CaptureAsync("build ERROR here errors", 0, 0).GetAwaiter().GetResult(),
+            s => Enumerable.Range(6, 5).SelectMany(c => s.CellPixels(c, 0)).Contains("#E74856"),
+            "ERROR is red");
+        Assert.IsTrue(
+            Enumerable.Range(6, 5).SelectMany(c => shot.CellPixels(c, 0)).Contains("#E74856"),
+            "ERROR is red");
+        Assert.IsFalse(
+            Enumerable.Range(17, 6).SelectMany(c => shot.CellPixels(c, 0)).Contains("#E74856"),
+            "errors is not");
+    }
+
+    [TestMethod]
     public async Task The_cursor_follows_its_setting()
     {
         (AppDriver app, Term page) = await ConnectedAsync();
