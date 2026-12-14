@@ -14904,20 +14904,14 @@ public sealed partial class AcceptanceTests
     /// Install Public Key… (PLAN.md 2.3): from a password session's tab menu, a
     /// key made in the box goes into the server's authorized_keys, Use key
     /// switches the saved session to it, and the session then logs in with the
-    /// key. On a fixture user no other test gives keys; its ~/.ssh is put back.
+    /// key. On the fixture user kept for it (sshtestkeys), whose ~/.ssh it removes.
     /// </summary>
     [TestMethod]
     public async Task Install_public_key_switches_a_password_session_to_its_key()
     {
         string keyDir = Path.Combine(_directory, "keys");
         Directory.CreateDirectory(keyDir);
-        const string Home = "/home/sshtestnosftp";
-        string before = (await FixtureHost.RunBashAsync($"sudo -n test -e {Home}/.ssh && echo there || echo none")).Trim();
-        if (before == "there")
-        {
-            await FixtureHost.RunBashAsync($"sudo -n rm -rf {Home}/.ssh.fkshh-backup && sudo -n cp -a {Home}/.ssh {Home}/.ssh.fkshh-backup");
-        }
-
+        const string Home = "/home/sshtestkeys";
         try
         {
             await FixtureHost.RunBashAsync($"sudo -n rm -rf {Home}/.ssh");
@@ -14927,10 +14921,10 @@ public sealed partial class AcceptanceTests
                 folders = Array.Empty<string>(),
                 sessions = new object[]
                 {
-                    new { name = "inst", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtestnosftp", auth = "password", keyPath = "" },
+                    new { name = "inst", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtestkeys", auth = "password", keyPath = "" },
                 },
             }));
-            AppDriver.SavePasswordFor(_directory, $"sshtestnosftp@{FixtureHost.Address}:2222", Password);
+            AppDriver.SavePasswordFor(_directory, $"sshtestkeys@{FixtureHost.Address}:2222", Password);
             await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_KEY_DIR"] = keyDir });
             await app.OpenSavedAsync("inst");
             await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the password session");
@@ -14951,7 +14945,7 @@ public sealed partial class AcceptanceTests
 
             app.Invoke("InstallKeyInstall");
             await AppDriver.WaitAsync(
-                () => app.Text("InstallKeyMessage") == $"added to sshtestnosftp@{FixtureHost.Address}'s authorized_keys",
+                () => app.Text("InstallKeyMessage") == $"added to sshtestkeys@{FixtureHost.Address}'s authorized_keys",
                 TimeSpan.FromSeconds(15),
                 "the key added");
             Assert.AreEqual("Use key for inst", app.Get("InstallKeyUse").Current.Name, "a saved password session may switch");
@@ -14965,7 +14959,7 @@ public sealed partial class AcceptanceTests
             }
 
             // Its password, now unused, is forgotten: the key alone connects.
-            Assert.IsNull(app.SavedPassword($"sshtestnosftp@{FixtureHost.Address}:2222"), "the unused password is forgotten");
+            Assert.IsNull(app.SavedPassword($"sshtestkeys@{FixtureHost.Address}:2222"), "the unused password is forgotten");
             await app.ClosePillAsync(0);
             Assert.AreEqual("close inst?", await app.WaitConfirmAsync());
             app.ConfirmYes();
@@ -14975,9 +14969,7 @@ public sealed partial class AcceptanceTests
         }
         finally
         {
-            await FixtureHost.RunBashAsync(before == "there"
-                ? $"sudo -n rm -rf {Home}/.ssh && sudo -n mv {Home}/.ssh.fkshh-backup {Home}/.ssh"
-                : $"sudo -n rm -rf {Home}/.ssh");
+            await FixtureHost.RunBashAsync($"sudo -n rm -rf {Home}/.ssh");
         }
     }
 

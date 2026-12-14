@@ -85,6 +85,14 @@ GA_FILE=/home/sshtest2fa/.google_authenticator
 sudo install -o sshtest2fa -g sshtest2fa -m 400 "$OUT/google_authenticator" "$GA_FILE"
 rm -f "$OUT/google_authenticator"
 
+# The user Install Public Key… tests give keys to (PLAN.md 2.3): its ~/.ssh is
+# theirs to make and remove, so no other user's keys are touched.
+if ! id sshtestkeys >/dev/null 2>&1; then
+  say "creating user sshtestkeys"
+  sudo useradd -m -s /bin/bash sshtestkeys
+fi
+printf 'sshtestkeys:%s\n' "$PASS" | sudo chpasswd
+
 # The user whose SFTP never answers (vetting E-7): the subsystem request runs a
 # program that writes text as an SFTP start-up would and then stops.
 if ! id sshtestnosftp >/dev/null 2>&1; then
