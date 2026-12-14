@@ -232,6 +232,7 @@ public sealed class Catalogue
             // a signed release by the acceptance test's loopback releases API.
             string updateDirectory = Path.Combine(directory, "update");
             Directory.CreateDirectory(updateDirectory);
+            File.WriteAllText(Path.Combine(updateDirectory, "sessions.json"), SessionsJson());
             byte[] offered = File.ReadAllBytes(exe);
             using var key = System.Security.Cryptography.ECDsa.Create(System.Security.Cryptography.ECCurve.NamedCurves.nistP256);
             string signature = Convert.ToBase64String(key.SignData(
@@ -250,13 +251,15 @@ public sealed class Catalogue
                         ["SSH_UPDATE_KEY"] = Convert.ToBase64String(key.ExportSubjectPublicKeyInfo()),
                         ["SSH_UPDATE_VERSION"] = "261213.2",
                         ["SSH_UPDATE_DELAY_MS"] = "500",
-                    });
+                    },
+                    // A failed tab, as the first app: a start with no tab opens the
+                    // new connection form, which disables the title bar and the pill.
+                    args: ["sshtest@127.0.0.1:1"]);
                 updating.Resize(1100, 900);
-                // A first start opens the new connection form, which disables
-                // the title bar: close it so the pill can be clicked.
-                await AppDriver.WaitAsync(() => updating.IsShown("SaveSessionButton"), TimeSpan.FromSeconds(10), "the first start's form");
-                await updating.EscapeAsync();
-                await AppDriver.WaitAsync(() => !updating.IsShown("SaveSessionButton"), TimeSpan.FromSeconds(5), "the form closed");
+                await AppDriver.WaitAsync(
+                    () => updating.Pills().Length == 1 && updating.IsShown("StatusReconnect"),
+                    TimeSpan.FromSeconds(10),
+                    "the failed tab");
                 await AppDriver.WaitAsync(() => updating.IsShown("UpdatePill"), TimeSpan.FromSeconds(30), "the update pill");
                 await Task.Delay(300);
                 Shot(updating, "20-update-pill");

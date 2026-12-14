@@ -8432,6 +8432,11 @@ public sealed partial class AcceptanceTests
                 ["SSH_UPDATE_DELAY_MS"] = "500",
             };
             await using AppDriver badApp = await AppDriver.StartAsync(badCopy, badDirectory, badEnv, testName: TestContext.TestName);
+            // The startup tab's connect focuses its terminal, which would close a menu opened before it.
+            await AppDriver.WaitAsync(
+                () => badApp.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+                Short,
+                "the startup tab connects");
             (IntPtr menu, _, _) = await TabMenuAsync(badApp);
             AppDriver.Click(await badApp.WaitMenuItemAsync("About", Short));
             await AppDriver.WaitAsync(() => badApp.Find("AboutDialog") is not null, Short, "About opens");
