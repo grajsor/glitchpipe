@@ -544,32 +544,113 @@ public sealed class FileViewer : FrameworkElement, IDisposable
                 }
             }
 
-            // Every character sits in its own cell, as in a terminal: a run
-            // drawn at the font's own advances would drift off the grid the
-            // box and block shapes are on.
-            for (int at = 0; at < text.Length; at++)
-            {
-                char character = text[at];
-                if (character == ' ' || char.IsLowSurrogate(character))
-                {
-                    continue;
-                }
-
-                if (BlockGlyphs.Draws(character))
-                {
-                    DrawCell(character, at, row, cellWidth, cellHeight, dpi, foreground, drawingContext);
-                    continue;
-                }
-
-                string glyph = char.IsHighSurrogate(character) && at + 1 < text.Length && char.IsLowSurrogate(text[at + 1])
-                    ? text.Substring(at, 2)
-                    : character.ToString();
-                drawingContext.DrawText(Glyph(glyph, typeface, size, foreground, dpi), new Point(at * cellWidth, y));
-            }
+            DrawRow(text, row, y, cellWidth, cellHeight, typeface, size, dpi, foreground, drawingContext);
 
             y += cellHeight;
         }
     }
+
+    /// <summary>
+    /// One row. Every character sits in its own cell, as in a terminal: a run
+    /// drawn at the font's own advances would drift off the grid the box and
+    /// block shapes are on. The characters the font has go out as one glyph
+    /// run whose every advance is a cell; one text run per character was
+    /// ~250 ms a page on 100-column rows (the 2026-12-14 slow-test findings,
+    /// E3). Block shapes, characters the font lacks (drawn with a fallback
+    /// font) and surrogate pairs keep their own cell.
+    /// </summary>
+    private void DrawRow(string text, int row, double y, double cellWidth, double cellHeight, Typeface typeface, double size, double dpi, Brush foreground, DrawingContext drawingContext)
+    {
+        GlyphTypeface? glyphs = GlyphsOf(typeface);
+        ushort[]? indices = null;
+        double[]? advances = null;
+        int last = -1;
+        ushort space = 0;
+        if (glyphs is not null)
+        {
+            _ = glyphs.CharacterToGlyphMap.TryGetValue(' ', out space);
+            indices = new ushort[text.Length];
+            advances = new double[text.Length];
+        }
+
+        for (int at = 0; at < text.Length; at++)
+        {
+            char character = text[at];
+            if (indices is not null && advances is not null)
+            {
+                indices[at] = space;
+                advances[at] = cellWidth;
+            }
+
+            if (character == ' ' || char.IsLowSurrogate(character))
+            {
+                continue;
+            }
+
+            if (BlockGlyphs.Draws(character))
+            {
+                DrawCell(character, at, row, cellWidth, cellHeight, dpi, foreground, drawingContext);
+                continue;
+            }
+
+            if (indices is not null && !char.IsHighSurrogate(character) &&
+                glyphs!.CharacterToGlyphMap.TryGetValue(character, out ushort glyph))
+            {
+                indices[at] = glyph;
+                last = at;
+                continue;
+            }
+
+            string single = char.IsHighSurrogate(character) && at + 1 < text.Length && char.IsLowSurrogate(text[at + 1])
+                ? text.Substring(at, 2)
+                : character.ToString();
+            drawingContext.DrawText(Glyph(single, typeface, size, foreground, dpi), new Point(at * cellWidth, y));
+        }
+
+        if (last < 0 || glyphs is null || indices is null || advances is null)
+        {
+            return;
+        }
+
+        // On the baseline a FormattedText of the same font puts its text on,
+        // so the row sits where the one-run-per-character drawing put it.
+        double baseline = Glyph("M", typeface, size, foreground, dpi).Baseline;
+        var run = new GlyphRun(
+            glyphs,
+            0,
+            false,
+            size,
+            (float)dpi,
+            indices[..(last + 1)],
+            // On a whole device pixel, as text drawn per character was: a
+            // baseline between pixels blurred the row.
+            new Point(0, Math.Round((y + baseline) * dpi) / dpi),
+            advances[..(last + 1)],
+            null,
+            null,
+            null,
+            null,
+            null,
+            null);
+        drawingContext.DrawGlyphRun(foreground, run);
+    }
+
+    /// <summary>The font's glyphs for <paramref name="typeface"/>, kept per typeface; null when it has none (a composite font).</summary>
+    private GlyphTypeface? GlyphsOf(Typeface typeface)
+    {
+        // Metrics makes a new Typeface each time: the family names the font.
+        string family = typeface.FontFamily.Source;
+        if (!string.Equals(family, _glyphsTypefaceFor, StringComparison.Ordinal))
+        {
+            _glyphsTypefaceFor = family;
+            _glyphsTypeface = typeface.TryGetGlyphTypeface(out GlyphTypeface found) ? found : null;
+        }
+
+        return _glyphsTypeface;
+    }
+
+    private string? _glyphsTypefaceFor;
+    private GlyphTypeface? _glyphsTypeface;
 
     protected override AutomationPeer OnCreateAutomationPeer() => new ViewerPeer(this);
 

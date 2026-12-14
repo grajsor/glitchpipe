@@ -316,6 +316,7 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
     /// <summary>A change was seen: the worker wakes, and returns here for each further change.</summary>
     private static void Wake(Edit edit)
     {
+        Interlocked.Exchange(ref edit.LastChangeTicks, Environment.TickCount64);
         edit.Dirty = true;
         try
         {
@@ -350,16 +351,22 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
                 return;
             }
 
-            // 500 ms of quiet, so a save that writes twice is one upload.
-            while (true)
+            // 500 ms of quiet after the last change, so a save that writes
+            // twice is one upload. Counted from the change's own time: a save's
+            // second event a moment after the first restarted a whole 500 ms,
+            // about 1 s in all (the 2026-12-14 slow-test findings, E5).
+            while (!edit.Stopped)
             {
-                edit.Dirty = false;
-                await Task.Delay(Quiet).ConfigureAwait(false);
-                if (!edit.Dirty || edit.Stopped)
+                long since = Environment.TickCount64 - Interlocked.Read(ref edit.LastChangeTicks);
+                if (since >= (long)Quiet.TotalMilliseconds)
                 {
                     break;
                 }
+
+                await Task.Delay(TimeSpan.FromMilliseconds((long)Quiet.TotalMilliseconds - since)).ConfigureAwait(false);
             }
+
+            edit.Dirty = false;
 
             // A failed save must not end the watch: the copy stays, and the
             // next save tries again (PLAN.md 7.1).
@@ -575,6 +582,9 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
         public SemaphoreSlim UploadGate { get; } = new(1, 1);
 
         public volatile bool Dirty;
+
+        /// <summary>When the watcher last reported a change (<see cref="Environment.TickCount64"/>).</summary>
+        public long LastChangeTicks;
 
         public volatile bool Stopped;
 

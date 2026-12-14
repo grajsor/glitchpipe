@@ -1122,6 +1122,10 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
                 break;
             case FilesState.Waiting:
+                // The terminal dropped: its next connection is a new chance, so
+                // a refusal from before (a reopen tried while the drop was still
+                // reported as connected) must not hold it back 15 s.
+                _retryAfter = DateTime.MinValue;
                 _editStatus = null;
                 ShowStatus($"connection lost · waiting for {Terminal.TabTitle} to reconnect", "Warn");
                 break;

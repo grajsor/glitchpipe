@@ -942,6 +942,13 @@ reconnecting the jump); cancelling the target's login closes it.
   first attempt decides. When a disconnect ends the tab, it puts its own
   description on the status line and shows the ended tab with `Reconnect` and `Edit Session…`.
   An RDP tab also shows them in a card in the middle of its area. A direct RDP
+  tab whose control has no connection to the port 2 s after the start checks
+  the port then: a refusal, an unreachable network or an unknown host ends the
+  tab at once as `failed`, with the card and status line the control's own end
+  would show (Windows' text for a connection it could not make, reason 516)
+  (the control went on trying a refused port by itself for about 17 s; 2026-12-14);
+  a server that answers is never checked, and a check that times out leaves the
+  end to the control. A direct RDP
   tab that fails to connect checks the port (3 s, as for SSH): the card's first
   line is that check's result (`connection refused by …`, `timed out connecting
   to …`, `network unreachable for …`). Below it is Windows' text, cut after its
@@ -2683,7 +2690,9 @@ nothing was copied` in `Bad`, also while a copy runs.
 
 **A lost connection:** a 500 ms check says `connection lost · waiting for
 <title> to reconnect`, and when the terminal is connected again the files open
-again in the same folders; a refusal is tried again after 15 s. If the terminal
+again in the same folders; a refusal is tried again after 15 s, and at once
+when the terminal has dropped and connected again since (2026-12-14: a refusal
+during the drop made the reconnect wait out the 15 s). If the terminal
 tab is closed or now reaches another server, the file tab says `connection lost
 · open Files (SFTP) from a connected tab` and does not follow it.
 

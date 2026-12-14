@@ -5006,7 +5006,46 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return false;
         }
 
+        if (_rdpJumpName.Length == 0 && session.Proxy.Length == 0)
+        {
+            StartRdpRefusalCheck(view, connectHost, connectPort);
+        }
+
         return true;
+    }
+
+    /// <summary>
+    /// A direct RDP connect whose control has no connection to the port 2 s
+    /// after the start checks the port (3 s): a refusal, an unreachable
+    /// network or an unknown host ends the tab at once with that line, where
+    /// the control retried a refused port by itself for about 17 s (PLAN.md
+    /// 3.13; the 2026-12-14 slow-test findings, E1). A server that answers is
+    /// never checked, so it sees no extra connection; a check that times out
+    /// leaves the end to the control.
+    /// </summary>
+    private async void StartRdpRefusalCheck(RdpView view, string host, int port)
+    {
+        await Task.Delay(TimeSpan.FromSeconds(2)).ConfigureAwait(true);
+        if (_disposed || !ReferenceEquals(_rdpView, view) || _connected)
+        {
+            return;
+        }
+
+        if (await Task.Run(() => LoopbackOwner.HasEstablishedTo(port)).ConfigureAwait(true))
+        {
+            return;
+        }
+
+        string? cause = await Session.ProbeAsync(host, port, TimeSpan.FromSeconds(3), CancellationToken.None).ConfigureAwait(true);
+        if (cause is null || cause.StartsWith("timed out", StringComparison.Ordinal) ||
+            _disposed || !ReferenceEquals(_rdpView, view) || _connected)
+        {
+            return;
+        }
+
+        // The end the control would have reached after its retries: Windows'
+        // text, and the card's cause check puts the refusal on its first line.
+        OnRdpEnded(new RdpEnd(view.CouldNotConnectText(), Failed: true));
     }
 
     private void OnRdpStatus(string text)
