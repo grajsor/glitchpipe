@@ -30,7 +30,8 @@ removed.
   merge, never push `master`.
 - **Machine:** the WSL box, for the whole round. <If real-Windows RDP tests
   run: `SSH_WINRDP_HOST=RDP_VM_HOST`, `SSH_WINRDP_USER=RDP_VM_USER`,
-  `SSH_WINRDP_PASSWORD=RDP_VM_PASSWORD`, `SSH_WINRDP_DOMAIN_USER=RDP_VM_DOMAIN_USER`.>
+  `SSH_WINRDP_PASSWORD=RDP_VM_PASSWORD`, `SSH_WINRDP_DOMAIN_USER=RDP_VM_DOMAIN_USER`
+  from infra.env.>
 - **The desktop is locked.** Use posted messages, UI Automation and the
   attached-thread key state (`AppDriver.HoldModifiersAsync`/`ChordAsync`)
   only. Never SendInput, keybd_event, or the real key or mouse state.
