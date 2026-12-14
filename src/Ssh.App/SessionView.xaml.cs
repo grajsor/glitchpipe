@@ -2179,6 +2179,18 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         await RetryAsync();
     }
 
+    /// <summary>Reconnect All takes this tab (PLAN.md 3.7): a connection's tab that shows Reconnect.</summary>
+    internal bool CanReconnect => !IsLocal && !_connecting && !IsConnected && StatusLinks.Visibility == Visibility.Visible;
+
+    /// <summary>Reconnect All: what this tab's own Reconnect does.</summary>
+    internal void ReconnectFromMenu()
+    {
+        if (CanReconnect)
+        {
+            StatusReconnect_Click(this, new RoutedEventArgs());
+        }
+    }
+
     private void StatusEditSession_Click(object sender, RoutedEventArgs e) => ShowForm();
 
     /// <summary>
