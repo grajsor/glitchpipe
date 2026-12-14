@@ -1112,7 +1112,10 @@ public sealed partial class AcceptanceTests
 
                 // vim: Esc must reach it, or ':wq' would be typed into the file.
                 await page.RunAsync($"rm -f {textPath}; vim -u NONE {textPath}");
-                await page.WaitForAsync("\n~\n");
+                // vim draws its ~ lines before it has finished asking the terminal
+                // its questions; keys typed then can be taken as the answers. Its
+                // "[New File]" message comes once it is ready for typing.
+                await page.WaitForAsync("[New File]");
                 await page.TypeAsync("ihello-vim");
                 await page.EscapeAsync();
                 await page.RunAsync(":wq");
