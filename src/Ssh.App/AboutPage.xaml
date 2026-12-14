@@ -34,7 +34,7 @@
 
         <Grid Grid.Row="1" Margin="0,14,0,0">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="80" />
+                <ColumnDefinition Width="110" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
             <Grid.RowDefinitions>
@@ -46,7 +46,7 @@
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <TextBlock Grid.Row="0" Grid.Column="0" Text="made by"
+            <TextBlock Grid.Row="0" Grid.Column="0" Text="claenx0rd by"
                        Foreground="{StaticResource Dim}" Margin="0,0,0,6" />
             <TextBlock x:Name="AboutMadeBy" Grid.Row="0" Grid.Column="1"
                        Foreground="{StaticResource Fg}" TextWrapping="Wrap" Margin="0,0,0,6"

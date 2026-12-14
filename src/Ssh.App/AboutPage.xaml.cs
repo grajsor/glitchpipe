@@ -17,7 +17,7 @@ public partial class AboutPage : UserControl
     public AboutPage()
     {
         InitializeComponent();
-        AboutMadeBy.Text = "claenx0rd by";
+        AboutMadeBy.Text = "Gryzor / Skid Row";
         AboutVersion.Text = AppVersion.Current();
         AboutBuilt.Text = AppVersion.BuildTime();
         AboutExe.Text = ExeFacts();

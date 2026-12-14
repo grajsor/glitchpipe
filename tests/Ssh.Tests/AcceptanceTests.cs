@@ -5282,7 +5282,7 @@ public sealed partial class AcceptanceTests
         AppDriver.Click(await app.WaitMenuItemAsync("About", Short));
         await AppDriver.WaitAsync(() => app.Find("AboutDialog") is not null, Short, "About opens");
         Assert.IsTrue(app.Window.Current.IsEnabled, "About leaves the main window taking input");
-        Assert.AreEqual("claenx0rd by", app.Text("AboutMadeBy"), "who made it");
+        Assert.AreEqual("Gryzor / Skid Row", app.Text("AboutMadeBy"), "who made it");
         StringAssert.Matches(app.Text("AboutBuilt"), new Regex(@"^\d{4}-\d\d-\d\d \d\d:\d\d$"), "the build's date and time");
         Rect about = app.Get("AboutDialog").Current.BoundingRectangle;
         foreach (string id in new[] { "AboutVersion", "AboutExe", "AboutRuntime", "AboutRunning", "AboutCloseButton" })
