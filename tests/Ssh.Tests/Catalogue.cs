@@ -252,6 +252,11 @@ public sealed class Catalogue
                         ["SSH_UPDATE_DELAY_MS"] = "500",
                     });
                 updating.Resize(1100, 900);
+                // A first start opens the new connection form, which disables
+                // the title bar: close it so the pill can be clicked.
+                await AppDriver.WaitAsync(() => updating.IsShown("SaveSessionButton"), TimeSpan.FromSeconds(10), "the first start's form");
+                await updating.EscapeAsync();
+                await AppDriver.WaitAsync(() => !updating.IsShown("SaveSessionButton"), TimeSpan.FromSeconds(5), "the form closed");
                 await AppDriver.WaitAsync(() => updating.IsShown("UpdatePill"), TimeSpan.FromSeconds(30), "the update pill");
                 await Task.Delay(300);
                 Shot(updating, "20-update-pill");

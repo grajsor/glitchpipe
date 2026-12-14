@@ -8401,6 +8401,10 @@ public sealed partial class AcceptanceTests
                 Assert.IsNotNull(restarted, "a process runs from the copy's path");
             }
 
+            // The restarted window would take focus from the next app's menu: close it first.
+            CloseRestarted(restarted);
+            restarted = null;
+
             // The bad signature: a fresh copy and a .sig over different bytes
             // must leave no pill, and About must say why.
             string badDirectory = Path.Combine(_directory, "bad");
@@ -8478,20 +8482,27 @@ public sealed partial class AcceptanceTests
                 restarted = ProcessFrom(copy);
             }
 
-            if (restarted is not null)
-            {
-                if (!restarted.HasExited)
-                {
-                    restarted.CloseMainWindow();
-                    if (!restarted.WaitForExit(10_000))
-                    {
-                        restarted.Kill(entireProcessTree: true);
-                        restarted.WaitForExit(5_000);
-                    }
-                }
+            CloseRestarted(restarted);
+        }
 
-                restarted.Dispose();
+        static void CloseRestarted(Process? process)
+        {
+            if (process is null)
+            {
+                return;
             }
+
+            if (!process.HasExited)
+            {
+                process.CloseMainWindow();
+                if (!process.WaitForExit(10_000))
+                {
+                    process.Kill(entireProcessTree: true);
+                    process.WaitForExit(5_000);
+                }
+            }
+
+            process.Dispose();
         }
     }
 
