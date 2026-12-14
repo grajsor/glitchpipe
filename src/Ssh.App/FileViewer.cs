@@ -622,7 +622,9 @@ public sealed class FileViewer : FrameworkElement, IDisposable
             size,
             (float)dpi,
             indices[..(last + 1)],
-            new Point(0, y + baseline),
+            // On a whole device pixel, as text drawn per character was: a
+            // baseline between pixels blurred the row.
+            new Point(0, Math.Round((y + baseline) * dpi) / dpi),
             advances[..(last + 1)],
             null,
             null,
