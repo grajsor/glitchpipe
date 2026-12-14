@@ -379,7 +379,10 @@ public sealed partial class LiveTests
         RequireFixture();
         await using var relay = new TcpRelay(ModernPort) { BytesPerSecond = 1024 * 1024 };
         string remote = $"/tmp/shh-files-{Guid.NewGuid():N}";
-        RemoteRun($"mkdir -p '{remote}/source' && for i in $(seq 1 30); do head -c 200000 /dev/zero > {remote}/source/f$i.bin; done");
+        // 15 files of 200 KB each way at 1 MiB/s (30 were about 11 s; the
+        // 2026-12-14 slow-test findings, B). Not smaller files: the relay can
+        // pass a 50 KB burst at once, which would spoil the speed check.
+        RemoteRun($"mkdir -p '{remote}/source' && for i in $(seq 1 15); do head -c 200000 /dev/zero > {remote}/source/f$i.bin; done");
         string here = Path.Combine(_directory, "here");
         Directory.CreateDirectory(here);
         try
@@ -405,7 +408,7 @@ public sealed partial class LiveTests
                         down,
                         [new CopyItem(CopyDirection.ToHere, remote, new FileEntry("source", FileKind.Folder, 0, DateTime.UtcNow, false), here)],
                         TimeSpan.FromSeconds(120));
-                    Assert.AreEqual(30, downReport.Copied, downReport.Summary);
+                    Assert.AreEqual(15, downReport.Copied, downReport.Summary);
                     AssertSpeeds(downReports, download: true, "down");
 
                     RemoteRun($"mkdir -p '{remote}/uploaded'");
@@ -422,7 +425,7 @@ public sealed partial class LiveTests
                         up,
                         [new CopyItem(CopyDirection.ToServer, here, new FileEntry("source", FileKind.Folder, 0, DateTime.UtcNow, false), $"{remote}/uploaded")],
                         TimeSpan.FromSeconds(120));
-                    Assert.AreEqual(30, upReport.Copied, upReport.Summary);
+                    Assert.AreEqual(15, upReport.Copied, upReport.Summary);
                     AssertSpeeds(upReports, download: false, "up");
                 }
             }
@@ -440,7 +443,7 @@ public sealed partial class LiveTests
                 withBytes = [.. reports.Where(p => p.Done > 0)];
             }
 
-            Assert.IsTrue(withBytes.Length >= 30, $"{direction}: {withBytes.Length} reports with bytes");
+            Assert.IsTrue(withBytes.Length >= 15, $"{direction}: {withBytes.Length} reports with bytes, at least one per file");
             foreach (CopyProgress p in withBytes)
             {
                 if (download)
@@ -810,7 +813,10 @@ public sealed partial class LiveTests
                     // A local file that changes while it is sent fails the item
                     // and leaves the server's previous file (vetting F-10).
                     string changing = Path.Combine(_directory, "changing.bin");
-                    File.WriteAllBytes(changing, new byte[4_000_000]);
+                    // 1.5 MB, not 4: the change at 512 KB still falls mid-file, and
+                    // the whole file is sent before it is found (the 2026-12-14
+                    // slow-test findings, B).
+                    File.WriteAllBytes(changing, new byte[1_500_000]);
                     RemoteRun($"printf previous > '{remote}/changing.bin'");
                     var changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                     queue.Progressed += p =>
@@ -823,7 +829,7 @@ public sealed partial class LiveTests
                     var changeFinished = new TaskCompletionSource<CopyReport>(TaskCreationOptions.RunContinuationsAsynchronously);
                     queue.Finished += r => changeFinished.TrySetResult(r);
                     _ = queue.Add(
-                        [new CopyItem(CopyDirection.ToServer, _directory, new FileEntry("changing.bin", FileKind.File, 4_000_000, DateTime.UtcNow, false), remote, Overwrite: true)]);
+                        [new CopyItem(CopyDirection.ToServer, _directory, new FileEntry("changing.bin", FileKind.File, 1_500_000, DateTime.UtcNow, false), remote, Overwrite: true)]);
                     await changed.Task.WaitAsync(TimeSpan.FromSeconds(30));
                     File.SetLastWriteTimeUtc(changing, DateTime.UtcNow.AddMinutes(1));
                     CopyReport changedReport = await changeFinished.Task.WaitAsync(TimeSpan.FromSeconds(120));
@@ -834,7 +840,7 @@ public sealed partial class LiveTests
                     // A new file whose source changes must leave no part either:
                     // there is no previous destination to keep (T67-8).
                     string newLocal = Path.Combine(_directory, "new-changing.bin");
-                    File.WriteAllBytes(newLocal, new byte[4_000_000]);
+                    File.WriteAllBytes(newLocal, new byte[1_500_000]);
                     var newChanged = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                     queue.Progressed += p =>
                     {
@@ -846,7 +852,7 @@ public sealed partial class LiveTests
                     var newFinished = new TaskCompletionSource<CopyReport>(TaskCreationOptions.RunContinuationsAsynchronously);
                     queue.Finished += r => newFinished.TrySetResult(r);
                     _ = queue.Add(
-                        [new CopyItem(CopyDirection.ToServer, _directory, new FileEntry("new-changing.bin", FileKind.File, 4_000_000, DateTime.UtcNow, false), remote)]);
+                        [new CopyItem(CopyDirection.ToServer, _directory, new FileEntry("new-changing.bin", FileKind.File, 1_500_000, DateTime.UtcNow, false), remote)]);
                     await newChanged.Task.WaitAsync(TimeSpan.FromSeconds(30));
                     File.SetLastWriteTimeUtc(newLocal, DateTime.UtcNow.AddMinutes(1));
                     CopyReport newReport = await newFinished.Task.WaitAsync(TimeSpan.FromSeconds(120));

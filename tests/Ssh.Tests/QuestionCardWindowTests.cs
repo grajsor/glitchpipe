@@ -46,7 +46,22 @@ public sealed partial class AcceptanceTests
         // the app it reaches come to the front, and no person makes one.
         await RealInput.ClickAsync(otherWindow, IntPtr.Zero);
         await AppDriver.WaitAsync(() => GetForegroundWindow() == other.Handle, Short, "the other app in front");
-        await Task.Delay(8000); // negative window: the connection, its notice, and anything that would raise it
+
+        // Negative window: the connection, its notice, and anything that would
+        // raise it. Wait for the notice's own window through EnumWindows (no UI
+        // Automation, which could raise the app), then 2 s more, in place of a
+        // fixed 8 s (the 2026-12-14 slow-test findings, B).
+        IntPtr[] before = app.TopLevelWindows();
+        try
+        {
+            await AppDriver.WaitAsync(() => app.TopLevelWindows().Except(before).Any(), TimeSpan.FromSeconds(8), "the notice's window");
+        }
+        catch (TimeoutException)
+        {
+            // No new window in 8 s: the assertions below say what is missing.
+        }
+
+        await Task.Delay(2000);
         Assert.IsTrue(app.IsShown("ConfirmText"), "the clipboard notice");
         StringAssert.Contains(app.Text("ConfirmText"), "clipboard shared with");
         IntPtr card = WindowOf(app.Get("ConfirmText"));

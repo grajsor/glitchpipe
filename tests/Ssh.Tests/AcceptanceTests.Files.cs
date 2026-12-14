@@ -83,12 +83,22 @@ public sealed partial class AcceptanceTests
             await NavigateAsync(app, "RemotePath", folder + "/sub", "back.txt");
 
             await app.ClosePillAsync(0);
-            await AppDriver.WaitAsync(() => app.Pills().Length == 0, Short, "the file tab closes");
+            await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the file tab closes");
             Assert.IsFalse(app.IsShown("ConfirmText"), "the file tab closes without a question");
         }
         finally
         {
-            await page.RunAsync($"rm -rf '{folder}'");
+            // On the fixture's host: the terminal tab is closed by now, and a
+            // command typed into it removed nothing (the 2026-12-14 slow-test
+            // findings, B). A cleanup that fails must not hide the test's failure.
+            try
+            {
+                _ = await FixtureHost.RunBashAsync($"rm -rf '{folder}'");
+            }
+            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
+            {
+                Trace.WriteLine($"cleanup of {folder} failed: {ex.Message}");
+            }
         }
     }
 
@@ -1263,13 +1273,17 @@ public sealed partial class AcceptanceTests
             reopened.ConfirmYes();
             await AppDriver.WaitAsync(() => reopened.HasExited, Short, "Save and Close closes the window");
 
-            await using AppDriver check = await StartAsync();
-            await check.OpenSavedAsync("modern");
-            await AppDriver.WaitAsync(() => check.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the check tab connects");
-            Term checkPage = await check.ActiveTerminalAsync();
-            await checkPage.RunAsync($"test \"$(cat '{remote}/keep.txt')\" = window && printf 'win-sa%s\\n' ved");
-            await checkPage.WaitForAsync("win-saved", TimeSpan.FromSeconds(10)); // the window's Save and Close uploaded the edit
-            await checkPage.RunAsync($"rm -rf '{remote}'");
+            // The window's Save and Close uploaded the edit: read on the fixture's
+            // host, not through a third app start and a login (the 2026-12-14
+            // slow-test findings, B). The finally removes the folder.
+            string saved = string.Empty;
+            var savedWatch = Stopwatch.StartNew();
+            while ((saved = (await FixtureHost.RunBashAsync($"cat '{remote}/keep.txt'")).Trim()) != "window" && savedWatch.Elapsed < TimeSpan.FromSeconds(10))
+            {
+                await AppDriver.PauseAsync(250);
+            }
+
+            Assert.AreEqual("window", saved, "the window's Save and Close uploaded the edit");
         }
         finally
         {
@@ -1327,7 +1341,7 @@ public sealed partial class AcceptanceTests
         Term page = await app.ActiveTerminalAsync();
         string remote = $"/tmp/acc-drag-{Guid.NewGuid():N}";
         string pick = $"{remote}-pick";
-        await page.RunAsync($"mkdir -p '{remote}' && mkdir -p '{remote}/pack' && printf in > '{remote}/pack/in.txt' && printf one > '{remote}/one.txt' && printf two > '{remote}/two.txt' && truncate -s 2000000000 '{remote}/huge.bin'");
+        await page.RunAsync($"mkdir -p '{remote}' && mkdir -p '{remote}/pack' && printf in > '{remote}/pack/in.txt' && printf one > '{remote}/one.txt' && printf two > '{remote}/two.txt' && truncate -s 800000000 '{remote}/huge.bin'");
         await page.RunAsync($"mkdir -p '{pick}' && cd '{pick}' && for f in a b c d e; do printf $f > $f; done; cd");
         AutomationElement? explorer = null;
         try
@@ -1524,14 +1538,15 @@ public sealed partial class AcceptanceTests
             Assert.AreEqual("stop the copy and close files · modern?", app.Text("ConfirmText"));
             app.ConfirmCancel();
             await AppDriver.WaitAsync(() => !app.IsShown("ConfirmText"), Short, "Cancel keeps the drag");
-            await AppDriver.WaitAsync(
-                () => File.Exists(Path.Combine(dragged, "huge.bin")) && new FileInfo(Path.Combine(dragged, "huge.bin")).Length == 2000000000,
-                TimeSpan.FromSeconds(180),
-                "the dragged file arrives whole");
+            // The badge goes when Explorer has read the whole file; the size is
+            // checked after it, as Explorer sizes the file before it writes it.
+            // 800 MB, not 2 GB: enough for the close question while it copies
+            // (the 2026-12-14 slow-test findings, B).
             await AppDriver.WaitAsync(
                 () => !AppDriver.PillText(app.Pills()[1]).Contains("copying", StringComparison.Ordinal),
-                TimeSpan.FromSeconds(30),
+                TimeSpan.FromSeconds(180),
                 "the badge is gone after the drag");
+            Assert.AreEqual(800000000L, new FileInfo(Path.Combine(dragged, "huge.bin")).Length, "the dragged file arrives whole");
         }
         finally
         {

@@ -627,7 +627,7 @@ public sealed partial class AcceptanceTests
             // starts as a user would: close the tab, then New Connection in the
             // empty window. Its tab is again the only one, so Pills()[0] is it.
             await app.ClosePillAsync(0);
-            await AppDriver.WaitAsync(() => app.Pills().Length == 0, Short, "the ended tab closed");
+            await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the ended tab closed");
             app.Invoke("EmptyNewConnection");
             await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null, Short, "the dialog from New Connection");
         }
@@ -2090,8 +2090,11 @@ public sealed partial class AcceptanceTests
             string Seam() => app.Get("ScrollSeam").Current.HelpText;
             // A marker of its own: the host already printed `3000` above, so a
             // wait for it would be true before this command's output arrives.
+            // The sleep 2 lets the view be scrolled back before the first query;
+            // a pull-down by any reply stays, so the queries need no gap between
+            // them (0.2 s each was 3 s; the 2026-12-14 slow-test findings, B).
             await page.RunAsync(
-                "seq 1 3000; echo cpr-marker-$((3*4)); sleep 2; n=0; for i in $(seq 1 15); do printf '\\e[6n'; if IFS= read -rsd R -t 2 r; then n=$((n+1)); fi; sleep 0.2; done; echo replies-$n");
+                "seq 1 3000; echo cpr-marker-$((3*4)); sleep 2; n=0; for i in $(seq 1 15); do printf '\\e[6n'; if IFS= read -rsd R -t 2 r; then n=$((n+1)); fi; done; echo replies-$n");
             await page.WaitForAsync("cpr-marker-12");
             for (int i = 0; i < 10; i++)
             {
@@ -4931,14 +4934,8 @@ public sealed partial class AcceptanceTests
             AutomationElement? item = null;
             if (items.Contains("Full Screen"))
             {
-                try
-                {
-                    item = await app.WaitMenuItemAsync("Full Screen", TimeSpan.FromSeconds(3));
-                }
-                catch (TimeoutException)
-                {
-                    // The menu closed under the click: the reconnect took the keyboard.
-                }
+                // Null when the menu closed under the click: the reconnect took the keyboard.
+                item = await app.WaitMenuItemOrCloseAsync(menu, "Full Screen", TimeSpan.FromSeconds(3));
             }
 
             if (item is not null)
@@ -5178,7 +5175,7 @@ public sealed partial class AcceptanceTests
         await app.ClosePillAsync(0);
         Assert.AreEqual($"close {lastTitle}?", await app.WaitConfirmAsync());
         app.ConfirmYes();
-        await AppDriver.WaitAsync(() => app.Pills().Length == 0, Short, "the last tab closed");
+        await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last tab closed");
         (menu, _, items) = await TabMenuAsync(app);
         Assert.AreEqual("Settings|About", string.Join('|', items), "no tab: Settings and About");
         AppDriver.Click(await app.WaitMenuItemAsync("Settings", Short));
@@ -5241,7 +5238,7 @@ public sealed partial class AcceptanceTests
         await app.ClosePillAsync(0);
         Assert.AreEqual($"close {rdpTitle}?", await app.WaitConfirmAsync());
         app.ConfirmYes();
-        await AppDriver.WaitAsync(() => app.Pills().Length == 0, Short, "the RDP tab closed");
+        await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the RDP tab closed");
     }
 
     [TestCategory("Release")]
@@ -5301,7 +5298,7 @@ public sealed partial class AcceptanceTests
 
         app.Invoke("CancelDialogButton");
         await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the dialog closed");
-        await AppDriver.WaitAsync(() => app.Pills().Length == 0, Short, "Cancel removes the tab it added");
+        await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "Cancel removes the tab it added");
         Assert.AreEqual("no connections", app.Text("EmptyState"), "the empty state");
     }
 
@@ -6180,7 +6177,7 @@ public sealed partial class AcceptanceTests
         await app.ClosePillAsync(0);
         _ = await app.WaitConfirmAsync();
         app.ConfirmYes();
-        await AppDriver.WaitAsync(() => app.Pills().Length == 0 && app.IsShown("EmptyNewConnection"), Short, "the tab closes");
+        await AppDriver.WaitAsync(() => app.PillCount() == 0 && app.IsShown("EmptyNewConnection"), Short, "the tab closes");
         Assert.IsNull(app.SavedPassword($"rdp:sshtest@{FixtureHost.Address}:3390"), "closing the tab stores nothing either");
     }
 
@@ -6475,7 +6472,7 @@ public sealed partial class AcceptanceTests
         await app.ClosePillAsync(^1);
         _ = await app.WaitConfirmAsync();
         app.ConfirmYes();
-        await AppDriver.WaitAsync(() => app.Pills().Length == 0, Short, "the reconnected tab to close");
+        await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the reconnected tab to close");
 
         await app.OpenSavedAsync("nouser");
 
@@ -7654,7 +7651,7 @@ public sealed partial class AcceptanceTests
         // The dialog's Cancel cancels the attempt and takes the tab it added.
         app.Invoke("CancelDialogButton");
         await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the dialog closed");
-        await AppDriver.WaitAsync(() => app.Pills().Length == 0, Short, "the connecting tab removed");
+        await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the connecting tab removed");
         Assert.AreEqual("no connections", app.Text("EmptyState"), "the empty state");
         Assert.IsFalse(app.HasExited, "the app is still up");
         await AppDriver.WaitAsync(() => relay.Open == 0, TimeSpan.FromSeconds(10), "the app closed its relay pair");
@@ -7676,7 +7673,7 @@ public sealed partial class AcceptanceTests
         await app.ClosePillAsync(0);
         Assert.IsNull(app.Dialog(), "closing a connecting tab asks nothing");
         Assert.IsFalse(app.IsShown("ConfirmCancelButton"), "no header question either");
-        await AppDriver.WaitAsync(() => app.Pills().Length == 0, Short, "the connecting tab closed");
+        await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the connecting tab closed");
         Assert.IsFalse(app.HasExited, "the app is still up");
         await AppDriver.WaitAsync(() => relay.Open == 0, TimeSpan.FromSeconds(10), "the app closed its relay pair");
 
@@ -7740,7 +7737,7 @@ public sealed partial class AcceptanceTests
                 app.ConfirmYes();
                 // The tab going first anchors the window on the teardown, which
                 // is what the crash was in (vetting L-7).
-                await AppDriver.WaitAsync(() => app.Pills().Length == 0 && app.IsShown("EmptyNewConnection"), Short, "the closed tab gone");
+                await AppDriver.WaitAsync(() => app.PillCount() == 0 && app.IsShown("EmptyNewConnection"), Short, "the closed tab gone");
                 await AppDriver.PauseAsync(1000); // the teardown window
                 Assert.IsFalse(app.HasExited, $"the app ended when a flooding tab was closed (round {round})");
             }
@@ -7806,24 +7803,20 @@ public sealed partial class AcceptanceTests
         StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
         Term term = await app.ActiveTerminalAsync();
 
-        StopFixture();
-        try
-        {
-            await term.WaitForAsync("[connection lost: ", TimeSpan.FromSeconds(10));
-            await term.TypeAsync("r");
-            await term.WaitForAsync("Enter passphrase for ssh-fixture:", Short);
-            await term.TypeAsync("fixture-passphrase");
-            await StartFixtureAsync();
-            await term.EnterAsync();
-            await AppDriver.WaitAsync(
-                () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
-                Short,
-                "reconnected with the passphrase");
-        }
-        finally
-        {
-            await StartFixtureAsync();
-        }
+        // The connection is cut from the server's side, as the lost-connection
+        // test does: no restart of the whole fixture (two up.sh runs, ~6.5 s;
+        // the 2026-12-14 slow-test findings, B). A typed passphrase is not kept,
+        // so nothing reconnects until r.
+        await term.RunAsync("kill -9 $PPID");
+        await term.WaitForAsync("[connection lost: ", TimeSpan.FromSeconds(10));
+        await term.TypeAsync("r");
+        await term.WaitForAsync("Enter passphrase for ssh-fixture:", Short);
+        await term.TypeAsync("fixture-passphrase");
+        await term.EnterAsync();
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+            Short,
+            "reconnected with the passphrase");
     }
 
     [TestMethod]
@@ -7848,6 +7841,7 @@ public sealed partial class AcceptanceTests
         Term term = await app.ActiveTerminalAsync();
 
         StopFixture();
+        bool started = false;
         try
         {
             await term.WaitForAsync("[connection lost: ", TimeSpan.FromSeconds(10));
@@ -7855,12 +7849,18 @@ public sealed partial class AcceptanceTests
             await term.WaitForAsync("Password for proxy px@", Short);
             await term.TypeAsync("proxy-pw");
             await StartFixtureAsync();
+            started = true;
             await term.EnterAsync();
             await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "reconnected through the proxy");
         }
         finally
         {
-            await StartFixtureAsync();
+            // Started once: a second up.sh after a pass cost 2.2 s (the
+            // 2026-12-14 slow-test findings, B).
+            if (!started)
+            {
+                await StartFixtureAsync();
+            }
         }
     }
 
@@ -8597,7 +8597,7 @@ public sealed partial class AcceptanceTests
         await app.ClosePillAsync(0);
         await app.WaitConfirmAsync();
         app.ConfirmYes();
-        await AppDriver.WaitAsync(() => app.Pills().Length == 0, Short, "no tabs left");
+        await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "no tabs left");
 
         await app.DrawerLayoutMenuAsync("pair", "Open");
         await AppDriver.WaitAsync(() => app.Pills().Length == 2 && app.GroupPills(1).Length == 1, Short, "pair opens in its places");
@@ -10335,7 +10335,7 @@ public sealed partial class AcceptanceTests
         Assert.IsNull(app.Dialog(), "closing a failed tab asks nothing");
         Assert.IsFalse(app.IsShown("ConfirmCancelButton"), "no header question either");
         await AppDriver.WaitAsync(
-            () => app.Pills().Length == 0 && app.IsShown("EmptyNewConnection"),
+            () => app.PillCount() == 0 && app.IsShown("EmptyNewConnection"),
             Short,
             "the empty state after the last tab");
         Assert.IsFalse(app.HasExited, "the app is up");
@@ -10611,7 +10611,7 @@ public sealed partial class AcceptanceTests
             Assert.IsFalse(first.Text("StatusLine").StartsWith("connect", StringComparison.Ordinal), "Save does not connect");
             // The pending form's status line is gone once Save closes it: a tab
             // is the observable a Save that started a connect would add.
-            Assert.AreEqual(0, first.Pills().Length, "Save adds no tab");
+            Assert.AreEqual(0, first.PillCount(), "Save adds no tab");
         }
 
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
@@ -12267,14 +12267,14 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual(0, app.DrawerRows().Length);
 
         // A refused target says why in the drawer's own words, and Enter opens nothing.
-        int pills = app.Pills().Length;
+        int pills = app.PillCount();
         app.SetValue("DrawerFilter", "u:pw@h.example");
         await AppDriver.WaitAsync(() => app.Text("DrawerMessage") == "a password cannot be typed here · type it in the tab", Short, "the drawer's own words");
         app.Get("DrawerFilter").SetFocus();
         await app.KeyAsync(0x0D);
         Assert.IsTrue(await app.PostedMessagesTakenAsync(Short), "the app took the Enter");
         await AppDriver.PauseAsync(1000); // a negative window, anchored on the Enter having been taken: nothing may open
-        Assert.AreEqual(pills, app.Pills().Length, "a refused target opens no tab");
+        Assert.AreEqual(pills, app.PillCount(), "a refused target opens no tab");
         Assert.IsTrue(app.IsShown("SessionDrawer"), "the drawer stays");
         app.SetValue("DrawerFilter", "u@[::1]:2222");
         await AppDriver.WaitAsync(() => app.Text("DrawerEmpty") == "no session matches · Enter connects to u@[::1]:2222", Short, "an IPv6 host in brackets");
@@ -12448,7 +12448,7 @@ public sealed partial class AcceptanceTests
         await using AppDriver app = await StartAsync();
         await AppDriver.WaitAsync(() => app.IsShown("SessionDrawer"), Short, "the app to open the drawer");
         await app.WaitFocusAsync("DrawerFilter", "the launcher's filter");
-        Assert.AreEqual(0, app.Pills().Length, "the launcher adds no tab");
+        Assert.AreEqual(0, app.PillCount(), "the launcher adds no tab");
 
         // Typing narrows the tree and Enter opens the first match in this tab.
         await app.TypeIntoFocusAsync("p", enter: true);
@@ -12514,15 +12514,15 @@ public sealed partial class AcceptanceTests
         // dialog and still adds no tab.
         fresh.Invoke("CancelDialogButton");
         await AppDriver.WaitAsync(() => fresh.Find("ConnectDialog") is null, Short, "the dialog closed");
-        Assert.AreEqual(0, fresh.Pills().Length, "Cancel adds no tab");
+        Assert.AreEqual(0, fresh.PillCount(), "Cancel adds no tab");
         Assert.AreEqual("no connections", fresh.Text("EmptyState"), "the empty state after Cancel");
         File.WriteAllText(Path.Combine(other, "sessions.json"), """{"version":4,"folders":[],"sessions":[]}""");
         fresh.Invoke("NewTabButton");
         await AppDriver.WaitAsync(() => fresh.Find("ConnectDialog") is not null, Short, "the dialog from + with no saved sessions");
-        Assert.AreEqual(0, fresh.Pills().Length, "+ adds no tab before Connect");
+        Assert.AreEqual(0, fresh.PillCount(), "+ adds no tab before Connect");
         fresh.Invoke("CancelDialogButton");
         await AppDriver.WaitAsync(() => fresh.Find("ConnectDialog") is null, Short, "the + dialog closed");
-        Assert.AreEqual(0, fresh.Pills().Length, "still no tab pill");
+        Assert.AreEqual(0, fresh.PillCount(), "still no tab pill");
     }
 
 
@@ -13188,7 +13188,7 @@ public sealed partial class AcceptanceTests
         await app.ClosePillAsync(0);
         Assert.AreEqual($"close {rdpTitle}?", await app.WaitConfirmAsync());
         app.ConfirmYes();
-        await AppDriver.WaitAsync(() => app.IsShown("EmptyNewConnection") && app.Pills().Length == 0, Short, "the empty state after the last tab");
+        await AppDriver.WaitAsync(() => app.IsShown("EmptyNewConnection") && app.PillCount() == 0, Short, "the empty state after the last tab");
         Assert.IsFalse(app.HasExited, "the app is still up");
         Assert.IsNull(app.Dialog(), "no error dialog");
         app.Invoke("EmptyNewConnection"); await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null, Short, "the dialog from the empty state"); Assert.AreEqual(string.Empty, app.Value("TargetField"), "the fresh form is empty");
@@ -13343,7 +13343,7 @@ public sealed partial class AcceptanceTests
         await app.ClosePillAsync(0);
         Assert.AreEqual($"close {rdpTitle}?", await app.WaitConfirmAsync());
         app.ConfirmYes();
-        await AppDriver.WaitAsync(() => app.Pills().Length == 0 && app.IsShown("EmptyNewConnection"), Short, "the rdp tab closed");
+        await AppDriver.WaitAsync(() => app.PillCount() == 0 && app.IsShown("EmptyNewConnection"), Short, "the rdp tab closed");
         Assert.IsFalse(app.HasExited, "the app is still up");
         Assert.IsNull(app.Dialog(), "no error dialog");
     }
@@ -13802,7 +13802,7 @@ public sealed partial class AcceptanceTests
         await app.ClosePillAsync(0);
         Assert.AreEqual($"close {rdpTitle}?", await app.WaitConfirmAsync());
         app.ConfirmYes();
-        await AppDriver.WaitAsync(() => app.Pills().Length == 0 && app.IsShown("EmptyNewConnection"), Short, "the rdp tab closed");
+        await AppDriver.WaitAsync(() => app.PillCount() == 0 && app.IsShown("EmptyNewConnection"), Short, "the rdp tab closed");
         for (int i = 0; i < 50 && IsPortOpen(tunnelPort); i++)
         {
             await AppDriver.PauseAsync(100);
@@ -14054,7 +14054,7 @@ public sealed partial class AcceptanceTests
             app.ConfirmYes();
         }
 
-        await AppDriver.WaitAsync(() => app.Pills().Length == 0 && app.IsShown("EmptyNewConnection"), Short, "the rdp tab to close");
+        await AppDriver.WaitAsync(() => app.PillCount() == 0 && app.IsShown("EmptyNewConnection"), Short, "the rdp tab to close");
         relay.Release();
         await AppDriver.WaitAsync(() => relay.Open == 0, TimeSpan.FromSeconds(10), "the app to close its jump connection");
         Assert.IsNull(app.Dialog(), "no dialog after the tab closed");
@@ -14113,7 +14113,7 @@ public sealed partial class AcceptanceTests
     /// <summary>A second tab keeps the app up; the first opens xrdp-slow through the held tunnel.</summary>
     private static async Task OpenSlowTunnelAsync(AppDriver app)
     {
-        int before = app.Pills().Length;
+        int before = app.PillCount();
         await OpenSavedSessionAsync(app, "xrdp-slow");
         await AppDriver.WaitAsync(() => app.Pills().Length == before + 1, Short, "the slow tunnel tab");
     }
@@ -14356,9 +14356,19 @@ public sealed partial class AcceptanceTests
             message = app.Text("MessageLine");
             pill = AppDriver.PillText(app.Pills()[0]);
             portClosed = !IsPortOpen(tunnelPort);
-            if (portClosed && app.IsShown("ConnectButton") && message.Length > 0 &&
-                pill.EndsWith("failed", StringComparison.Ordinal))
+
+            // The ended state the asserts below check. It used to wait for text
+            // in the message line and for a Connect button, which a tab opened
+            // from the drawer never has, so the loop always ran its full 20 s
+            // (the 2026-12-14 slow-test findings, B).
+            if (portClosed && pill.EndsWith("failed", StringComparison.Ordinal) && app.IsShown("StatusReconnect"))
             {
+                // A window for a second report of the same dead tunnel, which
+                // the disconnect count below must not see.
+                await AppDriver.PauseAsync(2000);
+                status = app.Text("StatusLine");
+                message = app.Text("MessageLine");
+                pill = AppDriver.PillText(app.Pills()[0]);
                 break;
             }
 
@@ -15033,7 +15043,7 @@ public sealed partial class AcceptanceTests
             app.ConfirmYes();
         }
 
-        await AppDriver.WaitAsync(() => app.Pills().Length == 0, Short, "the coloured tabs closed");
+        await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the coloured tabs closed");
 
         // A bad port is refused and nothing is written.
         string before = File.ReadAllText(app.SessionsPath);
