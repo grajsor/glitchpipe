@@ -568,7 +568,10 @@ refusal should decide (7.1).
 
 - **A loss, not an ending:** the connection broke (killed, network gone,
   server gone) without the server closing the shell. `exit` and logout
-  are endings: the tab keeps its terminal and shows `Reconnect` and
+  are endings, never retried on their own: the tab keeps its terminal, writes
+  `[connection closed · press r to reconnect]` below the last output, the
+  status line says `disconnected · connection closed · press r to reconnect`
+  (2026-12-14: an ending said nothing about `r`), and it shows `Reconnect` and
   `Edit Session…`; `r` in that terminal reconnects, as after a loss. SSH.NET raises
   `ShellStream.Closed` only for the server's channel close, so a loss is "no
   channel close within 500 ms of the end".
