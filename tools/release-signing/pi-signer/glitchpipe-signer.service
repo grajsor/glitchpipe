@@ -1,0 +1,24 @@
+[Unit]
+Description=Sign GlitchPipe releases that have no signature yet
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=glsigner
+Group=glsigner
+StateDirectory=glitchpipe-signer
+StateDirectoryMode=0700
+ExecStart=/usr/bin/python3 /opt/glitchpipe-signer/glitchpipe-signer.py
+# The key and the token are in the state folder; nothing else is writable.
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=

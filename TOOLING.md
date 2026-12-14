@@ -339,6 +339,17 @@ icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
   refused). The passphrase is asked and never stored, and the token is never
   printed. A release without a `.sig` is never offered by the app (PLAN.md
   Updates).
+- **Unattended signing:** the Pi at SIGNER_HOST signs new releases itself:
+  `tools\release-signing\pi-signer\` (installed with its `install.sh` as root)
+  puts `glitchpipe-signer.py` in `/opt/glitchpipe-signer/` and a systemd timer
+  that runs it every 5 minutes as the system user `glsigner`. It signs each
+  `YYMMDD.N` release not older than `/var/lib/glitchpipe-signer/min-tag` that
+  has the exe and its `.sha256` but no `.sig`, after checking the exe against
+  the `.sha256`; it refuses a key whose public half is not `UpdateKey.cs`'s.
+  The key (`glitchpipe-update.key`, no passphrase) and a Forgejo token
+  (`token`) are in `/var/lib/glitchpipe-signer/` (0700, `glsigner` only), put
+  there by the user. `journalctl -u glitchpipe-signer` shows what it signed;
+  `--dry-run` says what it would sign.
 
 ### Updates
 
