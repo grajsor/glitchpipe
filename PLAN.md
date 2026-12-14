@@ -543,15 +543,17 @@ a startup session's place; a newly ticked session joins the end (any startup
 session without a place is numbered first, in its old order). Each tab is
 selected
 while its native terminal is prepared (a terminal created while its tab is in
-the background never gets WPF's `Loaded`), then the **right-most** tab is
-selected and all connections start concurrently, so a slow host does not hold
-the others. The app raises .NET's thread-pool minimum to 64 worker threads at
+the background never gets WPF's `Loaded`), then the tab of the session
+marked active on Settings' Startup page is selected (`startupActive`, at
+most one session), else the **right-most** one, and all connections start
+concurrently, so a slow host does not hold the others. The app raises .NET's thread-pool minimum to 64 worker threads at
 start: an SSH connect blocks a pool thread, and with the default minimum (one
 per core) ten startup sessions took 2.7 s to connect where one takes 0.4 s;
 with it, 0.8 s (build VM, 8 cores, 2026-12-13). Connections start only after
 every terminal is prepared and the layout is restored, so each shell opens at
 its final size; starting each one as soon as its own terminal is ready was
-measured and dropped (the first tab would gain about 1.1 s, the last nothing). The right-most tab is active and has the keyboard whether or not
+measured and dropped (the first tab would gain about 1.1 s, the last nothing). The active tab
+(the marked one, else the right-most) has the keyboard whether or not
 it is asking; a tab on its left that is waiting for an answer says `asks` on
 its pill until it is shown.
 Command-line targets are opened the same way, but their first tab is selected. A background terminal created
@@ -588,7 +590,8 @@ On start with the setting on, the tabs are built in the recorded order — a
 connect-at-startup session that is in the record opens in its recorded place,
 its first entry, and one that is not is added at the end of the keyboard
 group — then the layout is restored, then the recorded keyboard tab is
-selected, and only then do the connections start, together. Each terminal is
+selected (the recorded keyboard tab wins over the mark; the mark decides
+when the record names none), and only then do the connections start, together. Each terminal is
 prepared while its tab is selected, as above, and an entry that can no longer
 open (a deleted session) leaves its place empty. Typed targets come back as
 their prefilled forms. A crash's reopen (setting off) brings its tabs back as
@@ -1308,6 +1311,7 @@ Backup still works.
 | `startup` | connect at startup (3.6); false when missing |
 | `log` | log this SSH session's output to the log folder (5); false when missing, written only when true |
 | `startupOrder` | this session's place among the startup tabs, 1, 2, 3 …; 0 or missing is no place, and a bad or negative value reads as 0 while the rest of the file is kept (3.6, 5) |
+| `startupActive` | the active tab after startup (3.6); at most one session; false when missing |
 | `keepAlive`, `compression` | null is Settings'; else 0–3600 / true or false |
 | `environment`, `forwards` | lines as in 3.4 and 3.5 |
 | `loginCommands` | the `after login` lines as in 3.4, joined with `\n`; empty is none |

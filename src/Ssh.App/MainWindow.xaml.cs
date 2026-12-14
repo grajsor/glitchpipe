@@ -999,9 +999,21 @@ public partial class MainWindow : Window, ITabDragSink
             }
         }
 
-        // The recorded keyboard tab, else the last one: it has the keyboard, and
-        // a tab on its left that is asking waits until it is shown (PLAN.md 3.6).
+        // The recorded keyboard tab, else the marked startup session's, else the
+        // last one: it has the keyboard, and a tab on its left that is asking
+        // waits until it is shown (PLAN.md 3.6).
         IAppTab? keyboard = recorded.Keyboard is int at && at >= 0 && at < tabsByIndex.Count ? tabsByIndex[at] : null;
+        if (keyboard is null && !fromLayout && SavedSessionStore.ActiveStartup(startup) is { } activeStartup)
+        {
+            foreach ((string name, SessionView view) in reopened)
+            {
+                if (string.Equals(name, activeStartup.Name, StringComparison.OrdinalIgnoreCase))
+                {
+                    keyboard = view;
+                    break;
+                }
+            }
+        }
 
         // The recorded groups, when the record's tabs are the whole window (a
         // command line's tabs opened first keep the one strip they are in; a

@@ -995,7 +995,10 @@ public partial class SettingsPage : UserControl
 
         try
         {
-            store.Save(SavedSessionStore.WithStartupOrder(loaded.Sessions, _startupNames));
+            store.Save(SavedSessionStore.WithStartupOrder(
+                loaded.Sessions,
+                _startupNames,
+                SavedSessionStore.ActiveStartup(SavedSessionStore.InStartupOrder(loaded.Sessions))?.Name));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
