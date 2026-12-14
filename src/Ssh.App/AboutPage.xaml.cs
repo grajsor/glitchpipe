@@ -14,12 +14,11 @@ namespace Ssh.App;
 /// <summary>The About box: the app's name, who made it, the build and facts about the exe.</summary>
 public partial class AboutPage : UserControl
 {
-    public AboutPage(string updateState)
+    public AboutPage()
     {
         InitializeComponent();
         AboutMadeBy.Text = "Gryzor / Skid Row";
         AboutVersion.Text = AppVersion.Current();
-        AboutUpdate.Text = updateState;
         AboutBuilt.Text = AppVersion.BuildTime();
         AboutExe.Text = ExeFacts();
         AboutRuntime.Text = RuntimeFacts();
@@ -30,15 +29,15 @@ public partial class AboutPage : UserControl
 
     public event Action? UpdateRequested;
 
-    /// <summary>Updates the line under the version as a check finishes (PLAN.md Updates).</summary>
-    public void SetUpdateState(string updateState) => AboutUpdate.Text = updateState;
-
-    /// <summary>The note after the version: plain state, or a link that opens the update card.</summary>
-    public void SetVersionNote(string text, bool isLink)
+    /// <summary>The note after the version: plain state, the update link, or a warning.</summary>
+    public void SetVersionNote(string text, VersionNoteKind kind, string? detail)
     {
         AboutVersionNote.Inlines.Clear();
         AutomationProperties.SetName(AboutVersionNote, text);
-        if (isLink)
+        string? tooltip = string.IsNullOrEmpty(detail) ? null : detail;
+        AboutVersionNote.ToolTip = tooltip;
+        AutomationProperties.SetHelpText(AboutVersionNote, detail ?? string.Empty);
+        if (kind == VersionNoteKind.Link)
         {
             var link = new Hyperlink
             {
@@ -46,10 +45,12 @@ public partial class AboutPage : UserControl
                 TextDecorations = null,
                 Focusable = true,
                 Cursor = Cursors.Hand,
+                ToolTip = tooltip,
             };
             link.Inlines.Add(new Run(text));
             AutomationProperties.SetAutomationId(link, "AboutUpdateLink");
             AutomationProperties.SetName(link, text);
+            AutomationProperties.SetHelpText(link, detail ?? string.Empty);
             link.Click += (_, _) => UpdateRequested?.Invoke();
             link.MouseEnter += (_, _) => link.TextDecorations = TextDecorations.Underline;
             link.MouseLeave += (_, _) => link.TextDecorations = null;
@@ -65,9 +66,11 @@ public partial class AboutPage : UserControl
             return;
         }
 
-        string colour = text switch
+        string colour = kind switch
         {
-            "(up to date)" => "Acc",
+            VersionNoteKind.UpToDate => "Acc",
+            VersionNoteKind.Link => "Ok",
+            VersionNoteKind.Warning => "Warn",
             _ => "Dim",
         };
         AboutVersionNote.Foreground = (Brush)FindResource(colour);

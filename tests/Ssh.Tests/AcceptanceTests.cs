@@ -8518,20 +8518,13 @@ public sealed partial class AcceptanceTests
             AppDriver.Click(await badApp.WaitMenuItemAsync("About", Short));
             await AppDriver.WaitAsync(() => badApp.Find("AboutDialog") is not null, Short, "About opens");
             await AppDriver.WaitAsync(
-                () => badApp.Text("AboutUpdate") != "not checked yet",
+                () => badApp.Text("AboutVersionNote") == $"(update {Tag} refused: bad signature)",
                 Short,
                 "the update check finishes");
             // Negative window: a file that never verified must never raise a pill.
             await AppDriver.PauseAsync(3000);
             Assert.IsFalse(badApp.IsShown("UpdatePill"), "no pill for a signature that does not verify");
-            Assert.AreEqual(
-                $"{Tag} not offered: its signature does not verify",
-                badApp.Text("AboutUpdate"),
-                "About keeps saying the signature did not verify");
-            Assert.AreEqual(
-                string.Empty,
-                badApp.Text("AboutVersionNote"),
-                "a refused release adds nothing to the version row");
+            Assert.IsNull(badApp.Find("AboutUpdate"), "the updates row is gone");
         }
         finally
         {
