@@ -181,6 +181,40 @@ public sealed class TerminalNativeTests
     }
 
     [TestMethod]
+    public void Keywords_are_whole_words_case_ignored_and_cost_nothing_when_off()
+    {
+        using var host = Host.Start(9_001);
+        host.Output("ERROR errors error: x[FAIL]y warning\r\n漢字 error\r\n");
+        WaitUntil(() => host.Invoke(() => host.Control.Columns) > 0);
+        Assert.AreEqual("", host.Invoke(() => TerminalNative.KeywordSpans(host.Control)), "off: no spans");
+        host.Output("more\r\n");
+        Assert.AreEqual(0, host.Invoke(() => TerminalNative.KeywordScans(host.Control, regex: false)), "off: no scan");
+        host.Invoke(() => TerminalNative.SetKeywords(host.Control, "E74856\tw\terror\nE74856\tw\t[fail]\nF9F1A5\tw\twarn\nF9F1A5\tw\twarning"));
+        Assert.AreEqual(
+            "0,0,5,E74856;0,13,18,E74856;0,21,27,E74856;0,29,36,F9F1A5;1,5,10,E74856;",
+            host.Invoke(() => TerminalNative.KeywordSpans(host.Control)),
+            "ERROR, error (before its colon), [FAIL] inside x…y, warning over warn, and error after two wide characters; not errors");
+        int scans = host.Invoke(() => TerminalNative.KeywordScans(host.Control, regex: false));
+        _ = host.Invoke(() => TerminalNative.KeywordSpans(host.Control));
+        Assert.AreEqual(scans, host.Invoke(() => TerminalNative.KeywordScans(host.Control, regex: false)), "a still screen is not scanned again");
+        host.Invoke(() => TerminalNative.SetKeywords(host.Control, ""));
+        Assert.AreEqual("", host.Invoke(() => TerminalNative.KeywordSpans(host.Control)), "off again");
+    }
+
+    [TestMethod]
+    public void A_keyword_regex_is_found_by_its_timer_and_dropped_when_its_cells_change()
+    {
+        using var host = Host.Start(9_001);
+        host.Output("disk at 91% used\r\n");
+        WaitUntil(() => host.Invoke(() => host.Control.Columns) > 0);
+        host.Invoke(() => TerminalNative.SetKeywords(host.Control, "F9F1A5\tr\t\\d+% used"));
+        WaitUntil(() => host.Invoke(() => TerminalNative.KeywordSpans(host.Control)) == "0,8,16,F9F1A5;");
+        host.Output("\u001b[1;9Hxx");   // overwrite "91" in place
+        WaitUntil(() => host.Invoke(() => TerminalNative.KeywordScans(host.Control, regex: true)) >= 2);
+        Assert.AreEqual("", host.Invoke(() => TerminalNative.KeywordSpans(host.Control)), "the old hit is gone and the new text does not match");
+    }
+
+    [TestMethod]
     public void A_hovered_link_is_reported_and_moving_away_clears_it()
     {
         using var host = Host.Start(9_001);

@@ -2193,6 +2193,8 @@ the defaults; a bad one, as above.
   ones (`Terminal::Create`'s `ClampToShortMax`), and 32,000 leaves 767 for the
   window. The exact top/bottom rows are tested at 9,001 and 32,000, and a
   `SetHistorySize(40,000)` keeps exactly 32,767 rows.
+- **Keywords:** keywords coloured while drawing (`FkshhSetKeywords`), the
+  text unchanged (round 2 gives it a setting).
 - **Output path:** the session's reader thread feeds the control directly,
   which parses synchronously: that is the backpressure. No timer, queue or UI
   hop. A shell's channel window is 1 MiB and is reopened only as the terminal
