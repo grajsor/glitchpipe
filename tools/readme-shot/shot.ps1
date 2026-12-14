@@ -3,6 +3,10 @@
 # login commands to run, and saves the window as hero.png. Run it in the build VM's
 # desktop session (a scheduled task with /it), with this folder at C:\Users\test\shot.
 $dir = 'C:\Users\test\shot'
+. 'C:\Users\test\repos\shh\ci\infra.ps1'
+$fixtureHost = Get-InfraValue 'FIXTURE_HOST'
+$sessionsPath = "$dir\sessions.json"
+[IO.File]::WriteAllText($sessionsPath, [IO.File]::ReadAllText($sessionsPath).Replace('FIXTURE_HOST', $fixtureHost))
 $env:SSH_SESSIONS = "$dir\sessions.json"; $env:SSH_SETTINGS = "$dir\settings.json"; $env:SSH_WINDOW = "$dir\window.json"
 $env:SSH_KNOWN_HOSTS = "$dir\known_hosts"; $env:SSH_RDP_KNOWN_HOSTS = "$dir\rdp_known_hosts"; $env:SSH_RECENT = "$dir\recent.json"
 $env:SSH_RECENT_SESSIONS = "$dir\recent-sessions.json"; $env:SSH_CONFIG = "$dir\config"; $env:SSH_KEY_DIR = "$dir\keys"

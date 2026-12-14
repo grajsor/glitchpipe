@@ -29,13 +29,13 @@ public sealed class Catalogue
         version = 2,
         sessions = new object[]
         {
-            new { name = "WinCI-PF", folder = "CI", host = "BUILD_VM_HOST", port = 22, user = "test", auth = "password", forwards = "L 4096:127.0.0.1:4096\nR 0.0.0.0:9000:127.0.0.1:22" },
+            new { name = "WinCI-PF", folder = "CI", host = "192.0.2.12", port = 22, user = "test", auth = "password", forwards = "L 4096:127.0.0.1:4096\nR 0.0.0.0:9000:127.0.0.1:22" },
             new { name = "home.host.test ++ home-PC (office)", folder = "home", host = "home.host.test", port = 22, user = "bmr", auth = "key" },
             new { name = "198.51.100.22 ++ nas-storage", folder = "home", host = "198.51.100.22", port = 22, user = "admin", auth = "password" },
             new { name = "pi5.local", folder = "home", host = "pi5.local", port = 22, user = "pi", auth = "key" },
             new { name = "ARM-Oracle ARKO", folder = "work", host = "10.0.0.1", port = 2222, user = "opc", auth = "key", keyPath = "~/.ssh/id_ed25519", colour = "red" },
-            new { name = "winvm", folder = "work", host = "RDP_VM_HOST", port = 3389, user = "test", auth = "password", protocol = "rdp" },
-            new { name = "ask-user", folder = "work", host = "192.0.2.3", port = 22, user = "", askUser = true, auth = "password" },
+            new { name = "winvm", folder = "work", host = "192.0.2.10", port = 3389, user = "test", auth = "password", protocol = "rdp" },
+            new { name = "ask-user", folder = "work", host = "192.0.2.3", port = 22, user = "", askUser = true, auth = "password", proxy = "socks5://192.0.2.3:1080" },
         },
     });
 
