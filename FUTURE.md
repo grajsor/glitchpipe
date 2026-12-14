@@ -42,6 +42,33 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
 - **`keys = fullScreen` has no meaning yet.** It still behaves as `here`
   (PLAN.md 3.13); giving it a meaning needs another way to tell the control.
 
+- **From SecureCRT's menus** (`docs/ideas/securecrt-menus/`, gone through
+  2026-12-14), in this order:
+  1. **Make a key and put it on the server** (its Create Public Key and
+     Public-Key Assistant): a `New key…` beside the key field makes an
+     ed25519 key, and a connected session can install its public key in the
+     server's `~/.ssh/authorized_keys`, as `ssh-copy-id` does. Started
+     2026-12-14.
+  2. **Reconnect all**: every ended tab connects again in one go from the tab
+     menu, after sleep or a network change, when the automatic reconnect has
+     given up or was off.
+  3. **The agent's keys**: list, add and remove the keys in the Windows
+     OpenSSH agent from Settings; goes with the agent-forwarding idea above.
+  4. **Clear the scrollback only**: the tab menu has Reset Screen and
+     Scrollback; this keeps the screen and drops the history.
+  5. **Keyword highlighting**: words such as `error` and `failed` coloured in
+     the output, if the terminal control lets the app colour its text (check
+     that first).
+
+  Already covered there: connect, quick connect, local shell, duplicate,
+  files (SFTP), log to file, find, select all, reset, send to all tabs, saved
+  commands, tab groups (its tiling), the keyboard map, saved passwords,
+  import and export, full screen and zoom; its update check is the
+  auto-update idea above. Left out: Zmodem, Kermit, Xmodem and TFTP (the file
+  tab moves files), scripts and recording, hex view, lock session, window
+  transparency, always on top, paste as quotation, raw logging, print and
+  snapshots (layouts).
+
 ## Questions
 
 - **An RDP server that can't resize in place** has only been simulated

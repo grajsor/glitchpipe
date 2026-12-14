@@ -7495,10 +7495,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
             bool localFailure = reason.StartsWith("terminal handler failed:", StringComparison.Ordinal) ||
                 reason.StartsWith("cannot send to the server:", StringComparison.Ordinal);
-            ShowEnded(
-                reason,
-                localFailure ? "failed" : "closed",
-                !localFailure && reason.Contains("closed", StringComparison.OrdinalIgnoreCase) ? DimBrush : BadBrush);
+            Brush brush = !localFailure && reason.Contains("closed", StringComparison.OrdinalIgnoreCase) ? DimBrush : BadBrush;
+            ShowEnded(reason, localFailure ? "failed" : "closed", brush);
+
+            // An ending (exit, logout) is never retried on its own; the terminal
+            // and the status line say how to come back (PLAN.md 3.7).
+            _bridge.Show($"\r\n[{reason} · press r to reconnect]\r\n");
+            SetStatus($"disconnected · {reason} · press r to reconnect", brush);
             ShowMessage(string.Empty, "Dim");
         });
     }

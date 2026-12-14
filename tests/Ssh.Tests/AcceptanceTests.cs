@@ -1203,9 +1203,10 @@ public sealed partial class AcceptanceTests
                 // exit closes the tab cleanly and keeps the scrollback.
                 await page.RunAsync("exit");
                 await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("disconnected", StringComparison.Ordinal), Short, "disconnected");
-                Assert.AreEqual("disconnected · connection closed", app.Text("StatusLine"));
+                Assert.AreEqual("disconnected · connection closed · press r to reconnect", app.Text("StatusLine"));
                 StringAssert.EndsWith(AppDriver.PillText(app.Pills()[0]), "closed");
                 Assert.IsTrue(await page.ContainsAsync("intr-14"), "the scrollback stays readable");
+                await page.WaitForAsync("[connection closed · press r to reconnect]"); // the terminal says how to come back
             }
             finally
             {
