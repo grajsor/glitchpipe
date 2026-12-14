@@ -607,6 +607,13 @@ public sealed partial class RdpView : UserControl, IDisposable
         RefitWhenConnected();
     }
 
+    /// <summary>
+    /// Windows' own words for a connection the control could not make (reason
+    /// 516, a socket connect that failed), as its end after its own retries
+    /// shows them: for an end the app makes sooner (PLAN.md 3.13).
+    /// </summary>
+    public string CouldNotConnectText() => _control.DescribeDisconnect(516);
+
     private void OnDisconnected(int reason)
     {
         if (_disposed)

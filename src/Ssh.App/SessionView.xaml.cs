@@ -5043,12 +5043,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return;
         }
 
-        _rdpEndedByPortCheck = true;
-        OnRdpEnded(new RdpEnd(cause, Failed: true));
+        // The end the control would have reached after its retries: Windows'
+        // text, and the card's cause check puts the refusal on its first line.
+        OnRdpEnded(new RdpEnd(view.CouldNotConnectText(), Failed: true));
     }
-
-    /// <summary>The tab ended on its own port check: the card shows that line, and no second check runs.</summary>
-    private bool _rdpEndedByPortCheck;
 
     private void OnRdpStatus(string text)
     {
@@ -5216,12 +5214,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         SetStatus($"disconnected · {end.Message}", end.Failed ? BadBrush : DimBrush);
         _awaitingReconnect = true;
         ShowStatusLinks(true);
-        if (end.Failed && !wasConnected && !_rdpEndedByPortCheck && _rdpJumpName.Length == 0 && _rdpSession is { } ended && ended.Proxy.Length == 0)
+        if (end.Failed && !wasConnected && _rdpJumpName.Length == 0 && _rdpSession is { } ended && ended.Proxy.Length == 0)
         {
             StartRdpCauseCheck(ended.Host, ended.Port);
         }
-
-        _rdpEndedByPortCheck = false;
 
         if (!askAgain || _rdpTunnel is not { TunnelConnected: true })
         {

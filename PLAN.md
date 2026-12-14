@@ -944,8 +944,9 @@ reconnecting the jump); cancelling the target's login closes it.
   An RDP tab also shows them in a card in the middle of its area. A direct RDP
   tab whose control has no connection to the port 2 s after the start checks
   the port then: a refusal, an unreachable network or an unknown host ends the
-  tab at once as `failed`, with that line on the card and the status line (the
-  control went on trying a refused port by itself for about 17 s; 2026-12-14);
+  tab at once as `failed`, with the card and status line the control's own end
+  would show (Windows' text for a connection it could not make, reason 516)
+  (the control went on trying a refused port by itself for about 17 s; 2026-12-14);
   a server that answers is never checked, and a check that times out leaves the
   end to the control. A direct RDP
   tab that fails to connect checks the port (3 s, as for SSH): the card's first
