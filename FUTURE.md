@@ -54,6 +54,7 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
      given up or was off. Done 2026-12-14 (merge `reconnect-all`; PLAN.md 3.7).
   3. **The agent's keys**: list, add and remove the keys in the Windows
      OpenSSH agent from Settings; goes with the agent-forwarding idea above.
+     Done 2026-12-14 (merge `agent-keys`; PLAN.md 3.10).
   4. **Clear the scrollback only**: the tab menu has Reset Screen and
      Scrollback; this keeps the screen and drops the history.
   5. **Keyword highlighting**: words such as `error` and `failed` coloured in
