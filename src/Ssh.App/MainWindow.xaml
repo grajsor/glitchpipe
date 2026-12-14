@@ -95,6 +95,9 @@
             <MenuItem Header="Join All Tabs"
                       Click="TabMenuJoin_Click"
                       automation:AutomationProperties.AutomationId="TabMenuJoin" />
+            <MenuItem Header="Reconnect All"
+                      Click="TabMenuReconnectAll_Click"
+                      automation:AutomationProperties.AutomationId="TabMenuReconnectAll" />
             <MenuItem Header="Arrange Tabs…"
                       Click="TabMenuArrange_Click"
                       automation:AutomationProperties.AutomationId="TabMenuArrange" />

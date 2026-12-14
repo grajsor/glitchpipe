@@ -3039,6 +3039,19 @@ public partial class MainWindow : Window, ITabDragSink
 
     private void TabMenuJoin_Click(object sender, RoutedEventArgs e) => JoinAllTabs();
 
+    /// <summary>The window's tabs that show Reconnect (PLAN.md 3.7), in strip order.</summary>
+    private IEnumerable<SessionView> ReconnectableTabs() =>
+        TabInfos.Select(info => info.View).OfType<SessionView>().Where(view => view.CanReconnect);
+
+    /// <summary>Reconnect All (PLAN.md 3.7): each such tab does what its own Reconnect does.</summary>
+    private void TabMenuReconnectAll_Click(object sender, RoutedEventArgs e)
+    {
+        foreach (SessionView view in ReconnectableTabs().ToList())
+        {
+            view.ReconnectFromMenu();
+        }
+    }
+
     /// <summary>Arrange Tabs…: the layout picker under ≡ (PLAN.md 7).</summary>
     private void TabMenuArrange_Click(object sender, RoutedEventArgs e) => OpenArrangePicker();
 
@@ -4351,6 +4364,7 @@ public partial class MainWindow : Window, ITabDragSink
             ShowTabItem(menu, "TabMenuSendCommand", false);
             ShowTabItem(menu, "TabMenuSendInput", false);
             ShowTabItem(menu, "TabMenuJoin", false);
+            ShowTabItem(menu, "TabMenuReconnectAll", false);
             ShowTabItem(menu, "TabMenuArrange", false);
             ShowTabItem(menu, "TabMenuSaveLayout", false);
             ShowTabItem(menu, "TabMenuLeaveOut", false);
@@ -4391,6 +4405,8 @@ public partial class MainWindow : Window, ITabDragSink
         // and more than one group (rule 11); with one group it is greyed.
         ShowTabItem(menu, "TabMenuJoin", tab);
         SetTabItem(menu, "TabMenuJoin", Layout.Groups.Count > 1, null);
+        ShowTabItem(menu, "TabMenuReconnectAll", tab);
+        SetTabItem(menu, "TabMenuReconnectAll", ReconnectableTabs().Any(), null);
         ShowTabItem(menu, "TabMenuArrange", tab);
         SetTabItem(menu, "TabMenuArrange", tab, null);
         // Save Layout… needs a tab whose place and session can be recorded; a

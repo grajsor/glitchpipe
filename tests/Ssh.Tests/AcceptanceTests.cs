@@ -1386,6 +1386,25 @@ public sealed partial class AcceptanceTests
             !status.Contains("retrying", StringComparison.Ordinal) && !status.Contains("closed", StringComparison.Ordinal);
         await AppDriver.WaitAsync(() => Back(1) && Back(3), TimeSpan.FromSeconds(90), "the key tabs reconnected on their own");
 
+        // Reconnect All (PLAN.md 3.7): the two tabs that wait for r both ask for
+        // their password again, from one click; then no tab shows Reconnect.
+        await app.OpenContextMenuAsync(app.Pills()[0]);
+        AutomationElement reconnectAll = await app.WaitMenuItemAsync("Reconnect All", Short);
+        Assert.IsTrue(reconnectAll.Current.IsEnabled, "two tabs show Reconnect");
+        AppDriver.Click(reconnectAll);
+        await AppDriver.WaitAsync(
+            () => app.Pills()[2].Current.ItemStatus.Contains("asks", StringComparison.Ordinal) &&
+                  app.Pills()[4].Current.ItemStatus.Contains("asks", StringComparison.Ordinal),
+            Short,
+            "both typed-password tabs ask again");
+        await app.OpenContextMenuAsync(app.Pills()[0]);
+        Assert.IsFalse((await app.WaitMenuItemAsync("Reconnect All", Short)).Current.IsEnabled, "no tab shows Reconnect now");
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(
+            () => app.FindAnywhere(new PropertyCondition(AutomationElement.NameProperty, "Reconnect All")) is null,
+            Short,
+            "the menu closed");
+
         // Closing the window asks once with the count; No keeps it.
         app.Close();
         Assert.AreEqual("3 sessions open · close all?", await app.WaitConfirmAsync(step: "the first close"));

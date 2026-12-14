@@ -627,6 +627,13 @@ refusal should decide (7.1).
 - **Off:** a loss writes `[connection lost: reason · press r to reconnect]`,
   the status line `disconnected · reason · press r to reconnect`, the pill
   says `closed`, and nothing retries until `r` or Reconnect.
+- **Reconnect All** (the tab menu, 2026-12-14, from SecureCRT's File menu):
+  every SSH and RDP tab in the window that shows `Reconnect` (ended, failed,
+  or waiting between automatic attempts) does what its `Reconnect` does, at
+  once: after sleep or a network change, one click instead of one a tab. A
+  local program's tab is left alone (its `Restart` starts a program, not a
+  connection), and so are tabs connected or connecting. Greyed when no tab
+  shows `Reconnect`.
 - **When the values apply:** each loss reads them from the saved settings; a
   tab already retrying keeps the schedule it started with. The tests'
   `SSH_RECONNECT_INTERVAL` and `SSH_RECONNECT_GIVEUP` seconds replace every
@@ -2320,8 +2327,10 @@ the defaults; a bad one, as above.
   Select All, Find…, Forwards…, Files (SFTP), Install Public Key… (2.3), Log
   to File, Reset Screen and
   Scrollback, Duplicate Tab, Edit Session…, Send Input to All Tabs, Leave This
-  Tab Out, Arrange Tabs…, Save Layout… and Close Tab. Each is greyed when
-  it can't be used now: Copy
+  Tab Out, Join All Tabs, Reconnect All (3.7), Arrange Tabs…, Save Layout… and
+  Close Tab. Each is greyed when
+  it can't be used now: Reconnect All when no tab in the window shows
+  `Reconnect`; Copy
   without a selection; Paste, Forwards…, Files, Install Public Key…, Log to
   File and Send Input
   when the tab isn't connected; Leave This Tab Out while sending is off; Edit
