@@ -55,9 +55,18 @@
 
             <TextBlock Grid.Row="1" Grid.Column="0" Text="version"
                        Foreground="{StaticResource Dim}" Margin="0,0,0,6" />
-            <TextBlock x:Name="AboutVersion" Grid.Row="1" Grid.Column="1"
-                       Foreground="{StaticResource Fg}" TextWrapping="Wrap" Margin="0,0,0,6"
-                       automation:AutomationProperties.AutomationId="AboutVersion" />
+            <Grid Grid.Row="1" Grid.Column="1" Margin="0,0,0,6">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="AboutVersion"
+                           Foreground="{StaticResource Fg}" TextWrapping="Wrap"
+                           automation:AutomationProperties.AutomationId="AboutVersion" />
+                <TextBlock x:Name="AboutVersionNote" Grid.Column="1" Margin="8,0,0,0"
+                           Foreground="{StaticResource Dim}" TextWrapping="Wrap"
+                           automation:AutomationProperties.AutomationId="AboutVersionNote" />
+            </Grid>
 
             <TextBlock Grid.Row="2" Grid.Column="0" Text="updates"
                        Foreground="{StaticResource Dim}" Margin="0,0,0,6" />

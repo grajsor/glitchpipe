@@ -123,13 +123,29 @@ public static class UpdateCheck
         }
     }
 
+    /// <summary>The note after the version on About's version row (PLAN.md Updates).</summary>
+    public static (string Text, bool IsLink) VersionNote(UpdateResult? result, bool checking)
+    {
+        if (checking)
+        {
+            return ("(checking…)", false);
+        }
+
+        return result switch
+        {
+            UpdateResult.Ready => ("click to update", true),
+            UpdateResult.NotOffered { Reason: "up to date" } => ("(up to date)", false),
+            _ => ("", false),
+        };
+    }
+
     /// <summary>
     /// Checks the latest release, downloads a newer signed one into the
     /// settings folder's <c>updates\</c> and verifies it (PLAN.md Updates).
     /// </summary>
-    public static async Task<UpdateResult> RunAsync(CancellationToken cancellationToken = default)
+    public static async Task<UpdateResult> RunAsync(bool manual = false, CancellationToken cancellationToken = default)
     {
-        if (!AppSettings.Current.CheckForUpdates)
+        if (!manual && !AppSettings.Current.CheckForUpdates)
         {
             return new UpdateResult.NotOffered("checks are off");
         }

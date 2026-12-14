@@ -106,6 +106,12 @@ public sealed class UpdateTests
         UpdateOffer empty = UpdateCheck.Choose("{}", "261213.2");
         Assert.IsNull(empty.Tag, "an empty object is not offered");
         Assert.AreEqual("no release", empty.Reason, "an empty object is no release");
+
+        Assert.AreEqual(("(checking…)", false), UpdateCheck.VersionNote(null, checking: true), "while it checks");
+        Assert.AreEqual(("click to update", true), UpdateCheck.VersionNote(new UpdateResult.Ready("261299.1", "x.exe", null), checking: false), "a ready update is a link");
+        Assert.AreEqual(("(up to date)", false), UpdateCheck.VersionNote(new UpdateResult.NotOffered("up to date"), checking: false), "the latest says so");
+        Assert.AreEqual(("", false), UpdateCheck.VersionNote(new UpdateResult.NotOffered("261299.1 not offered: its signature does not verify"), checking: false), "a refused release adds nothing to the version row");
+        Assert.AreEqual(("", false), UpdateCheck.VersionNote(new UpdateResult.Failed("could not check for updates: x"), checking: false), "a failure adds nothing to the version row");
     }
 
     /// <summary>Runs one tools/release-signing script; -Passphrase is a SecureString.</summary>

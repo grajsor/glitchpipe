@@ -45,7 +45,7 @@ terminal window (WPF cannot, so a card is a popup of its own).
 | `Fg` | body text, field text, forward sentences, table rows |
 | `Dim` | labels, notes, hints, status text, table headers, inactive pills, metadata |
 | `Bright` | form and dialog titles, the brand, an active pill's text, button text, the check mark |
-| `Acc` | focus borders, an active tab's border, the checked checkbox, the selection brush, the busy line, the activity mark, the drawer's drop line, the update pill's text and border |
+| `Acc` | focus borders, an active tab's border, the checked checkbox, the selection brush, the busy line, the activity mark, the drawer's drop line, the update pill's text and border, the version row's `(up to date)` |
 | `Input` | text, password and combo fields; the checkbox well; the “no folder” bar |
 | `BtnBg` | a button's fill, an active pill's fill |
 | `BtnHover` | a hovered button or pill, a folder toggle under the pointer |
@@ -57,7 +57,7 @@ terminal window (WPF cannot, so a card is a popup of its own).
 | `Bar` | a folder's header in the drawer, a section card's head in Settings |
 | `Thumb` | a scrollbar thumb |
 | `ThumbHover` | a hovered or dragged scrollbar thumb |
-| `Ok` | success text, the quiet activity checkmark |
+| `Ok` | success text, the quiet activity checkmark, the version row's `click to update` link |
 | `Warn` | warnings, the question card's questions, a forward target that refused |
 | `Bad` | errors, a failed pill, a failed forward, a refused saved password |
 | `CloseHover` | the close caption button under the pointer |
@@ -278,10 +278,15 @@ content area.
 One window for the connection form, Settings and About. The connection dialog's
 content is the form's `ConnectScreen`; Settings' content is `SettingsPage`; About
 is `AboutPage`, 440 wide, with `AppMark` (the glitched prompt), the name, the build and facts about
-the exe, and under the version the update state (`AboutUpdate`: `not checked
+the exe. On the version row, 8 px after `AboutVersion`, same font and size,
+`AboutVersionNote` says `(checking…)` in `Dim`, then `(up to date)` in `Acc` or
+`click to update` in `Ok`; the link is a `Hyperlink` (`AboutUpdateLink`),
+underlined on hover only, Enter and Space work, and clicking closes About and
+opens the update card. The `updates` row (`AboutUpdate`) says `not checked
 yet`, `up to date`, `<tag> is ready`, `<tag> not offered: its signature does
 not verify`, `<tag> is not signed`, `checks are off`, `dev build: no updates`,
-or the last failure's message). Its automation id is the caller's (`ConnectDialog`, `SettingsDialog`,
+or the last failure's message; a long version note wraps before the dialog's
+edge. Its automation id is the caller's (`ConnectDialog`, `SettingsDialog`,
 `AboutDialog`), and so are its title and close ids. Escape, `Cancel` and `×`
 close it; the main window takes no input while it shows. Import and Export are
 `Overlay` sheets, not dialogs (7.7, 7.8).
@@ -548,7 +553,7 @@ same control is the live tab's Forwards card:
 
 Catalogue: `06-settings-appearance.png`, `06-settings-terminal.png`,
 `06-settings-highlight.png` (the highlight card, switched on),
-`20-update-pill.png` and `20-update-card.png` (a release offered by a
+`20-update-pill.png`, `20-update-card.png` and `20-update-about.png` (a release offered by a
 loopback server in the catalogue), `06-settings-connections.png`,
 `06-settings-agent-keys.png` (the agent keys
 card, a test agent's two keys), `06-settings-files.png`,

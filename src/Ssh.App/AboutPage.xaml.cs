@@ -3,7 +3,11 @@ using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Documents;
+using System.Windows.Input;
+using System.Windows.Media;
 
 namespace Ssh.App;
 
@@ -24,8 +28,54 @@ public partial class AboutPage : UserControl
 
     public event Action? CloseRequested;
 
+    public event Action? UpdateRequested;
+
     /// <summary>Updates the line under the version as a check finishes (PLAN.md Updates).</summary>
     public void SetUpdateState(string updateState) => AboutUpdate.Text = updateState;
+
+    /// <summary>The note after the version: plain state, or a link that opens the update card.</summary>
+    public void SetVersionNote(string text, bool isLink)
+    {
+        AboutVersionNote.Inlines.Clear();
+        AutomationProperties.SetName(AboutVersionNote, text);
+        if (isLink)
+        {
+            var link = new Hyperlink
+            {
+                Foreground = (Brush)FindResource("Ok"),
+                TextDecorations = null,
+                Focusable = true,
+                Cursor = Cursors.Hand,
+            };
+            link.Inlines.Add(new Run(text));
+            AutomationProperties.SetAutomationId(link, "AboutUpdateLink");
+            AutomationProperties.SetName(link, text);
+            link.Click += (_, _) => UpdateRequested?.Invoke();
+            link.MouseEnter += (_, _) => link.TextDecorations = TextDecorations.Underline;
+            link.MouseLeave += (_, _) => link.TextDecorations = null;
+            link.KeyDown += (_, e) =>
+            {
+                if (e.Key is Key.Enter or Key.Space)
+                {
+                    e.Handled = true;
+                    UpdateRequested?.Invoke();
+                }
+            };
+            AboutVersionNote.Inlines.Add(link);
+            return;
+        }
+
+        string colour = text switch
+        {
+            "(up to date)" => "Acc",
+            _ => "Dim",
+        };
+        AboutVersionNote.Foreground = (Brush)FindResource(colour);
+        if (text.Length > 0)
+        {
+            AboutVersionNote.Inlines.Add(new Run(text));
+        }
+    }
 
     private void Close_Click(object sender, RoutedEventArgs e) => CloseRequested?.Invoke();
 

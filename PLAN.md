@@ -2888,10 +2888,15 @@ hands itself to the closing window as a second start would: with
 single-instance lock, and only then (or after the 30 s) carries on.
 
 Settings → Startup has `check for updates (once a day, from scm.safehex.se)`.
-About has a line under the version: `not checked yet` before the first check,
-`up to date`, `<tag> is ready`, `<tag> not offered: its signature does not
-verify`, `<tag> is not signed`, `checks are off`, `dev build: no updates`, or
-the last failure's message.
+Opening About runs a check at once, even with `checkForUpdates` off (a dev
+build and a missing key still check nothing). On the version row, right after
+the version, About says `(checking…)` in `Dim`, then `(up to date)` in the
+accent blue or `click to update` in green; the link closes About and opens the
+update card, the same as the pill, also after Later hid the pill. Anything
+else adds nothing to the version row. About's `updates` row says `not checked
+yet` before the first check, `up to date`, `<tag> is ready`, `<tag> not
+offered: its signature does not verify`, `<tag> is not signed`, `checks are
+off`, `dev build: no updates`, or the last failure's message.
 
 Releases are signed on the user's own PC with a key no server holds
 (`C:\utils\signing-keys\`): `tools/release-signing/new-update-key.ps1`
