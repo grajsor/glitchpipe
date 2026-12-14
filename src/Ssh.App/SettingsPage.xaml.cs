@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Globalization;
 using System.IO;
 using System.Windows;
@@ -36,6 +37,7 @@ public partial class SettingsPage : UserControl
     private bool _keyMessage;
 
     /// <summary>The Keyboard page's index in the category list.</summary>
+    private const int ConnectionsPage = 2;
     private const int KeyboardPage = 5;
 
     /// <summary>The three font lists are filled once (vetting J-9).</summary>
@@ -63,6 +65,10 @@ public partial class SettingsPage : UserControl
         _categoryItems = [.. SettingsCategories.Items.OfType<ListBoxItem>()];
         _pagePanels = [PageAppearance, PageTerminal, PageConnections, PageFiles, PageStartup, PageKeyboard, PageCommands];
         BuildKeyRows();
+        AgentKeyField.ItemsSource = _agentKeyChoices;
+        AgentKeyField.DropDownOpened += (_, _) => RefreshAgentKeyChoices();
+        AgentKeyField.SelectionChanged += (_, _) => HideAgentPassphrase();
+        KeyChoices.WatchNewKey(AgentKeyField, OpenAgentNewKey);
         TabFontCombo.SelectionChanged += (_, _) => ShowTabFontWidths();
         Loaded += (_, _) => FitForm();
         SizeChanged += (_, _) => FitForm();
@@ -148,6 +154,18 @@ public partial class SettingsPage : UserControl
         FormScroll.ScrollToTop();
         FillForm(AppSettings.Current);
         LoadStartup();
+        RefreshAgentKeyChoices();
+        SessionView.ChooseKey(
+            AgentKeyField,
+            _agentKeyChoices,
+            _agentKeyChoices.FirstOrDefault(key => key.StartsWith("~/.ssh/", StringComparison.Ordinal)) ?? KeyChoices.Default);
+        HideAgentPassphrase();
+        if ((page ?? _lastPage) == _lastPage && _lastPage == ConnectionsPage)
+        {
+            // The page shown again: no selection change shows it, so read the agent here.
+            _ = ReadAgentKeysAsync();
+        }
+
         SelectPage(page ?? _lastPage);
         // Again at each open: a saved interface font changes the pages' heights.
         _ = Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, FitForm);
@@ -166,6 +184,11 @@ public partial class SettingsPage : UserControl
         }
 
         _lastPage = index;
+        if (index == ConnectionsPage)
+        {
+            _ = ReadAgentKeysAsync();
+        }
+
         for (int i = 0; i < _pagePanels.Length; i++)
         {
             // Collapsed: only the shown page is in the scroll extent, so a short
@@ -177,6 +200,252 @@ public partial class SettingsPage : UserControl
         // One scroller for every page: a page shown is shown from its top, not
         // at the offset the last page was scrolled to.
         FormScroll.ScrollToTop();
+    }
+
+    // ---- the agent's keys (PLAN.md 3.10) ----
+
+    private readonly ObservableCollection<string> _agentKeyChoices = [];
+    private int _agentRead;
+    private bool _agentBusy;
+    private NewKeyPage? _agentNewKeyPage;
+
+    /// <summary>The dialog this page is shown in: New key… shows its page there.</summary>
+    internal ModalDialog? Host { get; set; }
+
+    private void RefreshAgentKeyChoices() =>
+        KeyChoices.Refresh(_agentKeyChoices, AgentKeyField.SelectedItem as string, new SavedSessionStore().Load().Sessions);
+
+    private void HideAgentPassphrase()
+    {
+        AgentPassphraseRow.Visibility = Visibility.Collapsed;
+        AgentKeyPassphrase.Clear();
+    }
+
+    /// <summary>Lists the agent's keys (off the UI thread); <paramref name="done"/> goes before the count.</summary>
+    private async Task ReadAgentKeysAsync(string? done = null)
+    {
+        int read = ++_agentRead;
+        (IReadOnlyList<AgentIdentity>? keys, string? error) = await Task.Run<(IReadOnlyList<AgentIdentity>?, string?)>(() =>
+        {
+            try
+            {
+                return (AgentKeyring.List(), null);
+            }
+            catch (Exception ex) when (ex is SshConnectException or IOException or Renci.SshNet.Common.SshException)
+            {
+                return (null, ex.Message);
+            }
+        }).ConfigureAwait(true);
+        if (read != _agentRead)
+        {
+            return;
+        }
+
+        AgentKeyList.Children.Clear();
+        if (keys is null)
+        {
+            AgentAddRow.Visibility = Visibility.Collapsed;
+            HideAgentPassphrase();
+            SayAgent(error ?? AgentKeyring.NoAgentText, error == AgentKeyring.NoAgentText ? "Warn" : "Bad");
+            return;
+        }
+
+        AgentAddRow.Visibility = Visibility.Visible;
+        foreach (AgentIdentity key in keys)
+        {
+            _ = AgentKeyList.Children.Add(AgentKeyRow(key));
+        }
+
+        string count = keys.Count == 1 ? "1 key" : $"{keys.Count} keys";
+        if (done is not null)
+        {
+            SayAgent($"{done} · {count}", "Ok");
+            return;
+        }
+
+        bool windows = SshAgent.PipePath.Equals(@"\.\pipe\openssh-ssh-agent", StringComparison.OrdinalIgnoreCase);
+        SayAgent(
+            windows
+                ? $"Windows OpenSSH agent · {count} · changes apply at once, not on OK; it keeps its keys after a restart"
+                : $"agent at {SshAgent.PipePath} · {count} · changes apply at once, not on OK",
+            "Dim");
+    }
+
+    /// <summary>One key: type, short fingerprint (the whole one as its tooltip), comment, Remove.</summary>
+    private Grid AgentKeyRow(AgentIdentity key)
+    {
+        var row = new Grid { Margin = new Thickness(0, 1, 0, 1) };
+        // The comment follows the fingerprint and takes what is left, so a row
+        // reads as one line: type, fingerprint, comment … Remove.
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(80) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        string label = key.Comment.Length > 0 ? key.Comment : key.ShortFingerprint;
+        TextBlock Cell(string text, int column, string brush, string id)
+        {
+            var cell = new TextBlock
+            {
+                Text = text,
+                FontFamily = (FontFamily)FindResource("Mono"),
+                FontSize = 12,
+                Foreground = (Brush)FindResource(brush),
+                VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                Margin = new Thickness(0, 0, 16, 0),
+            };
+            AutomationProperties.SetAutomationId(cell, id);
+            Grid.SetColumn(cell, column);
+            _ = row.Children.Add(cell);
+            return cell;
+        }
+
+        _ = Cell(key.Type, 0, "Fg", "AgentKeyType");
+        Cell(key.ShortFingerprint, 1, "Fg", "AgentKeyFingerprint").ToolTip = key.Fingerprint;
+        Cell(key.Comment, 2, "Dim", "AgentKeyComment").ToolTip = key.Comment.Length > 0 ? key.Comment : null;
+        var remove = new Button { Content = "Remove", VerticalAlignment = VerticalAlignment.Center };
+        AutomationProperties.SetName(remove, $"Remove {label} from the agent");
+        AutomationProperties.SetAutomationId(remove, "AgentKeyRemove");
+        remove.Click += async (_, _) => await RemoveAgentKeyAsync(key.Blob, label).ConfigureAwait(true);
+        Grid.SetColumn(remove, 3);
+        _ = row.Children.Add(remove);
+        return row;
+    }
+
+    private async Task RemoveAgentKeyAsync(byte[] blob, string label)
+    {
+        if (_agentBusy)
+        {
+            return;
+        }
+
+        _agentBusy = true;
+        string? failure = await Task.Run(() =>
+        {
+            try
+            {
+                AgentKeyring.Remove(blob);
+                return null;
+            }
+            catch (Exception ex) when (ex is SshConnectException or IOException)
+            {
+                return ex.Message;
+            }
+        }).ConfigureAwait(true);
+        _agentBusy = false;
+        if (failure is not null)
+        {
+            SayAgent(failure, "Bad");
+            return;
+        }
+
+        await ReadAgentKeysAsync($"removed {label}").ConfigureAwait(true);
+        AgentKeyField.Focus();
+    }
+
+    private async void AgentKeyAdd_Click(object sender, RoutedEventArgs e)
+    {
+        if (_agentBusy)
+        {
+            return;
+        }
+
+        string chosen = SessionView.ChosenKey(AgentKeyField);
+        if (chosen.Length == 0)
+        {
+            SayAgent("pick a key file", "Bad");
+            AgentKeyField.Focus();
+            return;
+        }
+
+        string path = Session.ResolveKeyPath(chosen);
+        string? passphrase = AgentPassphraseRow.Visibility == Visibility.Visible ? AgentKeyPassphrase.Password : null;
+        _agentBusy = true;
+        AgentKeyAddButton.IsEnabled = false;
+        SayAgent("adding…", "Dim");
+        (bool locked, string? failure) = await Task.Run<(bool, string?)>(() =>
+        {
+            try
+            {
+                AgentKeyring.Add(path, passphrase);
+                return (false, null);
+            }
+            catch (Renci.SshNet.Common.SshPassPhraseNullOrEmptyException)
+            {
+                return (true, null);
+            }
+            catch (Exception ex) when (Session.IsWrongPassphrase(ex))
+            {
+                return (true, "wrong passphrase");
+            }
+            catch (Exception ex) when (ex is SshConnectException or Renci.SshNet.Common.SshException or IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                return (false, ex.Message);
+            }
+        }).ConfigureAwait(true);
+        _agentBusy = false;
+        AgentKeyAddButton.IsEnabled = true;
+        if (locked)
+        {
+            bool asked = AgentPassphraseRow.Visibility == Visibility.Visible;
+            AgentPassphraseRow.Visibility = Visibility.Visible;
+            SayAgent(failure ?? (asked ? "enter the key's passphrase" : "the key is encrypted · enter its passphrase and Add again"), failure is null && !asked ? "Dim" : "Bad");
+            AgentKeyPassphrase.Clear();
+            _ = AgentKeyPassphrase.Focus();
+            return;
+        }
+
+        if (failure is not null)
+        {
+            SayAgent(failure, "Bad");
+            return;
+        }
+
+        HideAgentPassphrase();
+        await ReadAgentKeysAsync($"added {AgentKeyring.CommentFor(path)}").ConfigureAwait(true);
+        AgentKeyField.Focus();
+    }
+
+    /// <summary>New key… in the add list: the new key page, as a page of the Settings dialog.</summary>
+    private void OpenAgentNewKey()
+    {
+        if (Host is not { } dialog || _agentNewKeyPage is not null)
+        {
+            return;
+        }
+
+        var page = new NewKeyPage();
+        _agentNewKeyPage = page;
+        Action back = () => { };
+        back = () =>
+        {
+            if (!ReferenceEquals(_agentNewKeyPage, page))
+            {
+                return;
+            }
+
+            dialog.PageBackRequested -= back;
+            _agentNewKeyPage = null;
+            dialog.ShowForm();
+            AgentKeyField.Focus();
+        };
+        page.CancelRequested += back;
+        page.Made += path =>
+        {
+            KeyChoices.Remember(path);
+            RefreshAgentKeyChoices();
+            SessionView.ChooseKey(AgentKeyField, _agentKeyChoices, Session.DisplayKey(path));
+            back();
+        };
+        dialog.PageBackRequested += back;
+        dialog.ShowPage(page, "new key · settings");
+    }
+
+    private void SayAgent(string text, string brush)
+    {
+        AgentKeysMessage.Text = text;
+        AgentKeysMessage.Foreground = (Brush)FindResource(brush);
+        Live.Announce(AgentKeysMessage);
     }
 
     private void SelectPage(int index)

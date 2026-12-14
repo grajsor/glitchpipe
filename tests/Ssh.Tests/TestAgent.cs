@@ -21,10 +21,19 @@ internal sealed class TestAgent : IDisposable
     public TestAgent(params PrivateKeyFile[] keys)
     {
         _keys = [.. keys];
-        _serving = Task.Run(ServeAsync);
+        // The first instance before the constructor returns: a client that
+        // looks for the pipe at once (AgentKeyring.List) finds it.
+        NamedPipeServerStream first = NewInstance();
+        _serving = Task.Run(() => ServeAsync(first));
     }
 
     public string PipePath => $@"\\.\pipe\{_name}";
+
+    /// <summary>Keys given with SSH_AGENTC_ADD_IDENTITY: their public blob and comment; listed after the fixture keys, never signing.</summary>
+    public List<(byte[] Blob, string Comment)> Added { get; } = [];
+
+    /// <summary>Every add message as it came, after its type byte.</summary>
+    public List<byte[]> AddMessages { get; } = [];
 
     /// <summary>The algorithm each signature was made with, in order.</summary>
     public List<string> Signed { get; } = [];
@@ -57,12 +66,16 @@ internal sealed class TestAgent : IDisposable
     private static byte[] Blob(PrivateKeyFile key) => key.HostKeyAlgorithms.First().Data;
 
     /// <summary>Accepts connections as real agents do: each served on its own, concurrently.</summary>
-    private async Task ServeAsync()
+    private NamedPipeServerStream NewInstance() => new(
+        _name, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+
+    private async Task ServeAsync(NamedPipeServerStream first)
     {
+        NamedPipeServerStream? next = first;
         while (!_stop.IsCancellationRequested)
         {
-            var pipe = new NamedPipeServerStream(
-                _name, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+            NamedPipeServerStream pipe = next ?? NewInstance();
+            next = null;
             try
             {
                 await pipe.WaitForConnectionAsync(_stop.Token);
@@ -116,15 +129,84 @@ internal sealed class TestAgent : IDisposable
 
         if (request[0] == 11)
         {
-            answer.WriteByte(12);
-            WriteUInt32(answer, (uint)_keys.Count);
-            foreach (PrivateKeyFile key in _keys)
+            lock (Added)
             {
-                WriteBytes(answer, Blob(key));
-                WriteBytes(answer, "fixture"u8.ToArray());
+                answer.WriteByte(12);
+                WriteUInt32(answer, (uint)(_keys.Count + Added.Count));
+                foreach (PrivateKeyFile key in _keys)
+                {
+                    WriteBytes(answer, Blob(key));
+                    WriteBytes(answer, "fixture"u8.ToArray());
+                }
+
+                foreach ((byte[] blob, string comment) in Added)
+                {
+                    WriteBytes(answer, blob);
+                    WriteBytes(answer, System.Text.Encoding.UTF8.GetBytes(comment));
+                }
             }
 
             return answer.ToArray();
+        }
+
+        if (request[0] == 17)
+        {
+            // SSH_AGENTC_ADD_IDENTITY: the public blob is rebuilt from the
+            // public fields, as an agent lists it (RSA: e before n).
+            int position = 1;
+            string type = System.Text.Encoding.ASCII.GetString(ReadBytes(request, ref position));
+            var blob = new MemoryStream();
+            WriteBytes(blob, System.Text.Encoding.ASCII.GetBytes(type));
+            switch (type)
+            {
+                case "ssh-ed25519":
+                    WriteBytes(blob, ReadBytes(request, ref position));
+                    _ = ReadBytes(request, ref position);
+                    break;
+                case "ssh-rsa":
+                    byte[] n = ReadBytes(request, ref position);
+                    WriteBytes(blob, ReadBytes(request, ref position));
+                    WriteBytes(blob, n);
+                    for (int i = 0; i < 4; i++)
+                    {
+                        _ = ReadBytes(request, ref position);
+                    }
+
+                    break;
+                default:
+                    WriteBytes(blob, ReadBytes(request, ref position));
+                    WriteBytes(blob, ReadBytes(request, ref position));
+                    _ = ReadBytes(request, ref position);
+                    break;
+            }
+
+            string comment = System.Text.Encoding.UTF8.GetString(ReadBytes(request, ref position));
+            lock (Added)
+            {
+                AddMessages.Add(request[1..]);
+                if (position == request.Length)
+                {
+                    // A key it has already takes the new comment, as OpenSSH's agent does.
+                    _ = Added.RemoveAll(item => item.Blob.AsSpan().SequenceEqual(blob.ToArray()));
+                    Added.Add((blob.ToArray(), comment));
+                    answer.WriteByte(6);
+                    return answer.ToArray();
+                }
+            }
+        }
+
+        if (request[0] == 18)
+        {
+            int position = 1;
+            byte[] blob = ReadBytes(request, ref position);
+            lock (Added)
+            {
+                if (Added.RemoveAll(item => item.Blob.AsSpan().SequenceEqual(blob)) > 0)
+                {
+                    answer.WriteByte(6);
+                    return answer.ToArray();
+                }
+            }
         }
 
         if (request[0] == 13)

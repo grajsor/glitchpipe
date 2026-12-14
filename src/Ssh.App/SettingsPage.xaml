@@ -532,6 +532,51 @@
                                               automation:AutomationProperties.AutomationId="AskBeforeAgentSignsCheck" />
                                 </StackPanel>
                             </HeaderedContentControl>
+                            <!-- PLAN.md 3.10: the agent's keys, changed at once (not on OK). -->
+                            <HeaderedContentControl Style="{StaticResource SectionCard}" Header="agent keys">
+                                <StackPanel>
+                                    <TextBlock x:Name="AgentKeysMessage"
+                                               FontSize="12"
+                                               Foreground="{StaticResource Dim}"
+                                               TextWrapping="Wrap"
+                                               Margin="0,0,0,6"
+                                               automation:AutomationProperties.LiveSetting="Polite"
+                                               automation:AutomationProperties.AutomationId="AgentKeysMessage" />
+                                    <StackPanel x:Name="AgentKeyList"
+                                                automation:AutomationProperties.Name="the agent's keys"
+                                                automation:AutomationProperties.AutomationId="AgentKeyList" />
+                                    <DockPanel x:Name="AgentAddRow" Style="{StaticResource FormRow}">
+                                        <TextBlock Text="add" Style="{StaticResource FormLabel}" />
+                                        <Grid Width="{StaticResource SectionValueWidth}" HorizontalAlignment="Left">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <ComboBox x:Name="AgentKeyField"
+                                                      ItemContainerStyle="{StaticResource KeyListItem}"
+                                                      ToolTip="a key file; New key… makes one"
+                                                      automation:AutomationProperties.Name="key to add"
+                                                      automation:AutomationProperties.AutomationId="AgentKeyField" />
+                                            <Button x:Name="AgentKeyAddButton"
+                                                    Grid.Column="1"
+                                                    Content="Add"
+                                                    Margin="8,0,0,0"
+                                                    VerticalAlignment="Center"
+                                                    Click="AgentKeyAdd_Click"
+                                                    automation:AutomationProperties.Name="Add the key to the agent"
+                                                    automation:AutomationProperties.AutomationId="AgentKeyAddButton" />
+                                        </Grid>
+                                    </DockPanel>
+                                    <DockPanel x:Name="AgentPassphraseRow" Style="{StaticResource FormRow}" Visibility="Collapsed">
+                                        <TextBlock Text="passphrase" Style="{StaticResource FormLabel}" />
+                                        <PasswordBox x:Name="AgentKeyPassphrase"
+                                                     Width="{StaticResource SectionValueWidth}"
+                                                     HorizontalAlignment="Left"
+                                                     automation:AutomationProperties.Name="the key's passphrase"
+                                                     automation:AutomationProperties.AutomationId="AgentKeyPassphrase" />
+                                    </DockPanel>
+                                </StackPanel>
+                            </HeaderedContentControl>
                         </StackPanel>
 
                         <StackPanel x:Name="PageFiles"

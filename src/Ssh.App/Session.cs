@@ -985,7 +985,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         }
     }
 
-    private static bool IsWrongPassphrase(Exception ex) =>
+    internal static bool IsWrongPassphrase(Exception ex) =>
         ex is CryptographicException ||
         (ex is SshException && ex.Message.Contains("random check bytes", StringComparison.OrdinalIgnoreCase));
 

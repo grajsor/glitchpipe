@@ -4084,6 +4084,7 @@ public partial class MainWindow : Window, ITabDragSink
                 RequestStripLayout();
             };
             dialog = new ModalDialog(this, content, "settings", "SettingsDialog");
+            content.Host = dialog;
             dialog.Width = FormMetrics.Width + SettingsPage.CategoriesWidth + SettingsPage.CategoriesGap;
             content.CloseRequested += dialog.RequestCancel;
             dialog.Cancelled += () => CloseSettings(dialog);

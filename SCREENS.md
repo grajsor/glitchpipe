@@ -530,7 +530,8 @@ same control is the live tab's Forwards card:
 ### 7.5 The Settings dialog
 
 Catalogue: `06-settings-appearance.png`, `06-settings-terminal.png`,
-`06-settings-connections.png`, `06-settings-files.png`,
+`06-settings-connections.png`, `06-settings-agent-keys.png` (the agent keys
+card, a test agent's two keys), `06-settings-files.png`,
 `06-settings-startup.png`.
 
 ```
@@ -578,7 +579,13 @@ all` 8 px after it)), Connections (`defaults`, `reconnect` —
 `reconnect automatically` as a `FormCheck`, then `retry after` (the delays
 field at `ChoiceWidth`, `seconds; the last repeats` 8 px after it) and
 `give up after` (`NumberWidth`, `minutes, 0 for never`), both greyed while the
-switch is off — `wake`, `agent forwarding`), Files (one card: the editor, then
+switch is off — `wake`, `agent forwarding`, `agent keys`: a 12 px message
+line (the agent and its count, or `no SSH agent …` in `Warn`), a row a key in
+`Mono` 12 px — type 80 px, short fingerprint (the whole one its tooltip),
+the comment in `Dim` in what is left with an ellipsis, `Remove` at the right —
+then `add` (the key list
+at `SectionValueWidth` with `Add` 8 px after it) and, for an encrypted key,
+`passphrase`), Files (one card: the editor, then
 the viewer), Startup (`connect at startup`: the `order` list in the drawer's
 row look, as tall as its sessions — one 28 px row high when empty, with
 `no session connects at startup` (or why the sessions file does not load,

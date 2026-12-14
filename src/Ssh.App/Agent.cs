@@ -154,7 +154,7 @@ public static class SshAgent
     }
 
     /// <summary>Whether the agent's pipe is there, without the connect timeout a missing one costs.</summary>
-    private static bool PipeExists()
+    internal static bool PipeExists()
     {
         try
         {

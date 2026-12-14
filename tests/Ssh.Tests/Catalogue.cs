@@ -56,7 +56,16 @@ public sealed class Catalogue
         File.WriteAllText(Path.Combine(directory, "sessions.json"), SessionsJson());
         try
         {
-            await using AppDriver app = await AppDriver.StartAsync(exe, directory, args: ["sshtest@127.0.0.1:1"]);
+            // Settings' agent keys card shows a test agent's two keys, never the VM's agent.
+            string keys = Path.Combine(FixtureHost.RepoRoot, "tests", "sshd", "out");
+            using var agent = new TestAgent(
+                new Renci.SshNet.PrivateKeyFile(Path.Combine(keys, "client_ed25519")),
+                new Renci.SshNet.PrivateKeyFile(Path.Combine(keys, "client_rsa3072")));
+            await using AppDriver app = await AppDriver.StartAsync(
+                exe,
+                directory,
+                new Dictionary<string, string> { ["SSH_AUTH_SOCK"] = agent.PipePath },
+                args: ["sshtest@127.0.0.1:1"]);
             app.Resize(1100, 900);
             await AppDriver.WaitAsync(
                 () => app.Pills().Length == 1 && app.IsShown("StatusReconnect"),
@@ -128,6 +137,14 @@ public sealed class Catalogue
                 app.Invoke(page);
                 await Task.Delay(300);
                 Shot(app, shot);
+                if (page == "SettingsPageConnections")
+                {
+                    // The agent keys card, at the page's foot: focus scrolls it into view.
+                    await AppDriver.WaitAsync(() => app.Text("AgentKeysMessage").Contains("2 keys", StringComparison.Ordinal), TimeSpan.FromSeconds(5), "the agent's keys");
+                    app.Get("AgentKeyField").SetFocus();
+                    await Task.Delay(300);
+                    Shot(app, "06-settings-agent-keys");
+                }
             }
 
             await app.EscapeAsync();
