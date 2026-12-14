@@ -89,8 +89,17 @@ internal sealed class AppDriver : IAsyncDisposable
         _process = process;
         Directory_ = directory;
         Window = window;
+        _hwnd = new IntPtr(window.Current.NativeWindowHandle);
         _keyTracePath = keyTracePath;
     }
+
+    /// <summary>
+    /// The main window's handle, read once: it never changes, and reading it
+    /// through UI Automation on every key press and every search blocked while
+    /// the app was busy (F3's pages came 250–500 ms apart; the 2026-12-14
+    /// slow-test findings, A2).
+    /// </summary>
+    private readonly IntPtr _hwnd;
 
     public AutomationElement Window { get; }
 
@@ -184,7 +193,7 @@ internal sealed class AppDriver : IAsyncDisposable
     private static extern uint GetExtendedTcpTable(IntPtr table, ref int size, [MarshalAs(UnmanagedType.Bool)] bool order, int family, int tableClass, uint reserved);
 
     /// <summary>The app window's native handle, for RealInput's foreground check.</summary>
-    public IntPtr MainWindowHandle => new(Window.Current.NativeWindowHandle);
+    public IntPtr MainWindowHandle => _hwnd;
 
     /// <summary>
     /// The main window as UI Automation finds it now. The element captured at
@@ -518,7 +527,7 @@ internal sealed class AppDriver : IAsyncDisposable
             }
         }
 
-        return new IntPtr(Window.Current.NativeWindowHandle);
+        return _hwnd;
     }
 
     public AutomationElement? FindAnywhere(System.Windows.Automation.Condition condition)
@@ -587,8 +596,21 @@ internal sealed class AppDriver : IAsyncDisposable
     private static readonly bool UseStableCache =
         Environment.GetEnvironmentVariable("SSH_NO_STABLE_CACHE") != "1";
 
+    /// <summary>
+    /// Elements kept once found: the status and message lines, the form's
+    /// Connect, the title bar's buttons and arrows, the file tab's lists,
+    /// paths and progress line, and the connection dialog and Settings card
+    /// (every form field's guard and every Settings field asks for them). Each whole-window search cost 0.25–0.8 s with
+    /// live terminals (the 2026-12-14 slow-test findings, A2). A kept element is
+    /// used only while it is on screen and still has its id (the first strip's
+    /// ids move to another strip when the groups change).
+    /// </summary>
     private static bool IsStable(string automationId) =>
-        UseStableCache && (automationId is "StatusLine" or "MessageLine" or "ConnectButton");
+        UseStableCache && (automationId is "StatusLine" or "MessageLine" or "ConnectButton"
+            or "NewTabButton" or "TabMenuButton" or "DrawerButton" or "MinimizeButton" or "MaximizeButton"
+            or "TabScrollLeft" or "TabScrollRight"
+            or "LocalFiles" or "RemoteFiles" or "LocalPath" or "RemotePath" or "FilesProgress"
+            or "ConnectDialog" or "SettingsCard");
 
     public AutomationElement? Find(string automationId)
     {
@@ -596,7 +618,7 @@ internal sealed class AppDriver : IAsyncDisposable
         {
             try
             {
-                if (!cached.Current.IsOffscreen)
+                if (!cached.Current.IsOffscreen && cached.Current.AutomationId == automationId)
                 {
                     return cached;
                 }
@@ -626,6 +648,14 @@ internal sealed class AppDriver : IAsyncDisposable
     public AutomationElement Get(string automationId)
     {
         GuardFormElement(automationId);
+
+        // A Settings field already on screen needs no page switch: two fewer
+        // whole-window searches per field (the 2026-12-14 slow-test findings, A3).
+        if (SettingsPageOf(automationId) is not null && Find(automationId) is { } shown && !shown.Current.IsOffscreen)
+        {
+            return shown;
+        }
+
         ShowSettingsPage(automationId);
         return Find(automationId) ?? throw new InvalidOperationException(
             $"{automationId} not found (exited={_process.HasExited}{(HasExited ? $", code={ExitCode}" : string.Empty)}, closing={_closing})");
@@ -839,7 +869,7 @@ internal sealed class AppDriver : IAsyncDisposable
     /// </summary>
     public int HitTest(double x, double y)
     {
-        var hwnd = new IntPtr(Window.Current.NativeWindowHandle);
+        var hwnd = _hwnd;
         nint point = (nint)(((int)Math.Round(y) << 16) | ((int)Math.Round(x) & 0xFFFF));
         _ = SendMessageTimeout(hwnd, WmNcHitTest, 0, point, SmtoBlock | SmtoAbortIfHung, 5_000, out nint result);
         return (int)result;
@@ -965,7 +995,7 @@ internal sealed class AppDriver : IAsyncDisposable
     /// <summary>A real press-and-release posted to the main window, for a click on a screen that has no invokable control.</summary>
     public async Task ClickMainAsync(double x, double y)
     {
-        IntPtr hwnd = new(Window.Current.NativeWindowHandle);
+        IntPtr hwnd = _hwnd;
         _ = PostMessage(hwnd, 0x0200, 0, Point(x, y));
         _ = PostMessage(hwnd, 0x0201, 1, Point(x, y));
         _ = PostMessage(hwnd, 0x0202, 0, Point(x, y));
@@ -977,7 +1007,7 @@ internal sealed class AppDriver : IAsyncDisposable
     /// </summary>
     public System.Windows.Point PostTitleBarRightClick(double across = 0.5)
     {
-        IntPtr hwnd = new(Window.Current.NativeWindowHandle);
+        IntPtr hwnd = _hwnd;
         Rect bounds = Window.Current.BoundingRectangle;
         var at = new System.Windows.Point(Math.Round(bounds.Left + (bounds.Width * across)), Math.Round(bounds.Top + 8));
         nint point = Point(at.X, at.Y);
@@ -1052,6 +1082,33 @@ internal sealed class AppDriver : IAsyncDisposable
         Click(item);
     }
 
+    /// <summary>
+    /// A menu item of the open menu <paramref name="menu"/>, or null as soon as
+    /// that menu has closed: a wait that ran out its whole timeout on a menu a
+    /// reconnect had closed cost 3.3 s (the 2026-12-14 slow-test findings, B).
+    /// </summary>
+    public async Task<AutomationElement?> WaitMenuItemOrCloseAsync(IntPtr menu, string name, TimeSpan timeout)
+    {
+        AutomationElement window = AutomationElement.FromHandle(menu);
+        var condition = new AndCondition(
+            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.MenuItem),
+            new PropertyCondition(AutomationElement.NameProperty, name));
+        AutomationElement? item = null;
+        try
+        {
+            await WaitAsync(
+                () => !TopLevelWindows().Contains(menu) || (item = window.FindFirst(TreeScope.Descendants, condition)) is not null,
+                timeout,
+                $"menu item {name} or its menu closed");
+        }
+        catch (Exception ex) when (ex is TimeoutException or ElementNotAvailableException)
+        {
+            return null;
+        }
+
+        return item;
+    }
+
     /// <summary>A menu item of this process's open context menu (a popup window of its own).</summary>
     public async Task<AutomationElement> WaitMenuItemAsync(string name, TimeSpan timeout)
     {
@@ -1064,8 +1121,18 @@ internal sealed class AppDriver : IAsyncDisposable
         return item!;
     }
 
-    /// <summary>The tab pills. The window always has one, so an empty answer
-    /// means the tree was being rebuilt: ask again. The search is scoped to the
+    /// <summary>
+    /// How many pills the strips hold now: one look, no asking again. For a
+    /// window that may have none (the empty state, a dialog before Connect):
+    /// <see cref="Pills"/> takes an empty answer for a strip being rebuilt and
+    /// asks again for 2 s, 3.3–9 s in all with the window's searches (the
+    /// 2026-12-14 slow-test findings, A1). Inside a wait it is polled anyway.
+    /// </summary>
+    public int PillCount() => Strips().Sum(strip => PillsIn(strip).Length);
+
+    /// <summary>The tab pills. A window with tabs always has a pill, so an
+    /// empty answer means the tree was being rebuilt: ask again. Where there
+    /// may be no tab at all, <see cref="PillCount"/>. The search is scoped to the
     /// tab strip, whose element never changes: a whole-window FindAll costs
     /// ~35 ms (measured under a locked desktop) against ~2 ms in the strip, and
     /// waits ask for the pills over and over.</summary>
@@ -1443,7 +1510,7 @@ internal sealed class AppDriver : IAsyncDisposable
         IntPtr hwnd = TopLevelAt(start);
         if (hwnd == IntPtr.Zero)
         {
-            hwnd = new IntPtr(Window.Current.NativeWindowHandle);
+            hwnd = _hwnd;
         }
 
         if (!ScreenToClient(hwnd, ref start) || !ScreenToClient(hwnd, ref end))
@@ -1610,7 +1677,7 @@ internal sealed class AppDriver : IAsyncDisposable
     {
         long exStyle = GetWindowLongPtr(hwnd, GwlExStyle).ToInt64();
         string topmost = (exStyle & WsExTopmost) != 0 ? ", topmost" : string.Empty;
-        string main = hwnd == new IntPtr(Window.Current.NativeWindowHandle) ? ", main window" : string.Empty;
+        string main = hwnd == _hwnd ? ", main window" : string.Empty;
         return $"'{WindowClass(hwnd)}' '{WindowTitle(hwnd)}' (0x{hwnd:X}{topmost}{main})";
     }
 
@@ -2230,7 +2297,7 @@ internal sealed class AppDriver : IAsyncDisposable
     public void ResizeWhileModal(int width, int height)
     {
         const uint NoMoveNoZOrderNoActivate = 0x0002 | 0x0004 | 0x0010;
-        if (!SetWindowPos(new IntPtr(Window.Current.NativeWindowHandle), IntPtr.Zero, 0, 0, width, height, NoMoveNoZOrderNoActivate))
+        if (!SetWindowPos(_hwnd, IntPtr.Zero, 0, 0, width, height, NoMoveNoZOrderNoActivate))
         {
             throw new Win32Exception(Marshal.GetLastWin32Error());
         }
@@ -2245,7 +2312,7 @@ internal sealed class AppDriver : IAsyncDisposable
     {
         const uint NoSizeNoZOrderNoActivate = 0x0001 | 0x0004 | 0x0010;
         if (!SetWindowPos(
-                new IntPtr(Window.Current.NativeWindowHandle),
+                _hwnd,
                 IntPtr.Zero,
                 (int)Math.Round(x),
                 (int)Math.Round(y),
@@ -2364,10 +2431,10 @@ internal sealed class AppDriver : IAsyncDisposable
     /// Posts WM_CLOSE to the main window. <see cref="Close"/>'s WindowPattern
     /// is refused while a modal dialog disables the window.
     /// </summary>
-    public void PostClose() => _ = PostMessage(new IntPtr(Window.Current.NativeWindowHandle), 0x0010, 0, 0);
+    public void PostClose() => _ = PostMessage(_hwnd, 0x0010, 0, 0);
 
     /// <summary>Bring the app window forward without any OS input.</summary>
-    public void BringToFront() => SetForegroundWindow(new IntPtr(Window.Current.NativeWindowHandle));
+    public void BringToFront() => SetForegroundWindow(_hwnd);
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -2413,7 +2480,7 @@ internal sealed class AppDriver : IAsyncDisposable
         IntPtr hwnd = FocusedHwnd();
         if (hwnd == IntPtr.Zero)
         {
-            hwnd = new IntPtr(Window.Current.NativeWindowHandle);
+            hwnd = _hwnd;
         }
 
         LastPostedWindow = hwnd;
@@ -2579,7 +2646,7 @@ internal sealed class AppDriver : IAsyncDisposable
     /// <summary>The window of the app's UI thread that has keyboard focus: where real typing goes.</summary>
     public IntPtr FocusedHwnd()
     {
-        uint thread = GetWindowThreadProcessId(new IntPtr(Window.Current.NativeWindowHandle), out _);
+        uint thread = GetWindowThreadProcessId(_hwnd, out _);
         var info = new GuiThreadInfo { Size = Marshal.SizeOf<GuiThreadInfo>() };
         return GetGUIThreadInfo(thread, ref info) ? info.Focus : IntPtr.Zero;
     }
@@ -2636,7 +2703,7 @@ internal sealed class AppDriver : IAsyncDisposable
         IntPtr hwnd = FocusedHwnd();
         if (hwnd == IntPtr.Zero)
         {
-            hwnd = new IntPtr(Window.Current.NativeWindowHandle);
+            hwnd = _hwnd;
         }
 
         nint down = (nint)(0x00000001 | ((long)virtualKey << 16));
@@ -2714,7 +2781,7 @@ internal sealed class AppDriver : IAsyncDisposable
         TimeSpan timeout,
         bool keyUpAfterChar)
     {
-        IntPtr main = new(Window.Current.NativeWindowHandle);
+        IntPtr main = _hwnd;
         uint appThread = GetWindowThreadProcessId(main, out _);
         uint chordThread = GetCurrentThreadId();
         uint attachThread = chordThread;
@@ -3095,7 +3162,7 @@ internal sealed class AppDriver : IAsyncDisposable
         bool alt,
         TimeSpan timeout)
     {
-        IntPtr hwnd = new(Window.Current.NativeWindowHandle);
+        IntPtr hwnd = _hwnd;
         uint appThread = GetWindowThreadProcessId(hwnd, out _);
         uint holdThread = GetCurrentThreadId();
         bool attached = false;
@@ -3152,7 +3219,7 @@ internal sealed class AppDriver : IAsyncDisposable
 
     public bool ModifiersClear()
     {
-        IntPtr hwnd = new(Window.Current.NativeWindowHandle);
+        IntPtr hwnd = _hwnd;
         uint appThread = GetWindowThreadProcessId(hwnd, out _);
         uint testThread = GetCurrentThreadId();
         bool attached = false;

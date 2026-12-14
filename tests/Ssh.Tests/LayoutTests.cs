@@ -216,7 +216,7 @@ public sealed class LayoutTests
         // Edit opens the dialog filled in and adds no tab.
         Assert.AreEqual("CI / WinCI-PF", app.Text("ConnectDialogTitle"), "the dialog's title");
         Assert.AreEqual("test", app.Value("UserField"), "the session's user");
-        Assert.AreEqual(0, app.Pills().Length, "Edit adds no tab");
+        Assert.AreEqual(0, app.PillCount(), "Edit adds no tab");
 
         await app.EscapeAsync();
         await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the dialog closed");
@@ -756,12 +756,17 @@ public sealed class LayoutTests
     /// <summary>Presses a scroll arrow until it is dimmed at its end (at most <paramref name="limit"/> times), each press moving the strip.</summary>
     private static async Task PressUntilAtEndAsync(AppDriver app, string id, int limit)
     {
-        for (int press = 0; press < limit && app.Get(id).Current.ItemStatus != "end"; press++)
+        // An arrow scrolls the whole strip, so one pill's left edge shows the
+        // move: the pills are read once, not all sixteen on every poll (about
+        // 3 s a press; the 2026-12-14 slow-test findings, B).
+        AutomationElement arrow = app.Get(id);
+        AutomationElement first = app.Pills()[0];
+        for (int press = 0; press < limit && arrow.Current.ItemStatus != "end"; press++)
         {
-            string before = string.Join(",", app.Pills().Select(pill => pill.Current.BoundingRectangle.Left.ToString("0", CultureInfo.InvariantCulture)));
+            double before = first.Current.BoundingRectangle.Left;
             app.Invoke(id);
             await AppDriver.WaitAsync(
-                () => string.Join(",", app.Pills().Select(pill => pill.Current.BoundingRectangle.Left.ToString("0", CultureInfo.InvariantCulture))) != before,
+                () => Math.Abs(first.Current.BoundingRectangle.Left - before) > 0.5,
                 Short,
                 $"{id} to move the tabs");
         }

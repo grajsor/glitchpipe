@@ -123,6 +123,28 @@ fi
 sudo grep -qF 'user notin sshtest2fa' /etc/pam.d/sshd ||
   die "the PAM rule for sshtest2fa is missing"
 
+# The test users get no failure delay: pam_unix's ~2 s, which sshd rounds up,
+# made every refused password in the tests cost 3.3-3.5 s (the 2026-12-14
+# slow-test findings, C). Root and every other user keep it. On success the
+# include below runs pam_unix again and the 2fa rule still applies.
+NODELAY_MARK='# fkshh test users nodelay'
+if ! sudo grep -qF "$NODELAY_MARK" /etc/pam.d/sshd; then
+  say "adding the no-delay PAM rule for the test users"
+  tmp=$(mktemp)
+  awk -v mark="$NODELAY_MARK" '
+    /^@include[[:space:]]+common-auth[[:space:]]*$/ && !added {
+      print mark
+      print "auth [success=1 default=ignore] pam_succeed_if.so quiet user notin sshtest:sshtest2fa:sshtestnosftp"
+      print "auth [success=ok default=die] pam_unix.so nodelay"
+      added = 1
+    }
+    { print }' /etc/pam.d/sshd >"$tmp"
+  sudo install -m 644 "$tmp" /etc/pam.d/sshd
+  rm -f "$tmp"
+fi
+sudo grep -qF "$NODELAY_MARK" /etc/pam.d/sshd ||
+  die "the no-delay PAM rule for the test users is missing"
+
 # The daemons read PAM per login; this proves every config still parses.
 for conf in modern.conf kbd.conf legacy.conf kerberos.conf; do
   sudo "$SSHD" -t -f "$conf" || die "sshd -t rejected $conf"

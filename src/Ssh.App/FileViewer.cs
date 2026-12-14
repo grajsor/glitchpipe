@@ -678,6 +678,31 @@ public sealed class FileViewer : FrameworkElement, IDisposable
                 }
 
                 int index = IndexAtTop() + rows;
+
+                // Above the loaded piece (moves queued while a piece loaded add
+                // up, as a held PgUp does): go to its first line, load the piece
+                // before it and go on with what is left. Without this the move
+                // stopped at the piece's first line (2026-12-14: 40 PgUp from
+                // past 64 KiB never reached the top).
+                while (index < 0 && _start > 0 && _lines.Count > 0)
+                {
+                    int left = index;
+                    long before = _start;
+                    _top = _lines[0].Offset;
+                    await LoadWindowAsync(_top, generation).ConfigureAwait(true);
+                    if (generation != _generation)
+                    {
+                        return;
+                    }
+
+                    Rebuild();
+                    index = IndexAtTop() + left;
+                    if (_start >= before)
+                    {
+                        break; // no earlier piece came: stop at the first line
+                    }
+                }
+
                 if (index >= _lines.Count && _start + _count < _length)
                 {
                     await LoadWindowAsync(_start + _count, generation).ConfigureAwait(true);

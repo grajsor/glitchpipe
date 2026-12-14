@@ -151,7 +151,7 @@ public sealed class Catalogue
             await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, TimeSpan.FromSeconds(5), "the dialog closed");
             await app.ClosePillAsync(0);
             await AppDriver.WaitAsync(
-                () => app.Pills().Length == 0 && app.IsShown("EmptyNewConnection"),
+                () => app.PillCount() == 0 && app.IsShown("EmptyNewConnection"),
                 TimeSpan.FromSeconds(5),
                 "the empty state");
             await Task.Delay(300);
@@ -172,7 +172,7 @@ public sealed class Catalogue
             }
 
             await AppDriver.WaitAsync(
-                () => app.Pills().Length == 0 && app.IsShown("EmptyNewConnection"),
+                () => app.PillCount() == 0 && app.IsShown("EmptyNewConnection"),
                 TimeSpan.FromSeconds(10),
                 "the question tab closed");
 

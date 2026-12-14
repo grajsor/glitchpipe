@@ -291,6 +291,20 @@ public sealed class WindowsRdpTests
         Assert.IsFalse(app.Text("StatusLine").Contains("blocked", StringComparison.Ordinal), Status(app));
     }
 
+    /// <summary>
+    /// The control can reconnect: its trace line, as the resize test waits for
+    /// (vetting M-5), then 1 s for the session to settle, in place of a fixed
+    /// 5 s after the logon (the 2026-12-14 slow-test findings, B).
+    /// </summary>
+    private async Task AutoReconnectReadyAsync()
+    {
+        await AppDriver.WaitAsync(
+            () => TraceText().Contains("can-auto-reconnect true", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(30),
+            "the control's auto-reconnect support");
+        await Task.Delay(1000);
+    }
+
     [TestMethod]
     public async Task A_short_drop_reconnects_and_resizes_again()
     {
@@ -298,7 +312,7 @@ public sealed class WindowsRdpTests
         await using AppDriver app = await StartAsync("127.0.0.1", relay.Port, User, Password);
         await ConnectedAsync(app);
         await LoggedOnAsync(app);
-        await Task.Delay(5000);
+        await AutoReconnectReadyAsync();
 
         relay.Drop();
         bool sawReconnecting = false;
@@ -327,7 +341,7 @@ public sealed class WindowsRdpTests
         await using AppDriver app = await StartAsync("127.0.0.1", relay.Port, User, Password);
         await ConnectedAsync(app);
         await LoggedOnAsync(app);
-        await Task.Delay(5000);
+        await AutoReconnectReadyAsync();
 
         relay.StopListening();
         relay.Drop();
@@ -347,7 +361,7 @@ public sealed class WindowsRdpTests
         await using AppDriver app = await StartAsync("127.0.0.1", relay.Port, User, Password);
         await ConnectedAsync(app);
         await LoggedOnAsync(app);
-        await Task.Delay(5000);
+        await AutoReconnectReadyAsync();
 
         relay.StopListening();
         relay.Drop();
@@ -702,7 +716,7 @@ public sealed class WindowsRdpTests
         await app.ClosePillAsync(0);
         Assert.AreEqual($"close {title}?", await app.WaitConfirmAsync());
         app.ConfirmYes();
-        await AppDriver.WaitAsync(() => app.Pills().Length == 0, TimeSpan.FromSeconds(15), "the rdp tab to close");
+        await AppDriver.WaitAsync(() => app.PillCount() == 0, TimeSpan.FromSeconds(15), "the rdp tab to close");
         Assert.IsTrue(app.IsShown("EmptyState"), "the window shows no connections");
         Assert.IsFalse(app.HasExited);
     }
