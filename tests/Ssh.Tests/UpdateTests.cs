@@ -32,6 +32,24 @@ public sealed class UpdateTests
             Assert.IsFalse(UpdateSignature.Verify(exe, signature, ""), "no key built in: nothing verifies");
             Assert.AreNotEqual(0, RunScript("new-update-key.ps1", folder), "an existing key is never written over");
             StringAssert.Contains(File.ReadAllText(Path.Combine(folder, "glitchpipe-update.key")), "ENCRYPTED PRIVATE KEY", "the key file is encrypted");
+
+            // An empty passphrase: a plain key, and signing asks nothing, so it can run unattended.
+            string plain = Path.Combine(folder, "plain");
+            Directory.CreateDirectory(plain);
+            string plainExe = Path.Combine(plain, "Ssh.App.exe");
+            File.Copy(typeof(UpdateKey).Assembly.Location, plainExe);
+            Assert.AreEqual(0, RunScript("new-update-key.ps1", plain, string.Empty), "new-update-key.ps1 with an empty passphrase exits 0");
+            StringAssert.Contains(File.ReadAllText(Path.Combine(plain, "glitchpipe-update.key")), "BEGIN PRIVATE KEY", "an empty passphrase writes a plain key");
+            Assert.AreEqual(
+                0,
+                RunScript("sign-release.ps1", plain, null, "-Tag", "261299.1", "-File", plainExe, "-NoUpload"),
+                "sign-release.ps1 signs with a plain key without asking (-NonInteractive)");
+            Assert.IsTrue(
+                UpdateSignature.Verify(
+                    plainExe,
+                    File.ReadAllText(plainExe + ".sig").Trim(),
+                    File.ReadAllText(Path.Combine(plain, "glitchpipe-update.pub")).Trim()),
+                "the plain key's signature verifies");
         }
         finally
         {
@@ -110,12 +128,18 @@ public sealed class UpdateTests
             info.ArgumentList.Add(path);
             info.ArgumentList.Add("-Folder");
             info.ArgumentList.Add(folder);
+            foreach (string argument in arguments)
+            {
+                info.ArgumentList.Add(argument);
+            }
         }
         else
         {
             info.ArgumentList.Add("-Command");
             string command = "& " + Quote(path) + " -Folder " + Quote(folder) +
-                " -Passphrase (ConvertTo-SecureString " + Quote(passphrase) + " -AsPlainText -Force)";
+                " -Passphrase " + (passphrase.Length == 0
+                    ? "([System.Security.SecureString]::new())"
+                    : "(ConvertTo-SecureString " + Quote(passphrase) + " -AsPlainText -Force)");
             foreach (string argument in arguments)
             {
                 command += " " + (argument.StartsWith('-') ? argument : Quote(argument));

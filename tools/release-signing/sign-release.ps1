@@ -124,31 +124,38 @@ if (-not (Test-Path -LiteralPath $keyPath)) {
     exit 1
 }
 
-if ($null -eq $Passphrase) {
-    $Passphrase = Read-Host -Prompt 'passphrase' -AsSecureString
-}
-
-if ($Passphrase.Length -eq 0) {
-    Write-Error 'the passphrase cannot be empty'
-    exit 1
-}
-
+# A key made with an empty passphrase is plain PKCS#8: no passphrase is
+# asked, so signing can run unattended.
 $pem = Get-Content -LiteralPath $keyPath -Raw
-if ($pem -notmatch '(?s)-----BEGIN ENCRYPTED PRIVATE KEY-----(.*?)-----END ENCRYPTED PRIVATE KEY-----') {
-    Write-Error "$keyPath is not an encrypted PKCS#8 key"
+$encrypted = $pem -match '(?s)-----BEGIN ENCRYPTED PRIVATE KEY-----(.*?)-----END ENCRYPTED PRIVATE KEY-----'
+if (-not $encrypted -and $pem -notmatch '(?s)-----BEGIN PRIVATE KEY-----(.*?)-----END PRIVATE KEY-----') {
+    Write-Error "$keyPath is not a PKCS#8 key"
     exit 1
 }
 
 $keyBytes = [Convert]::FromBase64String(($Matches[1] -replace '\s', ''))
-$password = ConvertFrom-Secure $Passphrase
+$password = $null
+if ($encrypted) {
+    if ($null -eq $Passphrase) {
+        $Passphrase = Read-Host -Prompt 'passphrase' -AsSecureString
+    }
+
+    $password = ConvertFrom-Secure $Passphrase
+}
+
 $ecdsa = [System.Security.Cryptography.ECDsa]::Create()
 try {
     try {
         $read = 0
-        $ecdsa.ImportEncryptedPkcs8PrivateKey($password, $keyBytes, [ref]$read)
+        if ($encrypted) {
+            $ecdsa.ImportEncryptedPkcs8PrivateKey($password, $keyBytes, [ref]$read)
+        }
+        else {
+            $ecdsa.ImportPkcs8PrivateKey($keyBytes, [ref]$read)
+        }
     }
     catch {
-        Write-Error "could not read ${keyPath}: wrong passphrase or not an encrypted PKCS#8 key"
+        Write-Error "could not read ${keyPath}: wrong passphrase or not a PKCS#8 key"
         exit 1
     }
 

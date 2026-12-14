@@ -327,10 +327,12 @@ icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
 - **Signing a release:** releases are signed on the user's own PC with a key
   no server holds, in `C:\utils\signing-keys\`:
   `tools\release-signing\new-update-key.ps1` makes `glitchpipe-update.key`
-  (encrypted PKCS#8) and `glitchpipe-update.pub` and prints the base64 public
+  (PKCS#8, encrypted with the passphrase, or plain when it is left empty) and
+  `glitchpipe-update.pub` and prints the base64 public
   key to put in `src\Ssh.App\UpdateKey.cs` (it never overwrites an existing
   key); `tools\release-signing\sign-release.ps1 -Tag <YYMMDD.N>` downloads the
-  published exe and its `.sha256` (refusing a mismatch), asks the passphrase,
+  published exe and its `.sha256` (refusing a mismatch), asks the passphrase
+  (never for a plain key, so it can run unattended),
   signs the exe (ECDSA P-256 over its SHA-256) and uploads
   `Ssh.App-<tag>.exe.sig` to the release (with `-NoUpload` it writes
   `<exe>.sig` beside the file instead; a release that already has a `.sig` is

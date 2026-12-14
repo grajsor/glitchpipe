@@ -2895,11 +2895,13 @@ the last failure's message.
 
 Releases are signed on the user's own PC with a key no server holds
 (`C:\utils\signing-keys\`): `tools/release-signing/new-update-key.ps1`
-makes the key pair — an encrypted PKCS#8 private key and a public key — and
+makes the key pair — a PKCS#8 private key, encrypted with the passphrase or
+plain when it is left empty, and a public key — and
 prints the public key to put in `src/Ssh.App/UpdateKey.cs`; it refuses to
 write over an existing key. `tools/release-signing/sign-release.ps1 -Tag
 <YYMMDD.N>` downloads the published exe and its `.sha256` (refusing when
-they disagree), asks the passphrase, signs, and uploads
+they disagree), asks the passphrase (never for a plain key, so it can run
+unattended), signs, and uploads
 `Ssh.App-<tag>.exe.sig` to the release (with `-NoUpload` it writes
 `<exe>.sig` beside the file instead and never touches the network); it
 refuses when the release already has a `.sig`. The passphrase is asked and

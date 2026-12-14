@@ -1,7 +1,9 @@
 #!/usr/bin/env pwsh
 # new-update-key.ps1 - makes the release signing key pair (PLAN.md Updates).
-# The private key stays on this PC: glitchpipe-update.key is an encrypted
-# PKCS#8 file, glitchpipe-update.pub holds the base64 SubjectPublicKeyInfo.
+# The private key stays on this PC: glitchpipe-update.key is a PKCS#8 file,
+# encrypted with the passphrase, or plain when the passphrase is empty (so
+# sign-release.ps1 can run unattended); glitchpipe-update.pub holds the base64
+# SubjectPublicKeyInfo.
 [CmdletBinding()]
 param(
     [string]$Folder = 'C:\utils\signing-keys',
@@ -29,7 +31,7 @@ function ConvertFrom-Secure([System.Security.SecureString]$Value) {
 }
 
 if ($null -eq $Passphrase) {
-    $first = Read-Host -Prompt 'passphrase' -AsSecureString
+    $first = Read-Host -Prompt 'passphrase (empty for none)' -AsSecureString
     $second = Read-Host -Prompt 'passphrase again' -AsSecureString
     $a = ConvertFrom-Secure $first
     $b = ConvertFrom-Secure $second
@@ -47,11 +49,6 @@ if ($null -eq $Passphrase) {
     $Passphrase = $first
 }
 
-if ($Passphrase.Length -eq 0) {
-    Write-Error 'the passphrase cannot be empty'
-    exit 1
-}
-
 New-Item -ItemType Directory -Path $Folder -Force | Out-Null
 $password = ConvertFrom-Secure $Passphrase
 $ecdsa = [System.Security.Cryptography.ECDsa]::Create([System.Security.Cryptography.ECCurve+NamedCurves]::nistP256)
@@ -60,7 +57,12 @@ try {
         [System.Security.Cryptography.PbeEncryptionAlgorithm]::Aes256Cbc,
         [System.Security.Cryptography.HashAlgorithmName]::SHA256,
         600000)
-    $privatePem = $ecdsa.ExportEncryptedPkcs8PrivateKeyPem($password, $pbe)
+    $privatePem = if ($password.Length -eq 0) {
+        $ecdsa.ExportPkcs8PrivateKeyPem()
+    }
+    else {
+        $ecdsa.ExportEncryptedPkcs8PrivateKeyPem($password, $pbe)
+    }
     $publicKey = [Convert]::ToBase64String($ecdsa.ExportSubjectPublicKeyInfo())
     $utf8 = [System.Text.UTF8Encoding]::new($false)
     [System.IO.File]::WriteAllText($keyPath, $privatePem, $utf8)
@@ -72,6 +74,10 @@ finally {
 }
 
 Write-Host ''
+if ($Passphrase.Length -eq 0) {
+    Write-Host "no passphrase: $keyPath is not encrypted; anyone who can read it can sign a release"
+}
+
 Write-Host $publicKey
 Write-Host ''
 Write-Host 'put this in src/Ssh.App/UpdateKey.cs and commit it'
