@@ -2845,6 +2845,69 @@ target only on a reparse point; the window's close question counts terminal
 tabs; a file tab closed while it reconnects disposes what it opened; F5 in the
 drive list says `a drive cannot be copied`.
 
+## Updates
+
+A release build (its version is `v<YYMMDD.N>`, see TOOLING.md) with the
+setting `checkForUpdates` on (default on) and a public key built in
+(`UpdateKey.PublicKey`, base64 SubjectPublicKeyInfo) checks Forgejo's
+releases: 30 s after the window is shown, then every 24 hours while it runs.
+A development build never checks, and an empty key means no network call at
+all. Only a release whose tag is `YYMMDD.N` and newer than the running build
+(compared as date, then number) and that has both `Ssh.App-<tag>.exe` and
+`Ssh.App-<tag>.exe.sig` is offered. A release without a `.sig` is never
+offered (`<tag> is not signed`). The exe is downloaded into
+`%LOCALAPPDATA%\ssh\updates\`, not the roaming settings folder (a test's
+`SSH_SETTINGS` folder holds its own `updates\`), as a `.part` file renamed
+when complete, at most 512 MB (a larger answer is refused as it streams);
+a verified file is reused. Its signature is checked: ECDSA P-256 over the SHA-256 of the
+exe's bytes, DER (`DSASignatureFormat.Rfc3279DerSequence`), base64, with the
+built-in key. A signature that does not verify is not offered (`<tag> not
+offered: its signature does not verify`) and the downloaded file is deleted.
+
+A ready update shows a pill `update <tag>` in the title bar before the
+window's menu button. Clicking it opens the update card under the pill, their
+right edges lined up: title
+`GlitchPipe <tag> is ready`, detail `downloaded and signature checked · you
+have <current> · your tabs reconnect after the restart`, and `Restart Now`
+(the default), `Later` and `What's New` (the release page in the browser).
+Escape, a click outside or `Later` closes the card; `Later` hides the pill
+until the next start. When the exe's folder is not writable (tried by
+creating and deleting a file there when the card opens), the detail says
+`can't replace <exe path>: no write access · download it from the releases
+page`, and only `What's New` and `Later` show.
+
+`Restart Now` writes the tabs record as a close does, moves the running exe
+to `<exe>.old` (deleting an older `.old` first), copies the new exe to
+`<exe>` and starts it with `--after-update`, then closes the window without
+the close question. A failed step puts the old exe back and the card shows
+the error in `Bad`. The new instance deletes `<exe>.old` (retrying for up to
+5 s while the old process ends) and reopens the recorded tabs as a crash
+reopen does, with the layout kept, whatever `reopenTabs` says. It never
+hands itself to the closing window as a second start would: with
+`--after-update` it waits up to 30 s for the old copy to exit and release the
+single-instance lock, and only then (or after the 30 s) carries on.
+
+Settings → Startup has `check for updates (once a day, from scm.safehex.se)`.
+About has a line under the version: `not checked yet` before the first check,
+`up to date`, `<tag> is ready`, `<tag> not offered: its signature does not
+verify`, `<tag> is not signed`, `checks are off`, `dev build: no updates`, or
+the last failure's message.
+
+Releases are signed on the user's own PC with a key no server holds
+(`C:\utils\signing-keys\`): `tools/release-signing/new-update-key.ps1`
+makes the key pair — a PKCS#8 private key, encrypted with the passphrase or
+plain when it is left empty, and a public key — and
+prints the public key to put in `src/Ssh.App/UpdateKey.cs`; it refuses to
+write over an existing key. `tools/release-signing/sign-release.ps1 -Tag
+<YYMMDD.N>` downloads the published exe and its `.sha256` (refusing when
+they disagree), asks the passphrase (never for a plain key, so it can run
+unattended), signs, and uploads
+`Ssh.App-<tag>.exe.sig` to the release (with `-NoUpload` it writes
+`<exe>.sig` beside the file instead and never touches the network); it
+refuses when the release already has a `.sig`. The passphrase is asked and
+never stored, the token is never printed, and every request checks the
+server's TLS certificate.
+
 ## 8. Look
 
 DESIGNGUIDE.md is the design system, written for any app: sections 1–5 its
@@ -2932,7 +2995,8 @@ The `SSH_*` test variables (`SSH_KNOWN_HOSTS`, `SSH_SESSIONS`, `SSH_SETTINGS`,
 `SSH_RECENT`, `SSH_CONFIG`, `SSH_KEY_DIR`, `SSH_WINDOW`, `SSH_CRASH_DIR`,
 `SSH_CREDENTIAL_PREFIX`, `SSH_AUTH_SOCK`, `SSH_SECURECRT_CONFIG`,
 `SSH_PUTTY_SESSIONS`, `SSH_BENCH*`, `SSH_TEST_CRASH`, `SSH_TRACE_BINDINGS`,
-`SSH_OPEN_URI`, `SSH_TERMINAL_LOAD_DEADLINE_MS`)
+`SSH_OPEN_URI`, `SSH_TERMINAL_LOAD_DEADLINE_MS`, `SSH_UPDATE_URL`,
+`SSH_UPDATE_KEY`, `SSH_UPDATE_VERSION`, `SSH_UPDATE_DELAY_MS`)
 are same-user test seams: the app trusts them like its own files, and
 same-user code can already read or replace those files. There is no code gate.
 

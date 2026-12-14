@@ -4,6 +4,7 @@ using System.IO;
 using System.Net;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -8408,6 +8409,256 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task A_signed_update_is_offered_and_restarts_into_it()
+    {
+        const string Tag = "261299.1";
+        string copy = Path.Combine(_directory, "Ssh.App.exe");
+        File.Copy(Exe, copy, overwrite: true);
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 2,
+            sessions = new object[]
+            {
+                new { name = "a", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
+            },
+        }));
+        byte[] exeBytes = File.ReadAllBytes(Exe);
+        using ECDsa key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        string publicKey = Convert.ToBase64String(key.ExportSubjectPublicKeyInfo());
+        string signature = Convert.ToBase64String(
+            key.SignData(exeBytes, HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence));
+        (HttpListener good, Task goodLoop, string goodUrl) = StartUpdateServer(exeBytes, signature, Tag);
+        Process? restarted = null;
+        HttpListener? bad = null;
+        Task? badLoop = null;
+        try
+        {
+            var env = new Dictionary<string, string>
+            {
+                ["SSH_UPDATE_URL"] = goodUrl,
+                ["SSH_UPDATE_KEY"] = publicKey,
+                ["SSH_UPDATE_VERSION"] = "261213.2",
+                ["SSH_UPDATE_DELAY_MS"] = "500",
+            };
+            await using (AppDriver app = await AppDriver.StartAsync(copy, _directory, env, testName: TestContext.TestName))
+            {
+                await AppDriver.WaitAsync(
+                    () => app.IsShown("UpdatePill") && app.AllText().Contains("update " + Tag, StringComparison.Ordinal),
+                    TimeSpan.FromSeconds(30),
+                    "UpdatePill shows update " + Tag);
+                AppDriver.Click(app.Get("UpdatePill"));
+                await AppDriver.WaitAsync(() => app.IsShown("UpdateCard"), Short, "the update card");
+                Assert.AreEqual($"GlitchPipe {Tag} is ready", app.Text("UpdateCardTitle"), "the card's title");
+                await app.WaitFocusAsync("UpdateRestartButton", "Restart Now is the default button");
+
+                app.Invoke("UpdateRestartButton");
+                await AppDriver.WaitAsync(() => File.Exists(copy + ".old"), TimeSpan.FromSeconds(15), "the old exe is set aside");
+                await AppDriver.WaitAsync(() => app.HasExited, TimeSpan.FromSeconds(15), "the old process exits");
+                await AppDriver.WaitAsync(() => !File.Exists(copy + ".old"), TimeSpan.FromSeconds(30), "the new instance deletes the .old exe");
+                await AppDriver.WaitAsync(() => ProcessFrom(copy) is not null, Short, "a process runs from the copy's path");
+                restarted = ProcessFrom(copy);
+                Assert.IsNotNull(restarted, "a process runs from the copy's path");
+            }
+
+            // The restarted window would take focus from the next app's menu: close it first.
+            CloseRestarted(restarted);
+            restarted = null;
+
+            // The bad signature: a fresh copy and a .sig over different bytes
+            // must leave no pill, and About must say why.
+            string badDirectory = Path.Combine(_directory, "bad");
+            Directory.CreateDirectory(badDirectory);
+            string badCopy = Path.Combine(badDirectory, "Ssh.App.exe");
+            File.Copy(Exe, badCopy, overwrite: true);
+            File.WriteAllText(Path.Combine(badDirectory, "known_hosts"), KnownHostLine());
+            File.WriteAllText(Path.Combine(badDirectory, "sessions.json"), JsonSerializer.Serialize(new
+            {
+                version = 2,
+                sessions = new object[]
+                {
+                    new { name = "a", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
+                },
+            }));
+            byte[] otherBytes = [.. exeBytes, 7];
+            string badSignature = Convert.ToBase64String(
+                key.SignData(otherBytes, HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence));
+            (bad, badLoop, string badUrl) = StartUpdateServer(exeBytes, badSignature, Tag);
+            var badEnv = new Dictionary<string, string>
+            {
+                ["SSH_UPDATE_URL"] = badUrl,
+                ["SSH_UPDATE_KEY"] = publicKey,
+                ["SSH_UPDATE_VERSION"] = "261213.2",
+                ["SSH_UPDATE_DELAY_MS"] = "500",
+            };
+            await using AppDriver badApp = await AppDriver.StartAsync(badCopy, badDirectory, badEnv, testName: TestContext.TestName);
+            // The startup tab's connect focuses its terminal, which would close a menu opened before it.
+            await AppDriver.WaitAsync(
+                () => badApp.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+                Short,
+                "the startup tab connects");
+            (IntPtr menu, _, _) = await TabMenuAsync(badApp);
+            AppDriver.Click(await badApp.WaitMenuItemAsync("About", Short));
+            await AppDriver.WaitAsync(() => badApp.Find("AboutDialog") is not null, Short, "About opens");
+            await AppDriver.WaitAsync(
+                () => badApp.Text("AboutUpdate") != "not checked yet",
+                Short,
+                "the update check finishes");
+            // Negative window: a file that never verified must never raise a pill.
+            await AppDriver.PauseAsync(3000);
+            Assert.IsFalse(badApp.IsShown("UpdatePill"), "no pill for a signature that does not verify");
+            Assert.AreEqual(
+                $"{Tag} not offered: its signature does not verify",
+                badApp.Text("AboutUpdate"),
+                "About keeps saying the signature did not verify");
+        }
+        finally
+        {
+            if (bad is not null)
+            {
+                bad.Stop();
+                bad.Close();
+                if (badLoop is not null)
+                {
+                    try
+                    {
+                        await badLoop;
+                    }
+                    catch (Exception ex) when (ex is HttpListenerException or ObjectDisposedException or IOException)
+                    {
+                    }
+                }
+            }
+
+            good.Stop();
+            good.Close();
+            try
+            {
+                await goodLoop;
+            }
+            catch (Exception ex) when (ex is HttpListenerException or ObjectDisposedException or IOException)
+            {
+            }
+
+            if (restarted is null)
+            {
+                // A failure before the assertion may leave the restarted copy
+                // running from the test folder: close it like the happy path.
+                restarted = ProcessFrom(copy);
+            }
+
+            CloseRestarted(restarted);
+        }
+
+        static void CloseRestarted(Process? process)
+        {
+            if (process is null)
+            {
+                return;
+            }
+
+            if (!process.HasExited)
+            {
+                process.CloseMainWindow();
+                if (!process.WaitForExit(10_000))
+                {
+                    process.Kill(entireProcessTree: true);
+                    process.WaitForExit(5_000);
+                }
+            }
+
+            process.Dispose();
+        }
+    }
+
+    /// <summary>A tiny releases API on a free loopback port: releases/latest, the exe and its .sig.</summary>
+    internal static (HttpListener Listener, Task Loop, string BaseUrl) StartUpdateServer(byte[] exeBytes, string signature, string tag)
+    {
+        int port = FreePort();
+        string baseUrl = $"http://127.0.0.1:{port}";
+        string latest = JsonSerializer.Serialize(new
+        {
+            tag_name = tag,
+            html_url = $"{baseUrl}/release/{tag}",
+            assets = new object[]
+            {
+                new { name = $"Ssh.App-{tag}.exe", browser_download_url = $"{baseUrl}/Ssh.App-{tag}.exe" },
+                new { name = $"Ssh.App-{tag}.exe.sig", browser_download_url = $"{baseUrl}/Ssh.App-{tag}.exe.sig" },
+            },
+        });
+        byte[] latestBytes = Encoding.UTF8.GetBytes(latest);
+        byte[] signatureBytes = Encoding.UTF8.GetBytes(signature);
+        var listener = new HttpListener();
+        listener.Prefixes.Add(baseUrl + "/");
+        listener.Start();
+        Task loop = Task.Run(async () =>
+        {
+            while (listener.IsListening)
+            {
+                HttpListenerContext context;
+                try
+                {
+                    context = await listener.GetContextAsync();
+                }
+                catch (Exception ex) when (ex is HttpListenerException or ObjectDisposedException or InvalidOperationException)
+                {
+                    break;
+                }
+
+                try
+                {
+                    string path = context.Request.Url?.AbsolutePath ?? string.Empty;
+                    byte[]? body = path == "/releases/latest" ? latestBytes
+                        : path == $"/Ssh.App-{tag}.exe" ? exeBytes
+                        : path == $"/Ssh.App-{tag}.exe.sig" ? signatureBytes
+                        : null;
+                    if (body is null)
+                    {
+                        context.Response.StatusCode = 404;
+                        context.Response.Close();
+                        continue;
+                    }
+
+                    context.Response.StatusCode = 200;
+                    context.Response.ContentLength64 = body.Length;
+                    await context.Response.OutputStream.WriteAsync(body);
+                    context.Response.Close();
+                }
+                catch (Exception ex) when (ex is HttpListenerException or IOException or ObjectDisposedException)
+                {
+                    // The client went away or the listener stopped.
+                }
+            }
+        });
+        return (listener, loop, baseUrl);
+    }
+
+    /// <summary>The app process running from <paramref name="path"/>, if one is still alive.</summary>
+    private static Process? ProcessFrom(string path)
+    {
+        string wanted = Path.GetFullPath(path);
+        foreach (Process process in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(path)))
+        {
+            try
+            {
+                if (!process.HasExited && process.MainModule?.FileName is { } name &&
+                    string.Equals(Path.GetFullPath(name), wanted, StringComparison.OrdinalIgnoreCase))
+                {
+                    return process;
+                }
+            }
+            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+            {
+                // Exited while read, or not readable.
+            }
+
+            process.Dispose();
+        }
+
+        return null;
+    }
+
+    [TestMethod]
     public async Task The_last_tabs_reopen_when_asked()
     {
         File.WriteAllText(Path.Combine(_directory, "settings.json"), JsonSerializer.Serialize(new { reopenTabs = true }));
@@ -8468,9 +8719,13 @@ public sealed partial class AcceptanceTests
         await using (AppDriver app = await StartAsync())
         {
             await AppDriver.WaitAsync(
-                () => app.Pills().Length == 4 && app.GroupPills(1).Length == 1,
+                () => app.Pills().Length == 4 &&
+                    app.GroupPills(0).Length == 3 &&
+                    app.GroupPills(1).Length == 1 &&
+                    app.GroupPills(0)[2].Current.Name == "a tab" &&
+                    app.GroupPills(1)[0].Current.Name == "c tab",
                 Short,
-                "the four tabs came back, c in its own group");
+                "the four tabs came back, c in its own group, the duplicate titled a tab");
             Assert.AreEqual(4, app.Pills().Length, "every terminal tab came back");
             Assert.AreEqual("b tab,a tab,a tab", string.Join(',', app.GroupPills(0).Select(pill => pill.Current.Name)), "the first group's tabs, in order");
             Assert.AreEqual("c tab", string.Join(',', app.GroupPills(1).Select(pill => pill.Current.Name)), "c came back in its group");

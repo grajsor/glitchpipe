@@ -24,7 +24,8 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
   on their PC in `C:\utils\signing-keys\`; the app carries the public key
   and refuses a release whose signature does not verify. The releases API is
   readable without a token (`/api/v1/repos/bmr/shh/releases/latest`), so the
-  app needs none to look.
+  app needs none to look. **Done 2026-12-14** (merge `auto-update`; PLAN.md
+  Updates); the public key goes in once the user makes it.
 
 - **A faster first start for a new build: measured, left as it is**
   (2026-12-09). Each new build unpacks about 176 MB into `%TEMP%` on its first

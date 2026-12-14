@@ -142,7 +142,7 @@ and [README.md](README.md) is for people using the app.
 .\build.ps1 -NoTest            # publish only
 .\build.ps1 -NoUpdateCheck     # skip the dependency report at the end
 .\build.ps1 -Acceptance        # then the 54 release UI acceptance tests (opens windows)
-.\build.ps1 -Acceptance -Full  # all 228, as the nightly's gate runs them
+.\build.ps1 -Acceptance -Full  # all 229, as the nightly's gate runs them
 ```
 
 `build.ps1`, in order: makes the patched SSH.NET package if it is missing
@@ -324,6 +324,21 @@ icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
   this repository's releases. The tag must already be pushed, and an existing
   release is never overwritten. Normally a release is published from CI
   instead (see [CI](#ci)).
+- **Signing a release:** releases are signed on the user's own PC with a key
+  no server holds, in `C:\utils\signing-keys\`:
+  `tools\release-signing\new-update-key.ps1` makes `glitchpipe-update.key`
+  (PKCS#8, encrypted with the passphrase, or plain when it is left empty) and
+  `glitchpipe-update.pub` and prints the base64 public
+  key to put in `src\Ssh.App\UpdateKey.cs` (it never overwrites an existing
+  key); `tools\release-signing\sign-release.ps1 -Tag <YYMMDD.N>` downloads the
+  published exe and its `.sha256` (refusing a mismatch), asks the passphrase
+  (never for a plain key, so it can run unattended),
+  signs the exe (ECDSA P-256 over its SHA-256) and uploads
+  `Ssh.App-<tag>.exe.sig` to the release (with `-NoUpload` it writes
+  `<exe>.sig` beside the file instead; a release that already has a `.sig` is
+  refused). The passphrase is asked and never stored, and the token is never
+  printed. A release without a `.sig` is never offered by the app (PLAN.md
+  Updates).
 
 ### Updates
 
@@ -1069,7 +1084,7 @@ release set (`.\build.ps1 -Acceptance`, 54 tests, about 8 minutes) on a
 release. Branches and fix rounds run focused tests by hand.
 
 **The release set.** A test that a release must run has
-`[TestCategory("Release")]` (54 of the 228 acceptance tests). Every other
+`[TestCategory("Release")]` (54 of the 229 acceptance tests). Every other
 acceptance test is nightly-only, so **a new test never makes a release slower
 unless someone decides it should**: write it without the label, and add the
 label only when the plan says so. The unit, live and terminal-native tests run

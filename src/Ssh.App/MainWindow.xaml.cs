@@ -27,6 +27,13 @@ public partial class MainWindow : Window, ITabDragSink
     private ModalDialog? _settingsDialog;
     private ModalDialog? _settingsCache;
     private ModalDialog? _aboutDialog;
+    private AboutPage? _aboutContent;
+    private Overlay? _updateCard;
+    private UpdateResult.Ready? _updateReady;
+    private bool _updateDismissed;
+    private bool _updateChecking;
+    private DispatcherTimer? _updateTimer;
+    private string _updateStatus = string.Empty;
 
     /// <summary>The local program's box, while it is open (PLAN.md 3.15).</summary>
     private ModalDialog? _localProgramDialog;
@@ -149,6 +156,21 @@ public partial class MainWindow : Window, ITabDragSink
         _drawerContent.ImportRequested += OpenImport;
         _drawerContent.ExportRequested += OpenExport;
 
+        // The update card lives in a popup of its own: take its XAML out of the
+        // window's tree and hand it to the overlay (PLAN.md Updates).
+        Root.Children.Remove(UpdateCardContent);
+        _updateCard = new Overlay(this, ContentArea, UpdateCardContent, OverlayKind.Card)
+        {
+            Shortcuts = HandleFormKey,
+            // Under the pill, right edges lined up (mock-up A).
+            CardLeft = () => UpdatePill.IsVisible
+                ? UpdatePill.TranslatePoint(new Point(UpdatePill.ActualWidth, 0), ContentArea).X - UpdateCardContent.Width
+                : 0,
+        };
+        _updateCard.Closed += OnOverlayClosed;
+        _updateCard.Closed += ShowCurrentQuestion;
+        _updateStatus = InitialUpdateStatus();
+
         Loaded += (_, _) => StartupTrace.Mark("loaded");
     }
 
@@ -167,6 +189,17 @@ public partial class MainWindow : Window, ITabDragSink
     {
         ContentRendered -= OnFirstContentRendered;
         StartupTrace.Mark("window-shown");
+        if (StartupCommand is { AfterUpdate: true })
+        {
+            if (Environment.ProcessPath is { } updatedExe)
+            {
+                _ = Task.Run(() => UpdateSwap.DeleteOld(updatedExe));
+            }
+
+            _reopenAfterCrash = LastTabs.Read();
+        }
+
+        StartUpdateTimer();
         ShowCrashNotice();
         ShowUnsentEditsNotice();
         ShowSettingsNotice();
@@ -4143,12 +4176,13 @@ public partial class MainWindow : Window, ITabDragSink
             return;
         }
 
-        var content = new AboutPage();
+        var content = new AboutPage(_updateStatus);
         var dialog = new ModalDialog(this, content, "about", "AboutDialog", blocksOwner: false);
         dialog.Width = 440;
         content.CloseRequested += dialog.RequestCancel;
         dialog.Cancelled += () => CloseAbout(dialog);
         _aboutDialog = dialog;
+        _aboutContent = content;
         dialog.ShowOver();
     }
 
@@ -4161,10 +4195,230 @@ public partial class MainWindow : Window, ITabDragSink
         }
 
         _aboutDialog = null;
+        _aboutContent = null;
         dialog.CloseForm();
         if (WindowState != WindowState.Minimized && IsActive)
         {
             _active?.RefreshFocus();
+        }
+    }
+
+    // ----------------------------------------------------------------- update
+
+    /// <summary>What About says before any check has run (PLAN.md Updates).</summary>
+    private static string InitialUpdateStatus()
+    {
+        if (!AppSettings.Current.CheckForUpdates)
+        {
+            return "checks are off";
+        }
+
+        bool overrideUrl = Environment.GetEnvironmentVariable("SSH_UPDATE_URL") is { Length: > 0 };
+        if (!AppVersion.Current().StartsWith('v') && !overrideUrl)
+        {
+            return "dev build: no updates";
+        }
+
+        string key = Environment.GetEnvironmentVariable("SSH_UPDATE_KEY") is { Length: > 0 } given
+            ? given
+            : UpdateKey.PublicKey;
+        return key.Trim().Length == 0 ? "checks are off" : "not checked yet";
+    }
+
+    /// <summary>30 s after the window shows, then every 24 hours while it runs (PLAN.md Updates).</summary>
+    private void StartUpdateTimer()
+    {
+        if (_updateTimer is not null)
+        {
+            return;
+        }
+
+        int delayMs = 30_000;
+        if (Environment.GetEnvironmentVariable("SSH_UPDATE_URL") is { Length: > 0 } &&
+            int.TryParse(
+                Environment.GetEnvironmentVariable("SSH_UPDATE_DELAY_MS"),
+                NumberStyles.None,
+                CultureInfo.InvariantCulture,
+                out int parsed) &&
+            parsed >= 0)
+        {
+            delayMs = parsed;
+        }
+
+        _updateTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(delayMs) };
+        _updateTimer.Tick += async (_, _) =>
+        {
+            _updateTimer!.Interval = TimeSpan.FromHours(24);
+            await RunUpdateCheckAsync();
+        };
+        _updateTimer.Start();
+    }
+
+    private async Task RunUpdateCheckAsync()
+    {
+        if (_updateChecking)
+        {
+            return;
+        }
+
+        _updateChecking = true;
+        try
+        {
+            ApplyUpdateResult(await UpdateCheck.RunAsync());
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
+        {
+            ApplyUpdateResult(new UpdateResult.Failed(ex.Message));
+        }
+        finally
+        {
+            _updateChecking = false;
+        }
+    }
+
+    private void ApplyUpdateResult(UpdateResult result)
+    {
+        switch (result)
+        {
+            case UpdateResult.Ready ready:
+                _updateReady = ready;
+                _updateStatus = $"{ready.Tag} is ready";
+                UpdatePill.Content = $"update {ready.Tag}";
+                AutomationProperties.SetName(UpdatePill, $"GlitchPipe {ready.Tag} is ready: open the update card");
+                UpdatePill.Visibility = _updateDismissed ? Visibility.Collapsed : Visibility.Visible;
+                RequestStripLayout();
+                break;
+            case UpdateResult.NotOffered notOffered:
+                _updateReady = null;
+                _updateStatus = notOffered.Reason;
+                UpdatePill.Visibility = Visibility.Collapsed;
+                RequestStripLayout();
+                break;
+            case UpdateResult.Failed failed:
+                _updateReady = null;
+                _updateStatus = failed.Message;
+                UpdatePill.Visibility = Visibility.Collapsed;
+                RequestStripLayout();
+                break;
+        }
+
+        _aboutContent?.SetUpdateState(_updateStatus);
+    }
+
+    private void UpdatePill_Click(object sender, RoutedEventArgs e) => OpenUpdateCard();
+
+    private void OpenUpdateCard()
+    {
+        if (_updateReady is not { } ready)
+        {
+            return;
+        }
+
+        UpdateCardTitle.Text = $"GlitchPipe {ready.Tag} is ready";
+        UpdateCardBad.Text = string.Empty;
+        UpdateCardBad.Visibility = Visibility.Collapsed;
+        string currentExe = Environment.ProcessPath ?? string.Empty;
+        string current = Environment.GetEnvironmentVariable("SSH_UPDATE_VERSION") is { Length: > 0 } version
+            ? version.Trim()
+            : AppVersion.Current();
+        if (CanWriteBeside(currentExe))
+        {
+            UpdateCardDetail.Text =
+                $"downloaded and signature checked · you have {current} · your tabs reconnect after the restart";
+            UpdateRestartButton.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            UpdateCardDetail.Text = $"can't replace {currentExe}: no write access · download it from the releases page";
+            UpdateRestartButton.Visibility = Visibility.Collapsed;
+        }
+
+        _updateCard?.Open();
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+        {
+            if (UpdateRestartButton.IsVisible)
+            {
+                UpdateRestartButton.Focus();
+            }
+            else
+            {
+                UpdateNewsButton.Focus();
+            }
+        });
+    }
+
+    private static bool CanWriteBeside(string exePath)
+    {
+        string? folder = Path.GetDirectoryName(exePath);
+        if (string.IsNullOrEmpty(folder))
+        {
+            return false;
+        }
+
+        string probe = Path.Combine(folder, $".update-write-{Guid.NewGuid():N}");
+        try
+        {
+            using (File.Create(probe))
+            {
+            }
+
+            File.Delete(probe);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            return false;
+        }
+    }
+
+    private void UpdateRestart_Click(object sender, RoutedEventArgs e)
+    {
+        if (_updateReady is not { } ready)
+        {
+            return;
+        }
+
+        if (Environment.ProcessPath is not { } currentExe)
+        {
+            UpdateCardBad.Text = "the running exe's path is unknown";
+            UpdateCardBad.Visibility = Visibility.Visible;
+            return;
+        }
+
+        try
+        {
+            RecordTabs();
+            LastTabs.Flush();
+            UpdateSwap.Apply(currentExe, ready.ExePath);
+        }
+        catch (Exception ex) when (ex is IOException
+            or UnauthorizedAccessException
+            or InvalidOperationException
+            or System.ComponentModel.Win32Exception
+            or NotSupportedException)
+        {
+            UpdateCardBad.Text = ex.Message;
+            UpdateCardBad.Visibility = Visibility.Visible;
+            return;
+        }
+
+        _closeConfirmed = true;
+        Close();
+    }
+
+    private void UpdateLater_Click(object sender, RoutedEventArgs e)
+    {
+        _updateDismissed = true;
+        _updateCard?.Close();
+        UpdatePill.Visibility = Visibility.Collapsed;
+        RequestStripLayout();
+    }
+
+    private void UpdateNews_Click(object sender, RoutedEventArgs e)
+    {
+        if (_updateReady?.PageUrl is { Length: > 0 } page)
+        {
+            _ = LinkOpener.Open(page);
         }
     }
 
@@ -4806,6 +5060,13 @@ public partial class MainWindow : Window, ITabDragSink
             return true;
         }
 
+        if (e.Key == Key.Escape && _updateCard?.IsOpen == true)
+        {
+            e.Handled = true;
+            _updateCard.Close();
+            return true;
+        }
+
         // Every key below is the Keyboard page's (PLAN.md 5); copy, paste and
         // zoom are the terminal's to act on (SessionView).
         KeyMap keys = AppSettings.Current.KeyMap;
@@ -5181,6 +5442,7 @@ public partial class MainWindow : Window, ITabDragSink
         }
 
         _forwardsCard?.Close();
+        _updateCard?.Close();
         _pendingView?.HideForm();
         int connected = Tabs.OfType<SessionView>().Count(tab => tab.CloseQuestion is not null);
         int copies = OpenFileViews().Count(view => view.IsCopying);

@@ -10,11 +10,12 @@ namespace Ssh.App;
 /// <summary>The About box: the app's name, who made it, the build and facts about the exe.</summary>
 public partial class AboutPage : UserControl
 {
-    public AboutPage()
+    public AboutPage(string updateState)
     {
         InitializeComponent();
         AboutMadeBy.Text = "Gryzor / Skid Row";
         AboutVersion.Text = AppVersion.Current();
+        AboutUpdate.Text = updateState;
         AboutBuilt.Text = AppVersion.BuildTime();
         AboutExe.Text = ExeFacts();
         AboutRuntime.Text = RuntimeFacts();
@@ -22,6 +23,9 @@ public partial class AboutPage : UserControl
     }
 
     public event Action? CloseRequested;
+
+    /// <summary>Updates the line under the version as a check finishes (PLAN.md Updates).</summary>
+    public void SetUpdateState(string updateState) => AboutUpdate.Text = updateState;
 
     private void Close_Click(object sender, RoutedEventArgs e) => CloseRequested?.Invoke();
 

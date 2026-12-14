@@ -132,6 +132,13 @@ public partial class App : Application, IDisposable
         // its own: no settings load, no log sweep, no edit-folder walk (B-6,
         // J-5). Only the copy that stays does the work below.
         _instance = new SingleInstance();
+        if (!_instance.IsFirst && e.Args.Contains("--after-update", StringComparer.Ordinal))
+        {
+            // Restart Now started this copy while the old window closes: wait
+            // for it to go rather than hand this start to it (PLAN.md Updates).
+            _ = _instance.WaitToBeFirst(TimeSpan.FromSeconds(30));
+        }
+
         if (!_instance.IsFirst)
         {
             if (SingleInstance.TrySend(e.Args, TimeSpan.FromSeconds(5)))

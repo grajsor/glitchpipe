@@ -41,7 +41,32 @@ public sealed class SingleInstance : IDisposable
     }
 
     /// <summary>True for the copy that owns the mutex; a second copy must hand over and exit.</summary>
-    public bool IsFirst { get; }
+    public bool IsFirst { get; private set; }
+
+    /// <summary>
+    /// The restart after an update (PLAN.md Updates): waits for the closing
+    /// copy to exit and release the mutex, so this copy never hands its
+    /// arguments to a window that is going away. True once it owns the mutex.
+    /// </summary>
+    public bool WaitToBeFirst(TimeSpan timeout)
+    {
+        if (IsFirst || _mutex is null)
+        {
+            return IsFirst;
+        }
+
+        try
+        {
+            IsFirst = _mutex.WaitOne(timeout);
+        }
+        catch (AbandonedMutexException)
+        {
+            // The old copy ended without releasing it: this copy owns it now.
+            IsFirst = true;
+        }
+
+        return IsFirst;
+    }
 
     /// <summary>
     /// The handoff pipe's name. Pipe names are machine-wide, unlike the

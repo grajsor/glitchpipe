@@ -454,6 +454,13 @@
                                   Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
                                   StrokeThickness="1" />
                         </Button>
+                        <Button x:Name="UpdatePill"
+                                Style="{StaticResource UpdatePillStyle}"
+                                Margin="8,0,8,0"
+                                Visibility="Collapsed"
+                                Click="UpdatePill_Click"
+                                automation:AutomationProperties.AutomationId="UpdatePill"
+                                shell:WindowChrome.IsHitTestVisibleInChrome="True" />
                         <Button x:Name="TabMenuButton"
                                 Style="{StaticResource HeaderButton}"
                                 Focusable="True"
@@ -567,6 +574,54 @@
                   Stroke="{StaticResource Dim}"
                   StrokeThickness="1"
                   IsHitTestVisible="False" />
+        </local:ExposedBorder>
+
+        <!-- The update card (PLAN.md Updates): opened by the title bar's update
+             pill in a popup of its own, over the terminal. -->
+        <local:ExposedBorder x:Name="UpdateCardContent"
+                             Style="{StaticResource Card}"
+                             Width="480"
+                             Padding="16,12"
+                             Focusable="True"
+                             automation:AutomationProperties.AutomationId="UpdateCard">
+            <StackPanel>
+                <TextBlock x:Name="UpdateCardTitle"
+                           FontSize="15"
+                           Foreground="{StaticResource Bright}"
+                           TextWrapping="Wrap"
+                           automation:AutomationProperties.AutomationId="UpdateCardTitle" />
+                <TextBlock x:Name="UpdateCardDetail"
+                           Margin="0,6,0,0"
+                           Foreground="{StaticResource Fg}"
+                           TextWrapping="Wrap"
+                           automation:AutomationProperties.AutomationId="UpdateCardDetail" />
+                <TextBlock x:Name="UpdateCardBad"
+                           Margin="0,6,0,0"
+                           Foreground="{StaticResource Bad}"
+                           TextWrapping="Wrap"
+                           Visibility="Collapsed"
+                           automation:AutomationProperties.AutomationId="UpdateCardBad" />
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
+                    <Button x:Name="UpdateNewsButton"
+                            Content="What's New"
+                            Margin="0,0,8,0"
+                            Click="UpdateNews_Click"
+                            automation:AutomationProperties.Name="What's New"
+                            automation:AutomationProperties.AutomationId="UpdateNewsButton" />
+                    <Button x:Name="UpdateLaterButton"
+                            Content="Later"
+                            Margin="0,0,8,0"
+                            Click="UpdateLater_Click"
+                            automation:AutomationProperties.Name="Later"
+                            automation:AutomationProperties.AutomationId="UpdateLaterButton" />
+                    <Button x:Name="UpdateRestartButton"
+                            Content="Restart Now"
+                            IsDefault="True"
+                            Click="UpdateRestart_Click"
+                            automation:AutomationProperties.Name="Restart Now"
+                            automation:AutomationProperties.AutomationId="UpdateRestartButton" />
+                </StackPanel>
+            </StackPanel>
         </local:ExposedBorder>
 
         <!-- A question hangs in this card under the pill it is about, or at the

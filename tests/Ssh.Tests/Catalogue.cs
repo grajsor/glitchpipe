@@ -227,6 +227,60 @@ public sealed class Catalogue
                 _ = await app.WaitConfirmAsync();
                 app.ConfirmYes();
             }
+
+            // The update pill and card (PLAN.md Updates): a second app, offered
+            // a signed release by the acceptance test's loopback releases API.
+            string updateDirectory = Path.Combine(directory, "update");
+            Directory.CreateDirectory(updateDirectory);
+            File.WriteAllText(Path.Combine(updateDirectory, "sessions.json"), SessionsJson());
+            byte[] offered = File.ReadAllBytes(exe);
+            using var key = System.Security.Cryptography.ECDsa.Create(System.Security.Cryptography.ECCurve.NamedCurves.nistP256);
+            string signature = Convert.ToBase64String(key.SignData(
+                offered,
+                System.Security.Cryptography.HashAlgorithmName.SHA256,
+                System.Security.Cryptography.DSASignatureFormat.Rfc3279DerSequence));
+            (System.Net.HttpListener server, Task serving, string url) = AcceptanceTests.StartUpdateServer(offered, signature, "261299.1");
+            try
+            {
+                await using AppDriver updating = await AppDriver.StartAsync(
+                    exe,
+                    updateDirectory,
+                    new Dictionary<string, string>
+                    {
+                        ["SSH_UPDATE_URL"] = url,
+                        ["SSH_UPDATE_KEY"] = Convert.ToBase64String(key.ExportSubjectPublicKeyInfo()),
+                        ["SSH_UPDATE_VERSION"] = "261213.2",
+                        ["SSH_UPDATE_DELAY_MS"] = "500",
+                    },
+                    // A failed tab, as the first app: a start with no tab opens the
+                    // new connection form, which disables the title bar and the pill.
+                    args: ["sshtest@127.0.0.1:1"]);
+                updating.Resize(1100, 900);
+                await AppDriver.WaitAsync(
+                    () => updating.Pills().Length == 1 && updating.IsShown("StatusReconnect"),
+                    TimeSpan.FromSeconds(10),
+                    "the failed tab");
+                await AppDriver.WaitAsync(() => updating.IsShown("UpdatePill"), TimeSpan.FromSeconds(30), "the update pill");
+                await Task.Delay(300);
+                Shot(updating, "20-update-pill");
+                AppDriver.Click(updating.Get("UpdatePill"));
+                await AppDriver.WaitAsync(() => updating.IsShown("UpdateCard"), TimeSpan.FromSeconds(5), "the update card");
+                await Task.Delay(300);
+                Shot(updating, "20-update-card");
+            }
+            finally
+            {
+                server.Stop();
+                server.Close();
+                try
+                {
+                    await serving;
+                }
+                catch (Exception ex) when (ex is System.Net.HttpListenerException or ObjectDisposedException or IOException)
+                {
+                    // The loop ends when the listener stops.
+                }
+            }
         }
         finally
         {

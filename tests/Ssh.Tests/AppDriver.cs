@@ -719,6 +719,7 @@ internal sealed class AppDriver : IAsyncDisposable
         ["StartupRemoveButton"] = "SettingsPageStartup",
         ["StartupAddCombo"] = "SettingsPageStartup",
         ["StartupAddButton"] = "SettingsPageStartup",
+        ["CheckUpdatesCheck"] = "SettingsPageStartup",
         ["KeysPutBackButton"] = "SettingsPageKeyboard",
         ["KeyboardScroll"] = "SettingsPageKeyboard",
     };

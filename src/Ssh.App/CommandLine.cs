@@ -6,11 +6,12 @@ public sealed record CommandTarget(
     (string User, string Host, int Port)? Target,
     string? Error);
 
-/// <summary>The command line: the positional targets and the two switches (PLAN.md 7).</summary>
+/// <summary>The command line: the positional targets and the switches (PLAN.md 7, Updates).</summary>
 public sealed record ParsedCommandLine(
     IReadOnlyList<CommandTarget> Targets,
     bool OpenDrawer,
-    bool NewConnection);
+    bool NewConnection,
+    bool AfterUpdate = false);
 
 /// <summary>The positional command line: saved names win, then <c>[ssh://]user@host[:port]</c>.</summary>
 public static class CommandLine
@@ -29,6 +30,7 @@ public static class CommandLine
         var targets = new List<CommandTarget>();
         bool openDrawer = false;
         bool newConnection = false;
+        bool afterUpdate = false;
         int positional = 0;
         for (int i = 0; i < args.Count; i++)
         {
@@ -48,6 +50,12 @@ public static class CommandLine
             if (argument == "--new")
             {
                 newConnection = true;
+                continue;
+            }
+
+            if (argument == "--after-update")
+            {
+                afterUpdate = true;
                 continue;
             }
 
@@ -89,7 +97,7 @@ public static class CommandLine
             }
         }
 
-        return new ParsedCommandLine(targets, openDrawer, newConnection);
+        return new ParsedCommandLine(targets, openDrawer, newConnection, afterUpdate);
     }
 
     /// <summary>
