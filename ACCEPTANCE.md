@@ -454,6 +454,14 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 |---|---|
 | A layout saved from the tab menu (its row, tab count and tooltip) opens into an empty window in its places; opened with tabs open it asks once (`2 sessions open · close them and open pair?`) and replaces them; a lower group's close question hangs under its pill; saving over it, renaming it and deleting it show their questions, and deleting the last one hides the drawer's `layouts` section | `A_saved_layout_opens_its_sessions_in_their_places` |
 
+### Updates (PLAN.md Updates)
+
+| Item | Test |
+|---|---|
+| `new-update-key.ps1` makes an encrypted key pair and refuses an existing key; `sign-release.ps1 -NoUpload` signs a file and the signature verifies with the public key; a changed byte and an empty key do not verify | `UpdateTests.A_release_signed_by_the_scripts_verifies_and_a_changed_byte_does_not` |
+| Only a newer `YYMMDD.N` release with both `Ssh.App-<tag>.exe` and its `.sig` is offered, compared date then number (10 newer than 9); the same or an older tag is `up to date`; an unsigned release says `<tag> is not signed`; a non-tag name and `{}` are `no release` | `UpdateTests.Only_a_newer_signed_release_is_offered` |
+| A signed newer release shows the title-bar pill `update 261299.1`; its card title is `GlitchPipe 261299.1 is ready` with `Restart Now` the default; Restart Now exits the old process, leaves then loses `<exe>.old`, and a process runs from the copy's path; a bad signature shows no pill and About reads `261299.1 not offered: its signature does not verify` | `A_signed_update_is_offered_and_restarts_into_it` |
+
 ## Against a real Windows host
 
 `WindowsRdpTests` (`TestCategory=WindowsRdp`) check what only a real Windows
@@ -501,6 +509,7 @@ keep your own `known_hosts` untouched, start the exe with
 - [ ] **The Cylon busy line's look:** while connecting, the 2 px `Acc` sweep runs back and forth at the card's top edge and stops when the tab connects or fails; it is smooth at 100 % and 150 % DPI and stops with Windows' animation effects off.
 - [ ] **A colour scheme change:** with a connected terminal tab and a file tab's command line open, changing Settings → `terminal colours` and pressing OK repaints both at once, without reconnecting; the 16-swatch strip under the row already shows the chosen palette before Save.
 - [ ] **Settings → Startup with real sessions:** move one up or Make Active, OK, restart: the tabs open in the new order and the chosen one is active (the last if none is chosen).
+- [ ] **The first real update:** make the key with `new-update-key.ps1`, commit the public key, release, sign with `sign-release.ps1`, and see an installed older release offer it.
 - [ ] **The Settings → Connections `reconnect` section** (SCREENS.md 7.5): `reconnect automatically` is ticked by default, `retry after` reads `5, 15, 30, 60` with `seconds; the last repeats` after it, `give up after` reads `10` with `minutes, 0 for never`, both greyed while the switch is off, and the Connections page is no taller than the dialog.
 - [ ] **Settings in section cards** (SCREENS.md 7.5): the category list is one card with a line down its right; every section is a card with its name in a bar; no field runs into a card's right padding on any page; Tab from the category list goes to the page's first field; the three window themes repaint the cards on Apply.
 - [ ] **The connection form in section cards** (SCREENS.md 7.3, 7.4): every section is a card with its name in a bar, ssh and rdp (rdp shows `rdp` in place of `terminal`, and `network` only with the jump host and wake rows); Show Advanced sits between the cards; the user row's `if empty` choice ends inside the card; the password row's `save password` is not cut; the Forwards editor's `add` card in the dialog and on a live tab.

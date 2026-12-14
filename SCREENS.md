@@ -45,7 +45,7 @@ terminal window (WPF cannot, so a card is a popup of its own).
 | `Fg` | body text, field text, forward sentences, table rows |
 | `Dim` | labels, notes, hints, status text, table headers, inactive pills, metadata |
 | `Bright` | form and dialog titles, the brand, an active pill's text, button text, the check mark |
-| `Acc` | focus borders, an active tab's border, the checked checkbox, the selection brush, the busy line, the activity mark, the drawer's drop line |
+| `Acc` | focus borders, an active tab's border, the checked checkbox, the selection brush, the busy line, the activity mark, the drawer's drop line, the update pill's text and border |
 | `Input` | text, password and combo fields; the checkbox well; the “no folder” bar |
 | `BtnBg` | a button's fill, an active pill's fill |
 | `BtnHover` | a hovered button or pill, a folder toggle under the pointer |
@@ -53,7 +53,7 @@ terminal window (WPF cannot, so a card is a popup of its own).
 | `BtnLine` | button and active-pill borders, popup and tooltip borders, the drag ghost, the no-folder bar |
 | `FieldLine` | an unfocused input, combo or checkbox border |
 | `RowHover` | a hovered table or drawer row, a hovered pill, the brand under the pointer |
-| `RowSel` | a selected row or combo item, the drag ghost, the drop target |
+| `RowSel` | a selected row or combo item, the drag ghost, the drop target, the update pill's fill |
 | `Bar` | a folder's header in the drawer, a section card's head in Settings |
 | `Thumb` | a scrollbar thumb |
 | `ThumbHover` | a hovered or dragged scrollbar thumb |
@@ -270,14 +270,18 @@ high, transparent, a 10 × 10 glyph with a 1 px stroke in `Dim`; hover `BtnBg` +
 
 The terminal and RDP surfaces are cards; the Forwards editor is a card in its
 live mode and drops its own card frame when it is the form's editor inside the
-dialog.
+dialog. The update card is a `Card` in a popup of its own, 480 wide, over the
+content area.
 
 ### The modal dialog
 
 One window for the connection form, Settings and About. The connection dialog's
 content is the form's `ConnectScreen`; Settings' content is `SettingsPage`; About
 is `AboutPage`, 440 wide, with `AppMark` (the glitched prompt), the name, the build and facts about
-the exe. Its automation id is the caller's (`ConnectDialog`, `SettingsDialog`,
+the exe, and under the version the update state (`AboutUpdate`: `not checked
+yet`, `up to date`, `<tag> is ready`, `<tag> not offered: its signature does
+not verify`, `<tag> is not signed`, `checks are off`, `dev build: no updates`,
+or the last failure's message). Its automation id is the caller's (`ConnectDialog`, `SettingsDialog`,
 `AboutDialog`), and so are its title and close ids. Escape, `Cancel` and `×`
 close it; the main window takes no input while it shows. Import and Export are
 `Overlay` sheets, not dialogs (7.7, 7.8).
@@ -368,6 +372,19 @@ Catalogue: `08-tab-menu.png`, `09-pill-menu.png`, `14-ended-tab.png`.
 - **Save Layout…** (the tab menu's item, after `Arrange Tabs…`): opens the
   drawer with its `layouts` name field filled, selected and focused (7.6), and
   is greyed while no open tab could be recorded.
+- **The update pill** (`UpdatePill`): right before `≡` and 8 px from it, a
+  `Button` 22 high, `Acc` text at 11.5 px on a `RowSel` fill with a 1 px `Acc`
+  border, corner radius 10, padding `10,2`; hidden until a newer signed
+  release is ready. It reads `update <tag>` and its accessible name is
+  `GlitchPipe <tag> is ready: open the update card`. Clicking it opens the
+  update card `UpdateCard` over the content area: title `GlitchPipe <tag> is
+  ready` (15 px `Bright`), detail `downloaded and signature checked · you
+  have <current> · your tabs reconnect after the restart` (`Fg`), an error
+  line in `Bad` when a step fails, and `What's New`, `Later` and `Restart Now`
+  (the default, `UpdateRestartButton`). When the exe's folder is not writable,
+  the detail reads `can't replace <exe path>: no write access · download it
+  from the releases page` and `Restart Now` is hidden. Escape, a click outside
+  or `Later` closes it; `Later` hides the pill until the next start.
 - Questions hang in a card below this row, under the pill they are about; the
   window's hangs at the right, under the caption buttons (7.10).
 
@@ -598,7 +615,8 @@ as tall as its sessions — one row high when empty, with
 wrapped) where a name would be, at most ten rows, then it scrolls — with `Up`,
 `Down`, `Make Active` and `Remove` under it (`Make Active` greyed with no
 selection and on the chosen row), then the `add` row, then
-`reopen the tabs from last time` as a `FormCheck`), Keyboard and Commands
+`reopen the tabs from last time` as a `FormCheck`, then `check for updates
+(once a day, from scm.safehex.se)` as a `FormCheck` under it), Keyboard and Commands
 (`commands`: the note, the examples and the box; the box is as tall as its
 lines, one line when empty, and grows up to the page's height, then scrolls;
 the card ends under it).

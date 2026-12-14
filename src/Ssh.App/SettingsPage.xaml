@@ -944,6 +944,10 @@
                                               Style="{StaticResource FormCheck}"
                                               Content="reopen the tabs from last time"
                                               automation:AutomationProperties.AutomationId="ReopenTabsCheck" />
+                                    <CheckBox x:Name="CheckUpdatesCheck"
+                                              Style="{StaticResource FormCheck}"
+                                              Content="check for updates (once a day, from scm.safehex.se)"
+                                              automation:AutomationProperties.AutomationId="CheckUpdatesCheck" />
                                 </StackPanel>
                             </HeaderedContentControl>
                         </StackPanel>

@@ -44,6 +44,7 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
             <TextBlock Grid.Row="0" Grid.Column="0" Text="made by"
@@ -58,27 +59,33 @@
                        Foreground="{StaticResource Fg}" TextWrapping="Wrap" Margin="0,0,0,6"
                        automation:AutomationProperties.AutomationId="AboutVersion" />
 
-            <TextBlock Grid.Row="2" Grid.Column="0" Text="built"
+            <TextBlock Grid.Row="2" Grid.Column="0" Text="updates"
                        Foreground="{StaticResource Dim}" Margin="0,0,0,6" />
-            <TextBlock x:Name="AboutBuilt" Grid.Row="2" Grid.Column="1"
+            <TextBlock x:Name="AboutUpdate" Grid.Row="2" Grid.Column="1"
+                       Foreground="{StaticResource Fg}" TextWrapping="Wrap" Margin="0,0,0,6"
+                       automation:AutomationProperties.AutomationId="AboutUpdate" />
+
+            <TextBlock Grid.Row="3" Grid.Column="0" Text="built"
+                       Foreground="{StaticResource Dim}" Margin="0,0,0,6" />
+            <TextBlock x:Name="AboutBuilt" Grid.Row="3" Grid.Column="1"
                        Foreground="{StaticResource Fg}" TextWrapping="Wrap" Margin="0,0,0,6"
                        automation:AutomationProperties.AutomationId="AboutBuilt" />
 
-            <TextBlock Grid.Row="3" Grid.Column="0" Text="exe"
+            <TextBlock Grid.Row="4" Grid.Column="0" Text="exe"
                        Foreground="{StaticResource Dim}" Margin="0,0,0,6" />
-            <TextBlock x:Name="AboutExe" Grid.Row="3" Grid.Column="1"
+            <TextBlock x:Name="AboutExe" Grid.Row="4" Grid.Column="1"
                        Foreground="{StaticResource Fg}" TextWrapping="Wrap" Margin="0,0,0,6"
                        automation:AutomationProperties.AutomationId="AboutExe" />
 
-            <TextBlock Grid.Row="4" Grid.Column="0" Text="runtime"
+            <TextBlock Grid.Row="5" Grid.Column="0" Text="runtime"
                        Foreground="{StaticResource Dim}" Margin="0,0,0,6" />
-            <TextBlock x:Name="AboutRuntime" Grid.Row="4" Grid.Column="1"
+            <TextBlock x:Name="AboutRuntime" Grid.Row="5" Grid.Column="1"
                        Foreground="{StaticResource Fg}" TextWrapping="Wrap" Margin="0,0,0,6"
                        automation:AutomationProperties.AutomationId="AboutRuntime" />
 
-            <TextBlock Grid.Row="5" Grid.Column="0" Text="running"
+            <TextBlock Grid.Row="6" Grid.Column="0" Text="running"
                        Foreground="{StaticResource Dim}" />
-            <TextBlock x:Name="AboutRunning" Grid.Row="5" Grid.Column="1"
+            <TextBlock x:Name="AboutRunning" Grid.Row="6" Grid.Column="1"
                        Foreground="{StaticResource Fg}" TextWrapping="Wrap"
                        automation:AutomationProperties.AutomationId="AboutRunning" />
         </Grid>

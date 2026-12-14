@@ -552,6 +552,7 @@ public partial class SettingsPage : UserControl
         LogKeepDaysField.Text = settings.LogKeepDays.ToString(CultureInfo.InvariantCulture);
         SettingsCommands.Text = settings.Commands;
         ReopenTabsCheck.IsChecked = settings.ReopenTabs;
+        CheckUpdatesCheck.IsChecked = settings.CheckForUpdates;
         foreach (KeyRow row in _keyRows)
         {
             row.Chord = settings.KeyMap[row.Info.Command];
@@ -755,6 +756,7 @@ public partial class SettingsPage : UserControl
                 : -1,
             Commands = SettingsCommands.Text,
             ReopenTabs = ReopenTabsCheck.IsChecked == true,
+            CheckForUpdates = CheckUpdatesCheck.IsChecked == true,
             Keys = new KeyList(new KeyMap(ChangedKeys()).Write()),
         };
         if (!AppSettings.TryValidate(settings, out string error))

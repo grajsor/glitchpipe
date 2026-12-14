@@ -2882,9 +2882,10 @@ the error in `Bad`. The new instance deletes `<exe>.old` (retrying for up to
 reopen does, with the layout kept, whatever `reopenTabs` says.
 
 Settings → Startup has `check for updates (once a day, from scm.safehex.se)`.
-About has a line under the version: `up to date`, `<tag> is ready`, `<tag>
-not offered: its signature does not verify`, `<tag> is not signed`, `checks
-are off`, `dev build: no updates`, or the last failure's message.
+About has a line under the version: `not checked yet` before the first check,
+`up to date`, `<tag> is ready`, `<tag> not offered: its signature does not
+verify`, `<tag> is not signed`, `checks are off`, `dev build: no updates`, or
+the last failure's message.
 
 Releases are signed on the user's own PC with a key no server holds
 (`C:\utils\signing-keys\`): `tools/release-signing/new-update-key.ps1`
@@ -2985,7 +2986,8 @@ The `SSH_*` test variables (`SSH_KNOWN_HOSTS`, `SSH_SESSIONS`, `SSH_SETTINGS`,
 `SSH_RECENT`, `SSH_CONFIG`, `SSH_KEY_DIR`, `SSH_WINDOW`, `SSH_CRASH_DIR`,
 `SSH_CREDENTIAL_PREFIX`, `SSH_AUTH_SOCK`, `SSH_SECURECRT_CONFIG`,
 `SSH_PUTTY_SESSIONS`, `SSH_BENCH*`, `SSH_TEST_CRASH`, `SSH_TRACE_BINDINGS`,
-`SSH_OPEN_URI`, `SSH_TERMINAL_LOAD_DEADLINE_MS`)
+`SSH_OPEN_URI`, `SSH_TERMINAL_LOAD_DEADLINE_MS`, `SSH_UPDATE_URL`,
+`SSH_UPDATE_KEY`, `SSH_UPDATE_VERSION`, `SSH_UPDATE_DELAY_MS`)
 are same-user test seams: the app trusts them like its own files, and
 same-user code can already read or replace those files. There is no code gate.
 
