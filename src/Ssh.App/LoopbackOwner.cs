@@ -83,6 +83,60 @@ internal static class LoopbackOwner
         return false;
     }
 
+    /// <summary>
+    /// True when this process has an established IPv4 connection to
+    /// <paramref name="remotePort"/> (the RDP control runs in this process).
+    /// A failed read is true, so a caller that acts on false never acts on it.
+    /// </summary>
+    public static bool HasEstablishedTo(int remotePort)
+    {
+        const uint Established = 5;
+        int size = 0;
+        uint result = GetExtendedTcpTable(IntPtr.Zero, ref size, false, AfInet, TcpTableOwnerPidConnections, 0);
+        if (result != ErrorInsufficientBuffer || size < sizeof(int))
+        {
+            return true;
+        }
+
+        for (int attempt = 0; attempt < 5; attempt++)
+        {
+            IntPtr table = Marshal.AllocHGlobal(size);
+            try
+            {
+                result = GetExtendedTcpTable(table, ref size, false, AfInet, TcpTableOwnerPidConnections, 0);
+                if (result == ErrorInsufficientBuffer)
+                {
+                    continue;
+                }
+
+                if (result != 0)
+                {
+                    return true;
+                }
+
+                int rows = Marshal.ReadInt32(table);
+                int rowSize = Marshal.SizeOf<TcpRow>();
+                for (int i = 0; i < rows; i++)
+                {
+                    var row = Marshal.PtrToStructure<TcpRow>(IntPtr.Add(table, sizeof(int) + (i * rowSize)));
+                    int port = BinaryPrimitives.ReverseEndianness((ushort)row.RemotePort);
+                    if (row.State == Established && port == remotePort && row.OwningPid == (uint)Environment.ProcessId)
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(table);
+            }
+        }
+
+        return true;
+    }
+
     [DllImport("iphlpapi.dll", SetLastError = true)]
     private static extern uint GetExtendedTcpTable(
         IntPtr tcpTable,

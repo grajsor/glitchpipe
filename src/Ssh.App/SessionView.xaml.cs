@@ -5006,8 +5006,49 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return false;
         }
 
+        if (_rdpJumpName.Length == 0 && session.Proxy.Length == 0)
+        {
+            StartRdpRefusalCheck(view, connectHost, connectPort);
+        }
+
         return true;
     }
+
+    /// <summary>
+    /// A direct RDP connect whose control has no connection to the port 2 s
+    /// after the start checks the port (3 s): a refusal, an unreachable
+    /// network or an unknown host ends the tab at once with that line, where
+    /// the control retried a refused port by itself for about 17 s (PLAN.md
+    /// 3.13; the 2026-12-14 slow-test findings, E1). A server that answers is
+    /// never checked, so it sees no extra connection; a check that times out
+    /// leaves the end to the control.
+    /// </summary>
+    private async void StartRdpRefusalCheck(RdpView view, string host, int port)
+    {
+        await Task.Delay(TimeSpan.FromSeconds(2)).ConfigureAwait(true);
+        if (_disposed || !ReferenceEquals(_rdpView, view) || _connected)
+        {
+            return;
+        }
+
+        if (await Task.Run(() => LoopbackOwner.HasEstablishedTo(port)).ConfigureAwait(true))
+        {
+            return;
+        }
+
+        string? cause = await Session.ProbeAsync(host, port, TimeSpan.FromSeconds(3), CancellationToken.None).ConfigureAwait(true);
+        if (cause is null || cause.StartsWith("timed out", StringComparison.Ordinal) ||
+            _disposed || !ReferenceEquals(_rdpView, view) || _connected)
+        {
+            return;
+        }
+
+        _rdpEndedByPortCheck = true;
+        OnRdpEnded(new RdpEnd(cause, Failed: true));
+    }
+
+    /// <summary>The tab ended on its own port check: the card shows that line, and no second check runs.</summary>
+    private bool _rdpEndedByPortCheck;
 
     private void OnRdpStatus(string text)
     {
@@ -5175,10 +5216,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         SetStatus($"disconnected · {end.Message}", end.Failed ? BadBrush : DimBrush);
         _awaitingReconnect = true;
         ShowStatusLinks(true);
-        if (end.Failed && !wasConnected && _rdpJumpName.Length == 0 && _rdpSession is { } ended && ended.Proxy.Length == 0)
+        if (end.Failed && !wasConnected && !_rdpEndedByPortCheck && _rdpJumpName.Length == 0 && _rdpSession is { } ended && ended.Proxy.Length == 0)
         {
             StartRdpCauseCheck(ended.Host, ended.Port);
         }
+
+        _rdpEndedByPortCheck = false;
 
         if (!askAgain || _rdpTunnel is not { TunnelConnected: true })
         {
