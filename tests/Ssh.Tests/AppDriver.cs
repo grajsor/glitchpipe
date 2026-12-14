@@ -960,12 +960,41 @@ internal sealed class AppDriver : IAsyncDisposable
     }
 
     /// <summary>The × buttons on screen: only the active tab's pill shows one (PLAN.md 7).</summary>
+    /// <summary>
+    /// The pills' × buttons on screen, searched in the strips, where the pills
+    /// are, not in the whole window with its terminals (seconds a search; the
+    /// 2026-12-14 slow-test findings, B).
+    /// </summary>
     public AutomationElement[] CloseTabButtons() =>
     [
-        .. LiveWindow().FindAll(TreeScope.Descendants, CloseButtonCondition)
-            .Cast<AutomationElement>()
+        .. Strips().SelectMany(strip => strip.FindAll(TreeScope.Descendants, CloseButtonCondition).Cast<AutomationElement>())
             .Where(button => !button.Current.IsOffscreen),
     ];
+
+    /// <summary>
+    /// The ids of the elements on screen inside <paramref name="containerId"/>,
+    /// read in one UI Automation call: for checks that many fields are or are
+    /// not shown, where an <see cref="IsShown"/> of an absent id searches the
+    /// whole window and its popups each time.
+    /// </summary>
+    public HashSet<string> ShownIdsIn(string containerId)
+    {
+        AutomationElement container = Get(containerId);
+        var cache = new CacheRequest { TreeScope = TreeScope.Element };
+        cache.Add(AutomationElement.AutomationIdProperty);
+        cache.Add(AutomationElement.IsOffscreenProperty);
+        using (cache.Activate())
+        {
+            return
+            [
+                .. container.FindAll(TreeScope.Descendants, System.Windows.Automation.Condition.TrueCondition)
+                    .Cast<AutomationElement>()
+                    .Where(element => !(bool)element.GetCachedPropertyValue(AutomationElement.IsOffscreenProperty))
+                    .Select(element => (string)element.GetCachedPropertyValue(AutomationElement.AutomationIdProperty))
+                    .Where(id => id.Length > 0),
+            ];
+        }
+    }
 
     private static readonly PropertyCondition CloseButtonCondition =
         new(AutomationElement.AutomationIdProperty, "TabCloseButton");
