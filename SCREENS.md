@@ -586,11 +586,16 @@ the comment in `Dim` in what is left with an ellipsis, `Remove` at the right —
 then `add` (the key list
 at `SectionValueWidth` with `Add` 8 px after it) and, for an encrypted key,
 `passphrase`), Files (one card: the editor, then
-the viewer), Startup (`connect at startup`: the `order` list in the drawer's
-row look, as tall as its sessions — one 28 px row high when empty, with
+the viewer), Startup (`connect at startup`: the hint `these open left to right
+when the app starts; the active one has the keyboard (the last if none is
+chosen)`, then the `order` list in the drawer's row look, each 28 px row its
+name or `folder / name` and, 8 px from the right edge, an 11 px `active` mark
+on the chosen row in `Acc`, or on the last row in `Dim` when none is chosen;
+as tall as its sessions — one row high when empty, with
 `no session connects at startup` (or why the sessions file does not load,
-wrapped) where a name would be, at most ten rows, then it scrolls — with Up,
-Down and Remove under it, then the `add` row, then
+wrapped) where a name would be, at most ten rows, then it scrolls — with `Up`,
+`Down`, `Make Active` and `Remove` under it (`Make Active` greyed with no
+selection and on the chosen row), then the `add` row, then
 `reopen the tabs from last time` as a `FormCheck`), Keyboard and Commands
 (`commands`: the note, the examples and the box; the box is as tall as its
 lines, one line when empty, and grows up to the page's height, then scrolls;

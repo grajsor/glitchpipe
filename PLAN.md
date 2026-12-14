@@ -1946,12 +1946,16 @@ key moved away from is no longer the app's: from a terminal it reaches the
 shell again.
 
 **Startup:** `connect at startup` lists the startup sessions in the order their
-tabs open (left to right; the last is active), each as its name or
-`folder / name`, with `Up`, `Down` and `Remove` under it for the selected row
-and an `add` row (`Add`) for a saved session not in the list, appended at the
-end. Apply or OK writes the list to `sessions.json` only when it changed
-(`startupOrder` 1, 2, 3 … on the named sessions; every other session is off
-with no place, and the file's own order is kept). `Cancel`, Escape and × write
+tabs open (left to right; the active one has the keyboard, the last if none is
+chosen), each as its name or `folder / name` with an `active` mark on the
+chosen row (the last row in `Dim` when none is chosen), with `Up`, `Down`,
+`Make Active` and `Remove` under it for the selected row and an `add` row
+(`Add`) for a saved session not in the list, appended at the end. `Make Active`
+marks the selected row, `Remove` on it clears the choice, and Up/Down move the
+mark with its row. Apply or OK writes the list to `sessions.json` only when it
+changed (`startupOrder` 1, 2, 3 … on the named sessions; `startupActive` on
+the chosen one; every other session is off with no place, and the file's own
+order is kept). `Cancel`, Escape and × write
 nothing, and `Defaults` leaves the list alone. A sessions file that does not
 load says why in the list's place and writes no sessions. The settings are written
 to `%APPDATA%\ssh\settings.json`:

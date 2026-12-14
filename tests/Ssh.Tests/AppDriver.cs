@@ -709,6 +709,7 @@ internal sealed class AppDriver : IAsyncDisposable
         ["StartupEmpty"] = "SettingsPageStartup",
         ["StartupUpButton"] = "SettingsPageStartup",
         ["StartupDownButton"] = "SettingsPageStartup",
+        ["StartupActiveButton"] = "SettingsPageStartup",
         ["StartupRemoveButton"] = "SettingsPageStartup",
         ["StartupAddCombo"] = "SettingsPageStartup",
         ["StartupAddButton"] = "SettingsPageStartup",
