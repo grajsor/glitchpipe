@@ -11,6 +11,13 @@ public static class KeywordHighlight
 {
     private const RegexOptions MatchOptions = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
 
+    /// <summary>
+    /// How long one preview regex may run on a sample line: the preview runs
+    /// on every keystroke, and a runaway pattern must not hold the Settings
+    /// window (the control has ICU's own limits).
+    /// </summary>
+    private static readonly TimeSpan PreviewTimeout = TimeSpan.FromMilliseconds(50);
+
     /// <summary>The four lines and their bright palette indices: red, yellow, green, cyan.</summary>
     private static IEnumerable<(string Line, int Colour)> Lines(AppSettings settings)
     {
@@ -197,7 +204,7 @@ public static class KeywordHighlight
             Regex regex;
             try
             {
-                regex = new Regex(pattern, MatchOptions);
+                regex = new Regex(pattern, MatchOptions, PreviewTimeout);
             }
             catch (ArgumentException)
             {
@@ -206,16 +213,23 @@ public static class KeywordHighlight
                 continue;
             }
 
-            foreach (Match match in regex.Matches(text))
+            try
             {
-                int start = match.Index;
-                int end = start + match.Length;
-                if (match.Length == 0 || hits.Any(hit => start < hit.Start + hit.Length && hit.Start < end))
+                foreach (Match match in regex.Matches(text))
                 {
-                    continue;
-                }
+                    int start = match.Index;
+                    int end = start + match.Length;
+                    if (match.Length == 0 || hits.Any(hit => start < hit.Start + hit.Length && hit.Start < end))
+                    {
+                        continue;
+                    }
 
-                hits.Add((start, match.Length, colour));
+                    hits.Add((start, match.Length, colour));
+                }
+            }
+            catch (RegexMatchTimeoutException)
+            {
+                // A runaway pattern colours nothing more in the preview.
             }
         }
 

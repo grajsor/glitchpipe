@@ -443,6 +443,7 @@
                                                        Margin="6,0,0,0" />
                                         </Grid>
                                         <TextBox x:Name="HighlightRedField"
+                                                 FontFamily="{DynamicResource Mono}"
                                                  Width="{StaticResource SectionValueWidth}"
                                                  HorizontalAlignment="Left"
                                                  TextWrapping="NoWrap"
@@ -468,6 +469,7 @@
                                                        Margin="6,0,0,0" />
                                         </Grid>
                                         <TextBox x:Name="HighlightYellowField"
+                                                 FontFamily="{DynamicResource Mono}"
                                                  Width="{StaticResource SectionValueWidth}"
                                                  HorizontalAlignment="Left"
                                                  TextWrapping="NoWrap"
@@ -493,6 +495,7 @@
                                                        Margin="6,0,0,0" />
                                         </Grid>
                                         <TextBox x:Name="HighlightGreenField"
+                                                 FontFamily="{DynamicResource Mono}"
                                                  Width="{StaticResource SectionValueWidth}"
                                                  HorizontalAlignment="Left"
                                                  TextWrapping="NoWrap"
@@ -518,6 +521,7 @@
                                                        Margin="6,0,0,0" />
                                         </Grid>
                                         <TextBox x:Name="HighlightCyanField"
+                                                 FontFamily="{DynamicResource Mono}"
                                                  Width="{StaticResource SectionValueWidth}"
                                                  HorizontalAlignment="Left"
                                                  TextWrapping="NoWrap"
