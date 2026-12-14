@@ -865,6 +865,7 @@
             </StackPanel>
             <StackPanel x:Name="SaveOffer"
                         Grid.Column="2"
+                        Margin="12,0,0,0"
                         Orientation="Horizontal"
                         VerticalAlignment="Center"
                         Visibility="Collapsed">

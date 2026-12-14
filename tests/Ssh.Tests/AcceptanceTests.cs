@@ -1781,8 +1781,34 @@ public sealed partial class AcceptanceTests
             StringAssert.Contains(File.ReadAllText(bellTrace), " · mark", "the trace has the mark");
             Assert.IsFalse(File.ReadAllText(bellTrace).Contains(" · flash", StringComparison.Ordinal), "a background tab does not flash");
 
-            await second.RunAsync("printf '\\a'");
-            await AppDriver.WaitAsync(() => File.ReadAllText(bellTrace).Contains(" · flash", StringComparison.Ordinal), Short, "the active tab flashes (the default)");
+            // Maximized, the terminal is over 75 % of the screen's area, where a
+            // WPF popup stops: the flash must still cover all of it, and go.
+            Rect normal = second.Element.Current.BoundingRectangle;
+            app.Invoke("MaximizeButton");
+            await AppDriver.WaitAsync(
+                () => second.Element.Current.BoundingRectangle.Height > normal.Height + 100,
+                Short,
+                "the maximized terminal");
+            Rect terminal = second.Element.Current.BoundingRectangle;
+            using (var watching = new CancellationTokenSource(TimeSpan.FromSeconds(15)))
+            {
+                Task<(Rect Flash, TimeSpan Shown)> flashWatch = Task.Run(() => WatchFlash(app, terminal, watching.Token));
+                await second.RunAsync("printf '\\a'");
+                await AppDriver.WaitAsync(() => File.ReadAllText(bellTrace).Contains(" · flash", StringComparison.Ordinal), Short, "the active tab flashes (the default)");
+                (Rect flash, TimeSpan shown) = await flashWatch;
+                Assert.IsFalse(flash.IsEmpty, "the flash shows over the terminal");
+                Assert.IsTrue(
+                    flash.Left <= terminal.Left + 2 && flash.Top <= terminal.Top + 2 &&
+                    flash.Right >= terminal.Right - 2 && flash.Bottom >= terminal.Bottom - 2,
+                    $"the flash covers the terminal: flash {flash}, terminal {terminal}");
+                Assert.IsTrue(shown < TimeSpan.FromSeconds(1), $"the flash goes within a second; it stayed {shown.TotalMilliseconds:0} ms");
+            }
+
+            app.Invoke("MaximizeButton");
+            await AppDriver.WaitAsync(
+                () => second.Element.Current.BoundingRectangle.Height < terminal.Height - 100,
+                Short,
+                "the restored window");
             Assert.IsFalse(File.ReadAllText(bellTrace).Contains(" · beep", StringComparison.Ordinal), "flash is silent");
 
             AppDriver.Click(app.Pills()[0]);
@@ -8084,6 +8110,40 @@ public sealed partial class AcceptanceTests
         StringAssert.Contains(rowText, " · ", "the row carries the refusal reason");
         app.Invoke("ForwardClose");
         await AppDriver.WaitAsync(() => !app.IsShown("ForwardAdd"), Short, "the card closes");
+    }
+
+    /// <summary>
+    /// Watches for the bell's flash: a visible window of the app's, other than the
+    /// main one, over the terminal's top-left. Its largest rectangle, and how long it
+    /// stayed; an empty rectangle when none showed before the token ends.
+    /// </summary>
+    private static (Rect Flash, TimeSpan Shown) WatchFlash(AppDriver app, Rect terminal, CancellationToken token)
+    {
+        Rect largest = Rect.Empty;
+        Stopwatch? shown = null;
+        while (!token.IsCancellationRequested)
+        {
+            Rect? flash = app.OtherVisibleWindows()
+                .Where(r => r.Contains(new Point(terminal.Left + 4, terminal.Top + 4)))
+                .Select(r => (Rect?)r)
+                .FirstOrDefault();
+            if (flash is { } seen)
+            {
+                shown ??= Stopwatch.StartNew();
+                if (largest.IsEmpty || seen.Height * seen.Width > largest.Height * largest.Width)
+                {
+                    largest = seen;
+                }
+            }
+            else if (shown is not null)
+            {
+                return (largest, shown.Elapsed);
+            }
+
+            Thread.Sleep(2);
+        }
+
+        return (largest, shown?.Elapsed ?? TimeSpan.Zero);
     }
 
     private static int FreePort()

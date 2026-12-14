@@ -4,8 +4,6 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -191,39 +189,88 @@ public static class BellSignal
         Play(hertz, milliseconds);
     }
 
-    /// <summary>A white 25 % popup over the terminal for 120 ms: its own window, over the HWND.</summary>
+    /// <summary>The flash's window and its timer, one pair per main window, reused.</summary>
+    private static readonly Dictionary<Window, (Window Flash, DispatcherTimer Timer)> FlashWindows = [];
+
+    /// <summary>
+    /// A white 25 % layer over the terminal for 120 ms. It is a window of its own,
+    /// owned by the main window, so it sits above the terminal's native window. It
+    /// is not a Popup: WPF cuts a popup to 75 % of the screen's area
+    /// (Popup.RestrictSize), which left the bottom of a large terminal unflashed.
+    /// Its timer runs at Normal priority: at the default Background a busy window
+    /// kept the flash up for seconds.
+    /// </summary>
     private static void Flash(SessionView tab)
     {
         FrameworkElement area = tab.BellArea;
-        if (area.ActualWidth <= 0 || area.ActualHeight <= 0)
+        if (area.ActualWidth <= 0 || area.ActualHeight <= 0 ||
+            Window.GetWindow(area) is not { } owner ||
+            PresentationSource.FromVisual(owner)?.CompositionTarget is not { } target)
         {
             return;
         }
 
-        var popup = new Popup
+        if (!FlashWindows.TryGetValue(owner, out (Window Flash, DispatcherTimer Timer) pair))
         {
-            PlacementTarget = area,
-            Placement = PlacementMode.Relative,
-            AllowsTransparency = true,
-            StaysOpen = true,
-            IsHitTestVisible = false,
-            Child = new Border
+            pair = (NewFlashWindow(owner), new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(120) });
+            (Window flash, DispatcherTimer timer) = pair;
+            timer.Tick += (_, _) =>
             {
-                Background = new SolidColorBrush(Color.FromArgb(64, 255, 255, 255)),
-                IsHitTestVisible = false,
-            },
-        };
-        popup.Width = area.ActualWidth;
-        popup.Height = area.ActualHeight;
-        popup.IsOpen = true;
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
-        timer.Tick += (_, _) =>
-        {
-            timer.Stop();
-            popup.IsOpen = false;
-        };
-        timer.Start();
+                timer.Stop();
+                flash.Hide();
+            };
+            owner.Closed += (_, _) =>
+            {
+                timer.Stop();
+                flash.Close();
+                FlashWindows.Remove(owner);
+            };
+            FlashWindows[owner] = pair;
+        }
+
+        Matrix fromDevice = target.TransformFromDevice;
+        Point topLeft = fromDevice.Transform(area.PointToScreen(new Point(0, 0)));
+        Point bottomRight = fromDevice.Transform(area.PointToScreen(new Point(area.ActualWidth, area.ActualHeight)));
+        pair.Flash.Left = topLeft.X;
+        pair.Flash.Top = topLeft.Y;
+        pair.Flash.Width = bottomRight.X - topLeft.X;
+        pair.Flash.Height = bottomRight.Y - topLeft.Y;
+        pair.Flash.Show();
+        pair.Timer.Stop();
+        pair.Timer.Start();
     }
+
+    private static Window NewFlashWindow(Window owner)
+    {
+        var flash = new Window
+        {
+            Owner = owner,
+            Title = "bell flash",
+            WindowStyle = WindowStyle.None,
+            ResizeMode = ResizeMode.NoResize,
+            AllowsTransparency = true,
+            Background = new SolidColorBrush(Color.FromArgb(64, 255, 255, 255)),
+            ShowInTaskbar = false,
+            ShowActivated = false,
+            Focusable = false,
+            IsHitTestVisible = false,
+        };
+        // Clicks go through it and it never takes the focus.
+        IntPtr hwnd = new WindowInteropHelper(flash).EnsureHandle();
+        _ = SetWindowLongPtr(hwnd, GwlExStyle, GetWindowLongPtr(hwnd, GwlExStyle) | WsExTransparent | WsExNoActivate | WsExToolWindow);
+        return flash;
+    }
+
+    private const int GwlExStyle = -20;
+    private const nint WsExTransparent = 0x20;
+    private const nint WsExToolWindow = 0x80;
+    private const nint WsExNoActivate = 0x08000000;
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+    private static extern nint GetWindowLongPtr(IntPtr hwnd, int index);
+
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
+    private static extern nint SetWindowLongPtr(IntPtr hwnd, int index, nint value);
 
     private static void Play(int hertz, int milliseconds)
     {
