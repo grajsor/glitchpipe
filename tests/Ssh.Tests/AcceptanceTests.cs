@@ -3141,7 +3141,7 @@ public sealed partial class AcceptanceTests
                     return shown.Length > 0 && shown[0].Length >= 9 && shown[0].StartsWith("line-", StringComparison.Ordinal) &&
                         int.TryParse(shown[0][5..9], out firstRow) && firstRow > 649;
                 },
-                TimeSpan.FromSeconds(10),
+                TimeSpan.FromSeconds(30), // 40 queued pages at ~250 ms each on 100-column rows (the 2026-12-14 slow-test findings, E3)
                 "past the first 64 KiB");
             string[] rowLines = app.Value("ViewerText").Split('\n');
             for (int at = 0; at < rowLines.Length; at++)
@@ -3157,7 +3157,7 @@ public sealed partial class AcceptanceTests
 
             await AppDriver.WaitAsync(
                 () => app.Value("ViewerText").StartsWith("line-0001", StringComparison.Ordinal),
-                TimeSpan.FromSeconds(10),
+                TimeSpan.FromSeconds(30), // 40 queued pages at ~250 ms each on 100-column rows (the 2026-12-14 slow-test findings, E3)
                 "PgUp comes back to the top");
 
             // The scroll bar: shown for a file longer than the screen, at the
