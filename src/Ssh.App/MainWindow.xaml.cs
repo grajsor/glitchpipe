@@ -33,6 +33,7 @@ public partial class MainWindow : Window, ITabDragSink
     private bool _updateDismissed;
     private bool _updateChecking;
     private DispatcherTimer? _updateTimer;
+    private UpdateResult? _updateResult;
     private string _updateStatus = string.Empty;
 
     /// <summary>The local program's box, while it is open (PLAN.md 3.15).</summary>
@@ -4180,10 +4181,17 @@ public partial class MainWindow : Window, ITabDragSink
         var dialog = new ModalDialog(this, content, "about", "AboutDialog", blocksOwner: false);
         dialog.Width = 440;
         content.CloseRequested += dialog.RequestCancel;
+        content.UpdateRequested += () =>
+        {
+            CloseAbout(dialog);
+            OpenUpdateCard();
+        };
         dialog.Cancelled += () => CloseAbout(dialog);
         _aboutDialog = dialog;
         _aboutContent = content;
+        SetAboutVersionNote(_updateResult, _updateChecking);
         dialog.ShowOver();
+        _ = RunUpdateCheckAsync(manual: true);
     }
 
     /// <summary>Closes About; the keyboard goes back to the active tab.</summary>
@@ -4254,7 +4262,7 @@ public partial class MainWindow : Window, ITabDragSink
         _updateTimer.Start();
     }
 
-    private async Task RunUpdateCheckAsync()
+    private async Task RunUpdateCheckAsync(bool manual = false)
     {
         if (_updateChecking)
         {
@@ -4262,9 +4270,10 @@ public partial class MainWindow : Window, ITabDragSink
         }
 
         _updateChecking = true;
+        SetAboutVersionNote(_updateResult, checking: true);
         try
         {
-            ApplyUpdateResult(await UpdateCheck.RunAsync());
+            ApplyUpdateResult(await UpdateCheck.RunAsync(manual));
         }
         catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
         {
@@ -4278,6 +4287,7 @@ public partial class MainWindow : Window, ITabDragSink
 
     private void ApplyUpdateResult(UpdateResult result)
     {
+        _updateResult = result;
         switch (result)
         {
             case UpdateResult.Ready ready:
@@ -4303,6 +4313,13 @@ public partial class MainWindow : Window, ITabDragSink
         }
 
         _aboutContent?.SetUpdateState(_updateStatus);
+        SetAboutVersionNote(result, checking: false);
+    }
+
+    private void SetAboutVersionNote(UpdateResult? result, bool checking)
+    {
+        (string text, bool isLink) = UpdateCheck.VersionNote(result, checking);
+        _aboutContent?.SetVersionNote(text, isLink);
     }
 
     private void UpdatePill_Click(object sender, RoutedEventArgs e) => OpenUpdateCard();

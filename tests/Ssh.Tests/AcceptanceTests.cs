@@ -8447,6 +8447,23 @@ public sealed partial class AcceptanceTests
                     () => app.IsShown("UpdatePill") && app.AllText().Contains("update " + Tag, StringComparison.Ordinal),
                     TimeSpan.FromSeconds(30),
                     "UpdatePill shows update " + Tag);
+                await AppDriver.WaitAsync(
+                    () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+                    Short,
+                    "the startup tab connects");
+                _ = await TabMenuAsync(app);
+                AppDriver.Click(await app.WaitMenuItemAsync("About", Short));
+                await AppDriver.WaitAsync(() => app.Find("AboutDialog") is not null, Short, "About opens");
+                await AppDriver.WaitAsync(
+                    () => app.Text("AboutVersionNote") == "click to update",
+                    Short,
+                    "the version row offers the update");
+                app.Invoke("AboutUpdateLink");
+                await AppDriver.WaitAsync(() => app.Find("AboutDialog") is null, Short, "About closes");
+                await AppDriver.WaitAsync(() => app.IsShown("UpdateCard"), Short, "the update card");
+                Assert.AreEqual($"GlitchPipe {Tag} is ready", app.Text("UpdateCardTitle"), "the card's title");
+                await app.EscapeAsync();
+                await AppDriver.WaitAsync(() => !app.IsShown("UpdateCard"), Short, "Escape closes the update card");
                 AppDriver.Click(app.Get("UpdatePill"));
                 await AppDriver.WaitAsync(() => app.IsShown("UpdateCard"), Short, "the update card");
                 Assert.AreEqual($"GlitchPipe {Tag} is ready", app.Text("UpdateCardTitle"), "the card's title");
@@ -8511,6 +8528,10 @@ public sealed partial class AcceptanceTests
                 $"{Tag} not offered: its signature does not verify",
                 badApp.Text("AboutUpdate"),
                 "About keeps saying the signature did not verify");
+            Assert.AreEqual(
+                string.Empty,
+                badApp.Text("AboutVersionNote"),
+                "a refused release adds nothing to the version row");
         }
         finally
         {
