@@ -1,0 +1,264 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
+
+namespace Ssh.App;
+
+/// <summary>
+/// The keyword highlight lines (PLAN.md 6): words a line holds, the list the
+/// terminal control takes, and the hits the Settings preview colours.
+/// </summary>
+public static class KeywordHighlight
+{
+    private const RegexOptions MatchOptions = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
+
+    /// <summary>
+    /// How long one preview regex may run on a sample line: the preview runs
+    /// on every keystroke, and a runaway pattern must not hold the Settings
+    /// window (the control has ICU's own limits).
+    /// </summary>
+    private static readonly TimeSpan PreviewTimeout = TimeSpan.FromMilliseconds(50);
+
+    /// <summary>The four lines and their bright palette indices: red, yellow, green, cyan.</summary>
+    private static IEnumerable<(string Line, int Colour)> Lines(AppSettings settings)
+    {
+        yield return (settings.HighlightRed, 9);
+        yield return (settings.HighlightYellow, 11);
+        yield return (settings.HighlightGreen, 10);
+        yield return (settings.HighlightCyan, 14);
+    }
+
+    /// <summary>
+    /// Splits one line into tokens on whitespace. A token starting with <c>/</c>
+    /// is a regex that ends at the next <c>/</c> followed by whitespace or the
+    /// end, so a regex may hold spaces; an unclosed <c>/…</c> is a plain word.
+    /// Empty tokens are dropped.
+    /// </summary>
+    public static IReadOnlyList<(string Text, bool Regex)> Parse(string line)
+    {
+        ArgumentNullException.ThrowIfNull(line);
+        var tokens = new List<(string Text, bool Regex)>();
+        int i = 0;
+        while (i < line.Length)
+        {
+            if (char.IsWhiteSpace(line[i]))
+            {
+                i++;
+                continue;
+            }
+
+            if (line[i] == '/')
+            {
+                int close = -1;
+                for (int j = i + 1; j < line.Length; j++)
+                {
+                    if (line[j] == '/' && (j + 1 == line.Length || char.IsWhiteSpace(line[j + 1])))
+                    {
+                        close = j;
+                        break;
+                    }
+                }
+
+                if (close >= 0)
+                {
+                    if (close > i + 1)
+                    {
+                        tokens.Add((line[(i + 1)..close], true));
+                    }
+
+                    i = close + 1;
+                    continue;
+                }
+            }
+
+            int start = i;
+            while (i < line.Length && !char.IsWhiteSpace(line[i]))
+            {
+                i++;
+            }
+
+            tokens.Add((line[start..i], false));
+        }
+
+        return tokens;
+    }
+
+    /// <summary>
+    /// The control's list: one entry per token, red then yellow, green and
+    /// cyan, as <c>RRGGBB\tw\ttext</c> or <c>RRGGBB\tr\tpattern</c>; empty when
+    /// highlighting is off or every line is empty.
+    /// </summary>
+    public static string Spec(AppSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        if (!settings.HighlightKeywords)
+        {
+            return string.Empty;
+        }
+
+        int[] colours = ColorSchemes.Palette(settings.ColorScheme).Colors;
+        var entries = new List<string>();
+        foreach ((string line, int index) in Lines(settings))
+        {
+            string hex = colours[index].ToString("X6", CultureInfo.InvariantCulture);
+            foreach ((string text, bool regex) in Parse(line))
+            {
+                entries.Add($"{hex}\t{(regex ? 'r' : 'w')}\t{text}");
+            }
+        }
+
+        return string.Join('\n', entries);
+    }
+
+    /// <summary>
+    /// The hits in one line of text under the control's rules: whole words,
+    /// case ignored, leftmost then longest, no overlaps; regexes case ignored,
+    /// a plain hit winning over an overlapping regex hit; none when
+    /// highlighting is off.
+    /// </summary>
+    public static IReadOnlyList<(int Start, int Length, int Colour)> Match(string text, AppSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(settings);
+        if (!settings.HighlightKeywords)
+        {
+            return Array.Empty<(int, int, int)>();
+        }
+
+        int[] colours = ColorSchemes.Palette(settings.ColorScheme).Colors;
+        var words = new List<(string Text, int Colour, bool CheckBefore, bool CheckAfter)>();
+        var regexes = new List<(string Pattern, int Colour)>();
+        foreach ((string line, int index) in Lines(settings))
+        {
+            int colour = colours[index];
+            foreach ((string token, bool regex) in Parse(line))
+            {
+                if (regex)
+                {
+                    regexes.Add((token, colour));
+                }
+                else
+                {
+                    words.Add((
+                        token.ToLowerInvariant(),
+                        colour,
+                        IsWordChar(token[0]),
+                        IsWordChar(token[^1])));
+                }
+            }
+        }
+
+        // By first character, longest first; equal words keep their spec order.
+        words = words
+            .OrderBy(word => word.Text[0])
+            .ThenByDescending(word => word.Text.Length)
+            .ToList();
+        Dictionary<char, List<(string Text, int Colour, bool CheckBefore, bool CheckAfter)>> byFirst =
+            words.GroupBy(word => word.Text[0]).ToDictionary(group => group.Key, group => group.ToList());
+
+        var hits = new List<(int Start, int Length, int Colour)>();
+        int position = 0;
+        while (position < text.Length)
+        {
+            char lower = char.ToLowerInvariant(text[position]);
+            bool matched = false;
+            if (byFirst.TryGetValue(lower, out List<(string Text, int Colour, bool CheckBefore, bool CheckAfter)>? candidates))
+            {
+                foreach ((string word, int colour, bool checkBefore, bool checkAfter) in candidates)
+                {
+                    int length = word.Length;
+                    if (length > text.Length - position ||
+                        (checkBefore && position > 0 && IsWordChar(text[position - 1])) ||
+                        (checkAfter && position + length < text.Length && IsWordChar(text[position + length])))
+                    {
+                        continue;
+                    }
+
+                    bool same = true;
+                    for (int k = 1; k < length; k++)
+                    {
+                        if (char.ToLowerInvariant(text[position + k]) != word[k])
+                        {
+                            same = false;
+                            break;
+                        }
+                    }
+
+                    if (same)
+                    {
+                        hits.Add((position, length, colour));
+                        position += length;
+                        matched = true;
+                        break;
+                    }
+                }
+            }
+
+            if (!matched)
+            {
+                position++;
+            }
+        }
+
+        foreach ((string pattern, int colour) in regexes)
+        {
+            Regex regex;
+            try
+            {
+                regex = new Regex(pattern, MatchOptions, PreviewTimeout);
+            }
+            catch (ArgumentException)
+            {
+                // The preview keeps drawing while the field holds a regex .NET
+                // cannot parse; Save refuses it through TryValidate.
+                continue;
+            }
+
+            try
+            {
+                foreach (Match match in regex.Matches(text))
+                {
+                    int start = match.Index;
+                    int end = start + match.Length;
+                    if (match.Length == 0 || hits.Any(hit => start < hit.Start + hit.Length && hit.Start < end))
+                    {
+                        continue;
+                    }
+
+                    hits.Add((start, match.Length, colour));
+                }
+            }
+            catch (RegexMatchTimeoutException)
+            {
+                // A runaway pattern colours nothing more in the preview.
+            }
+        }
+
+        hits.Sort((left, right) => left.Start.CompareTo(right.Start));
+        return hits;
+    }
+
+    /// <summary>The problem a line has for <see cref="AppSettings.TryValidate"/>, or null.</summary>
+    internal static string? InvalidRegex(string line)
+    {
+        foreach ((string text, bool regex) in Parse(line))
+        {
+            if (!regex)
+            {
+                continue;
+            }
+
+            try
+            {
+                _ = new Regex(text, MatchOptions);
+            }
+            catch (ArgumentException ex)
+            {
+                return $"/{text}/ is not a valid regex ({ex.Message})";
+            }
+        }
+
+        return null;
+    }
+
+    private static bool IsWordChar(char c) => char.IsLetterOrDigit(c) || c == '_';
+}

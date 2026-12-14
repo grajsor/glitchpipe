@@ -137,6 +137,16 @@ public sealed class Catalogue
                 app.Invoke(page);
                 await Task.Delay(300);
                 Shot(app, shot);
+                if (page == "SettingsPageTerminal")
+                {
+                    // The highlight card at the page's foot, its preview included: the switch on,
+                    // then the page scrolled to its end.
+                    ((TogglePattern)app.Get("HighlightCheck").GetCurrentPattern(TogglePattern.Pattern)).Toggle();
+                    ((ScrollPattern)app.Get("FormScroll").GetCurrentPattern(ScrollPattern.Pattern)).SetScrollPercent(ScrollPattern.NoScroll, 100);
+                    await Task.Delay(300);
+                    Shot(app, "06-settings-highlight");
+                }
+
                 if (page == "SettingsPageConnections")
                 {
                     // The agent keys card, at the page's foot: focus scrolls it into view.

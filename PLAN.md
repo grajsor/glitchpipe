@@ -1861,7 +1861,8 @@ main window takes no input while it is open. The categories are **Appearance**
 (interface font, terminal font and size, tab title, colours and their swatches,
 tab font and width, cursor shape and blink), **Terminal** (`copy and paste`,
 `scrollback`, `bell` — the bell, its tone's pitch and length, and `Play`,
-which sounds the typed values without saving them), **Connections**
+which sounds the typed values without saving them — and `highlight`),
+**Connections**
 (`defaults`, `reconnect` — `reconnect automatically` and, under it, the retry
 delays and the give-up time — `wake`, `agent forwarding` — the master switch
 and the option to ask before each forwarded signature — and `agent keys`
@@ -1990,6 +1991,8 @@ to `%APPDATA%\ssh\settings.json`:
 | `editor` | (empty) | the program a server file opens in with `F4 Edit`; empty opens it in Windows' app for its type, and in Notepad when there is none; a type Windows would run is edited (its `edit` action, else Notepad), never run (7.1) |
 | `viewer` | (empty) | the program a file opens in with `F3 View`; empty shows it in the app's own viewer (7.1) |
 | `wordDelimiters` | SecureCRT's: every printable ASCII character but letters, digits and `_` | at most 100 printable characters; whitespace always ends a word |
+| `highlightKeywords` | false | colour the keywords in every terminal's output (6); the `highlight` card on the Terminal page |
+| `highlightRed`, `highlightYellow`, `highlightGreen`, `highlightCyan` | `error failed fatal`, `warning timeout`, empty, empty | words per bright colour, split by spaces: whole words (case ignored) or `/…/` regexes; a regex .NET cannot parse is refused on save as `highlight <colour>: /<pattern>/ is not a valid regex (<message>)`; a bad line in the file reads as its default and the rest of the file is kept |
 | `clickDriftPixels` | 5 | pixels the pointer may move between a press and its release, or a double-click's two presses, and still count as a click; 0–50 |
 | `rightClickPastes` | true | a plain right-click pastes (`Shift`+right-click always does) when nothing is selected; off means only `Shift`+right-click does; a press on a marked selection clears it first |
 | `editMultiLinePaste` | true | a paste with a line break opens the paste box first |
@@ -2072,6 +2075,14 @@ the defaults; a bad one, as above.
 
   Colours 16–255 are the xterm cube and grey ramp; 24-bit colour passes
   through exactly.
+- **Keyword highlighting:** when `highlightKeywords` is on, the four lines
+  (`highlightRed`, `highlightYellow`, `highlightGreen`, `highlightCyan`)
+  colour their words in every SSH and local tab as output is drawn: whole
+  words, case ignored, or `/…/` ICU regexes coloured within 100 ms while
+  output streams. Drawn by the control, so copy, Log to File and Find see the
+  server's text unchanged; a plain hit wins over an overlapping regex hit. Off
+  by default, with the starter words `error failed fatal` (red) and
+  `warning timeout` (yellow).
 - **Keys:** every key goes to the remote, `Esc`, `Ctrl+C` and `Alt+…`
   included, except the app's own, the Keyboard page's everywhere keys (5):
   copy and paste below, find (`Ctrl+Shift+F`), the tab keys (7), zoom

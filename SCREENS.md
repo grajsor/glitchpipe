@@ -530,6 +530,7 @@ same control is the live tab's Forwards card:
 ### 7.5 The Settings dialog
 
 Catalogue: `06-settings-appearance.png`, `06-settings-terminal.png`,
+`06-settings-highlight.png` (the highlight card, switched on),
 `06-settings-connections.png`, `06-settings-agent-keys.png` (the agent keys
 card, a test agent's two keys), `06-settings-files.png`,
 `06-settings-startup.png`.
@@ -552,7 +553,7 @@ card, a test agent's two keys), `06-settings-files.png`,
 │ │ Commands   │ │ │                  applies to new tabs …           │    │
 │ ╰────────────╯ │ │                  [x] scroll to the bottom …      │    │
 │                │ ╰──────────────────────────────────────────────────╯    │
-│                │   … bell, logs                                          │
+│                │   … bell, logs, highlight                               │
 ├──────────────────────────────────────────────────────────────────────────┤
 │ [Defaults]                                     [Cancel] [Apply] [  OK  ] │
 └──────────────────────────────────────────────────────────────────────────┘
@@ -572,10 +573,11 @@ the value column 478 (section 5). A page without sections is one card with
 no head. Only the chosen page shows: Appearance (one card: the rows above;
 `window theme` is a `ChoiceWidth` combo above `terminal colours`: `grey`,
 `blue-grey`, `dark blue`), Terminal (`copy and paste`, `scrollback`, `bell`,
-`logs`; `bell` is `bell`, then `tone` (72 px, `Hz`) with a `Play` button 8 px
+`logs`, `highlight`; `bell` is `bell`, then `tone` (72 px, `Hz`) with a `Play` button 8 px
 after the hint, then `length` (72 px, `ms`); `logs` is the log folder with its
 note, `timestamp each line`, then `keep logs` (60 px, `days · 0 keeps them
-all` 8 px after it)), Connections (`defaults`, `reconnect` —
+all` 8 px after it); `highlight` is the card described below),
+Connections (`defaults`, `reconnect` —
 `reconnect automatically` as a `FormCheck`, then `retry after` (the delays
 field at `ChoiceWidth`, `seconds; the last repeats` 8 px after it) and
 `give up after` (`NumberWidth`, `minutes, 0 for never`), both greyed while the
@@ -600,6 +602,29 @@ selection and on the chosen row), then the `add` row, then
 (`commands`: the note, the examples and the box; the box is as tall as its
 lines, one line when empty, and grows up to the page's height, then scrolls;
 the card ends under it).
+
+The `highlight` card is the last card on Terminal, under `logs`: the
+`FormCheck` `HighlightCheck` reads `colour these words in the output`; four
+`FormRow`s (`red`, `yellow`, `green`, `cyan`) put in the 144 px label column a
+10×10 `Border` swatch, corner radius 2, filled with the scheme's bright colour
+(red 9, yellow 11, green 10, cyan 14) and, 6 px after it, the colour's name;
+the field is a `TextBox` at `SectionValueWidth` in `Mono`, one line, no wrap;
+the labels and the four fields are greyed while the switch is off (`IsEnabled`
+bound to `HighlightCheck`). The `FieldNote` reads `words split by spaces,
+whole words, case ignored; /…/ is a regex, coloured within a tenth of a second
+while output streams`. The preview `HighlightPreview` is a `Border` at the
+value column's left edge (`Margin="144,4,0,4"`), `SectionValueWidth` wide, the
+scheme's background, a 1 px `FieldLine` border, corner radius 4, padding 8,6;
+three `TextBlock`s in the terminal font at 12 px, foreground the scheme's
+foreground, no wrap, `TextTrimming="CharacterEllipsis"` show
+`13:15:54 WARN  disk /var at 91% used`,
+`13:15:55 ERROR connect to db-02 failed: timeout` and
+`[  OK  ] Started Daily apt download activities.`; each line is rebuilt as
+`Run`s from `KeywordHighlight.Match` on each field's `TextChanged`, when
+`HighlightCheck` changes, and when the Appearance page's colour scheme combo
+changes, and the swatches and preview use the scheme chosen in the form, not
+the saved one; off shows no colours. A refused Save shows its
+`highlight <colour>:` message and focuses that field.
 
 Only the shown page is laid out; the form area is as tall as the tallest
 form page, or as the window allows, so a page scrolls only when it is itself

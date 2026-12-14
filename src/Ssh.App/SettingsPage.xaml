@@ -418,6 +418,153 @@
                                     </DockPanel>
                                 </StackPanel>
                             </HeaderedContentControl>
+                            <HeaderedContentControl Style="{StaticResource SectionCard}" Header="highlight">
+                                <StackPanel>
+                                    <CheckBox x:Name="HighlightCheck"
+                                              Style="{StaticResource FormCheck}"
+                                              Content="colour these words in the output"
+                                              Checked="HighlightCheck_Changed"
+                                              Unchecked="HighlightCheck_Changed"
+                                              automation:AutomationProperties.AutomationId="HighlightCheck" />
+                                    <DockPanel Style="{StaticResource FormRow}">
+                                        <Grid x:Name="HighlightRedLabel" Width="144" VerticalAlignment="Center">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border x:Name="HighlightRedSwatch"
+                                                    Width="10"
+                                                    Height="10"
+                                                    CornerRadius="2"
+                                                    VerticalAlignment="Center" />
+                                            <TextBlock Grid.Column="1"
+                                                       Text="red"
+                                                       Style="{StaticResource FieldLabel}"
+                                                       Margin="6,0,0,0" />
+                                        </Grid>
+                                        <TextBox x:Name="HighlightRedField"
+                                                 FontFamily="{DynamicResource Mono}"
+                                                 Width="{StaticResource SectionValueWidth}"
+                                                 HorizontalAlignment="Left"
+                                                 TextWrapping="NoWrap"
+                                                 IsEnabled="{Binding IsChecked, ElementName=HighlightCheck}"
+                                                 TextChanged="HighlightField_TextChanged"
+                                                 automation:AutomationProperties.Name="Highlight red words"
+                                                 automation:AutomationProperties.AutomationId="HighlightRedField" />
+                                    </DockPanel>
+                                    <DockPanel Style="{StaticResource FormRow}">
+                                        <Grid x:Name="HighlightYellowLabel" Width="144" VerticalAlignment="Center">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border x:Name="HighlightYellowSwatch"
+                                                    Width="10"
+                                                    Height="10"
+                                                    CornerRadius="2"
+                                                    VerticalAlignment="Center" />
+                                            <TextBlock Grid.Column="1"
+                                                       Text="yellow"
+                                                       Style="{StaticResource FieldLabel}"
+                                                       Margin="6,0,0,0" />
+                                        </Grid>
+                                        <TextBox x:Name="HighlightYellowField"
+                                                 FontFamily="{DynamicResource Mono}"
+                                                 Width="{StaticResource SectionValueWidth}"
+                                                 HorizontalAlignment="Left"
+                                                 TextWrapping="NoWrap"
+                                                 IsEnabled="{Binding IsChecked, ElementName=HighlightCheck}"
+                                                 TextChanged="HighlightField_TextChanged"
+                                                 automation:AutomationProperties.Name="Highlight yellow words"
+                                                 automation:AutomationProperties.AutomationId="HighlightYellowField" />
+                                    </DockPanel>
+                                    <DockPanel Style="{StaticResource FormRow}">
+                                        <Grid x:Name="HighlightGreenLabel" Width="144" VerticalAlignment="Center">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border x:Name="HighlightGreenSwatch"
+                                                    Width="10"
+                                                    Height="10"
+                                                    CornerRadius="2"
+                                                    VerticalAlignment="Center" />
+                                            <TextBlock Grid.Column="1"
+                                                       Text="green"
+                                                       Style="{StaticResource FieldLabel}"
+                                                       Margin="6,0,0,0" />
+                                        </Grid>
+                                        <TextBox x:Name="HighlightGreenField"
+                                                 FontFamily="{DynamicResource Mono}"
+                                                 Width="{StaticResource SectionValueWidth}"
+                                                 HorizontalAlignment="Left"
+                                                 TextWrapping="NoWrap"
+                                                 IsEnabled="{Binding IsChecked, ElementName=HighlightCheck}"
+                                                 TextChanged="HighlightField_TextChanged"
+                                                 automation:AutomationProperties.Name="Highlight green words"
+                                                 automation:AutomationProperties.AutomationId="HighlightGreenField" />
+                                    </DockPanel>
+                                    <DockPanel Style="{StaticResource FormRow}">
+                                        <Grid x:Name="HighlightCyanLabel" Width="144" VerticalAlignment="Center">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border x:Name="HighlightCyanSwatch"
+                                                    Width="10"
+                                                    Height="10"
+                                                    CornerRadius="2"
+                                                    VerticalAlignment="Center" />
+                                            <TextBlock Grid.Column="1"
+                                                       Text="cyan"
+                                                       Style="{StaticResource FieldLabel}"
+                                                       Margin="6,0,0,0" />
+                                        </Grid>
+                                        <TextBox x:Name="HighlightCyanField"
+                                                 FontFamily="{DynamicResource Mono}"
+                                                 Width="{StaticResource SectionValueWidth}"
+                                                 HorizontalAlignment="Left"
+                                                 TextWrapping="NoWrap"
+                                                 IsEnabled="{Binding IsChecked, ElementName=HighlightCheck}"
+                                                 TextChanged="HighlightField_TextChanged"
+                                                 automation:AutomationProperties.Name="Highlight cyan words"
+                                                 automation:AutomationProperties.AutomationId="HighlightCyanField" />
+                                    </DockPanel>
+                                    <TextBlock Style="{StaticResource FieldNote}"
+                                               Text="words split by spaces, whole words, case ignored; /…/ is a regex, coloured within a tenth of a second while output streams" />
+                                    <Border x:Name="HighlightPreview"
+                                            Margin="144,4,0,4"
+                                            Width="{StaticResource SectionValueWidth}"
+                                            HorizontalAlignment="Left"
+                                            BorderBrush="{StaticResource FieldLine}"
+                                            BorderThickness="1"
+                                            CornerRadius="4"
+                                            Padding="8,6"
+                                            automation:AutomationProperties.Name="Highlight preview"
+                                            automation:AutomationProperties.AutomationId="HighlightPreview">
+                                        <StackPanel>
+                                            <TextBlock x:Name="HighlightLine1"
+                                                       FontFamily="{DynamicResource Mono}"
+                                                       FontSize="12"
+                                                       TextWrapping="NoWrap"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       Text="13:15:54 WARN  disk /var at 91% used" />
+                                            <TextBlock x:Name="HighlightLine2"
+                                                       FontFamily="{DynamicResource Mono}"
+                                                       FontSize="12"
+                                                       TextWrapping="NoWrap"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       Text="13:15:55 ERROR connect to db-02 failed: timeout" />
+                                            <TextBlock x:Name="HighlightLine3"
+                                                       FontFamily="{DynamicResource Mono}"
+                                                       FontSize="12"
+                                                       TextWrapping="NoWrap"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       Text="[  OK  ] Started Daily apt download activities." />
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+                            </HeaderedContentControl>
 
                         </StackPanel>
 
