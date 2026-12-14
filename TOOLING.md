@@ -341,8 +341,14 @@ icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
   Updates).
 - **Unattended signing:** the Pi at SIGNER_HOST signs new releases itself:
   `tools\release-signing\pi-signer\` (installed with its `install.sh` as root)
-  puts `glitchpipe-signer.py` in `/opt/glitchpipe-signer/` and a systemd timer
-  that runs it every 5 minutes as the system user `glsigner`. It signs each
+  puts `glitchpipe-signer.py` in `/opt/glitchpipe-signer/`, run as the system
+  user `glsigner` the moment CI says a release is published, and hourly in case
+  that word was lost. CI's publish step (`ci/runner/gate.sh`) runs
+  `ssh signer <tag>` with the runner's own `pi_trigger` key, which the Pi locks
+  to `trigger.sh` (user `gltrigger`): it only drops a request file named after
+  a `YYMMDD.N` tag, and `glitchpipe-signer.path` starts the signer on it. The
+  file only says "look now"; the signer checks everything itself. The Pi's
+  host key is pinned in `ci/runner/pi_known_hosts`. It signs each
   `YYMMDD.N` release not older than `/var/lib/glitchpipe-signer/min-tag` that
   has the exe and its `.sha256` but no `.sig`, after checking the exe against
   the `.sha256`; it refuses a key whose public half is not `UpdateKey.cs`'s.

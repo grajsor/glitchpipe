@@ -47,7 +47,21 @@ install -d -o root -g root -m 700 "$ETC"
 if [ ! -f "$HOME_DIR/.ssh/id_ed25519" ]; then
     su runner -c "ssh-keygen -q -t ed25519 -N '' -C 'shh-ci-runner' -f $HOME_DIR/.ssh/id_ed25519"
 fi
+# The signing Pi's trigger: a key of its own, which the Pi locks to dropping a
+# request file named after a tag (tools/release-signing/pi-signer/trigger.sh).
+if [ ! -f "$HOME_DIR/.ssh/pi_trigger" ]; then
+    su runner -c "ssh-keygen -q -t ed25519 -N '' -C 'shh-ci-pi-trigger' -f $HOME_DIR/.ssh/pi_trigger"
+fi
 cat > "$HOME_DIR/.ssh/config" <<'EOF'
+Host signer
+    HostName SIGNER_HOST
+    User gltrigger
+    IdentityFile ~/.ssh/pi_trigger
+    IdentitiesOnly yes
+    BatchMode yes
+    StrictHostKeyChecking yes
+    ConnectTimeout 10
+
 Host build-vm
     HostName BUILD_VM_HOST
     User test
@@ -58,7 +72,9 @@ Host build-vm
     ConnectTimeout 15
     ServerAliveInterval 30
 EOF
-install -o runner -g runner -m 644 "$HERE/vm_known_hosts" "$HOME_DIR/.ssh/known_hosts"
+cat "$HERE/vm_known_hosts" "$HERE/pi_known_hosts" > "$HOME_DIR/.ssh/known_hosts"
+chown runner:runner "$HOME_DIR/.ssh/known_hosts"
+chmod 644 "$HOME_DIR/.ssh/known_hosts"
 chown runner:runner "$HOME_DIR/.ssh/config"
 chmod 600 "$HOME_DIR/.ssh/config"
 
@@ -86,3 +102,5 @@ else
 fi
 printf '%s\n' 'VM key (in C:\ProgramData\ssh\administrators_authorized_keys on the VM):'
 cat "$HOME_DIR/.ssh/id_ed25519.pub"
+printf '%s\n' 'Pi trigger key (runner-trigger.pub for tools/release-signing/pi-signer/install.sh):'
+cat "$HOME_DIR/.ssh/pi_trigger.pub"

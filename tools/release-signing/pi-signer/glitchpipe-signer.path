@@ -1,0 +1,10 @@
+[Unit]
+Description=Sign a GlitchPipe release as soon as CI says it is published
+
+[Path]
+# trigger.sh drops a file here; the service empties the folder as it starts.
+DirectoryNotEmpty=/var/lib/glitchpipe-trigger/requests
+Unit=glitchpipe-signer.service
+
+[Install]
+WantedBy=paths.target

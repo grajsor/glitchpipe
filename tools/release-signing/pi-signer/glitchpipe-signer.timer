@@ -1,9 +1,9 @@
 [Unit]
-Description=Sign new GlitchPipe releases every 5 minutes
+Description=Sign new GlitchPipe releases hourly, in case a trigger was lost
 
 [Timer]
 OnBootSec=2min
-OnUnitActiveSec=5min
+OnUnitActiveSec=1h
 Persistent=true
 
 [Install]

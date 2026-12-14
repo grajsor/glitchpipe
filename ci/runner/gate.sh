@@ -237,6 +237,12 @@ publish() {
     printf '%s' "$attached" | jq -r '"attached \(.name) (\(.size) bytes)"' \
         || die "the checksum upload answer did not parse: $attached"
     echo "released $VERSION: $SERVER/$REPO/releases/tag/$VERSION"
+    # The signing Pi signs it at once; its hourly check covers a lost nudge.
+    if answer=$(ssh signer "$VERSION" 2>&1); then
+        echo "$answer"
+    else
+        echo "warning: the signer was not nudged ($answer); its hourly check signs $VERSION"
+    fi
 }
 
 nightly_done() { : "${SHA:?}"; printf '%s' "$SHA" > "$NIGHTLY_FILE"; echo "remembered $SHA"; }
