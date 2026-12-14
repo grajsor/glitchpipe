@@ -94,6 +94,39 @@ The form's authentication `method` is one of:
   certificate is found as OpenSSH
   finds it, `<key>-cert.pub` beside the key, and offered before the plain
   key; one that certifies another key says `… -cert.pub does not certify …`.
+- **New key… and Install Public Key…** (2026-12-14, from SecureCRT's Create
+  Public Key and Public-Key Assistant). `New key…` is the key list's last
+  entry, under a line, in the form and in the install box; it opens the
+  `new key` box over its dialog: `name` (a file in `~/.ssh`; `id_ed25519`, or
+  `id_ed25519_2`, `_3`… when that is taken), `passphrase` and `again` (both
+  empty: no passphrase), `Cancel` and `Make key`. Make key writes an ed25519
+  key in OpenSSH's own format (`openssh-key-v1`; with a passphrase,
+  `aes256-ctr` under `bcrypt` with 16 rounds, as `ssh-keygen` does) and its
+  `.pub` beside it, comment `<Windows user>@<computer>`, the key file readable
+  by the Windows user alone; it never writes over a file (`<name> exists`),
+  refuses a name with a path in it, and two passphrases that differ say
+  `the passphrases differ`. The key is then picked in the list it came from;
+  nothing else changes until the form is saved. The key is made in the app
+  (BouncyCastle's Ed25519, SSH.NET's bcrypt), so no passphrase is ever on a
+  command line. `Install Public Key…` in an SSH tab's menu opens the
+  `install public key` box: `key` (the key list; the tab's own key file when
+  it logs in with one, else the first `~/.ssh/id_*`), `Cancel` and `Install`.
+  Install reads the key's `.pub` and adds its line to the server's
+  `~/.ssh/authorized_keys` over the tab's own connection, as `ssh-copy-id`
+  does: a command of its own (not typed into the shell) under `umask 077`
+  makes `~/.ssh` and the file when they are missing, adds a line break first
+  when the file does not end with one, and adds nothing when the line is
+  already there. The comment sent is the `.pub`'s, kept to letters, digits and
+  `@._-`. The box then says `added to <user>@<host>'s authorized_keys` or
+  `already in <user>@<host>'s authorized_keys`, or
+  `could not install: <the server's first error line>`; a key without a
+  `.pub` says `no <file>.pub beside the key`. For a saved session that does not
+  already log in with that key it also offers `Use key for <name>`: the
+  session's method becomes key and its key that file, saved at once, and a
+  saved password no session uses any more is forgotten, as the form's Save
+  does. The
+  command needs a POSIX `sh` on the server; a Windows server's
+  `administrators_authorized_keys` is not handled.
 - **agent:** the keys an SSH agent holds; the agent signs and no key leaves
   it. The Windows OpenSSH agent's pipe `\\.\pipe\openssh-ssh-agent`, or the
   pipe `SSH_AUTH_SOCK` names (Pageant's, from `pageant --openssh-config`).
@@ -190,8 +223,9 @@ and opens an SFTP client on a connection with a handshake time limit; fkshh.18
 also ends that wait when the channel closed just before it began; fkshh.19
 serves each forwarded connection, local, dynamic or remote, on a thread of its
 own: two arriving together no longer wait for each other, and none holds a
-thread-pool thread for its life), as package
-`SSH.NET 2026.0.1-fkshh.19`, the only source for SSH.NET
+thread-pool thread for its life; fkshh.20 makes its bcrypt (`BCrypt.Pbkdf`)
+public, so New key… can encrypt a key as OpenSSH does), as package
+`SSH.NET 2026.0.1-fkshh.20`, the only source for SSH.NET
 (`nuget.config`). The patch is written to be offered upstream; what upstream
 takes leaves it.
 
@@ -256,8 +290,9 @@ state: `no connections`, **New Connection** and **Saved Sessions**.
   `Save`, `Save & Connect`, and the message line. Rows that do not apply to
   the method are hidden.
 - **The key field:** `default`, the `~/.ssh/id_*` files, every key a saved
-  session uses and every file picked with `Browse…` since the app started,
-  A–Z, shared by every tab; nothing new is stored.
+  session uses and every file picked with `Browse…` or made with `New key…`
+  since the app started, A–Z, shared by every tab; nothing new is stored.
+  `New key…` is last, under a line (2.3).
 - **Pending:** `+`, `Ctrl+Shift+T`, **New Session** and **Edit** open the
   dialog for a pending session, which is not in the tab strip: Connect
   promotes it (the tab appears) and hides the dialog when it connects; a
@@ -2282,14 +2317,17 @@ the defaults; a bad one, as above.
   (whether or not it is active). A right-click on the title bar's free space
   opens it as `≡` does, at the pointer, instead of Windows' window menu (which
   Alt+Space still opens). An SSH tab's menu always lists Copy, Paste,
-  Select All, Find…, Forwards…, Files (SFTP), Log to File, Reset Screen and
+  Select All, Find…, Forwards…, Files (SFTP), Install Public Key… (2.3), Log
+  to File, Reset Screen and
   Scrollback, Duplicate Tab, Edit Session…, Send Input to All Tabs, Leave This
   Tab Out, Arrange Tabs…, Save Layout… and Close Tab. Each is greyed when
   it can't be used now: Copy
-  without a selection; Paste, Forwards…, Files, Log to File and Send Input
+  without a selection; Paste, Forwards…, Files, Install Public Key…, Log to
+  File and Send Input
   when the tab isn't connected; Leave This Tab Out while sending is off; Edit
   Session… during the first connect. An RDP tab lists only the tab items. A
-  local program's tab lists neither Forwards…, Files (SFTP), Send Input to All
+  local program's tab lists neither Forwards…, Files (SFTP), Install Public
+  Key…, Send Input to All
   Tabs nor Leave This Tab Out, it is never a source or a target of the relay,
   and its Edit Session… opens the `local program` box (3.15). It ends with a
   separator, Settings and About, also on a file tab and with no

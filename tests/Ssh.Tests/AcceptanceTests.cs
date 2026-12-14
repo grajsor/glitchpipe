@@ -14853,6 +14853,23 @@ public sealed partial class AcceptanceTests
         CollectionAssert.Contains(app.ComboItems("KeyPathField"), "~/.ssh/id_rsa");
         CollectionAssert.DoesNotContain(app.ComboItems("KeyPathField"), "~/.ssh/id_ed25519.pub");
 
+        // New key… is last and makes a key in ~/.ssh, picked at once (PLAN.md 2.3).
+        Assert.AreEqual("New key…", app.ComboItems("KeyPathField")[^1], "New key… is last");
+        app.SelectCombo("KeyPathField", "New key…");
+        await AppDriver.WaitAsync(() => app.IsShown("NewKeyName"), Short, "the new key box");
+        Assert.AreEqual("id_ed25519_2", app.Value("NewKeyName"), "the first free name");
+        app.SetValue("NewKeyPassphrase", "one");
+        app.SetValue("NewKeyAgain", "two");
+        app.Invoke("NewKeyMake");
+        await AppDriver.WaitAsync(() => app.Text("NewKeyMessage") == "the passphrases differ", Short, "two passphrases that differ");
+        app.SetValue("NewKeyAgain", "one");
+        app.Invoke("NewKeyMake");
+        await AppDriver.WaitAsync(() => app.IsShown("KeyPathField") && !app.IsShown("NewKeyName"), Short, "back on the form");
+        Assert.AreEqual("~/.ssh/id_ed25519_2", app.ComboSelection("KeyPathField"), "the new key is picked");
+        Assert.AreEqual("New key…", app.ComboItems("KeyPathField")[^1], "New key… stays last");
+        Assert.AreEqual("ssh-ed25519", File.ReadAllText(Path.Combine(keyDir, "id_ed25519_2.pub")).Split(' ')[0], "its .pub beside it");
+        _ = new Renci.SshNet.PrivateKeyFile(Path.Combine(keyDir, "id_ed25519_2"), "one");
+
         app.SetValue("TargetField", "typed.lan");
         app.SetValue("FormName", "typed");
         app.SetValue("UserField", "bmr");
@@ -14881,6 +14898,79 @@ public sealed partial class AcceptanceTests
             JsonElement row = document.RootElement.GetProperty("sessions")[0];
             Assert.AreEqual("password", row.GetProperty("auth").GetString());
             Assert.AreEqual("", row.GetProperty("keyPath").GetString());
+        }
+    }
+
+    /// <summary>
+    /// Install Public Key… (PLAN.md 2.3): from a password session's tab menu, a
+    /// key made in the box goes into the server's authorized_keys, Use key
+    /// switches the saved session to it, and the session then logs in with the
+    /// key. On the fixture user kept for it (sshtestkeys), whose ~/.ssh it removes.
+    /// </summary>
+    [TestMethod]
+    public async Task Install_public_key_switches_a_password_session_to_its_key()
+    {
+        string keyDir = Path.Combine(_directory, "keys");
+        Directory.CreateDirectory(keyDir);
+        const string Home = "/home/sshtestkeys";
+        try
+        {
+            await FixtureHost.RunBashAsync($"sudo -n rm -rf {Home}/.ssh");
+            File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+            {
+                version = 5,
+                folders = Array.Empty<string>(),
+                sessions = new object[]
+                {
+                    new { name = "inst", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtestkeys", auth = "password", keyPath = "" },
+                },
+            }));
+            AppDriver.SavePasswordFor(_directory, $"sshtestkeys@{FixtureHost.Address}:2222", Password);
+            await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_KEY_DIR"] = keyDir });
+            await app.OpenSavedAsync("inst");
+            await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the password session");
+
+            await app.OpenContextMenuAsync(app.Pills()[0]);
+            AppDriver.Click(await app.WaitMenuItemAsync("Install Public Key…", Short));
+            await AppDriver.WaitAsync(() => app.IsShown("InstallKeyField"), Short, "the install box");
+            Assert.AreEqual("default", app.ComboSelection("InstallKeyField"), "no key file yet");
+            app.Invoke("InstallKeyInstall");
+            await AppDriver.WaitAsync(() => app.Text("InstallKeyMessage") == "pick a key file", Short, "default is no file");
+
+            app.SelectCombo("InstallKeyField", "New key…");
+            await AppDriver.WaitAsync(() => app.IsShown("NewKeyName"), Short, "the new key box in the install box");
+            Assert.AreEqual("id_ed25519", app.Value("NewKeyName"));
+            app.Invoke("NewKeyMake");
+            await AppDriver.WaitAsync(() => app.IsShown("InstallKeyField") && !app.IsShown("NewKeyName"), Short, "back in the install box");
+            Assert.AreEqual("~/.ssh/id_ed25519", app.ComboSelection("InstallKeyField"), "the made key is picked");
+
+            app.Invoke("InstallKeyInstall");
+            await AppDriver.WaitAsync(
+                () => app.Text("InstallKeyMessage") == $"added to sshtestkeys@{FixtureHost.Address}'s authorized_keys",
+                TimeSpan.FromSeconds(15),
+                "the key added");
+            Assert.AreEqual("Use key for inst", app.Get("InstallKeyUse").Current.Name, "a saved password session may switch");
+            app.Invoke("InstallKeyUse");
+            await AppDriver.WaitAsync(() => app.Find("InstallKeyDialog") is null, Short, "Use key closes the box");
+            using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath)))
+            {
+                JsonElement row = document.RootElement.GetProperty("sessions")[0];
+                Assert.AreEqual("key", row.GetProperty("auth").GetString(), "the session logs in with a key");
+                Assert.AreEqual("~/.ssh/id_ed25519", row.GetProperty("keyPath").GetString(), "the made key");
+            }
+
+            // Its password, now unused, is forgotten: the key alone connects.
+            Assert.IsNull(app.SavedPassword($"sshtestkeys@{FixtureHost.Address}:2222"), "the unused password is forgotten");
+            await app.ClosePillAsync(0);
+            Assert.AreEqual("close inst?", await app.WaitConfirmAsync());
+            app.ConfirmYes();
+            await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the tab closed");
+            await app.OpenSavedAsync("inst");
+            await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the key connects");
+        }
+        finally
+        {
+            await FixtureHost.RunBashAsync($"sudo -n rm -rf {Home}/.ssh");
         }
     }
 

@@ -2392,6 +2392,67 @@ public sealed partial class LiveTests
     }
 
     /// <summary>
+    /// Install Public Key… (PLAN.md 2.3) over a live connection, on the fixture user
+    /// kept for it (sshtestkeys): the .pub line is cleaned, added once (a second
+    /// install finds it), a file without a final line break keeps its last
+    /// line whole, a missing ~/.ssh is made 700 with the file 600, and the key
+    /// then logs in.
+    /// </summary>
+    [TestMethod]
+    public async Task An_installed_public_key_logs_in()
+    {
+        RequireFixture();
+        Assert.AreEqual("ssh-ed25519 AAAAC3Nz me@pc", PublicKeyInstall.Clean("ssh-ed25519 AAAAC3Nz me@pc\n"));
+        Assert.AreEqual("ssh-ed25519 AAAAC3Nz mepcrm-rf", PublicKeyInstall.Clean("ssh-ed25519 AAAAC3Nz me'pc;$(rm -rf)"), "a comment keeps no shell character");
+        Assert.AreEqual("ssh-rsa AAAAB3Nz", PublicKeyInstall.Clean("ssh-rsa AAAAB3Nz"));
+        Assert.IsNull(PublicKeyInstall.Clean("not a key"));
+        Assert.IsNull(PublicKeyInstall.Clean("ssh-ed25519 AAAA;rm"));
+
+        string folder = Path.Combine(Path.GetTempPath(), "installkey-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        string key = Path.Combine(folder, "id_ed25519");
+        string line = PublicKeyInstall.Clean(KeyMaker.Write(key, null, "install@test"))!;
+        const string Home = "/home/sshtestkeys";
+        try
+        {
+            // A file whose last line has no line break.
+            await FixtureHost.RunBashAsync(
+                $"sudo -n rm -rf {Home}/.ssh && sudo -n -u sshtestkeys sh -c 'mkdir -m 700 {Home}/.ssh && printf %s \"ssh-ed25519 AAAAexisting old\" > {Home}/.ssh/authorized_keys && chmod 600 {Home}/.ssh/authorized_keys'");
+            (Session session, _) = await OpenShellAsync(ModernPort, PasswordAuth(), user: "sshtestkeys");
+            await using (session)
+            {
+                Assert.IsTrue(session.InstallPublicKey(line, out string? refusal), refusal);
+                Assert.IsFalse(session.InstallPublicKey(line, out refusal), $"a second install finds it: {refusal}");
+            }
+
+            // "end" after the file: the helper's output loses a final line break, the file's must show.
+            string file = await FixtureHost.RunBashAsync($"sudo -n cat {Home}/.ssh/authorized_keys; echo end");
+            Assert.AreEqual($"ssh-ed25519 AAAAexisting old\n{line}\nend", file.Replace("\r", string.Empty, StringComparison.Ordinal).TrimEnd('\n'), "the old last line stays whole and the key is added once, ending its line");
+
+            (Session byKey, _) = await OpenShellAsync(ModernPort, new AuthRequest { Kind = AuthKind.Key, KeyPath = key }, user: "sshtestkeys");
+            await using (byKey)
+            {
+                Assert.IsTrue(byKey.IsConnected, "the installed key logs in");
+            }
+
+            // No ~/.ssh at all: made 700, the file 600.
+            await FixtureHost.RunBashAsync($"sudo -n rm -rf {Home}/.ssh");
+            (Session fresh, _) = await OpenShellAsync(ModernPort, PasswordAuth(), user: "sshtestkeys");
+            await using (fresh)
+            {
+                Assert.IsTrue(fresh.InstallPublicKey(line, out string? refusal), refusal);
+            }
+
+            Assert.AreEqual("700 600", (await FixtureHost.RunBashAsync($"sudo -n stat -c %a {Home}/.ssh {Home}/.ssh/authorized_keys | tr '\\n' ' '")).Trim(), "OpenSSH's own modes");
+        }
+        finally
+        {
+            await FixtureHost.RunBashAsync($"sudo -n rm -rf {Home}/.ssh");
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    /// <summary>
     /// A person answering the host-key question takes longer than the
     /// connection's timeout (the app's 10 s, here 3 s): the answer must still
     /// count (the user, 2026-12-02: the question "timed out almost instantly").

@@ -448,6 +448,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         TargetField.AddHandler(TextBoxBase.TextChangedEvent, new TextChangedEventHandler((_, _) => RenderFormForwards()));
         KeyPathField.ItemsSource = _keys;
         KeyPathField.DropDownOpened += (_, _) => RefreshKeys();
+        KeyChoices.WatchNewKey(KeyPathField, OpenNewKey);
         ConnectScreen.Visibility = Visibility.Collapsed;
         TerminalCard.Visibility = Visibility.Collapsed;
         RdpCard.Visibility = Visibility.Collapsed;
@@ -3140,7 +3141,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         string value = string.IsNullOrWhiteSpace(path) ? DefaultKey : path.Trim();
         if (!choices.Contains(value))
         {
-            choices.Add(value);
+            // Above New key…, which stays last (PLAN.md 2.3).
+            int newKey = choices.IndexOf(KeyChoices.NewKey);
+            choices.Insert(newKey >= 0 ? newKey : choices.Count, value);
         }
 
         combo.SelectedItem = value;
@@ -3149,6 +3152,152 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>The picked key path; empty for <c>default</c>.</summary>
     public static string ChosenKey(ComboBox combo) =>
         combo?.SelectedItem is string value && value != DefaultKey ? value : string.Empty;
+
+    /// <summary>
+    /// The key list's New key… (PLAN.md 2.3): the new key box as a page of
+    /// the connection dialog; a made key is picked in the list, nothing saved.
+    /// </summary>
+    private void OpenNewKey()
+    {
+        if (_dialog is not { } dialog || _newKeyPage is not null)
+        {
+            return;
+        }
+
+        var page = new NewKeyPage();
+        _newKeyPage = page;
+        Action back = () => { };
+        back = () =>
+        {
+            if (!ReferenceEquals(_newKeyPage, page))
+            {
+                return;
+            }
+
+            dialog.PageBackRequested -= back;
+            _newKeyPage = null;
+            dialog.ShowForm();
+            KeyPathField.Focus();
+        };
+        page.CancelRequested += back;
+        page.Made += path =>
+        {
+            KeyChoices.Remember(path);
+            RefreshKeys();
+            ChooseKey(KeyPathField, _keys, Session.DisplayKey(path));
+            back();
+        };
+        dialog.PageBackRequested += back;
+        dialog.ShowPage(page, $"new key · {FormTitle.Text}");
+    }
+
+    private NewKeyPage? _newKeyPage;
+
+    /// <summary>Install Public Key… (PLAN.md 2.3) is offered: a connected SSH tab.</summary>
+    internal bool CanInstallPublicKey => IsConnected && !IsRdp && !IsLocal && _session is not null;
+
+    /// <summary>
+    /// Install Public Key… from the tab menu (PLAN.md 2.3): the install box
+    /// over the window, the key list with New key… as a page of it.
+    /// </summary>
+    internal void InstallPublicKeyFromMenu()
+    {
+        if (!CanInstallPublicKey || _session is not { } session || Window.GetWindow(this) is not { } owner || _installDialog is not null)
+        {
+            return;
+        }
+
+        SavedSession? linked = _linkedSession is { Name.Length: > 0 } saved && !IsSharedShell ? saved : null;
+        string startKey = linked is { Auth: SavedSessionAuth.Key } ? linked.KeyPath : AuthCombo.SelectedIndex == (int)SavedSessionAuth.Key ? ChosenKey(KeyPathField) : string.Empty;
+        string where = $"{session.User}@{session.Host}";
+        var page = new InstallKeyPage(
+            where,
+            startKey,
+            () => _savedSessions,
+            line => (session.InstallPublicKey(line, out string? refusal), refusal),
+            linked?.Name,
+            linked is null ? null : path => UseKeyFor(linked.Name, path),
+            path => linked is { Auth: SavedSessionAuth.Key } && string.Equals(Session.ResolveKeyPath(linked.KeyPath), path, StringComparison.OrdinalIgnoreCase));
+        var dialog = new ModalDialog(owner, page, $"install public key · {TabTitle}", "InstallKeyDialog");
+        _installDialog = dialog;
+        void Close()
+        {
+            if (!ReferenceEquals(_installDialog, dialog))
+            {
+                return;
+            }
+
+            _installDialog = null;
+            dialog.CloseForm();
+            FocusTerminal();
+        }
+
+        page.CloseRequested += Close;
+        dialog.Cancelled += Close;
+        page.NewKeyRequested += () =>
+        {
+            var keyPage = new NewKeyPage();
+            Action back = () => { };
+            back = () =>
+            {
+                dialog.PageBackRequested -= back;
+                dialog.ShowForm();
+            };
+            keyPage.CancelRequested += back;
+            keyPage.Made += path =>
+            {
+                back();
+                page.KeyMade(path);
+            };
+            dialog.PageBackRequested += back;
+            dialog.ShowPage(keyPage, $"new key · {TabTitle}");
+        };
+        dialog.ShowOver();
+    }
+
+    private ModalDialog? _installDialog;
+
+    /// <summary>Use key for <paramref name="name"/>: the saved session logs in with the key file from now on.</summary>
+    private string? UseKeyFor(string name, string path)
+    {
+        List<SavedSession> sessions = [.. _savedStore.Read().Sessions];
+        int index = sessions.FindIndex(session => string.Equals(session.Name, name, StringComparison.OrdinalIgnoreCase));
+        if (index < 0)
+        {
+            return $"{name} is no longer a saved session";
+        }
+
+        SavedSession original = sessions[index];
+        SavedSession changed = original with { Auth = SavedSessionAuth.Key, KeyPath = Session.DisplayKey(path) };
+        sessions[index] = changed;
+        try
+        {
+            _savedStore.Save(sessions);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            return $"saved sessions could not be written · {ex.Message}";
+        }
+
+        // As the form's Save: a password no saved session uses any more is forgotten.
+        if (original.Auth == SavedSessionAuth.Password)
+        {
+            try
+            {
+                ForgetUnusedCredential(CredentialTargetOf(original), sessions);
+            }
+            catch (Win32Exception)
+            {
+                // Credential Manager refused; the key is in use either way.
+            }
+        }
+
+        _linkedSession = changed;
+        AuthCombo.SelectedIndex = (int)SavedSessionAuth.Key;
+        ChooseKey(KeyPathField, _keys, changed.KeyPath);
+        LoadSavedSessions();
+        return null;
+    }
 
     private void BrowseKey_Click(object sender, RoutedEventArgs e)
     {
@@ -8502,47 +8651,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// and the files picked since the app started, each once. A refresh adds and
     /// removes single entries and keeps the chosen one.
     /// </summary>
-    private void RefreshKeys()
-    {
-        IReadOnlyList<string> sshKeys;
-        try
-        {
-            string folder = Session.KeyDirectory;
-            sshKeys = Directory.Exists(folder)
-                ? [.. Directory.EnumerateFiles(folder, "id_*")
-                    .Where(file => !file.EndsWith(".pub", StringComparison.OrdinalIgnoreCase))
-                    .Select(file => $"~/.ssh/{Path.GetFileName(file)}")]
-                : [];
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            sshKeys = [];
-        }
-
-        IReadOnlyList<string> wanted = KeyChoices.Build(sshKeys, _savedSessions, KeyChoices.Picked);
-        string? selected = KeyPathField.SelectedItem as string;
-        for (int at = _keys.Count - 1; at >= 0; at--)
-        {
-            string item = _keys[at];
-            if (string.Equals(item, selected, StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            if (!wanted.Contains(item, StringComparer.OrdinalIgnoreCase))
-            {
-                _keys.RemoveAt(at);
-            }
-        }
-
-        for (int at = 0; at < wanted.Count; at++)
-        {
-            if (!_keys.Contains(wanted[at], StringComparer.OrdinalIgnoreCase))
-            {
-                _keys.Insert(Math.Min(at, _keys.Count), wanted[at]);
-            }
-        }
-    }
+    private void RefreshKeys() => KeyChoices.Refresh(_keys, KeyPathField.SelectedItem as string, _savedSessions);
 
     // ------------------------------------------------------------------ plumbing
 
