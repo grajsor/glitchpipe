@@ -103,6 +103,9 @@ public sealed record SavedSession
     /// </summary>
     public int StartupOrder { get; init; }
 
+    /// <summary>The active tab after startup, at most one session (PLAN.md 3.6).</summary>
+    public bool StartupActive { get; init; }
+
     /// <summary>SSH or RDP (PLAN.md 3.13).</summary>
     public SessionProtocol Protocol { get; init; } = SessionProtocol.Ssh;
 
@@ -835,9 +838,14 @@ public sealed class SavedSessionStore
     /// <summary>
     /// The sessions with the named ones at 1 … n in the given order and every
     /// other session not at startup with no place; a name with no session is
-    /// skipped. The list's own order is kept (PLAN.md 3.6).
+    /// skipped. The session named <paramref name="active"/> (case ignored) is
+    /// marked active if it is in <paramref name="names"/>, else nobody is. The
+    /// list's own order is kept (PLAN.md 3.6).
     /// </summary>
-    public static IReadOnlyList<SavedSession> WithStartupOrder(IReadOnlyList<SavedSession> all, IReadOnlyList<string> names)
+    public static IReadOnlyList<SavedSession> WithStartupOrder(
+        IReadOnlyList<SavedSession> all,
+        IReadOnlyList<string> names,
+        string? active)
     {
         ArgumentNullException.ThrowIfNull(all);
         ArgumentNullException.ThrowIfNull(names);
@@ -852,12 +860,27 @@ public sealed class SavedSessionStore
             }
         }
 
+        bool activeAtStartup = active is not null && places.ContainsKey(active);
         return
         [
-            .. all.Select(session => places.TryGetValue(session.Name, out int place)
-                ? session with { Startup = true, StartupOrder = place }
-                : session with { Startup = false, StartupOrder = 0 }),
+            .. all.Select(session =>
+            {
+                bool atStartup = places.TryGetValue(session.Name, out int place);
+                return session with
+                {
+                    Startup = atStartup,
+                    StartupOrder = atStartup ? place : 0,
+                    StartupActive = activeAtStartup && string.Equals(session.Name, active, StringComparison.OrdinalIgnoreCase),
+                };
+            }),
         ];
+    }
+
+    /// <summary>The first session in startup order marked active, or null (PLAN.md 3.6).</summary>
+    public static SavedSession? ActiveStartup(IReadOnlyList<SavedSession> startup)
+    {
+        ArgumentNullException.ThrowIfNull(startup);
+        return startup.FirstOrDefault(session => session.StartupActive);
     }
 
     /// <summary>
@@ -875,6 +898,19 @@ public sealed class SavedSessionStore
         ArgumentNullException.ThrowIfNull(all);
         if (!startup)
         {
+            if (originalName is { Length: > 0 } off)
+            {
+                return
+                (
+                    [
+                        .. all.Select(session => string.Equals(session.Name, off, StringComparison.OrdinalIgnoreCase)
+                            ? session with { StartupActive = false }
+                            : session),
+                    ],
+                    0
+                );
+            }
+
             return (all, 0);
         }
 
@@ -886,7 +922,10 @@ public sealed class SavedSessionStore
 
         IReadOnlyList<SavedSession> numbered =
             all.Any(session => session.Startup && session.StartupOrder == 0)
-                ? WithStartupOrder(all, [.. InStartupOrder(all).Select(session => session.Name)])
+                ? WithStartupOrder(
+                    all,
+                    [.. InStartupOrder(all).Select(session => session.Name)],
+                    ActiveStartup(InStartupOrder(all))?.Name)
                 : all;
         int highest = numbered.Count == 0 ? 0 : numbered.Max(session => session.StartupOrder);
         return (numbered, highest + 1);
@@ -1891,6 +1930,7 @@ public sealed class SavedSessionStore
                 : new RdpSettings(),
             Startup = json.Startup ?? false,
             StartupOrder = json.StartupOrder ?? 0,
+            StartupActive = json.StartupActive ?? false,
             AskUser = json.AskUser ?? false,
             Font = json.Font ?? string.Empty,
             FontSize = json.FontSize ?? 0,
@@ -2033,6 +2073,7 @@ public sealed class SavedSessionStore
             : null,
         Startup = session.Startup,
         StartupOrder = session.Startup && session.StartupOrder > 0 ? session.StartupOrder : null,
+        StartupActive = session.StartupActive ? true : null,
         AskUser = session.AskUser,
         Font = session.Font,
         FontSize = session.FontSize,
@@ -2138,6 +2179,9 @@ public sealed class SavedSessionStore
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonConverter(typeof(StartupOrderConverter))]
         public int? StartupOrder { get; init; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? StartupActive { get; init; }
 
         // Version 1 only.
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

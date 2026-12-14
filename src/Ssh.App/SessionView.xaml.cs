@@ -3014,6 +3014,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         SavedSession? original = index >= 0 ? sessions[index] : null;
+        if (original is { StartupActive: true } && session.Startup)
+        {
+            session = session with { StartupActive = true };
+        }
+
         if (index >= 0)
         {
             sessions[index] = session;

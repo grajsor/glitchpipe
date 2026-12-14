@@ -45,7 +45,7 @@ public sealed class SavedSessionStoreTests
                 File.ReadAllText(path).Contains("startupOrder", StringComparison.Ordinal),
                 "a file without places has no startupOrder");
 
-            IReadOnlyList<SavedSession> ordered = SavedSessionStore.WithStartupOrder(all, ["x", "y", "gone"]);
+            IReadOnlyList<SavedSession> ordered = SavedSessionStore.WithStartupOrder(all, ["x", "y", "gone"], null);
             Assert.AreEqual(1, ordered.Single(session => session.Name == "x").StartupOrder);
             Assert.AreEqual(2, ordered.Single(session => session.Name == "y").StartupOrder);
             Assert.IsFalse(ordered.Single(session => session.Name == "z").Startup, "a session left out is not startup");
@@ -121,6 +121,54 @@ public sealed class SavedSessionStoreTests
             Assert.AreEqual(0, bad.Single(session => session.Name == "bad").StartupOrder, "a string order is no place");
             Assert.AreEqual(0, bad.Single(session => session.Name == "minus").StartupOrder, "a negative order is no place");
             Assert.AreEqual("minus.lan", bad.Single(session => session.Name == "minus").Host, "the rest of the file is kept");
+
+            // The active tab: startupActive is written only when true, false when missing.
+            File.WriteAllText(path, """
+                { "version": 5, "sessions": [
+                  { "name": "act", "host": "act.lan", "startup": true, "startupActive": true },
+                  { "name": "plain", "host": "plain.lan", "startup": true } ] }
+                """);
+            IReadOnlyList<SavedSession> marked = new SavedSessionStore(path).Load().Sessions;
+            Assert.IsTrue(marked.Single(session => session.Name == "act").StartupActive, "a session with startupActive reads true");
+            Assert.IsFalse(marked.Single(session => session.Name == "plain").StartupActive, "a session without it reads false");
+            new SavedSessionStore(path).Save(marked);
+            using (JsonDocument activeDocument = JsonDocument.Parse(File.ReadAllText(path)))
+            {
+                JsonElement actRow = activeDocument.RootElement.GetProperty("sessions").EnumerateArray()
+                    .Single(session => session.GetProperty("name").GetString() == "act");
+                JsonElement plainRow = activeDocument.RootElement.GetProperty("sessions").EnumerateArray()
+                    .Single(session => session.GetProperty("name").GetString() == "plain");
+                Assert.IsTrue(actRow.GetProperty("startupActive").GetBoolean(), "startupActive is written true");
+                Assert.IsFalse(plainRow.TryGetProperty("startupActive", out _), "a session without it is written without the property");
+            }
+
+            SavedSession[] ab = [Session("a", host: "a.lan"), Session("b", host: "b.lan")];
+            IReadOnlyList<SavedSession> onlyB = SavedSessionStore.WithStartupOrder(ab, ["a", "b"], "b");
+            Assert.IsFalse(onlyB.Single(session => session.Name == "a").StartupActive, "a is not active");
+            Assert.IsTrue(onlyB.Single(session => session.Name == "b").StartupActive, "b is active");
+            IReadOnlyList<SavedSession> nobody = SavedSessionStore.WithStartupOrder(ab, ["a"], "b");
+            Assert.IsFalse(nobody.Any(session => session.StartupActive), "b is not at startup, so nobody is active");
+
+            SavedSession[] activeSet =
+            [
+                x with { Startup = true, StartupOrder = 1, StartupActive = true },
+                y with { Startup = true, StartupOrder = 2 },
+            ];
+            (IReadOnlyList<SavedSession> cleared, _) = SavedSessionStore.StartupForForm(activeSet, "x", false);
+            Assert.IsFalse(cleared.Single(session => session.Name == "x").StartupActive, "unticking connect at startup clears startupActive");
+
+            SavedSession[] twoMarked =
+            [
+                y with { Startup = true, StartupOrder = 2, StartupActive = true },
+                x with { Startup = true, StartupOrder = 1, StartupActive = true },
+            ];
+            Assert.AreEqual(
+                "x",
+                SavedSessionStore.ActiveStartup(SavedSessionStore.InStartupOrder(twoMarked))?.Name,
+                "the first in startup order is active");
+            Assert.IsNull(
+                SavedSessionStore.ActiveStartup([x with { Startup = true, StartupOrder = 1 }]),
+                "no mark is no active startup session");
         }
         finally
         {

@@ -10124,13 +10124,66 @@ public sealed partial class AcceptanceTests
         }
 
         // A start on the same folder opens c, a, b, and b is active.
-        await using AppDriver again = await StartAsync();
-        await AppDriver.WaitAsync(() => again.Pills().Length == 3, Short, "three startup tabs after the order");
-        Assert.AreEqual("c tab, a tab, b tab", string.Join(", ", again.PillNames()), "the new order");
+        await using (AppDriver again = await StartAsync())
+        {
+            await AppDriver.WaitAsync(() => again.Pills().Length == 3, Short, "three startup tabs after the order");
+            Assert.AreEqual("c tab, a tab, b tab", string.Join(", ", again.PillNames()), "the new order");
+            await AppDriver.WaitAsync(
+                () => again.Pills()[2].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal),
+                TimeSpan.FromSeconds(20),
+                "the right-most tab is active");
+
+            await again.OpenSettingsAsync();
+            again.Invoke("SettingsPageStartup");
+            await AppDriver.WaitAsync(() => again.IsShown("StartupList"), Short, "the Startup page again");
+            AutomationElement Row(string name) => again.Get("StartupList").FindFirst(
+                TreeScope.Descendants,
+                new AndCondition(
+                    new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem),
+                    new PropertyCondition(AutomationElement.NameProperty, name)))
+                ?? throw new InvalidOperationException($"no Startup row {name}");
+            AutomationElement? Mark(string name)
+            {
+                AutomationElement? mark = Row(name).FindFirst(
+                    TreeScope.Descendants,
+                    new PropertyCondition(AutomationElement.AutomationIdProperty, "StartupActiveMark"));
+                return mark is not null && !mark.Current.IsOffscreen ? mark : null;
+            }
+            void SelectRow(string name) =>
+                ((SelectionItemPattern)Row(name).GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
+            bool Enabled(string id) => again.Get(id).Current.IsEnabled;
+
+            Assert.IsNotNull(Mark("b"), "no choice: the last row shows the active mark");
+            Assert.IsNull(Mark("a"), "only the last row shows the mark");
+            Assert.IsNull(Mark("c"), "only the last row shows the mark");
+            Assert.IsFalse(Enabled("StartupActiveButton"), "Make Active needs a selection");
+            SelectRow("a");
+            again.Invoke("StartupActiveButton");
+            await AppDriver.WaitAsync(() => Mark("a") is not null && Mark("b") is null, Short, "a is marked active");
+            Assert.IsFalse(Enabled("StartupActiveButton"), "Make Active is greyed on the chosen row");
+            Assert.IsNull(Mark("c"), "only a is marked");
+            again.Invoke("OkSettingsButton");
+            await AppDriver.WaitAsync(() => again.Find("SettingsDialog") is null, Short, "OK closes Settings");
+            using (JsonDocument saved = JsonDocument.Parse(File.ReadAllText(again.SessionsPath)))
+            {
+                JsonElement RowFor(string name) => saved.RootElement.GetProperty("sessions").EnumerateArray()
+                    .First(session => session.GetProperty("name").GetString() == name);
+                Assert.IsTrue(RowFor("a").GetProperty("startupActive").GetBoolean(), "a is marked active");
+                Assert.IsFalse(RowFor("b").TryGetProperty("startupActive", out _), "b has no startupActive");
+                Assert.IsFalse(RowFor("c").TryGetProperty("startupActive", out _), "c has no startupActive");
+            }
+        }
+
+        // A third start on the same folder opens c, a, b, and the chosen a is active.
+        await using AppDriver chosen = await StartAsync();
+        await AppDriver.WaitAsync(() => chosen.Pills().Length == 3, Short, "three startup tabs after the choice");
+        Assert.AreEqual("c tab, a tab, b tab", string.Join(", ", chosen.PillNames()), "the order is kept");
         await AppDriver.WaitAsync(
-            () => again.Pills()[2].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal),
+            () => chosen.Pills()[1].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal),
             TimeSpan.FromSeconds(20),
-            "the right-most tab is active");
+            "the chosen tab is active");
+        Term active = await chosen.ActiveTerminalAsync();
+        Assert.AreEqual(active.Hwnd, chosen.FocusedHwnd(), "the chosen tab's terminal has the keyboard");
     }
 
     [TestCategory("Release")]

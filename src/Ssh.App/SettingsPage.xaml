@@ -641,7 +641,7 @@
                                     <TextBlock Style="{StaticResource FieldHint}"
                                                Margin="144,0,0,6"
                                                TextWrapping="Wrap"
-                                               Text="these open left to right when the app starts; the last one is active" />
+                                               Text="these open left to right when the app starts; the active one has the keyboard (the last if none is chosen)" />
                                     <DockPanel Style="{StaticResource FormRow}">
                                         <TextBlock Text="order" Style="{StaticResource FormLabel}" VerticalAlignment="Top" Margin="0,5,0,0" />
                                         <Grid Width="{StaticResource SectionValueWidth}" HorizontalAlignment="Left">
@@ -670,6 +670,7 @@
                                                             <Setter Property="Background" Value="Transparent" />
                                                             <Setter Property="Foreground" Value="{StaticResource Fg}" />
                                                             <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+                                                            <Setter Property="automation:AutomationProperties.Name" Value="{Binding Display}" />
                                                             <Setter Property="Template">
                                                                 <Setter.Value>
                                                                     <ControlTemplate TargetType="ListBoxItem">
@@ -696,6 +697,41 @@
                                                             </Setter>
                                                         </Style>
                                                     </ListBox.ItemContainerStyle>
+                                                    <ListBox.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <Grid>
+                                                                <Grid.ColumnDefinitions>
+                                                                    <ColumnDefinition Width="*" />
+                                                                    <ColumnDefinition Width="Auto" />
+                                                                </Grid.ColumnDefinitions>
+                                                                <TextBlock Grid.Column="0"
+                                                                           Text="{Binding Display}"
+                                                                           VerticalAlignment="Center"
+                                                                           TextTrimming="CharacterEllipsis" />
+                                                                <TextBlock Grid.Column="1"
+                                                                           Text="active"
+                                                                           FontSize="11"
+                                                                           Margin="8,0,0,0"
+                                                                           VerticalAlignment="Center"
+                                                                           automation:AutomationProperties.AutomationId="StartupActiveMark">
+                                                                    <TextBlock.Style>
+                                                                        <Style TargetType="TextBlock">
+                                                                            <Setter Property="Visibility" Value="Collapsed" />
+                                                                            <Setter Property="Foreground" Value="{StaticResource Dim}" />
+                                                                            <Style.Triggers>
+                                                                                <DataTrigger Binding="{Binding ShowMark}" Value="True">
+                                                                                    <Setter Property="Visibility" Value="Visible" />
+                                                                                </DataTrigger>
+                                                                                <DataTrigger Binding="{Binding Chosen}" Value="True">
+                                                                                    <Setter Property="Foreground" Value="{StaticResource Acc}" />
+                                                                                </DataTrigger>
+                                                                            </Style.Triggers>
+                                                                        </Style>
+                                                                    </TextBlock.Style>
+                                                                </TextBlock>
+                                                            </Grid>
+                                                        </DataTemplate>
+                                                    </ListBox.ItemTemplate>
                                                 </ListBox>
                                                 <!-- Inside the box where a row's name would be; a long
                                                      reason (a sessions file that does not load) wraps and
@@ -721,6 +757,12 @@
                                                         Click="StartupDown_Click"
                                                         automation:AutomationProperties.Name="Move the session down"
                                                         automation:AutomationProperties.AutomationId="StartupDownButton" />
+                                                <Button x:Name="StartupActiveButton"
+                                                        Content="Make Active"
+                                                        Margin="8,0,0,0"
+                                                        Click="StartupActive_Click"
+                                                        automation:AutomationProperties.Name="Make the session active after startup"
+                                                        automation:AutomationProperties.AutomationId="StartupActiveButton" />
                                                 <Button x:Name="StartupRemoveButton"
                                                         Content="Remove"
                                                         Margin="8,0,0,0"

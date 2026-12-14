@@ -26,7 +26,10 @@ public partial class SettingsPage : UserControl
     /// <summary>The sessions the page loaded, and the startup list in its order (bare names).</summary>
     private IReadOnlyList<SavedSession> _startupSessions = [];
     private List<string> _startupNames = [];
+    private string? _startupActive;
     private string[] _startupLoaded = [];
+    private string? _startupLoadedActive;
+    private int _startupLoadedMarks;
     private string? _startupError;
     private bool _fillingStartup;
 
@@ -829,13 +832,18 @@ public partial class SettingsPage : UserControl
     {
         _startupSessions = [];
         _startupNames = [];
+        _startupActive = null;
+        _startupLoadedMarks = 0;
         _startupError = null;
         try
         {
             SavedSessionLoadResult loaded = SavedSessionStore.Shared.Read();
             _startupSessions = loaded.Sessions;
             _startupError = loaded.Error;
-            _startupNames = [.. SavedSessionStore.InStartupOrder(loaded.Sessions).Select(session => session.Name)];
+            IReadOnlyList<SavedSession> ordered = SavedSessionStore.InStartupOrder(loaded.Sessions);
+            _startupNames = [.. ordered.Select(session => session.Name)];
+            _startupActive = SavedSessionStore.ActiveStartup(ordered)?.Name;
+            _startupLoadedMarks = loaded.Sessions.Count(session => session.StartupActive);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -843,6 +851,7 @@ public partial class SettingsPage : UserControl
         }
 
         _startupLoaded = [.. _startupNames];
+        _startupLoadedActive = _startupActive;
         ShowStartup();
     }
 
@@ -856,10 +865,20 @@ public partial class SettingsPage : UserControl
 
     private void ShowStartup()
     {
+        int chosen = _startupActive is null
+            ? -1
+            : _startupNames.FindIndex(name => string.Equals(name, _startupActive, StringComparison.OrdinalIgnoreCase));
+        bool hasChoice = chosen >= 0;
+        int marked = hasChoice ? chosen : _startupNames.Count - 1;
         _fillingStartup = true;
         try
         {
-            StartupList.ItemsSource = _startupNames.Select(DisplayOf).ToArray();
+            StartupList.ItemsSource = _startupNames
+                .Select((name, index) => new StartupRow(
+                    DisplayOf(name),
+                    index == marked,
+                    hasChoice && index == chosen))
+                .ToArray();
             StartupList.SelectedIndex = -1;
         }
         finally
@@ -873,6 +892,7 @@ public partial class SettingsPage : UserControl
         StartupEmpty.Visibility = broken || _startupNames.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         StartupUpButton.IsEnabled = false;
         StartupDownButton.IsEnabled = false;
+        StartupActiveButton.IsEnabled = false;
         StartupRemoveButton.IsEnabled = false;
         RefreshStartupAdd();
     }
@@ -914,6 +934,8 @@ public partial class SettingsPage : UserControl
         bool has = index >= 0 && _startupError is null;
         StartupUpButton.IsEnabled = has && index > 0;
         StartupDownButton.IsEnabled = has && index < _startupNames.Count - 1;
+        StartupActiveButton.IsEnabled = has &&
+            (_startupActive is null || !string.Equals(_startupNames[index], _startupActive, StringComparison.OrdinalIgnoreCase));
         StartupRemoveButton.IsEnabled = has;
     }
 
@@ -923,6 +945,20 @@ public partial class SettingsPage : UserControl
     private void StartupUp_Click(object sender, RoutedEventArgs e) => MoveStartup(-1);
 
     private void StartupDown_Click(object sender, RoutedEventArgs e) => MoveStartup(1);
+
+    private void StartupActive_Click(object sender, RoutedEventArgs e)
+    {
+        int index = StartupList.SelectedIndex;
+        if (index < 0 || index >= _startupNames.Count)
+        {
+            return;
+        }
+
+        _startupActive = _startupNames[index];
+        ShowStartup();
+        StartupList.SelectedIndex = index;
+        StartupList.ScrollIntoView(StartupList.SelectedItem);
+    }
 
     private void MoveStartup(int step)
     {
@@ -945,6 +981,12 @@ public partial class SettingsPage : UserControl
         if (index < 0)
         {
             return;
+        }
+
+        string removed = _startupNames[index];
+        if (_startupActive is not null && string.Equals(_startupActive, removed, StringComparison.OrdinalIgnoreCase))
+        {
+            _startupActive = null;
         }
 
         _startupNames.RemoveAt(index);
@@ -979,7 +1021,9 @@ public partial class SettingsPage : UserControl
     /// </summary>
     private bool SaveStartup()
     {
-        if (_startupNames.SequenceEqual(_startupLoaded, StringComparer.OrdinalIgnoreCase))
+        bool sameOrder = _startupNames.SequenceEqual(_startupLoaded, StringComparer.OrdinalIgnoreCase);
+        bool sameActive = string.Equals(_startupActive, _startupLoadedActive, StringComparison.OrdinalIgnoreCase);
+        if (sameOrder && sameActive && _startupLoadedMarks <= 1)
         {
             return true;
         }
@@ -993,9 +1037,13 @@ public partial class SettingsPage : UserControl
             return false;
         }
 
+        string? active = _startupActive is not null &&
+            _startupNames.Contains(_startupActive, StringComparer.OrdinalIgnoreCase)
+                ? _startupActive
+                : null;
         try
         {
-            store.Save(SavedSessionStore.WithStartupOrder(loaded.Sessions, _startupNames));
+            store.Save(SavedSessionStore.WithStartupOrder(loaded.Sessions, _startupNames, active));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
@@ -1004,8 +1052,23 @@ public partial class SettingsPage : UserControl
             return false;
         }
 
+        _startupActive = active;
         _startupLoaded = [.. _startupNames];
+        _startupLoadedActive = active;
+        _startupLoadedMarks = active is null ? 0 : 1;
         return true;
+    }
+
+    /// <summary>One row of the Startup list: its name and whether it shows the active mark.</summary>
+    private sealed class StartupRow(string display, bool showMark, bool chosen)
+    {
+        public string Display { get; } = display;
+
+        public bool ShowMark { get; } = showMark;
+
+        public bool Chosen { get; } = chosen;
+
+        public override string ToString() => Display;
     }
 
     // ------------------------------------------------------------------ keyboard
