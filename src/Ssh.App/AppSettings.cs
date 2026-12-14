@@ -105,6 +105,21 @@ public sealed record AppSettings
     /// <summary>What ends a word for double-click and Shift+click (whitespace always does).</summary>
     public string WordDelimiters { get; init; } = DefaultWordDelimiters;
 
+    /// <summary>Colour the words of the four highlight lines in terminal output; off by default (PLAN.md 6).</summary>
+    public bool HighlightKeywords { get; init; }
+
+    /// <summary>The red highlight line: words split by whitespace, or /regex/ (PLAN.md 6).</summary>
+    public string HighlightRed { get; init; } = "error failed fatal";
+
+    /// <summary>The yellow highlight line, as <see cref="HighlightRed"/>.</summary>
+    public string HighlightYellow { get; init; } = "warning timeout";
+
+    /// <summary>The green highlight line, as <see cref="HighlightRed"/>.</summary>
+    public string HighlightGreen { get; init; } = string.Empty;
+
+    /// <summary>The cyan highlight line, as <see cref="HighlightRed"/>.</summary>
+    public string HighlightCyan { get; init; } = string.Empty;
+
     /// <summary>
     /// Pixels the pointer may move between a press and its release (or a
     /// double-click's two presses) and still count as a click, not a drag.
@@ -415,6 +430,22 @@ public sealed record AppSettings
             read.WordDelimiters is null || read.WordDelimiters.Length > MaxWordDelimiters || read.WordDelimiters.Any(char.IsControl),
             "wordDelimiters",
             s => s with { WordDelimiters = defaults.WordDelimiters });
+        read = Fix(
+            read.HighlightRed is null || KeywordHighlight.InvalidRegex(read.HighlightRed) is not null,
+            "highlightRed",
+            s => s with { HighlightRed = defaults.HighlightRed });
+        read = Fix(
+            read.HighlightYellow is null || KeywordHighlight.InvalidRegex(read.HighlightYellow) is not null,
+            "highlightYellow",
+            s => s with { HighlightYellow = defaults.HighlightYellow });
+        read = Fix(
+            read.HighlightGreen is null || KeywordHighlight.InvalidRegex(read.HighlightGreen) is not null,
+            "highlightGreen",
+            s => s with { HighlightGreen = defaults.HighlightGreen });
+        read = Fix(
+            read.HighlightCyan is null || KeywordHighlight.InvalidRegex(read.HighlightCyan) is not null,
+            "highlightCyan",
+            s => s with { HighlightCyan = defaults.HighlightCyan });
         read = Fix(read.ClickDriftPixels is < 0 or > MaxClickDrift, "clickDriftPixels", s => s with { ClickDriftPixels = defaults.ClickDriftPixels });
         read = Fix(read.BellToneHertz is < MinBellToneHertz or > MaxBellToneHertz, "bellToneHertz", s => s with { BellToneHertz = defaults.BellToneHertz });
         read = Fix(
@@ -548,6 +579,17 @@ public sealed record AppSettings
         delays.Count is < 1 or > ReconnectSchedule.MaxDelays ||
         delays.Any(seconds => seconds is < 1 or > ReconnectSchedule.MaxDelaySeconds);
 
+    /// <summary>A highlight line's validation message, or null when it is fine.</summary>
+    private static string? HighlightProblem(string colour, string? line)
+    {
+        if (line is null)
+        {
+            return $"highlight {colour}: line is missing";
+        }
+
+        return KeywordHighlight.InvalidRegex(line) is { } problem ? $"highlight {colour}: {problem}" : null;
+    }
+
     /// <summary>True when the local program is too long or holds a control character.</summary>
     private static bool BadLocalProgram(string? program) =>
         program is null || program.Length > MaxLocalProgram || program.Any(char.IsControl);
@@ -594,6 +636,30 @@ public sealed record AppSettings
         if (settings.WordDelimiters is null || settings.WordDelimiters.Length > MaxWordDelimiters || settings.WordDelimiters.Any(char.IsControl))
         {
             error = $"word delimiters must be at most {MaxWordDelimiters} printable characters";
+            return false;
+        }
+
+        if (HighlightProblem("red", settings.HighlightRed) is { } redProblem)
+        {
+            error = redProblem;
+            return false;
+        }
+
+        if (HighlightProblem("yellow", settings.HighlightYellow) is { } yellowProblem)
+        {
+            error = yellowProblem;
+            return false;
+        }
+
+        if (HighlightProblem("green", settings.HighlightGreen) is { } greenProblem)
+        {
+            error = greenProblem;
+            return false;
+        }
+
+        if (HighlightProblem("cyan", settings.HighlightCyan) is { } cyanProblem)
+        {
+            error = cyanProblem;
             return false;
         }
 
