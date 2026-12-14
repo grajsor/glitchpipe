@@ -20,7 +20,11 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
   is verified, since the exe is unsigned (signing the releases and checking
   the signature before anything is replaced is the safe way; the unpacked
   folder in `%TEMP%` is also reused without checking its DLLs). Raised by the
-  user on 2026-12-03.
+  user on 2026-12-03. **Decided 2026-12-14:** signed with the user's own key, kept only
+  on their PC in `C:\utils\signing-keys\`; the app carries the public key
+  and refuses a release whose signature does not verify. The releases API is
+  readable without a token (`/api/v1/repos/bmr/shh/releases/latest`), so the
+  app needs none to look.
 
 - **A faster first start for a new build: measured, left as it is**
   (2026-12-09). Each new build unpacks about 176 MB into `%TEMP%` on its first
