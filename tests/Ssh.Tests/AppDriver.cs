@@ -1598,6 +1598,27 @@ internal sealed class AppDriver : IAsyncDisposable
         return found;
     }
 
+    /// <summary>The app's visible top-level windows other than the main one, in screen pixels.</summary>
+    public List<Rect> OtherVisibleWindows()
+    {
+        uint mine = (uint)_process.Id;
+        var found = new List<Rect>();
+        _ = EnumWindows(
+            (hwnd, unused) =>
+            {
+                _ = GetWindowThreadProcessId(hwnd, out uint process);
+                if (process == mine && hwnd != MainWindowHandle && IsWindowVisibleNative(hwnd) &&
+                    GetWindowRect(hwnd, out WindowRect rect))
+                {
+                    found.Add(new Rect(rect.Left, rect.Top, rect.Right - rect.Left, rect.Bottom - rect.Top));
+                }
+
+                return true;
+            },
+            IntPtr.Zero);
+        return found;
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     private struct WindowRect
     {
