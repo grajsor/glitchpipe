@@ -21,7 +21,10 @@ internal sealed class TestAgent : IDisposable
     public TestAgent(params PrivateKeyFile[] keys)
     {
         _keys = [.. keys];
-        _serving = Task.Run(ServeAsync);
+        // The first instance before the constructor returns: a client that
+        // looks for the pipe at once (AgentKeyring.List) finds it.
+        NamedPipeServerStream first = NewInstance();
+        _serving = Task.Run(() => ServeAsync(first));
     }
 
     public string PipePath => $@"\\.\pipe\{_name}";
@@ -63,12 +66,16 @@ internal sealed class TestAgent : IDisposable
     private static byte[] Blob(PrivateKeyFile key) => key.HostKeyAlgorithms.First().Data;
 
     /// <summary>Accepts connections as real agents do: each served on its own, concurrently.</summary>
-    private async Task ServeAsync()
+    private NamedPipeServerStream NewInstance() => new(
+        _name, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+
+    private async Task ServeAsync(NamedPipeServerStream first)
     {
+        NamedPipeServerStream? next = first;
         while (!_stop.IsCancellationRequested)
         {
-            var pipe = new NamedPipeServerStream(
-                _name, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+            NamedPipeServerStream pipe = next ?? NewInstance();
+            next = null;
             try
             {
                 await pipe.WaitForConnectionAsync(_stop.Token);

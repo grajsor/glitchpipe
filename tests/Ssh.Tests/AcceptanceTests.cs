@@ -9664,6 +9664,7 @@ public sealed partial class AcceptanceTests
         // encrypted key added (it asks its passphrase, refuses a wrong one)
         // and removed again, each at once.
         await app.OpenSettingsAsync();
+        app.Invoke("SettingsPageConnections");
         await AppDriver.WaitAsync(
             () => app.Text("AgentKeysMessage") == $"agent at {agent.PipePath} · 1 key · changes apply at once, not on OK",
             Short,

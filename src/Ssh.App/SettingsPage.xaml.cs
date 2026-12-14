@@ -275,9 +275,11 @@ public partial class SettingsPage : UserControl
     private Grid AgentKeyRow(AgentIdentity key)
     {
         var row = new Grid { Margin = new Thickness(0, 1, 0, 1) };
+        // The comment follows the fingerprint and takes what is left, so a row
+        // reads as one line: type, fingerprint, comment … Remove.
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(80) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(170) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         string label = key.Comment.Length > 0 ? key.Comment : key.ShortFingerprint;
         TextBlock Cell(string text, int column, string brush, string id)
@@ -290,7 +292,7 @@ public partial class SettingsPage : UserControl
                 Foreground = (Brush)FindResource(brush),
                 VerticalAlignment = VerticalAlignment.Center,
                 TextTrimming = TextTrimming.CharacterEllipsis,
-                Margin = new Thickness(0, 0, 8, 0),
+                Margin = new Thickness(0, 0, 16, 0),
             };
             AutomationProperties.SetAutomationId(cell, id);
             Grid.SetColumn(cell, column);

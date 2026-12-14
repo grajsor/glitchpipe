@@ -582,7 +582,8 @@ field at `ChoiceWidth`, `seconds; the last repeats` 8 px after it) and
 switch is off — `wake`, `agent forwarding`, `agent keys`: a 12 px message
 line (the agent and its count, or `no SSH agent …` in `Warn`), a row a key in
 `Mono` 12 px — type 80 px, short fingerprint (the whole one its tooltip),
-comment 170 px in `Dim` with an ellipsis, `Remove` — then `add` (the key list
+the comment in `Dim` in what is left with an ellipsis, `Remove` at the right —
+then `add` (the key list
 at `SectionValueWidth` with `Add` 8 px after it) and, for an encrypted key,
 `passphrase`), Files (one card: the editor, then
 the viewer), Startup (`connect at startup`: the `order` list in the drawer's
