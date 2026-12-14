@@ -148,6 +148,16 @@ Each line is a choice in the code and the figure that made it.
   alone parses 21 % faster on plain text and 28 % faster on colour
   (`TerminalNativeTests.Native_output_throughput`), about 3 % end to end,
   where the server's pseudo-terminal is the limit.
+- **Keywords coloured while drawing, scanned only when the screen changed**
+  (2026-12-14). A plain-word scan of one screen costs 0.008 ms at 120×30,
+  0.025 ms at 200×60 and 0.073 ms at 380×100 whatever the number of words;
+  an ICU alternation of ten words costs ten times that, so words are matched
+  by hand and regexes by a 100 ms timer. The control alone on the build VM
+  (`Native_output_throughput`, one run each, 48 MB of plain text with a
+  keyword on every 50th line): master's control 106.8 MB/s, this control
+  with keywords off 108.4 and 111.5, with five words on 103.0 and 107.7 at
+  the same CPU (1.28 s both); the second pair scanned 11 times in 0.45 s at
+  76×26, so the gap is run-to-run spread, not the scan.
 - **`IUTF8` on** (2026-11-20). Backspace in the server's line editing erases a
   whole UTF-8 character. It costs the server's pseudo-terminal 12 % of its
   output speed on the WSL fixture and 4 % on a Raspberry Pi 5; every
