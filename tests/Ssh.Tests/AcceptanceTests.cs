@@ -7654,7 +7654,9 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the connecting tab removed");
         Assert.AreEqual("no connections", app.Text("EmptyState"), "the empty state");
         Assert.IsFalse(app.HasExited, "the app is still up");
-        await AppDriver.WaitAsync(() => relay.Open == 0, TimeSpan.FromSeconds(10), "the app closed its relay pair");
+        // A cancel closes the socket at once (PLAN.md 2; it stayed until the
+        // 10 s connect timeout before 2026-12-14): 3 s, not 10.
+        await AppDriver.WaitAsync(() => relay.Open == 0, TimeSpan.FromSeconds(3), "the app closed its relay pair");
 
         // A tab opened from the drawer connects without the dialog; closing it
         // while connecting asks nothing and leaves the app up.
@@ -7675,7 +7677,9 @@ public sealed partial class AcceptanceTests
         Assert.IsFalse(app.IsShown("ConfirmCancelButton"), "no header question either");
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the connecting tab closed");
         Assert.IsFalse(app.HasExited, "the app is still up");
-        await AppDriver.WaitAsync(() => relay.Open == 0, TimeSpan.FromSeconds(10), "the app closed its relay pair");
+        // A cancel closes the socket at once (PLAN.md 2; it stayed until the
+        // 10 s connect timeout before 2026-12-14): 3 s, not 10.
+        await AppDriver.WaitAsync(() => relay.Open == 0, TimeSpan.FromSeconds(3), "the app closed its relay pair");
 
         // An RDP connect through a jump host that does not answer can be cancelled too (V13).
         File.WriteAllText(app.SessionsPath, $$"""
@@ -7699,7 +7703,8 @@ public sealed partial class AcceptanceTests
         // A jump client that never finished connecting is SSH.NET's to close:
         // its session is not reachable from Dispose until the connect returns, so
         // the socket goes when its own connection timeout (10 s) does.
-        await AppDriver.WaitAsync(() => relay.Open == 0, TimeSpan.FromSeconds(25), "the jump connection is closed");
+        // The jump host's connect is cancelled the same way: 5 s, not 25.
+        await AppDriver.WaitAsync(() => relay.Open == 0, TimeSpan.FromSeconds(5), "the jump connection is closed");
     }
 
     /// <summary>
