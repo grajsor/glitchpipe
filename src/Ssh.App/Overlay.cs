@@ -114,6 +114,12 @@ public sealed class Overlay
     /// </summary>
     public Func<DependencyObject, bool>? KeepOpenOn { get; set; }
 
+    /// <summary>
+    /// A card's left edge in the area, when it is not the area's left edge:
+    /// the update card sits under the title bar's update pill (PLAN.md Updates).
+    /// </summary>
+    public Func<double>? CardLeft { get; set; }
+
     /// <summary>The app's own keys, handled while the overlay has the keyboard.</summary>
     public Func<KeyEventArgs, bool>? Shortcuts { get; set; }
 
@@ -307,7 +313,8 @@ public sealed class Overlay
     private void Reposition()
     {
         _nudge = _nudge == 0 ? 0.1 : 0;
-        _popup.HorizontalOffset = _nudge;
+        double left = _kind == OverlayKind.Card && CardLeft is { } cardLeft ? Math.Max(0, cardLeft()) : 0;
+        _popup.HorizontalOffset = left + _nudge;
         _popup.VerticalOffset = _nudge;
     }
 

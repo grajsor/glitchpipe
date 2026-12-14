@@ -159,7 +159,14 @@ public partial class MainWindow : Window, ITabDragSink
         // The update card lives in a popup of its own: take its XAML out of the
         // window's tree and hand it to the overlay (PLAN.md Updates).
         Root.Children.Remove(UpdateCardContent);
-        _updateCard = new Overlay(this, ContentArea, UpdateCardContent, OverlayKind.Card) { Shortcuts = HandleFormKey };
+        _updateCard = new Overlay(this, ContentArea, UpdateCardContent, OverlayKind.Card)
+        {
+            Shortcuts = HandleFormKey,
+            // Under the pill, right edges lined up (mock-up A).
+            CardLeft = () => UpdatePill.IsVisible
+                ? UpdatePill.TranslatePoint(new Point(UpdatePill.ActualWidth, 0), ContentArea).X - UpdateCardContent.Width
+                : 0,
+        };
         _updateCard.Closed += OnOverlayClosed;
         _updateCard.Closed += ShowCurrentQuestion;
         _updateStatus = InitialUpdateStatus();

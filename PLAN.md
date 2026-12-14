@@ -2865,7 +2865,8 @@ built-in key. A signature that does not verify is not offered (`<tag> not
 offered: its signature does not verify`) and the downloaded file is deleted.
 
 A ready update shows a pill `update <tag>` in the title bar before the
-window's menu button. Clicking it opens the update card: title
+window's menu button. Clicking it opens the update card under the pill, their
+right edges lined up: title
 `GlitchPipe <tag> is ready`, detail `downloaded and signature checked · you
 have <current> · your tabs reconnect after the restart`, and `Restart Now`
 (the default), `Later` and `What's New` (the release page in the browser).
