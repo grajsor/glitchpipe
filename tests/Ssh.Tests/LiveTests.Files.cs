@@ -138,9 +138,10 @@ public sealed partial class LiveTests
         }
 
         // A server whose SFTP start writes text and then stops (vetting E-7):
-        // the open must give up and say so instead of waiting for ever. The
-        // connection's timeout is 3 s here (the app's is 10 s), so 6 s is past
-        // it twice (the 2026-12-14 slow-test findings, D).
+        // the open must give up and say so instead of waiting for ever. It gives
+        // up after the connection's timeout, 3 s here (the app's is 10 s), and
+        // the channel's 5 s close wait: 10 s is past that 8 s and short of the
+        // 15 s the app's own timeout would take (the 2026-12-14 slow-test findings, D).
         (Session stuck, _) = await OpenShellAsync(
             ModernPort,
             PasswordAuth(),
@@ -156,7 +157,7 @@ public sealed partial class LiveTests
             (RemoteFiles? opened, string? filesRefusal) = (null, null);
             try
             {
-                (opened, filesRefusal) = await open.WaitAsync(TimeSpan.FromSeconds(6));
+                (opened, filesRefusal) = await open.WaitAsync(TimeSpan.FromSeconds(10));
             }
             catch (TimeoutException)
             {
