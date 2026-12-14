@@ -2650,7 +2650,9 @@ public sealed partial class AcceptanceTests
         // changed row is marked with its way back.
         await app.OpenSettingsAsync();
         Assert.AreEqual("Shift+Tab", app.Value("Key_sessions"), "the sessions key's default");
-        Assert.IsFalse(app.IsShown("KeyChanged_sessions"), "a default row is not marked");
+        // Inside the card, in one call: an absent id searched the whole window
+        // and its popups (the 2026-12-14 slow-test findings, B).
+        Assert.IsFalse(app.ShownIdsIn("SettingsCard").Contains("KeyChanged_sessions"), "a default row is not marked");
         app.Get("Key_closeTab").SetFocus();
         await app.ChordAsync(0x51, ctrl: true, shift: true);
         await AppDriver.WaitAsync(() => app.Value("Key_closeTab") == "Ctrl+Shift+Q", Short, "the field took Ctrl+Shift+Q");
@@ -2663,7 +2665,7 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(
             () => app.Text("SettingsMessage") == "find: Ctrl+Shift+T is already new tab", Short, "the clash is named");
         app.Invoke("SettingsPageAppearance");
-        await AppDriver.WaitAsync(() => !app.IsShown("Key_find"), Short, "another page shows");
+        await AppDriver.WaitAsync(() => !app.ShownIdsIn("SettingsCard").Contains("Key_find"), Short, "another page shows");
         app.Invoke("OkSettingsButton");
         await AppDriver.WaitAsync(() => app.IsShown("Key_find"), Short, "OK refused and showed the Keyboard page");
         Assert.IsTrue(app.IsShown("SettingsCard"), "the dialog stays");
@@ -8358,17 +8360,14 @@ public sealed partial class AcceptanceTests
                 () => app.Text("StatusLine").Contains("shared with a", StringComparison.Ordinal),
                 TimeSpan.FromSeconds(15),
                 "the duplicate shares a's connection");
-        }
 
-        // Opening the recorded tabs again does not shorten the record.
-        await using (AppDriver app = await StartAsync())
-        {
-            await AppDriver.WaitAsync(
-                () => app.Pills().Length == 4 && app.Pills()[3].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal),
-                Short,
-                "the record survives a start that reopens it");
+            // Opening the recorded tabs again does not shorten the record: this
+            // start is one (a start of its own only to check it was ~3 s; the
+            // 2026-12-14 slow-test findings, B).
             Assert.AreEqual("b|a|a*|c", RecordedSessions(Path.Combine(_directory, "tabs.json")), "a start does not shorten the record");
         }
+
+        Assert.AreEqual("b|a|a*|c", RecordedSessions(Path.Combine(_directory, "tabs.json")), "nor does its close");
 
         // A connect-at-startup session the record never named joins the keyboard's
         // group at the end (vetting C-1): d is not in b|a|a*|c, and c has the keyboard.
@@ -8816,7 +8815,6 @@ public sealed partial class AcceptanceTests
         await pageB.WaitForAsync("sent-42");
         // A second receiver in the first group: from tab 1, tab 0 must get it
         // too (vetting L-12: the old check only read the tab beside the sender).
-        pageB = await ShowTabAsync(app, 1);
         await pageB.RunAsync("echo back-$((6*7))");
         page = await ShowTabAsync(app, 0);
         await page.WaitForAsync("back-42");
@@ -8842,12 +8840,10 @@ public sealed partial class AcceptanceTests
         }
 
         // A program's cursor-position question: each terminal answers its own
-        // shell once; the answer must not be typed into the other tabs.
+        // shell once; the answer must not be typed into the other tabs. Input
+        // goes to every tab, so the clear typed here clears b too.
         page = await ShowTabAsync(app, 0);
         await page.RunAsync("clear");
-        pageB = await ShowTabAsync(app, 1);
-        await pageB.RunAsync("clear");
-        page = await ShowTabAsync(app, 0);
         await page.RunAsync("(sleep 1; printf '\\033[6n') & cat -v");
         await page.WaitForAsync("^[[");
         pageB = await ShowTabAsync(app, 1);
@@ -13362,20 +13358,24 @@ public sealed partial class AcceptanceTests
         await using AppDriver app = await StartAsync();
         app.SelectCombo("ProtocolCombo", "rdp");
         Assert.AreEqual("3389", app.Value("PortField"), "the rdp port replaces ssh's default");
-        Assert.IsFalse(app.IsShown("KeyPathField"), "rdp has no key");
-        Assert.IsFalse(app.IsShown("TerminalCombo"), "rdp has no terminal type");
-        Assert.IsFalse(app.IsShown("FontCombo"), "rdp has no font");
-        Assert.IsFalse(app.IsShown("EnvironmentField"), "rdp has no environment");
-        Assert.IsFalse(app.IsShown("EditForwardsButton"), "rdp has no forwards");
-        Assert.IsFalse(app.IsShown("FormForwardsList"), "rdp has no forwards");
-        Assert.IsFalse(app.IsShown("ProxyField"), "rdp has no proxy");
-        Assert.IsFalse(app.IsShown("X11Field"), "rdp has no X11");
-        Assert.IsFalse(app.IsShown("ForwardAgentCheck"), "rdp has no agent forwarding");
-        Assert.IsFalse(app.IsShown("DelegateKerberosCheck"), "rdp has no kerberos delegation");
-        Assert.IsFalse(app.IsShown("KeepAliveField"), "rdp has no keepalive");
-        Assert.IsFalse(app.IsShown("CompressionCombo"), "rdp has no compression");
-        Assert.IsTrue(app.IsShown("RdpClipboardCheck"), "the rdp settings are shown");
-        Assert.IsTrue(app.IsShown("JumpCombo"), "an rdp session can still go through ssh");
+
+        // What the form shows, read once: an absent id searched the whole window
+        // and its popups each time, twelve times (the 2026-12-14 slow-test findings, B).
+        HashSet<string> shown = app.ShownIdsIn("ConnectDialog");
+        Assert.IsFalse(shown.Contains("KeyPathField"), "rdp has no key");
+        Assert.IsFalse(shown.Contains("TerminalCombo"), "rdp has no terminal type");
+        Assert.IsFalse(shown.Contains("FontCombo"), "rdp has no font");
+        Assert.IsFalse(shown.Contains("EnvironmentField"), "rdp has no environment");
+        Assert.IsFalse(shown.Contains("EditForwardsButton"), "rdp has no forwards");
+        Assert.IsFalse(shown.Contains("FormForwardsList"), "rdp has no forwards");
+        Assert.IsFalse(shown.Contains("ProxyField"), "rdp has no proxy");
+        Assert.IsFalse(shown.Contains("X11Field"), "rdp has no X11");
+        Assert.IsFalse(shown.Contains("ForwardAgentCheck"), "rdp has no agent forwarding");
+        Assert.IsFalse(shown.Contains("DelegateKerberosCheck"), "rdp has no kerberos delegation");
+        Assert.IsFalse(shown.Contains("KeepAliveField"), "rdp has no keepalive");
+        Assert.IsFalse(shown.Contains("CompressionCombo"), "rdp has no compression");
+        Assert.IsTrue(shown.Contains("RdpClipboardCheck"), "the rdp settings are shown");
+        Assert.IsTrue(shown.Contains("JumpCombo"), "an rdp session can still go through ssh");
 
         app.SetValue("TargetField", FixtureHost.Address);
         app.SetValue("PortField", "3390");

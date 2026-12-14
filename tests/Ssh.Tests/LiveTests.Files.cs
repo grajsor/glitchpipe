@@ -558,7 +558,9 @@ public sealed partial class LiveTests
         RequireFixture();
         await using var relay = new TcpRelay(ModernPort) { BytesPerSecond = 1024 * 1024 };
         string remote = $"/tmp/shh-files-{Guid.NewGuid():N}";
-        RemoteRun($"mkdir -p '{remote}' && head -c 5000000 /dev/zero > '{remote}/big.bin'");
+        // 2.5 MB cut at 1 MB at 1 MiB/s (5 MB cut at 2 MB was ~12 s with the
+        // restart's whole copy; the 2026-12-14 slow-test findings, B).
+        RemoteRun($"mkdir -p '{remote}' && head -c 2500000 /dev/zero > '{remote}/big.bin'");
         string target = Path.Combine(_directory, "target");
         Directory.CreateDirectory(target);
         long partLength = 0;
@@ -576,14 +578,14 @@ public sealed partial class LiveTests
                     var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                     queue.Progressed += p =>
                     {
-                        if (p.Done >= 2_000_000)
+                        if (p.Done >= 1_000_000)
                         {
                             started.TrySetResult();
                         }
                     };
                     var finished = new TaskCompletionSource<CopyReport>(TaskCreationOptions.RunContinuationsAsynchronously);
                     queue.Finished += report => finished.TrySetResult(report);
-                    _ = queue.Add([new CopyItem(CopyDirection.ToHere, remote, new FileEntry("big.bin", FileKind.File, 5000000, DateTime.UtcNow, false), target)]);
+                    _ = queue.Add([new CopyItem(CopyDirection.ToHere, remote, new FileEntry("big.bin", FileKind.File, 2500000, DateTime.UtcNow, false), target)]);
                     await started.Task.WaitAsync(TimeSpan.FromSeconds(30));
                     relay.Drop();
                     CopyReport report = await finished.Task.WaitAsync(TimeSpan.FromSeconds(60));
@@ -598,7 +600,7 @@ public sealed partial class LiveTests
                     Assert.AreEqual(1, parts.Length, "the cut part is kept");
                     Assert.AreEqual("big.bin.shh-part", Path.GetFileName(parts[0]), "the target holds the part");
                     partLength = new FileInfo(parts[0]).Length;
-                    Assert.IsTrue(partLength is > 0 and < 5000000, $"the part is cut short: {partLength} bytes");
+                    Assert.IsTrue(partLength is > 0 and < 2500000, $"the part is cut short: {partLength} bytes");
                 }
             }
 
@@ -606,7 +608,7 @@ public sealed partial class LiveTests
             CopyProgress resumed = await CopySlowAsync();
             Assert.IsTrue(resumed.Done >= partLength, $"it continued: the first event had {resumed.Done} bytes, the part {partLength}");
             string whole = Path.Combine(target, "big.bin");
-            Assert.AreEqual(5000000, new FileInfo(whole).Length, "the whole file");
+            Assert.AreEqual(2500000, new FileInfo(whole).Length, "the whole file");
             Assert.AreEqual(RemoteRun($"sha256sum '{remote}/big.bin' | cut -d' ' -f1").Trim().ToUpperInvariant(), Sha(whole), "the bytes are the server's");
             Assert.AreEqual(0, Directory.GetFiles(target, "*.shh-part", SearchOption.AllDirectories).Length, "no part is left");
 
@@ -619,7 +621,7 @@ public sealed partial class LiveTests
             RemoteRun($"touch '{remote}/big.bin'");
             CopyProgress restarted = await CopySlowAsync();
             Assert.IsTrue(restarted.Done < cutLength, $"it started over: the first event had {restarted.Done} bytes, the part {cutLength}");
-            Assert.AreEqual(5000000, new FileInfo(whole).Length, "the whole file after a restart");
+            Assert.AreEqual(2500000, new FileInfo(whole).Length, "the whole file after a restart");
             Assert.AreEqual(RemoteRun($"sha256sum '{remote}/big.bin' | cut -d' ' -f1").Trim().ToUpperInvariant(), Sha(whole), "the bytes after a restart");
             Assert.AreEqual(0, Directory.GetFiles(target, "*.shh-part", SearchOption.AllDirectories).Length, "no part after a restart");
         }

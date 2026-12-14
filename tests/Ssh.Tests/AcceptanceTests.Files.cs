@@ -558,8 +558,23 @@ public sealed partial class AcceptanceTests
             Assert.IsFalse(app.IsShown("ConfirmText"), "no question: rm is not a copy");
             await page.TypeAsync("echo still-$((5+5))\r");
             await page.WaitForAsync("still-10", TimeSpan.FromSeconds(10));
-            await AppDriver.PauseAsync(2000); // A negative window: rm has had time to go on if closing the tab did not stop it.
+            // Wait until the count holds still for 300 ms (at most 5 s), in place
+            // of a fixed 2 s: an rm that goes on never holds still, and the 1 s
+            // window below fails it as before (the 2026-12-14 slow-test findings, B).
             long first = Left(ssh, $"{remote}/big");
+            var settle = Stopwatch.StartNew();
+            while (settle.Elapsed < TimeSpan.FromSeconds(5))
+            {
+                await AppDriver.PauseAsync(300);
+                long now = Left(ssh, $"{remote}/big");
+                if (now == first)
+                {
+                    break;
+                }
+
+                first = now;
+            }
+
             await AppDriver.PauseAsync(1000); // A negative window, the same check again.
             long second = Left(ssh, $"{remote}/big");
             Assert.IsGreaterThan(0, second, "some files were still there when the tab closed");
