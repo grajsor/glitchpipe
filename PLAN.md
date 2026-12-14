@@ -739,6 +739,23 @@ the local SSH agent (2.3) for the session, as `ssh -A`: programs there (an
 `ssh` to the next host, `git`) ask the agent to sign. Keys never leave the
 agent.
 
+- **The agent's keys** (Settings → Connections, the `agent keys` card under
+  `agent forwarding`; 2026-12-14, from SecureCRT's Manage Agent Keys): the
+  agent (2.3's pipe) is named with how many keys it holds, and each key is a
+  row: its type (`ed25519`, `rsa 3072`, `ecdsa 384`), its SHA256 fingerprint
+  shortened, its comment, and `Remove`. `add` is the key list (the form's,
+  `New key…` last, a page of the Settings dialog) with `Add`: the key goes to
+  the agent with its `.pub`'s comment (else the file name); an encrypted key
+  first shows `passphrase` under it, and `Add` again sends it (a wrong one says
+  `wrong passphrase`). Both act on the agent at once, not on Settings' OK, and
+  the card says so; the Windows agent keeps its keys after a restart, and the
+  card says that too. The list is read when the page is shown and after each
+  change. No agent says `no SSH agent at <pipe> · start the OpenSSH
+  Authentication Agent service (Windows' Services, as an administrator)` in
+  `Warn`, and there is nothing to add to; an agent that refuses says
+  `the agent refused …`. RSA, ECDSA and ed25519 keys are added; a
+  certificate's key is added without its certificate.
+
 - **Scoped by default:** the server sees only the public key that completed
   this session's authentication, and only while the local agent holds it.
   Password, keyboard-interactive and Kerberos sessions have no session key,
@@ -1843,7 +1860,8 @@ tab font and width, cursor shape and blink), **Terminal** (`copy and paste`,
 which sounds the typed values without saving them), **Connections**
 (`defaults`, `reconnect` — `reconnect automatically` and, under it, the retry
 delays and the give-up time — `wake`, `agent forwarding` — the master switch
-and the option to ask before each forwarded signature), **Files** (the editor),
+and the option to ask before each forwarded signature — and `agent keys`
+(3.10)), **Files** (the editor),
 **Startup**
 (the sessions that connect at startup, in their order) and **Keyboard** (every
 command's key); only the chosen page shows. Each section is a card with its

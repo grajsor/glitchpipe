@@ -9650,7 +9650,48 @@ public sealed partial class AcceptanceTests
     public async Task The_agent_logs_in_without_a_key_file_or_password()
     {
         using var agent = new TestAgent(new Renci.SshNet.PrivateKeyFile(Out("client_ed25519")));
-        await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_AUTH_SOCK"] = agent.PipePath });
+        string keyDirectory = Path.Combine(_directory, "agent-key-dir");
+        _ = Directory.CreateDirectory(keyDirectory);
+        File.Copy(Out("client_ed25519_enc"), Path.Combine(keyDirectory, "id_ed25519_enc"));
+        File.Copy(Out("client_ed25519_enc.pub"), Path.Combine(keyDirectory, "id_ed25519_enc.pub"));
+        await using AppDriver app = await StartAsync(new Dictionary<string, string>
+        {
+            ["SSH_AUTH_SOCK"] = agent.PipePath,
+            ["SSH_KEY_DIR"] = keyDirectory,
+        });
+
+        // Settings' agent keys card (PLAN.md 3.10): the agent's key, then an
+        // encrypted key added (it asks its passphrase, refuses a wrong one)
+        // and removed again, each at once.
+        await app.OpenSettingsAsync();
+        await AppDriver.WaitAsync(
+            () => app.Text("AgentKeysMessage") == $"agent at {agent.PipePath} · 1 key · changes apply at once, not on OK",
+            Short,
+            "the card lists the agent");
+        Assert.AreEqual("ed25519", app.Text("AgentKeyType"));
+        Assert.AreEqual("fixture", app.Text("AgentKeyComment"));
+        app.SelectCombo("AgentKeyField", "~/.ssh/id_ed25519_enc");
+        app.Invoke("AgentKeyAddButton");
+        await AppDriver.WaitAsync(
+            () => app.IsShown("AgentKeyPassphrase") && app.Text("AgentKeysMessage") == "the key is encrypted · enter its passphrase and Add again",
+            Short,
+            "the passphrase is asked");
+        app.SetValue("AgentKeyPassphrase", "wrong");
+        app.Invoke("AgentKeyAddButton");
+        await AppDriver.WaitAsync(() => app.Text("AgentKeysMessage") == "wrong passphrase", Short, "a wrong passphrase is refused");
+        app.SetValue("AgentKeyPassphrase", "fixture-passphrase");
+        app.Invoke("AgentKeyAddButton");
+        await AppDriver.WaitAsync(() => app.Text("AgentKeysMessage") == "added ssh-fixture · 2 keys", Short, "the key is added");
+        Assert.AreEqual("ssh-fixture", agent.Added.Single().Comment, "the agent has it, with the .pub's comment");
+        Assert.IsFalse(app.IsShown("AgentKeyPassphrase"), "the passphrase box goes");
+        var removeAdded = new PropertyCondition(AutomationElement.NameProperty, "Remove ssh-fixture from the agent");
+        await AppDriver.WaitAsync(() => app.FindAnywhere(removeAdded) is not null, Short, "the added key's Remove");
+        AppDriver.Click(app.FindAnywhere(removeAdded)!);
+        await AppDriver.WaitAsync(() => app.Text("AgentKeysMessage") == "removed ssh-fixture · 1 key", Short, "the key is removed");
+        Assert.AreEqual(0, agent.Added.Count, "the agent no longer has it");
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(() => app.Find("SettingsCard") is null, Short, "the settings card closed");
+
         await EnableAgentForwardingAsync(app);
         await app.OpenNewConnectionAsync();
         app.SetValue("TargetField", Modern);
