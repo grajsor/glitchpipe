@@ -2425,8 +2425,9 @@ public sealed partial class LiveTests
                 Assert.IsFalse(session.InstallPublicKey(line, out refusal), $"a second install finds it: {refusal}");
             }
 
-            string file = await FixtureHost.RunBashAsync($"sudo -n cat {Home}/.ssh/authorized_keys");
-            Assert.AreEqual($"ssh-ed25519 AAAAexisting old\n{line}\n", file.Replace("\r", string.Empty, StringComparison.Ordinal), "the old last line stays whole and the key is added once");
+            // "end" after the file: the helper's output loses a final line break, the file's must show.
+            string file = await FixtureHost.RunBashAsync($"sudo -n cat {Home}/.ssh/authorized_keys; echo end");
+            Assert.AreEqual($"ssh-ed25519 AAAAexisting old\n{line}\nend", file.Replace("\r", string.Empty, StringComparison.Ordinal).TrimEnd('\n'), "the old last line stays whole and the key is added once, ending its line");
 
             (Session byKey, _) = await OpenShellAsync(ModernPort, new AuthRequest { Kind = AuthKind.Key, KeyPath = key }, user: "sshtestkeys");
             await using (byKey)
