@@ -2938,6 +2938,9 @@ public partial class MainWindow : Window, ITabDragSink
         DropHighlightPopup.IsOpen = false;
     }
 
+    bool ITabDragSink.OverAnotherStrip(ItemsControl strip, Point screenPoint) =>
+        AllStrips().Any(other => !ReferenceEquals(other.Items, strip) && other.Container.IsVisible && Contains(other.Container, screenPoint));
+
     /// <summary>Draws the landing place over the window: the group, or the half a side drop takes.</summary>
     private void ShowDropHighlight(Rect rect, DropSide side)
     {

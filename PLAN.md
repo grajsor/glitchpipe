@@ -2189,8 +2189,10 @@ the defaults; a bad one, as above.
     keyboard (`IsActive`), with the `Warn` `!` on the pill.
   - **Dragging.** A pill dragged along its strip reorders as today. Once the
     pointer is more than the strip's height away, the drag becomes a group
-    drop (also once it is that far past either end of its strip, as the title
-    bar's segments sit side by side): over any group's strip, the title bar's
+    drop (also once it is that far past either end of its strip and over
+    another group's strip, as the title bar's segments sit side by side; past
+    an end over anything else it still reorders, the pill stopping at that end,
+    so a drag past the first pill lands first): over any group's strip, the title bar's
     segments included, it is a drop into that group at the slot under the
     pointer; over a group, `TabLayout<TTab>.DropZone` names the target — the
     middle is a drop at the group's strip end, a side is half of the group when the
