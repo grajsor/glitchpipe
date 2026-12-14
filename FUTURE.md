@@ -47,8 +47,8 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
   1. **Make a key and put it on the server** (its Create Public Key and
      Public-Key Assistant): a `New key…` beside the key field makes an
      ed25519 key, and a connected session can install its public key in the
-     server's `~/.ssh/authorized_keys`, as `ssh-copy-id` does. Started
-     2026-12-14.
+     server's `~/.ssh/authorized_keys`, as `ssh-copy-id` does. Done
+     2026-12-14 (merge `new-key`; PLAN.md 2.3).
   2. **Reconnect all**: every ended tab connects again in one go from the tab
      menu, after sleep or a network change, when the automatic reconnect has
      given up or was off.
