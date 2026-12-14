@@ -326,7 +326,11 @@ state: `no connections`, **New Connection** and **Saved Sessions**.
   answered, not cancelled. Closing the tab or the window does the same; a
   connection that succeeds after the cancel is disposed before any UI uses it,
   and the background SSH connect is disposed again when it finishes (a late
-  success cannot leave the socket open).
+  success cannot leave the socket open). A cancel while the TCP connect or the
+  server's identification is under way closes the socket at once (SSH.NET's
+  cancellable connect; before 2026-12-14 it stayed until the 10 s timeout); key
+  exchange and login are not cancellable inside SSH.NET, so a cancel there
+  closes the socket when they end.
 - **Closing does not wait:** a tab or the window detaches the terminal and
   the event handlers first, then the network teardown runs on the thread pool.
   A frozen socket cannot hold the UI for the channel-close timeout; the

@@ -2235,7 +2235,12 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         client.HostKeyReceived += (_, e) => VerifyHostKey(e, host, port, knownHosts, askHostKey);
         client.ErrorOccurred += (_, e) => _lastError = OneLine(e.Exception.Message);
 
-        Task connect = Task.Run(client.Connect, CancellationToken.None);
+        // SSH.NET's cancellable connect: a cancel closes the socket while it
+        // connects or reads the server's identification, where Connect() kept
+        // it until its own 10 s timeout (the 2026-12-14 slow-test findings,
+        // E4). Key exchange and login run as in Connect() and are not
+        // cancellable; the wait below still lets the caller go at once.
+        Task connect = Task.Run(() => client.ConnectAsync(cancellationToken), CancellationToken.None);
         try
         {
             await connect.WaitAsync(cancellationToken).ConfigureAwait(false);
