@@ -51,7 +51,7 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
      2026-12-14 (merge `new-key`; PLAN.md 2.3).
   2. **Reconnect all**: every ended tab connects again in one go from the tab
      menu, after sleep or a network change, when the automatic reconnect has
-     given up or was off.
+     given up or was off. Done 2026-12-14 (merge `reconnect-all`; PLAN.md 3.7).
   3. **The agent's keys**: list, add and remove the keys in the Windows
      OpenSSH agent from Settings; goes with the agent-forwarding idea above.
   4. **Clear the scrollback only**: the tab menu has Reset Screen and
