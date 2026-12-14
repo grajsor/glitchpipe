@@ -121,7 +121,7 @@ of the pill (badge, close) stays in the interface font.
 - **Glyphs that are controls:** `×` close, `≡` the tab menu, `▾` a drop-down, `+` new tab, `⚡` connect
   at startup, `⤒` no folder, `↑`/`↓` find, `·` separators, `…` for something
   that opens or truncates.
-- **Status parts joined by `·`:** `pi · closed`, `connected · BUILD_VM_HOST`.
+- **Status parts joined by `·`:** `pi · closed`, `connected · 192.0.2.12`.
 - **Items that open something:** `Find…`, `Forwards…`, `Import…`, `Export…`,
   `Edit Session…`, `Edit forwards…`.
 - **An error:** `connection refused by 127.0.0.1:1`.
@@ -508,7 +508,7 @@ Catalogue: `15-form-forwards.png`, `16-forwards-editor.png`.
 In the form, in the `forwarding` card, the `ports` row lists the saved forwards:
 
 ```
-│ ports       localhost:4096 here → 127.0.0.1:4096 on BUILD_VM_HOST   │
+│ ports       localhost:4096 here → 127.0.0.1:4096 on 192.0.2.12   │
 │             L 4096:127.0.0.1:4096                                  │
 │             [Edit forwards…]                                       │
 ```
@@ -525,7 +525,7 @@ same control is the live tab's Forwards card:
 
 ```
 ┌─ Forwards ───────────────────────────────────────────────────────────┐
-│ localhost:4096 here → 127.0.0.1:4096 on BUILD_VM_HOST                  │
+│ localhost:4096 here → 127.0.0.1:4096 on 192.0.2.12                  │
 │ L 4096:127.0.0.1:4096 · listening          [Open in browser] [Remove]│
 │ ▓ add ▓                                                               │
 │ direction  [ local → server ▾ ]                                       │
@@ -835,17 +835,17 @@ message                                 [Cancel] [Export 2 sessions…]
 Catalogue: `14-ended-tab.png`, `12-smallest-window-a/b.png`.
 
 ```
-connected · BUILD_VM_HOST · 12 ms
+connected · 192.0.2.12 · 12 ms
 ```
 
 The visible line leads with the host (and a non-default port): `connected ·
-BUILD_VM_HOST`, then warnings and details; a running log adds ` · logging`, a
+192.0.2.12`, then warnings and details; a running log adds ` · logging`, a
 tab receiving `Send Input to All Tabs` adds ` · input to N tabs` in `Warn`, and
 a forwarded agent the server has used adds ` · agent used N×` once N is above
 zero.
 The tooltip and the UI Automation `HelpText` carry the algorithms, the full
 fingerprint, the terminal type, the grid and ` · logging to <path>`:
-`connected · BUILD_VM_HOST · mlkem768x25519-sha256 · … · ssh-ed25519
+`connected · 192.0.2.12 · mlkem768x25519-sha256 · … · ssh-ed25519
 SHA256:… · xterm-256color · 120×40`.
 
 A **20 px** row with a 3 px top margin and a 14 px right margin (the resize

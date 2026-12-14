@@ -200,12 +200,12 @@ public sealed class LayoutTests
         Assert.AreEqual("L 4096:127.0.0.1:4096", rows[0].Current.Name, "the first row is named by its line");
         Assert.AreEqual("R 0.0.0.0:9000:127.0.0.1:22", rows[1].Current.Name, "the second row is named by its line");
         Assert.AreEqual(
-            "localhost:4096 here → 127.0.0.1:4096 on BUILD_VM_HOST",
+            "localhost:4096 here → 127.0.0.1:4096 on 192.0.2.12",
             RowText(rows[0], 0),
             "the first row's sentence");
         Assert.AreEqual("L 4096:127.0.0.1:4096", RowText(rows[0], 1), "the first row's OpenSSH line");
         Assert.AreEqual(
-            "port 9000 on BUILD_VM_HOST, open to its network → 127.0.0.1:22 here",
+            "port 9000 on 192.0.2.12, open to its network → 127.0.0.1:22 here",
             RowText(rows[1], 0),
             "the second row's sentence");
         Assert.AreEqual(

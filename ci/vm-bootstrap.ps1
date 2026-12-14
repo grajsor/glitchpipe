@@ -12,6 +12,9 @@
 # C:\Users\test\gate.ps1 on the VM (TOOLING.md "CI").
 $ErrorActionPreference = 'Stop'
 $repo = 'C:\Users\test\repos\shh'
+. (Join-Path $repo 'ci\infra.ps1')
+$fixtureUser = Get-InfraValue 'FIXTURE_USER'
+$fixtureHost = Get-InfraValue 'FIXTURE_HOST'
 $requestPath = 'C:\Users\test\gate-request.json'
 $status = Join-Path $repo 'artifacts\gate.status'
 New-Item -ItemType Directory -Force (Split-Path $status) | Out-Null
@@ -42,8 +45,8 @@ try {
     if ($request.heartbeat -eq $true) {
         $heartbeat = 'C:\Users\test\gate-heartbeat.txt'
         Set-Content -Path $heartbeat -Value (Get-Date -Format o)
-        $null = Start-Job -ArgumentList $PID, $heartbeat, $status, $id, $repo -ScriptBlock {
-            param($parent, $beat, $statusFile, $runId, $repoDir)
+        $null = Start-Job -ArgumentList $PID, $heartbeat, $status, $id, $repo, $fixtureUser, $fixtureHost -ScriptBlock {
+            param($parent, $beat, $statusFile, $runId, $repoDir, $fixtureUser, $fixtureHost)
             while ($true) {
                 Start-Sleep -Seconds 5
                 $age = if (Test-Path $beat) { ((Get-Date) - (Get-Item $beat).LastWriteTime).TotalSeconds } else { 9999 }
@@ -53,7 +56,7 @@ try {
                     Get-Process testhost, Ssh.App, dotnet -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
                     $fixture = Join-Path $repoDir '.fixture-host'
                     $null = & ssh.exe -i (Join-Path $fixture 'id_ed25519') -o IdentitiesOnly=yes -o "UserKnownHostsFile=$(Join-Path $fixture 'known_hosts')" `
-                        -o BatchMode=yes -o ConnectTimeout=15 root@FIXTURE_HOST `
+                        -o BatchMode=yes -o ConnectTimeout=15 "$fixtureUser@$fixtureHost" `
                         "exec 9>/srv/shh/run.lock.guard; flock -w 60 9; if grep -q '^$env:COMPUTERNAME pid=$parent ' /srv/shh/run.lock/holder 2>/dev/null; then rm -rf /srv/shh/run.lock; fi" 2>&1
                     Stop-Process -Id $parent -Force -ErrorAction SilentlyContinue
                     return

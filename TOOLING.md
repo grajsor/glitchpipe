@@ -104,6 +104,28 @@ and [README.md](README.md) is for people using the app.
   machine; its host key is the same. Never run `tests/sshd/up.sh` on the Pi:
   it disables the system's sshd.
 
+## Infra
+
+The setup's addresses, hosts, logins and private paths live outside the
+repository, in `infra.env`: `C:\utils\signing-keys\infra.env` on the user's PC
+and the WSL box (the keys folder syncs between them), a copy at the same path
+on the build VM, and `/etc/glitchpipe/infra.env` on the CI box. The file is
+`NAME=value` lines, `#` comments and blank lines; a value runs to the end of
+the line, so spaces and backslashes stay. Its keys are `FIXTURE_HOST`,
+`FIXTURE_USER` (the fixture container and its root login), `BUILD_VM_HOST`,
+`BUILD_VM_USER` (the build VM), `BUILD_VM_HOSTKEY` (its `ssh-ed25519` host
+key), `RDP_VM_HOST`, `RDP_VM_USER`, `RDP_VM_PASSWORD`, `RDP_VM_DOMAIN_USER`
+(the Windows host tests' VM), `SIGNER_HOST`, `SIGNER_TRIGGER_USER`,
+`SIGNER_HOSTKEY` (the signing Pi), and `TOKEN_FILE` (the release token file).
+Never put a value in a tracked file, a report or a log.
+
+The loaders are `ci/infra.ps1` (dot-sourced; `Get-Infra [-Path]` and
+`Get-InfraValue <name>`) and `ci/runner/infra.sh` (sourced by the runner
+scripts; it reads the file and exports its values). Both take
+`GLITCHPIPE_INFRA` as the file path, strip one trailing `\r` from a value, and
+stop with a message naming the missing file. A changed value is copied by hand
+to the build VM's copy and the CI box's `/etc/glitchpipe/infra.env`.
+
 ## Shells and tools
 
 - **PowerShell 7 (`pwsh`)** for Windows work: `build.ps1`, `icacls`,
@@ -325,7 +347,7 @@ icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
   release is never overwritten. Normally a release is published from CI
   instead (see [CI](#ci)).
 - **Signing a release:** releases are signed on the user's own PC with a key
-  no server holds, in `C:\utils\signing-keys\`:
+  no server holds, in `the keys folder (TOOLING.md, Infra)`:
   `tools\release-signing\new-update-key.ps1` makes `glitchpipe-update.key`
   (PKCS#8, encrypted with the passphrase, or plain when it is left empty) and
   `glitchpipe-update.pub` and prints the base64 public
@@ -348,7 +370,8 @@ icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
   to `trigger.sh` (user `gltrigger`): it only drops a request file named after
   a `YYMMDD.N` tag, and `glitchpipe-signer.path` starts the signer on it. The
   file only says "look now"; the signer checks everything itself. The Pi's
-  host key is pinned in `ci/runner/pi_known_hosts`. It signs each
+  host key is pinned in the runner's `known_hosts` (from `SIGNER_HOSTKEY`
+  in `infra.env`). It signs each
   `YYMMDD.N` release not older than `/var/lib/glitchpipe-signer/min-tag` that
   has the exe and its `.sha256` but no `.sig`, after checking the exe against
   the `.sha256`; it refuses a key whose public half is not `UpdateKey.cs`'s.

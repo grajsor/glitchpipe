@@ -16,6 +16,9 @@
 # for it (at most 20 minutes). This copy in the repo is the source: after
 # changing it, copy it to C:\Users\test\probe.ps1 on the VM.
 Set-Location C:\Users\test\repos\shh
+. (Join-Path $PWD 'ci\infra.ps1')
+$fixtureUser = Get-InfraValue 'FIXTURE_USER'
+$fixtureHost = Get-InfraValue 'FIXTURE_HOST'
 $requestPath = 'C:\Users\test\probe-request.json'
 $log = 'artifacts\probe.log'
 New-Item -ItemType Directory -Force artifacts | Out-Null
@@ -26,8 +29,8 @@ try {
     $request = Get-Content $requestPath -Raw | ConvertFrom-Json
     $env:SSH_ACCEPTANCE = '1'
     $env:SSH_ACCEPTANCE_EXE = "$PWD\Ssh.App.exe"
-    $env:SSH_FIXTURE_REMOTE = 'root@FIXTURE_HOST'
-    $env:SSH_TEST_HOST = 'FIXTURE_HOST'
+    $env:SSH_FIXTURE_REMOTE = "$fixtureUser@$fixtureHost"
+    $env:SSH_TEST_HOST = $fixtureHost
     $env:SSH_FIXTURE_UP = '1'
     git fetch -q --force origin 2>&1 | Out-Null
     $n = 0
@@ -46,7 +49,7 @@ try {
 
         Remove-Item tests\sshd\out -Recurse -Force -ErrorAction SilentlyContinue
         & scp.exe -q -r -i .fixture-host\id_ed25519 -o IdentitiesOnly=yes -o UserKnownHostsFile=.fixture-host\known_hosts `
-            -o BatchMode=yes 'root@FIXTURE_HOST:/srv/shh/tests/sshd/out' tests\sshd
+            -o BatchMode=yes "$fixtureUser@${fixtureHost}:/srv/shh/tests/sshd/out" tests\sshd
         if (-not (Test-Path tests\sshd\out\modern.log)) { Write-Log 'the fixture out/ could not be copied; is it up?' }
 
         $out = "artifacts\probe-$n.txt"

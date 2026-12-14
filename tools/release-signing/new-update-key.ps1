@@ -6,12 +6,16 @@
 # SubjectPublicKeyInfo.
 [CmdletBinding()]
 param(
-    [string]$Folder = 'C:\utils\signing-keys',
+    [string]$Folder,
     [System.Security.SecureString]$Passphrase
 )
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+. (Join-Path (Split-Path (Split-Path $PSScriptRoot)) 'ci\infra.ps1')
+if (-not $Folder) {
+    $Folder = Split-Path -Parent (Get-InfraFile)
+}
 
 $keyPath = Join-Path $Folder 'glitchpipe-update.key'
 $pubPath = Join-Path $Folder 'glitchpipe-update.pub'

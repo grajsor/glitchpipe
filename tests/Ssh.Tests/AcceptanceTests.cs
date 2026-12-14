@@ -12780,7 +12780,7 @@ public sealed partial class AcceptanceTests
             { "version": 2, "sessions": [
               { "name": "nas", "folder": "home", "host": "nas.lan", "port": 22, "user": "bmr",
                 "auth": "key", "keyPath": "", "terminal": "xterm-256color" },
-              { "name": "pi", "folder": "", "host": "SIGNER_HOST", "port": 2200, "user": "root",
+              { "name": "pi", "folder": "", "host": "192.0.2.4", "port": 2200, "user": "root",
                 "auth": "password", "keyPath": "", "terminal": "xterm" },
               { "name": "build", "folder": "work", "host": "build.corp", "port": 22, "user": "ci",
                 "auth": "key", "keyPath": "~/.ssh/ci_key", "terminal": "xterm-direct" } ] }

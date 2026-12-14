@@ -469,15 +469,15 @@ One forward per line, as OpenSSH writes them; IPv6 in brackets; at most 32:
 
   | Line | Reads |
   |---|---|
-  | `L 4096:127.0.0.1:4096` | `localhost:4096 here → 127.0.0.1:4096 on BUILD_VM_HOST` |
-  | `L 0.0.0.0:8080:intranet:80` | `port 8080 here, open to your network → intranet:80, reached from BUILD_VM_HOST` |
-  | `L 8080:localhost:80` | `localhost:8080 here → localhost:80 on BUILD_VM_HOST` |
-  | `R 4096:127.0.0.1:4096` | `localhost:4096 on BUILD_VM_HOST → 127.0.0.1:4096 here` |
-  | `R 0.0.0.0:4096:127.0.0.1:4096` | `port 4096 on BUILD_VM_HOST, open to its network → 127.0.0.1:4096 here` |
-  | `R 9000:build.lan:22` | `localhost:9000 on BUILD_VM_HOST → build.lan:22, reached from here` |
-  | `D 1080` | `SOCKS proxy at localhost:1080 here, out through BUILD_VM_HOST` |
-  | `D 0.0.0.0:1080` | `SOCKS proxy at port 1080 here, open to your network, out through BUILD_VM_HOST` |
-  | `L [::1]:8080:[::1]:80` | `localhost:8080 here → [::1]:80 on BUILD_VM_HOST` |
+  | `L 4096:127.0.0.1:4096` | `localhost:4096 here → 127.0.0.1:4096 on 192.0.2.12` |
+  | `L 0.0.0.0:8080:intranet:80` | `port 8080 here, open to your network → intranet:80, reached from 192.0.2.12` |
+  | `L 8080:localhost:80` | `localhost:8080 here → localhost:80 on 192.0.2.12` |
+  | `R 4096:127.0.0.1:4096` | `localhost:4096 on 192.0.2.12 → 127.0.0.1:4096 here` |
+  | `R 0.0.0.0:4096:127.0.0.1:4096` | `port 4096 on 192.0.2.12, open to its network → 127.0.0.1:4096 here` |
+  | `R 9000:build.lan:22` | `localhost:9000 on 192.0.2.12 → build.lan:22, reached from here` |
+  | `D 1080` | `SOCKS proxy at localhost:1080 here, out through 192.0.2.12` |
+  | `D 0.0.0.0:1080` | `SOCKS proxy at port 1080 here, open to your network, out through 192.0.2.12` |
+  | `L [::1]:8080:[::1]:80` | `localhost:8080 here → [::1]:80 on 192.0.2.12` |
 
 - They start after login, off the UI thread, and again after a reconnect (the
   tab's current set; see the editor below).
@@ -487,7 +487,7 @@ One forward per line, as OpenSSH writes them; IPv6 in brackets; at most 32:
 - A connection through a forward whose target is down closes only that
   connection and names the forward once in the status line
   (`fwd L 8080: target refused`, `Warn`), however many connections fail. The
-  full reason (`127.0.0.1:4096 refused on BUILD_VM_HOST`, or SSH.NET's message)
+  full reason (`127.0.0.1:4096 refused on 192.0.2.12`, or SSH.NET's message)
   is in the tooltip and the editor. A later connection that succeeds clears it.
   The signal is SSH.NET's: `RequestReceived` comes before the channel opens, so
   it clears, and (with patch `fkshh.5`) an open failure raises `Exception` with
@@ -2906,7 +2906,7 @@ The link closes About and opens the update card, the same as the pill, also
 after Later hid the pill. A long note wraps before the dialog's edge.
 
 Releases are signed on the user's own PC with a key no server holds
-(`C:\utils\signing-keys\`): `tools/release-signing/new-update-key.ps1`
+(`the keys folder (TOOLING.md, Infra)`): `tools/release-signing/new-update-key.ps1`
 makes the key pair — a PKCS#8 private key, encrypted with the passphrase or
 plain when it is left empty, and a public key — and
 prints the public key to put in `src/Ssh.App/UpdateKey.cs`; it refuses to
