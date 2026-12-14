@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text.Json;
@@ -83,8 +84,8 @@ public static class BellSignal
         if (setting is Bell.Flash or Bell.FlashAndBeep && active &&
             window.WindowState != WindowState.Minimized && Take(ref _lastFlash, now, ThrottleMilliseconds))
         {
-            Flash(tab);
-            Trace(tab, "flash");
+            long flashMilliseconds = Flash(tab);
+            Trace(tab, $"flash {flashMilliseconds} ms");
         }
 
         if (setting is Bell.Beep or Bell.FlashAndBeep &&
@@ -200,14 +201,15 @@ public static class BellSignal
     /// Its timer runs at Normal priority: at the default Background a busy window
     /// kept the flash up for seconds.
     /// </summary>
-    private static void Flash(SessionView tab)
+    private static long Flash(SessionView tab)
     {
+        Stopwatch stopwatch = Stopwatch.StartNew();
         FrameworkElement area = tab.BellArea;
         if (area.ActualWidth <= 0 || area.ActualHeight <= 0 ||
             Window.GetWindow(area) is not { } owner ||
             PresentationSource.FromVisual(owner)?.CompositionTarget is not { } target)
         {
-            return;
+            return stopwatch.ElapsedMilliseconds;
         }
 
         if (!FlashWindows.TryGetValue(owner, out (Window Flash, DispatcherTimer Timer) pair))
@@ -236,8 +238,11 @@ public static class BellSignal
         pair.Flash.Width = bottomRight.X - topLeft.X;
         pair.Flash.Height = bottomRight.Y - topLeft.Y;
         pair.Flash.Show();
+        stopwatch.Stop();
+        long elapsed = stopwatch.ElapsedMilliseconds;
         pair.Timer.Stop();
         pair.Timer.Start();
+        return elapsed;
     }
 
     private static Window NewFlashWindow(Window owner)
