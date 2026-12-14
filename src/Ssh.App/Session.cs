@@ -119,6 +119,14 @@ public sealed record ConnectOptions
 
     /// <summary>Forward the server's X11 programs to this X server (PLAN.md 3.11); null is off.</summary>
     public X11Display? X11 { get; init; }
+
+    /// <summary>
+    /// The connection's timeout: the TCP connect, each wait for the server
+    /// while connecting, and the file tab's SFTP start. The app always uses
+    /// 10 s; only tests set it shorter, so a test that waits it out need not
+    /// take 10 s (the 2026-12-14 slow-test findings, D).
+    /// </summary>
+    public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(10);
 }
 
 /// <summary>
@@ -2209,7 +2217,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             proxy is { User.Length: > 0 } ? auth.ProxyPassword : null,
             [.. methods])
         {
-            Timeout = TimeSpan.FromSeconds(10),
+            Timeout = _options.Timeout,
             ChannelCloseTimeout = TimeSpan.FromSeconds(5),
             MaxSessions = 100,
         };
@@ -2677,7 +2685,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                     : "authentication failed: the server refused the key";
 
             case SshOperationTimeoutException:
-                return $"timed out connecting to {DisplayHost(host, port)} after 10 s";
+                return string.Create(CultureInfo.InvariantCulture, $"timed out connecting to {DisplayHost(host, port)} after {_options.Timeout.TotalSeconds:0.#} s");
 
             case SocketException socket:
                 return DescribeSocket(socket, host, port);
