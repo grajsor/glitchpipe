@@ -1369,6 +1369,11 @@ public partial class SettingsPage : UserControl
         HighlightYellowSwatch.Background = Brush(colours[11]);
         HighlightGreenSwatch.Background = Brush(colours[10]);
         HighlightCyanSwatch.Background = Brush(colours[14]);
+        double labelOpacity = HighlightCheck.IsChecked == true ? 1 : 0.45;
+        HighlightRedLabel.Opacity = labelOpacity;
+        HighlightYellowLabel.Opacity = labelOpacity;
+        HighlightGreenLabel.Opacity = labelOpacity;
+        HighlightCyanLabel.Opacity = labelOpacity;
 
         AppSettings preview = AppSettings.Current with
         {

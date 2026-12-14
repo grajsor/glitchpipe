@@ -427,7 +427,7 @@
                                               Unchecked="HighlightCheck_Changed"
                                               automation:AutomationProperties.AutomationId="HighlightCheck" />
                                     <DockPanel Style="{StaticResource FormRow}">
-                                        <Grid Width="144" VerticalAlignment="Center">
+                                        <Grid x:Name="HighlightRedLabel" Width="144" VerticalAlignment="Center">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="Auto" />
                                                 <ColumnDefinition Width="*" />
@@ -452,7 +452,7 @@
                                                  automation:AutomationProperties.AutomationId="HighlightRedField" />
                                     </DockPanel>
                                     <DockPanel Style="{StaticResource FormRow}">
-                                        <Grid Width="144" VerticalAlignment="Center">
+                                        <Grid x:Name="HighlightYellowLabel" Width="144" VerticalAlignment="Center">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="Auto" />
                                                 <ColumnDefinition Width="*" />
@@ -477,7 +477,7 @@
                                                  automation:AutomationProperties.AutomationId="HighlightYellowField" />
                                     </DockPanel>
                                     <DockPanel Style="{StaticResource FormRow}">
-                                        <Grid Width="144" VerticalAlignment="Center">
+                                        <Grid x:Name="HighlightGreenLabel" Width="144" VerticalAlignment="Center">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="Auto" />
                                                 <ColumnDefinition Width="*" />
@@ -502,7 +502,7 @@
                                                  automation:AutomationProperties.AutomationId="HighlightGreenField" />
                                     </DockPanel>
                                     <DockPanel Style="{StaticResource FormRow}">
-                                        <Grid Width="144" VerticalAlignment="Center">
+                                        <Grid x:Name="HighlightCyanLabel" Width="144" VerticalAlignment="Center">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="Auto" />
                                                 <ColumnDefinition Width="*" />

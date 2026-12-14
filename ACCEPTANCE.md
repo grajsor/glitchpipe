@@ -16,8 +16,8 @@ type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # build, publish, then the 53 release acceptance tests
-.\build.ps1 -Acceptance -Full         # all 226, as the nightly's gate runs them
+.\build.ps1 -Acceptance               # build, publish, then the 54 release acceptance tests
+.\build.ps1 -Acceptance -Full         # all 228, as the nightly's gate runs them
 
 # Against the fixture container:
 $env:SSH_FIXTURE_REMOTE = 'root@<container>'
@@ -31,8 +31,8 @@ never starts (a locked desktop, where posted mouse input does not reach the
 app) is skipped (Inconclusive, with the reason). Once a drag starts, it is
 checked in full. The drags are on the "By hand" list either way.
 
-The whole suite is 1,121 tests (878 unit and live, 226 acceptance, 17 Windows
-RDP); `-Full` runs the 226 acceptance ones.
+The whole suite is 1,133 tests (888 unit and live, 228 acceptance, 17 Windows
+RDP); `-Full` runs the 228 acceptance ones.
 
 Without `SSH_ACCEPTANCE=1` they are skipped, so a plain `dotnet test` never
 opens a window. Each test gets its own `known_hosts`, `sessions.json`,
@@ -41,8 +41,8 @@ Manager prefix and SSH agent pipe (none, or a `TestAgent`), never yours; the
 clipboard is snapshotted and put back in full around the copy and paste tests.
 Two tests stop and restart the fixture (`down.sh` / `up.sh`). The label in
 the code says which tests a release runs: `[TestCategory("Release")]` marks
-the release set (53), and every other acceptance test is nightly-only (the
-nightly runs all 226). The release set is listed by
+the release set (54), and every other acceptance test is nightly-only (the
+nightly runs all 228). The release set is listed by
 `dotnet test tests\Ssh.Tests\Ssh.Tests.csproj --list-tests --filter "TestCategory=Acceptance&TestCategory=Release"`,
 and everything else by the same command with `TestCategory!=Release`.
 A new test is nightly-only unless the plan says otherwise; see
@@ -174,6 +174,8 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | Every terminal type reaches `$TERM`; `COLORTERM=truecolor` is advertised | `LiveTests` |
 | A new default terminal size reaches a connected tab at once; a session's own size wins; the interface font is applied in place; a size of 99 is refused; `Ctrl`+wheel zooms | `Fonts_follow_the_settings_the_session_and_ctrl_wheel` |
 | The cursor's shape (block, underline, bar) and blink are settings; Apply changes a connected tab at once: a bar is a thin line at the cell's left, an underline a line at its bottom, steady with blink off; the two rows sit inside the card on the value column; a cursor reset from the server (ESC [ 0 q) brings back the setting's cursor | `The_cursor_follows_its_setting`, `TerminalBridgeTests.A_cursor_reset_brings_back_the_settings_cursor` |
+| Keyword highlighting: the four lines parse (plain words, `/…/` with spaces, an unclosed `/` as a word), make the control's list in the scheme's bright colours red/yellow/green/cyan, match whole words case ignored with a regex and a plain hit winning over an overlap, send nothing when off, and a regex .NET cannot parse is refused with `highlight red: /…/ is not a valid regex (…)` | `KeywordHighlightTests` |
+| Keyword highlighting colours a whole word in the output red in a Campbell tab and not its substring `errors`, and turning Settings' `highlight` switch off removes the colour at once | `Keywords_are_coloured_in_the_output` |
 | A session marked `log`, or `Log to File` ticked on a connected SSH tab, writes one plain-text file per connection in the log folder, with the login header and the stop line; escape sequences and controls are gone, a second log is a second file, an unmarked session writes none | `A_session_logs_its_output_to_a_file`, `LogTextTests.Logs_are_plain_text_with_optional_timestamps` |
 | A log that reaches its size ends with `== continued in <file> ==` and continues in a new file whose header is followed by `== continued from <file> ==`; the output lines are whole and in order, and the last file ends with the stop line | `SessionLogTests.A_full_log_continues_in_a_new_file` |
 | Only the app's own `.log` files older than `logKeepDays` are old enough to go, never another program's file, a non-`.log`, a subfolder's, or anything on a UNC path; 0 keeps them all | `SessionLogTests.Only_this_apps_old_logs_are_removed` |
@@ -665,6 +667,7 @@ keep your own `known_hosts` untouched, start the exe with
       the tab's card to trust the certificate the app read through the tunnel,
       and Windows shows no warning after `Trust`; a changed certificate asks
       to replace it; the tunnel closes with the tab (`netstat -ano | findstr`).
+- [ ] **The highlight card's look:** four 10×10 swatches in the scheme's bright red, yellow, green and cyan at the label column, the four rows greyed while the switch is off, and the three-line preview in the scheme's colours and terminal font; changing the Appearance colour scheme recolours the swatches and preview before Save.
 - [ ] **The look** against DESIGNGUIDE.md and SCREENS.md: header, pills and
       badges, the connection dialog, the empty state, the drawer, the Settings dialog and the sheets, the busy line.
 - [ ] **A folder copy of a real tree** of a few thousand files in each

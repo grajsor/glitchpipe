@@ -59,7 +59,7 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
      Scrollback; this keeps the screen and drops the history.
   5. **Keyword highlighting**: words such as `error` and `failed` coloured in
      the output, if the terminal control lets the app colour its text (check
-     that first).
+     that first). Done 2026-12-14 (merge `keyword-highlight`; PLAN.md 6).
 
   Already covered there: connect, quick connect, local shell, duplicate,
   files (SFTP), log to file, find, select all, reset, send to all tabs, saved
