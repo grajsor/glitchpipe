@@ -1470,20 +1470,15 @@ public partial class MainWindow : Window, ITabDragSink
         CloseDrawer();
         var view = new SessionView { OwnerWindow = this };
         view.LocalEditRequested += EditLocalProgram;
-        view.FullScreenRequested += on =>
+        // Ctrl+Alt+Break in the remote desktop: the control asks to go or to
+        // leave from its own idea of full screen, which is wrong when full
+        // screen came from the menu or the app's key. Each press toggles the
+        // app's own full screen instead (PLAN.md 3.13).
+        view.FullScreenRequested += _ =>
         {
-            if (!ReferenceEquals(view, _active))
+            if (ReferenceEquals(view, _active))
             {
-                return;
-            }
-
-            if (on)
-            {
-                EnterFullScreen();
-            }
-            else
-            {
-                LeaveFullScreen();
+                ToggleFullScreen();
             }
         };
         RegisterTab(view);

@@ -1120,7 +1120,8 @@ hides while the window is not the active one. Full screen ends by itself when
 the tab ends, another tab is selected, a question or a dialog needs the user,
 or the window is minimised; it stays while the control reconnects. After
 leaving, the window is where it was, maximised if it was. Never remembered. Ctrl+Alt+Break enters and leaves full screen while the
-remote desktop has the keyboard: the control is set to
+remote desktop has the keyboard, however full screen was entered (each press
+toggles the app's full screen; the control's own idea of it is not used): the control is set to
 `ContainerHandledFullScreen` (173) with no connection bar, so the key raises
 `OnRequestGoFullScreen` (DISPID 8) and the app covers the monitor (measured on
 the fixture, 2026-12-09), and a second press raises
