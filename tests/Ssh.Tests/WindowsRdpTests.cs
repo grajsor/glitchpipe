@@ -942,7 +942,10 @@ public sealed class WindowsRdpTests
         }
 
         int leaveAt = TraceText().Length;
-        app.Invoke("RdpExitFullScreen");
+        // The strip hides three seconds after full screen starts, and Win+R and
+        // the Run dialog take longer than that on the build VM: leave with the
+        // control's own Ctrl+Alt+Break, which works in every keys mode.
+        await SendCtrlAltBreakAsync(app, input);
         await AppDriver.WaitAsync(
             () => TraceText()[leaveAt..].Contains("keys hook off left full screen", StringComparison.Ordinal),
             TimeSpan.FromSeconds(15),
