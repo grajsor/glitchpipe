@@ -74,10 +74,8 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
 
 ## Questions
 
-- **An RDP server that can't resize in place** has only been simulated
-  (`SSH_RDP_RESIZE=reconnect`): no older Windows host was available on
-  2026-11-26. The reconnect-to-resize path is untested against a real one.
-  Moved from PLAN.md's "Next".
+None open. (An RDP server too old to resize in place was dropped on
+2026-12-15: the simulated path, `SSH_RDP_RESIZE=reconnect`, stays tested.)
 
 ## Done
 
