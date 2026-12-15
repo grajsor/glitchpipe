@@ -230,7 +230,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | `sessions.json` is parsed once per path and again only when its size or time changes; every reader that only reads shares the result, while a write through any store is seen at the next read | `SavedSessionStoreTests.Version_2_round_trips_every_field` |
 | Full Screen on a connected RDP tab covers the monitor (window, remote surface, remote size rounded to 4), hides the header and status line, shows the 520 × 28 strip with title/status/pin/exit, exits back to the same bounds and remote size, survives a maximised round trip, is absent for an SSH tab, and closing in full screen saves the normal bounds and `Maximized`/`RdpStripPinned` | `Rdp_full_screen_covers_the_monitor_and_the_strip_leaves_it` |
 | Full screen leaves on minimise (back to the same bounds) and on the remote session ending (the ended card and its Reconnect, no strip) | `Rdp_full_screen_ends_with_the_tab` |
-| Full Screen on the Windows host resizes the remote desktop in place to the monitor (rounded to 4) and back, with no reconnect | `Full_screen_resizes_the_remote_desktop_to_the_monitor` |
+| Full Screen on the Windows host resizes the remote desktop in place to the monitor (rounded to 4) and back, with no reconnect; with `keys = fullScreen`, full screen starts `keys hook on`, the seam's Win+R sends `keys sent LWin R` and opens the remote Run dialog (a pixel check of its area), Escape closes it, and leaving full screen says `keys hook off left full screen` and sends nothing from a later seam | `Full_screen_resizes_the_remote_desktop_to_the_monitor` |
 | Ctrl+Alt+Break into the remote desktop enters the monitor-sized full screen, and a second press leaves it; the trace has both requests | `The_full_screen_hotkey_asks_the_app` |
 | The first start offers what one import source can import, on that source, once (`ImportOffered`), and Escape imports nothing | `Import_from_putty`, `Import_from_securecrt` |
 | A session's colour is a 2 × 14 mark before the name on its pill and after the name in its drawer row; it is set in the form and from the row's menu, a folder's from its menu; a folder's colour reaches its sessions and an open tab, and a session's own colour wins | `Edit_from_the_drawer_saves_through_the_form` |
@@ -516,6 +516,7 @@ keep your own `known_hosts` untouched, start the exe with
 - [ ] **A reopened typed tab** (reopen on, a typed user@host tab open at close): it comes back as its filled-in form, and Connect asks for what it needs. The fixture has no key for a typed target, so this is checked by hand.
 - [ ] **The viewer and Alt+Tab:** with a file viewed, Alt+Tab to another app: the viewer is not above it, it still covers the panes where the window shows, and is in front again with the window.
 - [ ] **The full-screen strip:** it is the only bar (the remote desktop control's own blue bar never shows); the strip appears from the top edge's middle on entering and hides again; full screen covers the taskbar; on a second monitor with another scale the strip is centred on that monitor.
+- [ ] **An RDP session with keys full screen only:** in full screen, Alt+Tab and the Windows key act on the remote; out of it, on this PC; the full-screen key still leaves full screen.
 - [ ] **A scene `.nfo` in the viewer:** its block art shows with no gaps at 100 %, 125 % and 150 %, and the block and box characters reach their cells' edges (the tests cover the geometry, the drawing needs the eye).
 - [ ] **`printf '\a'` in the active tab:** the tab flashes white over the terminal for about 120 ms, and a background tab that rings shows the bell mark on its pill.
 - [ ] **`beep` (or `flash and beep`) in Settings:** a bell sounds a short generated tone, not a Windows sound; `off` does neither the flash nor the tone. The tone follows `tone` and `length`, and `Play` sounds them before saving.
@@ -620,7 +621,8 @@ keep your own `known_hosts` untouched, start the exe with
       answered; `keys` `here`, `on the remote` and `full screen only` behave as
       named. *2026-11-26, Windows 11, by the user: Alt+Tab and the Windows key
       act locally with `here`, on the remote with `on the remote`; `full screen
-      only` acts like `here`, as the app has no full screen (PLAN.md 3.13).*
+      only` then acted like `here`, as the app had no full screen (PLAN.md
+      3.13); its full-screen meaning is now the unchecked item above.*
 - [x] **RDP wrong password:** the control's message shows, and the tab opens
       the connection dialog with the message. *2026-11-26, Windows 11: Windows' credential
       prompt opened at first; it is now switched off and

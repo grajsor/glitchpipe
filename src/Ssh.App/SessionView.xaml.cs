@@ -8464,6 +8464,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
     }
 
+    internal bool RdpKeysFullScreen => _rdpView is { Keys: RdpKeys.FullScreen };
+
+    internal bool RdpDesktopConnected => _rdpView is { DesktopConnected: true };
+
+    internal bool RdpControlHasKeyboard(IntPtr mainWindow) => _rdpView?.HasKeyboardFocus(mainWindow) == true;
+
+    internal bool SendRdpKeys(IReadOnlyList<(ushort ScanCode, bool Extended, bool Up)> keys) =>
+        _rdpView?.SendKeys(keys) == true;
+
     private void ShowMessage(string text, string color)
     {
         Brush brush = color switch

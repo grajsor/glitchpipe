@@ -1004,7 +1004,8 @@ from the numbers in BENCHMARKS.md; redraw it when they change.
 
 | Variable or switch | What it does |
 |---|---|
-| `SSH_RDP_TRACE=<file>` | appends a timestamped line for each RDP control event and resize attempt (PLAN.md 3.13); never a password, user or target |
+| `SSH_RDP_TRACE=<file>` | appends a timestamped line for each RDP control event, resize attempt and `keys = fullScreen` hook action (`keys hook on`, `keys hook off <why>`, `keys sent <names>`) (PLAN.md 3.13); never a password, user or target |
+| `SSH_RDP_KEYS_SEAM=<file>` | test seam: the app watches the file and feeds each `<key> down|up` line through the `keys = fullScreen` hook's path as if typed while the hook is on; read only when set |
 | `SSH_RDP_RESIZE=reconnect` | test hook: every RDP resize takes the reconnect path, as a server without in-place resize would |
 | `SSH_ECHO_TRACE=<file>` | appends the time from sending a key to the terminal having parsed its echo, in ms |
 | `SSH_READ_KIB=64` | measuring only: terminal reads of 64 KiB instead of the 32 KiB default, for the read-size comparison |

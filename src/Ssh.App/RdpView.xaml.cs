@@ -38,6 +38,7 @@ public sealed partial class RdpView : UserControl, IDisposable
 
     private readonly RdpControl _control;
     private readonly RdpLifecycle _life = new();
+    private RdpKeys _keys = RdpKeys.Remote;
     private DispatcherTimer? _resize;
     private DispatcherTimer? _resizeReconnect;
     private DispatcherTimer? _logonWait;
@@ -69,6 +70,12 @@ public sealed partial class RdpView : UserControl, IDisposable
     /// <summary>The size the remote desktop was last set to.</summary>
     public RdpFit CurrentFit => _currentFit;
 
+    /// <summary>The session's <c>keys</c> setting.</summary>
+    public RdpKeys Keys => _keys;
+
+    /// <summary>True while the desktop is connected (not connecting, reconnecting or ended).</summary>
+    public bool DesktopConnected => !_disposed && _life.Phase == RdpPhase.Connected;
+
     /// <summary>Status-line text from the control.</summary>
     public event Action<string>? StatusChanged;
 
@@ -86,6 +93,7 @@ public sealed partial class RdpView : UserControl, IDisposable
         ArgumentNullException.ThrowIfNull(connection);
         UpdateLayout();
         _currentFit = FitNow();
+        _keys = connection.Settings.Keys;
         RdpTrace.Write($"connect {_currentFit.Width}x{_currentFit.Height} clipboard={(connection.Settings.Clipboard ? "on" : "off")}");
         _control.Apply(connection with { Size = _currentFit });
         _control.Connect();
@@ -120,6 +128,28 @@ public sealed partial class RdpView : UserControl, IDisposable
             }
         });
     }
+
+    /// <summary>True when the control's own input window has the keyboard focus.</summary>
+    public bool HasKeyboardFocus(IntPtr mainWindow)
+    {
+        if (_disposed || !_control.IsHandleCreated || mainWindow == IntPtr.Zero)
+        {
+            return false;
+        }
+
+        IntPtr input = FindChild(_control.Handle, InputWindowClass);
+        if (input == IntPtr.Zero)
+        {
+            return false;
+        }
+
+        uint thread = GetWindowThreadProcessId(mainWindow, out _);
+        var info = new GuiThreadInfo { Size = Marshal.SizeOf<GuiThreadInfo>() };
+        return thread != 0 && GetGUIThreadInfo(thread, ref info) && info.Focus == input;
+    }
+
+    /// <summary>Sends scan-code keys to the remote desktop; false when the control cannot.</summary>
+    public bool SendKeys(IReadOnlyList<(ushort ScanCode, bool Extended, bool Up)> keys) => _control.SendKeys(keys);
 
     private const string InputWindowClass = "IHWindowClass";
     private const string DisplayWindowClass = "OPContainerClass";
@@ -160,6 +190,30 @@ public sealed partial class RdpView : UserControl, IDisposable
 
     [DllImport("user32.dll")]
     private static extern IntPtr SetFocus(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint process);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetGUIThreadInfo(uint thread, ref GuiThreadInfo info);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct GuiThreadInfo
+    {
+        public int Size;
+        public int Flags;
+        public IntPtr Active;
+        public IntPtr Focus;
+        public IntPtr Capture;
+        public IntPtr MenuOwner;
+        public IntPtr MoveSize;
+        public IntPtr Caret;
+        public int CaretLeft;
+        public int CaretTop;
+        public int CaretRight;
+        public int CaretBottom;
+    }
 
     [DllImport("user32.dll")]
     private static extern IntPtr SetParent(IntPtr child, IntPtr parent);

@@ -551,7 +551,8 @@ public sealed class WindowsRdpTests
         string user,
         string password,
         IDictionary<string, string>? env = null,
-        string? sessionsJson = null)
+        string? sessionsJson = null,
+        string openSession = "win")
     {
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), sessionsJson ?? $$"""
             { "version": 3, "sessions": [
@@ -562,7 +563,7 @@ public sealed class WindowsRdpTests
         var all = new Dictionary<string, string>(env ?? new Dictionary<string, string>()) { ["SSH_RDP_TRACE"] = _trace };
         AppDriver app = await AppDriver.StartAsync(Exe, _directory, all);
         Log($"started: {host}:{port} as {user}");
-        await app.OpenSavedAsync("win");
+        await app.OpenSavedAsync(openSession);
         return app;
     }
 
@@ -838,7 +839,22 @@ public sealed class WindowsRdpTests
     [TestMethod]
     public async Task Full_screen_resizes_the_remote_desktop_to_the_monitor()
     {
-        await using AppDriver app = await StartAsync(Host, RdpPort, User, Password);
+        string seam = Path.Combine(_directory, "keys-seam.txt");
+        string sessions = $$"""
+            { "version": 3, "sessions": [
+              { "name": "win", "folder": "", "host": {{Json(Host)}}, "port": {{RdpPort}}, "user": {{Json(User)}},
+                "auth": "password", "protocol": "rdp", "rdp": {} },
+              { "name": "keys", "folder": "", "host": {{Json(Host)}}, "port": {{RdpPort}}, "user": {{Json(User)}},
+                "auth": "password", "protocol": "rdp", "rdp": { "keys": "fullScreen" } } ] }
+            """;
+        await using AppDriver app = await StartAsync(
+            Host,
+            RdpPort,
+            User,
+            Password,
+            env: new Dictionary<string, string> { ["SSH_RDP_KEYS_SEAM"] = seam },
+            sessionsJson: sessions,
+            openSession: "keys");
         await ConnectedAsync(app);
         await LoggedOnAsync(app);
         (int firstWidth, int firstHeight) = StatusSize(app);
@@ -861,12 +877,166 @@ public sealed class WindowsRdpTests
         Assert.IsFalse(TraceText()[at..].Contains("resize reconnect-started", StringComparison.Ordinal), "it resized in place");
         Assert.IsFalse(ShowsConnectionBar(app), "the control's own connection bar is not shown: the strip is the only bar");
 
+        // Keys full screen only: in full screen the app's hook sends Win+R to
+        // the remote desktop, where the Run dialog opens; Escape closes it.
+        await AppDriver.WaitAsync(
+            () => TraceText()[at..].Contains("keys hook on", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(15),
+            "the key hook is on in full screen");
+        IntPtr window = new(app.Window.Current.NativeWindowHandle);
+        IntPtr input = FindChild(window, "IHWindowClass");
+        Assert.AreNotEqual(IntPtr.Zero, input, "the Remote Desktop control's input window");
+        IReadOnlyList<string> beforePixels = [];
+        await AppDriver.WaitAsync(
+            () =>
+            {
+                (int width, int _, IReadOnlyList<string> one) = AppDriver.WindowPixels(window);
+                (int width2, int _, IReadOnlyList<string> two) = AppDriver.WindowPixels(window);
+                if (width != width2 || !SamePixels(one, two))
+                {
+                    return false;
+                }
+
+                beforePixels = two;
+                return true;
+            },
+            TimeSpan.FromSeconds(15),
+            "the remote desktop is stable before Win+R");
+        int sentAt = TraceText().Length;
+        File.AppendAllText(seam, "LWin down\nR down\nR up\nLWin up\n");
+        await AppDriver.WaitAsync(
+            () => TraceText()[sentAt..].Contains("keys sent LWin R", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(10),
+            "Win+R is sent to the remote desktop");
+        int changed = 0;
+        Rect dialog = Rect.Empty;
+        await AppDriver.WaitAsync(
+            () =>
+            {
+                (int width, int _, IReadOnlyList<string> now) = AppDriver.WindowPixels(window);
+                changed = ChangedPixels(beforePixels, now);
+                dialog = ChangedBounds(width, beforePixels, now);
+                return changed > 5000 && dialog.Width >= 80 && dialog.Height >= 40;
+            },
+            TimeSpan.FromSeconds(15),
+            "the remote desktop shows the Run dialog");
+        Log($"Run dialog pixels: {changed} changed, bounds {dialog}");
+        Key(input, 0x1B, down: true);
+        Key(input, 0x1B, down: false);
+        int remaining = int.MaxValue;
+        try
+        {
+            await AppDriver.WaitAsync(
+                () =>
+                {
+                    (int width, int _, IReadOnlyList<string> now) = AppDriver.WindowPixels(window);
+                    remaining = ChangedPixelsIn(dialog, width, beforePixels, now);
+                    return remaining < Math.Max(200, changed / 4);
+                },
+                TimeSpan.FromSeconds(15),
+                "the Run dialog closes");
+        }
+        catch (TimeoutException ex)
+        {
+            throw new TimeoutException($"{ex.Message}; {remaining} of {changed} changed pixels remain in {dialog}", ex);
+        }
+
+        int leaveAt = TraceText().Length;
         app.Invoke("RdpExitFullScreen");
+        await AppDriver.WaitAsync(
+            () => TraceText()[leaveAt..].Contains("keys hook off left full screen", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(15),
+            "the key hook stops leaving full screen");
         await AppDriver.WaitAsync(
             () => TraceText()[at..].Contains($"resize in-place {firstWidth}x{firstHeight}", StringComparison.Ordinal),
             TimeSpan.FromSeconds(20),
             "the remote desktop goes back to the first size");
+        int afterOff = TraceText().Length;
+        File.AppendAllText(seam, "LWin down\nLWin up\n");
+        // Negative window: the seam file is polled, so this gives lines written
+        // with the hook off time to have been sent if the hook were still on.
+        await AppDriver.PauseAsync(1000);
+        Assert.IsFalse(
+            TraceText()[afterOff..].Contains("keys sent", StringComparison.Ordinal),
+            "nothing is sent after full screen");
         await CloseTabAsync(app);
+    }
+
+    private static int ChangedPixels(IReadOnlyList<string> first, IReadOnlyList<string> second)
+    {
+        int count = 0;
+        int length = Math.Min(first.Count, second.Count);
+        for (int i = 0; i < length; i++)
+        {
+            if (!string.Equals(first[i], second[i], StringComparison.Ordinal))
+            {
+                count++;
+            }
+        }
+
+        return count;
+    }
+
+    private static bool SamePixels(IReadOnlyList<string> first, IReadOnlyList<string> second)
+    {
+        if (first.Count != second.Count)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < first.Count; i++)
+        {
+            if (!string.Equals(first[i], second[i], StringComparison.Ordinal))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static Rect ChangedBounds(int width, IReadOnlyList<string> first, IReadOnlyList<string> second)
+    {
+        int left = int.MaxValue;
+        int right = -1;
+        int top = int.MaxValue;
+        int bottom = -1;
+        int length = Math.Min(first.Count, second.Count);
+        for (int i = 0; i < length; i++)
+        {
+            if (string.Equals(first[i], second[i], StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            int x = i % width;
+            int y = i / width;
+            left = Math.Min(left, x);
+            right = Math.Max(right, x);
+            top = Math.Min(top, y);
+            bottom = Math.Max(bottom, y);
+        }
+
+        return right < left ? Rect.Empty : new Rect(left, top, right - left + 1, bottom - top + 1);
+    }
+
+    private static int ChangedPixelsIn(Rect area, int width, IReadOnlyList<string> first, IReadOnlyList<string> second)
+    {
+        int height = first.Count / width;
+        int count = 0;
+        for (int y = Math.Max(0, (int)area.Top); y < Math.Min(height, (int)area.Bottom); y++)
+        {
+            for (int x = Math.Max(0, (int)area.Left); x < Math.Min(width, (int)area.Right); x++)
+            {
+                int i = (y * width) + x;
+                if (i < first.Count && i < second.Count && !string.Equals(first[i], second[i], StringComparison.Ordinal))
+                {
+                    count++;
+                }
+            }
+        }
+
+        return count;
     }
 
     [TestMethod]
