@@ -12,6 +12,14 @@
 param()
 
 $ErrorActionPreference = 'Stop'
+# Only a virtual machine pays that price: on real hardware (the build laptop,
+# 2026-12-15) VBS runs beside Windows, not as a hypervisor nested inside one.
+$system = Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue
+$virtual = $null -ne $system -and "$($system.Manufacturer) $($system.Model)" -match 'QEMU|KVM|Virtual Machine|VMware|VirtualBox|Xen'
+if (-not $virtual) {
+    return
+}
+
 $guard = Get-CimInstance -Namespace root\Microsoft\Windows\DeviceGuard -ClassName Win32_DeviceGuard -ErrorAction SilentlyContinue
 if ($null -eq $guard) {
     # No Device Guard provider: nothing can be running.
