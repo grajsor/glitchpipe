@@ -101,7 +101,8 @@ public sealed class Screenshots
                 ResizeScaled(app);
                 await AppDriver.WaitAsync(() => app.Pills().Length == 3, Wait, "the three startup tabs");
                 await AppDriver.WaitAsync(
-                    () => app.Pills().All(pill => pill.Current.ItemStatus is "on" or "off"),
+                    // A background tab whose shell has printed its prompt reads "off · new output".
+                    () => app.Pills().All(pill => Connected(pill.Current.ItemStatus)),
                     Wait,
                     "the three tabs connected");
 
@@ -240,7 +241,7 @@ public sealed class Screenshots
                 ResizeScaled(again);
                 await AppDriver.WaitAsync(() => again.IsShown("UpdatePill"), TimeSpan.FromSeconds(90), "the update pill (downloads the release)");
                 await AppDriver.WaitAsync(
-                    () => again.Pills().Length >= 3 && again.Pills().Take(3).All(pill => pill.Current.ItemStatus is "on" or "off"),
+                    () => again.Pills().Length >= 3 && again.Pills().Take(3).All(pill => Connected(pill.Current.ItemStatus)),
                     Wait,
                     "the startup tabs connected again");
                 AppDriver.Click(again.Get("UpdatePill"));
@@ -272,6 +273,10 @@ public sealed class Screenshots
 
     [DllImport("user32.dll")]
     private static extern uint GetDpiForWindow(IntPtr hwnd);
+
+    /// <summary>A connected tab's pill status: "on" or "off", maybe with "new output" or "bell" after it, but no state word such as "connecting".</summary>
+    private static bool Connected(string status) =>
+        status is "on" or "off" or "off · new output" or "off · bell";
 
     /// <summary>Opens the window's tab menu for the active tab and clicks <paramref name="item"/>.</summary>
     private static async Task MenuAsync(AppDriver app, string item)
