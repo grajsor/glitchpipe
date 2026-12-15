@@ -149,7 +149,8 @@ public sealed class Screenshots
                 await AppDriver.WaitAsync(() => app.IsShown("SettingsCard"), Wait, "Settings");
                 app.Invoke("SettingsPageTerminal");
                 await AppDriver.WaitAsync(() => app.Find("HighlightCheck") is not null, Wait, "the highlight section");
-                app.Get("HighlightCheck").SetFocus();               // brings the section into view
+                // The highlight card is the page's foot: scrolled to the end, its preview shows.
+                ((ScrollPattern)app.Get("FormScroll").GetCurrentPattern(ScrollPattern.Pattern)).SetScrollPercent(ScrollPattern.NoScroll, 100);
                 await Task.Delay(600);
                 Catalogue.CatalogueShot(app, Path.Combine(images, "settings.png"));
                 await app.EscapeAsync();
@@ -244,6 +245,11 @@ public sealed class Screenshots
                     () => again.Pills().Length >= 3 && again.Pills().Take(3).All(pill => Connected(pill.Current.ItemStatus)),
                     Wait,
                     "the startup tabs connected again");
+                // A clean screen under the card (the login banner names this machine's address).
+                Term runner = await again.ActiveTerminalAsync();
+                await runner.WaitForAsync("sshtest@");
+                await runner.RunAsync("clear");
+                await Task.Delay(500);
                 AppDriver.Click(again.Get("UpdatePill"));
                 await AppDriver.WaitAsync(() => again.IsShown("UpdateCard"), Wait, "the update card");
                 await Task.Delay(600);
