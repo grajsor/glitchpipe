@@ -942,9 +942,16 @@ reconnecting the jump); cancelling the target's login closes it.
   here|remote|fullScreen}`. The defaults follow `mstsc` (clipboard and
   printers on, drives and smart cards off, audio here, keys **remote**).
   `keys` decides where Windows' key combinations (Alt+Tab, the Windows key)
-  go while the remote desktop has the keyboard. The app has no full-screen
-  mode, so `fullScreen` behaves as `here` (checked 2026-11-26); it is kept
-  because `mstsc` and SecureCRT use it and imported sessions keep it.
+  go while the remote desktop has the keyboard; `fullScreen` is kept because
+  `mstsc` and SecureCRT use it and imported sessions keep it. With
+  `fullScreen` the control connects with `KeyboardHookMode` 0 (`here`) and the
+  app holds its own low-level keyboard hook while its tab is full screen,
+  connected and has the keyboard: the Windows key alone or with any other key,
+  Alt+Tab and Alt+Shift+Tab, Alt+Esc, Ctrl+Esc and Alt+Space are swallowed
+  here and sent to the remote desktop with the control's `SendKeys`; otherwise
+  they go here. Ctrl+Alt+Del and Win+L are never sent this way, and the app's
+  own keys (the `fullScreen` key and the full-screen strip's buttons) still
+  act here, so full screen can always be left.
   Auth is a password only; key path, terminal, font and the SSH-only advanced
   options are refused for an RDP session, not silently cleared.
 - **Password:** Windows Credential Manager, target `rdp:user@host:port` with
@@ -1073,7 +1080,8 @@ reconnecting the jump); cancelling the target's login closes it.
   {W}x{H} …`), the logon wait (`logon assumed`) and the resize attempts
   (`resize in-place {W}x{H}`, `resize control-stale {W}x{H}`, `resize
   waits-for-logon {W}x{H}`, `resize reconnect-started {W}x{H}`, `resize
-  reconnect-blocked {W}x{H}`). It is off
+  reconnect-blocked {W}x{H}`), and for `keys = fullScreen` the app's key hook
+  (`keys hook on`, `keys hook off <why>`, `keys sent <names>`). It is off
   unless set and never writes a password, user or target.
   The append is synchronous on the thread that raises the event; this is the
   one intentional exception to the no-blocking-I/O rule, for an opt-in
@@ -1123,9 +1131,10 @@ process in this host (exception `c06d007f`, a delay-load failure inside the
 control, with no crash report; seen 2026-12-09). Ctrl+Alt+Break brings that
 bar too (measured on Windows 11, 2026-12-09), so the app also hides any
 `BBarWindowClass` window of its own process the moment it is shown
-(`RdpConnectionBar`, a `SetWinEventHook` for `EVENT_OBJECT_SHOW`). The strip is the only bar. So
-the app has no state the control calls full screen, and `keys = fullScreen`
-behaves as `here`.
+(`RdpConnectionBar`, a `SetWinEventHook` for `EVENT_OBJECT_SHOW`). The strip is the only bar. The
+app has no state the control calls full screen; for `keys = fullScreen` the
+app routes Windows' combinations to the remote desktop itself while its tab is
+full screen (above).
 
 - **Identity:** `AuthenticationLevel` is 2, and 0 only for an RDP connection
   through a jump host whose certificate the app read itself through the tunnel

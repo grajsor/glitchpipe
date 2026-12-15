@@ -44,9 +44,6 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
   level of folders, and `@cert-authority` lines in `known_hosts` are ignored
   (PLAN.md 1). Moved from PLAN.md's "Next".
 
-- **`keys = fullScreen` has no meaning yet.** It still behaves as `here`
-  (PLAN.md 3.13); giving it a meaning needs another way to tell the control.
-
 - **From SecureCRT's menus** (`docs/ideas/securecrt-menus/`, gone through
   2026-12-14), in this order:
   1. **Make a key and put it on the server** (its Create Public Key and
@@ -84,6 +81,8 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
 
 ## Done
 
+- **`keys = fullScreen` works** — Done 2026-12-15 (merge `rdp-full-screen-keys`). In full screen, the Windows key alone or with another key, Alt+Tab, Alt+Shift+Tab, Alt+Esc, Ctrl+Esc and Alt+Space go to the remote desktop; otherwise to this PC. Ctrl+Alt+Del, Win+L and the app's own keys stay here (PLAN.md 3.13).
+
 - **Typed passwords kept encrypted in memory** (nightly-1211, 2026-12-11). A
   tab's typed password and passphrase (and its jump host's) are kept with
   Windows' `CryptProtectMemory` (this process only) and revealed only for the
@@ -103,8 +102,8 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
   `OnRequestGoFullScreen` and, pressed again, `OnRequestLeaveFullScreen`.
   The control's own `FullScreen` stays off: it brings the control's
   connection bar, whose "connection information" ends the process in this
-  host. So `keys = fullScreen` still behaves as `here` (PLAN.md 3.13); giving
-  it a meaning needs another way to tell the control.
+  host. The app's own key hook gives `keys = fullScreen` its meaning (PLAN.md
+  3.13).
 
 - **Faster file tab** (file-tab-speed, merged 2026-12-08). Small files copy
   six at a time with 64 KiB reads; a big folder builds its list once and keeps

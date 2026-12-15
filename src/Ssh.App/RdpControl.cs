@@ -58,6 +58,10 @@ public sealed record RdpConnection(
    (IUnknown): put_AllowPromptingForCredentials is vtable slot 63 and its
    get slot 64, VARIANT_BOOL (checked 2026-11-26). Against Windows 11 with a
    wrong password the default (true) opens Windows' credential prompt.
+ - IMsRdpClientNonScriptable IID {2F079C4C-87B2-4AFD-97AB-20CDB43038AE}
+   (IUnknown): SendKeys (memid 12) is vtable slot 14, taking numKeys,
+   VARIANT_BOOL* keyUp and LONG* keyData (scan code, 0x100 extended), returning
+   an HRESULT (checked 2026-12-15 against mstscax.dll 10.0.26100.8875).
  - AdvancedSettings9 is IMsRdpClientAdvancedSettings8: RDPPort = 108,
    RedirectDrives = 191, RedirectPrinters = 192, RedirectSmartCards = 194,
    EnableAutoReconnect = 206, AuthenticationLevel = 212, RedirectClipboard = 213,
@@ -86,10 +90,16 @@ public sealed class RdpControl : AxHost
     private static readonly string ControlClsid = ResolveClsid() ?? FallbackClsid;
 
     private ConnectionPointCookie? _events;
+    private bool _connected;
 
     public RdpControl()
         : base(ControlClsid)
     {
+        Events.Connected += () => _connected = true;
+        Events.AutoReconnected += () => _connected = true;
+        Events.Disconnected += _ => _connected = false;
+        Events.FatalError += _ => _connected = false;
+        Events.AutoReconnecting += (_, _) => _connected = false;
     }
 
     /// <summary>Whether the ProgID resolves to a registered CLSID on this machine.</summary>
@@ -333,6 +343,48 @@ public sealed class RdpControl : AxHost
         }
     }
 
+    /// <summary>
+    /// Sends scan-code key events to the remote desktop through the control's
+    /// <c>IMsRdpClientNonScriptable.SendKeys</c>; false when the control is
+    /// not connected, refuses the call or is not created.
+    /// </summary>
+    public bool SendKeys(IReadOnlyList<(ushort ScanCode, bool Extended, bool Up)> keys)
+    {
+        ArgumentNullException.ThrowIfNull(keys);
+        if (!_connected || keys.Count == 0)
+        {
+            return false;
+        }
+
+        try
+        {
+            dynamic ocx = Ocx();
+            bool sent = false;
+            WithNonScriptable((object)ocx, NonScriptableIid, vtable =>
+            {
+                short[] keyUp = new short[keys.Count];
+                int[] keyData = new int[keys.Count];
+                for (int i = 0; i < keys.Count; i++)
+                {
+                    (ushort scanCode, bool extended, bool up) = keys[i];
+                    keyUp[i] = up ? (short)-1 : (short)0;
+                    keyData[i] = scanCode | (extended ? 0x100 : 0);
+                }
+
+                var send = Marshal.GetDelegateForFunctionPointer<SendKeysFunc>(
+                    Marshal.ReadIntPtr(vtable.Table, SendKeysSlot * IntPtr.Size));
+                int hr = send(vtable.Self, keys.Count, keyUp, keyData);
+                Marshal.ThrowExceptionForHR(hr);
+                sent = true;
+            });
+            return sent;
+        }
+        catch (Exception ex) when (ex is COMException or InvalidCastException or InvalidOperationException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>The applied settings as the control has them; for tests and diagnostics.</summary>
     public IReadOnlyDictionary<string, object?> ReadBack()
     {
@@ -369,16 +421,26 @@ public sealed class RdpControl : AxHost
     // IMsRdpClientNonScriptable5 is an IUnknown interface whose two
     // AllowPromptingForCredentials accessors sit at vtable slots 63 and 64,
     // after 60 inherited ones; they are called through the vtable rather than
-    // declaring every slot before them.
+    // declaring every slot before them. IMsRdpClientNonScriptable's SendKeys
+    // is slot 14.
     private static readonly Guid NonScriptable5Iid = new("4F6996D5-D7B1-412C-B0FF-063718566907");
+    private static readonly Guid NonScriptableIid = new("2F079C4C-87B2-4AFD-97AB-20CDB43038AE");
     private const int PutAllowPromptingForCredentialsSlot = 63;
     private const int GetAllowPromptingForCredentialsSlot = 64;
+    private const int SendKeysSlot = 14;
 
     [UnmanagedFunctionPointer(CallingConvention.StdCall)]
     private delegate int PutVariantBool(IntPtr self, short value);
 
     [UnmanagedFunctionPointer(CallingConvention.StdCall)]
     private delegate int GetVariantBool(IntPtr self, out short value);
+
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+    private delegate int SendKeysFunc(
+        IntPtr self,
+        int numKeys,
+        [MarshalAs(UnmanagedType.LPArray, SizeParamIndex = 1)] short[] keyUp,
+        [MarshalAs(UnmanagedType.LPArray, SizeParamIndex = 1)] int[] keyData);
 
     private static void DisallowCredentialPrompts(object ocx) => WithNonScriptable5(ocx, vtable =>
     {
@@ -399,12 +461,15 @@ public sealed class RdpControl : AxHost
         return allowed;
     }
 
-    private static void WithNonScriptable5(object ocx, Action<(IntPtr Self, IntPtr Table)> call)
+    private static void WithNonScriptable5(object ocx, Action<(IntPtr Self, IntPtr Table)> call) =>
+        WithNonScriptable(ocx, NonScriptable5Iid, call);
+
+    private static void WithNonScriptable(object ocx, Guid iid, Action<(IntPtr Self, IntPtr Table)> call)
     {
         IntPtr unknown = Marshal.GetIUnknownForObject(ocx);
         try
         {
-            if (Marshal.QueryInterface(unknown, in NonScriptable5Iid, out IntPtr self) != 0)
+            if (Marshal.QueryInterface(unknown, in iid, out IntPtr self) != 0)
             {
                 return;
             }

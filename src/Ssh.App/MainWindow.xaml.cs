@@ -53,6 +53,7 @@ public partial class MainWindow : Window, ITabDragSink
     private Thickness _fullScreenResizeBorder;
     private double _fullScreenCaptionHeight;
     private DispatcherTimer? _fullScreenTimer;
+    private RdpKeyHook? _rdpKeyHook;
     private Rect _fullScreenMonitor;
     private DateTime _fullScreenEnteredAt;
     private DateTime? _stripOnSince;
@@ -171,6 +172,8 @@ public partial class MainWindow : Window, ITabDragSink
         _updateCard.Closed += ShowCurrentQuestion;
 
         Loaded += (_, _) => StartupTrace.Mark("loaded");
+        Deactivated += (_, _) => UpdateRdpKeyHook("window not in front");
+        Activated += (_, _) => UpdateRdpKeyHook();
     }
 
     /// <summary>Done once the startup tabs have begun; a handoff before that waits for it.</summary>
@@ -1924,6 +1927,7 @@ public partial class MainWindow : Window, ITabDragSink
         _fullScreenTimer.Tick += (_, _) => FullScreenTick();
         _fullScreenTimer.Start();
         view.FocusFullScreenDesktop();
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => UpdateRdpKeyHook());
     }
 
     internal void LeaveFullScreen()
@@ -1934,6 +1938,7 @@ public partial class MainWindow : Window, ITabDragSink
         }
 
         _fullScreen = false;
+        UpdateRdpKeyHook("left full screen");
         _fullScreenTimer?.Stop();
         _fullScreenTimer = null;
         RdpStripPopup.IsOpen = false;
@@ -1979,6 +1984,64 @@ public partial class MainWindow : Window, ITabDragSink
         {
             RdpStripStatus.Text = view.FullScreenStatus;
         }
+
+        UpdateRdpKeyHook();
+    }
+
+    /// <summary>
+    /// Holds the app's low-level key hook for a full-screen RDP tab with
+    /// <c>keys = fullScreen</c> while it is connected and has the keyboard;
+    /// stops it with <paramref name="reason"/> (or the current condition's
+    /// reason) otherwise.
+    /// </summary>
+    private void UpdateRdpKeyHook(string? reason = null)
+    {
+        IntPtr hwnd = new WindowInteropHelper(this).Handle;
+        if (_fullScreen &&
+            _fullScreenView is { } view &&
+            ReferenceEquals(view, _active) &&
+            view.RdpKeysFullScreen &&
+            view.RdpDesktopConnected &&
+            WindowState != WindowState.Minimized &&
+            IsActive &&
+            view.RdpControlHasKeyboard(hwnd))
+        {
+            if (_rdpKeyHook is not { IsActive: true })
+            {
+                _rdpKeyHook?.Close();
+                _rdpKeyHook = new RdpKeyHook(this, ToggleFullScreen, keys => view.SendRdpKeys(keys));
+                _rdpKeyHook.Start();
+            }
+        }
+        else if (_rdpKeyHook is { IsActive: true })
+        {
+            _rdpKeyHook.Stop(reason ?? RdpKeyOffReason());
+        }
+    }
+
+    private string RdpKeyOffReason()
+    {
+        if (!_fullScreen || _fullScreenView is not { } view || !ReferenceEquals(view, _active))
+        {
+            return "left full screen";
+        }
+
+        if (!view.RdpKeysFullScreen)
+        {
+            return "keys are not full screen only";
+        }
+
+        if (!view.RdpDesktopConnected)
+        {
+            return "tab disconnected";
+        }
+
+        if (WindowState == WindowState.Minimized || !IsActive)
+        {
+            return "window not in front";
+        }
+
+        return "control lost the keyboard";
     }
 
     private void FullScreenTick()
@@ -1987,6 +2050,8 @@ public partial class MainWindow : Window, ITabDragSink
         {
             return;
         }
+
+        UpdateRdpKeyHook();
 
         if (_active is not SessionView { IsRdp: true, IsConnected: true } || WindowState == WindowState.Minimized)
         {
@@ -5457,6 +5522,8 @@ public partial class MainWindow : Window, ITabDragSink
         // the main one, or the app would never exit.
         _settingsCache?.CloseForm();
         LeaveFullScreen();
+        _rdpKeyHook?.Close();
+        _rdpKeyHook = null;
         RecordTabs();
         LastTabs.Flush();
         JumpListBuilder.FlushPending();
