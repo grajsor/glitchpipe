@@ -244,7 +244,7 @@
                     </Grid.ColumnDefinitions>
                     <TextBlock x:Name="RdpStrip"
                                Grid.ColumnSpan="4"
-                               Margin="-1"
+                               Margin="-1,0,-1,-1"
                                IsHitTestVisible="False"
                                automation:AutomationProperties.AutomationId="RdpStrip" />
                     <TextBlock x:Name="RdpStripTitle"

@@ -643,14 +643,15 @@ public sealed partial class AcceptanceTests
         await app.OpenSavedAsync("modern");
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
         await OpenFilesTabAsync(app);
-        app.Resize(900, 520);
+        double scale = GetDpiForWindow(new IntPtr(app.Window.Current.NativeWindowHandle)) / 96.0;
+        app.Resize(900 * scale, 520 * scale);
         await AppDriver.PauseAsync(ResizeDebounceMs + 100);
 
         Rect window = app.Window.Current.BoundingRectangle;
         Rect local = app.Get("LocalPane").Current.BoundingRectangle;
         Rect remote = app.Get("RemotePane").Current.BoundingRectangle;
         Assert.AreEqual(local.Width, remote.Width, 1, "the panes are equally wide");
-        Assert.AreEqual(8, remote.Left - local.Right, 1, "the panes are 8 apart");
+        Assert.AreEqual(8 * scale, remote.Left - local.Right, 1, "the panes are 8 apart");
 
         void Inside(string id)
         {
@@ -709,11 +710,11 @@ public sealed partial class AcceptanceTests
             .FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "StatusLine"))
             .Cast<AutomationElement>()
             .First(status => !status.Current.IsOffscreen);
-        Assert.IsTrue(console.Height >= 108, $"the command line is at least 108 high: {console}");
+        Assert.IsTrue(console.Height >= 108 * scale, $"the command line is at least 108 high: {console}");
         Assert.IsTrue(console.Top >= copy.Bottom - 1, $"the command line is below the keys: {console} in {copy}");
         Assert.IsTrue(console.Bottom <= statusLine.Current.BoundingRectangle.Top + 1, "the command line is above the status");
-        Assert.AreEqual(local.Left - 6, console.Left, 1, "the command line starts 6 left of the panes");
-        Assert.AreEqual(remote.Right + 6, console.Right, 1, "the command line ends 6 right of the panes");
+        Assert.AreEqual(local.Left - (6 * scale), console.Left, 1, "the command line starts 6 left of the panes");
+        Assert.AreEqual(remote.Right + (6 * scale), console.Right, 1, "the command line ends 6 right of the panes");
 
         string Headings(string id) => string.Join(",", app.Get(id)
             .FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.HeaderItem))
@@ -723,10 +724,10 @@ public sealed partial class AcceptanceTests
             .Select(heading => heading.Current.Name));
         Assert.AreEqual("name,size,changed", Headings("LocalFiles"), "this PC's headings");
         Assert.AreEqual("name,size,permissions,changed", Headings("RemoteFiles"), "the server's headings in the smallest window");
-        app.Resize(1280, 840);
+        app.Resize(1280 * scale, 840 * scale);
         await AppDriver.WaitAsync(() => Headings("RemoteFiles") == "name,size,permissions,owner,group,changed", Short, "the server's headings in a wide window");
         Assert.AreEqual("name,size,changed", Headings("LocalFiles"), "this PC's headings stay");
-        app.Resize(900, 520);
+        app.Resize(900 * scale, 520 * scale);
         await AppDriver.WaitAsync(() => Headings("RemoteFiles") == "name,size,permissions,changed", Short, "owner and group go again");
     }
 
@@ -1429,6 +1430,9 @@ public sealed partial class AcceptanceTests
                     Location = new System.Drawing.Point((int)localRect.Left, (int)localRect.Top),
                     Width = 160,
                     Height = 80,
+                    // No caption: the drag presses the window's centre, and at 150% a
+                    // caption is taller than half of 80 px (gate 678).
+                    FormBorderStyle = Forms.FormBorderStyle.None,
                     ShowInTaskbar = false,
                 };
                 form.Shown += (_, _) =>

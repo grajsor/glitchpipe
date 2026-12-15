@@ -89,9 +89,9 @@ public sealed class LayoutTests
         Assert.IsFalse(app.Window.Current.IsEnabled, "the main window takes no input while the dialog is open");
 
         // The dialog follows the window as it is resized and moved.
-        app.ResizeWhileModal(1000, 600);
+        app.ResizeWhileModal((int)Math.Round(1000 * scale), (int)Math.Round(600 * scale));
         await AppDriver.WaitAsync(
-            () => Math.Abs(app.Window.Current.BoundingRectangle.Width - 1000) <= 2,
+            () => Math.Abs(app.Window.Current.BoundingRectangle.Width - (1000 * scale)) <= 2,
             Short,
             "the main window resized");
         await CenterFollowsAsync(app, dialog, scale);
@@ -705,7 +705,7 @@ public sealed class LayoutTests
         {
             Rect bounds = strip.Current.BoundingRectangle;
             // The strip's arrows sit just right of its pills, inside the segment.
-            Rect around = new(bounds.Left, bounds.Top, bounds.Width + 64, bounds.Height);
+            Rect around = new(bounds.Left, bounds.Top, bounds.Width + (64 * scale), bounds.Height);
             AutomationElement[] pills = [.. strip.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "TabPill")).Cast<AutomationElement>()];
             string report = string.Join(" · ", app.AllStrips().Select(one =>
                 $"{one.Current.Name} {one.Current.BoundingRectangle} pills={one.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "TabPill")).Count}"));

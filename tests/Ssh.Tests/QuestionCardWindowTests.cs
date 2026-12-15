@@ -44,8 +44,29 @@ public sealed partial class AcceptanceTests
         // A person switches to the other app while the desktop connects. Until
         // the notice is up the test leaves shh alone: a UI Automation call lets
         // the app it reaches come to the front, and no person makes one.
-        await RealInput.ClickAsync(otherWindow, IntPtr.Zero);
-        await AppDriver.WaitAsync(() => GetForegroundWindow() == other.Handle, Short, "the other app in front");
+        // On a desktop with other apps open (the build laptop, gate 678) a new
+        // window of a background process can open under them: raise it without
+        // activating it until the click point is its own.
+        Point target = Center(otherWindow);
+        var point = new NativePoint { X = (int)Math.Round(target.X), Y = (int)Math.Round(target.Y) };
+        try
+        {
+            await AppDriver.WaitAsync(
+                () =>
+                {
+                    _ = SetWindowPos(other.Handle, 0 /* HWND_TOP */, 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpNoActivate);
+                    return GetAncestor(WindowFromPoint(point), GaRoot) == other.Handle;
+                },
+                Short,
+                "the other app under the click point");
+            await RealInput.ClickAsync(otherWindow, IntPtr.Zero);
+            await AppDriver.WaitAsync(() => GetForegroundWindow() == other.Handle, Short, "the other app in front");
+        }
+        catch (TimeoutException ex)
+        {
+            throw new AssertFailedException(
+                $"{ex.Message}; at the click point {Describe(GetAncestor(WindowFromPoint(point), GaRoot))}, in front {Describe(GetForegroundWindow())}", ex);
+        }
         await Task.Delay(8000); // negative window: the connection, its notice, and anything that would raise it
         Assert.IsTrue(app.IsShown("ConfirmText"), "the clipboard notice");
         StringAssert.Contains(app.Text("ConfirmText"), "clipboard shared with");
@@ -116,6 +137,40 @@ public sealed partial class AcceptanceTests
 
         return false;
     }
+
+    private const uint SwpNoSize = 0x1;
+    private const uint SwpNoMove = 0x2;
+
+    /// <summary>A window for a failure message: its class and its process.</summary>
+    private static string Describe(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero)
+        {
+            return "no window";
+        }
+
+        var name = new char[256];
+        int length = GetClassName(hwnd, name, name.Length);
+        _ = GetWindowThreadProcessId(hwnd, out uint pid);
+        string process;
+        try
+        {
+            using var owner = System.Diagnostics.Process.GetProcessById((int)pid);
+            process = owner.ProcessName;
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException)
+        {
+            process = $"pid {pid}";
+        }
+
+        return $"0x{hwnd:X} '{new string(name, 0, Math.Max(length, 0))}' of {process}";
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetClassName(IntPtr hwnd, [Out] char[] name, int count);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint process);
 
     [DllImport("user32.dll")]
     private static extern IntPtr GetWindow(IntPtr hwnd, uint command);
