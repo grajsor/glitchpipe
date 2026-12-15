@@ -46,7 +46,25 @@ and [README.md](README.md) is for people using the app.
   The container is also the CI's SSH gateway: the Forgejo runner runs there
   as the unprivileged user `runner` and only drives the build VM (see
   [CI](#ci)); it never touches `/srv/shh`.
-- **The build VM `build-vm`** (`BUILD_VM_HOST`, Windows 11 Enterprise, local
+- **The build laptop** (since 2026-12-15; `BUILD_VM_HOST`, `BUILD_VM_USER`
+  and `BUILD_VM_HOME` in infra.env, the `DEVBOX_WIN_*` machine; 24 threads,
+  64 GB) is the CI's build machine in place of the VM below. It has the same
+  three Interactive tasks, the real-input marker and the `SSH_WINRDP_*` user
+  variables, under its own user and home folder; the runner on the CI box
+  reaches it over the LAN. Its desktop logs on automatically. Needed there:
+  no screensaver, sleep on AC Never, and Windows' "sign in again after
+  you've been away" Never. Its screen may turn off when idle: a gate or focus
+  run wakes it and keeps it and the PC awake while it runs (the first block
+  of `ci\vm-bootstrap.ps1` and `ci\vm-focus.ps1`). Defender stays on, with the
+  repo, NuGet and `.net` temp folders and `dotnet.exe`, `testhost.exe` and
+  `Ssh.App.exe` excluded. The display runs at 150%; tests that measure
+  pixels scale by the window's DPI. Clipboard watchers on it (clipboard
+  history, password managers, screenshot and remote-desktop tools) can hold
+  the clipboard open and fail a copy test now and then. The release tests
+  took 227 s there against 394 s on the VM (focus run 676). To switch back to
+  the VM: the commented `OLD_` lines in infra.env, copied to the CI box, and
+  `install.sh` again.
+- **The old build VM `build-vm`** (kept to switch back; Windows 11 Enterprise, local
   user `test`, logged on automatically to an unlocked console) runs the full
   gate for CI. A UI test needs that console session, so the gate runs from the
   Interactive scheduled task `shh-gate` (`C:\Users\test\gate.ps1`, a copy of
