@@ -1575,16 +1575,17 @@ public sealed partial class AcceptanceTests
 
         // Each group's tabs sit in the title bar over that group, and the bar
         // around them still drags the window (HTCAPTION, 2).
+        double scale = GetDpiForWindow(new IntPtr(app.Window.Current.NativeWindowHandle)) / 96.0;
         Rect cPill = app.GroupPills(1)[0].Current.BoundingRectangle;
-        Assert.IsTrue(Math.Abs(cPill.Left - right.Left) <= 12, $"c's pill starts over its group: pill {cPill}, group {right}");
+        Assert.IsTrue(Math.Abs(cPill.Left - right.Left) <= 12 * scale, $"c's pill starts over its group: pill {cPill}, group {right}");
         Rect bPill = app.GroupPills(0)[^1].Current.BoundingRectangle;
         Rect firstPlus = app.Get("NewTabButton").Current.BoundingRectangle;
         Rect secondPlus = app.Get("GroupNewTabButton").Current.BoundingRectangle;
-        Assert.IsTrue(firstPlus.Left >= bPill.Right && firstPlus.Left - bPill.Right <= 10, $"group 1's + follows its last pill: {bPill} then {firstPlus}");
-        Assert.IsTrue(secondPlus.Left >= cPill.Right && secondPlus.Left - cPill.Right <= 10, $"group 2's + follows its last pill: {cPill} then {secondPlus}");
-        double gapX = firstPlus.Right + 20;
+        Assert.IsTrue(firstPlus.Left >= bPill.Right && firstPlus.Left - bPill.Right <= 10 * scale, $"group 1's + follows its last pill: {bPill} then {firstPlus}");
+        Assert.IsTrue(secondPlus.Left >= cPill.Right && secondPlus.Left - cPill.Right <= 10 * scale, $"group 2's + follows its last pill: {cPill} then {secondPlus}");
+        double gapX = firstPlus.Right + (20 * scale);
         double gapY = bPill.Top + (bPill.Height / 2);
-        Assert.IsTrue(gapX < cPill.Left - 20, $"an empty stretch of the bar after group 1's +: {firstPlus} then {cPill}");
+        Assert.IsTrue(gapX < cPill.Left - (20 * scale), $"an empty stretch of the bar after group 1's +: {firstPlus} then {cPill}");
         Assert.AreEqual(2, app.HitTest(gapX, gapY), $"the empty title bar after group 1's + drags the window ({gapX:0},{gapY:0})");
 
         // Ctrl+Alt+Left gives the other group the keyboard and shows b.
@@ -3356,8 +3357,10 @@ public sealed partial class AcceptanceTests
             await WaitRowAsync(app, "RemoteFiles", "big.txt");
             SelectRow(app, "RemoteFiles", "big.txt");
             await app.KeyAsync(0x72);
-            await AppDriver.WaitAsync(() => app.IsShown("ViewerText"), TimeSpan.FromSeconds(5), "the 40 MB file opens without reading it");
-            Assert.IsTrue(app.Value("ViewerText").StartsWith("xxxx", StringComparison.Ordinal), "the first bytes");
+            await AppDriver.WaitAsync(
+                () => app.IsShown("ViewerText") && app.Value("ViewerText").StartsWith("xxxx", StringComparison.Ordinal),
+                TimeSpan.FromSeconds(5),
+                "the 40 MB file opens without reading it and shows its first bytes");
             await app.KeyAsync(0x23);
             await AppDriver.WaitAsync(() => app.Text("StatusLine").Contains("100 %", StringComparison.Ordinal), TimeSpan.FromSeconds(5), "End of the big file");
             await app.KeyAsync(0x72);
@@ -4770,7 +4773,8 @@ public sealed partial class AcceptanceTests
 
         Rect field = app.Find("PasswordField")!.Current.BoundingRectangle;
         Rect forget = app.Find("ForgetPasswordButton")!.Current.BoundingRectangle;
-        Assert.IsTrue(forget.Right <= field.Right + 0.5, "the button stays in the value column");
+        Rect column = app.Find("PortField")!.Current.BoundingRectangle; // the value column ends at the port field (SectionValueWidth); the password field is narrower
+        Assert.IsTrue(forget.Right <= column.Right + 0.5, $"the button stays in the value column: {forget} in {column}");
         Assert.IsTrue(forget.Top >= field.Bottom, "the button sits below the password field");
 
         app.Invoke("ForgetPasswordButton");
@@ -6390,7 +6394,8 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual(accept.Top, cancel.Top, 0.5, "Accept and Cancel sit on one row");
         Assert.IsTrue(cancel.Left >= accept.Right - 0.5, "Cancel sits after Accept");
         Assert.IsTrue(accept.Right > dialog.Left + (dialog.Width / 2), "the actions sit at the bottom right");
-        Assert.IsTrue(accept.Bottom <= dialog.Bottom && dialog.Bottom - accept.Bottom <= 24, "the actions sit at the bottom");
+        double dialogScale = GetDpiForWindow(new IntPtr(app.Window.Current.NativeWindowHandle)) / 96.0;
+        Assert.IsTrue(accept.Bottom <= dialog.Bottom && dialog.Bottom - accept.Bottom <= 24 * dialogScale, "the actions sit at the bottom");
 
         // Declining writes nothing and ends the tab as the box did.
         app.Invoke("RdpHostKeyCancel");
@@ -11273,7 +11278,10 @@ public sealed partial class AcceptanceTests
         AppDriver app = await StartAsync();
         try
         {
-            app.Resize(900, height);
+            // UI Automation's Resize takes physical pixels; the sizes here are DIPs
+            // (at 150% an unscaled 600 fell under the window's 520 DIP minimum, gate 678).
+            double scale = LayoutTests.Scale(app);
+            app.Resize(900 * scale, height * scale);
             RealInput.BringToForeground(app.MainWindowHandle); // before the drawer opens: losing the front closes it
             await app.ShowDrawerAsync();
             await DrawerStillAsync(app);
@@ -12462,19 +12470,29 @@ public sealed partial class AcceptanceTests
         }
     }
 
-    /// <summary>The app's taskbar button: named after its window, or after the exe.</summary>
+    /// <summary>
+    /// The app's taskbar button, on a taskbar only (any monitor's): named after
+    /// its window, or after the exe or a pinned shortcut that says "ssh". A
+    /// matching button anywhere else belongs to another window, and the click
+    /// lands on whatever covers it (gate 678: the app's own terminal, with two
+    /// explorer processes running).
+    /// </summary>
     private static AutomationElement? TaskbarButton(AppDriver app)
     {
         string title = app.Window.Current.Name;
-        AutomationElement[] buttons =
-        [
-            .. AutomationElement.RootElement.FindAll(
-                TreeScope.Descendants,
-                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button)).Cast<AutomationElement>(),
-        ];
-        return buttons.FirstOrDefault(button => button.Current.Name == title)
-            ?? buttons.FirstOrDefault(button => button.Current.Name.Contains("ssh", StringComparison.OrdinalIgnoreCase) &&
-                button.Current.ProcessId == Process.GetProcessesByName("explorer").FirstOrDefault()?.Id);
+        var buttons = new List<AutomationElement>();
+        foreach (string bar in new[] { "Shell_TrayWnd", "Shell_SecondaryTrayWnd" })
+        {
+            for (IntPtr tray = FindWindowEx(IntPtr.Zero, IntPtr.Zero, bar, null); tray != IntPtr.Zero; tray = FindWindowEx(IntPtr.Zero, tray, bar, null))
+            {
+                buttons.AddRange(AutomationElement.FromHandle(tray).FindAll(
+                    TreeScope.Descendants,
+                    new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button)).Cast<AutomationElement>());
+            }
+        }
+
+        return buttons.FirstOrDefault(button => button.Current.Name == title || button.Current.Name.StartsWith(title + " - ", StringComparison.Ordinal))
+            ?? buttons.FirstOrDefault(button => button.Current.Name.Contains("ssh", StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>
@@ -12484,19 +12502,30 @@ public sealed partial class AcceptanceTests
     /// </summary>
     private static AutomationElement? JumpListItem(string name)
     {
-        IntPtr list = FindWindowEx(IntPtr.Zero, IntPtr.Zero, "Windows.UI.Core.CoreWindow", "Jump List for Ssh.App");
         // A closed list stays as a hidden ("cloaked") window with its old items.
+        // Its title is "Jump List for <name>" in Windows' display language, the
+        // name being the exe's description or a pinned shortcut's: take the
+        // shown list, whatever its title (gate 678).
         const int cloaked = 14;
-        return list == IntPtr.Zero || DwmGetWindowAttribute(list, cloaked, out int hidden, sizeof(int)) != 0 || hidden != 0
-            ? null
-            : AutomationElement.FromHandle(list).FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.NameProperty, name));
+        for (IntPtr list = FindWindowEx(IntPtr.Zero, IntPtr.Zero, "Windows.UI.Core.CoreWindow", null);
+             list != IntPtr.Zero;
+             list = FindWindowEx(IntPtr.Zero, list, "Windows.UI.Core.CoreWindow", null))
+        {
+            if (DwmGetWindowAttribute(list, cloaked, out int hidden, sizeof(int)) == 0 && hidden == 0 &&
+                AutomationElement.FromHandle(list).FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.NameProperty, name)) is { } item)
+            {
+                return item;
+            }
+        }
+
+        return null;
     }
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out int value, int size);
 
     [DllImport("user32.dll", EntryPoint = "FindWindowExW", CharSet = CharSet.Unicode)]
-    private static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string className, string title);
+    private static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string? className, string? title);
 
     /// <summary>A failed handover can leave a second app from the test's exe; end it.</summary>
     private static void EndStrayApps(AppDriver app)

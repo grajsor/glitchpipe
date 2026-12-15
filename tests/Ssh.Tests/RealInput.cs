@@ -195,6 +195,16 @@ internal static class RealInput
         AutomationElement from, Point to, IntPtr expectedForeground, Func<Task>? whileHeld = null, bool shift = false,
         Func<Task>? afterDrop = null)
     {
+        // A drag's press is never a double-click's second press: two drags whose
+        // rows end at the same spot, run within the double-click time (the build
+        // laptop), opened the session instead of dragging it (gate 678).
+        long since = Environment.TickCount64 - _lastLeftPress;
+        uint doubleClick = GetDoubleClickTime();
+        if (since >= 0 && since <= doubleClick)
+        {
+            await Task.Delay((int)(doubleClick - since) + 50).ConfigureAwait(false);
+        }
+
         Check();
         CheckForeground(expectedForeground);
         (int x, int y) = Center(from);
@@ -325,7 +335,17 @@ internal static class RealInput
         Send([Mouse(MouseMoveAbsolute, ax, ay)]);
     }
 
-    private static void Press(uint flag) => Send([Mouse(flag)]);
+    /// <summary>When the last real left press went down (Environment.TickCount64); WPF counts clicks from presses.</summary>
+    private static long _lastLeftPress;
+
+    private static void Press(uint flag)
+    {
+        Send([Mouse(flag)]);
+        if (flag == LeftDown)
+        {
+            _lastLeftPress = Environment.TickCount64;
+        }
+    }
 
     private static void PressKey(int virtualKey, bool down) => Send([Key(virtualKey, 0, down ? 0u : KeyUp)]);
 
@@ -361,6 +381,9 @@ internal static class RealInput
 
     [DllImport("user32.dll")]
     private static extern int GetSystemMetrics(int index);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetDoubleClickTime();
 
     [DllImport("user32.dll")]
     private static extern IntPtr GetForegroundWindow();

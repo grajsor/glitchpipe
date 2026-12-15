@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Threading;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Ssh.App;
@@ -77,6 +78,13 @@ public sealed class LocalFilesTests
     public async Task A_deleted_file_is_in_the_recycle_bin()
     {
         string file = Path.Combine(_directory, "recycled.txt");
+        if (RecycleBinOff(_directory) is { } off)
+        {
+            // A person may turn the bin off for a drive (the build laptop's C:,
+            // gate 678): Windows then deletes outright and there is nothing to find.
+            Assert.Inconclusive($"can't check: {off}");
+        }
+
         File.WriteAllText(file, "bye");
         string? recycled = null;
         try
@@ -189,4 +197,40 @@ public sealed class LocalFilesTests
         int length = Math.Min(chars * 2, bytes.Length - start);
         return length <= 0 ? null : System.Text.Encoding.Unicode.GetString(bytes, start, length).TrimEnd('\0');
     }
+
+    /// <summary>
+    /// Why Windows would delete outright in <paramref name="folder"/>'s drive
+    /// instead of using the Recycle Bin, or null when the bin is on.
+    /// </summary>
+    private static string? RecycleBinOff(string folder)
+    {
+        const string policies = @"Software\Microsoft\Windows\CurrentVersion\Policies\Explorer";
+        foreach (Microsoft.Win32.RegistryKey hive in new[] { Microsoft.Win32.Registry.CurrentUser, Microsoft.Win32.Registry.LocalMachine })
+        {
+            using Microsoft.Win32.RegistryKey? key = hive.OpenSubKey(policies);
+            if (key?.GetValue("NoRecycleFiles") is int policy && policy != 0)
+            {
+                return "the NoRecycleFiles policy turns the Recycle Bin off";
+            }
+        }
+
+        string root = Path.GetPathRoot(Path.GetFullPath(folder))!;
+        var volume = new char[64];
+        if (!GetVolumeNameForVolumeMountPoint(root, volume, volume.Length))
+        {
+            return null;
+        }
+
+        string name = new string(volume).TrimEnd('\0');                            // \\?\Volume{guid}\
+        string guid = name[(name.IndexOf('{'))..].TrimEnd('\\');
+        using Microsoft.Win32.RegistryKey? bin = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(
+            $@"Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket\Volume\{guid}");
+        return bin?.GetValue("NukeOnDelete") is int nuke && nuke != 0
+            ? $"the Recycle Bin is off for {root.TrimEnd('\\')} (\"Don't move files to the Recycle Bin\")"
+            : null;
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetVolumeNameForVolumeMountPoint(string mountPoint, [Out] char[] volumeName, int length);
 }
