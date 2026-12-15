@@ -1,21 +1,21 @@
 #!/usr/bin/env pwsh
-# vm-bootstrap.ps1 - the build VM's C:\Users\test\gate.ps1, run by the
+# vm-bootstrap.ps1 - the build VM's %USERPROFILE%\gate.ps1, run by the
 # Interactive scheduled task shh-gate in the unlocked console session.
 #
-# It reads C:\Users\test\gate-request.json, written by the CI runner:
+# It reads %USERPROFILE%\gate-request.json, written by the CI runner:
 #   { "id": "<run id>", "ref": "<branch, tag or commit>", "version": "<YYMMDD.N or empty>", "mode": "full|build-only|nightly" }
 # checks the ref out, and runs that ref's own ci\vm-gate.ps1. Every line of
 # artifacts\gate.status starts with the id, so a runner never reads an older
 # run's verdict; the last line is "<id> gate done <time> green|failed: <why>".
 #
 # This copy in the repo is the source: after changing it, copy it to
-# C:\Users\test\gate.ps1 on the VM (TOOLING.md "CI").
+# %USERPROFILE%\gate.ps1 on the VM (TOOLING.md "CI").
 $ErrorActionPreference = 'Stop'
-$repo = 'C:\Users\test\repos\shh'
+$repo = (Join-Path $env:USERPROFILE 'repos\shh')
 . (Join-Path $repo 'ci\infra.ps1')
 $fixtureUser = Get-InfraValue 'FIXTURE_USER'
 $fixtureHost = Get-InfraValue 'FIXTURE_HOST'
-$requestPath = 'C:\Users\test\gate-request.json'
+$requestPath = (Join-Path $env:USERPROFILE 'gate-request.json')
 $status = Join-Path $repo 'artifacts\gate.status'
 New-Item -ItemType Directory -Force (Split-Path $status) | Out-Null
 
@@ -33,7 +33,7 @@ try {
     "$id gate started $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')" | Out-File $status -Encoding utf8
 
     # A run started by the CI runner asks for a heartbeat: the runner writes
-    # C:\Users\test\gate-heartbeat.txt on every status poll (every 10 s). A
+    # %USERPROFILE%\gate-heartbeat.txt on every status poll (every 10 s). A
     # cancelled Forgejo job never tells the VM, so with no heartbeat for
     # 30 seconds this task stops its own run: the test processes, then itself.
     # (Every runner call to the VM writes the heartbeat, about every 10 s,
@@ -43,7 +43,7 @@ try {
     # finally: the watchdog releases the container's run lock itself first
     # when its holder line names this process (vetting V12-2).
     if ($request.heartbeat -eq $true) {
-        $heartbeat = 'C:\Users\test\gate-heartbeat.txt'
+        $heartbeat = (Join-Path $env:USERPROFILE 'gate-heartbeat.txt')
         Set-Content -Path $heartbeat -Value (Get-Date -Format o)
         $null = Start-Job -ArgumentList $PID, $heartbeat, $status, $id, $repo, $fixtureUser, $fixtureHost -ScriptBlock {
             param($parent, $beat, $statusFile, $runId, $repoDir, $fixtureUser, $fixtureHost)

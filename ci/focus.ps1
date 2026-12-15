@@ -26,6 +26,9 @@ $ErrorActionPreference = 'Stop'
 $fixtureUser = Get-InfraValue 'FIXTURE_USER'
 $fixtureHost = Get-InfraValue 'FIXTURE_HOST'
 $buildVmUser = Get-InfraValue 'BUILD_VM_USER'
+# The build machine's home folder; C:\Users\test on the old build VM.
+$buildVmHome = (Get-Infra)['BUILD_VM_HOME']
+if (-not $buildVmHome) { $buildVmHome = 'C:\Users\test' }
 $buildVmHost = Get-InfraValue 'BUILD_VM_HOST'
 $repo = Split-Path $PSScriptRoot
 $vm = Join-Path $PSScriptRoot 'vm.ps1'
@@ -52,14 +55,14 @@ if ($Install) {
     $sshArgs = @('-i', $key, '-o', 'IdentitiesOnly=yes', '-o', "UserKnownHostsFile=$known", '-o', 'BatchMode=yes')
     & scp.exe @sshArgs (Join-Path $PSScriptRoot 'vm-focus.ps1') "$fixtureUser@${fixtureHost}:/tmp/shh-focus.ps1"
     if ($LASTEXITCODE -ne 0) { throw "copying vm-focus.ps1 to the container failed ($LASTEXITCODE)" }
-    $vmTarget = "$buildVmUser@${buildVmHost}:C:/Users/test/focus.ps1"
+    $vmTarget = "$buildVmUser@${buildVmHost}:" + ($buildVmHome -replace '\\', '/') + '/focus.ps1'
     & ssh.exe @sshArgs "$fixtureUser@$fixtureHost" "chmod 644 /tmp/shh-focus.ps1; u=`$(stat -c %U /var/lib/forgejo-runner); sudo -u `$u -H scp -q /tmp/shh-focus.ps1 $vmTarget; rc=`$?; rm -f /tmp/shh-focus.ps1; exit `$rc"
     if ($LASTEXITCODE -ne 0) { throw "copying vm-focus.ps1 to the VM failed ($LASTEXITCODE)" }
     Invoke-Vm @"
 if (-not (Get-ScheduledTask -TaskName shh-focus -ErrorAction SilentlyContinue)) {
     `$gate = Get-ScheduledTask -TaskName shh-gate
-    `$action = New-ScheduledTaskAction -Execute `$gate.Actions[0].Execute -Argument '-NoProfile -ExecutionPolicy Bypass -File C:\Users\test\focus.ps1' -WorkingDirectory 'C:\Users\test\repos\shh'
-    `$principal = New-ScheduledTaskPrincipal -UserId test -LogonType Interactive -RunLevel Limited
+    `$action = New-ScheduledTaskAction -Execute `$gate.Actions[0].Execute -Argument '-NoProfile -ExecutionPolicy Bypass -File $buildVmHome\focus.ps1' -WorkingDirectory '$buildVmHome\repos\shh'
+    `$principal = New-ScheduledTaskPrincipal -UserId $buildVmUser -LogonType Interactive -RunLevel Limited
     `$settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 90) -MultipleInstances IgnoreNew
     Register-ScheduledTask -TaskName shh-focus -Action `$action -Principal `$principal -Settings `$settings | Out-Null
 }
@@ -80,10 +83,10 @@ if ($busy -contains 'Running') { throw "the build VM is busy (shh-gate or shh-fo
 
 $id = 'f' + (Get-Date -Format 'yyyyMMddHHmmss')
 $request = ConvertTo-Base64 (@{ id = $id; ref = $Ref; filter = $Filter; catalogue = [bool]$Catalogue; windowsRdp = [bool]$WindowsRdp } | ConvertTo-Json -Compress)
-Invoke-Vm "[IO.File]::WriteAllBytes('C:\Users\test\focus-request.json', [Convert]::FromBase64String('$request')); Start-ScheduledTask -TaskName shh-focus" | Out-Null
+Invoke-Vm "[IO.File]::WriteAllBytes('$buildVmHome\focus-request.json', [Convert]::FromBase64String('$request')); Start-ScheduledTask -TaskName shh-focus" | Out-Null
 Write-Host "focus $id started on the build VM: $Ref, $Filter"
 
-$statusPath = 'C:\Users\test\repos\shh\artifacts\focus.status'
+$statusPath = "$buildVmHome\repos\shh\artifacts\focus.status"
 $deadline = (Get-Date).AddMinutes(50)
 $last = ''
 do {
@@ -95,7 +98,7 @@ if ($last -notmatch "^$id focus done") { throw "no verdict for $id after 50 minu
 
 if (-not $Out) { $Out = Join-Path $repo "artifacts\focus-$id" }
 New-Item -ItemType Directory -Force $Out | Out-Null
-$zip = "C:\Users\test\repos\shh\artifacts\focus-$id.zip"
+$zip = "$buildVmHome\repos\shh\artifacts\focus-$id.zip"
 $bytes = (Invoke-Vm "if (Test-Path '$zip') { [Convert]::ToBase64String([IO.File]::ReadAllBytes('$zip')) }") -join ''
 if ($bytes) {
     $local = Join-Path $Out "focus-$id.zip"

@@ -1,9 +1,9 @@
 #!/usr/bin/env pwsh
-# vm-focus.ps1 - the build VM's C:\Users\test\focus.ps1, run by the Interactive
+# vm-focus.ps1 - the build VM's %USERPROFILE%\focus.ps1, run by the Interactive
 # scheduled task shh-focus in the unlocked console session (like shh-gate).
 # A focused run: only the tests a filter names, never the full gate.
 #
-# It reads C:\Users\test\focus-request.json, written by ci\focus.ps1:
+# It reads %USERPROFILE%\focus-request.json, written by ci\focus.ps1:
 #   { "id": "<run id>", "ref": "<branch or commit>", "filter": "<dotnet test filter>", "catalogue": true|false, "windowsRdp": true|false }
 # checks the ref out and runs .\build.ps1 -Acceptance -Only <filter> against the
 # fixture container. With "catalogue", Catalogue.Screens is added to the filter
@@ -12,13 +12,13 @@
 # artifacts\focus-<id>.zip holds the log, the TRX files and the catalogue.
 #
 # This copy in the repo is the source: after changing it, copy it to
-# C:\Users\test\focus.ps1 on the VM (TOOLING.md "Focused runs on the build VM").
+# %USERPROFILE%\focus.ps1 on the VM (TOOLING.md "Focused runs on the build VM").
 $ErrorActionPreference = 'Stop'
-$repo = 'C:\Users\test\repos\shh'
+$repo = (Join-Path $env:USERPROFILE 'repos\shh')
 . (Join-Path $repo 'ci\infra.ps1')
 $fixtureUser = Get-InfraValue 'FIXTURE_USER'
 $fixtureHost = Get-InfraValue 'FIXTURE_HOST'
-$requestPath = 'C:\Users\test\focus-request.json'
+$requestPath = (Join-Path $env:USERPROFILE 'focus-request.json')
 $status = Join-Path $repo 'artifacts\focus.status'
 New-Item -ItemType Directory -Force (Split-Path $status) | Out-Null
 
@@ -37,7 +37,7 @@ try {
     if ($id -notmatch '^[\w.-]+$') { $id = '-'; throw 'bad request id' }
     "$id focus started $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')" | Out-File $status -Encoding utf8
 
-    # A run started by the CI runner asks for a heartbeat (C:\Users\test\
+    # A run started by the CI runner asks for a heartbeat (%USERPROFILE%\
     # focus-heartbeat.txt, written on every status poll). A cancelled Forgejo
     # job never tells the VM, so with no heartbeat for 30 seconds this task
     # stops its own run: the test processes, then itself. ci\focus.ps1 runs
@@ -48,7 +48,7 @@ try {
     # watchdog releases the container's run lock itself first when its holder
     # line names this process (vetting V12-2).
     if ($request.heartbeat -eq $true) {
-        $heartbeat = 'C:\Users\test\focus-heartbeat.txt'
+        $heartbeat = (Join-Path $env:USERPROFILE 'focus-heartbeat.txt')
         Set-Content -Path $heartbeat -Value (Get-Date -Format o)
         $null = Start-Job -ArgumentList $PID, $heartbeat, $status, $id, $repo, $fixtureUser, $fixtureHost -ScriptBlock {
             param($parent, $beat, $statusFile, $runId, $repoDir, $fixtureUser, $fixtureHost)

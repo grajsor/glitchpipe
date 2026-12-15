@@ -1,9 +1,9 @@
 #!/usr/bin/env pwsh
 # vm-probe.ps1 - focused tests on the build VM, the lean check between full
-# gates. It is the VM's C:\Users\test\probe.ps1, run by the Interactive
+# gates. It is the VM's %USERPROFILE%\probe.ps1, run by the Interactive
 # scheduled task shh-probe in the unlocked console session (UI tests need it).
 #
-# It reads C:\Users\test\probe-request.json:
+# It reads %USERPROFILE%\probe-request.json:
 #   { "runs": [ { "ref": "<branch>", "filter": "<dotnet test --filter>" }, ... ] }
 # and for each run checks out origin/<ref>, builds SSH.NET and the solution,
 # publishes the exe, copies the fixture's out/ from the container (the fixture
@@ -14,12 +14,12 @@
 # Start it from the development machine (TOOLING.md "CI"): write the request,
 # then Start-ScheduledTask shh-probe. A CI run that arrives meanwhile waits
 # for it (at most 20 minutes). This copy in the repo is the source: after
-# changing it, copy it to C:\Users\test\probe.ps1 on the VM.
-Set-Location C:\Users\test\repos\shh
+# changing it, copy it to %USERPROFILE%\probe.ps1 on the VM.
+Set-Location (Join-Path $env:USERPROFILE 'repos\shh')
 . (Join-Path $PWD 'ci\infra.ps1')
 $fixtureUser = Get-InfraValue 'FIXTURE_USER'
 $fixtureHost = Get-InfraValue 'FIXTURE_HOST'
-$requestPath = 'C:\Users\test\probe-request.json'
+$requestPath = (Join-Path $env:USERPROFILE 'probe-request.json')
 $log = 'artifacts\probe.log'
 New-Item -ItemType Directory -Force artifacts | Out-Null
 "probe started $(Get-Date -Format 'HH:mm:ss')" | Out-File $log -Encoding utf8

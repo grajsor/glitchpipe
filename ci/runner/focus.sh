@@ -10,17 +10,22 @@
 #   focus.sh wait      print the log until "<id> focus done"; the whole run has at most WAIT_MINUTES
 #   focus.sh collect   copy the zip back and print the results; fail unless green
 #
-# The VM side is ci/vm-focus.ps1 (C:\Users\test\focus.ps1, task shh-focus),
+# The VM side is ci/vm-focus.ps1 (<home>\focus.ps1, task shh-focus),
 # the same one ci\focus.ps1 starts from the development machine.
 set -eu
 . "$(dirname "$0")/infra.sh"
 
 VM=build-vm
-REPO_DIR='C:\Users\test\repos\shh'
+# The build machine's home folder (BUILD_VM_HOME in infra.env), where its
+# repo, task scripts, requests and heartbeats live.
+VM_HOME='C:\Users\test'
+[ -z "${BUILD_VM_HOME:-}" ] || VM_HOME=$BUILD_VM_HOME
+VM_HOME_FWD=$(printf '%s' "$VM_HOME" | tr '\\' '/')
+REPO_DIR="$VM_HOME\\repos\\shh"
 STATUS="$REPO_DIR\\artifacts\\focus.status"
 LOG="$REPO_DIR\\artifacts\\focus\\focus.log"
 SUMMARY="$REPO_DIR\\artifacts\\focus\\focus-summary.txt"
-HEARTBEAT='C:\Users\test\focus-heartbeat.txt'
+HEARTBEAT="$VM_HOME\\focus-heartbeat.txt"
 TASK=shh-focus
 KIND=focus
 SERVER=https://scm.safehex.se
@@ -110,7 +115,7 @@ start() {
     follow_reset
     touch "$FOLLOW_STATE/beat"
     vmps >/dev/null <<EOF
-@{ id = '$ID'; ref = '$REF'; filter = '$FILTER'; catalogue = \$$cat; windowsRdp = \$$rdp; heartbeat = \$true } | ConvertTo-Json | Set-Content C:\\Users\\test\\focus-request.json
+@{ id = '$ID'; ref = '$REF'; filter = '$FILTER'; catalogue = \$$cat; windowsRdp = \$$rdp; heartbeat = \$true } | ConvertTo-Json | Set-Content '$VM_HOME\\focus-request.json'
 Start-ScheduledTask -TaskName shh-focus
 EOF
     i=0
@@ -136,7 +141,7 @@ stage() { : "${ID:?}"; [ -n "${1:-}" ] || die "stage needs a phase name"; follow
 collect() {
     : "${ID:?}"
     mkdir -p out
-    scp -q "$VM:C:/Users/test/repos/shh/artifacts/focus-$ID.zip" "out/focus-$ID.zip" 2>/dev/null \
+    scp -q "$VM:$VM_HOME_FWD/repos/shh/artifacts/focus-$ID.zip" "out/focus-$ID.zip" 2>/dev/null \
         || echo "no result zip from the VM"
     # The ref's ci/run-summary.ps1 output (folded sections), where it has one;
     # otherwise the result lines, each failure and the phase table from the log.
@@ -163,7 +168,7 @@ EOF
     # Each TRX is trx\<label>\<label>.trx, and the XPath count is 0 for a TRX
     # with no results (@($null).Count would be 1).
     executed=$(vmps <<'EOF' | tr -d '\r' | tail -n1
-$dir = 'C:\Users\test\repos\shh\artifacts\focus\trx'
+$dir = Join-Path $env:USERPROFILE 'repos\shh\artifacts\focus\trx'
 $n = 0
 foreach ($f in @(Get-ChildItem $dir -Filter *.trx -Recurse -ErrorAction SilentlyContinue)) { [xml]$x = Get-Content $f.FullName -Raw; $n += $x.SelectNodes('//*[local-name()="UnitTestResult"]').Count }
 $n

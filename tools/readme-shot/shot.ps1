@@ -1,9 +1,9 @@
 # The README's hero picture (tools/readme-shot, TOOLING.md "The README's pictures"):
 # starts the exe with sessions.json, waits for the five tabs to connect and their
 # login commands to run, and saves the window as hero.png. Run it in the build VM's
-# desktop session (a scheduled task with /it), with this folder at C:\Users\test\shot.
-$dir = 'C:\Users\test\shot'
-. 'C:\Users\test\repos\shh\ci\infra.ps1'
+# desktop session (a scheduled task with /it), with this folder at %USERPROFILE%\shot.
+$dir = (Join-Path $env:USERPROFILE 'shot')
+. (Join-Path $env:USERPROFILE 'repos\shh\ci\infra.ps1')
 $fixtureHost = Get-InfraValue 'FIXTURE_HOST'
 $sessionsPath = "$dir\sessions.json"
 [IO.File]::WriteAllText($sessionsPath, [IO.File]::ReadAllText($sessionsPath).Replace('FIXTURE_HOST', $fixtureHost))
@@ -20,7 +20,7 @@ public static class W { [DllImport("user32.dll")] public static extern bool SetW
  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
  public struct RECT { public int L, T, R, B; } }
 "@
-$p = Start-Process 'C:\Users\test\repos\shh\Ssh.App.exe' -PassThru
+$p = Start-Process (Join-Path $env:USERPROFILE 'repos\shh\Ssh.App.exe') -PassThru
 for ($i = 0; $i -lt 60 -and $p.MainWindowHandle -eq 0; $i++) { Start-Sleep -Milliseconds 500; $p.Refresh() }
 $h = $p.MainWindowHandle
 [void][W]::SetWindowPos($h, [IntPtr]::Zero, 20, 20, 1120, 700, 0x0040)

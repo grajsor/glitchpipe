@@ -30,7 +30,7 @@ $env:SSH_PHASE_STATUS = $status
 $env:SSH_PHASE_ID = $Id
 $env:SSH_TEST_VERBOSE = '1'
 # The last green full gate's phases, beside which the next run's are printed.
-$baseline = 'C:\Users\test\gate-last-green.json'
+$baseline = (Join-Path $env:USERPROFILE 'gate-last-green.json')
 $watch = [System.Diagnostics.Stopwatch]::StartNew()
 $green = $false
 
@@ -43,9 +43,9 @@ if ($Version) { $buildArgs.Version = $Version }
 # checks that itself and builds as usual otherwise. A release never reuses.
 if (-not $Version -and $Mode -ne 'build-only') { $buildArgs.ReuseBuild = $true }
 
-# The foreground logger (C:\Users\test\fg.ps1, if present) records which window
+# The foreground logger (%USERPROFILE%\fg.ps1, if present) records which window
 # had the focus, for a test that lost it.
-$fgScript = 'C:\Users\test\fg.ps1'
+$fgScript = (Join-Path $env:USERPROFILE 'fg.ps1')
 $fg = if (Test-Path $fgScript) { Start-Job -FilePath $fgScript } else { $null }
 try {
     # A VM with VBS running is 3.5 times slower: the run would time out and

@@ -10,15 +10,20 @@
 #   gate.sh publish   copy the exe back and make the release (RELEASE_TOKEN)
 #   gate.sh nightly-done   remember the commit a green nightly ran
 #
-# The VM side is ci/vm-bootstrap.ps1 (C:\Users\test\gate.ps1) and ci/vm-gate.ps1.
+# The VM side is ci/vm-bootstrap.ps1 (<home>\gate.ps1) and ci/vm-gate.ps1.
 set -eu
 . "$(dirname "$0")/infra.sh"
 
 VM=build-vm
-REPO_DIR='C:\Users\test\repos\shh'
+# The build machine's home folder (BUILD_VM_HOME in infra.env), where its
+# repo, task scripts, requests and heartbeats live.
+VM_HOME='C:\Users\test'
+[ -z "${BUILD_VM_HOME:-}" ] || VM_HOME=$BUILD_VM_HOME
+VM_HOME_FWD=$(printf '%s' "$VM_HOME" | tr '\\' '/')
+REPO_DIR="$VM_HOME\\repos\\shh"
 STATUS="$REPO_DIR\\artifacts\\gate.status"
 LOG="$REPO_DIR\\artifacts\\gate.log"
-HEARTBEAT='C:\Users\test\gate-heartbeat.txt'
+HEARTBEAT="$VM_HOME\\gate-heartbeat.txt"
 TASK=shh-gate
 KIND=gate
 SERVER=https://scm.safehex.se
@@ -31,7 +36,7 @@ out() { echo "$1=$2" >> "${GITHUB_OUTPUT:-/dev/stdout}"; }
 die() { echo "::error::$*"; echo "error: $*" >&2; exit 1; }
 
 # Run a PowerShell script (stdin) on the VM. Write scripts with printf or a
-# heredoc, never echo: dash's echo turns the \t in C:\Users\test into a tab.
+# heredoc, never echo: dash's echo turns the \t in C:\Users\test (a VM_HOME) into a tab.
 # PowerShell's progress records and ssh's key-exchange notice go to stderr;
 # they are shown only when the command fails.
 #
@@ -158,7 +163,7 @@ start() {
     follow_reset
     touch "$FOLLOW_STATE/beat"
     vmps >/dev/null <<EOF
-@{ id = '$ID'; ref = '$REF'; version = '${VERSION:-}'; mode = '$MODE'; heartbeat = \$true } | ConvertTo-Json | Set-Content C:\\Users\\test\\gate-request.json
+@{ id = '$ID'; ref = '$REF'; version = '${VERSION:-}'; mode = '$MODE'; heartbeat = \$true } | ConvertTo-Json | Set-Content '$VM_HOME\\gate-request.json'
 Start-ScheduledTask -TaskName shh-gate
 EOF
     i=0
@@ -185,7 +190,7 @@ stage() { : "${ID:?}"; [ -n "${1:-}" ] || die "stage needs a phase name"; follow
 collect() {
     : "${ID:?}"
     mkdir -p out
-    scp -q "$VM:C:/Users/test/repos/shh/artifacts/gate-$ID.zip" "out/gate-$ID.zip" 2>/dev/null \
+    scp -q "$VM:$VM_HOME_FWD/repos/shh/artifacts/gate-$ID.zip" "out/gate-$ID.zip" 2>/dev/null \
         || echo "no result zip from the VM"
     # Folded sections (::group::): results, failures, phases, slowest tests,
     # time per class (ci/run-summary.ps1).
@@ -206,7 +211,7 @@ publish() {
     : "${VERSION:?}" "${RELEASE_TOKEN:?RELEASE_TOKEN is not set}"
     exe="out/Ssh.App-$VERSION.exe"
     mkdir -p out
-    scp -q "$VM:C:/Users/test/repos/shh/artifacts/publish/Ssh.App.exe" "$exe" || die "no exe on the VM"
+    scp -q "$VM:$VM_HOME_FWD/repos/shh/artifacts/publish/Ssh.App.exe" "$exe" || die "no exe on the VM"
     api="$SERVER/api/v1/repos/$REPO"
     auth="Authorization: token $RELEASE_TOKEN"
     code=$(curl -s -o /dev/null -w '%{http_code}' -H "$auth" "$api/tags/$VERSION")
