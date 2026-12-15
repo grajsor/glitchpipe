@@ -147,7 +147,7 @@ public sealed class Screenshots
                 await app.OpenSettingsAsync();
                 await AppDriver.WaitAsync(() => app.IsShown("SettingsCard"), Wait, "Settings");
                 app.Invoke("SettingsPageTerminal");
-                await AppDriver.WaitAsync(() => app.Find("HighlightPreview") is not null, Wait, "the highlight section");
+                await AppDriver.WaitAsync(() => app.Find("HighlightCheck") is not null, Wait, "the highlight section");
                 app.Get("HighlightCheck").SetFocus();               // brings the section into view
                 await Task.Delay(600);
                 Catalogue.CatalogueShot(app, Path.Combine(images, "settings.png"));
