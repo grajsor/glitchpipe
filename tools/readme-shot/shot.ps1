@@ -1,6 +1,6 @@
 # The README's hero picture (tools/readme-shot, TOOLING.md "The README's pictures"):
 # starts the exe with sessions.json, waits for the five tabs to connect and their
-# login commands to run, and saves the window as hero.png. Run it in the build VM's
+# login commands to run, and saves the window as hero.png. Run it in the build machine's
 # desktop session (a scheduled task with /it), with this folder at %USERPROFILE%\shot.
 $dir = (Join-Path $env:USERPROFILE 'shot')
 . (Join-Path $env:USERPROFILE 'repos\shh\ci\infra.ps1')
@@ -18,12 +18,15 @@ using System; using System.Runtime.InteropServices;
 public static class W { [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int cx, int cy, uint f);
  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+ [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr h);
  public struct RECT { public int L, T, R, B; } }
 "@
 $p = Start-Process (Join-Path $env:USERPROFILE 'repos\shh\Ssh.App.exe') -PassThru
 for ($i = 0; $i -lt 60 -and $p.MainWindowHandle -eq 0; $i++) { Start-Sleep -Milliseconds 500; $p.Refresh() }
 $h = $p.MainWindowHandle
-[void][W]::SetWindowPos($h, [IntPtr]::Zero, 20, 20, 1120, 700, 0x0040)
+# 1120 by 700 at 100%: the same layout at any display scale (SetWindowPos takes pixels).
+$scale = [W]::GetDpiForWindow($h) / 96.0
+[void][W]::SetWindowPos($h, [IntPtr]::Zero, 20, 20, [int](1120 * $scale), [int](700 * $scale), 0x0040)
 Start-Sleep -Seconds 32
 [void][W]::SetForegroundWindow($h); Start-Sleep -Seconds 1
 $r = New-Object W+RECT; [void][W]::GetWindowRect($h, [ref]$r)

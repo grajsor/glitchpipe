@@ -1,4 +1,5 @@
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Windows.Automation;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -9,7 +10,9 @@ namespace Ssh.Tests;
 /// The README's screenshots, taken from the real exe against the fixture with
 /// made-up saved sessions (no real hosts): three connected tabs, htop, input
 /// sent to every tab, the drawer, the file tab, the Forwards card, the session
-/// form and Settings. Runs with SSH_SCREENSHOTS=1 (writes documentation/images)
+/// form, Settings' keyword highlighting, highlighted output, a local PowerShell
+/// tab and the update card (a second start that is offered the real latest
+/// release, so it needs scm.safehex.se). Runs with SSH_SCREENSHOTS=1 (writes documentation/images)
 /// or with SSH_CATALOGUE_OUT set (writes there, so a focused run on the build VM
 /// returns them: <c>ci\focus.ps1 -Filter TestCategory=Screenshots -Catalogue</c>).
 /// </summary>
@@ -70,6 +73,16 @@ public sealed class Screenshots
             },
         }));
 
+        // Keyword highlighting on, with a line in each colour.
+        File.WriteAllText(Path.Combine(directory, "settings.json"), JsonSerializer.Serialize(new
+        {
+            highlightKeywords = true,
+            highlightRed = "error failed fatal",
+            highlightYellow = "warning timeout",
+            highlightGreen = "ok passed connected",
+            highlightCyan = @"/\b\d{1,3}(\.\d{1,3}){3}\b/",
+        }));
+
         // A few files on this PC's side of the file tab, at a tidy path. The
         // folder is the test's own: it is made here and removed only if it was.
         string home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonDocuments), "glitchpipe-demo-projects");
@@ -83,96 +96,159 @@ public sealed class Screenshots
 
         try
         {
-            await using AppDriver app = await AppDriver.StartAsync(exe, directory);
-            app.Resize(1280, 760);
-            await AppDriver.WaitAsync(() => app.Pills().Length == 3, Wait, "the three startup tabs");
-            await AppDriver.WaitAsync(
-                () => app.Pills().All(pill => pill.Current.ItemStatus is "on" or "off"),
-                Wait,
-                "the three tabs connected");
+            await using (AppDriver app = await AppDriver.StartAsync(exe, directory))
+            {
+                ResizeScaled(app);
+                await AppDriver.WaitAsync(() => app.Pills().Length == 3, Wait, "the three startup tabs");
+                await AppDriver.WaitAsync(
+                    () => app.Pills().All(pill => pill.Current.ItemStatus is "on" or "off"),
+                    Wait,
+                    "the three tabs connected");
 
-            // Something on every server to look at. The startup tabs connect in
-            // the background: give the right-most one the keyboard with a click,
-            // and wait for its prompt before typing.
-            AppDriver.Click(app.Pills()[2]);
-            await AppDriver.WaitAsync(() => app.Pills()[2].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal), Wait, "build-runner in front");
-            Term term = await app.ActiveTerminalAsync();
-            await term.WaitForAsync("sshtest@");
-            await term.ClickAsync(5, 2);
-            await term.RunAsync("mkdir -p ~/site/assets ~/site/logs ~/site/conf && cd ~/site && printf 'hello' > index.html && printf '#!/bin/sh' > deploy.sh && chmod +x deploy.sh && head -c 4200 /dev/zero > conf/nginx.conf && head -c 2300000 /dev/zero > logs/access.log && head -c 840000 /dev/zero > assets/app.js && printf '# site' > README.md && cd ~ && clear");
+                // Something on every server to look at. The startup tabs connect in
+                // the background: give the right-most one the keyboard with a click,
+                // and wait for its prompt before typing.
+                AppDriver.Click(app.Pills()[2]);
+                await AppDriver.WaitAsync(() => app.Pills()[2].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal), Wait, "build-runner in front");
+                Term term = await app.ActiveTerminalAsync();
+                await term.WaitForAsync("sshtest@");
+                await term.ClickAsync(5, 2);
+                await term.RunAsync("mkdir -p ~/site/assets ~/site/logs ~/site/conf && cd ~/site && printf 'hello' > index.html && printf '#!/bin/sh' > deploy.sh && chmod +x deploy.sh && head -c 4200 /dev/zero > conf/nginx.conf && head -c 2300000 /dev/zero > logs/access.log && head -c 840000 /dev/zero > assets/app.js && printf '# site' > README.md && cd ~ && clear");
 
-            // 1. The hero: three tabs, htop in the active one.
-            await term.RunAsync("htop -u sshtest");
-            await term.WaitForAsync("Tasks");
-            await Task.Delay(2500);
-            Catalogue.CatalogueShot(app, Path.Combine(images, "hero.png"));
+                // 1. The hero: three tabs, htop in the active one.
+                await term.RunAsync("htop -u sshtest");
+                await term.WaitForAsync("Tasks");
+                await Task.Delay(2500);
+                Catalogue.CatalogueShot(app, Path.Combine(images, "hero.png"));
 
-            await term.TypeAsync("q");
-            await term.RunAsync("clear");
+                await term.TypeAsync("q");
+                await term.RunAsync("clear");
 
-            // The drawer over a still screen (htop redraws under a capture).
-            await term.RunAsync("ls -l --color=always ~/site ~/site/*/");
-            await term.WaitForAsync("access.log");
-            await app.ShowDrawerAsync();
-            await Task.Delay(600);
-            Catalogue.CatalogueShot(app, Path.Combine(images, "drawer.png"));
-            await app.HideDrawerAsync();
-            await term.RunAsync("clear");
+                // The drawer over a still screen (htop redraws under a capture).
+                await term.RunAsync("ls -l --color=always ~/site ~/site/*/");
+                await term.WaitForAsync("access.log");
+                await app.ShowDrawerAsync();
+                await Task.Delay(600);
+                Catalogue.CatalogueShot(app, Path.Combine(images, "drawer.png"));
+                await app.HideDrawerAsync();
+                await term.RunAsync("clear");
 
-            // 2. Input sent to every tab: the pills' marks and the status line.
-            await MenuAsync(app, "Send Input to All Tabs");
-            await AppDriver.WaitAsync(() => app.Text("StatusLine").Contains("input to 3 tabs", StringComparison.Ordinal), Wait, "input to 3 tabs");
-            await term.RunAsync("uname -srm && uptime && df -h / | tail -1");
-            await term.WaitForAsync("load average");
-            await Task.Delay(500);
-            Catalogue.CatalogueShot(app, Path.Combine(images, "send-to-all.png"));
-            await MenuAsync(app, "Send Input to All Tabs");
-            await AppDriver.WaitAsync(() => !app.Text("StatusLine").Contains("input to", StringComparison.Ordinal), Wait, "sending off");
+                // 2. Input sent to every tab: the pills' marks and the status line.
+                await MenuAsync(app, "Send Input to All Tabs");
+                await AppDriver.WaitAsync(() => app.Text("StatusLine").Contains("input to 3 tabs", StringComparison.Ordinal), Wait, "input to 3 tabs");
+                await term.RunAsync("uname -srm && uptime && df -h / | tail -1");
+                await term.WaitForAsync("load average");
+                await Task.Delay(500);
+                Catalogue.CatalogueShot(app, Path.Combine(images, "send-to-all.png"));
+                await MenuAsync(app, "Send Input to All Tabs");
+                await AppDriver.WaitAsync(() => !app.Text("StatusLine").Contains("input to", StringComparison.Ordinal), Wait, "sending off");
 
-            // 4. The Settings dialog over the terminal, Appearance with the colour swatches.
-            await app.OpenSettingsAsync();
-            await AppDriver.WaitAsync(() => app.IsShown("SettingsCard"), Wait, "Settings");
-            app.Invoke("SettingsPageAppearance");
-            await Task.Delay(400);
-            Catalogue.CatalogueShot(app, Path.Combine(images, "settings.png"));
-            await app.EscapeAsync();
-            await AppDriver.WaitAsync(() => !app.IsShown("SettingsCard"), Wait, "Settings closed");
+                // 4. The Settings dialog over the terminal: Terminal, at keyword highlighting.
+                await app.OpenSettingsAsync();
+                await AppDriver.WaitAsync(() => app.IsShown("SettingsCard"), Wait, "Settings");
+                app.Invoke("SettingsPageTerminal");
+                await AppDriver.WaitAsync(() => app.Find("HighlightPreview") is not null, Wait, "the highlight section");
+                app.Get("HighlightCheck").SetFocus();               // brings the section into view
+                await Task.Delay(600);
+                Catalogue.CatalogueShot(app, Path.Combine(images, "settings.png"));
+                await app.EscapeAsync();
+                await AppDriver.WaitAsync(() => !app.IsShown("SettingsCard"), Wait, "Settings closed");
 
-            // 5. The session form for a saved session.
-            await app.EditSavedAsync("nas");
-            await AppDriver.WaitAsync(() => app.Value("UserField") == "admin", Wait, "the form");
-            await Task.Delay(400);
-            Catalogue.CatalogueShot(app, Path.Combine(images, "dialog.png"));
-            await app.EscapeAsync();
-            await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Wait, "the form closed");
+                // 5. The session form for a saved session.
+                await app.EditSavedAsync("nas");
+                await AppDriver.WaitAsync(() => app.Value("UserField") == "admin", Wait, "the form");
+                await Task.Delay(400);
+                Catalogue.CatalogueShot(app, Path.Combine(images, "dialog.png"));
+                await app.EscapeAsync();
+                await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Wait, "the form closed");
 
-            // 6. The Forwards card on web-01, the first tab.
-            AppDriver.Click(app.Pills()[0]);
-            await AppDriver.WaitAsync(() => app.Pills()[0].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal), Wait, "web-01 in front");
-            await MenuAsync(app, "Forwards…");
-            await AppDriver.WaitAsync(() => app.IsShown("ForwardsCard"), Wait, "the Forwards card");
-            await Task.Delay(600);
-            Catalogue.CatalogueShot(app, Path.Combine(images, "forwards.png"));
-            await app.EscapeAsync();
-            await AppDriver.WaitAsync(() => !app.IsShown("ForwardsCard"), Wait, "the card closed");
+                // 6. The Forwards card on web-01, the first tab.
+                AppDriver.Click(app.Pills()[0]);
+                await AppDriver.WaitAsync(() => app.Pills()[0].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal), Wait, "web-01 in front");
+                await MenuAsync(app, "Forwards…");
+                await AppDriver.WaitAsync(() => app.IsShown("ForwardsCard"), Wait, "the Forwards card");
+                await Task.Delay(600);
+                Catalogue.CatalogueShot(app, Path.Combine(images, "forwards.png"));
+                await app.EscapeAsync();
+                await AppDriver.WaitAsync(() => !app.IsShown("ForwardsCard"), Wait, "the card closed");
 
-            // 7. The file tab on build-runner, the third.
-            AppDriver.Click(app.Pills()[2]);
-            await AppDriver.WaitAsync(() => app.Pills()[2].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal), Wait, "build-runner in front");
-            await MenuAsync(app, "Files (SFTP)");
-            await AppDriver.WaitAsync(() => app.Pills().Length == 4, Wait, "the file tab");
-            await AppDriver.WaitAsync(() => app.Find("RemoteFiles") is not null && app.Find("LocalFiles") is not null, Wait, "both panes");
-            app.SetValue("LocalPath", home);
-            app.Get("LocalPath").SetFocus();
-            await app.KeyAsync(0x0D);
-            await AppDriver.WaitAsync(() => app.Value("LocalPath") == home, Wait, "the local demo folder");
-            app.SetValue("RemotePath", "/home/sshtest/site");
-            app.Get("RemotePath").SetFocus();
-            await app.KeyAsync(0x0D);
-            await AppDriver.WaitAsync(() => app.Value("RemotePath") == "/home/sshtest/site", Wait, "the server's site folder");
-            app.Get("RemoteFiles").SetFocus();
-            await Task.Delay(1500);
-            Catalogue.CatalogueShot(app, Path.Combine(images, "files.png"));
+                // 7. The file tab on build-runner, the third.
+                AppDriver.Click(app.Pills()[2]);
+                await AppDriver.WaitAsync(() => app.Pills()[2].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal), Wait, "build-runner in front");
+                await MenuAsync(app, "Files (SFTP)");
+                await AppDriver.WaitAsync(() => app.Pills().Length == 4, Wait, "the file tab");
+                await AppDriver.WaitAsync(() => app.Find("RemoteFiles") is not null && app.Find("LocalFiles") is not null, Wait, "both panes");
+                app.SetValue("LocalPath", home);
+                app.Get("LocalPath").SetFocus();
+                await app.KeyAsync(0x0D);
+                await AppDriver.WaitAsync(() => app.Value("LocalPath") == home, Wait, "the local demo folder");
+                app.SetValue("RemotePath", "/home/sshtest/site");
+                app.Get("RemotePath").SetFocus();
+                await app.KeyAsync(0x0D);
+                await AppDriver.WaitAsync(() => app.Value("RemotePath") == "/home/sshtest/site", Wait, "the server's site folder");
+                app.Get("RemoteFiles").SetFocus();
+                await Task.Delay(1500);
+                Catalogue.CatalogueShot(app, Path.Combine(images, "files.png"));
+
+                // 8. Highlighted output: a made-up service log on db-primary, the second tab.
+                AppDriver.Click(app.Pills()[1]);
+                await AppDriver.WaitAsync(() => app.Pills()[1].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal), Wait, "db-primary in front");
+                Term db = await app.ActiveTerminalAsync();
+                await db.WaitForAsync("sshtest@");
+                await db.RunAsync("clear; printf '%s\\n' "
+                    + "'22:41:02 replica 10.0.4.17 connected, lag 0.2 s' "
+                    + "'22:41:05 checkpoint passed in 1.8 s' "
+                    + "'22:41:09 warning: /var/lib/pg at 91% full' "
+                    + "'22:41:12 backup to 10.0.9.3 failed: timeout after 30 s' "
+                    + "'22:41:12 retrying backup in 60 s' "
+                    + "'22:42:12 backup to 10.0.9.3 ok, 4.2 GB' "
+                    + "'22:43:30 error: deadlock detected on orders, rolled back' "
+                    + "'22:43:31 vacuum orders ok'");
+                await db.WaitForAsync("vacuum orders ok");
+                await Task.Delay(700);
+                Catalogue.CatalogueShot(app, Path.Combine(images, "highlight.png"));
+
+                // 9. A local PowerShell tab from the drawer's launch card, without a
+                // profile and in the demo folder, so no user name shows.
+                await app.DrawerLocalMenuAsync("Edit…");
+                await AppDriver.WaitAsync(() => app.IsShown("LocalProgramField"), Wait, "the local program's box");
+                app.SetValue("LocalProgramField", "pwsh.exe -NoLogo -NoProfile");
+                app.Invoke("LocalProgramSave");
+                await AppDriver.WaitAsync(() => app.Find("LocalProgramDialog") is null, Wait, "the box closed");
+                await app.ShowDrawerAsync();
+                app.Invoke("DrawerLaunch");
+                await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("running · pwsh", StringComparison.Ordinal), Wait, "pwsh runs");
+                Term local = await app.ActiveTerminalAsync();
+                await local.WaitForAsync("PS ");
+                await local.RunAsync($"Set-Location '{home}'; Clear-Host");
+                await local.RunAsync("Get-ChildItem | Format-Table Mode, LastWriteTime, Length, Name -AutoSize; $PSVersionTable.PSVersion");
+                await local.WaitForAsync("Major");
+                await Task.Delay(700);
+                Catalogue.CatalogueShot(app, Path.Combine(images, "local.png"));
+            }
+
+            // 10. The update card: a second start that says it is 261215.1, so
+            // the release server's latest signed release is offered.
+            var updateEnv = new Dictionary<string, string>
+            {
+                ["SSH_UPDATE_URL"] = "https://scm.safehex.se/api/v1/repos/bmr/shh",
+                ["SSH_UPDATE_VERSION"] = "261215.1",
+                ["SSH_UPDATE_DELAY_MS"] = "500",
+            };
+            await using (AppDriver again = await AppDriver.StartAsync(exe, directory, updateEnv))
+            {
+                ResizeScaled(again);
+                await AppDriver.WaitAsync(() => again.IsShown("UpdatePill"), TimeSpan.FromSeconds(90), "the update pill (downloads the release)");
+                await AppDriver.WaitAsync(
+                    () => again.Pills().Length >= 3 && again.Pills().Take(3).All(pill => pill.Current.ItemStatus is "on" or "off"),
+                    Wait,
+                    "the startup tabs connected again");
+                AppDriver.Click(again.Get("UpdatePill"));
+                await AppDriver.WaitAsync(() => again.IsShown("UpdateCard"), Wait, "the update card");
+                await Task.Delay(600);
+                Catalogue.CatalogueShot(again, Path.Combine(images, "update.png"));
+                await again.EscapeAsync();
+            }
         }
         finally
         {
@@ -183,6 +259,19 @@ public sealed class Screenshots
             }
         }
     }
+
+    /// <summary>
+    /// 1280 by 760 at 100%, the same layout at any display scale (the build
+    /// laptop runs at 150%): SetWindowPos takes physical pixels.
+    /// </summary>
+    private static void ResizeScaled(AppDriver app)
+    {
+        double scale = GetDpiForWindow(new IntPtr(app.Window.Current.NativeWindowHandle)) / 96.0;
+        app.ResizeWhileModal((int)Math.Round(1280 * scale), (int)Math.Round(760 * scale));
+    }
+
+    [DllImport("user32.dll")]
+    private static extern uint GetDpiForWindow(IntPtr hwnd);
 
     /// <summary>Opens the window's tab menu for the active tab and clicks <paramref name="item"/>.</summary>
     private static async Task MenuAsync(AppDriver app, string item)
