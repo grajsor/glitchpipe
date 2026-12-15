@@ -4264,7 +4264,9 @@ public sealed partial class AcceptanceTests
             Assert.AreEqual(1000 * scale, bounds.Width, 2, "the saved width");
             Assert.AreEqual(600 * scale, bounds.Height, 2, "the saved height");
 
-            app.Resize(1100, 650);
+            // Physical pixels: UI Automation's Resize takes them too, and at
+            // 150% an unscaled 1100 is below the window's minimum width.
+            app.ResizeWhileModal((int)Math.Round(1100 * scale), (int)Math.Round(650 * scale));
             await AppDriver.WaitAsync(
                 () => Math.Abs(app.Window.Current.BoundingRectangle.Width - (1100 * scale)) <= 2,
                 Short,
@@ -6261,7 +6263,8 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual(connect.Top, cancel.Top, 0.5, "Connect and Cancel sit on one row");
         Assert.IsTrue(cancel.Left >= connect.Right - 0.5, "Cancel sits after Connect");
         Assert.IsTrue(connect.Right > dialog.Left + (dialog.Width / 2), "the actions sit at the bottom right");
-        Assert.IsTrue(connect.Bottom <= dialog.Bottom && dialog.Bottom - connect.Bottom <= 24, "the actions sit at the bottom");
+        double dialogScale = GetDpiForWindow(new IntPtr(app.Window.Current.NativeWindowHandle)) / 96.0;
+        Assert.IsTrue(connect.Bottom <= dialog.Bottom && dialog.Bottom - connect.Bottom <= 24 * dialogScale, "the actions sit at the bottom");
 
         Toggle(app, "RdpLoginSave");
         app.SetValue("RdpLoginPassword", Password);
