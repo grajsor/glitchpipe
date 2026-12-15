@@ -14,6 +14,24 @@
 # This copy in the repo is the source: after changing it, copy it to
 # %USERPROFILE%\focus.ps1 on the VM (TOOLING.md "Focused runs on the build VM").
 $ErrorActionPreference = 'Stop'
+# Keep the screen on and the PC awake for this run, and wake a screen that
+# turned off while idle: Windows ends the request when this process exits, so
+# the screen may still turn off between runs (the build laptop, 2026-12-15).
+# A sleeping PC never gets this far: its sleep on AC must stay Never.
+try {
+    Add-Type -Namespace GlitchPipeCi -Name Power -MemberDefinition @'
+[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint flags);
+[DllImport("user32.dll")] public static extern void mouse_event(uint flags, int dx, int dy, uint data, System.UIntPtr extra);
+'@
+    # ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED
+    $null = [GlitchPipeCi.Power]::SetThreadExecutionState([uint32]'0x80000003')
+    # A one-pixel move there and back wakes the screen like touching the mouse.
+    [GlitchPipeCi.Power]::mouse_event(1, 1, 0, 0, [UIntPtr]::Zero)
+    [GlitchPipeCi.Power]::mouse_event(1, -1, 0, 0, [UIntPtr]::Zero)
+}
+catch {
+    # Waking is a help, not a requirement: a run on a screen that stayed on goes on.
+}
 $repo = (Join-Path $env:USERPROFILE 'repos\shh')
 . (Join-Path $repo 'ci\infra.ps1')
 $fixtureUser = Get-InfraValue 'FIXTURE_USER'
