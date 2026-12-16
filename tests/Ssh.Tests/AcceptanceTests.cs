@@ -1810,6 +1810,7 @@ public sealed partial class AcceptanceTests
             string.Join(',', app.GroupPills(1).Select(pill => pill.Current.Name)),
             "the other tabs stay in their group, in order");
     }
+
     /// <summary>
     /// An RDP tab that ends in a group without the keyboard leaves the keyboard
     /// where it is (D17: its Reconnect took it); its Reconnect gets the keyboard
@@ -15596,6 +15597,38 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the password connects");
         Assert.AreEqual(1, app.SshConnects(2222), "one connection for the key and its password");
     }
+    /// <summary>
+    /// New key… opens again after Settings was closed with its × over the new
+    /// key box (D24 review: the box's field stayed set and New key… did nothing
+    /// until the app restarted; Settings' window and page are kept between opens).
+    /// </summary>
+    [TestMethod]
+    public async Task New_key_opens_again_after_settings_closed_over_it()
+    {
+        using var agent = new TestAgent(new Renci.SshNet.PrivateKeyFile(Out("client_ed25519")));
+        string keyDirectory = Path.Combine(_directory, "new-key-dir");
+        _ = Directory.CreateDirectory(keyDirectory);
+        await using AppDriver app = await StartAsync(new Dictionary<string, string>
+        {
+            ["SSH_AUTH_SOCK"] = agent.PipePath,
+            ["SSH_KEY_DIR"] = keyDirectory,
+        });
+        var close = new PropertyCondition(AutomationElement.AutomationIdProperty, "CloseButton");
+        for (int round = 1; round <= 2; round++)
+        {
+            await app.OpenSettingsAsync();
+            app.Invoke("SettingsPageConnections");
+            await AppDriver.WaitAsync(() => app.IsShown("AgentKeyField"), Short, "the agent keys card");
+            app.SelectCombo("AgentKeyField", "New key…");
+            await AppDriver.WaitAsync(
+                () => app.IsShown("NewKeyName"),
+                Short,
+                round == 1 ? "the new key box" : "the new key box opens again after Settings was closed over it");
+            AppDriver.Click(app.Get("SettingsDialog").FindFirst(TreeScope.Descendants, close));
+            await AppDriver.WaitAsync(() => app.Find("SettingsCard") is null, Short, "Settings closed with its ×");
+        }
+    }
+
     [TestMethod]
     public async Task Connect_form_key_field_lists_default_and_keys()
     {
@@ -15621,6 +15654,7 @@ public sealed partial class AcceptanceTests
         app.SetValue("NewKeyAgain", "two");
         app.Invoke("NewKeyMake");
         await AppDriver.WaitAsync(() => app.Text("NewKeyMessage") == "the passphrases differ", Short, "two passphrases that differ");
+        app.SetValue("NewKeyPassphrase", "one"); // every Make key empties both boxes (D24)
         app.SetValue("NewKeyAgain", "one");
         app.Invoke("NewKeyMake");
         await AppDriver.WaitAsync(() => app.IsShown("KeyPathField") && !app.IsShown("NewKeyName"), Short, "back on the form");

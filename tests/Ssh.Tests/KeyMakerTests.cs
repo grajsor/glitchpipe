@@ -103,6 +103,17 @@ public sealed class KeyMakerTests
             Assert.IsFalse(File.Exists(path + ".pub"), "no .pub after an abandoned make");
             Assert.IsTrue(await KeyMaker.WriteAsync(path, null, "me@pc", () => true), "a wanted make says so");
             Assert.IsTrue(File.Exists(path) && File.Exists(path + ".pub"), "a wanted key and its .pub stay");
+
+            string failed = Path.Combine(folder, "sub", "id_failed");
+            Assert.ThrowsExactly<IOException>(
+                () => KeyMaker.Write(failed, null, "me@pc", (stream, bytes) =>
+                {
+                    stream.Write(bytes.AsSpan(0, 10));
+                    throw new IOException("disk full");
+                }),
+                "a failed write says so");
+            Assert.IsFalse(File.Exists(failed), "no partial key file after a failed write");
+            Assert.IsFalse(File.Exists(failed + ".pub"), "no .pub after a failed write");
         }
         finally
         {

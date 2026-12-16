@@ -65,38 +65,55 @@ public static class KeyMaker
     /// file readable by the Windows user alone, neither file written over
     /// (<see cref="IOException"/> when one exists). Returns the public line.
     /// </summary>
-    public static string Write(string path, string? passphrase, string comment)
+    public static string Write(string path, string? passphrase, string comment) =>
+        Write(path, passphrase, comment, static (stream, bytes) => stream.Write(bytes));
+
+    /// <summary><see cref="Write(string, string?, string)"/> with the key file's write given: a test makes it fail.</summary>
+    internal static string Write(string path, string? passphrase, string comment, Action<FileStream, byte[]> writePrivate)
     {
         ArgumentNullException.ThrowIfNull(path);
         ArgumentNullException.ThrowIfNull(comment);
+        ArgumentNullException.ThrowIfNull(writePrivate);
         if (File.Exists(path) || File.Exists(path + ".pub"))
         {
             throw new IOException($"{Path.GetFileName(path)} exists");
         }
 
         (byte[] privateFile, string publicLine) = Make(passphrase, comment);
+        bool keyMade = false;
+        bool pubMade = false;
         try
         {
-            var info = new FileInfo(path);
-            using FileStream stream = info.Create(FileMode.CreateNew, FileSystemRights.FullControl, FileShare.None, 1, FileOptions.None, OwnerOnly());
-            stream.Write(privateFile);
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(privateFile);
-        }
+            using (FileStream stream = new FileInfo(path).Create(FileMode.CreateNew, FileSystemRights.FullControl, FileShare.None, 1, FileOptions.None, OwnerOnly()))
+            {
+                keyMade = true;
+                writePrivate(stream, privateFile);
+            }
 
-        try
-        {
             using var pub = new FileStream(path + ".pub", FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            pubMade = true;
             using var writer = new StreamWriter(pub, new UTF8Encoding(false));
             writer.Write(publicLine + "\n");
         }
         catch
         {
-            // A key without its .pub is not left behind.
-            File.Delete(path);
+            // Neither a partial key nor a key without its .pub is left behind;
+            // CreateNew made both files ours.
+            if (pubMade)
+            {
+                File.Delete(path + ".pub");
+            }
+
+            if (keyMade)
+            {
+                File.Delete(path);
+            }
+
             throw;
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(privateFile);
         }
 
         return publicLine;
@@ -122,8 +139,22 @@ public static class KeyMaker
             return true;
         }
 
-        File.Delete(path);
-        File.Delete(path + ".pub");
+        try
+        {
+            try
+            {
+                File.Delete(path);
+            }
+            finally
+            {
+                File.Delete(path + ".pub");
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new IOException($"{Path.GetFileName(path)} was made after Cancel and could not be deleted: {ex.Message}", ex);
+        }
+
         return false;
     }
 

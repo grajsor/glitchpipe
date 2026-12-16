@@ -103,12 +103,24 @@ public sealed class RdpKeyRoutingTests
                 hook.Stop("test");
                 Assert.AreEqual(1, locks, "one lock for one Win+L");
                 Assert.AreEqual(released, string.Join(", ", sent), "no stray release, not even when the hook stops");
+
+                // The hook stops (the lock takes the front) before the queued releases run.
+                sent.Clear();
+                hook.StartWithoutHook();
+                Assert.IsTrue(Press(VkLWin, down: true), "Win goes remote again");
+                (ushort lScan, bool lExtended) = RdpKeyRouting.ScanAndExtended(VkL);
+                Assert.IsTrue(hook.ProcessKey(VkL, down: true, lScan, lExtended), "Win+L again");
+                hook.Stop("left the front");
+                window.Dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+                Assert.AreEqual(released, string.Join(", ", sent), "the hook stopped right after Win+L: the remote still gets the Ctrl press and the Win release");
+                Assert.AreEqual(2, locks, "and this PC still locks");
             }
             catch (Exception ex)
             {
                 failure = ex;
             }
         });
+        thread.IsBackground = true;
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
         Assert.IsTrue(thread.Join(TimeSpan.FromSeconds(10)), "the hook thread finished");

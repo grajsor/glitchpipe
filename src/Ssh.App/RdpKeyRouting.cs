@@ -443,23 +443,35 @@ internal sealed class RdpKeyHook
             // swallowed here until released; keys that reached the remote through
             // the control keep passing, or their releases never get there.
             int[] sentRemote = [.. _heldOrder.Where(held => _held[held].Remote)];
+            List<(ushort ScanCode, bool Extended, bool Up, string Name)> releases = [];
             if (sentRemote.Any(RdpKeyRouting.IsWin))
             {
                 (ushort ctrlScan, bool ctrlExtended) = RdpKeyRouting.ScanAndExtended(0xA2);
-                QueueSend(ctrlScan, ctrlExtended, up: false, "Ctrl");
-                QueueSend(ctrlScan, ctrlExtended, up: true, "Ctrl");
+                releases.Add((ctrlScan, ctrlExtended, false, "Ctrl"));
+                releases.Add((ctrlScan, ctrlExtended, true, "Ctrl"));
             }
 
             foreach (int heldVk in sentRemote.Reverse())
             {
                 HeldKey key = _held[heldVk];
-                QueueSend(key.ScanCode, key.Extended, up: true, RdpKeyRouting.Name(heldVk));
+                releases.Add((key.ScanCode, key.Extended, true, RdpKeyRouting.Name(heldVk)));
                 _held[heldVk] = key with { Remote = false, ReachedRemote = false, Own = true };
             }
 
             _held[vk] = new HeldKey(scanCode, extended, Remote: false, ReachedRemote: false, Own: true);
             _heldOrder.Add(vk);
-            _ = _window.Dispatcher.BeginInvoke(DispatcherPriority.Input, _lockHere);
+
+            // One operation, not gated on _active as QueueSend is: a Stop before it
+            // runs (the lock taking the front) must not leave Win held remotely.
+            _ = _window.Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+            {
+                foreach ((ushort releaseScan, bool releaseExtended, bool up, string name) in releases)
+                {
+                    SendNow(releaseScan, releaseExtended, up, name);
+                }
+
+                _lockHere();
+            });
             return true;
         }
 

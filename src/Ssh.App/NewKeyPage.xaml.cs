@@ -11,6 +11,10 @@ namespace Ssh.App;
 /// </summary>
 public partial class NewKeyPage : UserControl
 {
+    // A make whose box went away before it failed (a key that could not be
+    // deleted after Cancel) is said in the next new key box.
+    private static string? _unseenFailure;
+
     private bool _making;
 
     public NewKeyPage()
@@ -21,6 +25,11 @@ public partial class NewKeyPage : UserControl
         {
             NameField.Focus();
             NameField.SelectAll();
+            if (_unseenFailure is { } failure)
+            {
+                _unseenFailure = null;
+                Show(failure, NameField);
+            }
         };
     }
 
@@ -32,6 +41,11 @@ public partial class NewKeyPage : UserControl
 
     private async void Make_Click(object sender, RoutedEventArgs e)
     {
+        // Both boxes are emptied by every Make key, whatever it ends in.
+        string first = PassphraseField.Password;
+        string again = AgainField.Password;
+        PassphraseField.Clear();
+        AgainField.Clear();
         if (_making)
         {
             return;
@@ -44,9 +58,9 @@ public partial class NewKeyPage : UserControl
             return;
         }
 
-        if (!string.Equals(PassphraseField.Password, AgainField.Password, StringComparison.Ordinal))
+        if (!string.Equals(first, again, StringComparison.Ordinal))
         {
-            Show("the passphrases differ", AgainField);
+            Show("the passphrases differ", PassphraseField);
             return;
         }
 
@@ -54,7 +68,7 @@ public partial class NewKeyPage : UserControl
         // and the close, so it says whether anyone still wants this key.
         ModalDialog? host = Window.GetWindow(this) as ModalDialog;
         string path = Path.Combine(Session.KeyDirectory, name);
-        string? passphrase = PassphraseField.Password.Length > 0 ? PassphraseField.Password : null;
+        string? passphrase = first.Length > 0 ? first : null;
         _making = true;
         MakeButton.IsEnabled = false;
         bool made = false;
@@ -68,13 +82,15 @@ public partial class NewKeyPage : UserControl
             {
                 Show(ex.Message, NameField);
             }
+            else
+            {
+                _unseenFailure = ex.Message;
+            }
         }
         finally
         {
             _making = false;
             MakeButton.IsEnabled = true;
-            PassphraseField.Clear();
-            AgainField.Clear();
         }
 
         if (made)

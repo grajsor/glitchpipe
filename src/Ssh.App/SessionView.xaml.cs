@@ -3193,7 +3193,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// </summary>
     private void OpenNewKey()
     {
-        if (_dialog is not { } dialog || _newKeyPage is not null)
+        if (_dialog is not { } dialog || dialog.Page is NewKeyPage)
         {
             return;
         }
