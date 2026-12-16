@@ -8438,7 +8438,11 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Text("StatusLine").Contains(" · logging", StringComparison.Ordinal), Short, "logging on before logoff");
         await page.RunAsync("echo bye-$((3*3))");
         await page.WaitForAsync("bye-9");
-        DateTime began = DateTime.Now;
+        // No window file before the logoff, so one after it is the logoff's
+        // save. A time comparison failed by 1 ms on a file written after the
+        // logoff: Windows stamps files from a coarser clock (nightly 708).
+        string windowPath = Path.Combine(_directory, "window.json");
+        File.Delete(windowPath);
         await app.EndWindowsSessionAsync();
 
         // The tab's log is closed before the process ends: its tail and the
@@ -8451,10 +8455,8 @@ public sealed partial class AcceptanceTests
         StringAssert.Matches(lastLine, new Regex(@"^== stopped \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} ==$"), "logoff wrote the log's stop line: " + lastLine);
         Assert.IsTrue(lastLog.EndsWith(lastLine + "\n", StringComparison.Ordinal), "the stop line and its newline end the file");
         Assert.IsTrue(lastLog.Split('\n').Any(line => line.TrimEnd() == "bye-9"), "the output just before logoff is in the file");
-        string windowPath = Path.Combine(_directory, "window.json");
         string saveTrace = string.Join(" | ", (File.Exists(app.KeyTracePath) ? File.ReadAllLines(app.KeyTracePath) : []).Where(line => line.Contains(" window-save", StringComparison.Ordinal)));
         Assert.IsTrue(File.Exists(windowPath), $"logoff saved the window (trace: {saveTrace})");
-        Assert.IsTrue(File.GetLastWriteTime(windowPath) >= began, $"logoff saved the window: written {File.GetLastWriteTime(windowPath):HH:mm:ss.fff}, logoff {began:HH:mm:ss.fff} (trace: {saveTrace})");
 
         // The app keeps the file open with write access; a reader must share it.
         static string ReadLog(string path)
