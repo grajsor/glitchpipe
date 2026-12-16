@@ -1357,8 +1357,12 @@ public sealed partial class AcceptanceTests
         Term page = await app.ActiveTerminalAsync();
         string remote = $"/tmp/acc-drag-{Guid.NewGuid():N}";
         string pick = $"{remote}-pick";
-        await page.RunAsync($"mkdir -p '{remote}' && mkdir -p '{remote}/pack' && printf in > '{remote}/pack/in.txt' && printf one > '{remote}/one.txt' && printf two > '{remote}/two.txt' && truncate -s 800000000 '{remote}/huge.bin'");
-        await page.RunAsync($"mkdir -p '{pick}' && cd '{pick}' && for f in a b c d e; do printf $f > $f; done; cd");
+        // Both wait for the shell's own marker: the pane must not list a folder the
+        // command is still filling (gate 691: no e in the -pick folder).
+        await page.RunAsync($"mkdir -p '{remote}' && mkdir -p '{remote}/pack' && printf in > '{remote}/pack/in.txt' && printf one > '{remote}/one.txt' && printf two > '{remote}/two.txt' && truncate -s 800000000 '{remote}/huge.bin' && echo made-$((40+1))");
+        await page.WaitForAsync("made-41");
+        await page.RunAsync($"mkdir -p '{pick}' && cd '{pick}' && for f in a b c d e; do printf $f > $f; done; cd; echo picked-$((40+2))");
+        await page.WaitForAsync("picked-42");
         AutomationElement? explorer = null;
         try
         {
