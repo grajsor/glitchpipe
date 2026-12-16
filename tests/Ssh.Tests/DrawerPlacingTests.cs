@@ -43,7 +43,7 @@ public sealed class DrawerPlacingTests
         AssertRect(
             new Rect(900, 406, 300, 394),
             DrawerPlacing.Bounds(DrawerPlacement.Plus, area, lowerGroup, plusLeft: 900, desiredHeight: 600),
-            "at most to the group's bottom");
+            "at most to the window's bottom (the lower group's is the same)");
         AssertRect(
             new Rect(900, 406, 300, 250),
             DrawerPlacing.Bounds(DrawerPlacement.Plus, area, lowerGroup, plusLeft: 900, desiredHeight: 250),
@@ -52,6 +52,16 @@ public sealed class DrawerPlacingTests
             new Rect(980, 406, 300, 394),
             DrawerPlacing.Bounds(DrawerPlacement.Plus, area, lowerGroup, plusLeft: 1200, desiredHeight: 600),
             "under the plus, never past the area's right edge");
+
+        var upperGroup = new Rect(0, 0, 1280, 400);
+        AssertRect(
+            new Rect(900, 0, 300, 600),
+            DrawerPlacing.Bounds(DrawerPlacement.Plus, area, upperGroup, plusLeft: 900, desiredHeight: 600),
+            "under the upper +, it hangs over the group below");
+        AssertRect(
+            new Rect(900, 0, 300, 800),
+            DrawerPlacing.Bounds(DrawerPlacement.Plus, area, upperGroup, plusLeft: 900, desiredHeight: double.PositiveInfinity),
+            "a long list stops at the window's bottom");
 
         AssertRect(
             new Rect(0, 0, 300, 800),

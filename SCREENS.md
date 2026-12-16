@@ -727,7 +727,8 @@ Catalogue: `07-drawer.png`.
   group's content rectangle — under its strip, to its bottom edge, at its left
   edge — sliding in from the group's left edge; `plus` (`under the +`) hangs
   under that group's `+`, its left at the `+`'s left, its top at the group's
-  content top, sizes to its list and is capped at the group's bottom with the
+  content top, sizes to its list and is capped at the content area's bottom
+  (over the groups below it) with the
   list scrolling inside (the launch card, filter and buttons stay in view),
   no slide, a 1 px `Line` border all round; `window` (`full height, marked`)
   is the content area's left edge over its full height as before, and

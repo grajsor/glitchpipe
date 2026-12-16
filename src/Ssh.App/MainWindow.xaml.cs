@@ -566,10 +566,10 @@ public partial class MainWindow : Window, ITabDragSink
     {
         DrawerPlacement placement = _drawerPlacement;
         (Rect area, Rect group, _, double plusLeft, _) = DrawerGeometry();
-        // Under the + the drawer sizes to its content; group.Height is only
-        // its cap (the list scrolls inside it). Other placements still fill
-        // their group or the window.
-        double desired = group.Height;
+        // Under the + the drawer sizes to its content; Bounds caps it at the
+        // content area's bottom (the list scrolls inside). Other placements
+        // still fill their group or the window.
+        double desired = double.PositiveInfinity;
         Rect bounds = DrawerPlacing.Bounds(placement, area, group, plusLeft, desired);
         if (FocusTracePath is not null)
         {

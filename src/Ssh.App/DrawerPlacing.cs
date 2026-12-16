@@ -22,7 +22,9 @@ internal static class DrawerPlacing
             case DrawerPlacement.Window:
                 return new Rect(area.Left, area.Top, Width, area.Height);
             case DrawerPlacement.Plus:
-                return new Rect(ClampLeft(plusLeft, area), group.Top, Width, Math.Min(desiredHeight, group.Height));
+                // A drop-down hangs over what is below its group, down to the
+                // content area's bottom (the user, 2026-12-16).
+                return new Rect(ClampLeft(plusLeft, area), group.Top, Width, Math.Max(0, Math.Min(desiredHeight, area.Bottom - group.Top)));
             default:
                 return new Rect(ClampLeft(group.Left, area), group.Top, Width, group.Height);
         }
