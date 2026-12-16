@@ -186,6 +186,12 @@ public static class ViewerText
         int wrapColumns,
         bool atEnd)
     {
+        if (!atEnd && encoding is ViewerEncoding.Utf16Le or ViewerEncoding.Utf16Be)
+        {
+            // A window that stops inside a unit: the half unit is the next window's.
+            bytes = bytes[..(bytes.Length & ~1)];
+        }
+
         // The BOM is the file's only at its start.
         int skip = offset != 0 ? 0 : encoding switch
         {

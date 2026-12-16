@@ -77,6 +77,41 @@ public sealed class FileCommandsTests
         await Assert.ThrowsAsync<Exception>(() => second);
         Assert.IsTrue(together, "both opened at once: neither waited on the other's open");
         Assert.AreEqual(1, opened.Count(channel => channel.Disposing.IsSet), "one channel is kept, the other disposed");
+
+        // A connected channel installed while another open was on its way: the late one goes.
+        using var inOpen = new ManualResetEventSlim();
+        using var gate = new ManualResetEventSlim();
+        var live = new HeldChannel(holdDispose: false) { Connected = true };
+        var late = new HeldChannel(holdDispose: false);
+        int calls = 0;
+        var keeping = new FileCommands(new NoDesk())
+        {
+            OpenChannel = () =>
+            {
+                if (Interlocked.Increment(ref calls) > 1)
+                {
+                    return live;
+                }
+
+                inOpen.Set();
+                gate.Wait(TimeSpan.FromSeconds(10));
+                return late;
+            },
+        };
+        try
+        {
+            Task lateOpener = Task.Run(() => keeping.CompleteAsync("cd /y", 5));
+            Assert.IsTrue(inOpen.Wait(TimeSpan.FromSeconds(10)), "the late open is on its way");
+            await Assert.ThrowsAsync<Exception>(() => keeping.CompleteAsync("cd /x", 5));
+            gate.Set();
+            await Assert.ThrowsAsync<Exception>(() => lateOpener);
+            Assert.IsTrue(late.Disposing.IsSet, "a late channel is disposed when a live one is kept");
+            Assert.IsFalse(live.Disposing.IsSet, "the live channel stays");
+        }
+        finally
+        {
+            gate.Set();
+        }
     }
 
     private sealed class NoDesk : IFileDesk
@@ -115,6 +150,10 @@ public sealed class FileCommandsTests
         public ManualResetEventSlim Disposing { get; } = new();
 
         public ManualResetEventSlim Release { get; } = new();
+
+        public bool Connected { get; init; }
+
+        public override bool IsConnected => Connected;
 
         protected override void Dispose(bool disposing)
         {

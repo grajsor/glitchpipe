@@ -155,6 +155,9 @@ public sealed class ViewerTextTests
         ViewerLine odd = ViewerText.Lines([.. Encoding.Unicode.GetBytes("ab"), 0x41], 0, ViewerEncoding.Utf16Le, 0, atEnd: true).Single();
         Assert.AreEqual("ab\uFFFD", odd.Text, "a stray last byte shows as one replacement character");
         Assert.AreEqual(5, odd.Bytes, "and no row claims bytes past the end");
+
+        IReadOnlyList<ViewerLine> cut = ViewerText.Lines([.. Encoding.Unicode.GetBytes("abc"), 0x41], 1000, ViewerEncoding.Utf16Le, 2, atEnd: false);
+        Assert.AreEqual("ab", string.Join('|', cut.Select(line => line.Text)), "a window that stops inside a unit leaves the half unit to the next one, not a U+FFFD row");
     }
 
     [TestMethod]
