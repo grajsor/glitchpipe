@@ -275,6 +275,52 @@ public static class TerminalNative
 
     public static bool IsSelectionActive(TerminalControl control) => TerminalIsSelectionActive(Handle(control));
 
+    /// <summary>
+    /// The renderer's cell in pixels (PLAN.md, Links), from the control's own
+    /// pixels-to-cells division (<c>TerminalCalculateResize</c>): the smallest
+    /// size that holds three cells is exactly three cells (the control never
+    /// answers fewer than two). Null when the control cannot say.
+    /// </summary>
+    public static (int Width, int Height)? CellSize(TerminalControl control)
+    {
+        IntPtr terminal = Handle(control);
+        int? width = SmallestHolding(size => TerminalCalculateResize(terminal, size, 4096, out CellCount count) == 0 ? count.Width : -1);
+        int? height = SmallestHolding(size => TerminalCalculateResize(terminal, 4096, size, out CellCount count) == 0 ? count.Height : -1);
+        return width is { } w && height is { } h ? (w / 3, h / 3) : null;
+    }
+
+    /// <summary>The smallest pixel size in 3..3072 whose cell count is at least three; null on a failed call.</summary>
+    private static int? SmallestHolding(Func<int, int> cells)
+    {
+        int low = 3;
+        int high = 3072;
+        if (cells(high) < 3)
+        {
+            return null;
+        }
+
+        while (low < high)
+        {
+            int middle = low + ((high - low) / 2);
+            int count = cells(middle);
+            if (count < 0)
+            {
+                return null;
+            }
+
+            if (count >= 3)
+            {
+                high = middle;
+            }
+            else
+            {
+                low = middle + 1;
+            }
+        }
+
+        return low;
+    }
+
     public static IntPtr Hwnd(TerminalControl control)
     {
         object container = Container(control);
@@ -311,6 +357,16 @@ public static class TerminalNative
         private Action? _unsubscribe = unsubscribe;
         public void Dispose() => Interlocked.Exchange(ref _unsubscribe, null)?.Invoke();
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct CellCount
+    {
+        public int Width;
+        public int Height;
+    }
+
+    [DllImport(Dll, CallingConvention = CallingConvention.StdCall, ExactSpelling = true)]
+    private static extern int TerminalCalculateResize(IntPtr terminal, int width, int height, out CellCount dimensions);
 
     [DllImport(Dll, CallingConvention = CallingConvention.StdCall, ExactSpelling = true)]
     private static extern int FkshhSetHistorySize(int lines);
