@@ -818,6 +818,7 @@
                        automation:AutomationProperties.AutomationId="StatusLatency" />
             <StackPanel x:Name="FindBar"
                         Grid.Column="0"
+                        PreviewKeyDown="FindBar_PreviewKeyDown"
                         Orientation="Horizontal"
                         VerticalAlignment="Center"
                         Visibility="Collapsed">
@@ -826,8 +827,7 @@
                          Style="{StaticResource BarField}"
                          automation:AutomationProperties.Name="Find"
                          automation:AutomationProperties.AutomationId="FindField"
-                         TextChanged="FindField_TextChanged"
-                         PreviewKeyDown="FindField_PreviewKeyDown" />
+                         TextChanged="FindField_TextChanged" />
                 <ToggleButton x:Name="FindCaseToggle"
                               Content="Aa"
                               Style="{StaticResource Toggle.Bar}"

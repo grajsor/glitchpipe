@@ -6999,6 +6999,41 @@ public sealed partial class AcceptanceTests
             "the toggle re-runs the search");
     }
 
+    [TestMethod]
+    public async Task Find_keys_work_from_any_control_in_the_bar()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("a", "sshtest", "key", Out("client_ed25519")));
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("a");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        Term page = await app.ActiveTerminalAsync();
+        await page.RunAsync(
+            "n=nee; for i in $(seq 1 300); do if [ \"$i\" = 50 ] || [ \"$i\" = 250 ]; then echo \"row-$i ${n}dle-a\"; else echo \"row-$i\"; fi; done");
+        await page.WaitForAsync("row-300");
+        await app.ChordAsync(0x46, ctrl: true, shift: true);
+        await app.WaitFocusAsync("FindField", "the find field's focus");
+        await app.TypeIntoFocusAsync("needle", enter: false);
+        await AppDriver.WaitAsync(() => app.Text("FindResult") == "1 of 2", Short, "the first count");
+
+        await app.KeyAsync(0x09); // Tab, as a keyboard user leaves the field
+        await app.WaitFocusAsync("FindCaseToggle", "Tab moves to Aa");
+        await app.KeyAsync(0x20); // Space still presses the focused button
+        await AppDriver.WaitAsync(
+            () => ((TogglePattern)app.Get("FindCaseToggle").GetCurrentPattern(TogglePattern.Pattern)).Current.ToggleState == ToggleState.On,
+            Short,
+            "Space on Aa still toggles it");
+        await app.KeyAsync(0x0D); // Enter on a focused bar button presses it (the user, 2026-12-16)
+        await AppDriver.WaitAsync(
+            () => ((TogglePattern)app.Get("FindCaseToggle").GetCurrentPattern(TogglePattern.Pattern)).Current.ToggleState == ToggleState.Off,
+            Short,
+            "Enter on Aa presses it");
+        Assert.AreEqual("1 of 2", app.Text("FindResult"), "Enter on a button does not step the find");
+        await app.KeyAsync(0x1B);
+        await AppDriver.WaitAsync(() => !app.IsShown("FindField"), Short, "Escape from Aa closes the find bar");
+        await AppDriver.WaitAsync(() => app.FocusedHwnd() == page.Hwnd, Short, "the terminal's keyboard");
+    }
+
     [TestCategory("Release")]
     [TestMethod]
     public async Task A_second_start_opens_its_session_in_the_running_window()

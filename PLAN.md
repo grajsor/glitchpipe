@@ -2110,12 +2110,14 @@ the defaults; a bad one, as above.
   active tab's status row: a field, `Aa`, `↑`/`↓`, a count (`1 of 3` /
   `no match`) and `×`. Typing searches after 150 ms of quiet, highlighting
   every match and scrolling the current one into view. `Aa` matches case:
-  off finds any case, on only the exact case; Alt+C toggles it while the field
+  off finds any case, on only the exact case; Alt+C toggles it while the bar
   has the keyboard, it searches again at once, and the choice stays for that
   tab (2026-12-11). Enter
   goes to the next older match (`forward=false`), Shift+Enter to the previous;
   a step past an end wraps. Escape or `×` calls `ClearFind` (no highlight, no
-  selection) and gives the terminal the keyboard. An empty field clears the
+  selection) and gives the terminal the keyboard. Alt+C and Escape work from any
+  control in the bar; Enter and Space press a focused button, and Enter,
+  Shift+Enter step the find from the field (D31). An empty field clears the
   highlights and the count. A click in the terminal closes the bar. The bar
   belongs to its tab: switching hides it and coming back shows its text. An
   RDP tab has no find.
