@@ -4373,8 +4373,10 @@ internal sealed class Term
             throw new InvalidOperationException($"'{needle}' is not visible");
         }
 
-        (double cellHeight, _) = VisibleCellSize(rows);
-        return (rect.X + ((offset + 0.5) * cell), (row + 0.5) * cellHeight);
+        // The line's own height: the control's height over its rows also
+        // spreads the unused pixels under the last row over every row, which
+        // put row 39 18 px low at 150% (gate 694).
+        return (rect.X + ((offset + 0.5) * cell), (row + 0.5) * rect.Height);
     }
 
     /// <summary>A capture of the row the terminal is showing that holds <paramref name="needle"/>.</summary>
@@ -4388,21 +4390,7 @@ internal sealed class Term
             throw new InvalidOperationException($"'{needle}' is not visible");
         }
 
-        (double cellHeight, _) = VisibleCellSize(rows);
-        return TerminalPixels.Capture(Hwnd, rect.X, row * cellHeight, cellWidth, cellHeight);
-    }
-
-    private (double Height, int Rows) VisibleCellSize(string[] rows)
-    {
-        int count = rows.Length;
-        while (count > 0 && rows[count - 1].Length == 0)
-        {
-            count--;
-        }
-
-        count = Math.Max(count, 1);
-        double height = _element.Current.BoundingRectangle.Height;
-        return (Math.Max(height, 1) / count, count);
+        return TerminalPixels.Capture(Hwnd, rect.X, row * rect.Height, cellWidth, rect.Height);
     }
 
     /// <summary>
