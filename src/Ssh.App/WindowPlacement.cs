@@ -66,8 +66,13 @@ public sealed record WindowPlacement(
         return new WindowPlacement(bounds.Left, bounds.Top, bounds.Width, bounds.Height, window.WindowState == WindowState.Maximized);
     }
 
-    /// <summary>Raises a tiny size to the minimum, keeps a mostly visible rectangle on screen, else centres the default.</summary>
-    public static WindowPlacement Clamp(WindowPlacement placement, Rect virtualScreen, Rect workArea)
+    /// <summary>
+    /// Raises a tiny size to the minimum; a mostly visible rectangle is shrunk to
+    /// the work area of the monitor it is mostly on (<paramref name="workAreas"/>,
+    /// else <paramref name="workArea"/>) and kept inside it; else the default,
+    /// centred and fitted to the primary <paramref name="workArea"/> (PLAN.md).
+    /// </summary>
+    public static WindowPlacement Clamp(WindowPlacement placement, Rect virtualScreen, Rect workArea, IReadOnlyList<Rect>? workAreas = null)
     {
         ArgumentNullException.ThrowIfNull(placement);
         double width = Math.Max(placement.Width, MinWidth);
@@ -79,15 +84,39 @@ public sealed record WindowPlacement(
             return Centered(workArea);
         }
 
-        double left = Math.Clamp(rect.Left, virtualScreen.Left, Math.Max(virtualScreen.Left, virtualScreen.Right - width));
-        double top = Math.Clamp(rect.Top, virtualScreen.Top, Math.Max(virtualScreen.Top, virtualScreen.Bottom - height));
+        Rect work = workArea;
+        double most = -1;
+        foreach (Rect candidate in workAreas ?? [workArea])
+        {
+            Rect shared = Rect.Intersect(rect, candidate);
+            double area = shared.IsEmpty ? 0 : shared.Width * shared.Height;
+            if (area > most)
+            {
+                most = area;
+                work = candidate;
+            }
+        }
+
+        width = Fit(width, work.Width, MinWidth);
+        height = Fit(height, work.Height, MinHeight);
+        double left = Math.Clamp(rect.Left, work.Left, Math.Max(work.Left, work.Right - width));
+        double top = Math.Clamp(rect.Top, work.Top, Math.Max(work.Top, work.Bottom - height));
         return placement with { Left = left, Top = top, Width = width, Height = height };
     }
 
-    private static WindowPlacement Centered(Rect workArea) => new(
-        workArea.Left + Math.Max(0, (workArea.Width - DefaultWidth) / 2),
-        workArea.Top + Math.Max(0, (workArea.Height - DefaultHeight) / 2),
-        DefaultWidth,
-        DefaultHeight,
-        false);
+    /// <summary>The default size, shrunk to a smaller <paramref name="workArea"/> (not below the minimum), centred on it.</summary>
+    public static WindowPlacement Centered(Rect workArea)
+    {
+        double width = Fit(DefaultWidth, workArea.Width, MinWidth);
+        double height = Fit(DefaultHeight, workArea.Height, MinHeight);
+        return new(
+            workArea.Left + Math.Max(0, (workArea.Width - width) / 2),
+            workArea.Top + Math.Max(0, (workArea.Height - height) / 2),
+            width,
+            height,
+            false);
+    }
+
+    private static double Fit(double size, double room, double minimum) =>
+        room > 0 ? Math.Max(minimum, Math.Min(size, room)) : size;
 }

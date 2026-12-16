@@ -2044,6 +2044,10 @@ The window's normal bounds and maximized state live in
 choice. They are written on close through `SafeFile` and read at start; a
 rectangle mostly off every monitor falls back to the centred 1280 × 840
 default on the primary work area, and a size below 900 × 520 is raised to it.
+A rectangle bigger than the work area of the monitor it is mostly on is shrunk
+to fit it (not below 900 × 520) and kept inside it, and the default is shrunk
+the same way on a smaller primary work area (2026-12-16: a 1280 × 752 desktop,
+1920 × 1200 at 150%, opened the window past the screen's bottom).
 A missing or bad file means the default; `--size` still wins. The test seam is
 `SSH_WINDOW`.
 
