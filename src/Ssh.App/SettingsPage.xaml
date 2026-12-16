@@ -169,6 +169,19 @@
                                         </ComboBox>
                                     </DockPanel>
                                     <DockPanel Style="{StaticResource FormRow}">
+                                        <TextBlock Text="drawer" Style="{StaticResource FormLabel}" />
+                                        <ComboBox x:Name="DrawerPlacementCombo"
+                                                  Width="{StaticResource SectionValueWidth}"
+                                                  HorizontalAlignment="Left"
+                                                  ToolTip="where the session drawer opens"
+                                                  automation:AutomationProperties.Name="where the drawer opens"
+                                                  automation:AutomationProperties.AutomationId="DrawerPlacementCombo">
+                                            <ComboBoxItem Content="inside the tab group" />
+                                            <ComboBoxItem Content="under the +" />
+                                            <ComboBoxItem Content="full height, group marked" />
+                                        </ComboBox>
+                                    </DockPanel>
+                                    <DockPanel Style="{StaticResource FormRow}">
                                         <TextBlock Text="window theme" Style="{StaticResource FormLabel}" />
                                         <ComboBox x:Name="WindowColoursCombo"
                                                   Width="{StaticResource ChoiceWidth}"

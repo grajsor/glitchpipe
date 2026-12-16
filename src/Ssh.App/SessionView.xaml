@@ -6,7 +6,8 @@
              FontFamily="{DynamicResource Mono}"
              FontSize="13"
              Background="Transparent"
-             PreviewKeyDown="SessionView_PreviewKeyDown">
+             PreviewKeyDown="SessionView_PreviewKeyDown"
+             automation:AutomationProperties.AutomationId="TabSurface">
     <Grid x:Name="Surface">
         <Grid.RowDefinitions>
             <RowDefinition Height="*" />

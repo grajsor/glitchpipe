@@ -46,6 +46,8 @@ public sealed class Overlay
     private IntPtr _fixedUpHandle;
     private bool _open;
     private bool _hiddenWhileMinimized;
+    private bool _drawerSlides = true;
+    private Rect? _drawerBounds;
     private int _generation;
     private double _nudge;
     private uint _openedAt;
@@ -120,6 +122,13 @@ public sealed class Overlay
     /// </summary>
     public Func<double>? CardLeft { get; set; }
 
+    /// <summary>
+    /// Where a drawer opens in the area's coordinates, and whether it slides:
+    /// the keyboard tab group's rectangle, under its <c>+</c>, or full height
+    /// (PLAN.md 7, drawerPlacement). Unset keeps the area's left edge and height.
+    /// </summary>
+    public Func<(Rect Bounds, bool Slides)>? DrawerPlace { get; init; }
+
     /// <summary>The app's own keys, handled while the overlay has the keyboard.</summary>
     public Func<KeyEventArgs, bool>? Shortcuts { get; set; }
 
@@ -171,7 +180,7 @@ public sealed class Overlay
             _mouseHook = SetWindowsHookExW(WhMouseLowLevel, _mouseHookProc, GetModuleHandleW(null), 0);
         }
 
-        if (_kind == OverlayKind.Drawer && SystemParameters.ClientAreaAnimation)
+        if (_kind == OverlayKind.Drawer && _drawerSlides && SystemParameters.ClientAreaAnimation)
         {
             // Off its edge until the popup window exists and has drawn: the
             // slide's clock starts on its first frame, so when the new popup's
@@ -249,7 +258,7 @@ public sealed class Overlay
         _popupHandle = IntPtr.Zero;
         _fixedUpHandle = IntPtr.Zero;
         int generation = ++_generation;
-        if (slide && _kind == OverlayKind.Drawer && SystemParameters.ClientAreaAnimation && _popup.IsOpen)
+        if (slide && _kind == OverlayKind.Drawer && _drawerSlides && SystemParameters.ClientAreaAnimation && _popup.IsOpen)
         {
             var slideOut = new TranslateTransform(0, 0);
             _content.RenderTransform = slideOut;
@@ -294,8 +303,22 @@ public sealed class Overlay
         switch (_kind)
         {
             case OverlayKind.Drawer:
-                _content.Width = 300;
-                _content.Height = Math.Max(0, _area.ActualHeight);
+                if (DrawerPlace is { } drawerPlace)
+                {
+                    (Rect bounds, bool slides) = drawerPlace();
+                    _drawerBounds = bounds;
+                    _drawerSlides = slides;
+                    _content.Width = Math.Max(0, bounds.Width);
+                    _content.Height = Math.Max(0, bounds.Height);
+                }
+                else
+                {
+                    _drawerBounds = null;
+                    _drawerSlides = true;
+                    _content.Width = 300;
+                    _content.Height = Math.Max(0, _area.ActualHeight);
+                }
+
                 break;
             case OverlayKind.Sheet:
                 _content.Width = Math.Max(0, _area.ActualWidth);
@@ -313,9 +336,20 @@ public sealed class Overlay
     private void Reposition()
     {
         _nudge = _nudge == 0 ? 0.1 : 0;
-        double left = _kind == OverlayKind.Card && CardLeft is { } cardLeft ? Math.Max(0, cardLeft()) : 0;
+        double left = 0;
+        double top = 0;
+        if (_kind == OverlayKind.Card && CardLeft is { } cardLeft)
+        {
+            left = Math.Max(0, cardLeft());
+        }
+        else if (_kind == OverlayKind.Drawer && _drawerBounds is { } drawerBounds)
+        {
+            left = drawerBounds.Left;
+            top = drawerBounds.Top;
+        }
+
         _popup.HorizontalOffset = left + _nudge;
-        _popup.VerticalOffset = _nudge;
+        _popup.VerticalOffset = top + _nudge;
     }
 
     private void OnPopupLayout(object? sender, EventArgs e)

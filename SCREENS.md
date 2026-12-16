@@ -603,6 +603,8 @@ radius 6, a 28 px `Bar` head with the section's name (13 px `Fg`, lowercase,
 between them, 4 px under the head and above the bottom; 10 px between cards;
 the value column 478 (section 5). A page without sections is one card with
 no head. Only the chosen page shows: Appearance (one card: the rows above;
+`drawer` is a `SectionValueWidth` combo after `tab title` with `inside the tab
+group`, `under the +`, `full height, group marked`;
 `window theme` is a `ChoiceWidth` combo above `terminal colours`: `grey`,
 `blue-grey`, `dark blue`), Terminal (`copy and paste`, `scrollback`, `bell`,
 `logs`, `highlight`; `bell` is `bell`, then `tone` (72 px, `Hz`) with a `Play` button 8 px
@@ -718,9 +720,20 @@ Catalogue: `07-drawer.png`.
 └────────────────────────────┘
 ```
 
-- A popup **300 px** wide and as tall as the content area, `Panel`, a 1 px
-  `Line` on its right edge; it slides in over 150 ms (at once with animations
-  off) and puts the keyboard in its filter.
+- A popup **300 px** wide, `Panel`, at the keyboard tab group (PLAN.md 7,
+  `drawerPlacement`): by default `group` (`inside the tab group`) fills the
+  group's content rectangle — under its strip, to its bottom edge, at its left
+  edge — sliding in from the group's left edge; `plus` (`under the +`) hangs
+  under that group's `+`, its left at the `+`'s left, its top at the group's
+  content top, as tall as the drawer wants and at most to the group's bottom,
+  no slide, a 1 px `Line` border all round; `window` (`full height, group
+  marked`) is the content area's left edge over its full height as before, and
+  while it is open the keyboard group's content rectangle is marked with the
+  drop-landing look. In every mode the drawer is never past the content area's
+  right edge (its left moves left to keep 300 on screen); it has a 1 px `Line`
+  on its right edge (outside `plus`), slides in over 150 ms (at once with
+  animations off) and puts the keyboard in its filter. With one group `group`
+  and `window` look as before and draw no mark.
 - No heading (2026-12-13: `saved sessions` was removed): the filter is a
   full-width text box at `6,4,6,8`, its sides on the launch card's and 10 px
   from the card above and from the tree's first row below; a folder header is a 28 px `Bar` strip,

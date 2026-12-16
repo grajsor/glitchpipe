@@ -88,6 +88,10 @@ public partial class SessionDrawer : UserControl
         RefreshLocalTip();
     }
 
+    /// <summary>The under-the-+ drawer has a 1 px border all round; the edge-to-edge one keeps its right line only (PLAN.md 7).</summary>
+    public void SetDropDown(bool dropDown) =>
+        DrawerRoot.BorderThickness = dropDown ? new Thickness(1) : new Thickness(0, 0, 1, 0);
+
     /// <summary>The built-in local entry was opened: a new tab runs the local program (PLAN.md 3.15).</summary>
     public event Action? LocalOpenRequested;
 

@@ -130,6 +130,7 @@ public partial class MainWindow : Window, ITabDragSink
         {
             Shortcuts = HandleAppKey,
             KeepOpenOn = IsInsideDrawerToggle,
+            DrawerPlace = PlaceDrawer,
         };
         _drawer.Closed += OnDrawerClosed;
         _drawer.Closed += ShowCurrentQuestion;
@@ -298,7 +299,7 @@ public partial class MainWindow : Window, ITabDragSink
 
         _drawerContent.Reload();
         LeaveFullScreen();
-        _drawer.Open();
+        OpenDrawer();
         SetDrawerOpen(true);
         _drawerContent.FocusFilter();
     }
@@ -319,7 +320,7 @@ public partial class MainWindow : Window, ITabDragSink
         }
 
         LeaveFullScreen();
-        _drawer.Open();
+        OpenDrawer();
         SetDrawerOpen(true);
         _drawerContent.FocusFilter();
     }
@@ -474,6 +475,7 @@ public partial class MainWindow : Window, ITabDragSink
     /// <summary>Closing drawer never changes a session; the keyboard goes back to the tab.</summary>
     private void OnDrawerClosed()
     {
+        DrawerTargetPopup.IsOpen = false;
         SetDrawerOpen(false);
         if (!_openingOverlay && WindowState != WindowState.Minimized && IsActive)
         {
@@ -487,6 +489,87 @@ public partial class MainWindow : Window, ITabDragSink
         {
             _drawer.Close();
         }
+    }
+
+    /// <summary>
+    /// Opens the drawer where the current keyboard group's next tab goes
+    /// (PLAN.md 7, drawerPlacement), with its under-the-+ border and, over two
+    /// groups, the full-height drawer's landing mark.
+    /// </summary>
+    private void OpenDrawer()
+    {
+        DrawerPlacement placement = AppSettings.Current.DrawerPlacement;
+        _drawerContent.SetDropDown(placement == DrawerPlacement.Plus);
+        (_, _, Rect target, _, bool multiple) = DrawerGeometry();
+        if (placement == DrawerPlacement.Window && multiple)
+        {
+            ShowDrawerTarget(target);
+        }
+        else
+        {
+            DrawerTargetPopup.IsOpen = false;
+        }
+
+        _drawer.Open();
+    }
+
+    /// <summary>
+    /// The keyboard group's content rectangle and its strip's <c>+</c> left,
+    /// in ContentArea's coordinates; with one group or no keyboard tab the
+    /// group is the whole content area.
+    /// </summary>
+    private (Rect Area, Rect Group, Rect GroupInGrid, double PlusLeft, bool Multiple) DrawerGeometry()
+    {
+        Rect area = new(0, 0, Math.Max(0, ContentArea.ActualWidth), Math.Max(0, ContentArea.ActualHeight));
+        TabGroup<IAppTab>? keyboard = _active is null ? null : TryGroupOf(_active);
+        bool multiple = Layout.Groups.Count > 1 && keyboard is not null;
+        Rect group;
+        Rect inGrid;
+        if (multiple)
+        {
+            Rect rect = Layout.Arrange(ContentSize)[keyboard!];
+            Rect content = rect.Top <= 0.5
+                ? rect
+                : new Rect(rect.X, rect.Y + TabLayout<IAppTab>.StripHeight, rect.Width, Math.Max(0, rect.Height - TabLayout<IAppTab>.StripHeight));
+            inGrid = content;
+            Point at = TabHostsGrid.TranslatePoint(new Point(content.X, content.Y), ContentArea);
+            group = new Rect(at.X, at.Y, content.Width, content.Height);
+        }
+        else
+        {
+            group = area;
+            inGrid = new Rect(0, 0, ContentSize.Width, ContentSize.Height);
+        }
+
+        TabGroup<IAppTab>? stripGroup = multiple ? keyboard : Layout.Groups.Count > 0 ? Layout.Groups[0] : null;
+        double plusLeft = 0;
+        if (stripGroup is not null && _strips.TryGetValue(stripGroup, out GroupStrip? strip))
+        {
+            plusLeft = strip.Plus.TranslatePoint(new Point(0, 0), ContentArea).X;
+        }
+
+        return (area, group, inGrid, plusLeft, multiple);
+    }
+
+    private (Rect Bounds, bool Slides) PlaceDrawer()
+    {
+        DrawerPlacement placement = AppSettings.Current.DrawerPlacement;
+        (Rect area, Rect group, _, double plusLeft, _) = DrawerGeometry();
+        _drawerContent.Measure(new Size(DrawerPlacing.Width, group.Height));
+        double desired = _drawerContent.DesiredSize.Height;
+        return (DrawerPlacing.Bounds(placement, area, group, plusLeft, desired), placement != DrawerPlacement.Plus);
+    }
+
+    /// <summary>Draws the landing mark over the keyboard group's content, as the drop highlight does.</summary>
+    private void ShowDrawerTarget(Rect rect)
+    {
+        DrawerTargetBox.Width = Math.Max(1, rect.Width);
+        DrawerTargetBox.Height = Math.Max(1, rect.Height);
+        Point screen = TabHostsGrid.PointToScreen(new Point(rect.X, rect.Y));
+        double scale = PresentationSource.FromVisual(this)?.CompositionTarget?.TransformToDevice.M11 ?? 1;
+        DrawerTargetPopup.HorizontalOffset = screen.X / scale;
+        DrawerTargetPopup.VerticalOffset = screen.Y / scale;
+        DrawerTargetPopup.IsOpen = true;
     }
 
     private void SetDrawerOpen(bool open)
@@ -1224,7 +1307,7 @@ public partial class MainWindow : Window, ITabDragSink
         if (created == 0)
         {
             _drawerContent.Reload();
-            _drawer.Open();
+            OpenDrawer();
             SetDrawerOpen(true);
             _drawerContent.ShowStatus($"nothing in {layout.Name} could open");
             _drawerContent.FocusFilter();
@@ -1669,7 +1752,7 @@ public partial class MainWindow : Window, ITabDragSink
         if (_drawerContent.HasSessions)
         {
             LeaveFullScreen();
-            _drawer.Open();
+            OpenDrawer();
             SetDrawerOpen(true);
             _drawerContent.FocusFilter();
             return;
@@ -1776,7 +1859,7 @@ public partial class MainWindow : Window, ITabDragSink
     {
         _drawerContent.Reload();
         LeaveFullScreen();
-        _drawer.Open();
+        OpenDrawer();
         SetDrawerOpen(true);
         _drawerContent.FocusFilter();
     }
@@ -3165,7 +3248,7 @@ public partial class MainWindow : Window, ITabDragSink
         LastTabsFile record = CurrentRecord();
         LeaveFullScreen();
         _drawerContent.Reload();
-        _drawer.Open();
+        OpenDrawer();
         SetDrawerOpen(true);
         _drawerContent.StartSaveLayout(record);
     }
@@ -4555,7 +4638,7 @@ public partial class MainWindow : Window, ITabDragSink
             }
 
             LeaveFullScreen();
-            _drawer.Open();
+            OpenDrawer();
             SetDrawerOpen(true);
             _drawerContent.FocusFilter();
         }

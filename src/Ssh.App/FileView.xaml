@@ -5,7 +5,8 @@
              xmlns:automation="clr-namespace:System.Windows.Automation;assembly=PresentationCore"
              FontFamily="{DynamicResource Mono}"
              FontSize="12"
-             Focusable="True">
+             Focusable="True"
+             automation:AutomationProperties.AutomationId="TabSurface">
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="3*" MinHeight="150" />
