@@ -245,7 +245,7 @@ public partial class App : Application, IDisposable
                 SystemParameters.VirtualScreenTop,
                 SystemParameters.VirtualScreenWidth,
                 SystemParameters.VirtualScreenHeight);
-            WindowPlacement placement = WindowPlacement.Clamp(saved, virtualScreen, SystemParameters.WorkArea);
+            WindowPlacement placement = WindowPlacement.Clamp(saved, virtualScreen, SystemParameters.WorkArea, MonitorWorkAreas());
             window.WindowStartupLocation = WindowStartupLocation.Manual;
             window.Left = placement.Left;
             window.Top = placement.Top;
@@ -258,6 +258,10 @@ public partial class App : Application, IDisposable
         }
         else
         {
+            // The default size, fitted to a smaller primary work area (PLAN.md).
+            WindowPlacement fitted = WindowPlacement.Centered(SystemParameters.WorkArea);
+            window.Width = fitted.Width;
+            window.Height = fitted.Height;
             PlaceOnPrimaryWorkArea(window);
         }
 
@@ -332,6 +336,67 @@ public partial class App : Application, IDisposable
             });
         }
     }
+
+    /// <summary>
+    /// Every monitor's work area in DIPs at the system DPI, the unit of
+    /// <see cref="SystemParameters.WorkArea"/>; empty when Windows does not say.
+    /// </summary>
+    private static List<Rect> MonitorWorkAreas()
+    {
+        var areas = new List<Rect>();
+        double scale = GetDpiForSystem() / 96.0;
+        if (scale <= 0)
+        {
+            return areas;
+        }
+
+        _ = EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (monitor, _, _, _) =>
+        {
+            var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+            if (GetMonitorInfo(monitor, ref info))
+            {
+                areas.Add(new Rect(
+                    info.Work.Left / scale,
+                    info.Work.Top / scale,
+                    (info.Work.Right - info.Work.Left) / scale,
+                    (info.Work.Bottom - info.Work.Top) / scale));
+            }
+
+            return true;
+        }, IntPtr.Zero);
+        return areas;
+    }
+
+    private delegate bool MonitorEnumProc(IntPtr monitor, IntPtr hdc, IntPtr rect, IntPtr data);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeRect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MonitorInfo
+    {
+        public int Size;
+        public NativeRect Monitor;
+        public NativeRect Work;
+        public uint Flags;
+    }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool EnumDisplayMonitors(IntPtr hdc, IntPtr clip, MonitorEnumProc callback, IntPtr data);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetDpiForSystem();
 
     private static void PlaceOnPrimaryWorkArea(Window window)
     {
