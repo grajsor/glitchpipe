@@ -585,7 +585,7 @@ shell); it follows its original's reconnect rule, typed secret or not, and
 waits only for its own original, never for another tab that is
 still asking. A file tab is still not recorded, and a group left with nothing to
 restore is dropped. `layout` is the groups and their sizes (7), `keyboard` the
-tab that had the keyboard. **Version 1** (tabs only) reads as one strip.
+tab that had the keyboard. **Version 1** (tabs only) reads as one strip. A `null` tab entry reads as one that names nothing and keeps its place; a `null` child in `layout` is skipped.
 On start with the setting on, the tabs are built in the recorded order — a
 connect-at-startup session that is in the record opens in its recorded place,
 its first entry, and one that is not is added at the end of the keyboard
@@ -1858,7 +1858,7 @@ the same rules as saving, refusing a name another layout has) and `Delete`
 with `tabs`/`layout`/`keyboard` in `tabs.json`'s shape (3.6). At most 50
 layouts — a 51st save says `at most 50 layouts: delete one first` — and the
 file is capped at 256 KB. An unreadable or over-size file reads as no layouts
-and is kept as `layouts.json.bad` before the next save replaces it. Writes go
+and is kept as `layouts.json.bad` before the next save replaces it. A `null` layout is skipped, and its `tabs` and `layout` read as `tabs.json`'s do. Writes go
 through `SafeFile`, as every other file does. Nothing else changes: startup
 sessions, `reopenTabs`, the crash reopen, `tabs.json`, the jump list and the
 command line behave exactly as before.

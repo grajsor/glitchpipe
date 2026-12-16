@@ -91,8 +91,14 @@ public static class LastTabs
     internal static LastTabsFile FromEntries(IReadOnlyList<TabEntry>? entries, LayoutRecord? layout, int? keyboard)
     {
         List<LastTab> tabs = [];
-        foreach (TabEntry entry in entries ?? [])
+        foreach (TabEntry? entry in entries ?? [])
         {
+            if (entry is null)
+            {
+                tabs.Add(LastTab.Missing);
+                continue;
+            }
+
             string? session = entry.Session?.Trim();
             string? target = entry.Target?.Trim();
             if (session is { Length: > 0 })

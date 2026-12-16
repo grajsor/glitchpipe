@@ -1111,9 +1111,9 @@ public sealed class TabLayout<TTab> where TTab : class
 
         if (record.Children is not null)
         {
-            foreach (LayoutRecord child in record.Children)
+            foreach (LayoutRecord? child in record.Children)
             {
-                if (!IndicesExist(child, tabsByIndex))
+                if (child is not null && !IndicesExist(child, tabsByIndex))
                 {
                     return false;
                 }
@@ -1157,7 +1157,7 @@ public sealed class TabLayout<TTab> where TTab : class
         SplitNode split = new(direction);
         for (int i = 0; i < record.Children.Length; i++)
         {
-            Node? child = Build(record.Children[i], tabsByIndex, placed);
+            Node? child = record.Children[i] is { } childRecord ? Build(childRecord, tabsByIndex, placed) : null;
             if (child is null)
             {
                 continue;
