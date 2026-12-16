@@ -1673,6 +1673,8 @@ public sealed partial class AcceptanceTests
         Assert.IsTrue(Math.Abs(drawer.Left - expectedLeft) <= tolerance, $"the drawer hangs under the right group's +: drawer {drawer}, + {plus}, group {rightGroup}");
         Assert.IsTrue(Math.Abs(drawer.Top - rightGroup.Top) <= tolerance, $"the drawer hangs under the right group's +: drawer {drawer}, group {rightGroup}");
         Assert.IsTrue(drawer.Height < rightGroup.Height - (40 * scale), $"under the + the drawer is as tall as its short list, not the group: drawer {drawer}, group {rightGroup}");
+        Rect newSession = app.Get("DrawerNewSession").Current.BoundingRectangle;
+        Assert.IsTrue(drawer.Contains(newSession), "the drawer's buttons stay in view under the +");
         await app.EscapeAsync();
         await AppDriver.WaitAsync(() => !app.IsShown("SessionDrawer"), Short, "the launcher closed");
 
