@@ -108,7 +108,20 @@ public partial class SessionDrawer : UserControl
 
         // Cap the list so the launch card, filter, layouts, message and
         // buttons stay in view: measure everything else with the list at zero.
+        // Every element from the list up to the border is measured again: WPF
+        // skips a measure whose own limits did not change, and the drawer's
+        // last height (list included) came back, so a long list got two rows
+        // (the user, 2026-12-16).
         DrawerTree.MaxHeight = 0;
+        for (DependencyObject? node = DrawerTree; node is not null; node = VisualTreeHelper.GetParent(node))
+        {
+            (node as UIElement)?.InvalidateMeasure();
+            if (ReferenceEquals(node, DrawerRoot))
+            {
+                break;
+            }
+        }
+
         DrawerRoot.Measure(new Size(DrawerPlacing.Width, double.PositiveInfinity));
         double others = DrawerRoot.DesiredSize.Height;
         DrawerTree.MaxHeight = Math.Max(0, maxHeight - others);

@@ -1675,6 +1675,11 @@ public sealed partial class AcceptanceTests
         Assert.IsTrue(drawer.Height < rightGroup.Height - (40 * scale), $"under the + the drawer is as tall as its short list, not the group: drawer {drawer}, group {rightGroup}");
         Rect newSession = app.Get("DrawerNewSession").Current.BoundingRectangle;
         Assert.IsTrue(drawer.Contains(newSession), "the drawer's buttons stay in view under the +");
+        // The list itself shows, not only the parts around it (the user, 2026-12-16: two rows of many).
+        await AppDriver.WaitAsync(
+            () => app.DrawerRows().Count(row => !row.Current.IsOffscreen && row.Current.BoundingRectangle.Height > 0 && drawer.Contains(row.Current.BoundingRectangle)) == 3,
+            Short,
+            "under the + the list shows its sessions");
         await app.EscapeAsync();
         await AppDriver.WaitAsync(() => !app.IsShown("SessionDrawer"), Short, "the launcher closed");
 
