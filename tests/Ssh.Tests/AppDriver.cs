@@ -4513,6 +4513,28 @@ internal sealed class TerminalPixels
     public string Cell(int column, int row) => At((int)(_left + ((column + 0.5) * _cellWidth)), (int)(_top + ((row + 0.5) * _cellHeight)));
 
     /// <summary>Every colour inside a cell (for glyph checks).</summary>
+    /// <summary>The capture as a PNG in <c>SSH_KEY_TRACE_DIR</c>, for a failure message; the path or a note.</summary>
+    public string Save(string what)
+    {
+        if (Environment.GetEnvironmentVariable("SSH_KEY_TRACE_DIR") is not { Length: > 0 } traceDir)
+        {
+            return "(no capture: SSH_KEY_TRACE_DIR is not set)";
+        }
+
+        Directory.CreateDirectory(traceDir);
+        string path = Path.Combine(traceDir, $"capture-{what}-{DateTime.Now:HHmmss.fff}.png");
+        using var bitmap = new System.Drawing.Bitmap(Width, Height, System.Drawing.Imaging.PixelFormat.Format32bppRgb);
+        System.Drawing.Imaging.BitmapData data = bitmap.LockBits(new System.Drawing.Rectangle(0, 0, Width, Height), System.Drawing.Imaging.ImageLockMode.WriteOnly, bitmap.PixelFormat);
+        for (int y = 0; y < Height; y++)
+        {
+            Marshal.Copy(_bgra, y * _stride, data.Scan0 + (y * data.Stride), _stride);
+        }
+
+        bitmap.UnlockBits(data);
+        bitmap.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+        return path;
+    }
+
     /// <summary>Where the cells were measured, for a failure message.</summary>
     public string Geometry => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"cells from ({_left:F1}, {_top:F1}), {_cellWidth:F2} x {_cellHeight:F2} px, client {Width} x {Height}");
 
