@@ -2632,7 +2632,9 @@ leaves the so-far line. If the count is smaller than what is already copied,
 the total is shown as what is already copied and no time left is shown. A
 one-file copy keeps the line above. A new file is `<name>.shh-part` until it is whole, then
 renamed into place; a replaced server file is written to the part file too,
-with the old file's permissions (and owner and group, where the server allows),
+which has the old file's permissions from the moment it is made (and owner and
+group, where the server allows; the permissions are set again after the upload,
+since an owner change and the writes clear setuid and setgid),
 and renamed over the old one, so a failed or stopped copy leaves the old file
 whole. A download takes the server file's size when it starts and again when it
 ends; when the bytes written differ from either, the copy fails as `it changed

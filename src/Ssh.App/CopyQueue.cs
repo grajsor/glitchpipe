@@ -1770,8 +1770,8 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
 
     /// <summary>
     /// Replaces the file that is there (V6). The new bytes go to the part file,
-    /// which takes the old file's permissions (and its owner and group where the
-    /// server allows), and a posix rename puts it in place in one step, so a
+    /// which takes the old file's permissions when it is made (and its owner and
+    /// group where the server allows), and a posix rename puts it in place in one step, so a
     /// failure or a stop before that leaves the old file whole. A link, an owner
     /// the server will not set, or a server without posix rename is written in
     /// place instead, as before.
@@ -1813,6 +1813,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
 
         try
         {
+            Channel().ChangePermissions(part, ModeOf(found));
             if (!await AdoptIdentityAsync(part, found).ConfigureAwait(false))
             {
                 await DeleteRemoteFileAsync(part).ConfigureAwait(false);

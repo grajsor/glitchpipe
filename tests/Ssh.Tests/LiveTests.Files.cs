@@ -1242,6 +1242,52 @@ public sealed partial class LiveTests
     }
 
     [TestMethod]
+    public async Task A_replaced_file_s_part_has_its_mode_from_the_start()
+    {
+        RequireFixture();
+        string remote = $"/tmp/shh-files-{Guid.NewGuid():N}";
+        // 200: stricter than any umask, so the part's own mode cannot pass by luck.
+        RemoteRun($"mkdir -p '{remote}' && printf old > '{remote}/secret.txt' && chmod 200 '{remote}/secret.txt'");
+        const int Size = 32 * 1024 * 1024;
+        File.WriteAllBytes(Path.Combine(_directory, "secret.txt"), new byte[Size]);
+        try
+        {
+            (Session session, _) = await OpenShellAsync(ModernPort, KeyAuth("client_ed25519"));
+            await using (session)
+            {
+                RemoteFiles files = session.OpenFiles(out string? refusal) ?? throw new AssertFailedException(refusal ?? "no files");
+                await using (files)
+                {
+                    var queue = new CopyQueue(new LocalFiles(), files);
+                    string? seen = null;
+                    queue.Progressed += _ =>
+                    {
+                        if (seen is null)
+                        {
+                            string mode = RemoteRun($"stat -c %a '{remote}/secret.txt.shh-part'", mayFail: true).Trim();
+                            seen = mode.Length > 0 ? mode : null;
+                        }
+                    };
+                    var item = new CopyItem(CopyDirection.ToServer, _directory, new FileEntry("secret.txt", FileKind.File, Size, DateTime.UtcNow, false), remote, Overwrite: true);
+                    CopyReport first = await queue.Add([item]).WaitAsync(TimeSpan.FromSeconds(60));
+                    Assert.AreEqual(1, first.Copied, first.Summary);
+                    Assert.AreEqual("200", seen, "the part never has more permissions than the file it replaces");
+                    Assert.AreEqual("200", RemoteRun($"stat -c %a '{remote}/secret.txt'").Trim(), "the file keeps its mode");
+
+                    RemoteRun($"chmod 4700 '{remote}/secret.txt'");
+                    CopyReport again = await queue.Add([item]).WaitAsync(TimeSpan.FromSeconds(60));
+                    Assert.AreEqual(1, again.Copied, again.Summary);
+                    Assert.AreEqual("4700", RemoteRun($"stat -c %a '{remote}/secret.txt'").Trim(), "a setuid file keeps its bit: the mode is set again after the upload");
+                }
+            }
+        }
+        finally
+        {
+            RemoteRun($"rm -rf '{remote}'");
+        }
+    }
+
+    [TestMethod]
     public async Task A_typed_copy_replaces()
     {
         RequireFixture();
