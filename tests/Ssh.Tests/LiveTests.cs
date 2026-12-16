@@ -1361,6 +1361,27 @@ public sealed partial class LiveTests
         }
     }
 
+    /// <summary>
+    /// The plain password the target's login closure still holds: the password
+    /// method's delegate keeps the closure for the connection's life.
+    /// </summary>
+    private static string? LastPasswordHeldBy(Session session)
+    {
+        const BindingFlags Instance = BindingFlags.NonPublic | BindingFlags.Instance;
+        var client = (Renci.SshNet.SshClient)typeof(Session).GetField("_client", Instance)!.GetValue(session)!;
+        foreach (Renci.SshNet.AuthenticationMethod method in client.ConnectionInfo.AuthenticationMethods)
+        {
+            if (method.GetType().GetField("_askPassword", Instance)?.GetValue(method) is Delegate { Target: { } closure } &&
+                closure.GetType().GetField("lastPassword") is { } field)
+            {
+                return (string?)field.GetValue(closure);
+            }
+        }
+
+        Assert.Fail("no password method holds the login's closure");
+        return null;
+    }
+
     [TestMethod]
     public async Task Login_secrets_leave_the_requests_once_the_login_has_finished()
     {
@@ -1379,6 +1400,7 @@ public sealed partial class LiveTests
             Assert.IsNull(auth.Password, "the target's password");
             Assert.IsNull(auth.ProxyPassword, "the proxy password");
             Assert.IsNull(jumpAuth.Passphrase, "the jump key's passphrase");
+            Assert.IsNull(LastPasswordHeldBy(session), "the login's own last plain copy of the password");
             Assert.AreEqual(Password, session.PasswordUsed?.Reveal(), "Duplicate and reconnect still have the password, encrypted");
             Assert.AreEqual(Passphrase, session.JumpPassphraseUsed?.Reveal(), "and the jump key's passphrase");
         }

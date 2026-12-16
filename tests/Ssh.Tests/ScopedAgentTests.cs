@@ -447,6 +447,8 @@ public sealed class ScopedAgentTests
         Assert.AreSequenceEqual(new byte[] { 5 }, ReadAnswer(stream), "an RSA sign without SHA-2 flags is refused");
         stream.Write(Frame([13, 0, 0, 0, 9]));
         Assert.AreSequenceEqual(new byte[] { 5 }, ReadAnswer(stream), "a malformed sign request is refused");
+        stream.Write(Frame([13]));
+        Assert.AreSequenceEqual(new byte[] { 5 }, ReadAnswer(stream), "a bare sign request is refused");
         Assert.AreEqual(0, calls, "neither reaches the agent");
         Assert.AreEqual(0, asked, "nor is asked about");
 

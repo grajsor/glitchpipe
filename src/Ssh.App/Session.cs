@@ -2060,7 +2060,9 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             _jumpClient = jumpClient;
             _jumpKeys = jumpKeys;
             _jumpNames.Add(jump.Name);
+            JumpPassphraseUsed?.Dispose();
             JumpPassphraseUsed = Protect(jumpPassphrase);
+            JumpPasswordUsed?.Dispose();
             JumpPasswordUsed = Protect(jumpPassword);
             return (int)tunnel.BoundPort;
         }
@@ -2336,6 +2338,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                     _ = task.Exception;
                     client.Dispose();
                     auth.ForgetSecrets();
+                    lastPassword = null;
                 },
                 CancellationToken.None,
                 TaskContinuationOptions.ExecuteSynchronously,
@@ -2345,6 +2348,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         catch (Exception ex)
         {
             auth.ForgetSecrets();
+            lastPassword = null;
             (kerberos as IDisposable)?.Dispose();
             string message = loginCancelled
                 ? "login cancelled"
@@ -2374,8 +2378,11 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         // The context's only use was authentication.
         (kerberos as IDisposable)?.Dispose();
         auth.ForgetSecrets();
+        // The auth methods' closures keep this local for the connection's life (D1).
+        string? accepted = lastPassword;
+        lastPassword = null;
 
-        return (client, connectionInfo, keyFiles, passphraseUsed, lastPassword);
+        return (client, connectionInfo, keyFiles, passphraseUsed, accepted);
 
         void AddPasswordMethod()
         {

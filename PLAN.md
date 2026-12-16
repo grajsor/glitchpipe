@@ -2374,10 +2374,12 @@ the defaults; a bad one, as above.
   passphrase that a tab keeps for Duplicate and reconnect is held encrypted
   with Windows' `CryptProtectMemory` (this process only) and decrypted only
   for the moment it is used; the plain text is never kept in a string field
-  (2026-12-11). The connection itself drops its plain copy of each hop's
-  password, passphrase and proxy password as soon as that login has finished,
-  failed or not; the tab's encrypted copy is what Duplicate and reconnect use
-  (2026-12-16). An RDP password waiting for the server to confirm the logon
+  (2026-12-11). The connection itself drops its plain copies of each hop's
+  password, passphrase and proxy password (the login request's, and the login's
+  own last copy of the password it sent) as soon as that login has finished,
+  failed or not; SSH.NET's connection info keeps the proxy password for the
+  connection's life, which the app cannot clear. The tab's encrypted copy is
+  what Duplicate and reconnect use (2026-12-16). An RDP password waiting for the server to confirm the logon
   before it is saved is held the same way, and the dialog's password goes
   straight to the connect. **On a connected SSH
   tab, Duplicate opens a second shell on the same connection** (no login, no

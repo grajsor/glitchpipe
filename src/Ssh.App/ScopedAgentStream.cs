@@ -282,7 +282,7 @@ public sealed class ScopedAgentStream : Stream
 
     private byte[] Answer(byte[] body)
     {
-        if (body.Length > 1 && body[0] == 13)
+        if (body is [13, ..])
         {
             // Every request counts, including one this stream refuses (PLAN.md 3.10).
             _signRequested?.Invoke();

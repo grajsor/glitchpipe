@@ -4854,14 +4854,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return false;
         }
 
-        if (_rdpLoginSave && session.Name.Length > 0 && user.Length > 0)
-        {
-            ForgetRdpPendingSave();
-            _rdpPendingSave = new RdpPendingSave(
-                SavedRdpPasswordTarget(session.User, session.Host, session.Port) ?? string.Empty,
-                new ProtectedSecret(password));
-        }
-
+        bool savePassword = _rdpLoginSave && session.Name.Length > 0 && user.Length > 0;
         _rdpLoginSave = false;
 
         // The jump host is looked up before the tab says it is connecting: a
@@ -5173,12 +5166,23 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         PasswordField.Clear();
         SetTitleParts(user, session.Host);
 
+        // Made only now, so no earlier end of this attempt can leave it for a
+        // later logon to save (D2).
+        ForgetRdpPendingSave();
+        if (savePassword)
+        {
+            _rdpPendingSave = new RdpPendingSave(
+                SavedRdpPasswordTarget(session.User, session.Host, session.Port) ?? string.Empty,
+                new ProtectedSecret(password));
+        }
+
         try
         {
             await view.ConnectAsync(connection);
         }
         catch (Exception ex) when (ex is InvalidOperationException or COMException or Win32Exception)
         {
+            ForgetRdpPendingSave();
             SetConnecting(false);
             SetBadge("failed", BadBrush);
             ShowMessage($"rdp could not start: {ex.Message}", "Bad");
