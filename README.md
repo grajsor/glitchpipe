@@ -4,7 +4,8 @@
 
 <p align="center">
   <b>A fast SSH and RDP client for Windows.</b><br>
-  Windows Terminal's own renderer, Windows' own Remote Desktop, one exe, nothing to install.<br>
+  Windows Terminal's own renderer, Windows' own Remote Desktop, one exe,
+  nothing to install.<br>
   Heavily AI-assisted by Claude.
 </p>
 
@@ -63,7 +64,8 @@ once, side by side or stacked.
 
 The sessions drawer starts with a launch card: one click opens a local tab
 with PowerShell, Command Prompt or any program you name, through Windows'
-own ConPTY, as Windows Terminal does. It looks, copies, pastes and finds like every other tab,
+own ConPTY, as Windows Terminal does. It looks, copies, pastes and finds like
+every other tab,
 and when the program exits, `r` starts it again.
 
 </td>
@@ -202,7 +204,8 @@ one machine; the method and every number are in
 - **Paste is filtered** like Windows Terminal's, so it can't carry an escape
   sequence.
 - **Updates are signed.** A release is signed with the author's own key on a
-  machine of its own, and the app checks that signature before it will run a download.
+  machine of its own, and the app checks that signature before it will run a
+  download.
 
 ## Get it
 
@@ -210,7 +213,8 @@ Download `Ssh.App-<version>.exe` from
 **[the releases page](https://scm.safehex.se/bmr/shh/releases)** and run it.
 It needs Windows 10 or 11 (x64). The exe isn't signed, so SmartScreen may ask
 the first time. Each release also has `Ssh.App-<version>.exe.sha256`, the
-exe's SHA-256, to check a download against (`Get-FileHash Ssh.App-<version>.exe`).
+exe's SHA-256, to check a download against (`Get-FileHash
+Ssh.App-<version>.exe`).
 After that, the app offers each new release itself.
 
 To build it yourself, you need git and the
