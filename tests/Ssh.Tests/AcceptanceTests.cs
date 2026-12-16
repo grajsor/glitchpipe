@@ -10073,8 +10073,10 @@ public sealed partial class AcceptanceTests
         app.Invoke("AgentKeyAddButton");
         await AppDriver.WaitAsync(() => app.Text("AgentKeysMessage") == "wrong passphrase", Short, "a wrong passphrase is refused");
         app.SetValue("AgentKeyPassphrase", "fixture-passphrase");
-        app.Invoke("AgentKeyAddButton");
-        await AppDriver.WaitAsync(() => app.Text("AgentKeysMessage") == "added ssh-fixture · 2 keys", Short, "the key is added");
+        app.Get("AgentKeyPassphrase").SetFocus();
+        await app.KeyAsync(0x0D); // Enter is Add, not Settings' OK (2026-12-16)
+        await AppDriver.WaitAsync(() => app.Text("AgentKeysMessage") == "added ssh-fixture · 2 keys", Short, "Enter in the passphrase adds the key");
+        Assert.IsTrue(app.IsShown("SettingsCard"), "Enter leaves Settings open");
         Assert.AreEqual("ssh-fixture", agent.Added.Single().Comment, "the agent has it, with the .pub's comment");
         Assert.IsFalse(app.IsShown("AgentKeyPassphrase"), "the passphrase box goes");
         var removeAdded = new PropertyCondition(AutomationElement.NameProperty, "Remove ssh-fixture from the agent");
