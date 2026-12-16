@@ -7541,7 +7541,28 @@ public sealed partial class AcceptanceTests
             }),
         });
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), many);
+        // Under the + a long list fills to the bottom, on every opening (the
+        // user, 2026-12-16: the second opening squeezed it to two rows).
+        File.WriteAllText(Path.Combine(_directory, "settings.json"), """{ "drawerPlacement": "plus" }""");
         await using AppDriver app = await StartAsync();
+
+        async Task ListFillsTheDrawerAsync(string what)
+        {
+            await AppDriver.WaitAsync(() => app.IsShown("DrawerTree") && app.DrawerFolderRow("f01") is not null, TimeSpan.FromSeconds(5), what + ": the list");
+            Rect drawer = app.Get("SessionDrawer").Current.BoundingRectangle;
+            await AppDriver.WaitAsync(
+                () => app.DrawerRows().Count(row => !row.Current.IsOffscreen && row.Current.BoundingRectangle.Height > 0 && drawer.Contains(row.Current.BoundingRectangle)) >= 10,
+                Short,
+                what + ": under the + the long list shows at least 10 rows");
+            Assert.IsTrue(drawer.Contains(app.Get("DrawerNewSession").Current.BoundingRectangle), what + ": New Session stays in view");
+        }
+
+        await app.ShowDrawerAsync();
+        await ListFillsTheDrawerAsync("the first opening");
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(() => !app.IsShown("SessionDrawer"), Short, "the drawer closed");
+        await app.ShowDrawerAsync();
+        await ListFillsTheDrawerAsync("the second opening");
 
         int SavedCount()
         {

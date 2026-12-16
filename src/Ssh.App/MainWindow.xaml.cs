@@ -502,6 +502,10 @@ public partial class MainWindow : Window, ITabDragSink
         DrawerPlacement placement = AppSettings.Current.DrawerPlacement;
         (_, Rect group, Rect target, _, bool multiple) = DrawerGeometry();
         _drawerContent.SetDropDown(placement == DrawerPlacement.Plus, group.Height);
+        if (placement == DrawerPlacement.Plus && FocusTracePath is not null)
+        {
+            AppendKeyTrace(FocusTracePath, $"{DateTime.Now:O} drawer-list {_drawerContent.ListCapTrace}");
+        }
         if (placement == DrawerPlacement.Window && multiple)
         {
             ShowDrawerTarget(target);

@@ -94,6 +94,9 @@ public partial class SessionDrawer : UserControl
     /// inside; the edge-to-edge one keeps its right line only and stretches
     /// to its rows (PLAN.md 7).
     /// </summary>
+    /// <summary>The last drop-down's list cap and what it was made of, for the key trace.</summary>
+    internal string ListCapTrace { get; private set; } = string.Empty;
+
     public void SetDropDown(bool dropDown, double maxHeight)
     {
         DrawerRoot.BorderThickness = dropDown ? new Thickness(1) : new Thickness(0, 0, 1, 0);
@@ -125,6 +128,7 @@ public partial class SessionDrawer : UserControl
         DrawerRoot.Measure(new Size(DrawerPlacing.Width, double.PositiveInfinity));
         double others = DrawerRoot.DesiredSize.Height;
         DrawerTree.MaxHeight = Math.Max(0, maxHeight - others);
+        ListCapTrace = string.Create(CultureInfo.InvariantCulture, $"cap={DrawerTree.MaxHeight:F0} others={others:F0} max={maxHeight:F0}");
     }
 
     /// <summary>The built-in local entry was opened: a new tab runs the local program (PLAN.md 3.15).</summary>
