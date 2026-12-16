@@ -291,18 +291,20 @@ public sealed class AppSettingsTests
         Assert.AreEqual(TabTitleMode.Name, defaults.TabTitle, "the session's name, as SecureCRT");
         Assert.AreEqual("Segoe UI", defaults.TabFont, "Windows Terminal's tab font, on every Windows 10/11");
         Assert.AreEqual(TabFontWidth.Normal, defaults.TabFontWidth);
+        Assert.AreEqual(DrawerPlacement.Group, defaults.DrawerPlacement, "the default is group");
 
         string path = Path.Combine(Path.GetTempPath(), "ssh-settings-" + Guid.NewGuid().ToString("N") + ".json");
         string? before = Environment.GetEnvironmentVariable("SSH_SETTINGS");
         Environment.SetEnvironmentVariable("SSH_SETTINGS", path);
         try
         {
-            var chosen = new AppSettings { TabTitle = TabTitleMode.Host, TabFont = "Arial", TabFontWidth = TabFontWidth.SemiCondensed };
+            var chosen = new AppSettings { TabTitle = TabTitleMode.Host, TabFont = "Arial", TabFontWidth = TabFontWidth.SemiCondensed, DrawerPlacement = DrawerPlacement.Plus };
             AppSettings.Save(chosen);
             Assert.AreEqual(chosen, AppSettings.Load());
             string json = File.ReadAllText(path);
             StringAssert.Contains(json, "\"tabTitle\": \"host\"", "written as a word, not a number");
             StringAssert.Contains(json, "\"tabFontWidth\": \"semiCondensed\"");
+            StringAssert.Contains(json, "\"drawerPlacement\": \"plus\"");
 
             File.WriteAllText(path, """{ "tabTitle": "userAtName", "tabFont": "Consolas", "tabFontWidth": "normal" }""");
             Assert.AreEqual(new AppSettings { TabTitle = TabTitleMode.UserAtName, TabFont = "Consolas", TabFontWidth = TabFontWidth.Normal }, AppSettings.Load());
@@ -311,6 +313,10 @@ public sealed class AppSettingsTests
             Assert.AreEqual(new AppSettings(), AppSettings.Load(), "an unknown title mode: the defaults");
             File.WriteAllText(path, """{ "tabTitle": 7 }""");
             Assert.AreEqual(new AppSettings(), AppSettings.Load(), "a number outside the modes: the defaults");
+            File.WriteAllText(path, """{ "drawerPlacement": "sideways", "tabTitle": "host" }""");
+            AppSettings sideways = AppSettings.Load();
+            Assert.AreEqual(DrawerPlacement.Group, sideways.DrawerPlacement, "an unknown drawer placement reads as group");
+            Assert.AreEqual(TabTitleMode.Host, sideways.TabTitle, "the rest of the file is kept");
             Assert.IsFalse(AppSettings.TryValidate(new AppSettings { TabFont = "A, B" }, out string error));
             Assert.AreEqual("font must be a font family name", error);
         }
