@@ -1683,6 +1683,18 @@ public sealed partial class AcceptanceTests
         await app.EscapeAsync();
         await AppDriver.WaitAsync(() => !app.IsShown("SessionDrawer"), Short, "the launcher closed");
 
+        // The drawer button is not a new tab: it opens the classic drawer, at the
+        // window's left edge and full height with no mark, whatever the setting
+        // (the user, 2026-12-16).
+        app.Invoke("DrawerButton");
+        await AppDriver.WaitAsync(() => app.IsShown("SessionDrawer"), Short, "the drawer button opens the drawer");
+        drawer = app.Get("SessionDrawer").Current.BoundingRectangle;
+        Assert.IsTrue(Math.Abs(drawer.Left - leftGroup.Left) <= tolerance, $"the drawer button opens the classic drawer: drawer {drawer}, left {leftGroup}");
+        Assert.IsTrue(Math.Abs(drawer.Height - leftGroup.Height) <= tolerance, $"the drawer button opens the classic drawer: drawer {drawer}, left {leftGroup}");
+        Assert.IsFalse(app.IsShown("DrawerTarget"), "the drawer button marks no group");
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(() => !app.IsShown("SessionDrawer"), Short, "the drawer closed");
+
         // full height, marked: as before, with the right group marked while open.
         await app.OpenSettingsAsync();
         app.SelectCombo("DrawerPlacementCombo", "full height, marked");

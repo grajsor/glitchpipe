@@ -321,7 +321,7 @@ public partial class MainWindow : Window, ITabDragSink
         }
 
         LeaveFullScreen();
-        OpenDrawer();
+        OpenDrawer(newTab: true);
         SetDrawerOpen(true);
         _drawerContent.FocusFilter();
     }
@@ -497,12 +497,19 @@ public partial class MainWindow : Window, ITabDragSink
     /// (PLAN.md 7, drawerPlacement), with its under-the-+ border and, over two
     /// groups, the full-height drawer's landing mark.
     /// </summary>
-    private void OpenDrawer()
+    /// <param name="newTab">
+    /// A new tab's launcher (<c>+</c>, <c>Ctrl+Shift+T</c>) follows
+    /// <c>drawerPlacement</c>; every other opening (the drawer button among
+    /// them) is the classic full-height drawer with no mark (the user,
+    /// 2026-12-16).
+    /// </param>
+    private void OpenDrawer(bool newTab = false)
     {
-        DrawerPlacement placement = AppSettings.Current.DrawerPlacement;
+        DrawerPlacement placement = newTab ? AppSettings.Current.DrawerPlacement : DrawerPlacement.Window;
+        _drawerPlacement = placement;
         (_, _, Rect target, _, bool multiple) = DrawerGeometry();
         _drawerContent.SetDropDown(placement == DrawerPlacement.Plus);
-        if (placement == DrawerPlacement.Window && multiple)
+        if (newTab && placement == DrawerPlacement.Window && multiple)
         {
             ShowDrawerTarget(target);
         }
@@ -552,9 +559,12 @@ public partial class MainWindow : Window, ITabDragSink
         return (area, group, inGrid, plusLeft, multiple);
     }
 
+    /// <summary>The placement of the drawer's current opening (OpenDrawer).</summary>
+    private DrawerPlacement _drawerPlacement = DrawerPlacement.Window;
+
     private (Rect Bounds, bool Slides, bool FitsContent) PlaceDrawer()
     {
-        DrawerPlacement placement = AppSettings.Current.DrawerPlacement;
+        DrawerPlacement placement = _drawerPlacement;
         (Rect area, Rect group, _, double plusLeft, _) = DrawerGeometry();
         // Under the + the drawer sizes to its content; group.Height is only
         // its cap (the list scrolls inside it). Other placements still fill

@@ -720,8 +720,10 @@ Catalogue: `07-drawer.png`.
 └────────────────────────────┘
 ```
 
-- A popup **300 px** wide, `Panel`, at the keyboard tab group (PLAN.md 7,
-  `drawerPlacement`): by default `group` (`in the tab group`) fills the
+- A popup **300 px** wide, `Panel`. The drawer button (and every opening but
+  a new tab's) puts it at the content area's left edge over its full height,
+  as before. A new tab's launcher (`+`, `Ctrl+Shift+T`) opens at the keyboard
+  tab group (PLAN.md 7, `drawerPlacement`): by default `group` (`in the tab group`) fills the
   group's content rectangle — under its strip, to its bottom edge, at its left
   edge — sliding in from the group's left edge; `plus` (`under the +`) hangs
   under that group's `+`, its left at the `+`'s left, its top at the group's
