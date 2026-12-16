@@ -1319,6 +1319,48 @@ public sealed partial class LiveTests
         Assert.IsTrue(down.Retryable);
     }
 
+    [TestMethod]
+    [DataRow(1)]
+    [DataRow(2)]
+    public async Task A_proxy_with_a_password_carries_the_nearest_jump_host(int hops)
+    {
+        using var proxy = new HttpConnectProxy("proxyuser", "proxy-secret");
+        Assert.IsTrue(ProxySetting.TryParse($"http://proxyuser@127.0.0.1:{proxy.Port}", out ProxySetting? setting, out string error), error);
+        JumpHost Chain() => hops == 1
+            ? new JumpHost("near", $"{PasswordUser}@{TestHost}:{ModernPort}", KeyAuth("client_ed25519"))
+            : new JumpHost("mid", $"{PasswordUser}@{TestHost}:{ModernPort}", KeyAuth("client_ed25519"),
+                new JumpHost("near", $"{PasswordUser}@{TestHost}:{ModernPort}", KeyAuth("client_ed25519")));
+
+        AuthRequest auth = PasswordAuth();
+        auth.ProxyPassword = "proxy-secret";
+        var session = new Session();
+        var output = new ShellCapture();
+        session.DataReceived += data => output.Append(data.ToArray());
+        await using (session)
+        {
+            await session.ConnectAsync(
+                $"{PasswordUser}@{TestHost}:{KeyboardPort}", auth, 120, 40, NewKnownHostsPath(), _ => true,
+                options: new ConnectOptions { Proxy = setting, Jump = Chain() });
+            Assert.AreEqual($"{TestHost}:{ModernPort}", proxy.LastTarget, "the nearest hop is dialled through the proxy");
+            await WriteAsync(session, "echo chained-$((6*7))\r");
+            Assert.IsTrue(await output.WaitForAsync("chained-42", TimeSpan.FromSeconds(10)), output.Text);
+        }
+
+        AuthRequest refusedAuth = PasswordAuth();
+        refusedAuth.ProxyPassword = "wrong";
+        var refusing = new Session();
+        await using (refusing)
+        {
+            SshConnectException refused = await Assert.ThrowsExactlyAsync<SshConnectException>(
+                () => refusing.ConnectAsync(
+                    $"{PasswordUser}@{TestHost}:{KeyboardPort}", refusedAuth, 120, 40, NewKnownHostsPath(), _ => true,
+                    options: new ConnectOptions { Proxy = setting, Jump = Chain() }));
+            StringAssert.StartsWith(refused.Message, $"jump host near: proxy http 127.0.0.1:{proxy.Port}: ");
+            StringAssert.Contains(refused.Message, "407");
+            Assert.IsFalse(refused.Retryable, "a refused proxy password is not retried");
+        }
+    }
+
     // Jump hosts (PLAN.md 3.9): 2222 (key) carries the way to 2223
     // (keyboard-interactive password), each with its own host-key check.
 

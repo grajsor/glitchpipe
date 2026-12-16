@@ -63,7 +63,10 @@ public sealed class AuthRequest
     /// <summary>Display names of the keys offered, for refusal messages.</summary>
     public IReadOnlyList<string> KeyPaths { get; set; } = [];
 
-    /// <summary>For a proxy with a user (<see cref="ConnectOptions.Proxy"/>); never stored here.</summary>
+    /// <summary>
+    /// For a proxy with a user (<see cref="ConnectOptions.Proxy"/>), on the target's request;
+    /// <see cref="Session"/> hands it to the hop that dials the proxy. Never stored here.
+    /// </summary>
     public string? ProxyPassword { get; set; }
 
     /// <summary>
@@ -1102,12 +1105,13 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         string connectHost = host;
         int connectPort = port;
         ProxySetting? proxy = _options.Proxy;
+        string? proxyPassword = auth.ProxyPassword;
         JumpDisplay = string.Empty;
         if (_options.Jump is { } jump)
         {
             _jumpLinks.Clear();
             _jumpNames.Clear();
-            connectPort = await ConnectJumpAsync(jump, host, port, knownHosts, AskHostKeyWhileOpen, proxy, cancellationToken).ConfigureAwait(false);
+            connectPort = await ConnectJumpAsync(jump, host, port, knownHosts, AskHostKeyWhileOpen, proxy, proxyPassword, cancellationToken).ConfigureAwait(false);
             connectHost = "127.0.0.1";
             proxy = null;
             JumpDisplay = string.Join(" → ", _jumpNames);
@@ -1121,7 +1125,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         try
         {
             (client, connectionInfo, keyFiles, passphraseUsed, passwordUsed) = await ConnectClientAsync(
-                user, host, port, connectHost, connectPort, auth, knownHosts, AskHostKeyWhileOpen, proxy, cancellationToken)
+                user, host, port, connectHost, connectPort, auth, knownHosts, AskHostKeyWhileOpen, proxy, proxyPassword, cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (OperationCanceledException)
@@ -1982,7 +1986,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         _jumpLinks.Clear();
         _jumpNames.Clear();
         Volatile.Write(ref _askHostKey, askHostKey);
-        int bound = await ConnectJumpAsync(through, host, port, knownHosts, AskHostKeyWhileOpen, _options.Proxy, cancellationToken)
+        int bound = await ConnectJumpAsync(through, host, port, knownHosts, AskHostKeyWhileOpen, _options.Proxy, through.Auth.ProxyPassword, cancellationToken)
             .ConfigureAwait(false);
         JumpDisplay = string.Join(" → ", _jumpNames);
 
@@ -2011,6 +2015,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         string knownHosts,
         Func<HostKeyQuestion, bool> askHostKey,
         ProxySetting? proxy,
+        string? proxyPassword,
         CancellationToken cancellationToken)
     {
         (string jumpUser, string jumpHost, int jumpPort) = ParseTarget(jump.Target);
@@ -2019,7 +2024,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         ProxySetting? dialProxy = proxy;
         if (jump.Via is { } through)
         {
-            dialPort = await ConnectJumpAsync(through, jumpHost, jumpPort, knownHosts, askHostKey, null, cancellationToken).ConfigureAwait(false);
+            dialPort = await ConnectJumpAsync(through, jumpHost, jumpPort, knownHosts, askHostKey, proxy, proxyPassword, cancellationToken).ConfigureAwait(false);
             dialHost = "127.0.0.1";
             dialProxy = null;
         }
@@ -2027,7 +2032,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         try
         {
             (SshClient jumpClient, _, List<PrivateKeyFile> jumpKeys, string? jumpPassphrase, string? jumpPassword) = await ConnectClientAsync(
-                jumpUser, jumpHost, jumpPort, dialHost, dialPort, jump.Auth, knownHosts, askHostKey, dialProxy, cancellationToken)
+                jumpUser, jumpHost, jumpPort, dialHost, dialPort, jump.Auth, knownHosts, askHostKey, dialProxy, proxyPassword, cancellationToken)
                 .ConfigureAwait(false);
             var tunnel = new ForwardedPortLocal("127.0.0.1", 0, host, (uint)port);
             tunnel.AcceptFilter = LoopbackOwner.IsThisProcess;
@@ -2089,6 +2094,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         string knownHosts,
         Func<HostKeyQuestion, bool> askHostKey,
         ProxySetting? proxy,
+        string? proxyPassword,
         CancellationToken cancellationToken)
     {
         // Every new SSH connection says so in the key trace, before it is made,
@@ -2264,7 +2270,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             proxy?.Host,
             proxy?.Port ?? 0,
             proxy is { User.Length: > 0 } ? proxy.User : null,
-            proxy is { User.Length: > 0 } ? auth.ProxyPassword : null,
+            proxy is { User.Length: > 0 } ? proxyPassword : null,
             [.. methods])
         {
             Timeout = _options.Timeout,
