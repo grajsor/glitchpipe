@@ -15613,7 +15613,6 @@ public sealed partial class AcceptanceTests
             ["SSH_AUTH_SOCK"] = agent.PipePath,
             ["SSH_KEY_DIR"] = keyDirectory,
         });
-        var close = new PropertyCondition(AutomationElement.AutomationIdProperty, "CloseButton");
         for (int round = 1; round <= 2; round++)
         {
             await app.OpenSettingsAsync();
@@ -15624,7 +15623,9 @@ public sealed partial class AcceptanceTests
                 () => app.IsShown("NewKeyName"),
                 Short,
                 round == 1 ? "the new key box" : "the new key box opens again after Settings was closed over it");
-            AppDriver.Click(app.Get("SettingsDialog").FindFirst(TreeScope.Descendants, close));
+            // ModalDialog names its × <automationId>Close.
+            await AppDriver.WaitAsync(() => app.IsShown("SettingsDialogClose"), Short, "Settings' ×");
+            app.Invoke("SettingsDialogClose");
             await AppDriver.WaitAsync(() => app.Find("SettingsCard") is null, Short, "Settings closed with its ×");
         }
     }
