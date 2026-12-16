@@ -388,7 +388,8 @@ centred.
 - 14 × 14 well, radius 3, `Input` fill, 1 px `FieldLine` border.
 - Checked: `Acc` fill and border, a white 1.8 px check.
 - Label to the right, 8 px gap, `Dim` 13 px; the whole label is the hit area.
-- Focus: `Acc` border on the well; disabled: opacity 0.45.
+- Focus: `Acc` border on the well; checked and focused (the well already `Acc`):
+  a 1 px `Acc` ring 2 px outside the well, radius 5; disabled: opacity 0.45.
 - `FormCheck`: margin `144,2,0,2`, `MinHeight` 22, left-aligned — a checkbox
   row at the value edge.
 
