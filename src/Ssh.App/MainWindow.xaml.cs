@@ -561,7 +561,13 @@ public partial class MainWindow : Window, ITabDragSink
         _drawerContent.Height = double.NaN;
         _drawerContent.Measure(new Size(DrawerPlacing.Width, double.PositiveInfinity));
         double desired = _drawerContent.DesiredSize.Height;
-        return (DrawerPlacing.Bounds(placement, area, group, plusLeft, desired), placement != DrawerPlacement.Plus);
+        Rect bounds = DrawerPlacing.Bounds(placement, area, group, plusLeft, desired);
+        if (FocusTracePath is not null)
+        {
+            AppendKeyTrace(FocusTracePath, string.Create(CultureInfo.InvariantCulture, $"{DateTime.Now:O} drawer-place {placement} desired={desired:F0} group={group} bounds={bounds}"));
+        }
+
+        return (bounds, placement != DrawerPlacement.Plus);
     }
 
     /// <summary>Draws the landing mark over the keyboard group's content, as the drop highlight does.</summary>
