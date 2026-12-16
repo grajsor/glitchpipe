@@ -603,8 +603,8 @@ radius 6, a 28 px `Bar` head with the section's name (13 px `Fg`, lowercase,
 between them, 4 px under the head and above the bottom; 10 px between cards;
 the value column 478 (section 5). A page without sections is one card with
 no head. Only the chosen page shows: Appearance (one card: the rows above;
-`drawer` is a `SectionValueWidth` combo after `tab title` with `inside the tab
-group`, `under the +`, `full height, group marked`;
+`drawer` is a `ChoiceWidth` combo after `tab title` with `in the tab group`,
+`under the +`, `full height, marked`;
 `window theme` is a `ChoiceWidth` combo above `terminal colours`: `grey`,
 `blue-grey`, `dark blue`), Terminal (`copy and paste`, `scrollback`, `bell`,
 `logs`, `highlight`; `bell` is `bell`, then `tone` (72 px, `Hz`) with a `Play` button 8 px
@@ -721,14 +721,14 @@ Catalogue: `07-drawer.png`.
 ```
 
 - A popup **300 px** wide, `Panel`, at the keyboard tab group (PLAN.md 7,
-  `drawerPlacement`): by default `group` (`inside the tab group`) fills the
+  `drawerPlacement`): by default `group` (`in the tab group`) fills the
   group's content rectangle — under its strip, to its bottom edge, at its left
   edge — sliding in from the group's left edge; `plus` (`under the +`) hangs
   under that group's `+`, its left at the `+`'s left, its top at the group's
   content top, sizes to its list and is capped at the group's bottom with the
   list scrolling inside (the launch card, filter and buttons stay in view),
-  no slide, a 1 px `Line` border all round; `window` (`full height, group
-  marked`) is the content area's left edge over its full height as before, and
+  no slide, a 1 px `Line` border all round; `window` (`full height, marked`)
+  is the content area's left edge over its full height as before, and
   while it is open the keyboard group's content rectangle is marked with the
   drop-landing look. In every mode the drawer is never past the content area's
   right edge (its left moves left to keep 300 on screen); it has a 1 px `Line`

@@ -1678,9 +1678,9 @@ public sealed partial class AcceptanceTests
         await app.EscapeAsync();
         await AppDriver.WaitAsync(() => !app.IsShown("SessionDrawer"), Short, "the launcher closed");
 
-        // full height, group marked: as before, with the right group marked while open.
+        // full height, marked: as before, with the right group marked while open.
         await app.OpenSettingsAsync();
-        app.SelectCombo("DrawerPlacementCombo", "full height, group marked");
+        app.SelectCombo("DrawerPlacementCombo", "full height, marked");
         app.Invoke("ApplySettingsButton");
         await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "saved", Short, "settings saved");
         await app.EscapeAsync();

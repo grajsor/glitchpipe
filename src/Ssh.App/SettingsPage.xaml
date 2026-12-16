@@ -171,14 +171,14 @@
                                     <DockPanel Style="{StaticResource FormRow}">
                                         <TextBlock Text="drawer" Style="{StaticResource FormLabel}" />
                                         <ComboBox x:Name="DrawerPlacementCombo"
-                                                  Width="{StaticResource SectionValueWidth}"
+                                                  Width="{StaticResource ChoiceWidth}"
                                                   HorizontalAlignment="Left"
-                                                  ToolTip="where the session drawer opens"
+                                                  ToolTip="in the tab group: inside the group a new tab goes to · under the +: hangs from that group's + · full height, marked: the whole window's height, the group outlined"
                                                   automation:AutomationProperties.Name="where the drawer opens"
                                                   automation:AutomationProperties.AutomationId="DrawerPlacementCombo">
-                                            <ComboBoxItem Content="inside the tab group" />
+                                            <ComboBoxItem Content="in the tab group" />
                                             <ComboBoxItem Content="under the +" />
-                                            <ComboBoxItem Content="full height, group marked" />
+                                            <ComboBoxItem Content="full height, marked" />
                                         </ComboBox>
                                     </DockPanel>
                                     <DockPanel Style="{StaticResource FormRow}">
