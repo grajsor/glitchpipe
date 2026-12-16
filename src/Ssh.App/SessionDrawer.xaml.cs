@@ -88,9 +88,31 @@ public partial class SessionDrawer : UserControl
         RefreshLocalTip();
     }
 
-    /// <summary>The under-the-+ drawer has a 1 px border all round; the edge-to-edge one keeps its right line only (PLAN.md 7).</summary>
-    public void SetDropDown(bool dropDown) =>
+    /// <summary>
+    /// The under-the-+ drawer has a 1 px border all round and sizes to its
+    /// list, capped at <paramref name="maxHeight"/> with the list scrolling
+    /// inside; the edge-to-edge one keeps its right line only and stretches
+    /// to its rows (PLAN.md 7).
+    /// </summary>
+    public void SetDropDown(bool dropDown, double maxHeight)
+    {
         DrawerRoot.BorderThickness = dropDown ? new Thickness(1) : new Thickness(0, 0, 1, 0);
+        GridLength rows = dropDown ? GridLength.Auto : new GridLength(1, GridUnitType.Star);
+        DrawerRows.RowDefinitions[3].Height = rows;
+        DrawerListArea.RowDefinitions[3].Height = rows;
+        if (!dropDown)
+        {
+            DrawerTree.MaxHeight = double.PositiveInfinity;
+            return;
+        }
+
+        // Cap the list so the launch card, filter, layouts, message and
+        // buttons stay in view: measure everything else with the list at zero.
+        DrawerTree.MaxHeight = 0;
+        DrawerRoot.Measure(new Size(DrawerPlacing.Width, double.PositiveInfinity));
+        double others = DrawerRoot.DesiredSize.Height;
+        DrawerTree.MaxHeight = Math.Max(0, maxHeight - others);
+    }
 
     /// <summary>The built-in local entry was opened: a new tab runs the local program (PLAN.md 3.15).</summary>
     public event Action? LocalOpenRequested;

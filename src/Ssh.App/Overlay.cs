@@ -123,11 +123,12 @@ public sealed class Overlay
     public Func<double>? CardLeft { get; set; }
 
     /// <summary>
-    /// Where a drawer opens in the area's coordinates, and whether it slides:
-    /// the keyboard tab group's rectangle, under its <c>+</c>, or full height
-    /// (PLAN.md 7, drawerPlacement). Unset keeps the area's left edge and height.
+    /// Where a drawer opens in the area's coordinates, whether it slides, and
+    /// whether it sizes to its content up to the bounds: the keyboard tab
+    /// group's rectangle, under its <c>+</c>, or full height (PLAN.md 7,
+    /// drawerPlacement). Unset keeps the area's left edge and height.
     /// </summary>
-    public Func<(Rect Bounds, bool Slides)>? DrawerPlace { get; init; }
+    public Func<(Rect Bounds, bool Slides, bool FitsContent)>? DrawerPlace { get; init; }
 
     /// <summary>The app's own keys, handled while the overlay has the keyboard.</summary>
     public Func<KeyEventArgs, bool>? Shortcuts { get; set; }
@@ -305,11 +306,20 @@ public sealed class Overlay
             case OverlayKind.Drawer:
                 if (DrawerPlace is { } drawerPlace)
                 {
-                    (Rect bounds, bool slides) = drawerPlace();
+                    (Rect bounds, bool slides, bool fitsContent) = drawerPlace();
                     _drawerBounds = bounds;
                     _drawerSlides = slides;
                     _content.Width = Math.Max(0, bounds.Width);
-                    _content.Height = Math.Max(0, bounds.Height);
+                    if (fitsContent)
+                    {
+                        _content.Height = double.NaN;
+                        _content.MaxHeight = Math.Max(0, bounds.Height);
+                    }
+                    else
+                    {
+                        _content.Height = Math.Max(0, bounds.Height);
+                        _content.MaxHeight = double.PositiveInfinity;
+                    }
                 }
                 else
                 {
@@ -317,6 +327,7 @@ public sealed class Overlay
                     _drawerSlides = true;
                     _content.Width = 300;
                     _content.Height = Math.Max(0, _area.ActualHeight);
+                    _content.MaxHeight = double.PositiveInfinity;
                 }
 
                 break;

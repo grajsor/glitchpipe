@@ -124,6 +124,7 @@ public partial class MainWindow : Window, ITabDragSink
         LocationChanged += (_, _) => RequestQuestionCardPlacement(moved: true);
         SizeChanged += (_, _) => { RequestStripLayout(); RequestQuestionCardPlacement(); };
         ContentArea.SizeChanged += (_, _) => RequestStripLayout();
+        PreviewGotKeyboardFocus += Window_PreviewGotKeyboardFocus;
         ShowKeys();
         _drawerContent = new SessionDrawer();
         _drawer = new Overlay(this, ContentArea, _drawerContent, OverlayKind.Drawer)
@@ -499,8 +500,8 @@ public partial class MainWindow : Window, ITabDragSink
     private void OpenDrawer()
     {
         DrawerPlacement placement = AppSettings.Current.DrawerPlacement;
-        _drawerContent.SetDropDown(placement == DrawerPlacement.Plus);
-        (_, _, Rect target, _, bool multiple) = DrawerGeometry();
+        (_, Rect group, Rect target, _, bool multiple) = DrawerGeometry();
+        _drawerContent.SetDropDown(placement == DrawerPlacement.Plus, group.Height);
         if (placement == DrawerPlacement.Window && multiple)
         {
             ShowDrawerTarget(target);
@@ -551,23 +552,21 @@ public partial class MainWindow : Window, ITabDragSink
         return (area, group, inGrid, plusLeft, multiple);
     }
 
-    private (Rect Bounds, bool Slides) PlaceDrawer()
+    private (Rect Bounds, bool Slides, bool FitsContent) PlaceDrawer()
     {
         DrawerPlacement placement = AppSettings.Current.DrawerPlacement;
         (Rect area, Rect group, _, double plusLeft, _) = DrawerGeometry();
-        // Its natural height: without the last opening's fixed height, and with
-        // no height limit, since a limit gives the list's * row all of it and
-        // under the + stayed a whole group tall (vet). Bounds caps it at the group.
-        _drawerContent.Height = double.NaN;
-        _drawerContent.Measure(new Size(DrawerPlacing.Width, double.PositiveInfinity));
-        double desired = _drawerContent.DesiredSize.Height;
+        // Under the + the drawer sizes to its content; group.Height is only
+        // its cap (the list scrolls inside it). Other placements still fill
+        // their group or the window.
+        double desired = group.Height;
         Rect bounds = DrawerPlacing.Bounds(placement, area, group, plusLeft, desired);
         if (FocusTracePath is not null)
         {
             AppendKeyTrace(FocusTracePath, string.Create(CultureInfo.InvariantCulture, $"{DateTime.Now:O} drawer-place {placement} desired={desired:F0} group={group} bounds={bounds}"));
         }
 
-        return (bounds, placement != DrawerPlacement.Plus);
+        return (bounds, placement != DrawerPlacement.Plus, placement == DrawerPlacement.Plus);
     }
 
     /// <summary>Draws the landing mark over the keyboard group's content, as the drop highlight does.</summary>
@@ -1619,6 +1618,7 @@ public partial class MainWindow : Window, ITabDragSink
         {
             terminal.UserTyped += (text, paste) => RelayUserInput(terminal, text, paste);
             terminal.RecordChanged += RecordTabs;
+            terminal.KeyboardWanted += () => KeyboardMovedTo(terminal);
         }
 
         SelectTab(view);
@@ -1903,6 +1903,78 @@ public partial class MainWindow : Window, ITabDragSink
         view.RefreshFocus();
         BringPillIntoView(view);
         RequestStripLayout();
+    }
+
+    /// <summary>A press in another group's tab gives that group the keyboard.</summary>
+    internal void KeyboardMovedTo(IAppTab tab) => KeyboardMovedTo(tab, "press");
+
+    /// <summary>
+    /// Makes <paramref name="tab"/>'s group the keyboard group when it is that
+    /// group's front tab, as SelectTab's flags do, but without moving focus,
+    /// changing a front tab, closing the drawer or a card, or refreshing focus.
+    /// </summary>
+    private void KeyboardMovedTo(IAppTab tab, string from)
+    {
+        if (ReferenceEquals(tab, _active) || TryGroupOf(tab) is not { } group || !ReferenceEquals(group.Front, tab))
+        {
+            return;
+        }
+
+        foreach (IAppTab other in Tabs)
+        {
+            TabGroup<IAppTab>? otherGroup = TryGroupOf(other);
+            bool shown = otherGroup is not null && ReferenceEquals(otherGroup.Front, other);
+            other.IsShown = shown;
+            other.IsActive = shown && ReferenceEquals(otherGroup, group);
+            other.Element.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        _active = tab;
+        RequestStripLayout();
+        if (FocusTracePath is not null)
+        {
+            AppendKeyTrace(FocusTracePath, string.Create(
+                CultureInfo.InvariantCulture,
+                $"{DateTime.Now:O} keyboard-group {tab.TabTitle} from={from}"));
+        }
+    }
+
+    private void Window_PreviewGotKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        if (e.NewFocus is not DependencyObject focus)
+        {
+            return;
+        }
+
+        foreach (IAppTab tab in Tabs)
+        {
+            if (IsInsideElement(focus, tab.Element))
+            {
+                KeyboardMovedTo(tab, "focus");
+                return;
+            }
+        }
+    }
+
+    private static bool IsInsideElement(DependencyObject? node, DependencyObject ancestor)
+    {
+        while (node is not null)
+        {
+            if (ReferenceEquals(node, ancestor))
+            {
+                return true;
+            }
+
+            DependencyObject? parent = null;
+            if (node is Visual or Visual3D)
+            {
+                parent = VisualTreeHelper.GetParent(node);
+            }
+
+            node = parent ?? LogicalTreeHelper.GetParent(node);
+        }
+
+        return false;
     }
 
     internal bool IsFullScreen => _fullScreen;

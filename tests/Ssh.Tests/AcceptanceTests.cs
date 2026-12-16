@@ -1609,6 +1609,32 @@ public sealed partial class AcceptanceTests
         Term c = await app.ActiveTerminalAsync();
         Assert.IsFalse(c.Text().Contains("left-42", StringComparison.Ordinal), "c did not receive b's typing");
 
+        // A press in the other group's terminal gives it the keyboard, without
+        // changing either group's front tab; Ctrl+Shift+T and the drawer follow it.
+        (double bx, double by) = b.CellCenter("left-42", 1);
+        await b.ClickAsync(bx, by);
+        await AppDriver.WaitAsync(
+            () => app.Pills()[1].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal) &&
+                  app.Pills()[2].Current.ItemStatus.StartsWith("shown", StringComparison.Ordinal),
+            Short,
+            "a press in the other group's terminal gives it the keyboard");
+        await b.RunAsync("echo here-$((6*7))");
+        await b.WaitForAsync("here-42");
+        Assert.IsFalse(c.Text().Contains("here-42", StringComparison.Ordinal), "typing goes where the press was");
+        await app.ChordAsync(0x54, ctrl: true, shift: true);
+        await AppDriver.WaitAsync(() => app.IsShown("SessionDrawer"), Short, "Ctrl+Shift+T opens the drawer in the group the press chose");
+        Rect pressDrawer = app.Get("SessionDrawer").Current.BoundingRectangle;
+        Assert.IsTrue(
+            Math.Abs(pressDrawer.Left - leftGroup.Left) <= 2 * scale,
+            $"Ctrl+Shift+T opens the drawer in the group the press chose: drawer {pressDrawer}, group {leftGroup}");
+        Assert.IsTrue(
+            Math.Abs(pressDrawer.Top - leftGroup.Top) <= 2 * scale,
+            $"Ctrl+Shift+T opens the drawer in the group the press chose: drawer {pressDrawer}, group {leftGroup}");
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(() => !app.IsShown("SessionDrawer"), Short, "the launcher closed");
+        await app.ChordAsync(0x27, ctrl: true, alt: true);
+        await WaitChordAsync(app, () => app.Pills()[2].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal), "c has the keyboard again");
+
         // A group's + opens the new tab in that group: group 1 takes the keyboard, then the launcher opens.
         app.Invoke("NewTabButton");
         await AppDriver.WaitAsync(

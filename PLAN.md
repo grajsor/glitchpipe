@@ -2277,7 +2277,10 @@ the defaults; a bad one, as above.
     the active one in `Fg` text (no `Bright`, no accent) and its `ItemStatus`
     starts `shown`; a tab that is neither says `off`. `Ctrl+Alt` and an arrow
     (`focusGroup`) give the neighbouring group the keyboard, its front tab
-    becoming active. `Ctrl+Alt+Shift` and an arrow (`moveTabToGroup`) move the
+    becoming active. A press in another group's tab (its terminal, remote
+    desktop or file panes) gives that group the keyboard, without changing any
+    group's front tab; a wheel or a hover does not. `Ctrl+Alt+Shift` and an
+    arrow (`moveTabToGroup`) move the
     keyboard tab to the neighbouring group's strip end and keep the keyboard;
     with no neighbour it splits its group on that side when the result stays
     at the minimum. `joinAllTabs` (no key), the `⊟` button left of `≡` (`≡` never moves) and the
