@@ -4,7 +4,8 @@
 
 <p align="center">
   <b>A fast SSH and RDP client for Windows.</b><br>
-  Windows Terminal's own renderer, Windows' own Remote Desktop, one exe, nothing to install.<br>
+  Windows Terminal's own renderer, Windows' own Remote Desktop, one exe,
+  nothing to install.<br>
   Heavily AI-assisted by Claude.
 </p>
 
@@ -22,10 +23,12 @@
   renderer, in one process: about 25× faster than PuTTY and 11× faster than
   SecureCRT, and level with Windows Terminal itself ([How fast](#how-fast)).
 - **One exe.** No installer, no .NET to install, no settings in the registry.
-  Copy it anywhere and run it.
-- **SSH and RDP side by side.** An RDP session is a tab too, in Windows' own
-  Remote Desktop control, fitted to the tab and able to go through an SSH jump
-  host.
+  Copy it anywhere and run it. It keeps itself up to date, and runs only
+  updates signed with the author's own key.
+- **SSH, RDP and your local shell side by side.** An RDP session is a tab too,
+  in Windows' own Remote Desktop control, fitted to the tab, full screen when
+  you want it, and able to go through an SSH jump host. A local tab runs
+  PowerShell or any other program beside your servers.
 - **Modern only, on purpose.** ML-KEM key exchange, ed25519, AES-GCM and
   ChaCha20, SHA-2 signatures. Nothing older is ever offered.
 
@@ -42,14 +45,42 @@
 
 ### Tabs that work for you
 
-Each tab reconnects on its own and keeps its scrollback. Give a session or a
-folder a colour and its tabs carry it, so production looks like production. A
-background tab shows when it has new output or rang its bell. **Duplicate**
-opens a second shell on the same connection, without logging in again. **Send
-Input to All Tabs** types into every server at once, and any tab can sit it
-out; **Send Command** types one of your saved commands. Tabs can sit in
-**groups**: several on screen at once, side by side or stacked, arranged by
-dragging a tab onto a group's side or strip or with **Arrange Tabs…**.
+Each tab reconnects on its own and keeps its scrollback; one that ended says
+so and comes back with `r`, and **Reconnect All** brings every tab back at
+once. Give a session or a folder a colour and its tabs carry it, so
+production looks like production. A background tab shows when it has new
+output or rang its bell. **Duplicate** opens a second shell on the same
+connection, without logging in again. **Send Input to All Tabs** types into
+every server at once, and any tab can sit it out; **Send Command** types one
+of your saved commands. Tabs can sit in **groups**, several on screen at
+once, side by side or stacked.
+
+</td>
+</tr>
+<tr>
+<td>
+
+### Your own shell, in a tab
+
+The sessions drawer starts with a launch card: one click opens a local tab
+with PowerShell, Command Prompt or any program you name, through Windows'
+own ConPTY, as Windows Terminal does. It looks, copies, pastes and finds like
+every other tab,
+and when the program exits, `r` starts it again.
+
+</td>
+<td width="50%"><img src="documentation/images/local.png" alt="A local PowerShell tab beside three SSH tabs"></td>
+</tr>
+<tr>
+<td width="50%"><img src="documentation/images/highlight.png" alt="A service log with errors in red, warnings in yellow, successes in green and addresses in cyan"></td>
+<td>
+
+### See what matters
+
+Keyword highlighting colours the words you care about as the output
+streams past: four colours, each a line of plain words or `/regexes/`. The
+terminal draws them itself, without changing the output, and they are one
+switch away from off.
 
 </td>
 </tr>
@@ -59,11 +90,11 @@ dragging a tab onto a group's side or strip or with **Arrange Tabs…**.
 ### Files on the same connection
 
 **Files (SFTP)** opens this PC and the server side by side, over the
-connection the tab already has: no second login, no second 2FA prompt. F5
-copies, F4 edits a server file in your own editor and saves it back, and
-files drag to and from Explorer. A copy cut off by a dropped connection
-continues where it stopped, and a file never lands half-written. An
-`sftp`-style command line sits underneath.
+connection the tab already has: no second login, no second 2FA prompt. F3
+views a file, F4 edits a server file in your own editor and saves it back,
+F5 copies, and files drag to and from Explorer. A copy cut off by a dropped
+connection continues where it stopped, and a file never lands half-written.
+An `sftp`-style command line sits underneath.
 
 </td>
 <td width="50%"><img src="documentation/images/files.png" alt="The file tab"></td>
@@ -79,7 +110,8 @@ like every other, is yours to change on Settings → Keyboard). Folders,
 drag to reorder, a filter that matches name, host and user. Passwords live in
 Windows Credential Manager, never in a file. Import from `~/.ssh/config`,
 PuTTY or SecureCRT; export to share with a colleague, passwords encrypted if
-you want them along.
+you want them along. **New key…** makes an ed25519 key, and **Install Public
+Key…** puts it on the server you're logged in to.
 
 </td>
 </tr>
@@ -91,30 +123,46 @@ you want them along.
 Port forwards are written as OpenSSH writes them and read back as plain
 sentences. While connected, **Forwards…** shows each one's state, opens it in
 the browser, and adds or removes forwards on the live connection. Proxies,
-jump hosts, agent and X11 forwarding, Kerberos single sign-on and delegation
-are all per session.
+chains of jump hosts, agent and X11 forwarding, Kerberos single sign-on and
+delegation are all per session.
 
 </td>
 <td width="50%"><img src="documentation/images/forwards.png" alt="The Forwards card"></td>
 </tr>
 <tr>
-<td width="50%"><img src="documentation/images/settings.png" alt="Settings"></td>
+<td width="50%"><img src="documentation/images/settings.png" alt="Settings, the Terminal page at keyword highlighting"></td>
 <td>
 
 ### Yours to tune
 
 Five colour schemes, your fonts, the cursor's shape and blink, the bell (a
-flash, a tone you pick, or both), scrollback, session logs to plain text, and
-the sessions that open at startup, in their order. Reopen last time's tabs if
-you like.
+flash, a tone you pick, or both), scrollback, the words to highlight, session
+logs to plain text, and the sessions that open at startup, in their order,
+with the one to land on. Reopen last time's tabs if you like. The agent's
+keys are listed and changed in one place.
 
 </td>
 </tr>
+<tr>
+<td>
+
+### Up to date by itself
+
+A new release shows as a pill in the title bar. It has already been
+downloaded and its signature checked against the key built into the app; one
+click restarts into it and reopens your tabs. About says whether you are up
+to date, and checks again when you open it.
+
+</td>
+<td width="50%"><img src="documentation/images/update.png" alt="The update card under the title bar's pill"></td>
+</tr>
 </table>
 
-**And more:** wake-on-LAN before connecting, commands run after login, the
-taskbar's jump list of recent sessions, a `Ctrl`+click on any link, and a
-paste box that shows a multi-line paste before it runs.
+**And more:** RDP full screen that sends Windows' own key combinations to
+the remote desktop when you want it to, wake-on-LAN before connecting,
+commands run after login, the taskbar's jump list of recent sessions, a
+`Ctrl`+click on any link, and a paste box that shows a multi-line paste
+before it runs.
 
 ## How fast
 
@@ -155,6 +203,9 @@ one machine; the method and every number are in
   for SSH.
 - **Paste is filtered** like Windows Terminal's, so it can't carry an escape
   sequence.
+- **Updates are signed.** A release is signed with the author's own key on a
+  machine of its own, and the app checks that signature before it will run a
+  download.
 
 ## Get it
 
@@ -162,7 +213,9 @@ Download `Ssh.App-<version>.exe` from
 **[the releases page](https://scm.safehex.se/bmr/shh/releases)** and run it.
 It needs Windows 10 or 11 (x64). The exe isn't signed, so SmartScreen may ask
 the first time. Each release also has `Ssh.App-<version>.exe.sha256`, the
-exe's SHA-256, to check a download against (`Get-FileHash Ssh.App-<version>.exe`).
+exe's SHA-256, to check a download against (`Get-FileHash
+Ssh.App-<version>.exe`).
+After that, the app offers each new release itself.
 
 To build it yourself, you need git and the
 [.NET 11 SDK](https://dotnet.microsoft.com/download):
