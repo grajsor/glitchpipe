@@ -38,13 +38,18 @@ $sshOptions = @(
     '-o', 'IdentitiesOnly=yes',
     '-o', "UserKnownHostsFile=$KnownHosts",
     '-o', 'StrictHostKeyChecking=accept-new',
-    '-o', 'BatchMode=yes'
+    '-o', 'BatchMode=yes',
+    '-o', 'ConnectTimeout=15',
+    '-o', 'ServerAliveInterval=15',
+    '-o', 'ServerAliveCountMax=4'
 )
 
 function Invoke-Ssh {
     param([Parameter(Mandatory)][string]$Command)
 
-    & $ssh @sshOptions $Remote $Command
+    # -n: no input. Windows' ssh.exe waited on the scheduled task's input
+    # after the command had finished and hung a run (focus 696).
+    & $ssh -n @sshOptions $Remote $Command
     if ($LASTEXITCODE -ne 0) {
         throw "sync.ps1: ssh $Remote failed ($LASTEXITCODE): $Command"
     }
@@ -102,7 +107,7 @@ finally {
 # The repository writes LF; a CR that came through the archive would break the
 # shebang and the shell scripts, so refuse to install anything over it.
 $crCheck = 'grep -rIl --exclude-dir=out $''\r'' ' + $Destination + ' 2>/dev/null || true'
-$crFiles = & $ssh @sshOptions $Remote $crCheck
+$crFiles = & $ssh -n @sshOptions $Remote $crCheck
 if ($LASTEXITCODE -ne 0) {
     throw "sync.ps1: the CR check failed ($LASTEXITCODE)"
 }
