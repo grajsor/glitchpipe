@@ -49,23 +49,65 @@ public sealed class ThemeTests
         ((Math.Max(a, b) + 0.05) / (Math.Min(a, b) + 0.05));
 
     [TestMethod]
-    public void Theme_defines_implicit_menu_styles()
+    public void Theme_defines_implicit_menu_styles() => OnSta(() =>
+    {
+        ResourceDictionary theme = LoadTheme();
+        Assert.IsTrue(theme.Contains(typeof(ContextMenu)), "ContextMenu style");
+        Assert.IsTrue(theme.Contains(typeof(MenuItem)), "MenuItem style");
+        Assert.IsTrue(theme.Contains(typeof(Separator)), "Separator style");
+    });
+
+    private static readonly string[] Choices = ["in the tab group", "under the +"];
+
+    /// <summary>
+    /// A press anywhere on a closed list opens it, as in other Windows apps; an
+    /// editable one keeps its text for typing and opens from the chevron. Hit-tested
+    /// on the template: WPF ignores a posted press, so no acceptance test can show it.
+    /// </summary>
+    [TestMethod]
+    public void A_press_anywhere_on_a_closed_list_opens_it() => OnSta(() =>
+    {
+        ResourceDictionary theme = LoadTheme();
+        var combo = new ComboBox { Resources = theme, Width = 300, Height = 30, ItemsSource = Choices, SelectedIndex = 0 };
+        string? At(double x)
+        {
+            combo.Measure(new Size(300, 30));
+            combo.Arrange(new Rect(0, 0, 300, 30));
+            combo.UpdateLayout();
+            DependencyObject? hit = System.Windows.Media.VisualTreeHelper.HitTest(combo, new Point(x, 15))?.VisualHit;
+            while (hit is not null && hit is not System.Windows.Controls.Primitives.ToggleButton && hit is not TextBox)
+            {
+                hit = System.Windows.Media.VisualTreeHelper.GetParent(hit);
+            }
+
+            return hit?.GetType().Name;
+        }
+
+        Assert.AreEqual("ToggleButton", At(20), "a press on the value opens the list");
+        Assert.AreEqual("ToggleButton", At(290), "a press on the chevron opens the list");
+        combo.IsEditable = true;
+        Assert.AreEqual("TextBox", At(20), "an editable list's text takes the press");
+        Assert.AreEqual("ToggleButton", At(290), "an editable list opens from its chevron");
+    });
+
+    /// <summary>Theme.xaml parsed loose, outside the app: its local: types (the palette its brushes bind to) need their assembly named.</summary>
+    private static ResourceDictionary LoadTheme()
+    {
+        string path = Path.Combine(FixtureHost.RepoRoot, "src", "Ssh.App", "Theme.xaml");
+        string xaml = File.ReadAllText(path).Replace(
+            "xmlns:local=\"clr-namespace:Ssh.App\"", "xmlns:local=\"clr-namespace:Ssh.App;assembly=Ssh.App\"", StringComparison.Ordinal);
+        StringAssert.Contains(xaml, "assembly=Ssh.App", "the theme declares xmlns:local as this test expects");
+        return (ResourceDictionary)XamlReader.Parse(xaml);
+    }
+
+    private static void OnSta(Action body)
     {
         Exception? failure = null;
         var thread = new Thread(() =>
         {
             try
             {
-                string path = Path.Combine(FixtureHost.RepoRoot, "src", "Ssh.App", "Theme.xaml");
-                // Parsed loose, outside the app: the theme's local: types (the palette
-                // its brushes bind to) need their assembly named to be found.
-                string xaml = File.ReadAllText(path).Replace(
-                    "xmlns:local=\"clr-namespace:Ssh.App\"", "xmlns:local=\"clr-namespace:Ssh.App;assembly=Ssh.App\"", StringComparison.Ordinal);
-                StringAssert.Contains(xaml, "assembly=Ssh.App", "the theme declares xmlns:local as this test expects");
-                var theme = (ResourceDictionary)XamlReader.Parse(xaml);
-                Assert.IsTrue(theme.Contains(typeof(ContextMenu)), "ContextMenu style");
-                Assert.IsTrue(theme.Contains(typeof(MenuItem)), "MenuItem style");
-                Assert.IsTrue(theme.Contains(typeof(Separator)), "Separator style");
+                body();
             }
             catch (Exception ex)
             {
