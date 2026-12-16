@@ -4597,7 +4597,7 @@ public partial class MainWindow : Window, ITabDragSink
         }
     }
 
-    private void UpdateRestart_Click(object sender, RoutedEventArgs e)
+    private async void UpdateRestart_Click(object sender, RoutedEventArgs e)
     {
         if (_updateReady is not { } ready)
         {
@@ -4611,11 +4611,13 @@ public partial class MainWindow : Window, ITabDragSink
             return;
         }
 
+        UpdateRestartButton.IsEnabled = false;
         try
         {
             RecordTabs();
             LastTabs.Flush();
-            UpdateSwap.Apply(currentExe, ready.ExePath);
+            string key = UpdateCheck.PublicKey();
+            await Task.Run(() => UpdateSwap.Apply(currentExe, ready.ExePath, ready.Signature, key)).ConfigureAwait(true);
         }
         catch (Exception ex) when (ex is IOException
             or UnauthorizedAccessException
@@ -4626,6 +4628,10 @@ public partial class MainWindow : Window, ITabDragSink
             UpdateCardBad.Text = ex.Message;
             UpdateCardBad.Visibility = Visibility.Visible;
             return;
+        }
+        finally
+        {
+            UpdateRestartButton.IsEnabled = true;
         }
 
         _closeConfirmed = true;

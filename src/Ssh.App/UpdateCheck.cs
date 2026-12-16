@@ -39,8 +39,8 @@ public sealed record UpdateOffer(
 /// <summary>The result of one update check (PLAN.md Updates).</summary>
 public abstract record UpdateResult
 {
-    /// <summary>A signed newer release is downloaded and verified at <see cref="ExePath"/>.</summary>
-    public sealed record Ready(string Tag, string ExePath, string? PageUrl) : UpdateResult;
+    /// <summary>A signed newer release is downloaded and verified at <see cref="ExePath"/> with <see cref="Signature"/>.</summary>
+    public sealed record Ready(string Tag, string ExePath, string? PageUrl, string Signature) : UpdateResult;
 
     /// <summary>Nothing is offered, and <see cref="Reason"/> says why.</summary>
     public sealed record NotOffered(string Reason, NotOfferedKind Kind = NotOfferedKind.Other, string? Tag = null) : UpdateResult;
@@ -188,9 +188,7 @@ public static class UpdateCheck
             return new UpdateResult.NotOffered("dev build: no updates", NotOfferedKind.DevBuild);
         }
 
-        string key = Environment.GetEnvironmentVariable("SSH_UPDATE_KEY") is { Length: > 0 } keyOverride
-            ? keyOverride.Trim()
-            : UpdateKey.PublicKey;
+        string key = PublicKey();
         if (key.Length == 0)
         {
             return new UpdateResult.NotOffered("checks are off", NotOfferedKind.NoKey);
@@ -231,7 +229,7 @@ public static class UpdateCheck
             {
                 if (UpdateSignature.Verify(target, signature, key))
                 {
-                    return new UpdateResult.Ready(tag, target, offer.PageUrl);
+                    return new UpdateResult.Ready(tag, target, offer.PageUrl, signature);
                 }
 
                 File.Delete(target);
@@ -273,7 +271,7 @@ public static class UpdateCheck
                 }
 
                 File.Move(part, target, overwrite: true);
-                return new UpdateResult.Ready(tag, target, offer.PageUrl);
+                return new UpdateResult.Ready(tag, target, offer.PageUrl, signature);
             }
             catch
             {
@@ -294,6 +292,12 @@ public static class UpdateCheck
             return new UpdateResult.Failed($"could not check for updates: {ex.Message}");
         }
     }
+
+    /// <summary>The key releases are verified with: <c>SSH_UPDATE_KEY</c> (tests) when set, else the built-in one.</summary>
+    internal static string PublicKey() =>
+        Environment.GetEnvironmentVariable("SSH_UPDATE_KEY") is { Length: > 0 } keyOverride
+            ? keyOverride.Trim()
+            : UpdateKey.PublicKey;
 
     /// <summary>Reads a release JSON or .sig answer; over <see cref="MaxMetadata"/> throws <see cref="HttpRequestException"/>.</summary>
     internal static async Task<string> ReadMetadataAsync(HttpContent content, CancellationToken cancellationToken)

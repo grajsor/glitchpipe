@@ -2901,11 +2901,16 @@ creating and deleting a file there when the card opens), the detail says
 `can't replace <exe path>: no write access · download it from the releases
 page`, and only `What's New` and `Later` show.
 
-`Restart Now` writes the tabs record as a close does, moves the running exe
-to `<exe>.old` (deleting an older `.old` first), copies the new exe to
-`<exe>` and starts it with `--after-update`, then closes the window without
-the close question. A failed step puts the old exe back and the card shows
-the error in `Bad`. The new instance deletes `<exe>.old` (retrying for up to
+`Restart Now` (disabled while it runs) writes the tabs record as a close does.
+Then, off the window's thread, it copies the downloaded exe to `<exe>.new`,
+hashing exactly the bytes it writes, and checks that hash against the
+release's signature again. A copy that does not verify is deleted, and the
+card shows `the update's signature does not verify` in `Bad`. Only then does
+it delete an older `<exe>.old`, rename the running exe to `<exe>.old` and
+`<exe>.new` to `<exe>`, start it with `--after-update`, and close the window
+without the close question. Until the renames, `<exe>` is never touched. A
+failed step puts the old exe back, and the card shows the error in `Bad`.
+The new instance deletes `<exe>.old` (retrying for up to
 5 s while the old process ends) and reopens the recorded tabs as a crash
 reopen does, with the layout kept, whatever `reopenTabs` says. It never
 hands itself to the closing window as a second start would: with

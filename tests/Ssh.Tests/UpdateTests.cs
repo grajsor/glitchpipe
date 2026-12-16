@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.Net.Http;
+using System.Security.Cryptography;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Ssh.App;
 
@@ -117,7 +118,7 @@ public sealed class UpdateTests
         Assert.AreEqual(NotOfferedKind.NoRelease, empty.Kind, "an empty object is no release");
 
         Assert.AreEqual(("(checking…)", VersionNoteKind.Plain, (string?)null), UpdateCheck.VersionNote(null, checking: true), "while it checks");
-        Assert.AreEqual(("click to update", VersionNoteKind.Link, (string?)null), UpdateCheck.VersionNote(new UpdateResult.Ready("261299.1", "x.exe", null), checking: false), "a ready update is a link");
+        Assert.AreEqual(("click to update", VersionNoteKind.Link, (string?)null), UpdateCheck.VersionNote(new UpdateResult.Ready("261299.1", "x.exe", null, "sig"), checking: false), "a ready update is a link");
         Assert.AreEqual(("(up to date)", VersionNoteKind.UpToDate, (string?)null), UpdateCheck.VersionNote(new UpdateResult.NotOffered("up to date", NotOfferedKind.UpToDate), checking: false), "the latest says so");
         Assert.AreEqual(("(update 261299.1 refused: bad signature)", VersionNoteKind.Warning, "261299.1 not offered: its signature does not verify"), UpdateCheck.VersionNote(new UpdateResult.NotOffered("261299.1 not offered: its signature does not verify", NotOfferedKind.BadSignature, "261299.1"), checking: false), "a refused release warns");
         Assert.AreEqual(("(update 261299.1 not signed yet)", VersionNoteKind.Plain, (string?)null), UpdateCheck.VersionNote(new UpdateResult.NotOffered("261299.1 is not signed", NotOfferedKind.NotSigned, "261299.1"), checking: false), "an unsigned release waits");
@@ -140,6 +141,78 @@ public sealed class UpdateTests
         chunked.Headers.ContentLength = null; // a chunked answer: no length to refuse up front
         _ = await Assert.ThrowsExactlyAsync<HttpRequestException>(
             () => UpdateCheck.ReadMetadataAsync(chunked, CancellationToken.None), "an answer over 1 MiB is refused while it streams");
+    }
+
+    [TestMethod]
+    public void Restart_installs_only_a_copy_verified_as_it_is_copied()
+    {
+        (string folder, string current, string cached, byte[] running, byte[] release, string signature, string publicKey) = NewSwap();
+        try
+        {
+            File.WriteAllBytes(cached, [.. release, 7]);
+            IOException refused = Assert.ThrowsExactly<IOException>(() => UpdateSwap.Install(current, cached, signature, publicKey), "a cached exe changed after the check");
+            Assert.AreEqual("the update's signature does not verify", refused.Message, "the card's message");
+            CollectionAssert.AreEqual(running, File.ReadAllBytes(current), "the running exe stays in place");
+            Assert.IsFalse(File.Exists(current + ".old"), "nothing is set aside");
+            Assert.IsFalse(File.Exists(current + ".new"), "the refused copy is deleted");
+
+            File.Delete(cached);
+            _ = Assert.ThrowsExactly<FileNotFoundException>(() => UpdateSwap.Install(current, cached, signature, publicKey), "a download that is gone");
+            CollectionAssert.AreEqual(running, File.ReadAllBytes(current), "a missing download moves nothing");
+
+            File.WriteAllBytes(cached, release);
+            File.WriteAllText(current + ".new", "stale copy from a killed install");
+            File.WriteAllText(current + ".old", "an earlier update");
+            UpdateSwap.Install(current, cached, signature, publicKey);
+            CollectionAssert.AreEqual(release, File.ReadAllBytes(current), "the verified copy is installed");
+            CollectionAssert.AreEqual(running, File.ReadAllBytes(current + ".old"), "the running exe is kept as .old, replacing an older one");
+            Assert.IsFalse(File.Exists(current + ".new"), "no .new is left");
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [TestMethod]
+    public void A_swap_that_cannot_set_the_running_exe_aside_changes_nothing()
+    {
+        (string folder, string current, string cached, byte[] running, byte[] release, string signature, string publicKey) = NewSwap();
+        try
+        {
+            File.WriteAllBytes(cached, release);
+            File.WriteAllText(current + ".old", "in use");
+            using (File.Open(current + ".old", FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                _ = Assert.ThrowsExactly<IOException>(() => UpdateSwap.Install(current, cached, signature, publicKey), "an .old in use cannot be replaced");
+            }
+
+            CollectionAssert.AreEqual(running, File.ReadAllBytes(current), "the running exe stays in place");
+            Assert.IsFalse(File.Exists(current + ".new"), "the verified copy is removed again");
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    /// <summary>A temp folder with a running exe, a cached download's path, release bytes and a test key's signature over them.</summary>
+    private static (string Folder, string Current, string Cached, byte[] Running, byte[] Release, string Signature, string PublicKey) NewSwap()
+    {
+        string folder = Directory.CreateTempSubdirectory("shh-swap-").FullName;
+        string current = Path.Combine(folder, "Ssh.App.exe");
+        byte[] running = "running"u8.ToArray();
+        byte[] release = RandomNumberGenerator.GetBytes(300_000); // several copy buffers: the hash spans chunks
+        using ECDsa key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        File.WriteAllBytes(current, running);
+        return (
+            folder,
+            current,
+            Path.Combine(folder, "Ssh.App-261299.1.exe"),
+            running,
+            release,
+            Convert.ToBase64String(key.SignData(release, HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence)),
+            Convert.ToBase64String(key.ExportSubjectPublicKeyInfo()));
     }
 
     /// <summary>Runs one tools/release-signing script; -Passphrase is a SecureString.</summary>
