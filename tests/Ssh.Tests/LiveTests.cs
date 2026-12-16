@@ -1319,6 +1319,103 @@ public sealed partial class LiveTests
         Assert.IsTrue(down.Retryable);
     }
 
+    [TestMethod]
+    [DataRow(1)]
+    [DataRow(2)]
+    public async Task A_proxy_with_a_password_carries_the_nearest_jump_host(int hops)
+    {
+        using var proxy = new HttpConnectProxy("proxyuser", "proxy-secret");
+        Assert.IsTrue(ProxySetting.TryParse($"http://proxyuser@127.0.0.1:{proxy.Port}", out ProxySetting? setting, out string error), error);
+        JumpHost Chain() => hops == 1
+            ? new JumpHost("near", $"{PasswordUser}@{TestHost}:{ModernPort}", KeyAuth("client_ed25519"))
+            : new JumpHost("mid", $"{PasswordUser}@{TestHost}:{ModernPort}", KeyAuth("client_ed25519"),
+                new JumpHost("near", $"{PasswordUser}@{TestHost}:{ModernPort}", KeyAuth("client_ed25519")));
+
+        AuthRequest auth = PasswordAuth();
+        auth.ProxyPassword = "proxy-secret";
+        var session = new Session();
+        var output = new ShellCapture();
+        session.DataReceived += data => output.Append(data.ToArray());
+        await using (session)
+        {
+            await session.ConnectAsync(
+                $"{PasswordUser}@{TestHost}:{KeyboardPort}", auth, 120, 40, NewKnownHostsPath(), _ => true,
+                options: new ConnectOptions { Proxy = setting, Jump = Chain() });
+            Assert.AreEqual($"{TestHost}:{ModernPort}", proxy.LastTarget, "the nearest hop is dialled through the proxy");
+            await WriteAsync(session, "echo chained-$((6*7))\r");
+            Assert.IsTrue(await output.WaitForAsync("chained-42", TimeSpan.FromSeconds(10)), output.Text);
+        }
+
+        AuthRequest refusedAuth = PasswordAuth();
+        refusedAuth.ProxyPassword = "wrong";
+        var refusing = new Session();
+        await using (refusing)
+        {
+            SshConnectException refused = await Assert.ThrowsExactlyAsync<SshConnectException>(
+                () => refusing.ConnectAsync(
+                    $"{PasswordUser}@{TestHost}:{KeyboardPort}", refusedAuth, 120, 40, NewKnownHostsPath(), _ => true,
+                    options: new ConnectOptions { Proxy = setting, Jump = Chain() }));
+            StringAssert.StartsWith(refused.Message, $"jump host near: proxy http 127.0.0.1:{proxy.Port}: ");
+            StringAssert.Contains(refused.Message, "407");
+            Assert.IsFalse(refused.Retryable, "a refused proxy password is not retried");
+        }
+    }
+
+    /// <summary>
+    /// The plain password the target's login closure still holds: the password
+    /// method's delegate keeps the closure for the connection's life.
+    /// </summary>
+    private static string? LastPasswordHeldBy(Session session)
+    {
+        const BindingFlags Instance = BindingFlags.NonPublic | BindingFlags.Instance;
+        var client = (Renci.SshNet.SshClient)typeof(Session).GetField("_client", Instance)!.GetValue(session)!;
+        foreach (Renci.SshNet.AuthenticationMethod method in client.ConnectionInfo.AuthenticationMethods)
+        {
+            if (method.GetType().GetField("_askPassword", Instance)?.GetValue(method) is Delegate { Target: { } closure } &&
+                closure.GetType().GetField("lastPassword") is { } field)
+            {
+                return (string?)field.GetValue(closure);
+            }
+        }
+
+        Assert.Fail("no password method holds the login's closure");
+        return null;
+    }
+
+    [TestMethod]
+    public async Task Login_secrets_leave_the_requests_once_the_login_has_finished()
+    {
+        using var proxy = new HttpConnectProxy("proxyuser", "proxy-secret");
+        Assert.IsTrue(ProxySetting.TryParse($"http://proxyuser@127.0.0.1:{proxy.Port}", out ProxySetting? setting, out string error), error);
+        AuthRequest jumpAuth = KeyAuth("client_ed25519_enc", Passphrase);
+        AuthRequest auth = PasswordAuth();
+        auth.ProxyPassword = "proxy-secret";
+        var session = new Session();
+        await using (session)
+        {
+            await session.ConnectAsync(
+                $"{PasswordUser}@{TestHost}:{ModernPort}", auth, 120, 40, NewKnownHostsPath(), _ => true,
+                options: new ConnectOptions { Proxy = setting, Jump = new JumpHost("jump", $"{PasswordUser}@{TestHost}:{ModernPort}", jumpAuth) });
+
+            Assert.IsNull(auth.Password, "the target's password");
+            Assert.IsNull(auth.ProxyPassword, "the proxy password");
+            Assert.IsNull(jumpAuth.Passphrase, "the jump key's passphrase");
+            Assert.IsNull(LastPasswordHeldBy(session), "the login's own last plain copy of the password");
+            Assert.AreEqual(Password, session.PasswordUsed?.Reveal(), "Duplicate and reconnect still have the password, encrypted");
+            Assert.AreEqual(Passphrase, session.JumpPassphraseUsed?.Reveal(), "and the jump key's passphrase");
+        }
+
+        // Asserted before DisposeAsync, which forgets every request's secrets anyway.
+        AuthRequest refused = PasswordAuth("not-the-password");
+        var refusing = new Session();
+        await using (refusing)
+        {
+            _ = await Assert.ThrowsExactlyAsync<SshConnectException>(
+                () => refusing.ConnectAsync($"{PasswordUser}@{TestHost}:{ModernPort}", refused, 120, 40, NewKnownHostsPath(), _ => true));
+            Assert.IsNull(refused.Password, "a refused login keeps no plain password either");
+        }
+    }
+
     // Jump hosts (PLAN.md 3.9): 2222 (key) carries the way to 2223
     // (keyboard-interactive password), each with its own host-key check.
 

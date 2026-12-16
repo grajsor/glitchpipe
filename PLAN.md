@@ -821,7 +821,11 @@ agent.
   every request through its own connection to the agent, as the scoped mode
   does, and with the setting off it stays a plain pass-through. The question is
   resolved against the newest live tab at each signature; with no live tab left,
-  the sign is denied (2026-12-11).
+  the sign is denied (2026-12-11). A sign request the channel would refuse
+  anyway — another key in the scoped mode, an RSA sign without the SHA-2 flags,
+  a malformed one — is refused without asking; in the "every key" mode with the
+  question on, an RSA key signs only with `rsa-sha2-256`/`rsa-sha2-512`, as in
+  the scoped mode (2026-12-16).
 - `forwardAgent` and `forwardAllAgentKeys` in `sessions.json`; per session.
   The second is written only when true, so an old file loads scoped and
   round-trips unchanged. Imports map a source's forwarding to the session
@@ -2382,7 +2386,14 @@ the defaults; a bad one, as above.
   passphrase that a tab keeps for Duplicate and reconnect is held encrypted
   with Windows' `CryptProtectMemory` (this process only) and decrypted only
   for the moment it is used; the plain text is never kept in a string field
-  (2026-12-11). **On a connected SSH
+  (2026-12-11). The connection itself drops its plain copies of each hop's
+  password, passphrase and proxy password (the login request's, and the login's
+  own last copy of the password it sent) as soon as that login has finished,
+  failed or not; SSH.NET's connection info keeps the proxy password for the
+  connection's life, which the app cannot clear. The tab's encrypted copy is
+  what Duplicate and reconnect use (2026-12-16). An RDP password waiting for the server to confirm the logon
+  before it is saved is held the same way, and the dialog's password goes
+  straight to the connect. **On a connected SSH
   tab, Duplicate opens a second shell on the same connection** (no login, no
   jump host crossed again): its status says `shared with <first title>` and
   the first's `shared with N more`; its `Forwards…` is disabled (`forwards

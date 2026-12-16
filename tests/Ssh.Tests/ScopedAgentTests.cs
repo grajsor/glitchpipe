@@ -407,4 +407,58 @@ public sealed class ScopedAgentTests
         Assert.AreSequenceEqual(request.AsSpan(4).ToArray(), sent[0], "the sign request unchanged");
         Assert.AreSequenceEqual(new byte[] { 11 }, sent[1], "the list request unchanged");
     }
+
+    [TestMethod]
+    public void A_request_the_channel_refuses_is_never_asked_about()
+    {
+        byte[] rsa = RsaBlob();
+        int calls = 0, asked = 0, counted = 0;
+        var stream = new ScopedAgentStream(
+            [One, rsa],
+            _ => { calls++; return Task.FromResult<byte[]>([14, 9, 9]); },
+            () => counted++,
+            _ => { asked++; return true; });
+
+        stream.Write(SignRequest(Two));
+        Assert.AreSequenceEqual(new byte[] { 5 }, ReadAnswer(stream), "another key is refused");
+        stream.Write(SignRequest(rsa, flags: 0));
+        Assert.AreSequenceEqual(new byte[] { 5 }, ReadAnswer(stream), "an RSA sign without SHA-2 flags is refused");
+        Assert.AreEqual(0, asked, "neither is asked about");
+        Assert.AreEqual(0, calls, "neither reaches the agent");
+        Assert.AreEqual(2, counted, "both are counted");
+
+        stream.Write(SignRequest(One));
+        Assert.AreSequenceEqual(new byte[] { 14, 9, 9 }, ReadAnswer(stream), "the session's key is signed");
+        Assert.AreEqual(1, asked, "after one question");
+    }
+
+    [TestMethod]
+    public void Every_key_signs_rsa_only_with_sha2()
+    {
+        byte[] rsa = RsaBlob();
+        byte[] agentAnswer = SignResponse("rsa-sha2-512");
+        int calls = 0, asked = 0;
+        var stream = ScopedAgentStream.EveryKey(
+            _ => { calls++; return Task.FromResult(agentAnswer); },
+            null,
+            _ => { asked++; return true; });
+
+        stream.Write(SignRequest(rsa, flags: 0));
+        Assert.AreSequenceEqual(new byte[] { 5 }, ReadAnswer(stream), "an RSA sign without SHA-2 flags is refused");
+        stream.Write(Frame([13, 0, 0, 0, 9]));
+        Assert.AreSequenceEqual(new byte[] { 5 }, ReadAnswer(stream), "a malformed sign request is refused");
+        stream.Write(Frame([13]));
+        Assert.AreSequenceEqual(new byte[] { 5 }, ReadAnswer(stream), "a bare sign request is refused");
+        Assert.AreEqual(0, calls, "neither reaches the agent");
+        Assert.AreEqual(0, asked, "nor is asked about");
+
+        stream.Write(SignRequest(rsa, flags: 4));
+        Assert.AreSequenceEqual(agentAnswer, ReadAnswer(stream), "an rsa-sha2-512 request is signed");
+        agentAnswer = SignResponse("ssh-rsa");
+        stream.Write(SignRequest(rsa, flags: 4));
+        Assert.AreSequenceEqual(new byte[] { 5 }, ReadAnswer(stream), "an agent's SHA-1 answer is never passed on");
+        agentAnswer = SignResponse("rsa-sha2-512");
+        stream.Write(SignRequest(rsa, flags: 2));
+        Assert.AreSequenceEqual(new byte[] { 5 }, ReadAnswer(stream), "the answer must be the kind that was asked for");
+    }
 }
