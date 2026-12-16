@@ -36,6 +36,17 @@ public sealed class SavedLayoutsTests
     }
 
     [TestMethod]
+    public void Null_layouts_and_null_tabs_are_skipped_or_kept_in_place()
+    {
+        File.WriteAllText(_path, """{"version":1,"layouts":[null,{"name":"pair","tabs":[null,{"session":"s"}],"layout":{"tabs":[0,1],"front":1},"keyboard":1}]}""");
+        SavedLayout layout = new SavedLayouts(_path).Read().Single();
+        Assert.AreEqual("pair", layout.Name, "the null layout is skipped");
+        Assert.AreEqual(2, layout.Tabs.Tabs.Count, "the null tab keeps its place");
+        Assert.AreEqual(LastTab.Missing, layout.Tabs.Tabs[0]);
+        Assert.AreEqual("s", layout.Tabs.Tabs[1].Session, "index 1 still names the tab it was written for");
+    }
+
+    [TestMethod]
     public void Save_replace_rename_delete_and_read_back()
     {
         var store = new SavedLayouts(_path);

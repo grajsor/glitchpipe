@@ -12,6 +12,28 @@ public sealed class SavedSessionStoreTests
         ["name", "folder", "host", "port", "user", "auth", "keyPath", "terminal", "startup", "askUser", "font", "fontSize", "keepAlive", "compression", "environment", "loginCommands", "forwards", "proxy", "jump", "wakeMac", "wakeWait", "forwardAgent", "x11", "delegateKerberos", "protocol", "log", "colour", "commands"];
 
     [TestMethod]
+    public void Startup_active_is_one_startup_session()
+    {
+        string path = Path.Combine(_directory, "ssh-active-" + Guid.NewGuid().ToString("N") + ".json");
+        SavedSession a = Session("a", host: "a.lan") with { Startup = true, StartupOrder = 2, StartupActive = true };
+        SavedSession b = Session("b", host: "b.lan") with { Startup = true, StartupOrder = 1, StartupActive = true };
+        SavedSession c = Session("c", host: "c.lan") with { StartupActive = true }; // a Duplicate's copy: startup off, mark kept
+        new SavedSessionStore(path).Save([a, b, c]);
+        IReadOnlyList<SavedSession> back = new SavedSessionStore(path).Load().Sessions;
+        Assert.AreEqual("b", string.Join(", ", back.Where(s => s.StartupActive).Select(s => s.Name)),
+            "the first in startup order keeps the mark; a session not at startup never has it");
+        Assert.AreEqual(1, File.ReadAllText(path).Split("\"startupActive\"").Length - 1, "the file has one mark");
+
+        File.WriteAllText(path, """
+            { "version": 5, "sessions": [
+              { "name": "a", "host": "a.lan", "startup": true, "startupOrder": 2, "startupActive": true },
+              { "name": "b", "host": "b.lan", "startup": true, "startupOrder": 1, "startupActive": true } ] }
+            """);
+        Assert.AreEqual("b", string.Join(", ", new SavedSessionStore(path).Load().Sessions.Where(s => s.StartupActive).Select(s => s.Name)),
+            "a hand-edited file reads with one mark, the one the start already used");
+    }
+
+    [TestMethod]
     public void Startup_is_saved_and_missing_means_false()
     {
         string path = Path.Combine(_directory, "ssh-startup-" + Guid.NewGuid().ToString("N") + ".json");
@@ -657,9 +679,11 @@ public sealed class SavedSessionStoreTests
         Assert.AreNotSame(firstRead, changedRead, "a changed file is read again");
         Assert.AreEqual(2, changedRead.Sessions.Count, "the new session is there");
 
-        new SavedSessionStore(_path).Save([Session(name: "three", host: "h3")]);
+        var saver = new SavedSessionStore(_path);
+        saver.Save([Session(name: "three", host: "h3")]);
         SavedSessionLoadResult writtenRead = shared.Read();
         Assert.AreEqual("three", writtenRead.Sessions.Single().Name, "a write through another store is seen");
+        Assert.AreSame(saver.LoadIfChanged(), writtenRead, "the shared reader adopts another store's save instead of parsing it (D37: Settings and Export read it)");
 
         Write("{ not json");
         File.SetLastWriteTimeUtc(_path, DateTime.UtcNow.AddSeconds(3));

@@ -14,6 +14,33 @@ public sealed class SessionImportTests
     private static ImportCandidate C(SavedSession session, string? refusal = null) => new(session, [], refusal);
 
     [TestMethod]
+    public void A_jump_host_outside_the_import_is_noted()
+    {
+        PlannedImport row = SessionImport.Plan([S("bastion", host: "old.lan")], [C(S("inner", jump: "Bastion"))]).Single();
+        Assert.IsTrue(row.CanSelect, "a note, not a refusal");
+        CollectionAssert.Contains(row.Notes.ToArray(), "jump host Bastion not in this import · the saved one is used");
+
+        row = SessionImport.Plan([], [C(S("inner", jump: "bastion"))]).Single();
+        Assert.IsTrue(row.CanSelect);
+        CollectionAssert.Contains(row.Notes.ToArray(), "jump host bastion not in this import or saved here");
+
+        IReadOnlyList<PlannedImport> plan = SessionImport.Plan(
+            [S("bastion", host: "a.lan"), S("bastion (2)", host: "b.lan")],
+            [C(S("bastion", host: "b.lan")), C(S("inner", jump: "bastion"))]);
+        Assert.IsTrue(plan[0].AlreadySaved);
+        Assert.AreEqual("bastion (2)", plan[1].Session.Jump, "the copy already saved, not the other bastion");
+        Assert.AreEqual(0, plan[1].Notes.Count, "a jump host in the import needs no note");
+
+        SavedSession dc = S("dc", host: "dc.lan", port: 3389) with { Protocol = SessionProtocol.Rdp };
+        row = SessionImport.Plan([dc], [C(S("inner", jump: "dc"))]).Single();
+        Assert.IsFalse(row.CanSelect, "a saved rdp session cannot be the jump host");
+        Assert.AreEqual("jump host must be an ssh session", row.Notes[0]);
+        plan = SessionImport.Plan([], [C(dc), C(S("inner", jump: "dc"))]);
+        Assert.IsFalse(plan[1].CanSelect, "nor an imported one");
+        Assert.AreEqual("jump host must be an ssh session", plan[1].Notes[0]);
+    }
+
+    [TestMethod]
     public void A_network_key_path_is_not_probed()
     {
         SavedSession session = S("net", host: "h.lan") with

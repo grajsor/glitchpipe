@@ -1077,7 +1077,7 @@ public partial class FilePane : UserControl
                 : entry.Kind == FileKind.Folder ? (local ? "\\" : "/")
                 : entry.Kind == FileKind.Link ? " →"
                 : string.Empty;
-            Display = entry.Name + suffix;
+            Display = FileWords.Visible(entry.Name) + suffix;
             SizeText = entry.Kind == FileKind.File ? FileText.Size(entry.Size) : string.Empty;
             bool dated = !up && entry.Changed != DateTime.MinValue;
             ChangedText = dated

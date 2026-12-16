@@ -46,7 +46,7 @@ public sealed class FileCommands(IFileDesk desk)
 {
     private bool _stopped;
 
-    /// <summary>Guards <see cref="_command"/>: a Tab completion and a command can ask for it at once.</summary>
+    /// <summary>Guards <see cref="_command"/> and <see cref="_closed"/>: held only to read or swap them, never across an open or a dispose.</summary>
     private readonly Lock _channelGate = new();
 
     /// <summary>The one channel every server command and Tab completion share (vetting F-12).</summary>
@@ -54,6 +54,8 @@ public sealed class FileCommands(IFileDesk desk)
 
     /// <summary>The tab closed: no channel is opened after that.</summary>
     private bool _closed;
+
+    internal Func<SftpClient> OpenChannel { get; init; } = () => desk.Server.OpenCopyChannel();
 
     private static readonly string[] CommandNames =
     [
@@ -90,10 +92,10 @@ public sealed class FileCommands(IFileDesk desk)
                     await ChangeFolderAsync(server: false, args).ConfigureAwait(false);
                     break;
                 case "pwd":
-                    desk.Print(desk.ServerFolder);
+                    desk.Print(FileWords.Visible(desk.ServerFolder));
                     break;
                 case "lpwd":
-                    desk.Print(desk.HereFolder);
+                    desk.Print(FileWords.Visible(desk.HereFolder));
                     break;
                 case "get":
                     await GetAsync(args, stop).ConfigureAwait(false);
@@ -144,7 +146,7 @@ public sealed class FileCommands(IFileDesk desk)
                     desk.CloseTab();
                     break;
                 default:
-                    desk.Print($"{command}: no such command · help lists them");
+                    Say(command, "no such command · help lists them");
                     break;
             }
         }
@@ -203,6 +205,7 @@ public sealed class FileCommands(IFileDesk desk)
     /// </summary>
     private SftpClient Channel()
     {
+        SftpClient? stale;
         lock (_channelGate)
         {
             ObjectDisposedException.ThrowIf(_closed, this);
@@ -211,19 +214,53 @@ public sealed class FileCommands(IFileDesk desk)
                 return open;
             }
 
-            Drop();
-            _command = desk.Server.OpenCopyChannel();
-            return _command;
+            stale = _command;
+            _command = null;
         }
+
+        DisposeQuietly(stale);
+        SftpClient opened = OpenChannel();
+        SftpClient? loser;
+        SftpClient? result;
+        lock (_channelGate)
+        {
+            if (_closed)
+            {
+                loser = opened;
+                result = null;
+            }
+            else if (_command is { IsConnected: true } winner)
+            {
+                loser = opened;
+                result = winner;
+            }
+            else
+            {
+                loser = _command;
+                _command = opened;
+                result = opened;
+            }
+        }
+
+        DisposeQuietly(loser);
+        ObjectDisposedException.ThrowIf(result is null, this);
+        return result;
     }
 
     /// <summary>The tab closed: the command channel goes, and no later work opens another.</summary>
     public void Close()
     {
+        SftpClient? channel;
         lock (_channelGate)
         {
             _closed = true;
-            Drop();
+            channel = _command;
+            _command = null;
+        }
+
+        if (channel is not null)
+        {
+            _ = Task.Run(() => DisposeQuietly(channel));
         }
     }
 
@@ -245,6 +282,11 @@ public sealed class FileCommands(IFileDesk desk)
             _command = null;
         }
 
+        DisposeQuietly(channel);
+    }
+
+    private static void DisposeQuietly(SftpClient? channel)
+    {
         try
         {
             channel?.Dispose();
@@ -409,7 +451,7 @@ public sealed class FileCommands(IFileDesk desk)
                 var items = await ExpandRemoteAsync(word, channel, stop).ConfigureAwait(false);
                 if (items.Count == 0)
                 {
-                    desk.Print($"{word.Text}: nothing matches");
+                    Say(word.Text, "nothing matches");
                     continue;
                 }
 
@@ -427,7 +469,7 @@ public sealed class FileCommands(IFileDesk desk)
                 var items = await ExpandLocalAsync(word, stop).ConfigureAwait(false);
                 if (items.Count == 0)
                 {
-                    desk.Print($"{word.Text}: nothing matches");
+                    Say(word.Text, "nothing matches");
                     continue;
                 }
 
@@ -571,7 +613,7 @@ public sealed class FileCommands(IFileDesk desk)
         string? refusal = server ? await desk.GoServerAsync(folder).ConfigureAwait(false) : await desk.GoHereAsync(folder).ConfigureAwait(false);
         if (refusal is not null)
         {
-            desk.Print($"{(typed.Length == 0 ? "~" : typed)}: {refusal}");
+            Say(typed.Length == 0 ? "~" : typed, refusal);
         }
     }
 
@@ -601,7 +643,7 @@ public sealed class FileCommands(IFileDesk desk)
         var items = await ExpandRemoteAsync(source, channel, stop).ConfigureAwait(false);
         if (items.Count == 0)
         {
-            desk.Print($"{source.Text}: nothing matches");
+            Say(source.Text, "nothing matches");
             return;
         }
 
@@ -614,7 +656,7 @@ public sealed class FileCommands(IFileDesk desk)
 
         if (items.Count > 1 && toName is not null)
         {
-            desk.Print($"{target}: not a folder");
+            Say(target, "not a folder");
             return;
         }
 
@@ -623,7 +665,7 @@ public sealed class FileCommands(IFileDesk desk)
         {
             if (item.IsFolder && !recursive)
             {
-                desk.Print($"{item.Name}: a folder, use -r");
+                Say(item.Name, "a folder, use -r");
                 continue;
             }
 
@@ -661,7 +703,7 @@ public sealed class FileCommands(IFileDesk desk)
         var items = await ExpandLocalAsync(source, stop).ConfigureAwait(false);
         if (items.Count == 0)
         {
-            desk.Print($"{source.Text}: nothing matches");
+            Say(source.Text, "nothing matches");
             return;
         }
 
@@ -675,7 +717,7 @@ public sealed class FileCommands(IFileDesk desk)
 
         if (items.Count > 1 && toName is not null)
         {
-            desk.Print($"{target}: not a folder");
+            Say(target, "not a folder");
             return;
         }
 
@@ -684,7 +726,7 @@ public sealed class FileCommands(IFileDesk desk)
         {
             if (item.Kind == FileKind.Folder && !recursive)
             {
-                desk.Print($"{item.Name}: a folder, use -r");
+                Say(item.Name, "a folder, use -r");
                 continue;
             }
 
@@ -707,7 +749,7 @@ public sealed class FileCommands(IFileDesk desk)
         bool recursive = flags.Contains('r');
         if (words.Length == 0)
         {
-            desk.Print($"{(server ? "mget" : "mput")}: a name is needed");
+            Say(server ? "mget" : "mput", "a name is needed");
             return;
         }
 
@@ -729,7 +771,7 @@ public sealed class FileCommands(IFileDesk desk)
                     matched = true;
                     if (item.IsFolder && !recursive)
                     {
-                        desk.Print($"{item.Name}: a folder, use -r");
+                        Say(item.Name, "a folder, use -r");
                         continue;
                     }
 
@@ -743,7 +785,7 @@ public sealed class FileCommands(IFileDesk desk)
                     matched = true;
                     if (item.Kind == FileKind.Folder && !recursive)
                     {
-                        desk.Print($"{item.Name}: a folder, use -r");
+                        Say(item.Name, "a folder, use -r");
                         continue;
                     }
 
@@ -753,7 +795,7 @@ public sealed class FileCommands(IFileDesk desk)
 
             if (!matched)
             {
-                desk.Print($"{word.Text}: nothing matches");
+                Say(word.Text, "nothing matches");
             }
         }
 
@@ -773,10 +815,10 @@ public sealed class FileCommands(IFileDesk desk)
     private async Task AnnounceAsync(string label, Task<CopyReport> copy, bool server)
     {
         CopyReport report = await copy.ConfigureAwait(false);
-        desk.Print($"{label}: {report.Summary}");
+        Say(label, report.Summary);
         foreach (CopyProblem problem in report.Skipped.Concat(report.Failed).Take(20))
         {
-            desk.Print($"{problem.Name}: {problem.Reason}");
+            Say(problem.Name, problem.Reason);
         }
 
         await desk.ChangedAsync(server).ConfigureAwait(false);
@@ -833,7 +875,7 @@ public sealed class FileCommands(IFileDesk desk)
                 }
                 if (inside)
                 {
-                    desk.Print($"{item.Name}: you are in it");
+                    Say(item.Name, "you are in it");
                     continue;
                 }
 
@@ -845,7 +887,7 @@ public sealed class FileCommands(IFileDesk desk)
                         item.Name,
                         false,
                         IsGone,
-                        (name, ex) => desk.Print($"{name}: {OneLine(ex.Message)}"),
+                        (name, ex) => Say(name, OneLine(ex.Message)),
                         stop).ConfigureAwait(false);
                     if (stop.IsCancellationRequested)
                     {
@@ -858,7 +900,7 @@ public sealed class FileCommands(IFileDesk desk)
 
                 if (!recursive)
                 {
-                    desk.Print($"{item.Name}: a folder, use -r");
+                    Say(item.Name, "a folder, use -r");
                     continue;
                 }
 
@@ -868,7 +910,7 @@ public sealed class FileCommands(IFileDesk desk)
                     item.Name,
                     true,
                     IsGone,
-                    (name, ex) => desk.Print($"{name}: {OneLine(ex.Message)}"),
+                    (name, ex) => Say(name, OneLine(ex.Message)),
                     stop).ConfigureAwait(false);
                 if (stop.IsCancellationRequested)
                 {
@@ -905,7 +947,7 @@ public sealed class FileCommands(IFileDesk desk)
             {
                 if (!item.IsFolder)
                 {
-                    desk.Print($"{item.Name}: not a folder");
+                    Say(item.Name, "not a folder");
                     continue;
                 }
 
@@ -913,7 +955,7 @@ public sealed class FileCommands(IFileDesk desk)
                 {
                     if (await IsInOrAboveServerFolderAsync(item.Path).ConfigureAwait(false))
                     {
-                        desk.Print($"{item.Name}: you are in it");
+                        Say(item.Name, "you are in it");
                         continue;
                     }
 
@@ -921,7 +963,7 @@ public sealed class FileCommands(IFileDesk desk)
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException && !IsGone(ex))
                 {
-                    desk.Print($"{item.Name}: {OneLine(ex.Message)}");
+                    Say(item.Name, OneLine(ex.Message));
                 }
             }
         }
@@ -936,7 +978,7 @@ public sealed class FileCommands(IFileDesk desk)
 
         if (words.Length == 0)
         {
-            desk.Print($"{(server ? "mkdir" : "lmkdir")}: a name is needed");
+            Say(server ? "mkdir" : "lmkdir", "a name is needed");
             return;
         }
 
@@ -950,7 +992,7 @@ public sealed class FileCommands(IFileDesk desk)
                     string folder = LiteralPath(word.Text);
                     if (await RemoteAttributesAsync(channel!, folder, stop).ConfigureAwait(false) is not null)
                     {
-                        desk.Print($"{word.Text}: already there");
+                        Say(word.Text, "already there");
                         continue;
                     }
 
@@ -967,7 +1009,7 @@ public sealed class FileCommands(IFileDesk desk)
                     string folder = await desk.Here.ResolveAsync(word.Text, desk.HereFolder).ConfigureAwait(false);
                     if (Directory.Exists(folder) || File.Exists(folder))
                     {
-                        desk.Print($"{word.Text}: already there");
+                        Say(word.Text, "already there");
                         continue;
                     }
 
@@ -976,7 +1018,7 @@ public sealed class FileCommands(IFileDesk desk)
             }
             catch (Exception ex) when (ex is not OperationCanceledException && (!server || !IsGone(ex)))
             {
-                desk.Print($"{word.Text}: {OneLine(ex.Message)}");
+                Say(word.Text, OneLine(ex.Message));
             }
         }
     }
@@ -994,13 +1036,13 @@ public sealed class FileCommands(IFileDesk desk)
         SftpClient channel = Channel();
         if (await RemoteAttributesAsync(channel, oldPath, stop).ConfigureAwait(false) is null)
         {
-            desk.Print($"{args[0].Text}: nothing matches");
+            Say(args[0].Text, "nothing matches");
             return;
         }
 
         if (await RemoteAttributesAsync(channel, newPath, stop).ConfigureAwait(false) is not null)
         {
-            desk.Print($"{args[1].Text}: already there");
+            Say(args[1].Text, "already there");
             return;
         }
 
@@ -1034,7 +1076,7 @@ public sealed class FileCommands(IFileDesk desk)
                     }
                 catch (Exception ex) when (ex is not OperationCanceledException && !IsGone(ex))
                 {
-                    desk.Print($"{item.Name}: {OneLine(ex.Message)}");
+                    Say(item.Name, OneLine(ex.Message));
                 }
             }
         }
@@ -1044,7 +1086,7 @@ public sealed class FileCommands(IFileDesk desk)
     {
         if (args.Length < 2 || !int.TryParse(args[0].Text, NumberStyles.None, CultureInfo.InvariantCulture, out int number))
         {
-            desk.Print($"{(group ? "chgrp" : "chown")}: a number and a name are needed");
+            Say(group ? "chgrp" : "chown", "a number and a name are needed");
             return;
         }
 
@@ -1076,7 +1118,7 @@ public sealed class FileCommands(IFileDesk desk)
                     }
                 catch (Exception ex) when (ex is not OperationCanceledException && !IsGone(ex))
                 {
-                    desk.Print($"{item.Name}: {OneLine(ex.Message)}");
+                    Say(item.Name, OneLine(ex.Message));
                 }
             }
         }
@@ -1095,7 +1137,7 @@ public sealed class FileCommands(IFileDesk desk)
         SftpClient channel = Channel();
         if (await RemoteAttributesAsync(channel, linkPath, stop).ConfigureAwait(false) is not null)
         {
-            desk.Print($"{words[1].Text}: already there");
+            Say(words[1].Text, "already there");
             return;
         }
 
@@ -1133,11 +1175,11 @@ public sealed class FileCommands(IFileDesk desk)
                 return items;
             }
 
-            desk.Print($"{word.Text}: nothing matches");
+            Say(word.Text, "nothing matches");
         }
         catch (Exception ex) when (ex is not OperationCanceledException && !IsGone(ex))
         {
-            desk.Print($"{word.Text}: {OneLine(ex.Message)}");
+            Say(word.Text, OneLine(ex.Message));
         }
 
         return null;
@@ -1335,7 +1377,7 @@ public sealed class FileCommands(IFileDesk desk)
                 {
                     if (!allowed.Contains(letter, StringComparison.Ordinal))
                     {
-                        desk.Print($"{command}: -{letter} is not an option");
+                        Say(command, $"-{letter} is not an option");
                         flags = string.Empty;
                         words = [];
                         return false;
@@ -1589,6 +1631,8 @@ public sealed class FileCommands(IFileDesk desk)
 
     private bool IsGone(Exception ex) =>
         ex is SshConnectionException or ObjectDisposedException || !desk.Server.IsConnected;
+
+    private void Say(string? name, string reason) => desk.Print($"{FileWords.Visible(name ?? string.Empty)}: {reason}");
 
     private static string OneLine(string message)
     {

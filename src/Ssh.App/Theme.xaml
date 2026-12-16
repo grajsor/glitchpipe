@@ -1089,24 +1089,27 @@
             <Setter.Value>
                 <ControlTemplate TargetType="CheckBox">
                     <StackPanel Orientation="Horizontal" Background="Transparent">
-                        <Border x:Name="Well"
-                                Width="14"
-                                Height="14"
-                                CornerRadius="3"
-                                Background="{StaticResource Input}"
-                                BorderBrush="{StaticResource FieldLine}"
-                                BorderThickness="1"
-                                VerticalAlignment="Center">
-                            <Path x:Name="Check"
-                                  Data="M2,7 L5.5,10.5 L12,3"
-                                  Stroke="{StaticResource Bright}"
-                                  StrokeThickness="1.8"
-                                  StrokeStartLineCap="Round"
-                                  StrokeEndLineCap="Round"
-                                  Visibility="Collapsed"
-                                  HorizontalAlignment="Center"
-                                  VerticalAlignment="Center" />
-                        </Border>
+                        <Grid VerticalAlignment="Center">
+                            <Border x:Name="Ring" Margin="-3" CornerRadius="5" BorderThickness="1" />
+                            <Border x:Name="Well"
+                                    Width="14"
+                                    Height="14"
+                                    CornerRadius="3"
+                                    Background="{StaticResource Input}"
+                                    BorderBrush="{StaticResource FieldLine}"
+                                    BorderThickness="1"
+                                    VerticalAlignment="Center">
+                                <Path x:Name="Check"
+                                      Data="M2,7 L5.5,10.5 L12,3"
+                                      Stroke="{StaticResource Bright}"
+                                      StrokeThickness="1.8"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round"
+                                      Visibility="Collapsed"
+                                      HorizontalAlignment="Center"
+                                      VerticalAlignment="Center" />
+                            </Border>
+                        </Grid>
                         <ContentPresenter Margin="8,0,0,0" VerticalAlignment="Center" />
                     </StackPanel>
                     <ControlTemplate.Triggers>
@@ -1118,6 +1121,13 @@
                         <Trigger Property="IsKeyboardFocused" Value="True">
                             <Setter TargetName="Well" Property="BorderBrush" Value="{StaticResource Acc}" />
                         </Trigger>
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions>
+                                <Condition Property="IsChecked" Value="True" />
+                                <Condition Property="IsKeyboardFocused" Value="True" />
+                            </MultiTrigger.Conditions>
+                            <Setter TargetName="Ring" Property="BorderBrush" Value="{StaticResource Acc}" />
+                        </MultiTrigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Opacity" Value="0.45" />
                         </Trigger>

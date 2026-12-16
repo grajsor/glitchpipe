@@ -1811,6 +1811,51 @@ public sealed partial class AcceptanceTests
             "the other tabs stay in their group, in order");
     }
 
+    /// <summary>
+    /// An RDP tab that ends in a group without the keyboard leaves the keyboard
+    /// where it is (D17: its Reconnect took it); its Reconnect gets the keyboard
+    /// when its group does.
+    /// </summary>
+    [TestMethod]
+    public async Task An_ended_background_rdp_tab_leaves_the_keyboard_alone()
+    {
+        await using var relay = new TcpRelay(2222, holdUpstream: true);
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        string key = JsonSerializer.Serialize(Out("client_ed25519"));
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
+            { "version": 3, "sessions": [
+              { "name": "a", "folder": "", "host": {{JsonSerializer.Serialize(FixtureHost.Address)}}, "port": 2222, "user": "sshtest",
+                "auth": "key", "keyPath": {{key}}, "terminal": "xterm-256color" },
+              { "name": "b", "folder": "", "host": {{JsonSerializer.Serialize(FixtureHost.Address)}}, "port": 2222, "user": "sshtest",
+                "auth": "key", "keyPath": {{key}}, "terminal": "xterm-256color" },
+              { "name": "hop-held", "folder": "", "host": "127.0.0.1", "port": {{relay.Port}}, "user": "sshtest",
+                "auth": "key", "keyPath": {{key}}, "terminal": "xterm-256color" },
+              { "name": "rdp-held", "folder": "", "host": "127.0.0.1", "port": 3390, "user": "sshtest",
+                "auth": "password", "protocol": "rdp", "jump": "hop-held", "rdp": {} } ] }
+            """);
+
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("a");
+        await AppDriver.WaitAsync(() => app.Pills().Length == 1 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "a opens");
+        await app.OpenSavedInNewTabAsync("b");
+        await AppDriver.WaitAsync(() => app.Pills().Length == 2 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "b opens");
+        await app.ChordAsync(0x27, ctrl: true, alt: true, shift: true);
+        await WaitChordAsync(app, () => app.Find("GroupTabStrip") is not null, "b in a group of its own");
+        await app.OpenSavedInNewTabAsync("rdp-held");
+        await AppDriver.WaitAsync(() => relay.Accepted == 1, Short, "the rdp tab's jump host connection");
+        await app.ChordAsync(0x25, ctrl: true, alt: true);
+        await WaitChordAsync(app, () => app.Pills()[0].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal), "group 1 takes the keyboard");
+
+        Assert.IsFalse(app.IsShown("RdpEndedReconnect"), "precondition: the rdp tab is still connecting when group 1 takes the keyboard");
+        relay.Drop();
+        await AppDriver.WaitAsync(() => app.IsShown("RdpEndedReconnect"), Short, "the background rdp tab ends with its card");
+        // Focus() runs in the same dispatcher operation that shows the card, so no wait is needed for a steal.
+        Assert.IsFalse(app.Get("RdpEndedReconnect").Current.HasKeyboardFocus, "the ended background tab's Reconnect does not take the keyboard");
+        Assert.IsTrue(app.Pills()[0].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal), "a keeps the keyboard");
+        await app.ChordAsync(0x27, ctrl: true, alt: true);
+        await app.WaitFocusAsync("RdpEndedReconnect", "the ended tab's Reconnect takes the keyboard when its group does");
+    }
+
     [TestMethod]
     public async Task A_background_tab_shows_new_output()
     {
@@ -6999,6 +7044,41 @@ public sealed partial class AcceptanceTests
             "the toggle re-runs the search");
     }
 
+    [TestMethod]
+    public async Task Find_keys_work_from_any_control_in_the_bar()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("a", "sshtest", "key", Out("client_ed25519")));
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("a");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        Term page = await app.ActiveTerminalAsync();
+        await page.RunAsync(
+            "n=nee; for i in $(seq 1 300); do if [ \"$i\" = 50 ] || [ \"$i\" = 250 ]; then echo \"row-$i ${n}dle-a\"; else echo \"row-$i\"; fi; done");
+        await page.WaitForAsync("row-300");
+        await app.ChordAsync(0x46, ctrl: true, shift: true);
+        await app.WaitFocusAsync("FindField", "the find field's focus");
+        await app.TypeIntoFocusAsync("needle", enter: false);
+        await AppDriver.WaitAsync(() => app.Text("FindResult") == "1 of 2", Short, "the first count");
+
+        await app.KeyAsync(0x09); // Tab, as a keyboard user leaves the field
+        await app.WaitFocusAsync("FindCaseToggle", "Tab moves to Aa");
+        await app.KeyAsync(0x20); // Space still presses the focused button
+        await AppDriver.WaitAsync(
+            () => ((TogglePattern)app.Get("FindCaseToggle").GetCurrentPattern(TogglePattern.Pattern)).Current.ToggleState == ToggleState.On,
+            Short,
+            "Space on Aa still toggles it");
+        await app.KeyAsync(0x0D); // Enter on a focused bar button presses it (the user, 2026-12-16)
+        await AppDriver.WaitAsync(
+            () => ((TogglePattern)app.Get("FindCaseToggle").GetCurrentPattern(TogglePattern.Pattern)).Current.ToggleState == ToggleState.Off,
+            Short,
+            "Enter on Aa presses it");
+        Assert.AreEqual("1 of 2", app.Text("FindResult"), "Enter on a button does not step the find");
+        await app.KeyAsync(0x1B);
+        await AppDriver.WaitAsync(() => !app.IsShown("FindField"), Short, "Escape from Aa closes the find bar");
+        await AppDriver.WaitAsync(() => app.FocusedHwnd() == page.Hwnd, Short, "the terminal's keyboard");
+    }
+
     [TestCategory("Release")]
     [TestMethod]
     public async Task A_second_start_opens_its_session_in_the_running_window()
@@ -10027,6 +10107,31 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task Every_hop_of_a_jump_chain_asks_its_own_login()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine(2222) + KnownHostLine(2223));
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
+            { "version": 3, "sessions": [
+              { "name": "outer", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
+                "auth": "password", "terminal": "xterm-256color" },
+              { "name": "mid", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
+                "auth": "key", "keyPath": {{JsonSerializer.Serialize(Out("client_ed25519"))}}, "terminal": "xterm", "jump": "outer" },
+              { "name": "inner", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2223, "user": "sshtest",
+                "auth": "key", "keyPath": {{JsonSerializer.Serialize(Out("client_ed25519"))}}, "terminal": "xterm", "jump": "mid" } ] }
+            """);
+        await using AppDriver app = await StartAsync();
+        await OpenSavedSessionAsync(app, "inner");
+        Term term = await app.ActiveTerminalAsync();
+        await term.WaitForAsync("Password:"); // outer, the nearest hop, has no saved password
+        await term.TypeAsync(Password);
+        await term.EnterAsync();
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the connection through the chain");
+        StringAssert.Contains(app.Text("StatusLine"), " · via jump outer → mid");
+        Assert.AreEqual(1, Occurrences(term.Text(), "Password:"), "only outer asked");
+    }
+
+    [TestMethod]
     public async Task Duplicate_reuses_the_jump_password()
     {
         SeedPasswordJump();
@@ -12663,6 +12768,23 @@ public sealed partial class AcceptanceTests
         }
     }
 
+    [TestMethod]
+    public async Task A_renamed_session_leaves_the_jump_list()
+    {
+        string name = "jl" + Guid.NewGuid().ToString("N")[..8];
+        string renamed = "rn" + Guid.NewGuid().ToString("N")[..8];
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession(name, "sshtest", "key", Out("client_ed25519")));
+        File.WriteAllText(Path.Combine(_directory, "recent-sessions.json"), $$"""{"version":1,"names":["{{name}}"],"removed":[]}""");
+        await using AppDriver app = await StartAsync();
+        await AppDriver.WaitAsync(() => JumpListHolds(name) == true, Short, $"the jump list holds {name}");
+
+        await app.EditSavedAsync(name);
+        app.SetValue("FormName", renamed);
+        app.Invoke("SaveSessionButton");
+        await app.WaitSavedAsync(renamed);
+        await AppDriver.WaitAsync(() => JumpListHolds(name) == false, Short, $"the jump list drops {name} once it is renamed");
+    }
+
     /// <summary>
     /// The app's taskbar button, on a taskbar only (any monitor's): named after
     /// its window, or after the exe or a pinned shortcut that says "ssh". A
@@ -12712,6 +12834,43 @@ public sealed partial class AcceptanceTests
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Whether a taskbar jump list file holds <paramref name="text"/> (UTF-16, at
+    /// any byte offset): Windows keeps each app's list in
+    /// Recent\CustomDestinations\*.customDestinations-ms. Null when a file could
+    /// not be read (it is being written): a wait takes neither answer from that.
+    /// </summary>
+    private static bool? JumpListHolds(string text)
+    {
+        string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Recent), "CustomDestinations");
+        if (!Directory.Exists(folder))
+        {
+            return false;
+        }
+
+        byte[] needle = Encoding.Unicode.GetBytes(text);
+        try
+        {
+            foreach (string file in Directory.GetFiles(folder, "*.customDestinations-ms"))
+            {
+                if (File.ReadAllBytes(file).AsSpan().IndexOf(needle) >= 0)
+                {
+                    return true;
+                }
+            }
+        }
+        catch (IOException)
+        {
+            return null;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return null;
+        }
+
+        return false;
     }
 
     [DllImport("dwmapi.dll")]
@@ -14652,6 +14811,41 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task An_rdp_tab_asks_every_hop_of_its_jump_chain()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine(2222));
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 3,
+            sessions = new object[]
+            {
+                new { name = "outer", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password", terminal = "xterm-256color" },
+                new { name = "mid", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", jump = "outer" },
+                new { name = "xrdp-tunnel", folder = "", host = "127.0.0.1", port = 3390, user = "sshtest", auth = "password", protocol = "rdp", jump = "mid", rdp = new { } },
+            },
+        }));
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("xrdp-tunnel");
+        await AppDriver.WaitAsync(() => app.IsShown("RdpLoginDialog"), Short, "the first login dialog");
+        StringAssert.Contains(app.Text("RdpLoginTarget"), "jump host outer", "the nearest hop asks first");
+        app.SetValue("RdpLoginPassword", Password);
+        app.Invoke("RdpLoginConnect");
+        await AppDriver.WaitAsync(
+            () => app.IsShown("RdpLoginDialog") && !app.Text("RdpLoginTarget").Contains("jump host", StringComparison.Ordinal),
+            Short,
+            "then the target");
+        app.SetValue("RdpLoginPassword", Password);
+        app.Invoke("RdpLoginConnect");
+        await app.TrustTunnelCertificateAsync(TimeSpan.FromSeconds(30));
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected · rdp · ", StringComparison.Ordinal) &&
+                  app.Text("StatusLine").Contains(" · via mid (:", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(30),
+            "the rdp tab through the chain");
+        Assert.AreEqual(2, app.SshConnects(2222), "one connection per hop");
+    }
+
+    [TestMethod]
     public async Task Cancelling_the_target_login_closes_the_jump_tunnel()
     {
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine(2222));
@@ -15552,6 +15746,39 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the password connects");
         Assert.AreEqual(1, app.SshConnects(2222), "one connection for the key and its password");
     }
+    /// <summary>
+    /// New key… opens again after Settings was closed with its × over the new
+    /// key box (D24 review: the box's field stayed set and New key… did nothing
+    /// until the app restarted; Settings' window and page are kept between opens).
+    /// </summary>
+    [TestMethod]
+    public async Task New_key_opens_again_after_settings_closed_over_it()
+    {
+        using var agent = new TestAgent(new Renci.SshNet.PrivateKeyFile(Out("client_ed25519")));
+        string keyDirectory = Path.Combine(_directory, "new-key-dir");
+        _ = Directory.CreateDirectory(keyDirectory);
+        await using AppDriver app = await StartAsync(new Dictionary<string, string>
+        {
+            ["SSH_AUTH_SOCK"] = agent.PipePath,
+            ["SSH_KEY_DIR"] = keyDirectory,
+        });
+        for (int round = 1; round <= 2; round++)
+        {
+            await app.OpenSettingsAsync();
+            app.Invoke("SettingsPageConnections");
+            await AppDriver.WaitAsync(() => app.IsShown("AgentKeyField"), Short, "the agent keys card");
+            app.SelectCombo("AgentKeyField", "New key…");
+            await AppDriver.WaitAsync(
+                () => app.IsShown("NewKeyName"),
+                Short,
+                round == 1 ? "the new key box" : "the new key box opens again after Settings was closed over it");
+            // ModalDialog names its × <automationId>Close.
+            await AppDriver.WaitAsync(() => app.IsShown("SettingsDialogClose"), Short, "Settings' ×");
+            app.Invoke("SettingsDialogClose");
+            await AppDriver.WaitAsync(() => app.Find("SettingsCard") is null, Short, "Settings closed with its ×");
+        }
+    }
+
     [TestMethod]
     public async Task Connect_form_key_field_lists_default_and_keys()
     {
@@ -15577,6 +15804,7 @@ public sealed partial class AcceptanceTests
         app.SetValue("NewKeyAgain", "two");
         app.Invoke("NewKeyMake");
         await AppDriver.WaitAsync(() => app.Text("NewKeyMessage") == "the passphrases differ", Short, "two passphrases that differ");
+        app.SetValue("NewKeyPassphrase", "one"); // every Make key empties both boxes (D24)
         app.SetValue("NewKeyAgain", "one");
         app.Invoke("NewKeyMake");
         await AppDriver.WaitAsync(() => app.IsShown("KeyPathField") && !app.IsShown("NewKeyName"), Short, "back on the form");

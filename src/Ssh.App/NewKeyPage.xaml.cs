@@ -11,6 +11,10 @@ namespace Ssh.App;
 /// </summary>
 public partial class NewKeyPage : UserControl
 {
+    // A make whose box went away before it failed (a key that could not be
+    // deleted after Cancel) is said in the next new key box.
+    private static string? _unseenFailure;
+
     private bool _making;
 
     public NewKeyPage()
@@ -21,6 +25,11 @@ public partial class NewKeyPage : UserControl
         {
             NameField.Focus();
             NameField.SelectAll();
+            if (_unseenFailure is { } failure)
+            {
+                _unseenFailure = null;
+                Show(failure, NameField);
+            }
         };
     }
 
@@ -32,6 +41,11 @@ public partial class NewKeyPage : UserControl
 
     private async void Make_Click(object sender, RoutedEventArgs e)
     {
+        // Both boxes are emptied by every Make key, whatever it ends in.
+        string first = PassphraseField.Password;
+        string again = AgainField.Password;
+        PassphraseField.Clear();
+        AgainField.Clear();
         if (_making)
         {
             return;
@@ -44,29 +58,34 @@ public partial class NewKeyPage : UserControl
             return;
         }
 
-        if (!string.Equals(PassphraseField.Password, AgainField.Password, StringComparison.Ordinal))
+        if (!string.Equals(first, again, StringComparison.Ordinal))
         {
-            Show("the passphrases differ", AgainField);
+            Show("the passphrases differ", PassphraseField);
             return;
         }
 
-        string folder = Session.KeyDirectory;
-        string path = Path.Combine(folder, name);
-        string? passphrase = PassphraseField.Password.Length > 0 ? PassphraseField.Password : null;
+        // The dialog's page is set and cleared synchronously by Cancel, Escape
+        // and the close, so it says whether anyone still wants this key.
+        ModalDialog? host = Window.GetWindow(this) as ModalDialog;
+        string path = Path.Combine(Session.KeyDirectory, name);
+        string? passphrase = first.Length > 0 ? first : null;
         _making = true;
         MakeButton.IsEnabled = false;
+        bool made = false;
         try
         {
-            await Task.Run(() =>
-            {
-                Directory.CreateDirectory(folder);
-                KeyMaker.Write(path, passphrase, KeyMaker.DefaultComment());
-            }).ConfigureAwait(true);
+            made = await KeyMaker.WriteAsync(path, passphrase, KeyMaker.DefaultComment(), () => ReferenceEquals(host?.Page, this)).ConfigureAwait(true);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or System.Security.Cryptography.CryptographicException or NotSupportedException)
         {
-            Show(ex.Message, NameField);
-            return;
+            if (ReferenceEquals(host?.Page, this))
+            {
+                Show(ex.Message, NameField);
+            }
+            else
+            {
+                _unseenFailure = ex.Message;
+            }
         }
         finally
         {
@@ -74,9 +93,10 @@ public partial class NewKeyPage : UserControl
             MakeButton.IsEnabled = true;
         }
 
-        PassphraseField.Clear();
-        AgainField.Clear();
-        Made?.Invoke(path);
+        if (made)
+        {
+            Made?.Invoke(path);
+        }
     }
 
     private void Cancel_Click(object sender, RoutedEventArgs e) => CancelRequested?.Invoke();

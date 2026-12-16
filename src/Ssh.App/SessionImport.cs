@@ -168,6 +168,7 @@ public static class SessionImport
         var saved = existing.ToDictionary(session => session.Name, StringComparer.OrdinalIgnoreCase);
         var taken = new HashSet<string>(saved.Keys, StringComparer.OrdinalIgnoreCase);
         var renamed = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var inImport = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var planned = new List<(SavedSession Session, List<string> Notes, string? Refusal, bool AlreadySaved)>();
 
         foreach (ImportCandidate candidate in candidates)
@@ -188,7 +189,10 @@ public static class SessionImport
                 if (!string.Equals(same.Name, session.Name, StringComparison.OrdinalIgnoreCase))
                 {
                     savedNotes[0] = $"already saved as '{same.Name}'";
+                    renamed.TryAdd(session.Name, same.Name);
                 }
+
+                inImport.Add(same.Name);
 
                 planned.Add((session, savedNotes, null, true));
                 continue;
@@ -209,8 +213,12 @@ public static class SessionImport
             }
 
             taken.Add(session.Name);
+            inImport.Add(session.Name);
             planned.Add((session, notes, null, false));
         }
+
+        // What the store will hold: a jump host must be an ssh session there, saved or imported.
+        List<SavedSession> after = [.. existing, .. planned.Where(row => row.Refusal is null && !row.AlreadySaved).Select(row => row.Session)];
 
         var result = new List<PlannedImport>(planned.Count);
         foreach ((SavedSession plannedSession, List<string> notes, string? refusal, bool alreadySaved) in planned)
@@ -224,29 +232,39 @@ public static class SessionImport
                     session = session with { Jump = jump };
                 }
 
-                if (!SavedSession.TryValidate(session, out string error))
+                if (!SavedSession.TryValidate(session, after, out string error))
                 {
                     reason = error;
                 }
-                else if (session.Auth == SavedSessionAuth.Key && session.KeyPath.Length > 0)
+                else
                 {
-                    switch (PathKinds.Of(session.KeyPath))
+                    if (session.Jump.Length > 0 && !inImport.Contains(session.Jump))
                     {
-                        case PathKind.Network:
-                            notes.Add("key path is on a network share · not checked here");
-                            break;
+                        notes.Add(saved.ContainsKey(session.Jump)
+                            ? $"jump host {session.Jump} not in this import · the saved one is used"
+                            : $"jump host {session.Jump} not in this import or saved here");
+                    }
 
-                        case PathKind.Device:
-                            notes.Add($"key path not supported: {session.KeyPath}");
-                            break;
+                    if (session.Auth == SavedSessionAuth.Key && session.KeyPath.Length > 0)
+                    {
+                        switch (PathKinds.Of(session.KeyPath))
+                        {
+                            case PathKind.Network:
+                                notes.Add("key path is on a network share · not checked here");
+                                break;
 
-                        default:
-                            if (!exists(session.KeyPath))
-                            {
-                                notes.Add("key not found here");
-                            }
+                            case PathKind.Device:
+                                notes.Add($"key path not supported: {session.KeyPath}");
+                                break;
 
-                            break;
+                            default:
+                                if (!exists(session.KeyPath))
+                                {
+                                    notes.Add("key not found here");
+                                }
+
+                                break;
+                        }
                     }
                 }
             }

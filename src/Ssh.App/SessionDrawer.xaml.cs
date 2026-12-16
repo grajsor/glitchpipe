@@ -1569,6 +1569,26 @@ public partial class SessionDrawer : UserControl
         }
     }
 
+    /// <summary>Runs <paramref name="restore"/>; when it cannot, the session stays deleted, so <paramref name="forget"/> drops its saved password.</summary>
+    internal static (string Message, string Tone)? RestoreOrForget(Action restore, Action forget)
+    {
+        try
+        {
+            restore();
+            return null;
+        }
+        catch (InvalidOperationException)
+        {
+            forget();
+            return ("saved sessions changed · nothing to undo", "Warn");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            forget();
+            return ($"saved sessions could not be written · {ex.Message}", "Bad");
+        }
+    }
+
     private void DrawerUndo_Click(object sender, RoutedEventArgs e)
     {
         IReadOnlyList<SavedSession>? sessions = _undoSessions;
@@ -1582,19 +1602,9 @@ public partial class SessionDrawer : UserControl
             return;
         }
 
-        try
+        if (RestoreOrForget(() => _store.Restore(sessions, folders, colours), () => ForgetPassword(password)) is { } failed)
         {
-            _store.Restore(sessions, folders, colours);
-        }
-        catch (InvalidOperationException)
-        {
-            ForgetPassword(password);
-            SetMessage("saved sessions changed · nothing to undo", "Warn");
-            return;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            SetMessage($"saved sessions could not be written · {ex.Message}", "Bad");
+            SetMessage(failed.Message, failed.Tone);
             return;
         }
 
@@ -2030,10 +2040,7 @@ public partial class SessionDrawer : UserControl
 
         DrawerMessage.Text = text;
         DrawerMessage.Foreground = (Brush)FindResource(tone);
-        if (!string.Equals(tone, "Dim", StringComparison.Ordinal))
-        {
-            Live.Announce(DrawerMessage);
-        }
+        Live.Announce(DrawerMessage, routine: string.Equals(tone, "Dim", StringComparison.Ordinal));
     }
 
     private void Ask(string question, string yes, Action onYes)

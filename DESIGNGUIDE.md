@@ -90,7 +90,7 @@ colours never leave that surface.)
 | `Fg` | `#D7DBE3` | body text, field text, sentences, table rows |
 | `Dim` | `#8A93A3` | labels, notes, hints, status text, table headers, inactive tabs, metadata |
 | `Bright` | `#FFFFFF` | form and dialog titles, a brand, an active tab's text, button text, the check mark |
-| `Acc` | `#6EA8FE` | focus borders, an active tab's border, a checked checkbox, the selection brush, a busy line, an activity mark, a drop line |
+| `Acc` | `#6EA8FE` | focus borders, an active tab's border, a checked checkbox, the selection brush, a busy line, an activity mark, a drop line, a strip's drop bar |
 | `Input` | `#0F1115` | text, password and combo fields; the checkbox well; a drop bar |
 | `BtnBg` | `#2A3140` | a button's fill, an active tab's fill |
 | `BtnHover` | `#323A4C` | a hovered button or tab, a tree toggle under the pointer |
@@ -388,7 +388,8 @@ centred.
 - 14 × 14 well, radius 3, `Input` fill, 1 px `FieldLine` border.
 - Checked: `Acc` fill and border, a white 1.8 px check.
 - Label to the right, 8 px gap, `Dim` 13 px; the whole label is the hit area.
-- Focus: `Acc` border on the well; disabled: opacity 0.45.
+- Focus: `Acc` border on the well; checked and focused (the well already `Acc`):
+  a 1 px `Acc` ring 2 px outside the well, radius 5; disabled: opacity 0.45.
 - `FormCheck`: margin `144,2,0,2`, `MinHeight` 22, left-aligned — a checkbox
   row at the value edge.
 
@@ -471,7 +472,8 @@ width.
 - `Badge` / `BadgeText`: a 1 px `Line` border, radius 4, padding `6,0,6,1`,
   11 px `Dim`; for a short state word. Hidden badges take no space.
 - Every message line is a `Polite` live region: a changed, non-empty message is
-  announced once; streamed content (a terminal's output, a log) never is.
+  announced once, except a routine `Dim` one; a clear or a routine message lets
+  the same message be announced again; streamed content (a terminal's output, a log) never is.
 
 ### Tables
 
@@ -534,7 +536,9 @@ in the app, never in a system dialog, with Cancel the default.
 - **Status:** every colour-coded state also has text (`failed`, `closed`).
   Do not rely on hue alone.
 - **Live regions:** every message line is `Polite`. A changed, non-empty
-  message is announced once; streamed content is never announced.
+  message is announced once, except a routine `Dim` one; a clear or a routine
+  message lets the same message be announced again; streamed content is never
+  announced.
 - **Targets:** buttons at least 20 px high on a status line and 24 px
   elsewhere (`Button.Small`), caption buttons 46 × 40, table rows 28 px,
   checkbox 14 px plus its full text label as the hit area.

@@ -63,6 +63,51 @@ public sealed class AccessibilityTests
     }
 
     [TestMethod]
+    public void A_routine_message_lets_the_same_message_be_announced_again()
+    {
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                System.Reflection.PropertyInfo? seam = typeof(Ssh.App.Live).GetProperty(
+                    "Raised", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+                var line = new TextBlock();
+                int raised = 0;
+                Action<TextBlock> count = _ => raised++;
+                seam?.SetValue(null, count);
+                try
+                {
+                    line.Text = "refused";
+                    Ssh.App.Live.Announce(line);
+                    Assert.AreEqual(1, raised, "the error is announced");
+                    line.Text = "saved nas";
+                    Ssh.App.Live.Announce(line, routine: true);
+                    Assert.AreEqual(1, raised, "a routine message is not announced");
+                    line.Text = "refused";
+                    Ssh.App.Live.Announce(line);
+                    Assert.AreEqual(2, raised, "the same error after a routine message is announced again");
+                }
+                finally
+                {
+                    seam?.SetValue(null, null);
+                }
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.IsTrue(thread.Join(TimeSpan.FromSeconds(10)), "the announcement test did not finish");
+        if (failure is not null)
+        {
+            ExceptionDispatchInfo.Capture(failure).Throw();
+        }
+    }
+
+    [TestMethod]
     public void Message_lines_are_polite_live_regions()
     {
         (string File, string Id)[] lines =

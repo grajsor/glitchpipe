@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
+using System.Windows.Threading;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Renci.SshNet;
 using Renci.SshNet.Common;
@@ -1242,6 +1243,52 @@ public sealed partial class LiveTests
     }
 
     [TestMethod]
+    public async Task A_replaced_file_s_part_has_its_mode_from_the_start()
+    {
+        RequireFixture();
+        string remote = $"/tmp/shh-files-{Guid.NewGuid():N}";
+        // 200: stricter than any umask, so the part's own mode cannot pass by luck.
+        RemoteRun($"mkdir -p '{remote}' && printf old > '{remote}/secret.txt' && chmod 200 '{remote}/secret.txt'");
+        const int Size = 32 * 1024 * 1024;
+        File.WriteAllBytes(Path.Combine(_directory, "secret.txt"), new byte[Size]);
+        try
+        {
+            (Session session, _) = await OpenShellAsync(ModernPort, KeyAuth("client_ed25519"));
+            await using (session)
+            {
+                RemoteFiles files = session.OpenFiles(out string? refusal) ?? throw new AssertFailedException(refusal ?? "no files");
+                await using (files)
+                {
+                    var queue = new CopyQueue(new LocalFiles(), files);
+                    string? seen = null;
+                    queue.Progressed += _ =>
+                    {
+                        if (seen is null)
+                        {
+                            string mode = RemoteRun($"stat -c %a '{remote}/secret.txt.shh-part'", mayFail: true).Trim();
+                            seen = mode.Length > 0 ? mode : null;
+                        }
+                    };
+                    var item = new CopyItem(CopyDirection.ToServer, _directory, new FileEntry("secret.txt", FileKind.File, Size, DateTime.UtcNow, false), remote, Overwrite: true);
+                    CopyReport first = await queue.Add([item]).WaitAsync(TimeSpan.FromSeconds(60));
+                    Assert.AreEqual(1, first.Copied, first.Summary);
+                    Assert.AreEqual("200", seen, "the part never has more permissions than the file it replaces");
+                    Assert.AreEqual("200", RemoteRun($"stat -c %a '{remote}/secret.txt'").Trim(), "the file keeps its mode");
+
+                    RemoteRun($"chmod 4700 '{remote}/secret.txt'");
+                    CopyReport again = await queue.Add([item]).WaitAsync(TimeSpan.FromSeconds(60));
+                    Assert.AreEqual(1, again.Copied, again.Summary);
+                    Assert.AreEqual("4700", RemoteRun($"stat -c %a '{remote}/secret.txt'").Trim(), "a setuid file keeps its bit: the mode is set again after the upload");
+                }
+            }
+        }
+        finally
+        {
+            RemoteRun($"rm -rf '{remote}'");
+        }
+    }
+
+    [TestMethod]
     public async Task A_typed_copy_replaces()
     {
         RequireFixture();
@@ -1635,6 +1682,48 @@ public sealed partial class LiveTests
     }
 
     [TestMethod]
+    public async Task An_edit_goes_on_on_its_callers_thread()
+    {
+        RequireFixture();
+        (Session session, _) = await OpenShellAsync(ModernPort, KeyAuth("client_ed25519"));
+        await using (session)
+        {
+            RemoteFiles files = session.OpenFiles(out string? refusal) ?? throw new AssertFailedException(refusal ?? "no files");
+            await using (files)
+            {
+                // No RunContinuationsAsynchronously: a continuation that does not ask for
+                // its context runs on the pool thread that completes this.
+                var current = new TaskCompletionSource<(RemoteFiles Files, CopyQueue Queue)>();
+                int callerThread = 0, statusThread = 0;
+                using var edits = new ServerEdits(() => current.Task, "fixture") { Status = (_, _) => statusThread = Environment.CurrentManagedThreadId };
+                var thread = new Thread(() =>
+                {
+                    callerThread = Environment.CurrentManagedThreadId;
+                    Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
+                    _ = dispatcher.InvokeAsync(async () =>
+                    {
+                        try
+                        {
+                            Task open = edits.OpenAsync("/tmp", new FileEntry("tmp", FileKind.Folder, 0, DateTime.UtcNow, false));
+                            _ = Task.Run(() => current.SetResult((files, null!)));
+                            await open;
+                        }
+                        finally
+                        {
+                            dispatcher.InvokeShutdown();
+                        }
+                    });
+                    Dispatcher.Run();
+                });
+                thread.SetApartmentState(ApartmentState.STA);
+                thread.Start();
+                Assert.IsTrue(thread.Join(TimeSpan.FromSeconds(10)), "the dispatcher thread ended");
+                Assert.AreEqual(callerThread, statusThread, "after the files are fetched, OpenAsync goes on on its caller's thread");
+            }
+        }
+    }
+
+    [TestMethod]
     public async Task Commands_list_and_move()
     {
         RequireFixture();
@@ -1878,6 +1967,34 @@ public sealed partial class LiveTests
                     desk.Reset();
                     await commands.RunAsync("get one.txt", 80, CancellationToken.None);
                     StringAssert.Contains(desk.Printed, "the drives cannot take a copy");
+                }
+            }
+        }
+        finally
+        {
+            RemoteRun($"rm -rf '{remote}'");
+        }
+    }
+
+    [TestMethod]
+    public async Task A_server_name_never_breaks_a_console_line()
+    {
+        RequireFixture();
+        string remote = $"/tmp/shh-files-{Guid.NewGuid():N}";
+        RemoteRun($"mkdir -p \"{remote}/bad\"$'\\n'\"name\"");
+        try
+        {
+            (Session session, _) = await OpenShellAsync(ModernPort, KeyAuth("client_ed25519"));
+            await using (session)
+            {
+                RemoteFiles files = session.OpenFiles(out string? refusal) ?? throw new AssertFailedException(refusal ?? "no files");
+                await using (files)
+                {
+                    var desk = new TestDesk(new LocalFiles(), files) { HereFolder = _directory, ServerFolder = remote };
+                    var commands = new FileCommands(desk);
+                    await commands.RunAsync("get bad*", 80, CancellationToken.None);
+                    StringAssert.Contains(desk.Printed, "bad\\x0Aname: a folder, use -r", "the name is shown, its newline escaped");
+                    Assert.IsFalse(desk.Printed.Split('\n').Contains("name: a folder, use -r"), "a newline in a name never starts a line of its own");
                 }
             }
         }

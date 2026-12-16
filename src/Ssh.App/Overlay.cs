@@ -156,6 +156,7 @@ public sealed class Overlay
         }
 
         _open = true;
+        _content.IsHitTestVisible = true;
         _generation++; // a slide-out still running hides nothing now
         if (_popup.IsOpen)
         {
@@ -254,6 +255,7 @@ public sealed class Overlay
 
         LastCloseReason = reason;
         _open = false;
+        _content.IsHitTestVisible = false; // a drawer sliding out is still on screen: it takes no press (D34)
         _hiddenWhileMinimized = false;
         _content.LayoutUpdated -= OnPopupLayout;
         _popupHandle = IntPtr.Zero;

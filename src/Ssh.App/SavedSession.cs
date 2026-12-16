@@ -503,6 +503,31 @@ public sealed record SavedSession
             return false;
         }
 
+        // A JSON number reaches an enum unchecked, so a value that names nothing is refused here.
+        if (!Enum.IsDefined(session.Auth))
+        {
+            error = "auth must be key, password, kerberos or agent";
+            return false;
+        }
+
+        if (!Enum.IsDefined(session.Protocol))
+        {
+            error = "protocol must be ssh or rdp";
+            return false;
+        }
+
+        if (!Enum.IsDefined(session.Rdp.Audio))
+        {
+            error = "rdp audio must be here, remote or off";
+            return false;
+        }
+
+        if (!Enum.IsDefined(session.Rdp.Keys))
+        {
+            error = "rdp keys must be here, remote or fullScreen";
+            return false;
+        }
+
         string folder = session.Folder.Trim();
         if (folder.Length > 40 || folder.Any(char.IsControl))
         {
@@ -1061,6 +1086,7 @@ public sealed class SavedSessionStore
         }
 
         Load();
+        JumpListBuilder.RequestRefresh();
     }
 
     /// <summary>Puts sessions, folders and (when given) their colours back, with the same changed-file check as a save.</summary>
@@ -1533,6 +1559,8 @@ public sealed class SavedSessionStore
         {
             CommitLocked(sessions, folders, colours);
         }
+
+        JumpListBuilder.RequestRefresh();
     }
 
     private void CommitLocked(
@@ -2017,6 +2045,16 @@ public sealed class SavedSessionStore
             }
 
             result.Add(normalized);
+        }
+
+        // One active tab after startup: the first marked session in startup order keeps the mark.
+        SavedSession? keep = ActiveStartup(InStartupOrder(result));
+        for (int i = 0; i < result.Count; i++)
+        {
+            if (result[i].StartupActive && !ReferenceEquals(result[i], keep))
+            {
+                result[i] = result[i] with { StartupActive = false };
+            }
         }
 
         if (result.Count > MaxSessions)

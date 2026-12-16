@@ -218,7 +218,7 @@ public partial class SettingsPage : UserControl
     internal ModalDialog? Host { get; set; }
 
     private void RefreshAgentKeyChoices() =>
-        KeyChoices.Refresh(_agentKeyChoices, AgentKeyField.SelectedItem as string, new SavedSessionStore().Load().Sessions);
+        KeyChoices.Refresh(_agentKeyChoices, AgentKeyField.SelectedItem as string, SavedSessionStore.Shared.Read().Sessions);
 
     /// <summary>
     /// Enter in the agent's key list or passphrase is Add (PLAN.md 3.10), not the
@@ -429,7 +429,7 @@ public partial class SettingsPage : UserControl
     /// <summary>New key… in the add list: the new key page, as a page of the Settings dialog.</summary>
     private void OpenAgentNewKey()
     {
-        if (Host is not { } dialog || _agentNewKeyPage is not null)
+        if (Host is not { } dialog || dialog.Page is NewKeyPage)
         {
             return;
         }

@@ -385,7 +385,11 @@ public partial class ForwardsCard : UserControl
 
     private void Done_Click(object sender, RoutedEventArgs e) => DoneRequested?.Invoke();
 
-    private void ShowError(string text) => ForwardError.Text = text;
+    private void ShowError(string text)
+    {
+        ForwardError.Text = text;
+        Live.Announce(ForwardError);
+    }
 
     /// <summary>One forward in the card's list, updated in place so its buttons keep the keyboard.</summary>
     private sealed class ForwardRow : System.ComponentModel.INotifyPropertyChanged

@@ -28,14 +28,16 @@ public sealed class RdpPinsTests
             pins.Save("other", 3389, "hop", 22, new RdpServerCertificate("SHA256:o", "key-SHA256:ko"));
             StringAssert.EndsWith(File.ReadAllText(path), "[pc]:3389 via [hop2]:22 SHA256:two key-SHA256:k2\n[other]:3389 via [hop]:22 SHA256:o key-SHA256:ko\n", "a new pin is appended");
 
-            // A pins file another window is replacing (or an AV scanner holds)
-            // is no pin, never an exception out of the connect (vetting A-8).
+            // A pins file that exists but cannot be read is not a first connection (D4).
             File.WriteAllText(locked, "[pc]:3389 via [hop]:22 SHA256:old key-SHA256:k0\n");
             using (var hold = new FileStream(locked, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
             {
                 var unreadable = new RdpPins(locked);
-                Assert.IsNull(unreadable.Find("pc", 3389, "hop", 22), "an unreadable pins file is no pin");
+                Assert.ThrowsExactly<IOException>(() => unreadable.Find("pc", 3389, "hop", 22), "an unreadable pins file is an error, never no pin");
             }
+
+            Assert.IsNull(new RdpPins(Path.Combine(Path.GetTempPath(), "rdp-pins-none-" + Guid.NewGuid().ToString("N"))).Find("pc", 3389, "hop", 22), "no file is no pin");
+            Assert.IsNull(new RdpPins(Path.Combine(Path.GetTempPath(), "rdp-pins-dir-" + Guid.NewGuid().ToString("N"), "rdp_known_hosts")).Find("pc", 3389, "hop", 22), "no folder is no pin");
         }
         finally
         {
