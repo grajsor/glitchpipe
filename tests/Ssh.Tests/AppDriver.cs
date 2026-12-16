@@ -4514,7 +4514,7 @@ internal sealed class TerminalPixels
 
     /// <summary>Every colour inside a cell (for glyph checks).</summary>
     /// <summary>The capture as a PNG in <c>SSH_KEY_TRACE_DIR</c>, for a failure message; the path or a note.</summary>
-    public string Save(string what)
+    public string SaveForFailure(string what)
     {
         if (Environment.GetEnvironmentVariable("SSH_KEY_TRACE_DIR") is not { Length: > 0 } traceDir)
         {
@@ -4523,15 +4523,7 @@ internal sealed class TerminalPixels
 
         Directory.CreateDirectory(traceDir);
         string path = Path.Combine(traceDir, $"capture-{what}-{DateTime.Now:HHmmss.fff}.png");
-        using var bitmap = new System.Drawing.Bitmap(Width, Height, System.Drawing.Imaging.PixelFormat.Format32bppRgb);
-        System.Drawing.Imaging.BitmapData data = bitmap.LockBits(new System.Drawing.Rectangle(0, 0, Width, Height), System.Drawing.Imaging.ImageLockMode.WriteOnly, bitmap.PixelFormat);
-        for (int y = 0; y < Height; y++)
-        {
-            Marshal.Copy(_bgra, y * _stride, data.Scan0 + (y * data.Stride), _stride);
-        }
-
-        bitmap.UnlockBits(data);
-        bitmap.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+        Save(path);
         return path;
     }
 
