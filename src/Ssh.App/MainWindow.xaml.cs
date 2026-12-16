@@ -555,6 +555,9 @@ public partial class MainWindow : Window, ITabDragSink
     {
         DrawerPlacement placement = AppSettings.Current.DrawerPlacement;
         (Rect area, Rect group, _, double plusLeft, _) = DrawerGeometry();
+        // The last opening gave the drawer a fixed height; measured with it, the
+        // drawer "wants" that height, and under the + stayed a whole group tall.
+        _drawerContent.Height = double.NaN;
         _drawerContent.Measure(new Size(DrawerPlacing.Width, group.Height));
         double desired = _drawerContent.DesiredSize.Height;
         return (DrawerPlacing.Bounds(placement, area, group, plusLeft, desired), placement != DrawerPlacement.Plus);
