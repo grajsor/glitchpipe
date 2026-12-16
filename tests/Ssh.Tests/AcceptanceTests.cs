@@ -10027,6 +10027,31 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task Every_hop_of_a_jump_chain_asks_its_own_login()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine(2222) + KnownHostLine(2223));
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
+            { "version": 3, "sessions": [
+              { "name": "outer", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
+                "auth": "password", "terminal": "xterm-256color" },
+              { "name": "mid", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
+                "auth": "key", "keyPath": {{JsonSerializer.Serialize(Out("client_ed25519"))}}, "terminal": "xterm", "jump": "outer" },
+              { "name": "inner", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2223, "user": "sshtest",
+                "auth": "key", "keyPath": {{JsonSerializer.Serialize(Out("client_ed25519"))}}, "terminal": "xterm", "jump": "mid" } ] }
+            """);
+        await using AppDriver app = await StartAsync();
+        await OpenSavedSessionAsync(app, "inner");
+        Term term = await app.ActiveTerminalAsync();
+        await term.WaitForAsync("Password:"); // outer, the nearest hop, has no saved password
+        await term.TypeAsync(Password);
+        await term.EnterAsync();
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the connection through the chain");
+        StringAssert.Contains(app.Text("StatusLine"), " · via jump outer → mid");
+        Assert.AreEqual(1, Occurrences(term.Text(), "Password:"), "only outer asked");
+    }
+
+    [TestMethod]
     public async Task Duplicate_reuses_the_jump_password()
     {
         SeedPasswordJump();
@@ -14649,6 +14674,41 @@ public sealed partial class AcceptanceTests
             TimeSpan.FromSeconds(30),
             "the rdp tab through the jump");
         Assert.AreEqual(1, app.SshConnects(2222), "one tunnel");
+    }
+
+    [TestMethod]
+    public async Task An_rdp_tab_asks_every_hop_of_its_jump_chain()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine(2222));
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 3,
+            sessions = new object[]
+            {
+                new { name = "outer", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password", terminal = "xterm-256color" },
+                new { name = "mid", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", jump = "outer" },
+                new { name = "xrdp-tunnel", folder = "", host = "127.0.0.1", port = 3390, user = "sshtest", auth = "password", protocol = "rdp", jump = "mid", rdp = new { } },
+            },
+        }));
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("xrdp-tunnel");
+        await AppDriver.WaitAsync(() => app.IsShown("RdpLoginDialog"), Short, "the first login dialog");
+        StringAssert.Contains(app.Text("RdpLoginTarget"), "jump host outer", "the nearest hop asks first");
+        app.SetValue("RdpLoginPassword", Password);
+        app.Invoke("RdpLoginConnect");
+        await AppDriver.WaitAsync(
+            () => app.IsShown("RdpLoginDialog") && !app.Text("RdpLoginTarget").Contains("jump host", StringComparison.Ordinal),
+            Short,
+            "then the target");
+        app.SetValue("RdpLoginPassword", Password);
+        app.Invoke("RdpLoginConnect");
+        await app.TrustTunnelCertificateAsync(TimeSpan.FromSeconds(30));
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected · rdp · ", StringComparison.Ordinal) &&
+                  app.Text("StatusLine").Contains(" · via mid (:", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(30),
+            "the rdp tab through the chain");
+        Assert.AreEqual(2, app.SshConnects(2222), "one connection per hop");
     }
 
     [TestMethod]

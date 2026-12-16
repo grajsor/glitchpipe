@@ -4230,13 +4230,19 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             };
         }
 
-        if (jump is not null)
+        // Every hop of a chain asks its own login, nearest first (PLAN.md 3.9, D16).
+        for (JumpHost? hop = jump; hop is not null; hop = hop.Via)
+        {
+            AskJumpInTerminal(hop);
+        }
+
+        void AskJumpInTerminal(JumpHost hop)
         {
             // The jump host is a saved session too: its own login asks in this
             // terminal first, before the target's (PLAN.md 3.9, spec goal 2).
             // It has no form of its own, so this is set for a form connect as
             // well; a saved password is used without asking.
-            (string jumpLoginUser, string jumpLoginHost, _) = Session.ParseTarget(jump.Target);
+            (string jumpLoginUser, string jumpLoginHost, _) = Session.ParseTarget(hop.Target);
             bool jumpHeaderShown = false;
             bool jumpUserShown = false;
             void ShowJumpHeader()
@@ -4254,7 +4260,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 }
             }
 
-            jump.Auth.AskPassphrase = (name, attempt) =>
+            hop.Auth.AskPassphrase = (name, attempt) =>
             {
                 jumpTypedPassphrase = true;
                 SuspendDialogForPrompt();
@@ -4273,7 +4279,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                     ResumeDialogAfterPrompt();
                 }
             };
-            jump.Auth.AskPassword = attempt =>
+            hop.Auth.AskPassword = attempt =>
             {
                 jumpTypedPassword = true;
                 ShowJumpHeader();
@@ -4288,9 +4294,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                     ResumeDialogAfterPrompt();
                 }
             };
-            jump.Auth.AskKeyboardPrompt = text => AskTimed(text, hidden: true, cancellationToken);
-            jump.Auth.AskEchoedPrompt = text => AskTimed(text, hidden: false, cancellationToken);
-            jump.Auth.ShowLoginText = text => _bridge.Show(text.Replace("\n", "\r\n", StringComparison.Ordinal) + "\r\n");
+            hop.Auth.AskKeyboardPrompt = text => AskTimed(text, hidden: true, cancellationToken);
+            hop.Auth.AskEchoedPrompt = text => AskTimed(text, hidden: false, cancellationToken);
+            hop.Auth.ShowLoginText = text => _bridge.Show(text.Replace("\n", "\r\n", StringComparison.Ordinal) + "\r\n");
         }
 
         auth.ProxyPassword = proxyPassword;
@@ -4883,18 +4889,23 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 return false;
             }
 
-            if (jump is { Auth.Kind: AuthKind.Password } jumpForLogin)
+            // Every hop of a chain asks in this dialog, nearest first (D16).
+            for (JumpHost? next = jump; next is not null; next = next.Via)
             {
-                // The jump host has no form and no terminal: its password is
-                // asked in this tab's dialog, before the target's own dialog
-                // (PLAN.md 3.9, spec goal 2).
-                jumpForLogin.Auth.AskPassword = attempt => AskRdpJumpPasswordInRdpDialog(jumpForLogin, attempt);
-            }
-            else if (jump is { Auth.Kind: AuthKind.Key } keyJumpForLogin)
-            {
-                // An encrypted jump key asks its passphrase in the same page,
-                // before the target's login.
-                keyJumpForLogin.Auth.AskPassphrase = (name, attempt) => AskRdpJumpPasswordInRdpDialog(keyJumpForLogin, attempt, name);
+                JumpHost hop = next;
+                if (hop.Auth.Kind == AuthKind.Password)
+                {
+                    // The jump host has no form and no terminal: its password is
+                    // asked in this tab's dialog, before the target's own dialog
+                    // (PLAN.md 3.9, spec goal 2).
+                    hop.Auth.AskPassword = attempt => AskRdpJumpPasswordInRdpDialog(hop, attempt);
+                }
+                else if (hop.Auth.Kind == AuthKind.Key)
+                {
+                    // An encrypted jump key asks its passphrase in the same page,
+                    // before the target's login.
+                    hop.Auth.AskPassphrase = (name, attempt) => AskRdpJumpPasswordInRdpDialog(hop, attempt, name);
+                }
             }
         }
 
