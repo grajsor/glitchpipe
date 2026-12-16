@@ -707,7 +707,7 @@ public sealed class FileCommands(IFileDesk desk)
         bool recursive = flags.Contains('r');
         if (words.Length == 0)
         {
-            Say((server ? "mget" : "mput"), "a name is needed");
+            Say(server ? "mget" : "mput", "a name is needed");
             return;
         }
 
@@ -936,7 +936,7 @@ public sealed class FileCommands(IFileDesk desk)
 
         if (words.Length == 0)
         {
-            Say((server ? "mkdir" : "lmkdir"), "a name is needed");
+            Say(server ? "mkdir" : "lmkdir", "a name is needed");
             return;
         }
 
@@ -1044,7 +1044,7 @@ public sealed class FileCommands(IFileDesk desk)
     {
         if (args.Length < 2 || !int.TryParse(args[0].Text, NumberStyles.None, CultureInfo.InvariantCulture, out int number))
         {
-            Say((group ? "chgrp" : "chown"), "a number and a name are needed");
+            Say(group ? "chgrp" : "chown", "a number and a name are needed");
             return;
         }
 

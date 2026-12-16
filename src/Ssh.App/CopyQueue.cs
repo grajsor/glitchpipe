@@ -126,13 +126,13 @@ public sealed record CopyReport(int Copied, IReadOnlyList<CopyProblem> Skipped, 
             {
                 string? reason = Skipped[0].Reason;
                 parts.Add(Skipped.All(problem => problem.Reason == reason)
-                    ? $"{Skipped.Count} skipped ({reason})"
+                    ? $"{Skipped.Count} skipped ({FileWords.Visible(reason ?? string.Empty)})"
                     : $"{Skipped.Count} skipped");
             }
 
             if (Failed.Count > 0)
             {
-                parts.Add($"{Failed.Count} failed: {Failed[0].Name}: {Failed[0].Reason}");
+                parts.Add($"{Failed.Count} failed: {FileWords.Visible(Failed[0].Name)}: {FileWords.Visible(Failed[0].Reason)}");
             }
 
             if (Stopped)

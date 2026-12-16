@@ -218,6 +218,9 @@ public sealed class FileRulesTests
         Assert.AreEqual(21, lines.Length, "20 names, then the rest counted");
         Assert.AreEqual("and 1 more", lines[20]);
 
+        var report = new CopyReport(0, [new CopyProblem("s", "no\nway")], [new CopyProblem("f\n\u001b[31m", "bad\rreason")], false);
+        Assert.AreEqual("1 skipped (no\\x0Away) · 1 failed: f\\x0A\\x1B[31m: bad\\x0Dreason", report.Summary, "a copy's summary");
+
         var row = new FilePane.FileRow(new FileEntry("x\u202Ey\n", FileKind.Folder, 0, DateTime.MinValue, false), up: false, local: false, DateTime.Now);
         Assert.AreEqual("x\\u202Ey\\x0A/", row.Display, "a pane's row");
         var hebrew = new FilePane.FileRow(new FileEntry("שלום.txt", FileKind.File, 1, DateTime.MinValue, false), up: false, local: false, DateTime.Now);
