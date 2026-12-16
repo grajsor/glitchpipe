@@ -2566,7 +2566,9 @@ it. The drawer's filter waits
   exe's path, or `SSH_INSTANCE_NAME` when set (tests). A named mutex
   `Local\shh-<name>` decides the first copy, and a second start of the same
   exe sends its arguments over the pipe `shh-<session>-<name>` (current user
-  only) and exits 0. The running window opens them (a saved name or a target,
+  only) and exits 0. A start whose handoff finds no listener opens its own
+  window and takes over the lock and the pipe once the copy holding them ends.
+  The running window opens them (a saved name or a target,
   `--new` for the connection dialog, `--drawer` for the drawer), selects the
   first tab it opened and comes to the front; with no arguments it only comes
   to the front. The
@@ -2903,8 +2905,13 @@ offered (`<tag> is not signed`). The exe is downloaded into
 `%LOCALAPPDATA%\ssh\updates\`, not the roaming settings folder (a test's
 `SSH_SETTINGS` folder holds its own `updates\`), as a `.part` file renamed
 when complete, at most 512 MB (a larger answer is refused as it streams);
-a verified file is reused. Its signature is checked: ECDSA P-256 over the SHA-256 of the
-exe's bytes, DER (`DSASignatureFormat.Rfc3279DerSequence`), base64, with the
+the release JSON and the .sig are read only up to 1 MiB each (a larger answer is a failed check);
+a verified file is reused. Once a download is verified, the other
+`Ssh.App-*.exe` and `.part` files in `updates\` are deleted, and when the
+running build is up to date all of them but the latest release's are (another
+build in another folder shares `updates\` and may be about to install it; a
+file in use stays for the next check). Its signature is checked: ECDSA P-256 over the SHA-256 of the
+exe's bytes (hashed as it is read, never loaded whole), DER (`DSASignatureFormat.Rfc3279DerSequence`), base64, with the
 built-in key. A signature that does not verify is not offered (`<tag> not
 offered: its signature does not verify`) and the downloaded file is deleted.
 
@@ -2920,16 +2927,23 @@ creating and deleting a file there when the card opens), the detail says
 `can't replace <exe path>: no write access · download it from the releases
 page`, and only `What's New` and `Later` show.
 
-`Restart Now` writes the tabs record as a close does, moves the running exe
-to `<exe>.old` (deleting an older `.old` first), copies the new exe to
-`<exe>` and starts it with `--after-update`, then closes the window without
-the close question. A failed step puts the old exe back and the card shows
-the error in `Bad`. The new instance deletes `<exe>.old` (retrying for up to
+`Restart Now` (disabled while it runs) writes the tabs record as a close does.
+Then, off the window's thread, it copies the downloaded exe to `<exe>.new`,
+hashing exactly the bytes it writes, and checks that hash against the
+release's signature again. A copy that does not verify is deleted, and the
+card shows `the update's signature does not verify` in `Bad`. Only then does
+it delete an older `<exe>.old`, rename the running exe to `<exe>.old` and
+`<exe>.new` to `<exe>`, start it with `--after-update`, and close the window
+without the close question. Until the renames, `<exe>` is never touched. A
+failed step puts the old exe back, and the card shows the error in `Bad`.
+The new instance deletes `<exe>.old` (retrying for up to
 5 s while the old process ends) and reopens the recorded tabs as a crash
 reopen does, with the layout kept, whatever `reopenTabs` says. It never
 hands itself to the closing window as a second start would: with
 `--after-update` it waits up to 30 s for the old copy to exit and release the
-single-instance lock, and only then (or after the 30 s) carries on.
+single-instance lock, and only then carries on; after 30 s it opens its window
+without handing itself over, and takes the lock and the handoff pipe once the
+old copy exits.
 
 Settings → Startup has `check for updates (once a day, from scm.safehex.se)`.
 Opening About runs a check at once, even with `checkForUpdates` off (a dev

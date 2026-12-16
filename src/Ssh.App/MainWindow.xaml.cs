@@ -66,6 +66,9 @@ public partial class MainWindow : Window, ITabDragSink
     private readonly QuestionLine _questions = new();
     private Question? _shownQuestion;
     private bool _closeConfirmed;
+
+    /// <summary>Restart Now's swap is running: a close waits for it (the process must not exit mid-swap).</summary>
+    private bool _updating;
     private bool _sendToAll;
     private LastTabsFile? _reopenAfterCrash;
     private bool _tabsRecordable;
@@ -4597,7 +4600,7 @@ public partial class MainWindow : Window, ITabDragSink
         }
     }
 
-    private void UpdateRestart_Click(object sender, RoutedEventArgs e)
+    private async void UpdateRestart_Click(object sender, RoutedEventArgs e)
     {
         if (_updateReady is not { } ready)
         {
@@ -4611,11 +4614,14 @@ public partial class MainWindow : Window, ITabDragSink
             return;
         }
 
+        UpdateRestartButton.IsEnabled = false;
+        _updating = true;
         try
         {
             RecordTabs();
             LastTabs.Flush();
-            UpdateSwap.Apply(currentExe, ready.ExePath);
+            string key = UpdateCheck.PublicKey();
+            await Task.Run(() => UpdateSwap.Apply(currentExe, ready.ExePath, ready.Signature, key)).ConfigureAwait(true);
         }
         catch (Exception ex) when (ex is IOException
             or UnauthorizedAccessException
@@ -4626,6 +4632,11 @@ public partial class MainWindow : Window, ITabDragSink
             UpdateCardBad.Text = ex.Message;
             UpdateCardBad.Visibility = Visibility.Visible;
             return;
+        }
+        finally
+        {
+            _updating = false;
+            UpdateRestartButton.IsEnabled = true;
         }
 
         _closeConfirmed = true;
@@ -5651,6 +5662,12 @@ public partial class MainWindow : Window, ITabDragSink
 
     private void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
+        if (_updating)
+        {
+            e.Cancel = true;
+            return;
+        }
+
         CloseDrawer();
         if (_settingsDialog is { } settings)
         {

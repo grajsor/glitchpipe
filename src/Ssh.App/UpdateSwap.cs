@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.Security.Cryptography;
 using System.Threading;
 
 namespace Ssh.App;
@@ -9,28 +10,14 @@ namespace Ssh.App;
 public static class UpdateSwap
 {
     /// <summary>
-    /// Moves <paramref name="currentExe"/> to <c>&lt;exe&gt;.old</c> (replacing
-    /// an older one), copies <paramref name="newExe"/> to its name and starts it
-    /// with <c>--after-update</c>. A failed step puts the old exe back.
+    /// Installs <paramref name="newExe"/> with <see cref="Install"/>, then starts
+    /// it with <c>--after-update</c>. A failed start puts the old exe back.
     /// </summary>
-    public static void Apply(string currentExe, string newExe)
+    public static void Apply(string currentExe, string newExe, string signatureBase64, string publicKeyBase64)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(currentExe);
-        ArgumentException.ThrowIfNullOrWhiteSpace(newExe);
-        string oldExe = currentExe + ".old";
-        bool movedOld = false;
-        bool copiedNew = false;
+        Install(currentExe, newExe, signatureBase64, publicKeyBase64);
         try
         {
-            if (File.Exists(oldExe))
-            {
-                File.Delete(oldExe);
-            }
-
-            File.Move(currentExe, oldExe);
-            movedOld = true;
-            File.Copy(newExe, currentExe, overwrite: false);
-            copiedNew = true;
             var start = new ProcessStartInfo(currentExe)
             {
                 UseShellExecute = false,
@@ -49,23 +36,68 @@ public static class UpdateSwap
             or Win32Exception
             or NotSupportedException)
         {
-            if (copiedNew)
+            PutBack(currentExe + ".old", currentExe);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Copies <paramref name="newExe"/> to <c>&lt;exe&gt;.new</c>, hashing exactly
+    /// the bytes it writes, and verifies that hash against the signature; only
+    /// then moves <paramref name="currentExe"/> to <c>&lt;exe&gt;.old</c> (replacing
+    /// an older one) and <c>&lt;exe&gt;.new</c> to its name. Until those renames
+    /// <paramref name="currentExe"/> is untouched; any failure deletes <c>.new</c>.
+    /// </summary>
+    internal static void Install(string currentExe, string newExe, string signatureBase64, string publicKeyBase64)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(currentExe);
+        ArgumentException.ThrowIfNullOrWhiteSpace(newExe);
+        string oldExe = currentExe + ".old";
+        string copy = currentExe + ".new";
+        try
+        {
+            byte[] hash;
+            using (FileStream source = new(newExe, FileMode.Open, FileAccess.Read, FileShare.Read))
+            using (FileStream target = new(copy, FileMode.Create, FileAccess.Write, FileShare.None))
+            using (IncrementalHash sha256 = IncrementalHash.CreateHash(HashAlgorithmName.SHA256))
             {
-                TryDelete(currentExe);
+                byte[] buffer = new byte[81920];
+                int read;
+                while ((read = source.Read(buffer)) > 0)
+                {
+                    sha256.AppendData(buffer, 0, read);
+                    target.Write(buffer, 0, read);
+                }
+
+                target.Flush(flushToDisk: true);
+                hash = sha256.GetHashAndReset();
             }
 
-            if (movedOld)
+            // .new is never reopened by path: the bytes renamed into place are the ones hashed here.
+            if (!UpdateSignature.VerifyHash(hash, signatureBase64, publicKeyBase64))
             {
-                try
-                {
-                    File.Move(oldExe, currentExe, overwrite: true);
-                }
-                catch (Exception rollback) when (rollback is IOException or UnauthorizedAccessException)
-                {
-                    // The old exe stays at .old; the original failure is reported.
-                }
+                throw new IOException("the update's signature does not verify");
             }
 
+            if (File.Exists(oldExe))
+            {
+                File.Delete(oldExe);
+            }
+
+            File.Move(currentExe, oldExe);
+            try
+            {
+                File.Move(copy, currentExe);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                PutBack(oldExe, currentExe);
+                throw;
+            }
+        }
+        catch
+        {
+            TryDelete(copy);
             throw;
         }
     }
@@ -95,6 +127,18 @@ public static class UpdateSwap
             {
                 Thread.Sleep(100);
             }
+        }
+    }
+
+    private static void PutBack(string oldExe, string currentExe)
+    {
+        try
+        {
+            File.Move(oldExe, currentExe, overwrite: true);
+        }
+        catch (Exception rollback) when (rollback is IOException or UnauthorizedAccessException)
+        {
+            // The old exe stays at .old; the original failure is reported.
         }
     }
 

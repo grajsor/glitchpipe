@@ -34,13 +34,14 @@ public sealed record UpdateOffer(
     string? SigUrl,
     string? PageUrl,
     string Reason,
-    NotOfferedKind Kind = NotOfferedKind.Other);
+    NotOfferedKind Kind = NotOfferedKind.Other,
+    string? Latest = null);
 
 /// <summary>The result of one update check (PLAN.md Updates).</summary>
 public abstract record UpdateResult
 {
-    /// <summary>A signed newer release is downloaded and verified at <see cref="ExePath"/>.</summary>
-    public sealed record Ready(string Tag, string ExePath, string? PageUrl) : UpdateResult;
+    /// <summary>A signed newer release is downloaded and verified at <see cref="ExePath"/> with <see cref="Signature"/>.</summary>
+    public sealed record Ready(string Tag, string ExePath, string? PageUrl, string Signature) : UpdateResult;
 
     /// <summary>Nothing is offered, and <see cref="Reason"/> says why.</summary>
     public sealed record NotOffered(string Reason, NotOfferedKind Kind = NotOfferedKind.Other, string? Tag = null) : UpdateResult;
@@ -57,6 +58,9 @@ public static class UpdateCheck
 
     /// <summary>A release exe is about 80 MB; a larger answer is refused as it streams.</summary>
     private const long MaxDownload = 512L * 1024 * 1024;
+
+    /// <summary>The release JSON and the .sig are a few KB; a larger answer is refused as it streams.</summary>
+    private const int MaxMetadata = 1024 * 1024;
 
     /// <summary>
     /// Picks the release in <paramref name="latestJson"/> when it is a
@@ -91,7 +95,7 @@ public static class UpdateCheck
 
             if (date < currentDate || (date == currentDate && number <= currentNumber))
             {
-                return new UpdateOffer(null, null, null, null, "up to date", NotOfferedKind.UpToDate);
+                return new UpdateOffer(null, null, null, null, "up to date", NotOfferedKind.UpToDate, tag);
             }
 
             string? exeName = $"Ssh.App-{tag}.exe";
@@ -185,9 +189,7 @@ public static class UpdateCheck
             return new UpdateResult.NotOffered("dev build: no updates", NotOfferedKind.DevBuild);
         }
 
-        string key = Environment.GetEnvironmentVariable("SSH_UPDATE_KEY") is { Length: > 0 } keyOverride
-            ? keyOverride.Trim()
-            : UpdateKey.PublicKey;
+        string key = PublicKey();
         if (key.Length == 0)
         {
             return new UpdateResult.NotOffered("checks are off", NotOfferedKind.NoKey);
@@ -201,24 +203,30 @@ public static class UpdateCheck
         try
         {
             using HttpResponseMessage latest = await Http
-                .GetAsync($"{baseUrl.TrimEnd('/')}/releases/latest", cancellationToken)
+                .GetAsync($"{baseUrl.TrimEnd('/')}/releases/latest", HttpCompletionOption.ResponseHeadersRead, cancellationToken)
                 .ConfigureAwait(false);
             latest.EnsureSuccessStatusCode();
-            string latestJson = await latest.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            string latestJson = await ReadMetadataAsync(latest.Content, cancellationToken).ConfigureAwait(false);
             UpdateOffer offer = Choose(latestJson, current);
             if (offer.Tag is null || offer.ExeUrl is null || offer.SigUrl is null)
             {
+                if (offer.Kind == NotOfferedKind.UpToDate && offer.Latest is { } latestTag)
+                {
+                    // The latest release's download stays: another build sharing updates\ may be about to install it.
+                    PruneUpdates(updatesDir, Path.Combine(updatesDir, $"Ssh.App-{latestTag}.exe"));
+                }
+
                 return new UpdateResult.NotOffered(offer.Reason, offer.Kind, offer.Tag);
             }
 
             string tag = offer.Tag;
             string signature;
             using (HttpResponseMessage sigResponse = await Http
-                .GetAsync(offer.SigUrl, cancellationToken)
+                .GetAsync(offer.SigUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
                 .ConfigureAwait(false))
             {
                 sigResponse.EnsureSuccessStatusCode();
-                signature = await sigResponse.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                signature = await ReadMetadataAsync(sigResponse.Content, cancellationToken).ConfigureAwait(false);
             }
 
             Directory.CreateDirectory(updatesDir);
@@ -228,7 +236,8 @@ public static class UpdateCheck
             {
                 if (UpdateSignature.Verify(target, signature, key))
                 {
-                    return new UpdateResult.Ready(tag, target, offer.PageUrl);
+                    PruneUpdates(updatesDir, target);
+                    return new UpdateResult.Ready(tag, target, offer.PageUrl, signature);
                 }
 
                 File.Delete(target);
@@ -270,7 +279,8 @@ public static class UpdateCheck
                 }
 
                 File.Move(part, target, overwrite: true);
-                return new UpdateResult.Ready(tag, target, offer.PageUrl);
+                PruneUpdates(updatesDir, target);
+                return new UpdateResult.Ready(tag, target, offer.PageUrl, signature);
             }
             catch
             {
@@ -290,6 +300,57 @@ public static class UpdateCheck
         {
             return new UpdateResult.Failed($"could not check for updates: {ex.Message}");
         }
+    }
+
+    /// <summary>
+    /// Deletes the <c>Ssh.App-*.exe</c> and <c>Ssh.App-*.exe.part</c> files in
+    /// <paramref name="folder"/> except <paramref name="keep"/>'s and its <c>.part</c>
+    /// (another build may be between closing that part and verifying it); never throws
+    /// (a missing folder or a file in use is left for the next check).
+    /// </summary>
+    internal static void PruneUpdates(string folder, string? keep)
+    {
+        string? kept = keep is null ? null : Path.GetFileName(keep);
+        try
+        {
+            foreach (string file in Directory.EnumerateFiles(folder))
+            {
+                string name = Path.GetFileName(file);
+                if (!name.StartsWith("Ssh.App-", StringComparison.OrdinalIgnoreCase) ||
+                    !(name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".exe.part", StringComparison.OrdinalIgnoreCase)) ||
+                    string.Equals(name, kept, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(name, kept + ".part", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    File.Delete(file);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // In use (another build installing it): the next check deletes it.
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // No updates folder yet, or it cannot be listed: nothing to prune.
+        }
+    }
+
+    /// <summary>The key releases are verified with: <c>SSH_UPDATE_KEY</c> (tests) when set, else the built-in one.</summary>
+    internal static string PublicKey() =>
+        Environment.GetEnvironmentVariable("SSH_UPDATE_KEY") is { Length: > 0 } keyOverride
+            ? keyOverride.Trim()
+            : UpdateKey.PublicKey;
+
+    /// <summary>Reads a release JSON or .sig answer; over <see cref="MaxMetadata"/> throws <see cref="HttpRequestException"/>.</summary>
+    internal static async Task<string> ReadMetadataAsync(HttpContent content, CancellationToken cancellationToken)
+    {
+        await content.LoadIntoBufferAsync(MaxMetadata, cancellationToken).ConfigureAwait(false);
+        return await content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
