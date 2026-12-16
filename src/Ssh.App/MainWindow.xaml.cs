@@ -1764,15 +1764,19 @@ public partial class MainWindow : Window, ITabDragSink
     private void ShowEmptyState() =>
         EmptyState.Visibility = Tabs.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
 
-    /// <summary>No startup sessions: the drawer launcher when there are saved sessions, else the dialog.</summary>
-    private void OpenLauncherOrDialog()
+    /// <summary>
+    /// No startup sessions, or a new tab (<paramref name="newTab"/>: <c>+</c>,
+    /// <c>Ctrl+Shift+T</c>): the drawer launcher when there are saved sessions,
+    /// else the dialog. Only a new tab's launcher follows drawerPlacement.
+    /// </summary>
+    private void OpenLauncherOrDialog(bool newTab = false)
     {
         ShowEmptyState();
         _drawerContent.Reload();
         if (_drawerContent.HasSessions)
         {
             LeaveFullScreen();
-            OpenDrawer();
+            OpenDrawer(newTab);
             SetDrawerOpen(true);
             _drawerContent.FocusFilter();
             return;
@@ -4026,7 +4030,7 @@ public partial class MainWindow : Window, ITabDragSink
             SelectTab(front);
         }
 
-        OpenLauncherOrDialog();
+        OpenLauncherOrDialog(newTab: true);
     }
 
     private async void OpenSavedSession(SavedSession session)
@@ -5328,7 +5332,7 @@ public partial class MainWindow : Window, ITabDragSink
 
         if (keys.Matches(KeyCommand.NewTab, e))
         {
-            OpenLauncherOrDialog();
+            OpenLauncherOrDialog(newTab: true);
             e.Handled = true;
             return true;
         }
