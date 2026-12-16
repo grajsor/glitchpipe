@@ -603,7 +603,7 @@ radius 6, a 28 px `Bar` head with the section's name (13 px `Fg`, lowercase,
 between them, 4 px under the head and above the bottom; 10 px between cards;
 the value column 478 (section 5). A page without sections is one card with
 no head. Only the chosen page shows: Appearance (one card: the rows above;
-`drawer` is a `ChoiceWidth` combo after `tab title` with `in the tab group`,
+`sessions drawer` is a `ChoiceWidth` combo after `tab title` with `in the tab group`,
 `under the +`, `full height, marked`;
 `window theme` is a `ChoiceWidth` combo above `terminal colours`: `grey`,
 `blue-grey`, `dark blue`), Terminal (`copy and paste`, `scrollback`, `bell`,

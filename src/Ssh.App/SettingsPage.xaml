@@ -169,7 +169,7 @@
                                         </ComboBox>
                                     </DockPanel>
                                     <DockPanel Style="{StaticResource FormRow}">
-                                        <TextBlock Text="drawer" Style="{StaticResource FormLabel}" />
+                                        <TextBlock Text="sessions drawer" Style="{StaticResource FormLabel}" />
                                         <ComboBox x:Name="DrawerPlacementCombo"
                                                   Width="{StaticResource ChoiceWidth}"
                                                   HorizontalAlignment="Left"
