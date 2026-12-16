@@ -10,6 +10,9 @@ namespace Ssh.App;
 /// </summary>
 public static class LogSweep
 {
+    /// <summary>How much of a log's start is read for its header: a local shell's carries a 1,024-character command line and its folder.</summary>
+    private const int HeaderBytes = 8 * 1024;
+
     /// <summary>The app's own log header: <c>== user@host:port · started … ==</c>.</summary>
     public static bool IsHeader(string firstLine) =>
         firstLine.StartsWith("== ", StringComparison.Ordinal) &&
@@ -60,8 +63,8 @@ public static class LogSweep
                     }
 
                     using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-                    byte[] buffer = new byte[512];
-                    int read = stream.Read(buffer);
+                    byte[] buffer = new byte[HeaderBytes];
+                    int read = stream.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false);
                     string firstLine = Encoding.UTF8.GetString(buffer, 0, read).Split('\n')[0].TrimEnd('\r');
                     if (IsHeader(firstLine))
                     {
