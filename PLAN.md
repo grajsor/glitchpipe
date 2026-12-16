@@ -1434,7 +1434,8 @@ native terminal and the remote desktop without resizing either. It slides in ove
 150 ms, ease-out, and slides back out the same way when it closes from inside
 the app (a click outside, Escape, the corner, opening a session); it appears
 and goes at once with Windows' animations off, and goes at once when the
-window moves, resizes, minimizes or loses activation. The slide-in starts
+window moves, resizes, minimizes or loses activation. While it slides out it is already closed and
+takes no press (D34). The slide-in starts
 once the popup has drawn three frames off its edge, so it never starts on a
 late first frame. A reload that finds the same rows (most openings) keeps the
 tree's list as it is, its rows built, instead of a new list that WPF builds
