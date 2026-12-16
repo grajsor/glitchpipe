@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
+using System.Windows.Threading;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Renci.SshNet;
 using Renci.SshNet.Common;
@@ -1631,6 +1632,48 @@ public sealed partial class LiveTests
         finally
         {
             RemoteRun($"rm -rf '{remote}'");
+        }
+    }
+
+    [TestMethod]
+    public async Task An_edit_goes_on_on_its_callers_thread()
+    {
+        RequireFixture();
+        (Session session, _) = await OpenShellAsync(ModernPort, KeyAuth("client_ed25519"));
+        await using (session)
+        {
+            RemoteFiles files = session.OpenFiles(out string? refusal) ?? throw new AssertFailedException(refusal ?? "no files");
+            await using (files)
+            {
+                // No RunContinuationsAsynchronously: a continuation that does not ask for
+                // its context runs on the pool thread that completes this.
+                var current = new TaskCompletionSource<(RemoteFiles Files, CopyQueue Queue)>();
+                int callerThread = 0, statusThread = 0;
+                using var edits = new ServerEdits(() => current.Task, "fixture") { Status = (_, _) => statusThread = Environment.CurrentManagedThreadId };
+                var thread = new Thread(() =>
+                {
+                    callerThread = Environment.CurrentManagedThreadId;
+                    Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
+                    _ = dispatcher.InvokeAsync(async () =>
+                    {
+                        try
+                        {
+                            Task open = edits.OpenAsync("/tmp", new FileEntry("tmp", FileKind.Folder, 0, DateTime.UtcNow, false));
+                            _ = Task.Run(() => current.SetResult((files, null!)));
+                            await open;
+                        }
+                        finally
+                        {
+                            dispatcher.InvokeShutdown();
+                        }
+                    });
+                    Dispatcher.Run();
+                });
+                thread.SetApartmentState(ApartmentState.STA);
+                thread.Start();
+                Assert.IsTrue(thread.Join(TimeSpan.FromSeconds(10)), "the dispatcher thread ended");
+                Assert.AreEqual(callerThread, statusThread, "after the files are fetched, OpenAsync goes on on its caller's thread");
+            }
         }
     }
 
