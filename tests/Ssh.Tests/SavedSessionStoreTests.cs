@@ -657,9 +657,11 @@ public sealed class SavedSessionStoreTests
         Assert.AreNotSame(firstRead, changedRead, "a changed file is read again");
         Assert.AreEqual(2, changedRead.Sessions.Count, "the new session is there");
 
-        new SavedSessionStore(_path).Save([Session(name: "three", host: "h3")]);
+        var saver = new SavedSessionStore(_path);
+        saver.Save([Session(name: "three", host: "h3")]);
         SavedSessionLoadResult writtenRead = shared.Read();
         Assert.AreEqual("three", writtenRead.Sessions.Single().Name, "a write through another store is seen");
+        Assert.AreSame(saver.LoadIfChanged(), writtenRead, "the shared reader adopts another store's save instead of parsing it (D37: Settings and Export read it)");
 
         Write("{ not json");
         File.SetLastWriteTimeUtc(_path, DateTime.UtcNow.AddSeconds(3));
