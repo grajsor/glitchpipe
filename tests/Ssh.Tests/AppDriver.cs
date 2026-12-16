@@ -2446,10 +2446,36 @@ internal sealed class AppDriver : IAsyncDisposable
         int top = window.Top;
         bool fits = false;
 
-        // Right of the pointer first, then below it; both keep the window's
+        // A place that keeps the whole window on the work area first: a test
+        // that hovers the bottom row needs it on screen, and below the pointer
+        // it was 400 px past the screen's edge (focus 705).
+        (int Left, int Top)[] whole =
+        [
+            (pointer.X - 16 - width, Math.Clamp(top, info.Work.Top, Math.Max(info.Work.Top, info.Work.Bottom - height))),
+            (pointer.X + 16, Math.Clamp(top, info.Work.Top, Math.Max(info.Work.Top, info.Work.Bottom - height))),
+            (Math.Clamp(left, info.Work.Left, Math.Max(info.Work.Left, info.Work.Right - width)), pointer.Y - 16 - height),
+            (Math.Clamp(left, info.Work.Left, Math.Max(info.Work.Left, info.Work.Right - width)), pointer.Y + 16),
+        ];
+        foreach ((int candidateLeft, int candidateTop) in whole)
+        {
+            if (candidateLeft >= info.Work.Left && candidateTop >= info.Work.Top &&
+                candidateLeft + width <= info.Work.Right && candidateTop + height <= info.Work.Bottom)
+            {
+                left = candidateLeft;
+                top = candidateTop;
+                fits = true;
+                break;
+            }
+        }
+
+        // Else right of the pointer, then below it; both keep the window's
         // top-left corner (where the tests' text is) on the work area.
         int rightLeft = pointer.X + 16;
-        if (KeepsOnScreen(rightLeft, top, width, height, info.Work))
+        if (fits)
+        {
+            // Placed above.
+        }
+        else if (KeepsOnScreen(rightLeft, top, width, height, info.Work))
         {
             left = rightLeft;
             fits = true;

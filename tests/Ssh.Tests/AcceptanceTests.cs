@@ -5819,6 +5819,9 @@ public sealed partial class AcceptanceTests
         string hoverTrace = Path.Combine(_directory, "hover.txt");
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("a", "sshtest", "key", Out("client_ed25519")));
+        // Smaller than a 1280 x 752 desktop, so the window moves off the real
+        // pointer and still shows its bottom row, which the test hovers (focus 705).
+        WindowPlacement.Save(new WindowPlacement(40, 40, 1000, 600, false), Path.Combine(_directory, "window.json"));
         await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_HOVER_TRACE"] = hoverTrace });
         app.MoveOffRealPointer();
         await app.OpenSavedAsync("a");
