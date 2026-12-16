@@ -206,6 +206,24 @@ public sealed class FileRulesTests
             "the number never passes the count");
     }
 
+    [TestMethod]
+    public void Names_are_shown_never_obeyed()
+    {
+        var progress = new CopyProgress("a\u202Eb\nc", "/srv/\u001b[31m", 61, 100, 11 * 1024 * 1024);
+        Assert.AreEqual("a\\u202Eb\\x0Ac → /srv/\\x1B[31m · 61 % · 11.0 MB/s · 0 s left", FileText.CopyLine(progress), "the progress line");
+
+        List<CopyProblem> problems = [.. Enumerable.Range(0, 21).Select(i => new CopyProblem($"n{i}\u202E", "gone\r\nnow"))];
+        string[] lines = FileText.ProblemList(problems).Split('\n');
+        Assert.AreEqual("n0\\u202E: gone\\x0D\\x0Anow", lines[0], "a tooltip line");
+        Assert.AreEqual(21, lines.Length, "20 names, then the rest counted");
+        Assert.AreEqual("and 1 more", lines[20]);
+
+        var row = new FilePane.FileRow(new FileEntry("x\u202Ey\n", FileKind.Folder, 0, DateTime.MinValue, false), up: false, local: false, DateTime.Now);
+        Assert.AreEqual("x\\u202Ey\\x0A/", row.Display, "a pane's row");
+        var hebrew = new FilePane.FileRow(new FileEntry("שלום.txt", FileKind.File, 1, DateTime.MinValue, false), up: false, local: false, DateTime.Now);
+        Assert.AreEqual("שלום.txt", hebrew.Display, "a right-to-left name is shown as it is");
+    }
+
     private static string Names(IEnumerable<FileEntry> entries, FileSort by, bool descending) =>
         string.Join(",", FileEntry.Sorted(entries, by, descending).Select(entry => entry.Name));
 }

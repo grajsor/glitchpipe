@@ -110,7 +110,7 @@ public static class FileText
     /// </summary>
     public static string CopyLine(CopyProgress progress)
     {
-        string head = $"{progress.Name} → {progress.ToFolder}";
+        string head = $"{FileWords.Visible(progress.Name)} → {FileWords.Visible(progress.ToFolder)}";
         if (progress.FileCount is > 1)
         {
             int fileCount = progress.FileCount.Value;
@@ -142,6 +142,13 @@ public static class FileText
             ? TimeLeft(TimeSpan.FromSeconds((progress.Total - progress.Done) / progress.BytesPerSecond))
             : string.Empty;
         return Drop($"{head} · {percent} · {Speed(progress.BytesPerSecond)} · {leftOne}");
+    }
+
+    /// <summary>The first 20 problems as <c>name: reason</c> lines, escaped, then how many more.</summary>
+    public static string ProblemList(IReadOnlyList<CopyProblem> problems)
+    {
+        string list = string.Join('\n', problems.Take(20).Select(problem => $"{FileWords.Visible(problem.Name)}: {FileWords.Visible(problem.Reason)}"));
+        return problems.Count > 20 ? $"{list}\nand {problems.Count - 20} more" : list;
     }
 
     private static string Drop(string line)

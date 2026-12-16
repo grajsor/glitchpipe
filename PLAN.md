@@ -2583,7 +2583,11 @@ and `changed`. The server's list also shows `permissions`, and in a wide
 window `owner` and `group` between `size` and `changed`; `owner` and `group`
 go first as the window narrows, then `permissions`. Folders come
 first, then the column, ties by name. `..` is the first row except at the top;
-a folder ends with `\` here and `/` on the server, a link with ` →`; hidden
+a folder ends with `\` here and `/` on the server, a link with ` →`; a name's
+control characters and direction marks are shown as `\xNN` and `\uXXXX`, never
+obeyed, wherever a name or a server's message is shown (the lists, the progress
+line and its tooltip, the status line, the command line); the path field keeps
+the path as it is (2026-12-16); hidden
 names are dimmed, and a folder's name is in `Acc`. The pane in use has an `Acc` border. The server's pane has the
 keyboard. Enter or a double-click opens a folder (or a link to one), Backspace
 goes up and selects the folder it came from, Tab changes pane, Ctrl+R reads
