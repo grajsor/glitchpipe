@@ -1810,6 +1810,50 @@ public sealed partial class AcceptanceTests
             string.Join(',', app.GroupPills(1).Select(pill => pill.Current.Name)),
             "the other tabs stay in their group, in order");
     }
+    /// <summary>
+    /// An RDP tab that ends in a group without the keyboard leaves the keyboard
+    /// where it is (D17: its Reconnect took it); its Reconnect gets the keyboard
+    /// when its group does.
+    /// </summary>
+    [TestMethod]
+    public async Task An_ended_background_rdp_tab_leaves_the_keyboard_alone()
+    {
+        await using var relay = new TcpRelay(2222, holdUpstream: true);
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        string key = JsonSerializer.Serialize(Out("client_ed25519"));
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
+            { "version": 3, "sessions": [
+              { "name": "a", "folder": "", "host": {{JsonSerializer.Serialize(FixtureHost.Address)}}, "port": 2222, "user": "sshtest",
+                "auth": "key", "keyPath": {{key}}, "terminal": "xterm-256color" },
+              { "name": "b", "folder": "", "host": {{JsonSerializer.Serialize(FixtureHost.Address)}}, "port": 2222, "user": "sshtest",
+                "auth": "key", "keyPath": {{key}}, "terminal": "xterm-256color" },
+              { "name": "hop-held", "folder": "", "host": "127.0.0.1", "port": {{relay.Port}}, "user": "sshtest",
+                "auth": "key", "keyPath": {{key}}, "terminal": "xterm-256color" },
+              { "name": "rdp-held", "folder": "", "host": "127.0.0.1", "port": 3390, "user": "sshtest",
+                "auth": "password", "protocol": "rdp", "jump": "hop-held", "rdp": {} } ] }
+            """);
+
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("a");
+        await AppDriver.WaitAsync(() => app.Pills().Length == 1 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "a opens");
+        await app.OpenSavedInNewTabAsync("b");
+        await AppDriver.WaitAsync(() => app.Pills().Length == 2 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "b opens");
+        await app.ChordAsync(0x27, ctrl: true, alt: true, shift: true);
+        await WaitChordAsync(app, () => app.Find("GroupTabStrip") is not null, "b in a group of its own");
+        await app.OpenSavedInNewTabAsync("rdp-held");
+        await AppDriver.WaitAsync(() => relay.Accepted == 1, Short, "the rdp tab's jump host connection");
+        await app.ChordAsync(0x25, ctrl: true, alt: true);
+        await WaitChordAsync(app, () => app.Pills()[0].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal), "group 1 takes the keyboard");
+
+        Assert.IsFalse(app.IsShown("RdpEndedReconnect"), "precondition: the rdp tab is still connecting when group 1 takes the keyboard");
+        relay.Drop();
+        await AppDriver.WaitAsync(() => app.IsShown("RdpEndedReconnect"), Short, "the background rdp tab ends with its card");
+        // Focus() runs in the same dispatcher operation that shows the card, so no wait is needed for a steal.
+        Assert.IsFalse(app.Get("RdpEndedReconnect").Current.HasKeyboardFocus, "the ended background tab's Reconnect does not take the keyboard");
+        Assert.IsTrue(app.Pills()[0].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal), "a keeps the keyboard");
+        await app.ChordAsync(0x27, ctrl: true, alt: true);
+        await app.WaitFocusAsync("RdpEndedReconnect", "the ended tab's Reconnect takes the keyboard when its group does");
+    }
 
     [TestMethod]
     public async Task A_background_tab_shows_new_output()

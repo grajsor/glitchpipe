@@ -1021,7 +1021,10 @@ reconnecting the jump); cancelling the target's login closes it.
   is the reconnect itself, the tab does not end, and the 30 s guard for the
   first attempt decides. When a disconnect ends the tab, it puts its own
   description on the status line and shows the ended tab with `Reconnect` and `Edit Session…`.
-  An RDP tab also shows them in a card in the middle of its area. A direct RDP
+  An RDP tab also shows them in a card in the middle of its area. The card's
+  `Reconnect` takes the keyboard only when its tab has it: a tab that ends in
+  another group leaves the keyboard where it is, and gets it when its group
+  does. A direct RDP
   tab whose control has no connection to the port 2 s after the start checks
   the port then: a refusal, an unreachable network or an unknown host ends the
   tab at once as `failed`, with the card and status line the control's own end

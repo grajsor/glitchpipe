@@ -1845,6 +1845,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return;
         }
 
+        if (RdpEndedCard.Visibility == Visibility.Visible)
+        {
+            RdpEndedReconnect.Focus();
+            return;
+        }
+
         if (_login.IsAsking && _terminal is not null)
         {
             FocusTerminal();
@@ -2055,7 +2061,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         {
             RdpEndedTitle.Text = TabTitle;
             ShowRdpEndedText(_rdpEndReason.Length > 0 ? ReasonText.ForCard(_rdpEndReason) : StatusText.Text);
-            RdpEndedReconnect.Focus();
+            if (IsActive)
+            {
+                RdpEndedReconnect.Focus();
+            }
         }
     }
 
