@@ -1934,6 +1934,34 @@ public sealed partial class LiveTests
     }
 
     [TestMethod]
+    public async Task A_server_name_never_breaks_a_console_line()
+    {
+        RequireFixture();
+        string remote = $"/tmp/shh-files-{Guid.NewGuid():N}";
+        RemoteRun($"mkdir -p \"{remote}/bad\"$'\\n'\"name\"");
+        try
+        {
+            (Session session, _) = await OpenShellAsync(ModernPort, KeyAuth("client_ed25519"));
+            await using (session)
+            {
+                RemoteFiles files = session.OpenFiles(out string? refusal) ?? throw new AssertFailedException(refusal ?? "no files");
+                await using (files)
+                {
+                    var desk = new TestDesk(new LocalFiles(), files) { HereFolder = _directory, ServerFolder = remote };
+                    var commands = new FileCommands(desk);
+                    await commands.RunAsync("get bad*", 80, CancellationToken.None);
+                    StringAssert.Contains(desk.Printed, "bad\\x0Aname: a folder, use -r", "the name is shown, its newline escaped");
+                    Assert.IsFalse(desk.Printed.Split('\n').Contains("name: a folder, use -r"), "a newline in a name never starts a line of its own");
+                }
+            }
+        }
+        finally
+        {
+            RemoteRun($"rm -rf '{remote}'");
+        }
+    }
+
+    [TestMethod]
     public async Task A_path_keeps_its_root()
     {
         RequireFixture();
