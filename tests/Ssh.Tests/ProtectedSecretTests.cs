@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text;
 using Ssh.App;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -7,6 +8,15 @@ namespace Ssh.Tests;
 [TestClass]
 public sealed class ProtectedSecretTests
 {
+    [TestMethod]
+    public void An_rdp_tab_keeps_its_typed_password_only_encrypted()
+    {
+        const BindingFlags Instance = BindingFlags.NonPublic | BindingFlags.Instance;
+        Assert.IsNull(typeof(SessionView).GetField("_rdpLoginPassword", Instance), "the dialog's password is an argument of the connect, not a field");
+        Type pending = typeof(SessionView).GetNestedType("RdpPendingSave", BindingFlags.NonPublic)!;
+        Assert.AreEqual(typeof(ProtectedSecret), pending.GetProperty("Password")!.PropertyType, "a password waiting for the logon is encrypted in memory");
+    }
+
     [TestMethod]
     public void Keeps_no_plain_text_and_reveals_it_once_asked()
     {

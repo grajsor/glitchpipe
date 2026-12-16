@@ -226,7 +226,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     // The RDP password waiting for the server to confirm the logon before it
     // is written to Credential Manager (PLAN.md 3.13).
-    private sealed record RdpPendingSave(string Target, string Password);
+    private sealed record RdpPendingSave(string Target, ProtectedSecret Password);
     private RdpPendingSave? _rdpPendingSave;
     private bool _connectFromForm;
 
@@ -280,7 +280,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     /// <summary>The login page that is open, kept so it can wait again (PLAN.md 7, tab groups).</summary>
     private RdpLoginRequest? _shownRdpLogin;
-    private string? _rdpLoginPassword;
     private bool _rdpLoginSave;
     private Window? _rdpLoginWaitOwner;
     private sealed record RdpLoginRequest(SavedSession Session, string? Message, bool CanSave, bool Save);
@@ -3406,7 +3405,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         StopWaitingForRdpJumpLoginOwner();
         CloseRdpLogin();
         HideForm();
-        _rdpPendingSave = null;
+        ForgetRdpPendingSave();
 
         // First, before anything is destroyed: the session's reader thread
         // stops delivering here. The network teardown below runs in the
@@ -3983,7 +3982,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             }
             SetConnecting(false);
             StopBusy();
-            _rdpPendingSave = null;
+            ForgetRdpPendingSave();
 
             // A changed key ends the tab the way every other failed connect
             // does — failed pill, the reason on the status line, Reconnect and
@@ -4364,7 +4363,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             await session.DisposeAsync();
             SetConnecting(false);
             StopBusy();
-            _rdpPendingSave = null;
+            ForgetRdpPendingSave();
             if (retrying)
             {
                 _retryFailure = new SshConnectException(ex.Message, ex) { Retryable = true };
@@ -4708,9 +4707,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 return;
             }
 
-            _rdpLoginPassword = password;
             _rdpLoginSave = save;
-            _ = ConnectRdpAsync(session with { User = user });
+            _ = ConnectRdpAsync(session with { User = user }, password);
         };
         dialog.ShowOver();
     }
@@ -4775,11 +4773,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// the guard inside refuses every later attempt then, with no way out but
     /// closing the tab (vetting A-8).
     /// </summary>
-    private async Task<bool> ConnectRdpAsync(SavedSession session)
+    private async Task<bool> ConnectRdpAsync(SavedSession session, string? typedPassword = null)
     {
         try
         {
-            return await ConnectRdpAsyncCore(session).ConfigureAwait(true);
+            return await ConnectRdpAsyncCore(session, typedPassword).ConfigureAwait(true);
         }
         catch (Exception ex)
         {
@@ -4810,7 +4808,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// Opens an rdp session in this tab. It uses the session's saved password;
     /// the form's user/password asking is added with the rdp form fields.
     /// </summary>
-    private async Task<bool> ConnectRdpAsyncCore(SavedSession session)
+    private async Task<bool> ConnectRdpAsyncCore(SavedSession session, string? typedPassword)
     {
         ArgumentNullException.ThrowIfNull(session);
         if (_connecting || IsConnected)
@@ -4826,9 +4824,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         (string user, string domain) = RdpDisplay.SplitUser(session.User);
         if (user.Length == 0)
         {
-            // No secret from a dialog is carried into a later connect under a
+            // No save choice from a dialog is carried into a later connect under a
             // different user.
-            _rdpLoginPassword = null;
             _rdpLoginSave = false;
             ShowMessage("login as: enter the user name", "Warn");
             ShowConnectScreen();
@@ -4841,7 +4838,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         // password is used, and only while the form has its target.
         string password = PasswordField.Password.Length > 0
             ? PasswordField.Password
-            : _rdpLoginPassword ?? string.Empty;
+            : typedPassword ?? string.Empty;
         if (password.Length == 0 && SavedRdpPasswordTarget(session.User, session.Host, session.Port) is { } credentialTarget)
         {
             password = SavedPasswords.Read(credentialTarget) ?? string.Empty;
@@ -4859,13 +4856,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         if (_rdpLoginSave && session.Name.Length > 0 && user.Length > 0)
         {
+            ForgetRdpPendingSave();
             _rdpPendingSave = new RdpPendingSave(
                 SavedRdpPasswordTarget(session.User, session.Host, session.Port) ?? string.Empty,
-                password);
+                new ProtectedSecret(password));
         }
 
         _rdpLoginSave = false;
-        _rdpLoginPassword = null;
 
         // The jump host is looked up before the tab says it is connecting: a
         // missing or non-ssh jump is an answer, not a connection attempt.
@@ -5288,15 +5285,21 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// </summary>
     private string? SaveRdpPasswordIfConfirmed()
     {
-        if (_rdpPendingSave is not { Target.Length: > 0, Password.Length: > 0 } pending)
+        if (_rdpPendingSave is not { Target.Length: > 0 } pending)
         {
+            ForgetRdpPendingSave();
             return null;
         }
 
         _rdpPendingSave = null;
         try
         {
-            SavedPasswords.Write(pending.Target, pending.Password);
+            string password = pending.Password.Reveal();
+            if (password.Length > 0)
+            {
+                SavedPasswords.Write(pending.Target, password);
+            }
+
             return null;
         }
         catch (Win32Exception ex)
@@ -5305,6 +5308,16 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             // refuses saving: the logon itself goes on.
             return ex.Message;
         }
+        finally
+        {
+            pending.Password.Dispose();
+        }
+    }
+
+    private void ForgetRdpPendingSave()
+    {
+        _rdpPendingSave?.Password.Dispose();
+        _rdpPendingSave = null;
     }
 
     private void OnRdpLoggedOn()
@@ -5351,7 +5364,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         bool saveRefused = _rdpPendingSave is not null;
         SavedSession? refusedSession = _rdpSession;
         string? refusedTarget = _rdpSaveTarget;
-        _rdpPendingSave = null;
+        ForgetRdpPendingSave();
         // The tab asks for the password again only when the server refused it
         // and nothing else will ask first. That is the one end that keeps the
         // jump host's tunnel: the login goes back to the same host.

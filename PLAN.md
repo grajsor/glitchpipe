@@ -2377,7 +2377,9 @@ the defaults; a bad one, as above.
   (2026-12-11). The connection itself drops its plain copy of each hop's
   password, passphrase and proxy password as soon as that login has finished,
   failed or not; the tab's encrypted copy is what Duplicate and reconnect use
-  (2026-12-16). **On a connected SSH
+  (2026-12-16). An RDP password waiting for the server to confirm the logon
+  before it is saved is held the same way, and the dialog's password goes
+  straight to the connect. **On a connected SSH
   tab, Duplicate opens a second shell on the same connection** (no login, no
   jump host crossed again): its status says `shared with <first title>` and
   the first's `shared with N more`; its `Forwards…` is disabled (`forwards
