@@ -2554,7 +2554,9 @@ it. The drawer's filter waits
   exe's path, or `SSH_INSTANCE_NAME` when set (tests). A named mutex
   `Local\shh-<name>` decides the first copy, and a second start of the same
   exe sends its arguments over the pipe `shh-<session>-<name>` (current user
-  only) and exits 0. The running window opens them (a saved name or a target,
+  only) and exits 0. A start whose handoff finds no listener opens its own
+  window and takes over the lock and the pipe once the copy holding them ends.
+  The running window opens them (a saved name or a target,
   `--new` for the connection dialog, `--drawer` for the drawer), selects the
   first tab it opened and comes to the front; with no arguments it only comes
   to the front. The
@@ -2919,7 +2921,9 @@ The new instance deletes `<exe>.old` (retrying for up to
 reopen does, with the layout kept, whatever `reopenTabs` says. It never
 hands itself to the closing window as a second start would: with
 `--after-update` it waits up to 30 s for the old copy to exit and release the
-single-instance lock, and only then (or after the 30 s) carries on.
+single-instance lock, and only then carries on; after 30 s it opens its window
+without handing itself over, and takes the lock and the handoff pipe once the
+old copy exits.
 
 Settings → Startup has `check for updates (once a day, from scm.safehex.se)`.
 Opening About runs a check at once, even with `checkForUpdates` off (a dev

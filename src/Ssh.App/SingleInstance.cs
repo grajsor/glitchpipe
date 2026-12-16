@@ -18,6 +18,10 @@ public sealed class SingleInstance : IDisposable
     private readonly string _pipeName;
     private CancellationTokenSource? _stop;
     private Thread? _listener;
+    private volatile bool _isFirst;
+
+    /// <summary>The listener thread took the mutex (a mutex is released only by the thread that owns it).</summary>
+    private volatile bool _listenerOwnsLock;
 
     /// <summary>A handoff's line is capped: a stalled or huge one cannot hold the listener.</summary>
     private const int MaxHandoff = 64 * 1024;
@@ -40,8 +44,15 @@ public sealed class SingleInstance : IDisposable
         }
     }
 
-    /// <summary>True for the copy that owns the mutex; a second copy must hand over and exit.</summary>
-    public bool IsFirst { get; private set; }
+    /// <summary>
+    /// True for the copy that owns the mutex; a second copy hands over and exits,
+    /// or, when it did not hand over, becomes first once the holder ends (<see cref="Listen"/>).
+    /// </summary>
+    public bool IsFirst
+    {
+        get => _isFirst;
+        private set => _isFirst = value;
+    }
 
     /// <summary>
     /// The restart after an update (PLAN.md Updates): waits for the closing
@@ -67,6 +78,14 @@ public sealed class SingleInstance : IDisposable
 
         return IsFirst;
     }
+
+    /// <summary>
+    /// Whether this start hands its arguments to the running copy: a start that
+    /// is not first, unless it is the update restart (which never hands itself
+    /// to the closing window, PLAN.md Updates).
+    /// </summary>
+    public static bool HandsOver(bool isFirst, IReadOnlyList<string> args) =>
+        !isFirst && !args.Contains("--after-update", StringComparer.Ordinal);
 
     /// <summary>
     /// The handoff pipe's name. Pipe names are machine-wide, unlike the
@@ -103,72 +122,45 @@ public sealed class SingleInstance : IDisposable
     /// <summary>Test seam: how many times the listener's loop ran (vetting M-23).</summary>
     internal int Iterations => Volatile.Read(ref _iterations);
 
-    /// <summary>Starts the pipe listener on a background thread; the callback runs there.</summary>
+    /// <summary>
+    /// Starts the pipe listener on a background thread; the callback runs there.
+    /// On a copy that is not first, the thread first waits for the mutex (the
+    /// holder ending), then listens; an elevated holder's lock cannot be waited for.
+    /// </summary>
     public void Listen(Action<string[]> onArguments)
     {
         ArgumentNullException.ThrowIfNull(onArguments);
-        if (!IsFirst)
+        if (!IsFirst && _mutex is null)
         {
             return;
         }
 
+        bool waitForLock = !IsFirst;
         _iterations = 0;
         _stop = new CancellationTokenSource();
         _listener = new Thread(() =>
         {
-            while (!_stop.IsCancellationRequested)
+            try
             {
-                // A test seam: a spinning listener repeats this loop thousands of
-                // times in a second; a waiting one a handful (vetting M-23).
-                _ = Interlocked.Increment(ref _iterations);
-                try
+                if (waitForLock && !TakeLock())
                 {
-                    using var server = new NamedPipeServerStream(
-                        _pipeName,
-                        PipeDirection.In,
-                        1,
-                        PipeTransmissionMode.Byte,
-                        PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
-                    server.WaitForConnectionAsync(_stop.Token).GetAwaiter().GetResult();
+                    return;
+                }
 
-                    // A client that connects and stalls must not block the one
-                    // pipe instance for good (vetting B-5): a 5 s read, capped.
-                    using var reader = new StreamReader(server);
-                    using var read = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
-                    read.CancelAfter(TimeSpan.FromSeconds(5));
-                    char[] buffer = new char[MaxHandoff];
-                    int length = reader.ReadBlockAsync(buffer.AsMemory(), read.Token).AsTask().GetAwaiter().GetResult();
-                    if (length > 0 &&
-                        JsonSerializer.Deserialize<string[]>(new string(buffer, 0, length)) is { } args)
+                ListenLoop(onArguments);
+            }
+            finally
+            {
+                if (_listenerOwnsLock)
+                {
+                    try
                     {
-                        Deliver(onArguments, args);
+                        _mutex!.ReleaseMutex();
                     }
-                }
-                catch (OperationCanceledException) when (!_stop.IsCancellationRequested)
-                {
-                    // A client that never sent its line: listen again shortly.
-                    if (_stop.Token.WaitHandle.WaitOne(TimeSpan.FromMilliseconds(500)))
+                    catch (Exception ex) when (ex is ApplicationException or ObjectDisposedException)
                     {
-                        break;
+                        // Already released or disposed: nothing to give back.
                     }
-                }
-                catch (OperationCanceledException)
-                {
-                    break;
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                    // The client went away, or the pipe could not be made
-                    // (another owner's process holds the name): wait a moment
-                    // rather than spin, then listen again (vetting B-5).
-                    if (_stop.Token.WaitHandle.WaitOne(TimeSpan.FromMilliseconds(500)))
-                    {
-                        break;
-                    }
-                }
-                catch (JsonException)
-                {
-                    // A malformed handoff is ignored; the window is still brought forward.
                 }
             }
         })
@@ -177,6 +169,85 @@ public sealed class SingleInstance : IDisposable
             Name = "shh single instance",
         };
         _listener.Start();
+    }
+
+    /// <summary>On the listener thread: waits for the mutex or the stop; true once this thread owns the mutex.</summary>
+    private bool TakeLock()
+    {
+        try
+        {
+            if (WaitHandle.WaitAny([_mutex!, _stop!.Token.WaitHandle]) != 0)
+            {
+                return false;
+            }
+        }
+        catch (AbandonedMutexException)
+        {
+            // The holder ended without releasing it: this thread owns it now.
+        }
+
+        _listenerOwnsLock = true;
+        IsFirst = true;
+        return true;
+    }
+
+    private void ListenLoop(Action<string[]> onArguments)
+    {
+        while (!_stop!.IsCancellationRequested)
+        {
+            // A test seam: a spinning listener repeats this loop thousands of
+            // times in a second; a waiting one a handful (vetting M-23).
+            _ = Interlocked.Increment(ref _iterations);
+            try
+            {
+                using var server = new NamedPipeServerStream(
+                    _pipeName,
+                    PipeDirection.In,
+                    1,
+                    PipeTransmissionMode.Byte,
+                    PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+                server.WaitForConnectionAsync(_stop.Token).GetAwaiter().GetResult();
+
+                // A client that connects and stalls must not block the one
+                // pipe instance for good (vetting B-5): a 5 s read, capped.
+                using var reader = new StreamReader(server);
+                using var read = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
+                read.CancelAfter(TimeSpan.FromSeconds(5));
+                char[] buffer = new char[MaxHandoff];
+                int length = reader.ReadBlockAsync(buffer.AsMemory(), read.Token).AsTask().GetAwaiter().GetResult();
+                if (length > 0 &&
+                    JsonSerializer.Deserialize<string[]>(new string(buffer, 0, length)) is { } args)
+                {
+                    Deliver(onArguments, args);
+                }
+            }
+            catch (OperationCanceledException) when (!_stop.IsCancellationRequested)
+            {
+                // A client that never sent its line: listen again shortly.
+                if (_stop.Token.WaitHandle.WaitOne(TimeSpan.FromMilliseconds(500)))
+                {
+                    break;
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // The client went away, or the pipe could not be made
+                // (another owner's process holds the name): wait a moment
+                // rather than spin, then listen again (vetting B-5).
+                if (_stop.Token.WaitHandle.WaitOne(TimeSpan.FromMilliseconds(500)))
+                {
+                    break;
+                }
+            }
+            catch (JsonException)
+            {
+                // A malformed handoff is ignored; the window is still brought forward.
+            }
+        }
     }
 
     /// <summary>Sends this start's arguments to the running copy; false when none answers.</summary>
@@ -220,7 +291,7 @@ public sealed class SingleInstance : IDisposable
     {
         _stop?.Cancel();
         _listener?.Join(TimeSpan.FromSeconds(1));
-        if (IsFirst && _mutex is { } mutex)
+        if (IsFirst && !_listenerOwnsLock && _mutex is { } mutex)
         {
             try
             {

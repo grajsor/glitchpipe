@@ -132,30 +132,26 @@ public partial class App : Application, IDisposable
         // its own: no settings load, no log sweep, no edit-folder walk (B-6,
         // J-5). Only the copy that stays does the work below.
         _instance = new SingleInstance();
-        if (!_instance.IsFirst && e.Args.Contains("--after-update", StringComparer.Ordinal))
+        if (e.Args.Contains("--after-update", StringComparer.Ordinal))
         {
             // Restart Now started this copy while the old window closes: wait
             // for it to go rather than hand this start to it (PLAN.md Updates).
             _ = _instance.WaitToBeFirst(TimeSpan.FromSeconds(30));
         }
 
-        if (!_instance.IsFirst)
+        if (SingleInstance.HandsOver(_instance.IsFirst, e.Args) && SingleInstance.TrySend(e.Args, TimeSpan.FromSeconds(5)))
         {
-            if (SingleInstance.TrySend(e.Args, TimeSpan.FromSeconds(5)))
-            {
-                Shutdown();
-                return;
-            }
+            Shutdown();
+            return;
+        }
 
-            // The first copy is not listening: this one starts as a normal window.
-        }
-        else
-        {
-            // Right after the mutex, not after the window: a second start of a
-            // slow cold start then hands over instead of opening two windows
-            // (vetting B-5). Arguments that arrive before the window exists wait.
-            _instance.Listen(OnHandoff);
-        }
+        // Right after the mutex, not after the window: a second start of a
+        // slow cold start then hands over instead of opening two windows
+        // (vetting B-5). Arguments that arrive before the window exists wait.
+        // A copy that is not first (an update restart that timed out, or a
+        // handoff nobody answered) opens its own window and takes the lock and
+        // the pipe once the copy holding them ends.
+        _instance.Listen(OnHandoff);
 
         _ = SetCurrentProcessExplicitAppUserModelID(JumpListBuilder.AppId);
 

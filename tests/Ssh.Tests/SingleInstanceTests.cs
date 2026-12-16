@@ -61,6 +61,53 @@ public sealed class SingleInstanceTests
     }
 
     [TestMethod]
+    public void Only_a_start_that_is_not_an_update_restart_hands_over()
+    {
+        Assert.IsTrue(SingleInstance.HandsOver(isFirst: false, ["alpha"]), "a second start hands over");
+        Assert.IsFalse(SingleInstance.HandsOver(isFirst: false, ["--after-update"]), "an update restart never hands itself to the closing copy");
+        Assert.IsFalse(SingleInstance.HandsOver(isFirst: true, ["alpha"]), "the first copy keeps its arguments");
+    }
+
+    [TestMethod]
+    public void A_start_that_did_not_hand_over_takes_over_when_the_first_copy_ends()
+    {
+        string name = "test-" + Guid.NewGuid().ToString("N");
+        string? previous = Environment.GetEnvironmentVariable(SingleInstance.NameVariable);
+        Environment.SetEnvironmentVariable(SingleInstance.NameVariable, name);
+        var first = new SingleInstance(name);
+        bool firstDisposed = false;
+        try
+        {
+            Assert.IsTrue(first.IsFirst);
+            using var second = new SingleInstance(name);
+            Assert.IsFalse(second.IsFirst, "not first while the first copy runs");
+            var received = new TaskCompletionSource<string[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+            second.Listen(args => received.TrySetResult(args));
+
+            // Negative window: no copy listens while the first holds the lock and never listened.
+            Assert.IsFalse(SingleInstance.TrySend(["early"], TimeSpan.FromMilliseconds(500)), "nobody answers yet");
+
+            first.Dispose();
+            firstDisposed = true;
+            Assert.IsTrue(SingleInstance.TrySend(["--new"], TimeSpan.FromSeconds(5)), "the second copy listens once the first is gone");
+            Assert.IsTrue(received.Task.Wait(TimeSpan.FromSeconds(5)), "and gets the arguments");
+            Assert.AreEqual("--new", string.Join('|', received.Task.Result), "the handoff's arguments");
+            Assert.IsTrue(second.IsFirst, "it owns the lock now");
+            using var third = new SingleInstance(name);
+            Assert.IsFalse(third.IsFirst, "a later start is not first: the second copy holds the lock");
+        }
+        finally
+        {
+            if (!firstDisposed)
+            {
+                first.Dispose();
+            }
+
+            Environment.SetEnvironmentVariable(SingleInstance.NameVariable, previous);
+        }
+    }
+
+    [TestMethod]
     public void A_listener_whose_pipe_is_taken_waits_instead_of_spinning()
     {
         string name = "test-" + Guid.NewGuid().ToString("N");
