@@ -5824,12 +5824,12 @@ public sealed partial class AcceptanceTests
         await app.OpenSavedAsync("a");
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
         Term page = await app.ActiveTerminalAsync();
-        // After a clear, on the top rows: once the terminal has scrolled, UI
-        // Automation's rows lie lower than the painted ones, and on a
-        // 1280 x 752 desktop the hover missed the link (gate 694).
+        // After a clear, on the top rows, and built from pieces so only the
+        // output holds the text the pictures and the hover find: on a
+        // 1280 x 752 desktop the hover missed the link otherwise (gate 694).
         await page.RunAsync(
-            "clear; printf 'see https://example.com/x now\\n'; " +
-            "printf '\\e]8;;https://osc.example/y\\e\\\\click here\\e]8;;\\e\\\\ plain\\n'");
+            "clear; printf 'see https://example.com/%s now\\n' x; " +
+            "printf '\\e]8;;https://osc.example/y\\e\\\\%s here\\e]8;;\\e\\\\ plain\\n' click");
         await page.WaitForAsync("click here plain");
 
         int[] urlCells = [.. Enumerable.Range(0, 21)];
