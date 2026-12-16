@@ -1038,7 +1038,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         string? reason = skipped[0].Reason;
         ProgressRow.Visibility = Visibility.Visible;
         ProgressText.Text = skipped.All(problem => problem.Reason == reason)
-            ? $"{skipped.Count} skipped ({reason})"
+            ? $"{skipped.Count} skipped ({FileWords.Visible(reason ?? string.Empty)})"
             : $"{skipped.Count} skipped";
         ProgressText.ToolTip = FileText.ProblemList(skipped);
     }

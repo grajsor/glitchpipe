@@ -1334,7 +1334,7 @@ Backup still works.
 | `port` | 1–65535, default 22 |
 | `user` | 0–64 characters; no whitespace, `:` or control characters; no `@` for an SSH session (an RDP user may be `user@domain`, 3.13). Empty: `askUser` decides (3.2) |
 | `askUser` | false: the Windows user name; true: ask. False when missing |
-| `auth` | `key`, `password`, `kerberos` or `agent`; any other value, a number included, is refused |
+| `auth` | `key`, `password`, `kerberos` or `agent`; any other value, an out-of-range number included, is refused |
 | `keyPath` | for `key`: empty is `default`, else a path of at most 1024 characters as typed (`~` expanded at connect time). Empty for the others |
 | `terminal` | a value of 3.3; missing is `xterm-256color` |
 | `font`, `fontSize` | empty / 0 is Settings'; else a family name and 6–36 |
@@ -1352,7 +1352,7 @@ Backup still works.
 | `forwardAgent` | as in 3.10; false when missing |
 | `x11` | an X11 display as in 3.11; empty is off |
 | `delegateKerberos` | as in 3.12; false when missing |
-| `protocol` | `ssh` (default when missing) or `rdp` (3.13); any other value, a number included, is refused |
+| `protocol` | `ssh` (default when missing) or `rdp` (3.13); any other value, an out-of-range number included, is refused |
 | `rdp` | for `rdp` only: the six settings of 3.13 (`audio`: `here`, `remote` or `off`; `keys`: `here`, `remote` or `fullScreen`; any other value is refused); absent for `ssh` |
 
 **Session logs:** a session with `log`, or `Log to File` ticked in a connected
