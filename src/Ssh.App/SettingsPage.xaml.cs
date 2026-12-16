@@ -429,7 +429,7 @@ public partial class SettingsPage : UserControl
     /// <summary>New key… in the add list: the new key page, as a page of the Settings dialog.</summary>
     private void OpenAgentNewKey()
     {
-        if (Host is not { } dialog || _agentNewKeyPage is not null)
+        if (Host is not { } dialog || dialog.Page is NewKeyPage)
         {
             return;
         }

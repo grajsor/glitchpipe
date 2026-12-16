@@ -2186,7 +2186,7 @@ public partial class MainWindow : Window, ITabDragSink
             if (_rdpKeyHook is not { IsActive: true })
             {
                 _rdpKeyHook?.Close();
-                _rdpKeyHook = new RdpKeyHook(this, ToggleFullScreen, keys => view.SendRdpKeys(keys));
+                _rdpKeyHook = new RdpKeyHook(this, ToggleFullScreen, keys => view.SendRdpKeys(keys), RdpKeyHook.LockThisPc);
                 _rdpKeyHook.Start();
             }
         }

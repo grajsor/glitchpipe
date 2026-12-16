@@ -1850,6 +1850,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return;
         }
 
+        if (RdpEndedCard.Visibility == Visibility.Visible)
+        {
+            RdpEndedReconnect.Focus();
+            return;
+        }
+
         if (_login.IsAsking && _terminal is not null)
         {
             FocusTerminal();
@@ -2060,7 +2066,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         {
             RdpEndedTitle.Text = TabTitle;
             ShowRdpEndedText(_rdpEndReason.Length > 0 ? ReasonText.ForCard(_rdpEndReason) : StatusText.Text);
-            RdpEndedReconnect.Focus();
+            if (IsActive)
+            {
+                RdpEndedReconnect.Focus();
+            }
         }
     }
 
@@ -3189,7 +3198,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// </summary>
     private void OpenNewKey()
     {
-        if (_dialog is not { } dialog || _newKeyPage is not null)
+        if (_dialog is not { } dialog || dialog.Page is NewKeyPage)
         {
             return;
         }
@@ -5107,7 +5116,17 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             {
                 (_, string jumpAddress, int jumpPort) = Session.ParseTarget(jump.Target);
                 var pins = new RdpPins(RdpPins.DefaultPath);
-                RdpServerCertificate? stored = pins.Find(session.Host, session.Port, jumpAddress, jumpPort);
+                RdpServerCertificate? stored;
+                try
+                {
+                    stored = pins.Find(session.Host, session.Port, jumpAddress, jumpPort);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    OnRdpEnded(new RdpEnd($"rdp_known_hosts could not be read: {ex.Message}", Failed: true));
+                    return false;
+                }
+
                 bool first = stored is null;
                 if (first || !string.Equals(stored!.Fingerprint, certificate.Fingerprint, StringComparison.Ordinal))
                 {

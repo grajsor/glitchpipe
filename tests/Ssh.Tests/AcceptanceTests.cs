@@ -1811,6 +1811,51 @@ public sealed partial class AcceptanceTests
             "the other tabs stay in their group, in order");
     }
 
+    /// <summary>
+    /// An RDP tab that ends in a group without the keyboard leaves the keyboard
+    /// where it is (D17: its Reconnect took it); its Reconnect gets the keyboard
+    /// when its group does.
+    /// </summary>
+    [TestMethod]
+    public async Task An_ended_background_rdp_tab_leaves_the_keyboard_alone()
+    {
+        await using var relay = new TcpRelay(2222, holdUpstream: true);
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        string key = JsonSerializer.Serialize(Out("client_ed25519"));
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
+            { "version": 3, "sessions": [
+              { "name": "a", "folder": "", "host": {{JsonSerializer.Serialize(FixtureHost.Address)}}, "port": 2222, "user": "sshtest",
+                "auth": "key", "keyPath": {{key}}, "terminal": "xterm-256color" },
+              { "name": "b", "folder": "", "host": {{JsonSerializer.Serialize(FixtureHost.Address)}}, "port": 2222, "user": "sshtest",
+                "auth": "key", "keyPath": {{key}}, "terminal": "xterm-256color" },
+              { "name": "hop-held", "folder": "", "host": "127.0.0.1", "port": {{relay.Port}}, "user": "sshtest",
+                "auth": "key", "keyPath": {{key}}, "terminal": "xterm-256color" },
+              { "name": "rdp-held", "folder": "", "host": "127.0.0.1", "port": 3390, "user": "sshtest",
+                "auth": "password", "protocol": "rdp", "jump": "hop-held", "rdp": {} } ] }
+            """);
+
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("a");
+        await AppDriver.WaitAsync(() => app.Pills().Length == 1 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "a opens");
+        await app.OpenSavedInNewTabAsync("b");
+        await AppDriver.WaitAsync(() => app.Pills().Length == 2 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "b opens");
+        await app.ChordAsync(0x27, ctrl: true, alt: true, shift: true);
+        await WaitChordAsync(app, () => app.Find("GroupTabStrip") is not null, "b in a group of its own");
+        await app.OpenSavedInNewTabAsync("rdp-held");
+        await AppDriver.WaitAsync(() => relay.Accepted == 1, Short, "the rdp tab's jump host connection");
+        await app.ChordAsync(0x25, ctrl: true, alt: true);
+        await WaitChordAsync(app, () => app.Pills()[0].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal), "group 1 takes the keyboard");
+
+        Assert.IsFalse(app.IsShown("RdpEndedReconnect"), "precondition: the rdp tab is still connecting when group 1 takes the keyboard");
+        relay.Drop();
+        await AppDriver.WaitAsync(() => app.IsShown("RdpEndedReconnect"), Short, "the background rdp tab ends with its card");
+        // Focus() runs in the same dispatcher operation that shows the card, so no wait is needed for a steal.
+        Assert.IsFalse(app.Get("RdpEndedReconnect").Current.HasKeyboardFocus, "the ended background tab's Reconnect does not take the keyboard");
+        Assert.IsTrue(app.Pills()[0].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal), "a keeps the keyboard");
+        await app.ChordAsync(0x27, ctrl: true, alt: true);
+        await app.WaitFocusAsync("RdpEndedReconnect", "the ended tab's Reconnect takes the keyboard when its group does");
+    }
+
     [TestMethod]
     public async Task A_background_tab_shows_new_output()
     {
@@ -15701,6 +15746,39 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the password connects");
         Assert.AreEqual(1, app.SshConnects(2222), "one connection for the key and its password");
     }
+    /// <summary>
+    /// New key… opens again after Settings was closed with its × over the new
+    /// key box (D24 review: the box's field stayed set and New key… did nothing
+    /// until the app restarted; Settings' window and page are kept between opens).
+    /// </summary>
+    [TestMethod]
+    public async Task New_key_opens_again_after_settings_closed_over_it()
+    {
+        using var agent = new TestAgent(new Renci.SshNet.PrivateKeyFile(Out("client_ed25519")));
+        string keyDirectory = Path.Combine(_directory, "new-key-dir");
+        _ = Directory.CreateDirectory(keyDirectory);
+        await using AppDriver app = await StartAsync(new Dictionary<string, string>
+        {
+            ["SSH_AUTH_SOCK"] = agent.PipePath,
+            ["SSH_KEY_DIR"] = keyDirectory,
+        });
+        for (int round = 1; round <= 2; round++)
+        {
+            await app.OpenSettingsAsync();
+            app.Invoke("SettingsPageConnections");
+            await AppDriver.WaitAsync(() => app.IsShown("AgentKeyField"), Short, "the agent keys card");
+            app.SelectCombo("AgentKeyField", "New key…");
+            await AppDriver.WaitAsync(
+                () => app.IsShown("NewKeyName"),
+                Short,
+                round == 1 ? "the new key box" : "the new key box opens again after Settings was closed over it");
+            // ModalDialog names its × <automationId>Close.
+            await AppDriver.WaitAsync(() => app.IsShown("SettingsDialogClose"), Short, "Settings' ×");
+            app.Invoke("SettingsDialogClose");
+            await AppDriver.WaitAsync(() => app.Find("SettingsCard") is null, Short, "Settings closed with its ×");
+        }
+    }
+
     [TestMethod]
     public async Task Connect_form_key_field_lists_default_and_keys()
     {
@@ -15726,6 +15804,7 @@ public sealed partial class AcceptanceTests
         app.SetValue("NewKeyAgain", "two");
         app.Invoke("NewKeyMake");
         await AppDriver.WaitAsync(() => app.Text("NewKeyMessage") == "the passphrases differ", Short, "two passphrases that differ");
+        app.SetValue("NewKeyPassphrase", "one"); // every Make key empties both boxes (D24)
         app.SetValue("NewKeyAgain", "one");
         app.Invoke("NewKeyMake");
         await AppDriver.WaitAsync(() => app.IsShown("KeyPathField") && !app.IsShown("NewKeyName"), Short, "back on the form");

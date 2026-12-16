@@ -128,6 +128,9 @@ public partial class ModalDialog : Window
         }
     }
 
+    /// <summary>The page shown instead of the form, or null.</summary>
+    public FrameworkElement? Page => _page;
+
     /// <summary>Shows a page of the form instead of the form (the forwards editor).</summary>
     public void ShowPage(FrameworkElement page, string title)
     {

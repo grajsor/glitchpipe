@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Buffers.Text;
 using System.IO;
 using System.Security.AccessControl;
 using System.Security.Cryptography;
@@ -64,41 +65,104 @@ public static class KeyMaker
     /// file readable by the Windows user alone, neither file written over
     /// (<see cref="IOException"/> when one exists). Returns the public line.
     /// </summary>
-    public static string Write(string path, string? passphrase, string comment)
+    public static string Write(string path, string? passphrase, string comment) =>
+        Write(path, passphrase, comment, static (stream, bytes) => stream.Write(bytes));
+
+    /// <summary><see cref="Write(string, string?, string)"/> with the key file's write given: a test makes it fail.</summary>
+    internal static string Write(string path, string? passphrase, string comment, Action<FileStream, byte[]> writePrivate)
     {
         ArgumentNullException.ThrowIfNull(path);
         ArgumentNullException.ThrowIfNull(comment);
+        ArgumentNullException.ThrowIfNull(writePrivate);
         if (File.Exists(path) || File.Exists(path + ".pub"))
         {
             throw new IOException($"{Path.GetFileName(path)} exists");
         }
 
-        (string privateText, string publicLine) = Make(passphrase, comment);
-        var info = new FileInfo(path);
-        using (FileStream stream = info.Create(FileMode.CreateNew, FileSystemRights.FullControl, FileShare.None, 4096, FileOptions.None, OwnerOnly()))
-        using (var writer = new StreamWriter(stream, new UTF8Encoding(false)))
-        {
-            writer.Write(privateText);
-        }
-
+        (byte[] privateFile, string publicLine) = Make(passphrase, comment);
+        bool keyMade = false;
+        bool pubMade = false;
         try
         {
+            using (FileStream stream = new FileInfo(path).Create(FileMode.CreateNew, FileSystemRights.FullControl, FileShare.None, 1, FileOptions.None, OwnerOnly()))
+            {
+                keyMade = true;
+                writePrivate(stream, privateFile);
+            }
+
             using var pub = new FileStream(path + ".pub", FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            pubMade = true;
             using var writer = new StreamWriter(pub, new UTF8Encoding(false));
             writer.Write(publicLine + "\n");
         }
         catch
         {
-            // A key without its .pub is not left behind.
-            File.Delete(path);
+            // Neither a partial key nor a key without its .pub is left behind;
+            // CreateNew made both files ours.
+            if (pubMade)
+            {
+                File.Delete(path + ".pub");
+            }
+
+            if (keyMade)
+            {
+                File.Delete(path);
+            }
+
             throw;
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(privateFile);
         }
 
         return publicLine;
     }
 
-    /// <summary>The key file's text and its public line (<c>ssh-ed25519 AAAA… comment</c>).</summary>
-    public static (string PrivateText, string PublicLine) Make(string? passphrase, string comment)
+    /// <summary>
+    /// <see cref="Write"/> off the caller's thread, its folder created; back on the
+    /// caller's context, a key nobody wants any more (<paramref name="stillWanted"/>
+    /// false: the box was cancelled meanwhile) is deleted with its <c>.pub</c> and
+    /// false returned (D24).
+    /// </summary>
+    public static async Task<bool> WriteAsync(string path, string? passphrase, string comment, Func<bool> stillWanted)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(stillWanted);
+        await Task.Run(() =>
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+            Write(path, passphrase, comment);
+        }).ConfigureAwait(true);
+        if (stillWanted())
+        {
+            return true;
+        }
+
+        try
+        {
+            try
+            {
+                File.Delete(path);
+            }
+            finally
+            {
+                File.Delete(path + ".pub");
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new IOException($"{Path.GetFileName(path)} was made after Cancel and could not be deleted: {ex.Message}", ex);
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// The key file's ASCII bytes (the caller zeroes them) and its public line
+    /// (<c>ssh-ed25519 AAAA… comment</c>). Every plaintext buffer is zeroed (D9).
+    /// </summary>
+    public static (byte[] PrivateFile, string PublicLine) Make(string? passphrase, string comment)
     {
         ArgumentNullException.ThrowIfNull(comment);
         byte[] seed = RandomNumberGenerator.GetBytes(32);
@@ -112,54 +176,108 @@ public static class KeyMaker
 
         bool encrypted = !string.IsNullOrEmpty(passphrase);
         int blockSize = encrypted ? 16 : 8;
-        var secret = new MemoryStream();
-        uint check = BinaryPrimitives.ReadUInt32BigEndian(RandomNumberGenerator.GetBytes(4));
-        PutUInt32(secret, check);
-        PutUInt32(secret, check);
-        PutString(secret, Encoding.ASCII.GetBytes(KeyType));
-        PutString(secret, publicKey);
-        PutString(secret, [.. seed, .. publicKey]);
-        PutString(secret, Encoding.UTF8.GetBytes(comment));
-        for (byte pad = 1; secret.Length % blockSize != 0; pad++)
+        byte[] commentBytes = Encoding.UTF8.GetBytes(comment);
+        byte[] pair = [.. seed, .. publicKey];
+        byte[]? passphraseBytes = null;
+        byte[]? keyAndIv = null;
+        byte[]? key = null;
+        byte[]? iv = null;
+        byte[]? plain = null;
+        MemoryStream? whole = null;
+
+        // Sized up front so neither stream reallocates and leaves a copy behind.
+        var secret = new MemoryStream(8 + (4 + 11) + (4 + 32) + (4 + 64) + (4 + commentBytes.Length) + blockSize);
+        try
         {
-            secret.WriteByte(pad);
+            uint check = BinaryPrimitives.ReadUInt32BigEndian(RandomNumberGenerator.GetBytes(4));
+            PutUInt32(secret, check);
+            PutUInt32(secret, check);
+            PutString(secret, Encoding.ASCII.GetBytes(KeyType));
+            PutString(secret, publicKey);
+            PutString(secret, pair);
+            PutString(secret, commentBytes);
+            for (byte pad = 1; secret.Length % blockSize != 0; pad++)
+            {
+                secret.WriteByte(pad);
+            }
+
+            plain = secret.ToArray();
+            byte[] secretBytes = plain;
+            byte[] kdfOptions = [];
+            if (encrypted)
+            {
+                byte[] salt = RandomNumberGenerator.GetBytes(16);
+                var options = new MemoryStream();
+                PutString(options, salt);
+                PutUInt32(options, Rounds);
+                kdfOptions = options.ToArray();
+
+                keyAndIv = new byte[48];
+                passphraseBytes = Encoding.UTF8.GetBytes(passphrase!);
+                new BCrypt().Pbkdf(passphraseBytes, salt, Rounds, keyAndIv);
+                key = keyAndIv[..32];
+                iv = keyAndIv[32..];
+                secretBytes = AesCtr(key, iv, plain);
+            }
+
+            whole = new MemoryStream(15 + (4 + 10) + (4 + 6) + (4 + kdfOptions.Length) + 4 + (4 + publicBytes.Length) + (4 + secretBytes.Length));
+            whole.Write("openssh-key-v1\0"u8);
+            PutString(whole, Encoding.ASCII.GetBytes(encrypted ? "aes256-ctr" : "none"));
+            PutString(whole, Encoding.ASCII.GetBytes(encrypted ? "bcrypt" : "none"));
+            PutString(whole, kdfOptions);
+            PutUInt32(whole, 1);
+            PutString(whole, publicBytes);
+            PutString(whole, secretBytes);
+            return (Armor(whole.GetBuffer().AsSpan(0, (int)whole.Length)), $"{KeyType} {Convert.ToBase64String(publicBytes)} {comment}");
         }
-
-        byte[] secretBytes = secret.ToArray();
-        byte[] kdfOptions = [];
-        if (encrypted)
+        finally
         {
-            byte[] salt = RandomNumberGenerator.GetBytes(16);
-            var options = new MemoryStream();
-            PutString(options, salt);
-            PutUInt32(options, Rounds);
-            kdfOptions = options.ToArray();
-
-            byte[] keyAndIv = new byte[48];
-            new BCrypt().Pbkdf(Encoding.UTF8.GetBytes(passphrase!), salt, Rounds, keyAndIv);
-            secretBytes = AesCtr(keyAndIv[..32], keyAndIv[32..], secretBytes);
+            CryptographicOperations.ZeroMemory(seed);
+            CryptographicOperations.ZeroMemory(pair);
+            CryptographicOperations.ZeroMemory(passphraseBytes);
             CryptographicOperations.ZeroMemory(keyAndIv);
+            CryptographicOperations.ZeroMemory(key);
+            CryptographicOperations.ZeroMemory(iv);
+            CryptographicOperations.ZeroMemory(secret.GetBuffer());
+            CryptographicOperations.ZeroMemory(plain);
+            if (whole is not null)
+            {
+                CryptographicOperations.ZeroMemory(whole.GetBuffer());
+            }
         }
+    }
 
-        var whole = new MemoryStream();
-        whole.Write("openssh-key-v1\0"u8);
-        PutString(whole, Encoding.ASCII.GetBytes(encrypted ? "aes256-ctr" : "none"));
-        PutString(whole, Encoding.ASCII.GetBytes(encrypted ? "bcrypt" : "none"));
-        PutString(whole, kdfOptions);
-        PutUInt32(whole, 1);
-        PutString(whole, publicBytes);
-        PutString(whole, secretBytes);
-        CryptographicOperations.ZeroMemory(seed);
-
-        string body = Convert.ToBase64String(whole.ToArray());
-        var text = new StringBuilder("-----BEGIN OPENSSH PRIVATE KEY-----\n");
-        for (int at = 0; at < body.Length; at += 70)
+    /// <summary>
+    /// The OpenSSH armor of <paramref name="blob"/> as ASCII bytes: the header,
+    /// base64 in lines of 70, the footer; built without a <see cref="string"/>.
+    /// </summary>
+    internal static byte[] Armor(ReadOnlySpan<byte> blob)
+    {
+        ReadOnlySpan<byte> header = "-----BEGIN OPENSSH PRIVATE KEY-----\n"u8;
+        ReadOnlySpan<byte> footer = "-----END OPENSSH PRIVATE KEY-----\n"u8;
+        const int Line = 70;
+        byte[] base64 = new byte[Base64.GetMaxEncodedToUtf8Length(blob.Length)];
+        try
         {
-            text.Append(body, at, Math.Min(70, body.Length - at)).Append('\n');
-        }
+            Base64.EncodeToUtf8(blob, base64, out _, out int written);
+            byte[] result = new byte[header.Length + written + ((written + Line - 1) / Line) + footer.Length];
+            header.CopyTo(result);
+            int at = header.Length;
+            for (int from = 0; from < written; from += Line)
+            {
+                int length = Math.Min(Line, written - from);
+                base64.AsSpan(from, length).CopyTo(result.AsSpan(at));
+                at += length;
+                result[at++] = (byte)'\n';
+            }
 
-        text.Append("-----END OPENSSH PRIVATE KEY-----\n");
-        return (text.ToString(), $"{KeyType} {Convert.ToBase64String(publicBytes)} {comment}");
+            footer.CopyTo(result.AsSpan(at));
+            return result;
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(base64);
+        }
     }
 
     /// <summary>The comment ssh-keygen gives a new key: the Windows user at this computer.</summary>
@@ -196,6 +314,8 @@ public static class KeyMaker
             }
         }
 
+        CryptographicOperations.ZeroMemory(counter);
+        CryptographicOperations.ZeroMemory(stream);
         return output;
     }
 

@@ -105,7 +105,13 @@ The form's authentication `method` is one of:
   `.pub` beside it, comment `<Windows user>@<computer>`, the key file readable
   by the Windows user alone; it never writes over a file (`<name> exists`),
   refuses a name with a path in it, and two passphrases that differ say
-  `the passphrases differ`. The key is then picked in the list it came from;
+  `the passphrases differ`. Cancel, Escape or × while the key is being made
+  make no key (one already written is deleted; if it cannot be, the next
+  `new key` box says so); a key that cannot be written says why in the box and
+  leaves no partial file. Both passphrase boxes are emptied by every Make key,
+  whatever it ends in (a refused name and `the passphrases differ` too).
+  `New key…` opens again after its box was closed with its dialog. The key is
+  then picked in the list it came from;
   nothing else changes until the form is saved. The key is made in the app
   (BouncyCastle's Ed25519, SSH.NET's bcrypt), so no passphrase is ever on a
   command line. `Install Public Key…` in an SSH tab's menu opens the
@@ -954,7 +960,10 @@ reconnecting the jump); cancelling the target's login closes it.
   connected and has the keyboard: the Windows key alone or with any other key,
   Alt+Tab and Alt+Shift+Tab, Alt+Esc, Ctrl+Esc and Alt+Space are swallowed
   here and sent to the remote desktop with the control's `SendKeys`; otherwise
-  they go here. Ctrl+Alt+Del and Win+L are never sent this way, and the app's
+  they go here. Ctrl+Alt+Del and Win+L are never sent this way. Win+L locks
+  this PC: the keys already sent to the remote desktop are released there
+  (after a Ctrl press, so a released Windows key opens no Start menu), and
+  the L and those keys are swallowed here until they are released. The app's
   own keys (the `fullScreen` key and the full-screen strip's buttons) still
   act here, so full screen can always be left.
   Auth is a password only; key path, terminal, font and the SSH-only advanced
@@ -1022,7 +1031,10 @@ reconnecting the jump); cancelling the target's login closes it.
   is the reconnect itself, the tab does not end, and the 30 s guard for the
   first attempt decides. When a disconnect ends the tab, it puts its own
   description on the status line and shows the ended tab with `Reconnect` and `Edit Session…`.
-  An RDP tab also shows them in a card in the middle of its area. A direct RDP
+  An RDP tab also shows them in a card in the middle of its area. The card's
+  `Reconnect` takes the keyboard only when its tab has it: a tab that ends in
+  another group leaves the keyboard where it is, and gets it when its group
+  does. A direct RDP
   tab whose control has no connection to the port 2 s after the start checks
   the port then: a refusal, an unreachable network or an unknown host ends the
   tab at once as `failed`, with the card and status line the control's own end
@@ -1172,7 +1184,10 @@ full screen (above).
   `<tab>: the certificate of host:port through jump changed · stored …, now …
   · replace the stored certificate?` (`Replace`), and Cancel ends the tab
   `disconnected · certificate not trusted` or `disconnected · certificate
-  changed · not connecting`. Trust and Replace save the pin, and only then
+  changed · not connecting`. A pin file that exists but cannot be read asks
+  nothing: the tab ends `failed` with `rdp_known_hosts could not be read: …`,
+  as an unreadable `known_hosts` refuses an SSH connect. Trust and Replace
+  save the pin, and only then
   does the control connect with `AuthenticationLevel` 0, so Windows shows no
   warning. A certificate the app could not read leaves today's level 2 and
   `certificate not verified`. The control's own reconnects (an
