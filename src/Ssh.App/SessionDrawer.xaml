@@ -113,7 +113,7 @@
             Background="{StaticResource Panel}"
             BorderBrush="{StaticResource Line}"
             BorderThickness="0,0,1,0">
-        <Grid x:Name="DrawerRows">
+        <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
@@ -216,9 +216,7 @@
                            automation:AutomationProperties.AutomationId="DrawerNoFolderBar" />
             </Border>
 
-            <Grid x:Name="DrawerListArea"
-                  Grid.Row="3"
-                  Margin="6,0,6,6">
+            <Grid Grid.Row="3" Margin="6,0,6,6">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />

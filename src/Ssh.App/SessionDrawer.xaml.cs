@@ -94,42 +94,16 @@ public partial class SessionDrawer : UserControl
     /// inside; the edge-to-edge one keeps its right line only and stretches
     /// to its rows (PLAN.md 7).
     /// </summary>
-    /// <summary>The last drop-down's list cap and what it was made of, for the key trace.</summary>
-    internal string ListCapTrace { get; private set; } = string.Empty;
-
-    public void SetDropDown(bool dropDown, double maxHeight)
-    {
+    /// <summary>
+    /// The under-the-+ drawer has a 1 px border all round; the edge-to-edge one
+    /// keeps its right line only (PLAN.md 7). Its height comes from the overlay's
+    /// cap (MaxHeight): within it the list's row takes the list's height and
+    /// scrolls past it, so nothing here measures the drawer (a measure of the
+    /// live drawer came back with its last height and squeezed the list; the
+    /// user, 2026-12-16).
+    /// </summary>
+    public void SetDropDown(bool dropDown) =>
         DrawerRoot.BorderThickness = dropDown ? new Thickness(1) : new Thickness(0, 0, 1, 0);
-        GridLength rows = dropDown ? GridLength.Auto : new GridLength(1, GridUnitType.Star);
-        DrawerRows.RowDefinitions[3].Height = rows;
-        DrawerListArea.RowDefinitions[3].Height = rows;
-        if (!dropDown)
-        {
-            DrawerTree.MaxHeight = double.PositiveInfinity;
-            return;
-        }
-
-        // Cap the list so the launch card, filter, layouts, message and
-        // buttons stay in view: measure everything else with the list at zero.
-        // Every element from the list up to the border is measured again: WPF
-        // skips a measure whose own limits did not change, and the drawer's
-        // last height (list included) came back, so a long list got two rows
-        // (the user, 2026-12-16).
-        DrawerTree.MaxHeight = 0;
-        for (DependencyObject? node = DrawerTree; node is not null; node = VisualTreeHelper.GetParent(node))
-        {
-            (node as UIElement)?.InvalidateMeasure();
-            if (ReferenceEquals(node, DrawerRoot))
-            {
-                break;
-            }
-        }
-
-        DrawerRoot.Measure(new Size(DrawerPlacing.Width, double.PositiveInfinity));
-        double others = DrawerRoot.DesiredSize.Height;
-        DrawerTree.MaxHeight = Math.Max(0, maxHeight - others);
-        ListCapTrace = string.Create(CultureInfo.InvariantCulture, $"cap={DrawerTree.MaxHeight:F0} others={others:F0} max={maxHeight:F0}");
-    }
 
     /// <summary>The built-in local entry was opened: a new tab runs the local program (PLAN.md 3.15).</summary>
     public event Action? LocalOpenRequested;
