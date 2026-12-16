@@ -8543,10 +8543,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         MessageText.Text = text;
         MessageText.Foreground = brush;
-        if (!string.Equals(color, "Dim", StringComparison.Ordinal))
-        {
-            Live.Announce(MessageText);
-        }
+        Live.Announce(MessageText, routine: string.Equals(color, "Dim", StringComparison.Ordinal));
     }
 
     private void SetBadge(string text, Brush brush)
