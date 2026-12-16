@@ -91,6 +91,25 @@ public sealed class KeyMakerTests
             "a blob that fills its lines");
     }
 
+    [TestMethod]
+    public async Task An_abandoned_new_key_is_not_left_behind()
+    {
+        string folder = Path.Combine(Path.GetTempPath(), "keymaker-" + Guid.NewGuid().ToString("N"));
+        string path = Path.Combine(folder, "sub", "id_ed25519");
+        try
+        {
+            Assert.IsFalse(await KeyMaker.WriteAsync(path, "right horse", "me@pc", () => false), "a make nobody wants any more says so");
+            Assert.IsFalse(File.Exists(path), "no key file after an abandoned make");
+            Assert.IsFalse(File.Exists(path + ".pub"), "no .pub after an abandoned make");
+            Assert.IsTrue(await KeyMaker.WriteAsync(path, null, "me@pc", () => true), "a wanted make says so");
+            Assert.IsTrue(File.Exists(path) && File.Exists(path + ".pub"), "a wanted key and its .pub stay");
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
     private static string PublicBase64(string line) => line.Split(' ')[1];
 
     /// <summary><c>ssh-keygen -y</c>: the public line OpenSSH reads from a key file.</summary>

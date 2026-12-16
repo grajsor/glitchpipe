@@ -50,33 +50,37 @@ public partial class NewKeyPage : UserControl
             return;
         }
 
-        string folder = Session.KeyDirectory;
-        string path = Path.Combine(folder, name);
+        // The dialog's page is set and cleared synchronously by Cancel, Escape
+        // and the close, so it says whether anyone still wants this key.
+        ModalDialog? host = Window.GetWindow(this) as ModalDialog;
+        string path = Path.Combine(Session.KeyDirectory, name);
         string? passphrase = PassphraseField.Password.Length > 0 ? PassphraseField.Password : null;
         _making = true;
         MakeButton.IsEnabled = false;
+        bool made = false;
         try
         {
-            await Task.Run(() =>
-            {
-                Directory.CreateDirectory(folder);
-                KeyMaker.Write(path, passphrase, KeyMaker.DefaultComment());
-            }).ConfigureAwait(true);
+            made = await KeyMaker.WriteAsync(path, passphrase, KeyMaker.DefaultComment(), () => ReferenceEquals(host?.Page, this)).ConfigureAwait(true);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or System.Security.Cryptography.CryptographicException or NotSupportedException)
         {
-            Show(ex.Message, NameField);
-            return;
+            if (ReferenceEquals(host?.Page, this))
+            {
+                Show(ex.Message, NameField);
+            }
         }
         finally
         {
             _making = false;
             MakeButton.IsEnabled = true;
+            PassphraseField.Clear();
+            AgainField.Clear();
         }
 
-        PassphraseField.Clear();
-        AgainField.Clear();
-        Made?.Invoke(path);
+        if (made)
+        {
+            Made?.Invoke(path);
+        }
     }
 
     private void Cancel_Click(object sender, RoutedEventArgs e) => CancelRequested?.Invoke();

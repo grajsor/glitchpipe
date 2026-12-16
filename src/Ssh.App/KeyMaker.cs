@@ -103,6 +103,31 @@ public static class KeyMaker
     }
 
     /// <summary>
+    /// <see cref="Write"/> off the caller's thread, its folder created; back on the
+    /// caller's context, a key nobody wants any more (<paramref name="stillWanted"/>
+    /// false: the box was cancelled meanwhile) is deleted with its <c>.pub</c> and
+    /// false returned (D24).
+    /// </summary>
+    public static async Task<bool> WriteAsync(string path, string? passphrase, string comment, Func<bool> stillWanted)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(stillWanted);
+        await Task.Run(() =>
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+            Write(path, passphrase, comment);
+        }).ConfigureAwait(true);
+        if (stillWanted())
+        {
+            return true;
+        }
+
+        File.Delete(path);
+        File.Delete(path + ".pub");
+        return false;
+    }
+
+    /// <summary>
     /// The key file's ASCII bytes (the caller zeroes them) and its public line
     /// (<c>ssh-ed25519 AAAA… comment</c>). Every plaintext buffer is zeroed (D9).
     /// </summary>

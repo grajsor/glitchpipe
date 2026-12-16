@@ -105,7 +105,10 @@ The form's authentication `method` is one of:
   `.pub` beside it, comment `<Windows user>@<computer>`, the key file readable
   by the Windows user alone; it never writes over a file (`<name> exists`),
   refuses a name with a path in it, and two passphrases that differ say
-  `the passphrases differ`. The key is then picked in the list it came from;
+  `the passphrases differ`. Cancel, Escape or × while the key is being made
+  make no key (one already written is deleted); a key that cannot be written
+  says why in the box. Both passphrase boxes are emptied after every Make key,
+  made or not. The key is then picked in the list it came from;
   nothing else changes until the form is saved. The key is made in the app
   (BouncyCastle's Ed25519, SSH.NET's bcrypt), so no passphrase is ever on a
   command line. `Install Public Key…` in an SSH tab's menu opens the
