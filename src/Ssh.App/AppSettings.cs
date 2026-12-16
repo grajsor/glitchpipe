@@ -155,6 +155,9 @@ public sealed record AppSettings
     /// <summary>What a tab pill says: the saved session's name by default (<see cref="TabTitles"/>).</summary>
     public TabTitleMode TabTitle { get; init; } = TabTitleMode.Name;
 
+    /// <summary>Where the session drawer opens: inside the keyboard tab group by default (PLAN.md 7).</summary>
+    public DrawerPlacement DrawerPlacement { get; init; } = DrawerPlacement.Group;
+
     /// <summary>
     /// The tab pills' title font: any installed family, not only monospace
     /// (SCREENS.md 3), so a narrow one fits more of each title.
@@ -456,6 +459,7 @@ public sealed record AppSettings
             "bellToneMilliseconds",
             s => s with { BellToneMilliseconds = defaults.BellToneMilliseconds });
         read = Fix(!Enum.IsDefined(read.TabTitle), "tabTitle", s => s with { TabTitle = defaults.TabTitle });
+        read = Fix(!Enum.IsDefined(read.DrawerPlacement), "drawerPlacement", s => s with { DrawerPlacement = defaults.DrawerPlacement });
         read = Fix(!Enum.IsDefined(read.TabFontWidth), "tabFontWidth", s => s with { TabFontWidth = defaults.TabFontWidth });
         read = Fix(read.LogFolder is null || !IsLogFolderUsable(read.LogFolder), "logFolder", s => s with { LogFolder = defaults.LogFolder });
         read = Fix(read.Commands is null || !SavedCommands.TryParse(read.Commands, out _, out _), "commands", s => s with { Commands = defaults.Commands });
@@ -687,6 +691,12 @@ public sealed record AppSettings
         if (!Enum.IsDefined(settings.TabTitle) || !Enum.IsDefined(settings.TabFontWidth))
         {
             error = "tab title and tab font width must be one of the listed choices";
+            return false;
+        }
+
+        if (!Enum.IsDefined(settings.DrawerPlacement))
+        {
+            error = "drawer placement must be one of the listed choices";
             return false;
         }
 

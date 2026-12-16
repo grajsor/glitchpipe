@@ -668,6 +668,7 @@ internal sealed class AppDriver : IAsyncDisposable
         ["TerminalFontCombo"] = "SettingsPageAppearance",
         ["TerminalFontSizeField"] = "SettingsPageAppearance",
         ["TabTitleCombo"] = "SettingsPageAppearance",
+        ["DrawerPlacementCombo"] = "SettingsPageAppearance",
         ["ColorSchemeCombo"] = "SettingsPageAppearance",
         ["WindowColoursCombo"] = "SettingsPageAppearance",
         ["ColorSchemeSwatches"] = "SettingsPageAppearance",
@@ -1310,6 +1311,16 @@ internal sealed class AppDriver : IAsyncDisposable
             .FindAll(TreeScope.Descendants, TerminalCondition)
             .Cast<AutomationElement>()
             .Where(terminal => !terminal.Current.IsOffscreen),
+    ];
+
+    /// <summary>Every visible tab's surface (the group's content rectangle), in reading order.</summary>
+    public AutomationElement[] ShownTabSurfaces() =>
+    [
+        .. LiveWindow()
+            .FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "TabSurface"))
+            .Cast<AutomationElement>()
+            .Where(surface => !surface.Current.IsOffscreen && surface.Current.BoundingRectangle.Width > 0)
+            .OrderBy(surface => surface.Current.BoundingRectangle.Left),
     ];
 
     private static readonly PropertyCondition TabPillCondition =

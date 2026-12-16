@@ -460,6 +460,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>The tab's saved session or target is now known, or changed: tabs.json should follow.</summary>
     public event Action? RecordChanged;
 
+    /// <summary>A press landed on this shown tab while its group did not have the keyboard.</summary>
+    internal event Action? KeyboardWanted;
+
     /// <summary>Edit Session… on a local tab: the window opens the local program's box (PLAN.md 3.15).</summary>
     public event Action? LocalEditRequested;
 
@@ -6895,6 +6898,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         {
             _ = _pickMessages.Dequeue();
             return; // a generated click pair, let through
+        }
+
+        // A press in a shown tab of another group gives that group the keyboard
+        // before FocusTerminal below, which needs the tab active.
+        if ((msg.message is WmLButtonDown or WmLButtonDblClk or WmMButtonDown or WmMButtonDblClk or WmRButtonDown or WmRButtonDblClk) &&
+            IsShown && !IsActive)
+        {
+            KeyboardWanted?.Invoke();
         }
 
         // The paste box stays open until Paste, Cancel, Escape, a click in the

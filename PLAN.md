@@ -1869,7 +1869,7 @@ command line behave exactly as before.
 window as the connection form (3.1, 10), 164 wider than it — a 152 px category
 list and a 12 px gap, then the form's 144 + 500 grid — with its styles; the
 main window takes no input while it is open. The categories are **Appearance**
-(interface font, terminal font and size, tab title, colours and their swatches,
+(interface font, terminal font and size, tab title, drawer, colours and their swatches,
 tab font and width, cursor shape and blink), **Terminal** (`copy and paste`,
 `scrollback`, `bell` — the bell, its tone's pitch and length, and `Play`,
 which sounds the typed values without saving them — and `highlight`),
@@ -1977,6 +1977,7 @@ to `%APPDATA%\ssh\settings.json`:
 | `interfaceFont` | Cascadia Mono | one installed monospace family; Theme.xaml's fallbacks stay behind it |
 | `terminalFont`, `terminalFontSize` | Cascadia Mono, 10 | a monospace family; 6–36 pt |
 | `tabTitle` | `name` | what a tab pill says: `userAtHost`, `userAtName`, `name` (the saved session's name, as SecureCRT) or `host`; a tab with no saved session (a target typed into the form) shows the host in the name modes; a local tab always shows its program's name (3.15) |
+| `drawerPlacement` | `group` | where a new tab's launcher drawer (`+`, `Ctrl+Shift+T`) opens relative to the keyboard tab group; every other opening, the drawer button's among them, is the full-height drawer as before, with no mark (the user, 2026-12-16): `group` (combo `in the tab group`) at the group's content rectangle — under its strip, to its bottom edge, at its left edge, 300 wide, sliding in from the group's left edge; `plus` (combo `under the +`) under the keyboard group's `+`: its left at the `+`'s left, top at the group's content top, 300 wide, as tall as its list and at most to the content area's bottom, over the groups below it (the user, 2026-12-16), no slide, a 1 px `Line` border all round; `window` (combo `full height, marked`) as today (the content area's left edge, full height), and while it is open the keyboard group's content rectangle is marked with the drop-landing look; in every mode the drawer is never past the content area's right edge (its left moves left to keep 300 on screen, over a neighbour group if it must); with one group `group` and `window` look exactly as before (the group is the whole content area, and `window` draws no mark) and `plus` still hangs under the `+`; the launcher follows the setting, measured from the keyboard group at the moment it opens; an unknown value reads as `group` and the rest of the file is kept |
 | `tabFont`, `tabFontWidth` | Segoe UI, `normal` (Windows Terminal's tab font) | the tab titles' font: any installed family, not only monospace, so a narrow one fits more of each title; width `normal`, `semiCondensed` or `condensed`, where the family has it: in Settings the width choice is greyed, keeping its value, with the note `this font has one width` when the chosen family has only one (most do; Bahnschrift has three), since WPF does not narrow a font that has no narrow face (the user, 2026-12-10: the width seemed to do nothing). A font is a family name: `\`, `/` and `:` (and URI schemes) are refused as `font must be a font family name` |
 | `cursorShape` | `block` | the terminal cursor: `block`, `underline` or `bar`; an unknown value reads as `block` and the rest of the file is kept; a program's cursor reset (DECSCUSR 0, ESC [ 0 q or ESC [ q) brings back this cursor and its blink, not the terminal's built-in default |
 | `cursorBlink` | true | whether the cursor blinks; Windows' animation effects off always means steady |
@@ -2276,7 +2277,10 @@ the defaults; a bad one, as above.
     the active one in `Fg` text (no `Bright`, no accent) and its `ItemStatus`
     starts `shown`; a tab that is neither says `off`. `Ctrl+Alt` and an arrow
     (`focusGroup`) give the neighbouring group the keyboard, its front tab
-    becoming active. `Ctrl+Alt+Shift` and an arrow (`moveTabToGroup`) move the
+    becoming active. A press in another group's tab (its terminal, remote
+    desktop or file panes) gives that group the keyboard, without changing any
+    group's front tab; a wheel or a hover does not. `Ctrl+Alt+Shift` and an
+    arrow (`moveTabToGroup`) move the
     keyboard tab to the neighbouring group's strip end and keep the keyboard;
     with no neighbour it splits its group on that side when the result stays
     at the minimum. `joinAllTabs` (no key), the `⊟` button left of `≡` (`≡` never moves) and the
@@ -2329,7 +2333,7 @@ the defaults; a bad one, as above.
     `≡` and the join button, which stay fixed at the bar's right end in that
     order. Every strip has its own `+` right after its pills (after its `‹ ›`
     while they overflow); a group's `+` gives that group the keyboard and then
-    opens the launcher, so the new tab lands in that group. Each segment scrolls its own pills with its own `‹ ›` and
+    opens the launcher, so the new tab lands in that group. Where that launcher drawer opens (`+`, `Ctrl+Shift+T`) follows `drawerPlacement`; every other opening, the drawer button's among them, is the full-height drawer as before, with no mark (the user, 2026-12-16): `group` (the default) opens it inside the keyboard group's content rectangle — under its strip, to its bottom edge, at the group's left edge, 300 wide, sliding in from that edge; `plus` opens it under the keyboard group's `+` — its left at the `+`'s left, top at the group's content top, 300 wide, as tall as its list and at most to the content area's bottom, over the groups below it (the user, 2026-12-16), with no slide and a 1 px `Line` border all round; `window` opens it at the content area's left edge over its full height as today and marks the keyboard group's content rectangle with the drop-landing look while it is open; in every mode it is never past the content area's right edge (its left moves left to keep 300 on screen, over a neighbour group if it must), and with one group it is as before. Each segment scrolls its own pills with its own `‹ ›` and
     sizes its own pill titles (`TabStripLayout.TitleWidth` per strip); a group
     lower down has a 32 px strip at the top of its rectangle, with the same
     look and its own `‹ ›`. A group's rectangle in the content area has no

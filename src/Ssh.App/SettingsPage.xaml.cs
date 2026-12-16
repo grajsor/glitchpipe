@@ -530,6 +530,7 @@ public partial class SettingsPage : UserControl
         }
 
         TabTitleCombo.SelectedIndex = (int)settings.TabTitle;
+        DrawerPlacementCombo.SelectedIndex = (int)settings.DrawerPlacement;
         ColorSchemeCombo.SelectedIndex = (int)settings.ColorScheme;
         WindowColoursCombo.SelectedIndex = (int)settings.WindowColours;
         BellCombo.SelectedIndex = (int)settings.Bell;
@@ -751,6 +752,7 @@ public partial class SettingsPage : UserControl
             EditMultiLinePaste = EditMultiLinePasteCheck.IsChecked == true,
             ServerSetsClipboard = ServerSetsClipboardCheck.IsChecked == true,
             TabTitle = TabTitleCombo.SelectedIndex >= 0 ? (TabTitleMode)TabTitleCombo.SelectedIndex : TabTitleMode.Name,
+            DrawerPlacement = DrawerPlacementCombo.SelectedIndex >= 0 ? (DrawerPlacement)DrawerPlacementCombo.SelectedIndex : DrawerPlacement.Group,
             TabFont = TabFontCombo.SelectedItem as string ?? AppSettings.DefaultTabFont,
             TabFontWidth = TabFontWidthCombo.SelectedIndex >= 0 ? (TabFontWidth)TabFontWidthCombo.SelectedIndex : TabFontWidth.Condensed,
             CursorShape = CursorShapeCombo.SelectedIndex >= 0 ? (CursorShape)CursorShapeCombo.SelectedIndex : CursorShape.Block,

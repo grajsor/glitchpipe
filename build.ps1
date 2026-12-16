@@ -5,7 +5,7 @@
 #   .\build.ps1 -NoTest      # publish only
 #   .\build.ps1 -NoUpdateCheck     # skip the dependency report at the end
 #   .\build.ps1 -ReuseBuild        # CI: keep the build of this same commit from the last run (artifacts\built.txt)
-#   .\build.ps1 -Acceptance        # terminal-native, then the 54 release UI tests (opens windows)
+#   .\build.ps1 -Acceptance        # terminal-native, then the 53 release UI tests (opens windows)
 #   .\build.ps1 -Acceptance -Full  # all 229, as the nightly's gate runs them
 #   .\build.ps1 -Acceptance -Only "<filter>"  # build, publish, start the fixture, then only those tests
 #   .\build.ps1 -Acceptance -Full -WindowsRdp  # also the dormant real-Windows RDP tests (needs SSH_WINRDP_HOST)

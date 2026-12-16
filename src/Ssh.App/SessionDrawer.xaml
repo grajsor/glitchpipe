@@ -109,7 +109,8 @@
         </ContextMenu>
     </UserControl.Resources>
 
-    <Border Background="{StaticResource Panel}"
+    <Border x:Name="DrawerRoot"
+            Background="{StaticResource Panel}"
             BorderBrush="{StaticResource Line}"
             BorderThickness="0,0,1,0">
         <Grid>

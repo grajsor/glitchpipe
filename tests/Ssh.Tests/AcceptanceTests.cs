@@ -1573,6 +1573,10 @@ public sealed partial class AcceptanceTests
         Rect left = shown[0].Current.BoundingRectangle;
         Rect right = shown[1].Current.BoundingRectangle;
         Assert.IsFalse(left.IntersectsWith(right), $"the two terminals do not overlap ({left} and {right})");
+        await AppDriver.WaitAsync(() => app.ShownTabSurfaces().Length == 2, Short, "both groups' tab surfaces");
+        AutomationElement[] surfaces = app.ShownTabSurfaces();
+        Rect leftGroup = surfaces[0].Current.BoundingRectangle;
+        Rect rightGroup = surfaces[1].Current.BoundingRectangle;
 
         // Each group's tabs sit in the title bar over that group, and the bar
         // around them still drags the window (HTCAPTION, 2).
@@ -1606,6 +1610,32 @@ public sealed partial class AcceptanceTests
         Term c = await app.ActiveTerminalAsync();
         Assert.IsFalse(c.Text().Contains("left-42", StringComparison.Ordinal), "c did not receive b's typing");
 
+        // A press in the other group's terminal gives it the keyboard, without
+        // changing either group's front tab; Ctrl+Shift+T and the drawer follow it.
+        (double bx, double by) = b.CellCenter("left-42", 1);
+        await b.ClickAsync(bx, by);
+        await AppDriver.WaitAsync(
+            () => app.Pills()[1].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal) &&
+                  app.Pills()[2].Current.ItemStatus.StartsWith("shown", StringComparison.Ordinal),
+            Short,
+            "a press in the other group's terminal gives it the keyboard");
+        await b.RunAsync("echo here-$((6*7))");
+        await b.WaitForAsync("here-42");
+        Assert.IsFalse(c.Text().Contains("here-42", StringComparison.Ordinal), "typing goes where the press was");
+        await app.ChordAsync(0x54, ctrl: true, shift: true);
+        await AppDriver.WaitAsync(() => app.IsShown("SessionDrawer"), Short, "Ctrl+Shift+T opens the drawer in the group the press chose");
+        Rect pressDrawer = app.Get("SessionDrawer").Current.BoundingRectangle;
+        Assert.IsTrue(
+            Math.Abs(pressDrawer.Left - leftGroup.Left) <= 2 * scale,
+            $"Ctrl+Shift+T opens the drawer in the group the press chose: drawer {pressDrawer}, group {leftGroup}");
+        Assert.IsTrue(
+            Math.Abs(pressDrawer.Top - leftGroup.Top) <= 2 * scale,
+            $"Ctrl+Shift+T opens the drawer in the group the press chose: drawer {pressDrawer}, group {leftGroup}");
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(() => !app.IsShown("SessionDrawer"), Short, "the launcher closed");
+        await app.ChordAsync(0x27, ctrl: true, alt: true);
+        await WaitChordAsync(app, () => app.Pills()[2].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal), "c has the keyboard again");
+
         // A group's + opens the new tab in that group: group 1 takes the keyboard, then the launcher opens.
         app.Invoke("NewTabButton");
         await AppDriver.WaitAsync(
@@ -1616,6 +1646,79 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => !app.IsShown("SessionDrawer"), Short, "the launcher closed");
         await app.ChordAsync(0x27, ctrl: true, alt: true);
         await WaitChordAsync(app, () => app.Pills()[2].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal), "the keyboard goes right again");
+
+        // The drawer opens where the keyboard group's next tab will go
+        // (PLAN.md 7, drawerPlacement): inside the right group by default.
+        double tolerance = 2 * scale;
+        app.Invoke("GroupNewTabButton");
+        await AppDriver.WaitAsync(() => app.IsShown("SessionDrawer"), Short, "the drawer opens for the right group's +");
+        Rect drawer = app.Get("SessionDrawer").Current.BoundingRectangle;
+        Assert.IsTrue(Math.Abs(drawer.Left - rightGroup.Left) <= tolerance, $"the drawer opens inside the right group: drawer {drawer}, group {rightGroup}");
+        Assert.IsTrue(Math.Abs(drawer.Top - rightGroup.Top) <= tolerance, $"the drawer opens inside the right group: drawer {drawer}, group {rightGroup}");
+        Assert.IsTrue(Math.Abs(drawer.Bottom - rightGroup.Bottom) <= tolerance, $"the drawer opens inside the right group: drawer {drawer}, group {rightGroup}");
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(() => !app.IsShown("SessionDrawer"), Short, "the launcher closed");
+
+        // under the +: left at that group's +, clamped to keep 300 on screen.
+        await app.OpenSettingsAsync();
+        app.SelectCombo("DrawerPlacementCombo", "under the +");
+        app.Invoke("ApplySettingsButton");
+        await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "saved", Short, "settings saved");
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(() => app.Find("SettingsCard") is null, Short, "the settings card closed");
+        Rect plus = app.Get("GroupNewTabButton").Current.BoundingRectangle;
+        app.Invoke("GroupNewTabButton");
+        await AppDriver.WaitAsync(() => app.IsShown("SessionDrawer"), Short, "the drawer hangs under the right group's +");
+        drawer = app.Get("SessionDrawer").Current.BoundingRectangle;
+        double expectedLeft = Math.Min(plus.Left, right.Right - (300 * scale));
+        Assert.IsTrue(Math.Abs(drawer.Left - expectedLeft) <= tolerance, $"the drawer hangs under the right group's +: drawer {drawer}, + {plus}, group {rightGroup}");
+        Assert.IsTrue(Math.Abs(drawer.Top - rightGroup.Top) <= tolerance, $"the drawer hangs under the right group's +: drawer {drawer}, group {rightGroup}");
+        Assert.IsTrue(drawer.Height < rightGroup.Height - (40 * scale), $"under the + the drawer is as tall as its short list, not the group: drawer {drawer}, group {rightGroup}");
+        Rect newSession = app.Get("DrawerNewSession").Current.BoundingRectangle;
+        Assert.IsTrue(drawer.Contains(newSession), "the drawer's buttons stay in view under the +");
+        // The list itself shows, not only the parts around it (the user, 2026-12-16: two rows of many).
+        await AppDriver.WaitAsync(
+            () => app.DrawerRows().Count(row => !row.Current.IsOffscreen && row.Current.BoundingRectangle.Height > 0 && drawer.Contains(row.Current.BoundingRectangle)) == 3,
+            Short,
+            "under the + the list shows its sessions");
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(() => !app.IsShown("SessionDrawer"), Short, "the launcher closed");
+
+        // The drawer button is not a new tab: it opens the classic drawer, at the
+        // window's left edge and full height with no mark, whatever the setting
+        // (the user, 2026-12-16).
+        app.Invoke("DrawerButton");
+        await AppDriver.WaitAsync(() => app.IsShown("SessionDrawer"), Short, "the drawer button opens the drawer");
+        drawer = app.Get("SessionDrawer").Current.BoundingRectangle;
+        Assert.IsTrue(Math.Abs(drawer.Left - leftGroup.Left) <= tolerance, $"the drawer button opens the classic drawer: drawer {drawer}, left {leftGroup}");
+        Assert.IsTrue(Math.Abs(drawer.Height - leftGroup.Height) <= tolerance, $"the drawer button opens the classic drawer: drawer {drawer}, left {leftGroup}");
+        Assert.IsFalse(app.IsShown("DrawerTarget"), "the drawer button marks no group");
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(() => !app.IsShown("SessionDrawer"), Short, "the drawer closed");
+
+        // full height, marked: as before, with the right group marked while open.
+        await app.OpenSettingsAsync();
+        app.SelectCombo("DrawerPlacementCombo", "full height, marked");
+        app.Invoke("ApplySettingsButton");
+        await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "saved", Short, "settings saved");
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(() => app.Find("SettingsCard") is null, Short, "the settings card closed");
+        app.Invoke("GroupNewTabButton");
+        await AppDriver.WaitAsync(() => app.IsShown("SessionDrawer"), Short, "the drawer opens for the right group's +");
+        drawer = app.Get("SessionDrawer").Current.BoundingRectangle;
+        Assert.IsTrue(Math.Abs(drawer.Left - leftGroup.Left) <= tolerance, $"the full-height drawer as before: drawer {drawer}, left {leftGroup}");
+        Assert.IsTrue(Math.Abs(drawer.Height - leftGroup.Height) <= tolerance, $"the full-height drawer as before: drawer {drawer}, left {leftGroup}");
+        await AppDriver.WaitAsync(() => app.IsShown("DrawerTarget"), Short, "the target group is marked");
+        Rect target = app.Get("DrawerTarget").Current.BoundingRectangle;
+        Assert.IsTrue(
+            Math.Abs(target.Left - rightGroup.Left) <= tolerance &&
+            Math.Abs(target.Top - rightGroup.Top) <= tolerance &&
+            Math.Abs(target.Right - rightGroup.Right) <= tolerance &&
+            Math.Abs(target.Bottom - rightGroup.Bottom) <= tolerance,
+            $"the target group is marked: target {target}, group {rightGroup}");
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(() => !app.IsShown("SessionDrawer"), Short, "the launcher closed");
+        await AppDriver.WaitAsync(() => !app.IsShown("DrawerTarget"), Short, "the mark goes with the drawer");
 
         // Sending to all tabs reaches the tabs of every group, shown or not.
         (IntPtr sendMenu, _, _) = await TabMenuAsync(app);
@@ -7450,7 +7553,28 @@ public sealed partial class AcceptanceTests
             }),
         });
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), many);
+        // Under the + a long list fills to the bottom, on every opening (the
+        // user, 2026-12-16: the second opening squeezed it to two rows).
+        File.WriteAllText(Path.Combine(_directory, "settings.json"), """{ "drawerPlacement": "plus" }""");
         await using AppDriver app = await StartAsync();
+
+        async Task ListFillsTheDrawerAsync(string what)
+        {
+            await AppDriver.WaitAsync(() => app.IsShown("DrawerTree") && app.DrawerFolderRow("f01") is not null, TimeSpan.FromSeconds(5), what + ": the list");
+            Rect drawer = app.Get("SessionDrawer").Current.BoundingRectangle;
+            await AppDriver.WaitAsync(
+                () => app.DrawerRows().Count(row => !row.Current.IsOffscreen && row.Current.BoundingRectangle.Height > 0 && drawer.Contains(row.Current.BoundingRectangle)) >= 10,
+                Short,
+                what + ": under the + the long list shows at least 10 rows");
+            Assert.IsTrue(drawer.Contains(app.Get("DrawerNewSession").Current.BoundingRectangle), what + ": New Session stays in view");
+        }
+
+        await app.ShowDrawerAsync();
+        await ListFillsTheDrawerAsync("the first opening");
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(() => !app.IsShown("SessionDrawer"), Short, "the drawer closed");
+        await app.ShowDrawerAsync();
+        await ListFillsTheDrawerAsync("the second opening");
 
         int SavedCount()
         {

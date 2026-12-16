@@ -298,6 +298,27 @@
             </Grid>
         </Popup>
 
+        <!-- The group the full-height drawer would land in (PLAN.md 7,
+             drawerPlacement): the drop highlight's look over the keyboard
+             group's content while the drawer is open. -->
+        <Popup x:Name="DrawerTargetPopup"
+               Placement="Absolute"
+               StaysOpen="True"
+               AllowsTransparency="True"
+               Focusable="False"
+               IsHitTestVisible="False"
+               PopupAnimation="None">
+            <Grid x:Name="DrawerTargetBox" Width="10" Height="10">
+                <Border Background="{StaticResource Acc}" Opacity="0.2" CornerRadius="0" />
+                <Border BorderBrush="{StaticResource Acc}" BorderThickness="1" CornerRadius="0" />
+                <!-- A panel has no automation element; this transparent layer carries
+                     the mark's id and bounds, as DrawerNoFolderBar's text does. -->
+                <TextBlock Text=" "
+                           Foreground="Transparent"
+                           automation:AutomationProperties.AutomationId="DrawerTarget" />
+            </Grid>
+        </Popup>
+
         <!-- The layout picker (PLAN.md 7): six ready-made shapes under ▾, each
              drawing its shape in 1 px Dim lines; picking one arranges every
              open tab and closes the picker. -->
