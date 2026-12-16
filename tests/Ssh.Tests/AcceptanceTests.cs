@@ -3535,6 +3535,9 @@ public sealed partial class AcceptanceTests
             "the window is maximised");
         menu = await ClickFullScreenAsync(app);
         await AppDriver.WaitAsync(() => SameRect(app.Window.Current.BoundingRectangle, monitor, 1), TimeSpan.FromSeconds(15), "maximised, then full screen");
+        // The strip opens on the next full-screen tick, a moment after the window
+        // covers the monitor: the build laptop got here first (gate 684).
+        await AppDriver.WaitAsync(() => app.Find("RdpExitFullScreen") is not null, Short, "the strip's exit");
         app.Invoke("RdpExitFullScreen");
         await AppDriver.WaitAsync(
             () => ((WindowPattern)app.Window.GetCurrentPattern(WindowPattern.Pattern)).Current.WindowVisualState == WindowVisualState.Maximized,
@@ -12422,9 +12425,24 @@ public sealed partial class AcceptanceTests
             RealInput.BringToForeground(app.MainWindowHandle);
             AutomationElement taskbar = TaskbarButton(app)
                 ?? throw new AssertFailedException("no taskbar button for the app window");
+            Rect button = taskbar.Current.BoundingRectangle;
+            string picked = $"button '{taskbar.Current.Name}' at {button} of process {taskbar.Current.ProcessId}";
             await RealInput.ClickAsync(taskbar, IntPtr.Zero, right: true);
 
-            await AppDriver.WaitAsync(() => JumpListItem("Quick Connect") is not null, Short, "the jump list");
+            try
+            {
+                await AppDriver.WaitAsync(() => JumpListItem("Quick Connect") is not null, Short, "the jump list");
+            }
+            catch (TimeoutException ex)
+            {
+                // Which button was right-clicked, and what was under its middle (gate 684:
+                // the click reached the app's own terminal on the build laptop).
+                var middle = new NativePoint { X = (int)Math.Round(button.Left + (button.Width / 2)), Y = (int)Math.Round(button.Top + (button.Height / 2)) };
+                IntPtr under = GetAncestor(WindowFromPoint(middle), GaRoot);
+                var name = new char[256];
+                int length = GetClassName(under, name, name.Length);
+                throw new AssertFailedException($"{ex.Message}; {picked}; under its middle 0x{under:X} '{new string(name, 0, Math.Max(length, 0))}'", ex);
+            }
             // The list is rebuilt once the app is idle after a connection, so
             // wait for the connection's entries rather than read once.
             foreach (string name in new[] { "beta", "alpha", "Saved Sessions" })
