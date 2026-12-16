@@ -34,6 +34,32 @@ public static class TabStripLayout
         return Math.Clamp((available - chromeSum) / chrome.Count, MinTitle, MaxTitle);
     }
 
+    /// <summary>
+    /// Where a tab dropped into a strip at <paramref name="slot"/> is marked
+    /// (PLAN.md 7): the middle of the gap before the pill now at that slot,
+    /// the end of the last pill for the last slot, the strip's start when it
+    /// has none. <paramref name="others"/> are the strip's pills but the
+    /// dragged one, in order, as left and right edges in the strip's own
+    /// coordinates.
+    /// </summary>
+    public static double InsertX(IReadOnlyList<(double Left, double Right)> others, int slot)
+    {
+        ArgumentNullException.ThrowIfNull(others);
+        if (others.Count == 0)
+        {
+            return 0;
+        }
+
+        if (slot <= 0)
+        {
+            return others[0].Left;
+        }
+
+        return slot >= others.Count
+            ? others[^1].Right
+            : (others[slot - 1].Right + others[slot].Left) / 2;
+    }
+
     /// <summary>True when the pills cannot fit at <see cref="MinTitle"/> and the strip must scroll.</summary>
     public static bool Overflows(double available, IReadOnlyList<double> chrome)
     {

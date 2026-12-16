@@ -298,6 +298,18 @@
             </Grid>
         </Popup>
 
+        <!-- Where a tab dragged over another group's strip lands (PLAN.md 7):
+             a bar in that strip at the slot, instead of the group's box. -->
+        <Popup x:Name="StripDropPopup"
+               Placement="Absolute"
+               StaysOpen="True"
+               AllowsTransparency="True"
+               Focusable="False"
+               IsHitTestVisible="False"
+               PopupAnimation="None">
+            <Border x:Name="StripDropBar" Width="2" Height="10" Background="{StaticResource Acc}" />
+        </Popup>
+
         <!-- The group the full-height drawer would land in (PLAN.md 7,
              drawerPlacement): the drop highlight's look over the keyboard
              group's content while the drawer is open. -->

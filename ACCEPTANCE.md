@@ -31,7 +31,7 @@ never starts (a locked desktop, where posted mouse input does not reach the
 app) is skipped (Inconclusive, with the reason). Once a drag starts, it is
 checked in full. The drags are on the "By hand" list either way.
 
-The whole suite is 1,182 tests (930 unit and live, 235 acceptance, 17 Windows
+The whole suite is 1,183 tests (931 unit and live, 235 acceptance, 17 Windows
 RDP); `-Full` runs the 235 acceptance ones.
 
 Without `SSH_ACCEPTANCE=1` they are skipped, so a plain `dotnet test` never
@@ -502,7 +502,7 @@ paths under `tests\sshd\out\` (they are not in the `~/.ssh/id_*` list). To
 keep your own `known_hosts` untouched, start the exe with
 `$env:SSH_KNOWN_HOSTS = "$env:TEMP\ssh-manual-known_hosts"`.
 
-- [ ] **Drag a tab to another group (7.12):** with two groups, drag a pill onto the other group's strip (a title-bar segment too): the highlight covers that group and the tab lands at the slot under the pointer; onto the middle of a group it lands at the strip's end; onto a side the highlight covers that half and the group splits there; onto a side too small for the minimum nothing shows and the tab goes back.
+- [ ] **Drag a tab to another group (7.12):** with two groups, drag a pill onto the other group's strip (a title-bar segment too): a 2 px `Acc` bar in that strip marks the slot under the pointer (between two pills, or after the last), no group box shows, and the tab lands there; onto the middle of a group it lands at the strip's end; onto a side the highlight covers that half and the group splits there; onto a side too small for the minimum nothing shows and the tab goes back.
 - [ ] **Escape during a drag:** the tab goes back where it was, and no group changes.
 - [ ] **A divider drag with an RDP tab beside it:** the surfaces re-fit live and the remote screen resizes once, on release.
 - [ ] **A double-click on a divider:** both sides become equal, and the tab in each keeps its own size.

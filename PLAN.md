@@ -2344,7 +2344,10 @@ the defaults; a bad one, as above.
     an end over anything else it still reorders, the pill stopping at that end,
     so a drag past the first pill lands first): over any group's strip, the title bar's
     segments included, it is a drop into that group at the slot under the
-    pointer; over a group, `TabLayout<TTab>.DropZone` names the target — the
+    pointer, marked by a 2 px `Acc` bar in that strip at the slot (the middle
+    of the gap between two pills, or the end of the last; kept inside the
+    strip's visible part) and no group box, so it reads as joining the row,
+    not as a split (the user, 2026-12-16); over a group, `TabLayout<TTab>.DropZone` names the target — the
     middle is a drop at the group's strip end, a side is half of the group when the
     layout's minimum allows it, and a side that would go under the minimum
     shows nothing. The landing place is drawn over the window in a `Popup` of
