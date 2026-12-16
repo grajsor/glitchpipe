@@ -2370,7 +2370,10 @@ the defaults; a bad one, as above.
   passphrase that a tab keeps for Duplicate and reconnect is held encrypted
   with Windows' `CryptProtectMemory` (this process only) and decrypted only
   for the moment it is used; the plain text is never kept in a string field
-  (2026-12-11). **On a connected SSH
+  (2026-12-11). The connection itself drops its plain copy of each hop's
+  password, passphrase and proxy password as soon as that login has finished,
+  failed or not; the tab's encrypted copy is what Duplicate and reconnect use
+  (2026-12-16). **On a connected SSH
   tab, Duplicate opens a second shell on the same connection** (no login, no
   jump host crossed again): its status says `shared with <first title>` and
   the first's `shared with N more`; its `Forwards…` is disabled (`forwards

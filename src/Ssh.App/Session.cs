@@ -90,6 +90,18 @@ public sealed class AuthRequest
         AskKeyboardPrompt = null;
         AskEchoedPrompt = null;
         ShowLoginText = null;
+        ForgetSecrets();
+    }
+
+    /// <summary>
+    /// Drops the plain secrets once the login can no longer read them; Duplicate
+    /// and reconnect use <see cref="Session.PasswordUsed"/> and the like (D1).
+    /// </summary>
+    public void ForgetSecrets()
+    {
+        Passphrase = null;
+        Password = null;
+        ProxyPassword = null;
     }
 }
 
@@ -2287,6 +2299,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         }
         catch (OperationCanceledException)
         {
+            auth.ForgetSecrets();
             (kerberos as IDisposable)?.Dispose();
             DisposeKeys(keyFiles);
             throw;
@@ -2322,6 +2335,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                     // keep the socket (and a tunnel) open.
                     _ = task.Exception;
                     client.Dispose();
+                    auth.ForgetSecrets();
                 },
                 CancellationToken.None,
                 TaskContinuationOptions.ExecuteSynchronously,
@@ -2330,6 +2344,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         }
         catch (Exception ex)
         {
+            auth.ForgetSecrets();
             (kerberos as IDisposable)?.Dispose();
             string message = loginCancelled
                 ? "login cancelled"
@@ -2358,6 +2373,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
 
         // The context's only use was authentication.
         (kerberos as IDisposable)?.Dispose();
+        auth.ForgetSecrets();
 
         return (client, connectionInfo, keyFiles, passphraseUsed, lastPassword);
 

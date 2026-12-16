@@ -1361,6 +1361,39 @@ public sealed partial class LiveTests
         }
     }
 
+    [TestMethod]
+    public async Task Login_secrets_leave_the_requests_once_the_login_has_finished()
+    {
+        using var proxy = new HttpConnectProxy("proxyuser", "proxy-secret");
+        Assert.IsTrue(ProxySetting.TryParse($"http://proxyuser@127.0.0.1:{proxy.Port}", out ProxySetting? setting, out string error), error);
+        AuthRequest jumpAuth = KeyAuth("client_ed25519_enc", Passphrase);
+        AuthRequest auth = PasswordAuth();
+        auth.ProxyPassword = "proxy-secret";
+        var session = new Session();
+        await using (session)
+        {
+            await session.ConnectAsync(
+                $"{PasswordUser}@{TestHost}:{ModernPort}", auth, 120, 40, NewKnownHostsPath(), _ => true,
+                options: new ConnectOptions { Proxy = setting, Jump = new JumpHost("jump", $"{PasswordUser}@{TestHost}:{ModernPort}", jumpAuth) });
+
+            Assert.IsNull(auth.Password, "the target's password");
+            Assert.IsNull(auth.ProxyPassword, "the proxy password");
+            Assert.IsNull(jumpAuth.Passphrase, "the jump key's passphrase");
+            Assert.AreEqual(Password, session.PasswordUsed?.Reveal(), "Duplicate and reconnect still have the password, encrypted");
+            Assert.AreEqual(Passphrase, session.JumpPassphraseUsed?.Reveal(), "and the jump key's passphrase");
+        }
+
+        // Asserted before DisposeAsync, which forgets every request's secrets anyway.
+        AuthRequest refused = PasswordAuth("not-the-password");
+        var refusing = new Session();
+        await using (refusing)
+        {
+            _ = await Assert.ThrowsExactlyAsync<SshConnectException>(
+                () => refusing.ConnectAsync($"{PasswordUser}@{TestHost}:{ModernPort}", refused, 120, 40, NewKnownHostsPath(), _ => true));
+            Assert.IsNull(refused.Password, "a refused login keeps no plain password either");
+        }
+    }
+
     // Jump hosts (PLAN.md 3.9): 2222 (key) carries the way to 2223
     // (keyboard-interactive password), each with its own host-key check.
 
