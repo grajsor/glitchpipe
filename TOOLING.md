@@ -998,21 +998,27 @@ method and explanation are in
 [documentation/BENCHMARKS.md](documentation/BENCHMARKS.md).
 
 **The README's pictures.** The hero (`hero.png`) is taken straight on the build
-VM, no test: `tools/readme-shot/` has the made-up IRC client (`irc-demo.py`,
+machine, no test: `tools/readme-shot/` has the made-up IRC client (`irc-demo.py`,
 every name invented), its tmux look, five coloured sessions whose login
-commands start a log loop, a bell and the client, and `shot.ps1`, which starts
-the exe and saves its window. Copy `irc-demo.py` and `tmux-demo.conf` to
-`sshtest`'s home on the fixture, the folder to `C:\Users\test\shot` on the VM,
-and run `shot.ps1` there as a scheduled task with `/it` (the desktop session).
+commands start a log loop, a bell and the client, and `shot.ps1`, which trusts
+the test server's host key, starts the exe and saves its window (in pixels, at
+any display scale). Copy `irc-demo.py` and `tmux-demo.conf` byte for byte (a
+PowerShell `Set-Content -NoNewline` joins their lines) to `sshtest`'s home on
+the fixture, the folder to `%USERPROFILE%\shot` on the build machine, and run
+`shot.ps1` there as an Interactive scheduled task (the desktop session).
 The others: `Screenshots.Readme_screenshots` (`TestCategory=Screenshots`)
 starts the exe with made-up saved sessions, three of them connecting to the
-fixture at startup, and takes `send-to-all.png`, `drawer.png`,
-`settings.png`, `dialog.png`, `forwards.png` and `files.png` (and a `hero.png`
-the README no longer uses). On the build VM,
-`.\ci\focus.ps1 -Ref <branch> -Filter "FullyQualifiedName~Readme_screenshots" -Catalogue`
-returns them in `artifacts\focus-<id>\catalogue\` (with the screen catalogue);
-copy the ones the README uses to `documentation/images/`. On a machine with the
-fixture, `SSH_SCREENSHOTS=1` writes them straight there. The banner
+fixture at startup, and takes `send-to-all.png`, `drawer.png`, `settings.png`
+(Terminal, at keyword highlighting), `dialog.png`, `forwards.png`, `files.png`,
+`highlight.png` (a made-up log in four colours), `local.png` (a PowerShell tab)
+and `update.png` (a second start that says it is an older release, so it is
+offered the real latest one; it needs `scm.safehex.se`), plus a `hero.png` the
+README does not use. Its window is 1280×760 at 100% and the same layout at any
+scale. On the build machine, the `focus` workflow with the filter
+`FullyQualifiedName~Readme_screenshots` and `catalogue` on returns them in the
+artifact's `catalogue\` (with the screen catalogue); copy the ones the README
+uses to `documentation/images/`. On a machine with the fixture,
+`SSH_SCREENSHOTS=1` writes them straight there. The banner
 (`banner.svg`: About's mark and the name in Cascadia Mono Bold as outlines) is
 drawn by hand. The speed chart (`speed.svg`) is drawn by
 `python documentation/speed-chart.py '<rows>' documentation/images/speed.svg`
