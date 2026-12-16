@@ -304,7 +304,8 @@ public static class UpdateCheck
 
     /// <summary>
     /// Deletes the <c>Ssh.App-*.exe</c> and <c>Ssh.App-*.exe.part</c> files in
-    /// <paramref name="folder"/> except <paramref name="keep"/>'s; never throws
+    /// <paramref name="folder"/> except <paramref name="keep"/>'s and its <c>.part</c>
+    /// (another build may be between closing that part and verifying it); never throws
     /// (a missing folder or a file in use is left for the next check).
     /// </summary>
     internal static void PruneUpdates(string folder, string? keep)
@@ -317,7 +318,8 @@ public static class UpdateCheck
                 string name = Path.GetFileName(file);
                 if (!name.StartsWith("Ssh.App-", StringComparison.OrdinalIgnoreCase) ||
                     !(name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".exe.part", StringComparison.OrdinalIgnoreCase)) ||
-                    string.Equals(name, kept, StringComparison.OrdinalIgnoreCase))
+                    string.Equals(name, kept, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(name, kept + ".part", StringComparison.OrdinalIgnoreCase))
                 {
                     continue;
                 }

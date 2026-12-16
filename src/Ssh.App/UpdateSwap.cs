@@ -36,7 +36,6 @@ public static class UpdateSwap
             or Win32Exception
             or NotSupportedException)
         {
-            TryDelete(currentExe);
             PutBack(currentExe + ".old", currentExe);
             throw;
         }

@@ -95,6 +95,7 @@ public sealed class SingleInstanceTests
             Assert.IsTrue(second.IsFirst, "it owns the lock now");
             using var third = new SingleInstance(name);
             Assert.IsFalse(third.IsFirst, "a later start is not first: the second copy holds the lock");
+            Assert.IsFalse(third.WaitToBeFirst(TimeSpan.FromMilliseconds(100)), "the lock is held: a later start cannot take it");
         }
         finally
         {

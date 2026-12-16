@@ -86,6 +86,7 @@ public sealed class UpdateTests
         Assert.IsNull(same.Tag, "the same release is not offered");
         Assert.AreEqual("up to date", same.Reason, "the same release is up to date");
         Assert.AreEqual(NotOfferedKind.UpToDate, same.Kind, "the same release's kind");
+        Assert.AreEqual("261299.1", same.Latest, "up to date names the latest release, whose download is kept");
 
         UpdateOffer older = UpdateCheck.Choose(Latest("261299.1", withSignature: true), "261299.2");
         Assert.IsNull(older.Tag, "an older release is not offered");
@@ -203,11 +204,12 @@ public sealed class UpdateTests
         try
         {
             string ready = Path.Combine(folder, "Ssh.App-261299.1.exe");
+            string readyPart = ready + ".part";
             string older = Path.Combine(folder, "Ssh.App-261200.1.exe");
             string part = Path.Combine(folder, "Ssh.App-261201.1.exe.part");
             string inUse = Path.Combine(folder, "Ssh.App-261202.1.exe");
             string other = Path.Combine(folder, "notes.txt");
-            foreach (string file in new[] { ready, older, part, inUse, other })
+            foreach (string file in new[] { ready, readyPart, older, part, inUse, other })
             {
                 File.WriteAllText(file, "x");
             }
@@ -225,6 +227,7 @@ public sealed class UpdateTests
 
             UpdateCheck.PruneUpdates(folder, keep: ready);
             Assert.IsTrue(File.Exists(ready), "up to date: the latest release's download stays (another build in another folder may be about to install it)");
+            Assert.IsTrue(File.Exists(readyPart), "up to date: the latest release's .part stays (another build may be between closing it and verifying it)");
             Assert.IsFalse(File.Exists(inUse), "a file no longer in use goes at the next check");
             UpdateCheck.PruneUpdates(Path.Combine(folder, "missing"), keep: null);
         }

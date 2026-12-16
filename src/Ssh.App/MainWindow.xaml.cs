@@ -66,6 +66,9 @@ public partial class MainWindow : Window, ITabDragSink
     private readonly QuestionLine _questions = new();
     private Question? _shownQuestion;
     private bool _closeConfirmed;
+
+    /// <summary>Restart Now's swap is running: a close waits for it (the process must not exit mid-swap).</summary>
+    private bool _updating;
     private bool _sendToAll;
     private LastTabsFile? _reopenAfterCrash;
     private bool _tabsRecordable;
@@ -4612,6 +4615,7 @@ public partial class MainWindow : Window, ITabDragSink
         }
 
         UpdateRestartButton.IsEnabled = false;
+        _updating = true;
         try
         {
             RecordTabs();
@@ -4631,6 +4635,7 @@ public partial class MainWindow : Window, ITabDragSink
         }
         finally
         {
+            _updating = false;
             UpdateRestartButton.IsEnabled = true;
         }
 
@@ -5657,6 +5662,12 @@ public partial class MainWindow : Window, ITabDragSink
 
     private void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
+        if (_updating)
+        {
+            e.Cancel = true;
+            return;
+        }
+
         CloseDrawer();
         if (_settingsDialog is { } settings)
         {
