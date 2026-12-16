@@ -1687,8 +1687,10 @@ stops at 16 levels, and skips files over 1 MiB with one
   become the app's own lines (`L 127.0.0.1:8080:web:80`, `R …`, `D …`; every
   occurrence counts; a Unix socket or bad port is noted
   `forward not imported: <line>`); `ServerAliveInterval` (clamped to the
-  setting's maximum), `Compression`, `SetEnv` (every occurrence),
-  `ForwardAgent`, and `ForwardX11` → `localhost:0` with its note.
+  setting's maximum; `0` is keepalive off), `Compression`, `SetEnv` (every
+  occurrence), `ForwardAgent`, and `ForwardX11` → `localhost:0` with its note;
+  `Compression`, `ForwardAgent` and `ForwardX11` count as on for `yes`, `true`,
+  `on` or `1`, case ignored.
 - **Not read:** `Match` blocks are skipped and reported once, so `Match exec`
   never runs. `ProxyJump` with one plain alias becomes the session's jump
   host (`goes through jump host bastion`); chains and `user@host:port` forms

@@ -324,8 +324,7 @@ public static class SshConfig
 
         int? keepAlive = null;
         if (values.TryGetValue("serveraliveinterval", out string? keepAliveText) &&
-            int.TryParse(keepAliveText, NumberStyles.None, CultureInfo.InvariantCulture, out int seconds) &&
-            seconds > 0)
+            int.TryParse(keepAliveText, NumberStyles.None, CultureInfo.InvariantCulture, out int seconds))
         {
             keepAlive = Math.Min(seconds, AppSettings.MaxKeepAlive);
         }
@@ -351,7 +350,7 @@ public static class SshConfig
     }
 
     private static bool IsYes(string? value) =>
-        value is not null && value.Trim() is "yes" or "true" or "on" or "1";
+        value?.Trim().ToUpperInvariant() is "YES" or "TRUE" or "ON" or "1";
 
     private static void ImportForward(string keyword, string value, List<string> forwards, List<string> notes)
     {
