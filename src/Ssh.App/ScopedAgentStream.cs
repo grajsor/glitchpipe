@@ -10,7 +10,8 @@ namespace Ssh.App;
 /// in with. Frames are untrusted: a bad length, a truncated or unknown frame,
 /// or a request for another key gets a failure, never a forwarded request.
 /// <see cref="EveryKey"/> is the "every key" channel while each signature is
-/// asked about: every request goes to the agent unchanged, except a signature
+/// asked about: every request goes to the agent unchanged, except a sign
+/// request this stream refuses (an RSA sign without SHA-2, a malformed one) or
 /// the user refuses.
 /// </summary>
 public sealed class ScopedAgentStream : Stream
@@ -285,10 +286,7 @@ public sealed class ScopedAgentStream : Stream
         {
             // Every request counts, including one this stream refuses (PLAN.md 3.10).
             _signRequested?.Invoke();
-            if (_ask is not null && !_ask(new SignQuestion(KeyBlob(body))))
-            {
-                return [AgentFailure];
-            }
+            return Sign(body);
         }
 
         if (_everyKey)
@@ -302,19 +300,7 @@ public sealed class ScopedAgentStream : Stream
             return Identities();
         }
 
-        if (body.Length > 1 && body[0] == 13)
-        {
-            return Sign(body);
-        }
-
         return [5];
-    }
-
-    /// <summary>The sign request's key blob (a length-prefixed string after the type).</summary>
-    private static byte[] KeyBlob(byte[] body)
-    {
-        int position = 1;
-        return TryReadString(body, ref position, out byte[]? blob) ? blob : [];
     }
 
     private byte[] Identities()
@@ -369,7 +355,7 @@ public sealed class ScopedAgentStream : Stream
             return [AgentFailure];
         }
 
-        if (!_allowed.Any(allowed => allowed.AsSpan().SequenceEqual(blob)))
+        if (!_everyKey && !_allowed.Any(allowed => allowed.AsSpan().SequenceEqual(blob)))
         {
             return [AgentFailure];
         }
@@ -380,6 +366,12 @@ public sealed class ScopedAgentStream : Stream
         uint flags = BinaryPrimitives.ReadUInt32BigEndian(body.AsSpan(position, 4));
         bool rsa = IsRsa(blob);
         if (rsa && (flags & (AgentRsaSha2_256 | AgentRsaSha2_512)) == 0)
+        {
+            return [AgentFailure];
+        }
+
+        // Asked only about a request the channel would sign (D5).
+        if (_ask is not null && !_ask(new SignQuestion(blob)))
         {
             return [AgentFailure];
         }

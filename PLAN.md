@@ -821,7 +821,11 @@ agent.
   every request through its own connection to the agent, as the scoped mode
   does, and with the setting off it stays a plain pass-through. The question is
   resolved against the newest live tab at each signature; with no live tab left,
-  the sign is denied (2026-12-11).
+  the sign is denied (2026-12-11). A sign request the channel would refuse
+  anyway — another key in the scoped mode, an RSA sign without the SHA-2 flags,
+  a malformed one — is refused without asking; in the "every key" mode with the
+  question on, an RSA key signs only with `rsa-sha2-256`/`rsa-sha2-512`, as in
+  the scoped mode (2026-12-16).
 - `forwardAgent` and `forwardAllAgentKeys` in `sessions.json`; per session.
   The second is written only when true, so an old file loads scoped and
   round-trips unchanged. Imports map a source's forwarding to the session
