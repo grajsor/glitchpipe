@@ -5819,6 +5819,9 @@ public sealed partial class AcceptanceTests
         string hoverTrace = Path.Combine(_directory, "hover.txt");
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("a", "sshtest", "key", Out("client_ed25519")));
+        // Smaller than a 1280 x 752 desktop, so the window moves off the real
+        // pointer and still shows its bottom row, which the test hovers (focus 705).
+        WindowPlacement.Save(new WindowPlacement(40, 40, 1000, 600, false), Path.Combine(_directory, "window.json"));
         await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_HOVER_TRACE"] = hoverTrace });
         app.MoveOffRealPointer();
         await app.OpenSavedAsync("a");
@@ -5844,10 +5847,20 @@ public sealed partial class AcceptanceTests
 
         (double ux, double uy) = page.CellCenter("https://example.com/x", 6);
         await page.MouseAsync(Term.WmMouseMove, ux, uy, 0);
-        await AppDriver.WaitAsync(
-            () => AllCellsDiffer(urlBeforeCells, Shot(page, "https://example.com/x"), urlCells),
-            Short,
-            "the whole link is underlined");
+        try
+        {
+            await AppDriver.WaitAsync(
+                () => AllCellsDiffer(urlBeforeCells, Shot(page, "https://example.com/x"), urlCells),
+                Short,
+                "the whole link is underlined");
+        }
+        catch (TimeoutException timeout)
+        {
+            // What the test saw, for the next time (nightly 703).
+            TerminalPixels seen = Shot(page, "https://example.com/x");
+            string changed = string.Join(",", urlCells.Where(column => !CellPixels(seen, column).SequenceEqual(urlBeforeCells[column])));
+            throw new TimeoutException(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{timeout.Message}; mouse at ({ux:F1}, {uy:F1}); changed cells: [{changed}]; hover trace: {LastTraceLine(hoverTrace)}; {app.RealPointerReport()}; {seen.Geometry}; screen: {AppDriver.ScreenShot("underline")}; capture: {seen.SaveForFailure("underline")}"), timeout);
+        }
         TerminalPixels urlHovered = Shot(page, "https://example.com/x");
         Assert.IsTrue(
             CellPixels(urlHovered, 22).SequenceEqual(CellPixels(urlBefore, 22)),
@@ -5895,11 +5908,27 @@ public sealed partial class AcceptanceTests
         (double lx, double ly) = page.VisibleCellCenter("https://example.com/x", 6);
         string[][] urlLineCells = CellsOf(urlLine, urlCells);
 
-        await page.MouseAsync(Term.WmMouseMove, lx, ly, 0);
-        await AppDriver.WaitAsync(
-            () => AllCellsDiffer(urlLineCells, page.CaptureVisible("https://example.com/x"), urlCells),
-            Short,
-            "the whole link is underlined");
+        // Hover the bottom row's link and wait for its underline; a timeout says
+        // what the test saw (nightly 703: one of these steps failed unexplained).
+        async Task UnderlinedAsync(string what)
+        {
+            await page.MouseAsync(Term.WmMouseMove, lx, ly, 0);
+            try
+            {
+                await AppDriver.WaitAsync(
+                    () => AllCellsDiffer(urlLineCells, page.CaptureVisible("https://example.com/x"), urlCells),
+                    Short,
+                    what);
+            }
+            catch (TimeoutException timeout)
+            {
+                TerminalPixels seen = page.CaptureVisible("https://example.com/x");
+                string changed = string.Join(",", urlCells.Where(column => !CellPixels(seen, column).SequenceEqual(urlLineCells[column])));
+                throw new TimeoutException(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{timeout.Message}; mouse at ({lx:F1}, {ly:F1}); changed cells: [{changed}]; hover trace: {TraceTail(hoverTrace, 5).Replace("\n", " | ", StringComparison.Ordinal)}; {app.RealPointerReport()}; {seen.Geometry}; screen: {AppDriver.ScreenShot("underline")}; capture: {seen.SaveForFailure("underline")}"), timeout);
+            }
+        }
+
+        await UnderlinedAsync("the whole link is underlined on the bottom row");
 
         await page.KeyAsync(0x11, 0x1D);
         await AppDriver.PauseAsync(500); // negative window: Ctrl is a modifier and must keep the underline
@@ -5922,11 +5951,7 @@ public sealed partial class AcceptanceTests
                 "; hover trace: " + TraceTail(hoverTrace, 5).Replace("\n", " | ", StringComparison.Ordinal));
         }
 
-        await page.MouseAsync(Term.WmMouseMove, lx, ly, 0);
-        await AppDriver.WaitAsync(
-            () => AllCellsDiffer(urlLineCells, page.CaptureVisible("https://example.com/x"), urlCells),
-            Short,
-            "the whole link is underlined");
+        await UnderlinedAsync("the whole link is underlined again after leaving");
         await page.KeyAsync(0x58, 0x2D);
         await AppDriver.WaitAsync(
             () => AllCellsMatch(urlLineCells, page.CaptureVisible("https://example.com/x"), urlCells),
@@ -5934,11 +5959,7 @@ public sealed partial class AcceptanceTests
             "a key takes the underline away");
         await page.CtrlAsync('u');
 
-        await page.MouseAsync(Term.WmMouseMove, lx, ly, 0);
-        await AppDriver.WaitAsync(
-            () => AllCellsDiffer(urlLineCells, page.CaptureVisible("https://example.com/x"), urlCells),
-            Short,
-            "the whole link is underlined");
+        await UnderlinedAsync("the whole link is underlined again after a key");
         await page.WheelAsync(up: true, ctrl: false);
         await AppDriver.WaitAsync(
             () => !page.VisibleText().Contains("see https", StringComparison.Ordinal),
@@ -8431,8 +8452,9 @@ public sealed partial class AcceptanceTests
         Assert.IsTrue(lastLog.EndsWith(lastLine + "\n", StringComparison.Ordinal), "the stop line and its newline end the file");
         Assert.IsTrue(lastLog.Split('\n').Any(line => line.TrimEnd() == "bye-9"), "the output just before logoff is in the file");
         string windowPath = Path.Combine(_directory, "window.json");
-        Assert.IsTrue(File.Exists(windowPath), "logoff saved the window");
-        Assert.IsTrue(File.GetLastWriteTime(windowPath) >= began, "logoff saved the window");
+        string saveTrace = string.Join(" | ", (File.Exists(app.KeyTracePath) ? File.ReadAllLines(app.KeyTracePath) : []).Where(line => line.Contains(" window-save", StringComparison.Ordinal)));
+        Assert.IsTrue(File.Exists(windowPath), $"logoff saved the window (trace: {saveTrace})");
+        Assert.IsTrue(File.GetLastWriteTime(windowPath) >= began, $"logoff saved the window: written {File.GetLastWriteTime(windowPath):HH:mm:ss.fff}, logoff {began:HH:mm:ss.fff} (trace: {saveTrace})");
 
         // The app keeps the file open with write access; a reader must share it.
         static string ReadLog(string path)

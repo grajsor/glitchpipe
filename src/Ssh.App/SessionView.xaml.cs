@@ -7181,8 +7181,42 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         int height = Math.Max(client.Bottom - client.Top, 1);
         int columns = (int)Math.Max(_columns, 1);
         int rows = (int)Math.Max(_rows, 1);
+        if (CellPixels(width, height) is { } cell)
+        {
+            // The renderer's own cell (PLAN.md, Links): the strip under the
+            // last row holds no whole cell and is not spread over the rows.
+            return (Math.Clamp(point.X / cell.Width, 0, columns - 1), Math.Clamp(point.Y / cell.Height, 0, rows - 1));
+        }
+
         return (Math.Clamp(point.X * columns / width, 0, columns - 1), Math.Clamp(point.Y * rows / height, 0, rows - 1));
     }
+
+    /// <summary>
+    /// The renderer's cell in pixels, asked again only when the terminal's
+    /// pixel size or its rows and columns change (a font, zoom or DPI change
+    /// changes those); null when the control cannot say.
+    /// </summary>
+    private (int Width, int Height)? CellPixels(int width, int height)
+    {
+        var key = (width, height, _columns, _rows);
+        if (_cellPixelsKey != key && _terminal is not null)
+        {
+            _cellPixelsKey = key;
+            try
+            {
+                _cellPixels = TerminalNative.CellSize(_terminal) is { Width: > 0, Height: > 0 } size ? size : null;
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or EntryPointNotFoundException or DllNotFoundException)
+            {
+                _cellPixels = null;
+            }
+        }
+
+        return _cellPixels;
+    }
+
+    private (int Width, int Height)? _cellPixels;
+    private (int, int, uint, uint) _cellPixelsKey;
 
     /// <summary>
     /// Whether the real pointer is over the terminal. A move posted by a test

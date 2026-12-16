@@ -2140,6 +2140,11 @@ the defaults; a bad one, as above.
   scroll, the other screen), so moving the pointer over a still screen costs
   nothing. A refused open says
   `cannot open the link` in the status line, `Bad`.
+  The cell under the pointer (for links, clicks and mouse reports) is the
+  pointer's position divided by the renderer's own cell size in pixels, which
+  the control's `TerminalCalculateResize` gives; the strip under the last row
+  and right of the last column that holds no whole cell is not spread over the
+  cells (2026-12-16: at 150% a pointer on row 30 read as row 29).
 - **Zoom:** `Ctrl` with plus or minus (numpad or main row) or `Ctrl`+wheel
   makes the font a point bigger or smaller, within 6–36; `Ctrl+0` goes back
   to the tab's size. As in Windows Terminal: per tab, never saved, kept over
