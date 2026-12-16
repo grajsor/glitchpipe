@@ -5824,10 +5824,12 @@ public sealed partial class AcceptanceTests
         await app.OpenSavedAsync("a");
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
         Term page = await app.ActiveTerminalAsync();
-        // The lines are built from pieces: the typed command line must not hold
-        // the text the pictures find, or they can measure the echo instead (gate 694).
+        // The lines are built from pieces, so only the output holds the text the
+        // pictures find, and printed after a clear, on the top rows: at 150% the
+        // rows UI Automation reports drift from the painted ones further down the
+        // screen, and the picture caught only the tops of the letters (gate 694).
         await page.RunAsync(
-            "printf 'see https://example.com/%s now\\n' x; " +
+            "clear; printf 'see https://example.com/%s now\\n' x; " +
             "printf '\\e]8;;https://osc.example/y\\e\\\\%s here\\e]8;;\\e\\\\ plain\\n' click");
         await page.WaitForAsync("click here plain");
 
