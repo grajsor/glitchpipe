@@ -1454,7 +1454,9 @@ drawer closes, when the filter changes, and at any other change to the
 sessions; the deleted session's saved password is removed then, not at the
 delete, and `window.json` remembers the pending removal as `ForgetAtStart` so
 a crash in between is cleaned up at the next start. If the file changed since
-the delete, Undo says `saved sessions changed · nothing to undo`.
+the delete, Undo says `saved sessions changed · nothing to undo`. When Undo cannot write the
+file it says `saved sessions could not be written · <reason>`; either way the
+session stays deleted and its saved password is removed.
 
 It closes with the corner's button, Escape, a click outside it (the window, the
 terminal or the remote desktop: a real click there closes it whichever thread

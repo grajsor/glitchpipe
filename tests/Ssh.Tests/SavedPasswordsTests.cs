@@ -1,3 +1,4 @@
+using System.IO;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Ssh.App;
 
@@ -6,6 +7,23 @@ namespace Ssh.Tests;
 [TestClass]
 public sealed class SavedPasswordsTests
 {
+    [TestMethod]
+    public void A_failed_undo_forgets_the_deleted_sessions_password()
+    {
+        int forgot = 0;
+        Assert.IsNull(SessionDrawer.RestoreOrForget(() => { }, () => forgot++));
+        Assert.AreEqual(0, forgot, "a restore that worked keeps the password");
+        Assert.AreEqual<(string, string)?>(("saved sessions changed · nothing to undo", "Warn"),
+            SessionDrawer.RestoreOrForget(() => throw new InvalidOperationException("changed"), () => forgot++));
+        Assert.AreEqual(1, forgot);
+        Assert.AreEqual<(string, string)?>(("saved sessions could not be written · disk full", "Bad"),
+            SessionDrawer.RestoreOrForget(() => throw new IOException("disk full"), () => forgot++));
+        Assert.AreEqual(2, forgot, "a write failure leaves the session deleted, so its password goes too");
+        Assert.AreEqual<(string, string)?>(("saved sessions could not be written · denied", "Bad"),
+            SessionDrawer.RestoreOrForget(() => throw new UnauthorizedAccessException("denied"), () => forgot++));
+        Assert.AreEqual(3, forgot);
+    }
+
     [TestMethod]
     public void A_password_round_trips_through_credential_manager_and_is_forgotten()
     {
