@@ -1168,7 +1168,10 @@ full screen (above).
   `<tab>: the certificate of host:port through jump changed · stored …, now …
   · replace the stored certificate?` (`Replace`), and Cancel ends the tab
   `disconnected · certificate not trusted` or `disconnected · certificate
-  changed · not connecting`. Trust and Replace save the pin, and only then
+  changed · not connecting`. A pin file that exists but cannot be read asks
+  nothing: the tab ends `failed` with `rdp_known_hosts could not be read: …`,
+  as an unreadable `known_hosts` refuses an SSH connect. Trust and Replace
+  save the pin, and only then
   does the control connect with `AuthenticationLevel` 0, so Windows shows no
   warning. A certificate the app could not read leaves today's level 2 and
   `certificate not verified`. The control's own reconnects (an

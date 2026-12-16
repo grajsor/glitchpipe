@@ -34,16 +34,14 @@ public sealed class RdpPins(string path)
                 "ssh",
                 "rdp_known_hosts");
 
-    /// <summary>The pin for this target seen through this jump host, or null.</summary>
+    /// <summary>
+    /// The pin for this target seen through this jump host, or null; throws when
+    /// the file exists but cannot be read (D4: an unreadable file is never a first connection).
+    /// </summary>
     public RdpServerCertificate? Find(string host, int port, string jumpHost, int jumpPort)
     {
         ArgumentException.ThrowIfNullOrEmpty(host);
         ArgumentException.ThrowIfNullOrEmpty(jumpHost);
-        if (!File.Exists(path))
-        {
-            return null;
-        }
-
         try
         {
             foreach (string line in File.ReadLines(path))
@@ -54,11 +52,8 @@ public sealed class RdpPins(string path)
                 }
             }
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
-            // Another window replacing the file, a scanner's lock, an ACL: no
-            // pin is a first connection, never an exception out of a connect
-            // (vetting A-8).
             return null;
         }
 
