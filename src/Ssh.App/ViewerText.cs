@@ -102,6 +102,19 @@ public static class ViewerText
 
     public static string Decode(ReadOnlySpan<byte> bytes, ViewerEncoding encoding)
     {
+        int skip = encoding switch
+        {
+            ViewerEncoding.Utf16Le when HasPrefix(bytes, 0xFF, 0xFE) => 2,
+            ViewerEncoding.Utf16Be when HasPrefix(bytes, 0xFE, 0xFF) => 2,
+            ViewerEncoding.Utf8 when HasPrefix(bytes, 0xEF, 0xBB, 0xBF) => 3,
+            _ => 0,
+        };
+        return DecodeUnits(bytes[skip..], encoding);
+    }
+
+    /// <summary>The text as it is, a BOM included: U+FEFF past the file's start is a character.</summary>
+    private static string DecodeUnits(ReadOnlySpan<byte> bytes, ViewerEncoding encoding)
+    {
         switch (encoding)
         {
             case ViewerEncoding.Cp437:
@@ -117,16 +130,54 @@ public static class ViewerText
             case ViewerEncoding.Windows1252:
                 return Windows1252.GetString(bytes);
             case ViewerEncoding.Utf16Le:
-                ReadOnlySpan<byte> le = HasPrefix(bytes, 0xFF, 0xFE) ? bytes[2..] : bytes;
-                return Encoding.Unicode.GetString(le);
+                return Encoding.Unicode.GetString(bytes);
             case ViewerEncoding.Utf16Be:
-                ReadOnlySpan<byte> be = HasPrefix(bytes, 0xFE, 0xFF) ? bytes[2..] : bytes;
-                return Encoding.BigEndianUnicode.GetString(be);
+                return Encoding.BigEndianUnicode.GetString(bytes);
             default:
-                ReadOnlySpan<byte> utf8 = HasPrefix(bytes, 0xEF, 0xBB, 0xBF) ? bytes[3..] : bytes;
-                return Utf8.GetString(utf8);
+                return Utf8.GetString(bytes);
         }
     }
+
+    /// <summary>
+    /// How many bytes at the head of a window that starts at file offset
+    /// <paramref name="start"/> belong to a line that began before it, read in
+    /// whole units (UTF-16 from an even file offset). No line end: only the
+    /// alignment, and the whole window is the line.
+    /// </summary>
+    public static int PartialLineLength(ReadOnlySpan<byte> window, long start, ViewerEncoding encoding)
+    {
+        if (start == 0)
+        {
+            return 0;
+        }
+
+        bool wide = encoding is ViewerEncoding.Utf16Le or ViewerEncoding.Utf16Be;
+        int unit = wide ? 2 : 1;
+        int align = wide ? (int)(start & 1) : 0;
+        for (int at = align; at + unit <= window.Length; at += unit)
+        {
+            int code = UnitAt(window, at, encoding);
+            if (code is '\r' or '\n')
+            {
+                int end = at + unit;
+                if (code == '\r' && end + unit <= window.Length && UnitAt(window, end, encoding) == '\n')
+                {
+                    end += unit;
+                }
+
+                return end;
+            }
+        }
+
+        return align;
+    }
+
+    private static int UnitAt(ReadOnlySpan<byte> bytes, int at, ViewerEncoding encoding) => encoding switch
+    {
+        ViewerEncoding.Utf16Le => bytes[at] | (bytes[at + 1] << 8),
+        ViewerEncoding.Utf16Be => (bytes[at] << 8) | bytes[at + 1],
+        _ => bytes[at],
+    };
 
     public static IReadOnlyList<ViewerLine> Lines(
         ReadOnlySpan<byte> bytes,
@@ -135,7 +186,8 @@ public static class ViewerText
         int wrapColumns,
         bool atEnd)
     {
-        int skip = encoding switch
+        // The BOM is the file's only at its start.
+        int skip = offset != 0 ? 0 : encoding switch
         {
             ViewerEncoding.Utf8 when HasPrefix(bytes, 0xEF, 0xBB, 0xBF) => 3,
             ViewerEncoding.Utf16Le when HasPrefix(bytes, 0xFF, 0xFE) => 2,
@@ -150,15 +202,13 @@ public static class ViewerText
         }
         else
         {
-            text = Decode(bytes, encoding);
+            text = DecodeUnits(bytes[skip..], encoding);
             byteAt = new int[text.Length + 1];
             byteAt[0] = skip;
+            int unit = encoding is ViewerEncoding.Utf16Le or ViewerEncoding.Utf16Be ? 2 : 1;
             for (int i = 0; i < text.Length; i++)
             {
-                int size = encoding == ViewerEncoding.Utf16Le || encoding == ViewerEncoding.Utf16Be
-                    ? char.IsHighSurrogate(text[i]) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]) ? 4 : 2
-                    : 1;
-                byteAt[i + 1] = byteAt[i] + size;
+                byteAt[i + 1] = Math.Min(byteAt[i] + unit, bytes.Length);
             }
         }
 
@@ -206,10 +256,20 @@ public static class ViewerText
                 added = 1;
             }
 
-            i++;
+            // A surrogate pair is one character: a row never ends between its units.
+            int units = char.IsHighSurrogate(character) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]) ? 2 : 1;
+            i += units;
             for (int at = 0; at < added; at++)
             {
-                lineText.Append(tab ? ' ' : character);
+                if (tab)
+                {
+                    lineText.Append(' ');
+                }
+                else
+                {
+                    lineText.Append(text, i - units, units);
+                }
+
                 columns++;
                 if ((wrapColumns > 0 && columns >= wrapColumns) || lineText.Length >= MaxLine)
                 {

@@ -127,4 +127,45 @@ public sealed class ViewerTextTests
         Assert.AreEqual("", cpLines[0].Text);
         Assert.AreEqual(new string(' ', 8) + "→", cpLines[1].Text);
     }
+
+    [TestMethod]
+    public void Utf16_and_astral_lines_keep_their_byte_offsets()
+    {
+        IReadOnlyList<ViewerLine> le = ViewerText.Lines(Encoding.Unicode.GetBytes("a😀b\nc"), 0, ViewerEncoding.Utf16Le, 0, atEnd: true);
+        Assert.AreEqual("a😀b|c", string.Join('|', le.Select(line => line.Text)));
+        Assert.AreEqual("0|10", string.Join('|', le.Select(line => line.Offset)), "two bytes per UTF-16 unit: a, the emoji's pair, b, LF");
+        Assert.AreEqual("10|2", string.Join('|', le.Select(line => line.Bytes)));
+
+        IReadOnlyList<ViewerLine> wrapped = ViewerText.Lines(Encoding.Unicode.GetBytes("a😀b😀c\n"), 0, ViewerEncoding.Utf16Le, 2, atEnd: true);
+        Assert.AreEqual("a😀|b😀|c", string.Join('|', wrapped.Select(line => line.Text)), "a wrap never splits a surrogate pair");
+        Assert.AreEqual("0|6|12", string.Join('|', wrapped.Select(line => line.Offset)));
+
+        IReadOnlyList<ViewerLine> utf8 = ViewerText.Lines(Encoding.UTF8.GetBytes("a😀b"), 0, ViewerEncoding.Utf8, 1, atEnd: true);
+        Assert.AreEqual("a|😀|b", string.Join('|', utf8.Select(line => line.Text)), "nor in UTF-8");
+        Assert.AreEqual("0|1|5", string.Join('|', utf8.Select(line => line.Offset)));
+
+        byte[] bomLe = [0xFF, 0xFE, .. Encoding.Unicode.GetBytes("a\n")];
+        Assert.AreEqual("a", ViewerText.Lines(bomLe, 0, ViewerEncoding.Utf16Le, 0, atEnd: true)[0].Text, "the file's own BOM is not text");
+        ViewerLine inside = ViewerText.Lines(bomLe, 4096, ViewerEncoding.Utf16Le, 0, atEnd: true)[0];
+        Assert.AreEqual("\uFEFFa", inside.Text, "U+FEFF inside the file is a character");
+        Assert.AreEqual(4096L, inside.Offset);
+        byte[] bomUtf8 = [0xEF, 0xBB, 0xBF, .. "a\n"u8];
+        Assert.AreEqual("\uFEFFa", ViewerText.Lines(bomUtf8, 100, ViewerEncoding.Utf8, 0, atEnd: true)[0].Text, "the same in UTF-8");
+
+        ViewerLine odd = ViewerText.Lines([.. Encoding.Unicode.GetBytes("ab"), 0x41], 0, ViewerEncoding.Utf16Le, 0, atEnd: true).Single();
+        Assert.AreEqual("ab\uFFFD", odd.Text, "a stray last byte shows as one replacement character");
+        Assert.AreEqual(5, odd.Bytes, "and no row claims bytes past the end");
+    }
+
+    [TestMethod]
+    public void A_window_skips_its_partial_line_in_whole_units()
+    {
+        Assert.AreEqual(0, ViewerText.PartialLineLength("ab\ncd"u8, 0, ViewerEncoding.Utf8), "a window at the file's start skips nothing");
+        Assert.AreEqual(4, ViewerText.PartialLineLength("ab\r\ncd"u8, 7, ViewerEncoding.Utf8), "CR LF is one line end");
+        Assert.AreEqual(0, ViewerText.PartialLineLength("abc"u8, 7, ViewerEncoding.Utf8), "no line end: the window is the line");
+        Assert.AreEqual(6, ViewerText.PartialLineLength(Encoding.Unicode.GetBytes("\u010Ax\ny"), 1000, ViewerEncoding.Utf16Le), "U+010A's 0x0A byte is not a line end");
+        Assert.AreEqual(8, ViewerText.PartialLineLength(Encoding.BigEndianUnicode.GetBytes("\u0D0Ax\r\ny"), 1000, ViewerEncoding.Utf16Be), "nor U+0D0A's 0x0D, big-endian");
+        Assert.AreEqual(7, ViewerText.PartialLineLength([0x00, .. Encoding.Unicode.GetBytes("ab\ncd")], 1001, ViewerEncoding.Utf16Le), "an odd start is aligned first");
+        Assert.AreEqual(1, ViewerText.PartialLineLength([0x00, .. Encoding.Unicode.GetBytes("abc")], 1001, ViewerEncoding.Utf16Le), "and stays aligned with no line end");
+    }
 }
