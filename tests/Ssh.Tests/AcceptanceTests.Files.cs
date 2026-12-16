@@ -945,7 +945,6 @@ public sealed partial class AcceptanceTests
         }
     }
 
-    [TestCategory("Release")]
     [TestMethod]
     public async Task The_file_keys_work()
     {
