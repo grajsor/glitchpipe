@@ -6,6 +6,9 @@ $dir = (Join-Path $env:USERPROFILE 'shot')
 . (Join-Path $env:USERPROFILE 'repos\shh\ci\infra.ps1')
 $fixtureHost = Get-InfraValue 'FIXTURE_HOST'
 $sessionsPath = "$dir\sessions.json"
+# The test server's host key, trusted up front so no question fills a tab.
+$hostKey = (Get-Content (Join-Path $env:USERPROFILE 'repos\shh\tests\sshd\out\host_ed25519.pub') -Raw).Trim() -split ' '
+Set-Content "$dir\known_hosts" "[$fixtureHost]:2222 $($hostKey[0]) $($hostKey[1])"
 # The sessions name the old build VM's profile in their key paths: the build
 # machine's own takes its place (JSON-escaped).
 $userHome = $env:USERPROFILE.Replace('\', '\\')
@@ -15,6 +18,9 @@ $env:SSH_KNOWN_HOSTS = "$dir\known_hosts"; $env:SSH_RDP_KNOWN_HOSTS = "$dir\rdp_
 $env:SSH_RECENT_SESSIONS = "$dir\recent-sessions.json"; $env:SSH_CONFIG = "$dir\config"; $env:SSH_KEY_DIR = "$dir\keys"
 $env:SSH_AUTH_SOCK = '\\.\pipe\glitchpipe-shot-no-agent'; $env:SSH_INSTANCE_NAME = 'readme-shot'; $env:SSH_CREDENTIAL_PREFIX = 'readme-shot'
 $env:SSH_PUTTY_SESSIONS = 'Software\GlitchPipeTests\NoPutty-shot'; $env:SSH_SECURECRT_CONFIG = "$dir\securecrt-none"; $env:SSH_CRASH_DIR = "$dir\crash"
+# Pixels, not scaled points: at 150% an unaware script's sizes and capture are scaled by Windows.
+Add-Type -Namespace ShotDpi -Name N -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(System.IntPtr v);'
+[void][ShotDpi.N]::SetProcessDpiAwarenessContext([IntPtr]-4)
 Add-Type -AssemblyName System.Drawing
 Add-Type @"
 using System; using System.Runtime.InteropServices;
