@@ -196,6 +196,44 @@ public sealed class UpdateTests
         }
     }
 
+    [TestMethod]
+    public void Old_downloads_are_pruned_and_the_ready_one_kept()
+    {
+        string folder = Directory.CreateTempSubdirectory("shh-updates-").FullName;
+        try
+        {
+            string ready = Path.Combine(folder, "Ssh.App-261299.1.exe");
+            string older = Path.Combine(folder, "Ssh.App-261200.1.exe");
+            string part = Path.Combine(folder, "Ssh.App-261201.1.exe.part");
+            string inUse = Path.Combine(folder, "Ssh.App-261202.1.exe");
+            string other = Path.Combine(folder, "notes.txt");
+            foreach (string file in new[] { ready, older, part, inUse, other })
+            {
+                File.WriteAllText(file, "x");
+            }
+
+            using (File.Open(inUse, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                UpdateCheck.PruneUpdates(folder, ready);
+            }
+
+            Assert.IsTrue(File.Exists(ready), "the ready download stays");
+            Assert.IsFalse(File.Exists(older), "an older download goes");
+            Assert.IsFalse(File.Exists(part), "an interrupted .part goes");
+            Assert.IsTrue(File.Exists(inUse), "a file in use is skipped, not fatal");
+            Assert.IsTrue(File.Exists(other), "only update downloads are touched");
+
+            UpdateCheck.PruneUpdates(folder, keep: ready);
+            Assert.IsTrue(File.Exists(ready), "up to date: the latest release's download stays (another build in another folder may be about to install it)");
+            Assert.IsFalse(File.Exists(inUse), "a file no longer in use goes at the next check");
+            UpdateCheck.PruneUpdates(Path.Combine(folder, "missing"), keep: null);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
     /// <summary>A temp folder with a running exe, a cached download's path, release bytes and a test key's signature over them.</summary>
     private static (string Folder, string Current, string Cached, byte[] Running, byte[] Release, string Signature, string PublicKey) NewSwap()
     {

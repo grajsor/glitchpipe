@@ -2884,7 +2884,11 @@ offered (`<tag> is not signed`). The exe is downloaded into
 `SSH_SETTINGS` folder holds its own `updates\`), as a `.part` file renamed
 when complete, at most 512 MB (a larger answer is refused as it streams);
 the release JSON and the .sig are read only up to 1 MiB each (a larger answer is a failed check);
-a verified file is reused. Its signature is checked: ECDSA P-256 over the SHA-256 of the
+a verified file is reused. Once a download is verified, the other
+`Ssh.App-*.exe` and `.part` files in `updates\` are deleted, and when the
+running build is up to date all of them but the latest release's are (another
+build in another folder shares `updates\` and may be about to install it; a
+file in use stays for the next check). Its signature is checked: ECDSA P-256 over the SHA-256 of the
 exe's bytes (hashed as it is read, never loaded whole), DER (`DSASignatureFormat.Rfc3279DerSequence`), base64, with the
 built-in key. A signature that does not verify is not offered (`<tag> not
 offered: its signature does not verify`) and the downloaded file is deleted.

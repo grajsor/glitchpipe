@@ -34,7 +34,8 @@ public sealed record UpdateOffer(
     string? SigUrl,
     string? PageUrl,
     string Reason,
-    NotOfferedKind Kind = NotOfferedKind.Other);
+    NotOfferedKind Kind = NotOfferedKind.Other,
+    string? Latest = null);
 
 /// <summary>The result of one update check (PLAN.md Updates).</summary>
 public abstract record UpdateResult
@@ -94,7 +95,7 @@ public static class UpdateCheck
 
             if (date < currentDate || (date == currentDate && number <= currentNumber))
             {
-                return new UpdateOffer(null, null, null, null, "up to date", NotOfferedKind.UpToDate);
+                return new UpdateOffer(null, null, null, null, "up to date", NotOfferedKind.UpToDate, tag);
             }
 
             string? exeName = $"Ssh.App-{tag}.exe";
@@ -209,6 +210,12 @@ public static class UpdateCheck
             UpdateOffer offer = Choose(latestJson, current);
             if (offer.Tag is null || offer.ExeUrl is null || offer.SigUrl is null)
             {
+                if (offer.Kind == NotOfferedKind.UpToDate && offer.Latest is { } latestTag)
+                {
+                    // The latest release's download stays: another build sharing updates\ may be about to install it.
+                    PruneUpdates(updatesDir, Path.Combine(updatesDir, $"Ssh.App-{latestTag}.exe"));
+                }
+
                 return new UpdateResult.NotOffered(offer.Reason, offer.Kind, offer.Tag);
             }
 
@@ -229,6 +236,7 @@ public static class UpdateCheck
             {
                 if (UpdateSignature.Verify(target, signature, key))
                 {
+                    PruneUpdates(updatesDir, target);
                     return new UpdateResult.Ready(tag, target, offer.PageUrl, signature);
                 }
 
@@ -271,6 +279,7 @@ public static class UpdateCheck
                 }
 
                 File.Move(part, target, overwrite: true);
+                PruneUpdates(updatesDir, target);
                 return new UpdateResult.Ready(tag, target, offer.PageUrl, signature);
             }
             catch
@@ -290,6 +299,42 @@ public static class UpdateCheck
             or NotSupportedException)
         {
             return new UpdateResult.Failed($"could not check for updates: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Deletes the <c>Ssh.App-*.exe</c> and <c>Ssh.App-*.exe.part</c> files in
+    /// <paramref name="folder"/> except <paramref name="keep"/>'s; never throws
+    /// (a missing folder or a file in use is left for the next check).
+    /// </summary>
+    internal static void PruneUpdates(string folder, string? keep)
+    {
+        string? kept = keep is null ? null : Path.GetFileName(keep);
+        try
+        {
+            foreach (string file in Directory.EnumerateFiles(folder))
+            {
+                string name = Path.GetFileName(file);
+                if (!name.StartsWith("Ssh.App-", StringComparison.OrdinalIgnoreCase) ||
+                    !(name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".exe.part", StringComparison.OrdinalIgnoreCase)) ||
+                    string.Equals(name, kept, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    File.Delete(file);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // In use (another build installing it): the next check deletes it.
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // No updates folder yet, or it cannot be listed: nothing to prune.
         }
     }
 
