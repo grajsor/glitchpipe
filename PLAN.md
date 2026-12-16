@@ -750,7 +750,8 @@ agent.
   `New key…` last, a page of the Settings dialog) with `Add`: the key goes to
   the agent with its `.pub`'s comment (else the file name); an encrypted key
   first shows `passphrase` under it, and `Add` again sends it (a wrong one says
-  `wrong passphrase`). Both act on the agent at once, not on Settings' OK, and
+  `wrong passphrase`). Enter in the key list or the passphrase is `Add`, not
+  Settings' OK (2026-12-16: it closed Settings and added nothing). Both act on the agent at once, not on Settings' OK, and
   the card says so; the Windows agent keeps its keys after a restart, and the
   card says that too. The list is read when the page is shown and after each
   change. No agent says `no SSH agent at <pipe> · start the OpenSSH

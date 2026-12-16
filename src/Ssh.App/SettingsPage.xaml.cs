@@ -220,6 +220,21 @@ public partial class SettingsPage : UserControl
     private void RefreshAgentKeyChoices() =>
         KeyChoices.Refresh(_agentKeyChoices, AgentKeyField.SelectedItem as string, new SavedSessionStore().Load().Sessions);
 
+    /// <summary>
+    /// Enter in the agent's key list or passphrase is Add (PLAN.md 3.10), not the
+    /// dialog's default OK, which closed Settings and added nothing.
+    /// </summary>
+    private void AgentKey_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter || (sender is ComboBox { IsDropDownOpen: true }))
+        {
+            return;
+        }
+
+        e.Handled = true;
+        AgentKeyAdd_Click(sender, new RoutedEventArgs());
+    }
+
     private void HideAgentPassphrase()
     {
         AgentPassphraseRow.Visibility = Visibility.Collapsed;

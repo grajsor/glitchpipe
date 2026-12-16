@@ -702,6 +702,7 @@
                                             <ComboBox x:Name="AgentKeyField"
                                                       ItemContainerStyle="{StaticResource KeyListItem}"
                                                       ToolTip="a key file; New key… makes one"
+                                                      PreviewKeyDown="AgentKey_PreviewKeyDown"
                                                       automation:AutomationProperties.Name="key to add"
                                                       automation:AutomationProperties.AutomationId="AgentKeyField" />
                                             <Button x:Name="AgentKeyAddButton"
@@ -718,6 +719,7 @@
                                         <TextBlock Text="passphrase" Style="{StaticResource FormLabel}" />
                                         <PasswordBox x:Name="AgentKeyPassphrase"
                                                      Width="{StaticResource SectionValueWidth}"
+                                                     PreviewKeyDown="AgentKey_PreviewKeyDown"
                                                      HorizontalAlignment="Left"
                                                      automation:AutomationProperties.Name="the key's passphrase"
                                                      automation:AutomationProperties.AutomationId="AgentKeyPassphrase" />
