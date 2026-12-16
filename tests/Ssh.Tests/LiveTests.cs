@@ -2625,6 +2625,7 @@ public sealed partial class LiveTests
             Assert.IsTrue(session.IsConnected);
             Assert.AreEqual(1, prompts.Count, string.Join(" | ", prompts));
             StringAssert.Contains(prompts[0], "Verification code");
+            Assert.IsTrue(session.PasswordUsed?.Reveal() == Password, "the password is kept for reuse, never the code");
             string log = FixtureHost.ReadLog("kbd.log")[offset..];
             Assert.IsFalse(log.Contains("Failed keyboard-interactive for sshtest2fa", StringComparison.Ordinal), log);
         }
@@ -2706,6 +2707,26 @@ public sealed partial class LiveTests
         {
             await WriteAsync(session, "echo kbd-ok\r");
             Assert.IsTrue(await output.WaitForAsync("kbd-ok", TimeSpan.FromSeconds(10)), output.Text);
+        }
+    }
+
+    /// <summary>
+    /// A password sent through keyboard-interactive (2223 offers no "password"
+    /// method) is kept like one the password method sent, so Duplicate and
+    /// reconnect reuse it instead of asking again: a form or saved password,
+    /// and one typed in the terminal.
+    /// </summary>
+    [TestMethod]
+    public async Task Keyboard_interactive_password_is_kept_for_reuse_on_kbd()
+    {
+        AuthRequest typed = new() { Kind = AuthKind.Password, AskPassword = _ => Password };
+        foreach (AuthRequest auth in new[] { PasswordAuth(), typed })
+        {
+            (Session session, _) = await OpenShellAsync(KeyboardPort, auth);
+            await using (session)
+            {
+                Assert.IsTrue(session.PasswordUsed?.Reveal() == Password, auth.AskPassword is null ? "form password" : "typed password");
+            }
         }
     }
 
