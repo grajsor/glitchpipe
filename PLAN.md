@@ -2883,8 +2883,9 @@ offered (`<tag> is not signed`). The exe is downloaded into
 `%LOCALAPPDATA%\ssh\updates\`, not the roaming settings folder (a test's
 `SSH_SETTINGS` folder holds its own `updates\`), as a `.part` file renamed
 when complete, at most 512 MB (a larger answer is refused as it streams);
+the release JSON and the .sig are read only up to 1 MiB each (a larger answer is a failed check);
 a verified file is reused. Its signature is checked: ECDSA P-256 over the SHA-256 of the
-exe's bytes, DER (`DSASignatureFormat.Rfc3279DerSequence`), base64, with the
+exe's bytes (hashed as it is read, never loaded whole), DER (`DSASignatureFormat.Rfc3279DerSequence`), base64, with the
 built-in key. A signature that does not verify is not offered (`<tag> not
 offered: its signature does not verify`) and the downloaded file is deleted.
 

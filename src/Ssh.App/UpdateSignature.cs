@@ -16,6 +16,24 @@ public static class UpdateSignature
     {
         try
         {
+            using FileStream stream = new(exePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            return VerifyHash(SHA256.HashData(stream), signatureBase64, publicKeyBase64);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// True only when <paramref name="signatureBase64"/> is a DER ECDSA signature
+    /// over <paramref name="sha256"/> made by <paramref name="publicKeyBase64"/>;
+    /// false (never throws) for an empty or malformed key or signature, or a mismatch.
+    /// </summary>
+    public static bool VerifyHash(ReadOnlySpan<byte> sha256, string signatureBase64, string publicKeyBase64)
+    {
+        try
+        {
             if (string.IsNullOrWhiteSpace(publicKeyBase64) || string.IsNullOrWhiteSpace(signatureBase64))
             {
                 return false;
@@ -25,13 +43,10 @@ public static class UpdateSignature
             byte[] signature = Convert.FromBase64String(signatureBase64.Trim());
             using ECDsa ecdsa = ECDsa.Create();
             ecdsa.ImportSubjectPublicKeyInfo(publicKey, out _);
-            byte[] hash = SHA256.HashData(File.ReadAllBytes(exePath));
-            return ecdsa.VerifyHash(hash, signature, DSASignatureFormat.Rfc3279DerSequence);
+            return ecdsa.VerifyHash(sha256, signature, DSASignatureFormat.Rfc3279DerSequence);
         }
         catch (Exception ex) when (ex is FormatException
             or CryptographicException
-            or IOException
-            or UnauthorizedAccessException
             or ArgumentException
             or NotSupportedException)
         {

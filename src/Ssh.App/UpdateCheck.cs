@@ -58,6 +58,9 @@ public static class UpdateCheck
     /// <summary>A release exe is about 80 MB; a larger answer is refused as it streams.</summary>
     private const long MaxDownload = 512L * 1024 * 1024;
 
+    /// <summary>The release JSON and the .sig are a few KB; a larger answer is refused as it streams.</summary>
+    private const int MaxMetadata = 1024 * 1024;
+
     /// <summary>
     /// Picks the release in <paramref name="latestJson"/> when it is a
     /// <c>YYMMDD.N</c> tag newer than <paramref name="current"/> (date, then
@@ -201,10 +204,10 @@ public static class UpdateCheck
         try
         {
             using HttpResponseMessage latest = await Http
-                .GetAsync($"{baseUrl.TrimEnd('/')}/releases/latest", cancellationToken)
+                .GetAsync($"{baseUrl.TrimEnd('/')}/releases/latest", HttpCompletionOption.ResponseHeadersRead, cancellationToken)
                 .ConfigureAwait(false);
             latest.EnsureSuccessStatusCode();
-            string latestJson = await latest.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            string latestJson = await ReadMetadataAsync(latest.Content, cancellationToken).ConfigureAwait(false);
             UpdateOffer offer = Choose(latestJson, current);
             if (offer.Tag is null || offer.ExeUrl is null || offer.SigUrl is null)
             {
@@ -214,11 +217,11 @@ public static class UpdateCheck
             string tag = offer.Tag;
             string signature;
             using (HttpResponseMessage sigResponse = await Http
-                .GetAsync(offer.SigUrl, cancellationToken)
+                .GetAsync(offer.SigUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
                 .ConfigureAwait(false))
             {
                 sigResponse.EnsureSuccessStatusCode();
-                signature = await sigResponse.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                signature = await ReadMetadataAsync(sigResponse.Content, cancellationToken).ConfigureAwait(false);
             }
 
             Directory.CreateDirectory(updatesDir);
@@ -290,6 +293,13 @@ public static class UpdateCheck
         {
             return new UpdateResult.Failed($"could not check for updates: {ex.Message}");
         }
+    }
+
+    /// <summary>Reads a release JSON or .sig answer; over <see cref="MaxMetadata"/> throws <see cref="HttpRequestException"/>.</summary>
+    internal static async Task<string> ReadMetadataAsync(HttpContent content, CancellationToken cancellationToken)
+    {
+        await content.LoadIntoBufferAsync(MaxMetadata, cancellationToken).ConfigureAwait(false);
+        return await content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>

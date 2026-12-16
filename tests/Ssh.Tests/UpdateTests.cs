@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using System.Net.Http;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Ssh.App;
 
@@ -122,6 +123,23 @@ public sealed class UpdateTests
         Assert.AreEqual(("(update 261299.1 not signed yet)", VersionNoteKind.Plain, (string?)null), UpdateCheck.VersionNote(new UpdateResult.NotOffered("261299.1 is not signed", NotOfferedKind.NotSigned, "261299.1"), checking: false), "an unsigned release waits");
         Assert.AreEqual(("(couldn't check for updates)", VersionNoteKind.Plain, "could not check for updates: x"), UpdateCheck.VersionNote(new UpdateResult.Failed("could not check for updates: x"), checking: false), "a failure says so, the reason in the tooltip");
         Assert.AreEqual(("", VersionNoteKind.Plain, (string?)null), UpdateCheck.VersionNote(new UpdateResult.NotOffered("dev build: no updates", NotOfferedKind.DevBuild), checking: false), "a dev build adds nothing");
+    }
+
+    [TestMethod]
+    public async Task Release_metadata_over_1_MiB_is_refused_as_it_is_read()
+    {
+        const string Small = """{"tag_name":"261299.1"}""";
+        using var small = new StringContent(Small);
+        Assert.AreEqual(Small, await UpdateCheck.ReadMetadataAsync(small, CancellationToken.None), "a small answer is read whole");
+
+        using var sized = new ByteArrayContent(new byte[(1024 * 1024) + 1]);
+        _ = await Assert.ThrowsExactlyAsync<HttpRequestException>(
+            () => UpdateCheck.ReadMetadataAsync(sized, CancellationToken.None), "an answer that says it is over 1 MiB is refused");
+
+        using var chunked = new StreamContent(new MemoryStream(new byte[(1024 * 1024) + 1]));
+        chunked.Headers.ContentLength = null; // a chunked answer: no length to refuse up front
+        _ = await Assert.ThrowsExactlyAsync<HttpRequestException>(
+            () => UpdateCheck.ReadMetadataAsync(chunked, CancellationToken.None), "an answer over 1 MiB is refused while it streams");
     }
 
     /// <summary>Runs one tools/release-signing script; -Passphrase is a SecureString.</summary>
