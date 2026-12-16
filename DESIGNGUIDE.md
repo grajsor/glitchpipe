@@ -90,7 +90,7 @@ colours never leave that surface.)
 | `Fg` | `#D7DBE3` | body text, field text, sentences, table rows |
 | `Dim` | `#8A93A3` | labels, notes, hints, status text, table headers, inactive tabs, metadata |
 | `Bright` | `#FFFFFF` | form and dialog titles, a brand, an active tab's text, button text, the check mark |
-| `Acc` | `#6EA8FE` | focus borders, an active tab's border, a checked checkbox, the selection brush, a busy line, an activity mark, a drop line |
+| `Acc` | `#6EA8FE` | focus borders, an active tab's border, a checked checkbox, the selection brush, a busy line, an activity mark, a drop line, a strip's drop bar |
 | `Input` | `#0F1115` | text, password and combo fields; the checkbox well; a drop bar |
 | `BtnBg` | `#2A3140` | a button's fill, an active tab's fill |
 | `BtnHover` | `#323A4C` | a hovered button or tab, a tree toggle under the pointer |

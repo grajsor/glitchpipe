@@ -3119,8 +3119,10 @@ public partial class MainWindow : Window, ITabDragSink
         {
             if (strip.Container.IsVisible && Contains(strip.Container, screenPoint) && rects.TryGetValue(strip.Group, out Rect over))
             {
-                _dropTarget = (strip.Group, DropSide.Into, PillSlot(strip, tab, screenPoint));
-                ShowDropHighlight(over, DropSide.Into);
+                int slot = PillSlot(strip, tab, screenPoint);
+                _dropTarget = (strip.Group, DropSide.Into, slot);
+                DropHighlightPopup.IsOpen = false;
+                ShowStripMarker(strip, tab, slot);
                 return true;
             }
         }
@@ -3153,6 +3155,7 @@ public partial class MainWindow : Window, ITabDragSink
 
         _dropTarget = null;
         DropHighlightPopup.IsOpen = false;
+        StripDropPopup.IsOpen = false;
         return false;
     }
 
@@ -3191,6 +3194,7 @@ public partial class MainWindow : Window, ITabDragSink
     void ITabDragSink.Drop(IAppTab tab)
     {
         DropHighlightPopup.IsOpen = false;
+        StripDropPopup.IsOpen = false;
         if (_dropTarget is not { } target)
         {
             return;
@@ -3222,6 +3226,7 @@ public partial class MainWindow : Window, ITabDragSink
     {
         _dropTarget = null;
         DropHighlightPopup.IsOpen = false;
+        StripDropPopup.IsOpen = false;
     }
 
     bool ITabDragSink.OverAnotherStrip(ItemsControl strip, Point screenPoint) =>
@@ -3230,6 +3235,7 @@ public partial class MainWindow : Window, ITabDragSink
     /// <summary>Draws the landing place over the window: the group, or the half a side drop takes.</summary>
     private void ShowDropHighlight(Rect rect, DropSide side)
     {
+        StripDropPopup.IsOpen = false;
         Rect shown = side switch
         {
             DropSide.Left => new Rect(rect.X, rect.Y, rect.Width / 2, rect.Height),
@@ -3246,6 +3252,37 @@ public partial class MainWindow : Window, ITabDragSink
         DropHighlightPopup.HorizontalOffset = screen.X / scale;
         DropHighlightPopup.VerticalOffset = screen.Y / scale;
         DropHighlightPopup.IsOpen = true;
+    }
+
+    /// <summary>
+    /// Marks a drop into <paramref name="strip"/> with a bar at
+    /// <paramref name="slot"/> (<see cref="TabStripLayout.InsertX"/>), kept
+    /// inside the strip's visible part when it scrolls.
+    /// </summary>
+    private void ShowStripMarker(GroupStrip strip, IAppTab dragged, int slot)
+    {
+        var others = new List<(double Left, double Right)>();
+        foreach (TabInfo info in strip.Infos)
+        {
+            if (ReferenceEquals(info.View, dragged) ||
+                strip.Items.ItemContainerGenerator.ContainerFromItem(info) is not FrameworkElement pill)
+            {
+                continue;
+            }
+
+            double left = pill.TranslatePoint(new Point(0, 0), strip.Items).X;
+            others.Add((left, left + pill.ActualWidth));
+        }
+
+        double scale = PresentationSource.FromVisual(this)?.CompositionTarget?.TransformToDevice.M11 ?? 1;
+        Point at = strip.Items.PointToScreen(new Point(TabStripLayout.InsertX(others, slot), 0));
+        double first = strip.Scroller.PointToScreen(new Point(0, 0)).X;
+        double last = strip.Scroller.PointToScreen(new Point(strip.Scroller.ActualWidth, 0)).X;
+        double x = Math.Clamp(at.X, first, Math.Max(first, last));
+        StripDropBar.Height = Math.Max(1, strip.Items.ActualHeight);
+        StripDropPopup.HorizontalOffset = (x / scale) - (StripDropBar.Width / 2);
+        StripDropPopup.VerticalOffset = at.Y / scale;
+        StripDropPopup.IsOpen = true;
     }
 
     private void MoveWithinGroup(TabGroup<IAppTab> group, int from, int to)

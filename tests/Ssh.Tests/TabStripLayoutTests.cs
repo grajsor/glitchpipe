@@ -11,6 +11,18 @@ public sealed class TabStripLayoutTests
     private static readonly double[] NoPills = [];
 
     [TestMethod]
+    public void A_drop_into_a_strip_is_marked_between_the_pills_at_its_slot()
+    {
+        (double Left, double Right)[] others = [(0, 100), (104, 204), (208, 308)];
+
+        Assert.AreEqual(0, TabStripLayout.InsertX(others, 0), "slot 0: before the first pill");
+        Assert.AreEqual(102, TabStripLayout.InsertX(others, 1), "slot 1: in the gap between the first and second pill");
+        Assert.AreEqual(206, TabStripLayout.InsertX(others, 2), "slot 2: in the gap between the second and third pill");
+        Assert.AreEqual(308, TabStripLayout.InsertX(others, 3), "the last slot: after the last pill");
+        Assert.AreEqual(0, TabStripLayout.InsertX([], 0), "an empty strip: its start");
+    }
+
+    [TestMethod]
     public void Titles_stop_at_the_maximum()
     {
         Assert.AreEqual(120, TabStripLayout.TitleWidth(1000, FivePills));
