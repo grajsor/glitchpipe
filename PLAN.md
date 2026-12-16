@@ -1646,7 +1646,12 @@ unreadable one, means no offer.
   numbered copy of it from an earlier import (`already saved as 'db (2)'`).
   Any other clash, with a saved session or an earlier row, is imported as
   `name (2)` (`imported as 'db (2)'`), and a jump host in the same import
-  follows the rename.
+  follows the rename, also to its copy already saved (`already saved as
+  'bastion (2)'`). A jump host not in the import is noted: `jump host bastion
+  not in this import · the saved one is used` when a session of that name is
+  saved, `jump host bastion not in this import or saved here` when none is; a
+  jump host that is an RDP session, saved or imported, is refused (`jump host
+  must be an ssh session`).
 - **Folder field:** the folder for sessions that come without one; a session
   that brings its folder keeps it.
 - **Notes:** a key file that does not exist on this machine is noted (`key not
