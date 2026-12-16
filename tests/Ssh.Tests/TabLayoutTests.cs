@@ -40,6 +40,18 @@ public sealed class TabLayoutTests
         return -1;
     }
 
+    private static readonly JsonSerializerOptions CamelCase = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+
+    [TestMethod]
+    public void A_null_child_in_a_recorded_layout_is_skipped()
+    {
+        LayoutRecord record = JsonSerializer.Deserialize<LayoutRecord>("""{"split":"columns","sizes":[0.5,0.5],"children":[null,{"tabs":[0,1],"front":1}]}""", CamelCase)!;
+        TabLayout<string> layout = TabLayout<string>.FromRecord(record, ["a", "b"]);
+        Assert.AreEqual(1, layout.Groups.Count, "the null child is skipped; its sibling is the layout");
+        AssertTabs(["a", "b"], layout.Groups[0]);
+        Assert.AreEqual("b", layout.Groups[0].Front, "the sibling's recorded front comes back");
+    }
+
     private static void AssertTabs(IReadOnlyList<string> expected, TabGroup<string> group)
     {
         Assert.AreEqual(expected.Count, group.Tabs.Count, "tab count of [" + string.Join(",", group.Tabs) + "]");

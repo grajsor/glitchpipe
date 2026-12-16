@@ -352,9 +352,23 @@ public sealed class SshConfigTests
             Host none
             Host bad
                 SetEnv 1BAD=x
+            Host zero
+                ServerAliveInterval 0
+            Host junk
+                ServerAliveInterval abc
+            Host caps
+                Compression Yes
+                ForwardAgent YES
+                ForwardX11 True
             """);
 
         Dictionary<string, SshConfigHost> hosts = SshConfig.Load(path).Hosts.ToDictionary(host => host.Name);
+        Assert.AreEqual(0, hosts["zero"].KeepAlive, "0 is keepalive off, not the setting's");
+        Assert.IsNull(hosts["junk"].KeepAlive, "not a number is the setting's");
+        Assert.IsTrue(hosts["caps"].Compression, "Yes in any case");
+        Assert.IsTrue(hosts["caps"].ForwardAgent, "YES in any case");
+        Assert.IsTrue(hosts["caps"].ForwardX11, "True in any case");
+        Assert.IsFalse(hosts["none"].Compression);
         Assert.AreEqual(15, hosts["one"].KeepAlive);
         Assert.AreEqual(AppSettings.MaxKeepAlive, hosts["huge"].KeepAlive);
         Assert.IsNull(hosts["none"].KeepAlive);

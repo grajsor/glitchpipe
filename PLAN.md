@@ -585,7 +585,7 @@ shell); it follows its original's reconnect rule, typed secret or not, and
 waits only for its own original, never for another tab that is
 still asking. A file tab is still not recorded, and a group left with nothing to
 restore is dropped. `layout` is the groups and their sizes (7), `keyboard` the
-tab that had the keyboard. **Version 1** (tabs only) reads as one strip.
+tab that had the keyboard. **Version 1** (tabs only) reads as one strip. A `null` tab entry reads as one that names nothing and keeps its place; a `null` child in `layout` is skipped.
 On start with the setting on, the tabs are built in the recorded order — a
 connect-at-startup session that is in the record opens in its recorded place,
 its first entry, and one that is not is added at the end of the keyboard
@@ -1315,14 +1315,14 @@ Backup still works.
 | `port` | 1–65535, default 22 |
 | `user` | 0–64 characters; no whitespace, `:` or control characters; no `@` for an SSH session (an RDP user may be `user@domain`, 3.13). Empty: `askUser` decides (3.2) |
 | `askUser` | false: the Windows user name; true: ask. False when missing |
-| `auth` | `key`, `password`, `kerberos` or `agent` |
+| `auth` | `key`, `password`, `kerberos` or `agent`; any other value, a number included, is refused |
 | `keyPath` | for `key`: empty is `default`, else a path of at most 1024 characters as typed (`~` expanded at connect time). Empty for the others |
 | `terminal` | a value of 3.3; missing is `xterm-256color` |
 | `font`, `fontSize` | empty / 0 is Settings'; else a family name and 6–36 |
 | `startup` | connect at startup (3.6); false when missing |
 | `log` | log this SSH session's output to the log folder (5); false when missing, written only when true |
 | `startupOrder` | this session's place among the startup tabs, 1, 2, 3 …; 0 or missing is no place, and a bad or negative value reads as 0 while the rest of the file is kept (3.6, 5) |
-| `startupActive` | the active tab after startup (3.6); at most one session; false when missing |
+| `startupActive` | the active tab after startup (3.6); at most one session, and only one with `startup`: a load or save keeps the mark on the first marked session in startup order and clears the rest; false when missing |
 | `keepAlive`, `compression` | null is Settings'; else 0–3600 / true or false |
 | `environment`, `forwards` | lines as in 3.4 and 3.5 |
 | `loginCommands` | the `after login` lines as in 3.4, joined with `\n`; empty is none |
@@ -1333,8 +1333,8 @@ Backup still works.
 | `forwardAgent` | as in 3.10; false when missing |
 | `x11` | an X11 display as in 3.11; empty is off |
 | `delegateKerberos` | as in 3.12; false when missing |
-| `protocol` | `ssh` (default when missing) or `rdp` (3.13) |
-| `rdp` | for `rdp` only: the six settings of 3.13; absent for `ssh` |
+| `protocol` | `ssh` (default when missing) or `rdp` (3.13); any other value, a number included, is refused |
+| `rdp` | for `rdp` only: the six settings of 3.13 (`audio`: `here`, `remote` or `off`; `keys`: `here`, `remote` or `fullScreen`; any other value is refused); absent for `ssh` |
 
 **Session logs:** a session with `log`, or `Log to File` ticked in a connected
 SSH tab's menu, writes one file per connection: `<folder>\<name>-<yyyyMMdd-HHmmss>.log`,
@@ -1454,7 +1454,9 @@ drawer closes, when the filter changes, and at any other change to the
 sessions; the deleted session's saved password is removed then, not at the
 delete, and `window.json` remembers the pending removal as `ForgetAtStart` so
 a crash in between is cleaned up at the next start. If the file changed since
-the delete, Undo says `saved sessions changed · nothing to undo`.
+the delete, Undo says `saved sessions changed · nothing to undo`. When Undo cannot write the
+file it says `saved sessions could not be written · <reason>`; either way the
+session stays deleted and its saved password is removed.
 
 It closes with the corner's button, Escape, a click outside it (the window, the
 terminal or the remote desktop: a real click there closes it whichever thread
@@ -1646,7 +1648,12 @@ unreadable one, means no offer.
   numbered copy of it from an earlier import (`already saved as 'db (2)'`).
   Any other clash, with a saved session or an earlier row, is imported as
   `name (2)` (`imported as 'db (2)'`), and a jump host in the same import
-  follows the rename.
+  follows the rename, also to its copy already saved (`already saved as
+  'bastion (2)'`). A jump host not in the import is noted: `jump host bastion
+  not in this import · the saved one is used` when a session of that name is
+  saved, `jump host bastion not in this import or saved here` when none is; a
+  jump host that is an RDP session, saved or imported, is refused (`jump host
+  must be an ssh session`).
 - **Folder field:** the folder for sessions that come without one; a session
   that brings its folder keeps it.
 - **Notes:** a key file that does not exist on this machine is noted (`key not
@@ -1680,8 +1687,10 @@ stops at 16 levels, and skips files over 1 MiB with one
   become the app's own lines (`L 127.0.0.1:8080:web:80`, `R …`, `D …`; every
   occurrence counts; a Unix socket or bad port is noted
   `forward not imported: <line>`); `ServerAliveInterval` (clamped to the
-  setting's maximum), `Compression`, `SetEnv` (every occurrence),
-  `ForwardAgent`, and `ForwardX11` → `localhost:0` with its note.
+  setting's maximum; `0` is keepalive off), `Compression`, `SetEnv` (every
+  occurrence), `ForwardAgent`, and `ForwardX11` → `localhost:0` with its note;
+  `Compression`, `ForwardAgent` and `ForwardX11` count as on for `yes`, `true`,
+  `on` or `1`, case ignored.
 - **Not read:** `Match` blocks are skipped and reported once, so `Match exec`
   never runs. `ProxyJump` with one plain alias becomes the session's jump
   host (`goes through jump host bastion`); chains and `user@host:port` forms
@@ -1858,7 +1867,7 @@ the same rules as saving, refusing a name another layout has) and `Delete`
 with `tabs`/`layout`/`keyboard` in `tabs.json`'s shape (3.6). At most 50
 layouts — a 51st save says `at most 50 layouts: delete one first` — and the
 file is capped at 256 KB. An unreadable or over-size file reads as no layouts
-and is kept as `layouts.json.bad` before the next save replaces it. Writes go
+and is kept as `layouts.json.bad` before the next save replaces it. A `null` layout is skipped, and its `tabs` and `layout` read as `tabs.json`'s do. Writes go
 through `SafeFile`, as every other file does. Nothing else changes: startup
 sessions, `reopenTabs`, the crash reopen, `tabs.json`, the jump list and the
 command line behave exactly as before.

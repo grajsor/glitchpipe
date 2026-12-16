@@ -18,6 +18,34 @@ public sealed class SessionValidationTests
     };
 
     [TestMethod]
+    public void Enum_values_must_be_named_values()
+    {
+        SavedSession ssh = new() { Name = "web", Host = "web.lan" };
+        Assert.IsTrue(SavedSession.TryValidate(ssh, out _));
+        Assert.IsFalse(SavedSession.TryValidate(ssh with { Auth = (SavedSessionAuth)7 }, out string error));
+        Assert.AreEqual("auth must be key, password, kerberos or agent", error);
+        Assert.IsFalse(SavedSession.TryValidate(ssh with { Protocol = (SessionProtocol)7 }, out error));
+        Assert.AreEqual("protocol must be ssh or rdp", error);
+        Assert.IsFalse(SavedSession.TryValidate(Rdp() with { Rdp = new RdpSettings { Audio = (RdpAudio)7 } }, out error));
+        Assert.AreEqual("rdp audio must be here, remote or off", error);
+        Assert.IsFalse(SavedSession.TryValidate(Rdp() with { Rdp = new RdpSettings { Keys = (RdpKeys)7 } }, out error));
+        Assert.AreEqual("rdp keys must be here, remote or fullScreen", error);
+
+        string path = Path.Combine(Path.GetTempPath(), "ssh-enum-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            File.WriteAllText(path, """{ "version": 5, "sessions": [ { "name": "web", "host": "web.lan", "auth": 7 } ] }""");
+            SavedSessionLoadResult loaded = new SavedSessionStore(path).Load();
+            Assert.AreEqual(Path.GetFileName(path) + ": auth must be key, password, kerberos or agent", loaded.Error, "a number is not a value");
+            Assert.AreEqual(0, loaded.Sessions.Count);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [TestMethod]
     public void Rdp_sessions_log_in_with_a_password()
     {
         Assert.IsFalse(SavedSession.TryValidate(Rdp() with { Auth = SavedSessionAuth.Key }, out string error));

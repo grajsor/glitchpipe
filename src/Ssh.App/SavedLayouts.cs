@@ -189,10 +189,10 @@ public sealed class SavedLayouts
             }
 
             List<SavedLayout> layouts = [];
-            foreach (LayoutEntry entry in file.Layouts ?? [])
+            foreach (LayoutEntry? entry in file.Layouts ?? [])
             {
-                string name = entry.Name?.Trim() ?? string.Empty;
-                if (name.Length == 0)
+                string name = entry?.Name?.Trim() ?? string.Empty;
+                if (entry is null || name.Length == 0)
                 {
                     continue;
                 }
