@@ -1480,9 +1480,12 @@ public sealed partial class AcceptanceTests
             IntPtr explorerHandle = new(explorer.Current.NativeWindowHandle);
             Rect localPane = app.Get("LocalFiles").Current.BoundingRectangle;
             Rect remotePane = app.Get("RemoteFiles").Current.BoundingRectangle;
-            Point toExplorerOverLocal = new(localPane.Left + 250, localPane.Top + 200);
-            Point toExplorerOverRemote = new(remotePane.Left + 250, remotePane.Top + 200);
-            _ = SetWindowPos(explorerHandle, HwndTopmost, (int)localPane.Left, (int)localPane.Top, 500, 400, SwpNoActivate);
+            // Explorer's bars scale with the display: at 150% a 400 px window's middle
+            // was its command bar, not its file list (gate 684). Sizes are 100% ones.
+            double explorerScale = GetDpiForWindow(new IntPtr(app.Window.Current.NativeWindowHandle)) / 96.0;
+            Point toExplorerOverLocal = new(localPane.Left + (250 * explorerScale), localPane.Top + (200 * explorerScale));
+            Point toExplorerOverRemote = new(remotePane.Left + (250 * explorerScale), remotePane.Top + (200 * explorerScale));
+            _ = SetWindowPos(explorerHandle, HwndTopmost, (int)localPane.Left, (int)localPane.Top, (int)Math.Round(500 * explorerScale), (int)Math.Round(400 * explorerScale), SwpNoActivate);
 
             // pack first: Explorer lists what arrives in this order, and a later drop
             // lands on the second row, which must not be the folder.
@@ -1507,7 +1510,7 @@ public sealed partial class AcceptanceTests
             await page.WaitForAsync("kept", TimeSpan.FromSeconds(10));
             AppDriver.Click(app.Pills()[1]);
 
-            _ = SetWindowPos(explorerHandle, HwndTopmost, (int)remotePane.Left, (int)remotePane.Top, 500, 400, SwpNoActivate);
+            _ = SetWindowPos(explorerHandle, HwndTopmost, (int)remotePane.Left, (int)remotePane.Top, (int)Math.Round(500 * explorerScale), (int)Math.Round(400 * explorerScale), SwpNoActivate);
             SelectRow(app, "LocalFiles", "two.txt");
             await WaitExplorerAtAsync(explorerHandle, toExplorerOverRemote);
             RealInput.BringToForeground(window);
@@ -1538,7 +1541,7 @@ public sealed partial class AcceptanceTests
             Assert.AreEqual("other", File.ReadAllText(Path.Combine(dragged, "two.txt")), "the skipped file is untouched");
 
             // While Explorer still reads, the tab counts as copying.
-            _ = SetWindowPos(explorerHandle, HwndTopmost, (int)localPane.Left, (int)localPane.Top, 500, 400, SwpNoActivate);
+            _ = SetWindowPos(explorerHandle, HwndTopmost, (int)localPane.Left, (int)localPane.Top, (int)Math.Round(500 * explorerScale), (int)Math.Round(400 * explorerScale), SwpNoActivate);
             SelectRow(app, "RemoteFiles", "huge.bin");
             await WaitExplorerAtAsync(explorerHandle, toExplorerOverLocal);
             RealInput.BringToForeground(window);

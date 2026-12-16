@@ -28,6 +28,9 @@ public sealed partial class AcceptanceTests
                 "auth": "password", "protocol": "rdp", "rdp": {} } ] }
             """);
         AppDriver.SavePasswordFor(_directory, $"rdp:sshtest@{FixtureHost.Address}:3390", Password);
+        // shh's window at the left, clear of the other app at the screen's right
+        // edge: its default size reaches that spot on a big screen (gate 684).
+        WindowPlacement.Save(new WindowPlacement(40, 40, 1000, 640, false), Path.Combine(_directory, "window.json"));
         await using AppDriver app = await StartAsync(clipboardNoticed: false);
         IntPtr main = new(app.Window.Current.NativeWindowHandle);
         using var other = new OtherApp();

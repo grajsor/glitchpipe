@@ -1711,6 +1711,9 @@ public sealed partial class AcceptanceTests
     public async Task A_background_tab_shows_new_output()
     {
         string bellTrace = Path.Combine(_directory, "bell.trace");
+        // A window with room to grow: the default size already fills a 1280x752
+        // desktop (the build laptop), and maximizing gained nothing (gate 685).
+        WindowPlacement.Save(new WindowPlacement(40, 40, 1000, 600, false), Path.Combine(_directory, "window.json"));
         (AppDriver app, Term first) = await ConnectedAsync(new Dictionary<string, string> { ["SSH_BELL_TRACE"] = bellTrace });
         await using (app)
         {
@@ -3463,7 +3466,9 @@ public sealed partial class AcceptanceTests
         }));
         AppDriver.SavePasswordFor(_directory, $"rdp:sshtest@{FixtureHost.Address}:3390", Password);
         string windowPath = Path.Combine(_directory, "window.json");
-        WindowPlacement.Save(new WindowPlacement(100, 100, 1280, 840, false) { RdpStripPinned = true }, windowPath);
+        // Small enough for a 1280x752 desktop (1920x1200 at 150%, the build laptop): a
+        // bigger window is moved by Windows and its saved place differs (gate 685).
+        WindowPlacement.Save(new WindowPlacement(100, 100, 1000, 600, false) { RdpStripPinned = true }, windowPath);
         string tracePath = Path.Combine(_directory, "rdp-full-trace.txt");
         await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_RDP_TRACE"] = tracePath });
         await OpenSavedSessionAsync(app, "xrdp");
@@ -3535,6 +3540,9 @@ public sealed partial class AcceptanceTests
             "the window is maximised");
         menu = await ClickFullScreenAsync(app);
         await AppDriver.WaitAsync(() => SameRect(app.Window.Current.BoundingRectangle, monitor, 1), TimeSpan.FromSeconds(15), "maximised, then full screen");
+        // The strip opens on the next full-screen tick, a moment after the window
+        // covers the monitor: the build laptop got here first (gate 684).
+        await AppDriver.WaitAsync(() => app.Find("RdpExitFullScreen") is not null, Short, "the strip's exit");
         app.Invoke("RdpExitFullScreen");
         await AppDriver.WaitAsync(
             () => ((WindowPattern)app.Window.GetCurrentPattern(WindowPattern.Pattern)).Current.WindowVisualState == WindowVisualState.Maximized,
@@ -3610,8 +3618,8 @@ public sealed partial class AcceptanceTests
         Assert.IsTrue(saved.Maximized, "the maximised state is saved");
         Assert.AreEqual(100, saved.Left, 1, "the normal left is saved");
         Assert.AreEqual(100, saved.Top, 1, "the normal top is saved");
-        Assert.AreEqual(1280, saved.Width, 1, "the normal width is saved");
-        Assert.AreEqual(840, saved.Height, 1, "the normal height is saved");
+        Assert.AreEqual(1000, saved.Width, 1, "the normal width is saved");
+        Assert.AreEqual(600, saved.Height, 1, "the normal height is saved");
         Assert.IsTrue(saved.RdpStripPinned, "the pin is kept at close");
     }
 
@@ -12403,6 +12411,9 @@ public sealed partial class AcceptanceTests
             ["SSH_INSTANCE_NAME"] = string.Empty,
             ["SSH_RECENT_SESSIONS"] = Path.Combine(_directory, "recent-sessions.json"),
         };
+        // A window smaller than the desktop: one that covers a whole small monitor
+        // counts as full screen and the taskbar drops behind it (gate 685).
+        WindowPlacement.Save(new WindowPlacement(40, 40, 1000, 600, false), Path.Combine(_directory, "window.json"));
         await using AppDriver app = await StartAsync(env: env);
         try
         {
@@ -12422,9 +12433,24 @@ public sealed partial class AcceptanceTests
             RealInput.BringToForeground(app.MainWindowHandle);
             AutomationElement taskbar = TaskbarButton(app)
                 ?? throw new AssertFailedException("no taskbar button for the app window");
+            Rect button = taskbar.Current.BoundingRectangle;
+            string picked = $"button '{taskbar.Current.Name}' at {button} of process {taskbar.Current.ProcessId}";
             await RealInput.ClickAsync(taskbar, IntPtr.Zero, right: true);
 
-            await AppDriver.WaitAsync(() => JumpListItem("Quick Connect") is not null, Short, "the jump list");
+            try
+            {
+                await AppDriver.WaitAsync(() => JumpListItem("Quick Connect") is not null, Short, "the jump list");
+            }
+            catch (TimeoutException ex)
+            {
+                // Which button was right-clicked, and what was under its middle (gate 684:
+                // the click reached the app's own terminal on the build laptop).
+                var middle = new NativePoint { X = (int)Math.Round(button.Left + (button.Width / 2)), Y = (int)Math.Round(button.Top + (button.Height / 2)) };
+                IntPtr under = GetAncestor(WindowFromPoint(middle), GaRoot);
+                var name = new char[256];
+                int length = GetClassName(under, name, name.Length);
+                throw new AssertFailedException($"{ex.Message}; {picked}; under its middle 0x{under:X} '{new string(name, 0, Math.Max(length, 0))}'", ex);
+            }
             // The list is rebuilt once the app is idle after a connection, so
             // wait for the connection's entries rather than read once.
             foreach (string name in new[] { "beta", "alpha", "Saved Sessions" })
