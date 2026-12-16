@@ -4513,6 +4513,9 @@ internal sealed class TerminalPixels
     public string Cell(int column, int row) => At((int)(_left + ((column + 0.5) * _cellWidth)), (int)(_top + ((row + 0.5) * _cellHeight)));
 
     /// <summary>Every colour inside a cell (for glyph checks).</summary>
+    /// <summary>Where the cells were measured, for a failure message.</summary>
+    public string Geometry => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"cells from ({_left:F1}, {_top:F1}), {_cellWidth:F2} x {_cellHeight:F2} px, client {Width} x {Height}");
+
     public IEnumerable<string> CellPixels(int column, int row)
     {
         for (int y = (int)(_top + (row * _cellHeight)); y < (int)(_top + ((row + 1) * _cellHeight)); y++)

@@ -6146,7 +6146,7 @@ public sealed partial class AcceptanceTests
                         // Which cells were not as expected, for the next time (gate 694).
                         string unpainted = string.Join(",", inked.Where(column => seen.CellPixels(column, 0).Distinct().Count() <= 1));
                         string inkedBlank = string.Join(",", blank.Where(column => seen.CellPixels(column, 0).Distinct().Count() > 1));
-                        throw new TimeoutException($"{timeout.Message}; blank where ink was expected: [{unpainted}], ink where blank was expected: [{inkedBlank}]", timeout);
+                        throw new TimeoutException($"{timeout.Message}; blank where ink was expected: [{unpainted}], ink where blank was expected: [{inkedBlank}]; {seen.Geometry}; screen: {AppDriver.ScreenShot("unpainted")}", timeout);
                     }
 
                     wait.GetAwaiter().GetResult();
