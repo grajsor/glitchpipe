@@ -938,7 +938,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         StopButton.Visibility = Visibility.Visible;
         if (progress.Work == FileWork.Delete)
         {
-            ProgressText.Text = $"deleting {progress.Name}";
+            ProgressText.Text = $"deleting {FileWords.Visible(progress.Name)}";
             return;
         }
 
@@ -1040,7 +1040,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         ProgressText.Text = skipped.All(problem => problem.Reason == reason)
             ? $"{skipped.Count} skipped ({reason})"
             : $"{skipped.Count} skipped";
-        ProgressText.ToolTip = string.Join('\n', skipped.Take(20).Select(problem => $"{problem.Name}: {problem.Reason}"));
+        ProgressText.ToolTip = FileText.ProblemList(skipped);
     }
 
     private void OnFinished(CopyReport report)
@@ -1064,12 +1064,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         ProgressRow.Visibility = Visibility.Visible;
         ProgressText.Text = report.Summary;
         var details = report.Skipped.Concat(report.Failed).ToList();
-        string tooltip = string.Join('\n', details.Take(20).Select(problem => $"{problem.Name}: {problem.Reason}"));
-        if (details.Count > 20)
-        {
-            tooltip += $"\nand {details.Count - 20} more";
-        }
-
+        string tooltip = FileText.ProblemList(details);
         ProgressText.ToolTip = tooltip.Length > 0 ? tooltip : null;
         _ = Task.WhenAll(LocalPane.ReloadAsync(), RemotePane.ReloadAsync());
     }
@@ -1609,7 +1604,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     private void ShowStatus(string text, string brush)
     {
-        StatusLine.Text = text;
+        StatusLine.Text = FileWords.Visible(text);
         StatusLine.Foreground = (Brush)(TryFindResource(brush) ?? Brushes.Gray);
     }
 

@@ -2592,7 +2592,11 @@ and `changed`. The server's list also shows `permissions`, and in a wide
 window `owner` and `group` between `size` and `changed`; `owner` and `group`
 go first as the window narrows, then `permissions`. Folders come
 first, then the column, ties by name. `..` is the first row except at the top;
-a folder ends with `\` here and `/` on the server, a link with ` →`; hidden
+a folder ends with `\` here and `/` on the server, a link with ` →`; a name's
+control characters and direction marks are shown as `\xNN` and `\uXXXX`, never
+obeyed, wherever a name or a server's message is shown (the lists, the progress
+line and its tooltip, the status line, the command line); the path field keeps
+the path as it is (2026-12-16); hidden
 names are dimmed, and a folder's name is in `Acc`. The pane in use has an `Acc` border. The server's pane has the
 keyboard. Enter or a double-click opens a folder (or a link to one), Backspace
 goes up and selects the folder it came from, Tab changes pane, Ctrl+R reads
@@ -2641,7 +2645,9 @@ leaves the so-far line. If the count is smaller than what is already copied,
 the total is shown as what is already copied and no time left is shown. A
 one-file copy keeps the line above. A new file is `<name>.shh-part` until it is whole, then
 renamed into place; a replaced server file is written to the part file too,
-with the old file's permissions (and owner and group, where the server allows),
+which has the old file's permissions from the moment it is made (and owner and
+group, where the server allows; the permissions are set again after the upload,
+since an owner change and the writes clear setuid and setgid),
 and renamed over the old one, so a failed or stopped copy leaves the old file
 whole. A download takes the server file's size when it starts and again when it
 ends; when the bytes written differ from either, the copy fails as `it changed

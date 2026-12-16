@@ -210,8 +210,18 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
 
         _disposed = true;
         SftpClient browsing = _browsing;
-        await Task.Run(() => browsing.Dispose()).ConfigureAwait(false);
-        _shared.Release();
+        try
+        {
+            await Task.Run(() => browsing.Dispose()).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is SshException or SshConnectionException or ObjectDisposedException or IOException)
+        {
+            // A dead channel is already gone.
+        }
+        finally
+        {
+            _shared.Release();
+        }
     }
 
     public async Task RenameAsync(string folder, string name, string newName)
