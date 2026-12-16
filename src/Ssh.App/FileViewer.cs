@@ -854,34 +854,8 @@ public sealed class FileViewer : FrameworkElement, IDisposable
             return;
         }
 
-        long first = _start;
-        int skip = 0;
-        if (_start > 0)
-        {
-            int at = 0;
-            while (at < _count && _buffer[at] is not (0x0A or 0x0D))
-            {
-                at++;
-            }
-
-            if (at < _count)
-            {
-                at++;
-                if (_buffer[at - 1] == 0x0D && at < _count && _buffer[at] == 0x0A)
-                {
-                    at++;
-                }
-            }
-            else
-            {
-                // No line end in the window: the whole window is the line, and
-                // Lines breaks it at its maximum length.
-                at = 0;
-            }
-
-            skip = at;
-            first = _start + skip;
-        }
+        int skip = ViewerText.PartialLineLength(_buffer.AsSpan(0, _count), _start, _encoding);
+        long first = _start + skip;
 
         int wrap = _wrap ? Columns() : 0;
         bool atEnd = _start + _count >= _length;

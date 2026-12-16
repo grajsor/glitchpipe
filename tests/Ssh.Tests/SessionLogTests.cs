@@ -86,4 +86,28 @@ public sealed class SessionLogTests
             Directory.Delete(folder, recursive: true);
         }
     }
+
+    [TestMethod]
+    public void A_long_local_header_is_still_this_apps_log()
+    {
+        string folder = Path.Combine(Path.GetTempPath(), "ssh-logs-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        DateTime now = DateTime.UtcNow;
+        string local = Path.Combine(folder, "local.log");
+        string huge = Path.Combine(folder, "huge.log");
+        string header = "== local · " + new string('x', AppSettings.MaxLocalProgram) + @" · in C:\" + new string('d', 250) + " · started 2026-12-09 10:00:00 ==";
+        try
+        {
+            File.WriteAllText(local, header + "\nold\n");
+            File.WriteAllText(huge, "== local · " + new string('x', 9 * 1024) + " · started 2026-12-09 10:00:00 ==\nold\n");
+            File.SetLastWriteTimeUtc(local, now.AddDays(-10));
+            File.SetLastWriteTimeUtc(huge, now.AddDays(-10));
+            Assert.IsTrue(LogSweep.IsHeader(header), "a local log's header");
+            CollectionAssert.AreEqual(new[] { local }, LogSweep.Old(folder, 7, now).ToArray(), "a header over 512 bytes is read whole; one over 8 KiB is not taken for the app's");
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
 }

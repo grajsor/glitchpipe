@@ -20,6 +20,7 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
     /// <summary>How long the copy may stay locked by the editor before a save gives up.</summary>
     private static readonly TimeSpan InUseWait = TimeSpan.FromSeconds(10);
 
+    // _edits, _pending and _disposed are touched only under lock (_edits); _disposed is read elsewhere with Volatile.Read.
     private readonly Dictionary<string, Edit> _edits = new(StringComparer.Ordinal);
 
     // Paths whose download is on its way: a second F4 before it lands must not
@@ -40,7 +41,16 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
     public Func<string, Task<bool>>? Ask { get; set; }
 
     /// <summary>Whether any edit is open; the tab's status line then belongs to it (PLAN.md 7.1).</summary>
-    public bool AnyOpen => _edits.Count > 0;
+    public bool AnyOpen
+    {
+        get
+        {
+            lock (_edits)
+            {
+                return _edits.Count > 0;
+            }
+        }
+    }
 
     /// <summary>A line for the tab's status; the second word is its style.</summary>
     public Action<string, string?>? Status { get; set; }
@@ -49,7 +59,7 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
     public async Task OpenAsync(string folder, FileEntry entry)
     {
         ArgumentNullException.ThrowIfNull(entry);
-        (RemoteFiles files, CopyQueue queue) = await CurrentAsync().ConfigureAwait(false);
+        (RemoteFiles files, CopyQueue queue) = await CurrentAsync().ConfigureAwait(true);
         string name = entry.Name;
         string serverPath = files.Join(folder, name);
         if (entry.Kind is not FileKind.File)
@@ -58,13 +68,24 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
             return;
         }
 
-        if (_edits.TryGetValue(serverPath, out Edit? open))
+        Edit? open;
+        bool coming;
+        lock (_edits)
+        {
+            coming = !_edits.TryGetValue(serverPath, out open) && _pending.Contains(serverPath);
+            if (open is null && !coming && entry.Size < MaxBytes)
+            {
+                _pending.Add(serverPath);
+            }
+        }
+
+        if (open is not null)
         {
             EditorLauncher.Open(open.Copy, EditorFailed);
             return;
         }
 
-        if (_pending.Contains(serverPath))
+        if (coming)
         {
             // Its copy is still coming: the first F4 owns it (F-8).
             return;
@@ -76,7 +97,7 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
             return;
         }
 
-        _pending.Add(serverPath);
+        bool claimed = true;
         try
         {
             string editFolder = Path.Combine(Root, Convert.ToHexString(RandomNumberGenerator.GetBytes(4)).ToLowerInvariant());
@@ -130,7 +151,20 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
             edit.Watcher.Created += (_, _) => Wake(edit);
             edit.Watcher.Renamed += (_, _) => Wake(edit);
             edit.Watcher.Error += (_, _) => Wake(edit);
-            if (_disposed)
+            bool disposed;
+            lock (_edits)
+            {
+                disposed = _disposed;
+                if (!disposed)
+                {
+                    _edits[serverPath] = edit;
+                }
+
+                _pending.Remove(serverPath);
+                claimed = false;
+            }
+
+            if (disposed)
             {
                 // The tab closed while the copy came: the watcher and folder go (F-8).
                 edit.Stopped = true;
@@ -147,14 +181,19 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
                 return;
             }
 
-            _edits[serverPath] = edit;
             edit.Worker = Task.Run(() => WatchAsync(edit));
             Say($"editing {FileWords.Visible(name)} · each save goes back to {host}", null);
             EditorLauncher.Open(copy, EditorFailed);
         }
         finally
         {
-            _pending.Remove(serverPath);
+            if (claimed)
+            {
+                lock (_edits)
+                {
+                    _pending.Remove(serverPath);
+                }
+            }
         }
     }
 
@@ -247,23 +286,32 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
     }
 
     /// <summary>Whether any edit holds work the server has not been sent yet (vetting F-7).</summary>
-    public bool HasUnsent => _edits.Values.Any(IsUnsent);
+    public bool HasUnsent => Snapshot().Any(IsUnsent);
 
     /// <summary>How many edits hold unsent work.</summary>
-    public int UnsentCount => _edits.Values.Count(IsUnsent);
+    public int UnsentCount => Snapshot().Count(IsUnsent);
 
     /// <summary>The names of the edits with unsent work, in the order they were opened.</summary>
-    public IReadOnlyList<string> UnsentNames => [.. _edits.Values.Where(IsUnsent).Select(edit => FileWords.Visible(edit.Name))];
+    public IReadOnlyList<string> UnsentNames => [.. Snapshot().Where(IsUnsent).Select(edit => FileWords.Visible(edit.Name))];
 
     /// <summary>
     /// Whether an unsent edit's save already failed or was cancelled in this
     /// run: its close question then also offers Close Without Saving (F6-1).
     /// </summary>
-    public bool UnsentAfterFailedSave => _edits.Values.Any(edit => edit.SaveFailed && IsUnsent(edit));
+    public bool UnsentAfterFailedSave => Snapshot().Any(edit => edit.SaveFailed && IsUnsent(edit));
 
     /// <summary>The unsent edits with what the logoff notice needs (host, path, copy).</summary>
     public IReadOnlyList<UnsentEdit> UnsentEdits =>
-        [.. _edits.Values.Where(IsUnsent).Select(edit => new UnsentEdit(host, edit.ServerPath, edit.Copy))];
+        [.. Snapshot().Where(IsUnsent).Select(edit => new UnsentEdit(host, edit.ServerPath, edit.Copy))];
+
+    /// <summary>The open edits as they are now, in the order they were opened; read outside the lock.</summary>
+    private Edit[] Snapshot()
+    {
+        lock (_edits)
+        {
+            return [.. _edits.Values];
+        }
+    }
 
     private static bool IsUnsent(Edit edit)
     {
@@ -284,16 +332,12 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
     /// </summary>
     public async Task<bool> SaveUnsentAsync()
     {
-        Edit[] unsent;
-        lock (_edits)
-        {
-            unsent = [.. _edits.Values.Where(IsUnsent)];
-        }
+        Edit[] unsent = [.. Snapshot().Where(IsUnsent)];
 
         bool saved = true;
         foreach (Edit edit in unsent)
         {
-            if (edit.Stopped || _disposed)
+            if (edit.Stopped || Volatile.Read(ref _disposed))
             {
                 saved = false;
                 continue;
@@ -346,7 +390,7 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
                 return;
             }
 
-            if (edit.Stopped || _disposed)
+            if (edit.Stopped || Volatile.Read(ref _disposed))
             {
                 return;
             }
@@ -389,7 +433,7 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
             // What it waited for may have settled it: the tab closed, or the
             // other upload (the watcher's, or Save and Close) sent these bytes.
             // Nothing is sent twice, and a closed tab saves nothing (F6-7).
-            if (edit.Stopped || _disposed)
+            if (edit.Stopped || Volatile.Read(ref _disposed))
             {
                 return false;
             }

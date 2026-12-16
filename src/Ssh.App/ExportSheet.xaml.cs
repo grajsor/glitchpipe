@@ -16,7 +16,6 @@ namespace Ssh.App;
 public partial class ExportSheet : UserControl
 {
     private readonly System.Collections.ObjectModel.ObservableCollection<ExportRow> _exportRows = [];
-    private readonly SavedSessionStore _store = new();
     private IReadOnlyList<SavedSession> _sessions = [];
     private bool _readOnly;
 
@@ -42,7 +41,7 @@ public partial class ExportSheet : UserControl
         _exportGeneration++;
         ExportSessionsButton.IsEnabled = true;
         ExportCancelButton.IsEnabled = true;
-        SavedSessionLoadResult loaded = _store.Load();
+        SavedSessionLoadResult loaded = SavedSessionStore.Shared.Read();
         _sessions = loaded.Sessions;
         _readOnly = loaded.Error is not null;
         if (_readOnly)

@@ -46,7 +46,7 @@ public sealed class FileCommands(IFileDesk desk)
 {
     private bool _stopped;
 
-    /// <summary>Guards <see cref="_command"/>: a Tab completion and a command can ask for it at once.</summary>
+    /// <summary>Guards <see cref="_command"/> and <see cref="_closed"/>: held only to read or swap them, never across an open or a dispose.</summary>
     private readonly Lock _channelGate = new();
 
     /// <summary>The one channel every server command and Tab completion share (vetting F-12).</summary>
@@ -54,6 +54,8 @@ public sealed class FileCommands(IFileDesk desk)
 
     /// <summary>The tab closed: no channel is opened after that.</summary>
     private bool _closed;
+
+    internal Func<SftpClient> OpenChannel { get; init; } = () => desk.Server.OpenCopyChannel();
 
     private static readonly string[] CommandNames =
     [
@@ -203,6 +205,7 @@ public sealed class FileCommands(IFileDesk desk)
     /// </summary>
     private SftpClient Channel()
     {
+        SftpClient? stale;
         lock (_channelGate)
         {
             ObjectDisposedException.ThrowIf(_closed, this);
@@ -211,19 +214,53 @@ public sealed class FileCommands(IFileDesk desk)
                 return open;
             }
 
-            Drop();
-            _command = desk.Server.OpenCopyChannel();
-            return _command;
+            stale = _command;
+            _command = null;
         }
+
+        DisposeQuietly(stale);
+        SftpClient opened = OpenChannel();
+        SftpClient? loser;
+        SftpClient? result;
+        lock (_channelGate)
+        {
+            if (_closed)
+            {
+                loser = opened;
+                result = null;
+            }
+            else if (_command is { IsConnected: true } winner)
+            {
+                loser = opened;
+                result = winner;
+            }
+            else
+            {
+                loser = _command;
+                _command = opened;
+                result = opened;
+            }
+        }
+
+        DisposeQuietly(loser);
+        ObjectDisposedException.ThrowIf(result is null, this);
+        return result;
     }
 
     /// <summary>The tab closed: the command channel goes, and no later work opens another.</summary>
     public void Close()
     {
+        SftpClient? channel;
         lock (_channelGate)
         {
             _closed = true;
-            Drop();
+            channel = _command;
+            _command = null;
+        }
+
+        if (channel is not null)
+        {
+            _ = Task.Run(() => DisposeQuietly(channel));
         }
     }
 
@@ -245,6 +282,11 @@ public sealed class FileCommands(IFileDesk desk)
             _command = null;
         }
 
+        DisposeQuietly(channel);
+    }
+
+    private static void DisposeQuietly(SftpClient? channel)
+    {
         try
         {
             channel?.Dispose();
