@@ -1,6 +1,7 @@
 using System.IO;
 using System.Security.AccessControl;
 using System.Security.Principal;
+using System.Text;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Renci.SshNet;
 using Renci.SshNet.Common;
@@ -71,6 +72,23 @@ public sealed class KeyMakerTests
         {
             Directory.Delete(folder, recursive: true);
         }
+    }
+
+    [TestMethod]
+    public void The_private_key_is_armored_in_lines_of_70_without_a_string()
+    {
+        byte[] blob = [.. Enumerable.Range(0, 100).Select(i => (byte)i)];
+        string b64 = Convert.ToBase64String(blob); // 136 characters: 70 + 66
+        Assert.AreEqual(
+            "-----BEGIN OPENSSH PRIVATE KEY-----\n" + b64[..70] + "\n" + b64[70..] + "\n-----END OPENSSH PRIVATE KEY-----\n",
+            Encoding.ASCII.GetString(KeyMaker.Armor(blob)),
+            "a short last line");
+        byte[] even = new byte[105]; // 140 characters: two full lines, no empty one
+        string evenB64 = Convert.ToBase64String(even);
+        Assert.AreEqual(
+            "-----BEGIN OPENSSH PRIVATE KEY-----\n" + evenB64[..70] + "\n" + evenB64[70..] + "\n-----END OPENSSH PRIVATE KEY-----\n",
+            Encoding.ASCII.GetString(KeyMaker.Armor(even)),
+            "a blob that fills its lines");
     }
 
     private static string PublicBase64(string line) => line.Split(' ')[1];
