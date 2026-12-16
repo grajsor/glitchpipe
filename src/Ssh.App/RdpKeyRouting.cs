@@ -242,6 +242,7 @@ internal sealed class RdpKeyHook
     private readonly Window _window;
     private readonly Action _onFullScreenKey;
     private readonly Func<IReadOnlyList<(ushort ScanCode, bool Extended, bool Up)>, bool> _send;
+    private readonly Action _lockHere;
     private readonly KeyboardHookProc _proc;
     private readonly DispatcherTimer? _seamTimer;
     private readonly string? _seamPath;
@@ -255,14 +256,17 @@ internal sealed class RdpKeyHook
     public RdpKeyHook(
         Window window,
         Action onFullScreenKey,
-        Func<IReadOnlyList<(ushort ScanCode, bool Extended, bool Up)>, bool> send)
+        Func<IReadOnlyList<(ushort ScanCode, bool Extended, bool Up)>, bool> send,
+        Action lockHere)
     {
         ArgumentNullException.ThrowIfNull(window);
         ArgumentNullException.ThrowIfNull(onFullScreenKey);
         ArgumentNullException.ThrowIfNull(send);
+        ArgumentNullException.ThrowIfNull(lockHere);
         _window = window;
         _onFullScreenKey = onFullScreenKey;
         _send = send;
+        _lockHere = lockHere;
         _proc = OnKeyboardHook;
         _seamPath = Environment.GetEnvironmentVariable("SSH_RDP_KEYS_SEAM") is { Length: > 0 } seam ? seam : null;
         if (_seamPath is not null)
@@ -285,8 +289,7 @@ internal sealed class RdpKeyHook
             return;
         }
 
-        _held.Clear();
-        _heldOrder.Clear();
+        ClearHeld();
         _hook = SetWindowsHookExW(WhKeyboardLowLevel, _proc, GetModuleHandleW(null), 0);
         if (_hook == IntPtr.Zero)
         {
@@ -297,6 +300,16 @@ internal sealed class RdpKeyHook
         _active = true;
         RdpTrace.Write("keys hook on");
     }
+
+    /// <summary>The routing without <c>SetWindowsHookExW</c>, for tests: a real hook would take the desktop's keyboard.</summary>
+    internal void StartWithoutHook()
+    {
+        ClearHeld();
+        _active = true;
+    }
+
+    /// <summary>Locks this PC, as Win+L does (PLAN.md 3.13).</summary>
+    internal static void LockThisPc() => _ = LockWorkStation();
 
     public void Stop(string reason)
     {
@@ -362,7 +375,7 @@ internal sealed class RdpKeyHook
     /// file feed: true means swallow the key here (it went remote or is an app
     /// key handled here); false passes it through.
     /// </summary>
-    private bool ProcessKey(int vk, bool down, ushort scanCode, bool extended)
+    internal bool ProcessKey(int vk, bool down, ushort scanCode, bool extended)
     {
         if (!_active)
         {
@@ -420,6 +433,33 @@ internal sealed class RdpKeyHook
                 RemoveHeld(vk);
             }
 
+            return true;
+        }
+
+        if (down && existing is null && vk == RdpKeyRouting.VkL && winDown)
+        {
+            // Win+L locks this PC (D30). The keys sent with SendKeys are released
+            // remotely (a Ctrl press first, so a lone Win opens no Start menu) and
+            // swallowed here until released; keys that reached the remote through
+            // the control keep passing, or their releases never get there.
+            int[] sentRemote = [.. _heldOrder.Where(held => _held[held].Remote)];
+            if (sentRemote.Any(RdpKeyRouting.IsWin))
+            {
+                (ushort ctrlScan, bool ctrlExtended) = RdpKeyRouting.ScanAndExtended(0xA2);
+                QueueSend(ctrlScan, ctrlExtended, up: false, "Ctrl");
+                QueueSend(ctrlScan, ctrlExtended, up: true, "Ctrl");
+            }
+
+            foreach (int heldVk in sentRemote.Reverse())
+            {
+                HeldKey key = _held[heldVk];
+                QueueSend(key.ScanCode, key.Extended, up: true, RdpKeyRouting.Name(heldVk));
+                _held[heldVk] = key with { Remote = false, ReachedRemote = false, Own = true };
+            }
+
+            _held[vk] = new HeldKey(scanCode, extended, Remote: false, ReachedRemote: false, Own: true);
+            _heldOrder.Add(vk);
+            _ = _window.Dispatcher.BeginInvoke(DispatcherPriority.Input, _lockHere);
             return true;
         }
 
@@ -483,6 +523,12 @@ internal sealed class RdpKeyHook
         }
 
         return true;
+    }
+
+    private void ClearHeld()
+    {
+        _held.Clear();
+        _heldOrder.Clear();
     }
 
     private void RemoveHeld(int vk)
@@ -612,6 +658,10 @@ internal sealed class RdpKeyHook
 
     [DllImport("user32.dll")]
     private static extern IntPtr CallNextHookEx(IntPtr hook, int code, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool LockWorkStation();
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr GetModuleHandleW(string? name);

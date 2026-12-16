@@ -953,7 +953,10 @@ reconnecting the jump); cancelling the target's login closes it.
   connected and has the keyboard: the Windows key alone or with any other key,
   Alt+Tab and Alt+Shift+Tab, Alt+Esc, Ctrl+Esc and Alt+Space are swallowed
   here and sent to the remote desktop with the control's `SendKeys`; otherwise
-  they go here. Ctrl+Alt+Del and Win+L are never sent this way, and the app's
+  they go here. Ctrl+Alt+Del and Win+L are never sent this way. Win+L locks
+  this PC: the keys already sent to the remote desktop are released there
+  (after a Ctrl press, so a released Windows key opens no Start menu), and
+  the L and those keys are swallowed here until they are released. The app's
   own keys (the `fullScreen` key and the full-screen strip's buttons) still
   act here, so full screen can always be left.
   Auth is a password only; key path, terminal, font and the SSH-only advanced
