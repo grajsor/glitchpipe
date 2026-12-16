@@ -777,7 +777,6 @@ public sealed class LayoutTests
         Assert.IsTrue(app.Get(id).Current.IsEnabled, $"{id} at its end stays enabled, so it keeps its clicks");
     }
 
-    [TestCategory("Release")]
     [TestMethod]
     public async Task The_form_fits_the_smallest_window()
     {

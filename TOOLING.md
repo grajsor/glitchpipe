@@ -1145,15 +1145,26 @@ altogether, not just its dialog.
 
 Forgejo Actions runs the gate on the build VM: every acceptance test (`.\build.ps1
 -Acceptance -Full`) on the nightly and on a by-hand run of `master`, and the
-release set (`.\build.ps1 -Acceptance`, 54 tests, about 8 minutes) on a
-release. Branches and fix rounds run focused tests by hand.
+release set (`.\build.ps1 -Acceptance`, 53 tests, about 4.5 minutes on the build
+laptop) on a release. Branches and fix rounds run focused tests by hand.
 
 **The release set.** A test that a release must run has
-`[TestCategory("Release")]` (54 of the 229 acceptance tests). Every other
+`[TestCategory("Release")]` (53 of the 229 acceptance tests). Every other
 acceptance test is nightly-only, so **a new test never makes a release slower
 unless someone decides it should**: write it without the label, and add the
 label only when the plan says so. The unit, live and terminal-native tests run
 in both.
+
+The release set is a quick check that a release is stable, not the full gate:
+one test or two per main path (each kind of login, the drawer and the form,
+copy and paste, the file tab, forwards, startup and the command line, RDP, the
+updater, split view, local tabs, Send to All, crash recovery, import). Its
+tests take about 4.5 minutes and must stay under 5 (the user, 2026-12-16), so
+a test added to it takes another's time out. The 2026-12-16 swap put in the
+updater, host keys, Send to All, tab groups, the crash report, `ssh_config`
+import and the local tab, and left to the nightly the file keys, the drawer's
+edit, row menu and filter, the in-place passphrase, the session drag,
+`Ctrl+Shift+PageUp/Down` and the smallest-window form.
 
 **Triggers** (`.forgejo/workflows/gate.yml`):
 
@@ -1176,8 +1187,8 @@ nightly and a by-hand run without **publish** never publish.
 
 **An untested release** (your call, when the code was already seen green
 elsewhere):
-1. Push the tag. It starts the release gate (the 54 release tests, about 8
-   minutes), which holds the `gate` concurrency slot for that long.
+1. Push the tag. It starts the release gate (the 53 release tests, about 6
+   minutes with the build), which holds the `gate` concurrency slot for that long.
 2. Cancel that run: Cancel in Forgejo, or `POST
    /api/v1/repos/bmr/shh/actions/runs/<run number>/cancel` with the release
    token. Its VM task stops itself within about 30 seconds.

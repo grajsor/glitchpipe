@@ -495,6 +495,7 @@ public sealed partial class AcceptanceTests
             what);
     }
 
+    [TestCategory("Release")]
     [TestMethod]
     public async Task Host_key_prompt_and_every_key_type()
     {
@@ -581,7 +582,6 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual(0, app.HostKeyPrompts);
     }
 
-    [TestCategory("Release")]
     [TestMethod]
     public async Task Encrypted_key_asks_for_its_passphrase_in_place()
     {
@@ -1532,6 +1532,7 @@ public sealed partial class AcceptanceTests
     /// 1's left keeps each strip's own tabs. (A shown tab's marks are
     /// A_background_tab_shows_new_output's.)
     /// </summary>
+    [TestCategory("Release")]
     [TestMethod]
     public async Task Tabs_split_into_groups_and_join_again()
     {
@@ -2887,7 +2888,6 @@ public sealed partial class AcceptanceTests
         }
     }
 
-    [TestCategory("Release")]
     [TestMethod]
     public async Task Tabs_move_with_ctrl_shift_page_keys()
     {
@@ -3983,6 +3983,7 @@ public sealed partial class AcceptanceTests
         }
     }
 
+    [TestCategory("Release")]
     [TestMethod]
     public async Task A_crash_writes_a_report_and_the_next_start_says_so()
     {
@@ -7345,7 +7346,6 @@ public sealed partial class AcceptanceTests
         await app.EscapeAsync();
     }
 
-    [TestCategory("Release")]
     [TestMethod]
     public async Task Drawer_row_menu_acts()
     {
@@ -8467,6 +8467,7 @@ public sealed partial class AcceptanceTests
         }
     }
 
+    [TestCategory("Release")]
     [TestMethod]
     public async Task A_signed_update_is_offered_and_restarts_into_it()
     {
@@ -9190,6 +9191,7 @@ public sealed partial class AcceptanceTests
         }
     }
 
+    [TestCategory("Release")]
     [TestMethod]
     public async Task Typed_input_goes_to_every_tab_not_left_out()
     {
@@ -11367,7 +11369,6 @@ public sealed partial class AcceptanceTests
         return new Point(bounds.Left + (bounds.Width / 2), bounds.Top + (bounds.Height * fraction));
     }
 
-    [TestCategory("Release")]
     [TestMethod]
     [TestCategory("RealInput")]
     public async Task A_session_drags_to_its_place()
@@ -12807,7 +12808,6 @@ public sealed partial class AcceptanceTests
     }
 
 
-    [TestCategory("Release")]
     [TestMethod]
     public async Task Drawer_filter_narrows_the_tree()
     {
@@ -13167,6 +13167,7 @@ public sealed partial class AcceptanceTests
         await page.WaitForAsync("term-xterm-direct");
     }
 
+    [TestCategory("Release")]
     [TestMethod]
     public async Task Import_from_ssh_config()
     {
@@ -15593,7 +15594,6 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual(oneKey, app.ComboSelection("KeyPathField"), "the choice stays");
     }
 
-    [TestCategory("Release")]
     [TestMethod]
     public async Task Edit_from_the_drawer_saves_through_the_form()
     {
@@ -15998,6 +15998,7 @@ public sealed partial class AcceptanceTests
         Math.Abs(first.Width - second.Width) <= tolerance &&
         Math.Abs(first.Height - second.Height) <= tolerance;
 
+    [TestCategory("Release")]
     [TestMethod]
     public async Task A_local_tab_runs_a_program_and_restarts_after_it_exits()
     {
