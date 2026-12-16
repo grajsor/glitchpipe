@@ -5824,9 +5824,12 @@ public sealed partial class AcceptanceTests
         await app.OpenSavedAsync("a");
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
         Term page = await app.ActiveTerminalAsync();
+        // After a clear, on the top rows, and built from pieces so only the
+        // output holds the text the pictures and the hover find: on a
+        // 1280 x 752 desktop the hover missed the link otherwise (gate 694).
         await page.RunAsync(
-            "printf 'see https://example.com/x now\\n'; " +
-            "printf '\\e]8;;https://osc.example/y\\e\\\\click here\\e]8;;\\e\\\\ plain\\n'");
+            "clear; printf 'see https://example.com/%s now\\n' x; " +
+            "printf '\\e]8;;https://osc.example/y\\e\\\\%s here\\e]8;;\\e\\\\ plain\\n' click");
         await page.WaitForAsync("click here plain");
 
         int[] urlCells = [.. Enumerable.Range(0, 21)];
@@ -6134,7 +6137,20 @@ public sealed partial class AcceptanceTests
                 return done;
             },
             Short,
-            what);
+            what).ContinueWith(
+                wait =>
+                {
+                    if (wait.Exception?.InnerException is TimeoutException timeout && last is { } seen)
+                    {
+                        // Which cells were not as expected, for the next time (gate 694).
+                        string unpainted = string.Join(",", inked.Where(column => seen.CellPixels(column, 0).Distinct().Count() <= 1));
+                        string inkedBlank = string.Join(",", blank.Where(column => seen.CellPixels(column, 0).Distinct().Count() > 1));
+                        throw new TimeoutException($"{timeout.Message}; blank where ink was expected: [{unpainted}], ink where blank was expected: [{inkedBlank}]; {seen.Geometry}; screen: {AppDriver.ScreenShot("unpainted")}; capture: {seen.SaveForFailure("unpainted")}", timeout);
+                    }
+
+                    wait.GetAwaiter().GetResult();
+                },
+                TaskScheduler.Default).ConfigureAwait(false);
         return painted!;
     }
 

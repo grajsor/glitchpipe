@@ -4373,8 +4373,10 @@ internal sealed class Term
             throw new InvalidOperationException($"'{needle}' is not visible");
         }
 
-        (double cellHeight, _) = VisibleCellSize(rows);
-        return (rect.X + ((offset + 0.5) * cell), (row + 0.5) * cellHeight);
+        // The line's own height: the control's height over its rows also
+        // spreads the unused pixels under the last row over every row, which
+        // put row 39 18 px low at 150% (gate 694).
+        return (rect.X + ((offset + 0.5) * cell), (row + 0.5) * rect.Height);
     }
 
     /// <summary>A capture of the row the terminal is showing that holds <paramref name="needle"/>.</summary>
@@ -4388,21 +4390,7 @@ internal sealed class Term
             throw new InvalidOperationException($"'{needle}' is not visible");
         }
 
-        (double cellHeight, _) = VisibleCellSize(rows);
-        return TerminalPixels.Capture(Hwnd, rect.X, row * cellHeight, cellWidth, cellHeight);
-    }
-
-    private (double Height, int Rows) VisibleCellSize(string[] rows)
-    {
-        int count = rows.Length;
-        while (count > 0 && rows[count - 1].Length == 0)
-        {
-            count--;
-        }
-
-        count = Math.Max(count, 1);
-        double height = _element.Current.BoundingRectangle.Height;
-        return (Math.Max(height, 1) / count, count);
+        return TerminalPixels.Capture(Hwnd, rect.X, row * rect.Height, cellWidth, rect.Height);
     }
 
     /// <summary>
@@ -4513,6 +4501,23 @@ internal sealed class TerminalPixels
     public string Cell(int column, int row) => At((int)(_left + ((column + 0.5) * _cellWidth)), (int)(_top + ((row + 0.5) * _cellHeight)));
 
     /// <summary>Every colour inside a cell (for glyph checks).</summary>
+    /// <summary>The capture as a PNG in <c>SSH_KEY_TRACE_DIR</c>, for a failure message; the path or a note.</summary>
+    public string SaveForFailure(string what)
+    {
+        if (Environment.GetEnvironmentVariable("SSH_KEY_TRACE_DIR") is not { Length: > 0 } traceDir)
+        {
+            return "(no capture: SSH_KEY_TRACE_DIR is not set)";
+        }
+
+        Directory.CreateDirectory(traceDir);
+        string path = Path.Combine(traceDir, $"capture-{what}-{DateTime.Now:HHmmss.fff}.png");
+        Save(path);
+        return path;
+    }
+
+    /// <summary>Where the cells were measured, for a failure message.</summary>
+    public string Geometry => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"cells from ({_left:F1}, {_top:F1}), {_cellWidth:F2} x {_cellHeight:F2} px, client {Width} x {Height}");
+
     public IEnumerable<string> CellPixels(int column, int row)
     {
         for (int y = (int)(_top + (row * _cellHeight)); y < (int)(_top + ((row + 1) * _cellHeight)); y++)
