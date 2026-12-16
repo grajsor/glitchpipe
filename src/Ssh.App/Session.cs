@@ -2227,6 +2227,12 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                                 // the terminal, as ssh(1) would.
                                 answer = AnswerPassword(0);
                             }
+                            else
+                            {
+                                // Kept like the password method's, for Duplicate
+                                // and reconnect; never a later prompt's answer.
+                                lastPassword = answer;
+                            }
                         }
                         else
                         {
