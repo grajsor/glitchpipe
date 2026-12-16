@@ -555,10 +555,11 @@ public partial class MainWindow : Window, ITabDragSink
     {
         DrawerPlacement placement = AppSettings.Current.DrawerPlacement;
         (Rect area, Rect group, _, double plusLeft, _) = DrawerGeometry();
-        // The last opening gave the drawer a fixed height; measured with it, the
-        // drawer "wants" that height, and under the + stayed a whole group tall.
+        // Its natural height: without the last opening's fixed height, and with
+        // no height limit, since a limit gives the list's * row all of it and
+        // under the + stayed a whole group tall (vet). Bounds caps it at the group.
         _drawerContent.Height = double.NaN;
-        _drawerContent.Measure(new Size(DrawerPlacing.Width, group.Height));
+        _drawerContent.Measure(new Size(DrawerPlacing.Width, double.PositiveInfinity));
         double desired = _drawerContent.DesiredSize.Height;
         return (DrawerPlacing.Bounds(placement, area, group, plusLeft, desired), placement != DrawerPlacement.Plus);
     }
