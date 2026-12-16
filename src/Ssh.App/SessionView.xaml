@@ -833,6 +833,7 @@
                               Style="{StaticResource Toggle.Bar}"
                               Margin="4,0,0,0"
                               ToolTip="match case · Alt+C"
+                              KeyboardNavigation.AcceptsReturn="True"
                               automation:AutomationProperties.Name="Match case"
                               automation:AutomationProperties.AutomationId="FindCaseToggle"
                               Checked="FindCaseToggle_Changed"
