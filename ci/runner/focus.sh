@@ -15,11 +15,25 @@
 set -eu
 . "$(dirname "$0")/infra.sh"
 
-VM=build-vm
-# The build machine's home folder (BUILD_VM_HOME in infra.env), where its
-# repo, task scripts, requests and heartbeats live.
-VM_HOME='C:\Users\test'
-[ -z "${BUILD_VM_HOME:-}" ] || VM_HOME=$BUILD_VM_HOME
+# The build machine: the run's machine input (MACHINE, set for the whole job
+# by the workflow). laptop (the default, also for the nightly and tag pushes)
+# is build-vm, the BUILD_VM_* values; vm is the old build VM, old-vm, the
+# OLD_BUILD_VM_* values (install.sh writes both ssh hosts).
+# VM_HOME is that machine's home folder, where its repo, task scripts,
+# requests and heartbeats live.
+MACHINE=${MACHINE:-laptop}
+case $MACHINE in
+    laptop)
+        VM=build-vm
+        VM_HOME='C:\Users\test'
+        [ -z "${BUILD_VM_HOME:-}" ] || VM_HOME=$BUILD_VM_HOME ;;
+    vm)
+        [ -n "${OLD_BUILD_VM_HOST:-}" ] || { echo "::error::machine vm: no OLD_BUILD_VM_HOST in infra.env"; exit 1; }
+        VM=old-vm
+        VM_HOME='C:\Users\test'
+        [ -z "${OLD_BUILD_VM_HOME:-}" ] || VM_HOME=$OLD_BUILD_VM_HOME ;;
+    *) echo "::error::machine must be laptop or vm, not '$MACHINE'"; exit 1 ;;
+esac
 VM_HOME_FWD=$(printf '%s' "$VM_HOME" | tr '\\' '/')
 REPO_DIR="$VM_HOME\\repos\\shh"
 STATUS="$REPO_DIR\\artifacts\\focus.status"
@@ -81,7 +95,7 @@ resolve() {
 
     sha=$(git ls-remote "$SERVER/$REPO.git" "refs/heads/$ref" "refs/tags/$ref" | head -n1 | cut -f1)
     id="f${GITHUB_RUN_ID:-local}-$(date +%s)"
-    echo "ref=$ref sha=${sha:-?} catalogue=$catalogue windows_rdp=$windows_rdp id=$id"
+    echo "machine=$MACHINE ref=$ref sha=${sha:-?} catalogue=$catalogue windows_rdp=$windows_rdp id=$id"
     echo "filter=$filter"
     out ref "$ref"; out filter "$filter"; out catalogue "$catalogue"; out windows_rdp "$windows_rdp"; out id "$id"
 }

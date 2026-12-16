@@ -73,9 +73,25 @@ Host build-vm
     ConnectTimeout 15
     ServerAliveInterval 30
 EOF
+# The old build VM, for a run whose machine input is vm (gate.sh, focus.sh).
+if [ -n "${OLD_BUILD_VM_HOST:-}" ]; then
+    cat >> "$HOME_DIR/.ssh/config" <<EOF
+
+Host old-vm
+    HostName $OLD_BUILD_VM_HOST
+    User $OLD_BUILD_VM_USER
+    IdentityFile ~/.ssh/id_ed25519
+    IdentitiesOnly yes
+    BatchMode yes
+    StrictHostKeyChecking yes
+    ConnectTimeout 15
+    ServerAliveInterval 30
+EOF
+fi
 {
     printf '%s %s\n' "$BUILD_VM_HOST" "$BUILD_VM_HOSTKEY"
     printf '%s %s\n' "$SIGNER_HOST" "$SIGNER_HOSTKEY"
+    [ -z "${OLD_BUILD_VM_HOST:-}" ] || printf '%s %s\n' "$OLD_BUILD_VM_HOST" "$OLD_BUILD_VM_HOSTKEY"
 } > "$HOME_DIR/.ssh/known_hosts"
 chown runner:runner "$HOME_DIR/.ssh/known_hosts"
 chmod 644 "$HOME_DIR/.ssh/known_hosts"

@@ -24,12 +24,19 @@ on:
         description: 'Also allow the real-Windows RDP tests (TestCategory=WindowsRdp, against the Windows VM); off, the filter cannot reach them'
         type: boolean
         default: false
+      machine:
+        description: 'Build machine: laptop (the default) or vm (the old build VM)'
+        type: choice
+        options: [laptop, vm]
+        default: laptop
 
 jobs:
   focus:
     runs-on: build-vm
     # Busy wait (20) + start (1) + run (70, a 20-minute fixture-lock wait included) + collect: under the runner's 115.
     timeout-minutes: 100
+    env:
+      MACHINE: ${{ inputs.machine || 'laptop' }}
     steps:
       - name: What to run
         id: plan

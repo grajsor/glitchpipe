@@ -22,6 +22,11 @@ on:
         description: 'Publish a release when green (the ref must be a YYMMDD.N tag; with build-only it is an untested release)'
         type: boolean
         default: false
+      machine:
+        description: 'Build machine: laptop (the default) or vm (the old build VM)'
+        type: choice
+        options: [laptop, vm]
+        default: laptop
   push:
     tags:
       - '[0-9][0-9][0-9][0-9][0-9][0-9].*'
@@ -35,6 +40,9 @@ jobs:
     runs-on: build-vm
     # Busy wait (20) + start (1) + gate (80, a 20-minute fixture-lock wait included) + collect and publish: never hangs.
     timeout-minutes: 110
+    # The nightly and tag pushes have no inputs: the laptop.
+    env:
+      MACHINE: ${{ inputs.machine || 'laptop' }}
     steps:
       - name: What to run
         id: plan

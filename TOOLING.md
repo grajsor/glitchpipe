@@ -61,9 +61,14 @@ and [README.md](README.md) is for people using the app.
   pixels scale by the window's DPI. Clipboard watchers on it (clipboard
   history, password managers, screenshot and remote-desktop tools) can hold
   the clipboard open and fail a copy test now and then. The release tests
-  took 227 s there against 394 s on the VM (focus run 676). To switch back to
-  the VM: the commented `OLD_` lines in infra.env, copied to the CI box, and
-  `install.sh` again.
+  took 227 s there against 394 s on the VM (focus run 676). Every run uses
+  the laptop unless its `machine` input (gate and focus workflows) says `vm`:
+  then the runner drives the old VM below, through the ssh host `old-vm` that
+  `install.sh` writes from the `OLD_BUILD_VM_*` lines in infra.env (its home
+  folder `OLD_BUILD_VM_HOME`, else `C:\Users\test`). The nightly and tag
+  pushes have no inputs, so they always use the laptop. The VM's `gate.ps1`
+  and `focus.ps1` are its own installed copies: copy `ci\vm-bootstrap.ps1` and
+  `ci\vm-focus.ps1` there again after changing them.
 - **The old build VM `build-vm`** (kept to switch back; Windows 11 Enterprise, local
   user `test`, logged on automatically to an unlocked console) runs the full
   gate for CI. A UI test needs that console session, so the gate runs from the
