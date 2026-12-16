@@ -5534,10 +5534,19 @@ public partial class MainWindow : Window, ITabDragSink
                 RdpStripPinned = current.RdpStripPinned,
                 ImportOffered = current.ImportOffered,
             });
+            if (FocusTracePath is not null)
+            {
+                AppendKeyTrace(FocusTracePath, string.Create(CultureInfo.InvariantCulture, $"{DateTime.Now:O} window-saved {WindowPlacement.FilePath}"));
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // A window position is a convenience; closing must not fail on it.
+            // The key trace says why, for a test that missed the save (nightly 703).
+            if (FocusTracePath is not null)
+            {
+                AppendKeyTrace(FocusTracePath, string.Create(CultureInfo.InvariantCulture, $"{DateTime.Now:O} window-save-failed {ex.GetType().Name}: {ex.Message}"));
+            }
         }
 
         foreach (IAppTab tab in Tabs.ToArray())

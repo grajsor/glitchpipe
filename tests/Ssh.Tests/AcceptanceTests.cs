@@ -5844,10 +5844,20 @@ public sealed partial class AcceptanceTests
 
         (double ux, double uy) = page.CellCenter("https://example.com/x", 6);
         await page.MouseAsync(Term.WmMouseMove, ux, uy, 0);
-        await AppDriver.WaitAsync(
-            () => AllCellsDiffer(urlBeforeCells, Shot(page, "https://example.com/x"), urlCells),
-            Short,
-            "the whole link is underlined");
+        try
+        {
+            await AppDriver.WaitAsync(
+                () => AllCellsDiffer(urlBeforeCells, Shot(page, "https://example.com/x"), urlCells),
+                Short,
+                "the whole link is underlined");
+        }
+        catch (TimeoutException timeout)
+        {
+            // What the test saw, for the next time (nightly 703).
+            TerminalPixels seen = Shot(page, "https://example.com/x");
+            string changed = string.Join(",", urlCells.Where(column => !CellPixels(seen, column).SequenceEqual(urlBeforeCells[column])));
+            throw new TimeoutException(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{timeout.Message}; mouse at ({ux:F1}, {uy:F1}); changed cells: [{changed}]; hover trace: {LastTraceLine(hoverTrace)}; {app.RealPointerReport()}; {seen.Geometry}; screen: {AppDriver.ScreenShot("underline")}; capture: {seen.SaveForFailure("underline")}"), timeout);
+        }
         TerminalPixels urlHovered = Shot(page, "https://example.com/x");
         Assert.IsTrue(
             CellPixels(urlHovered, 22).SequenceEqual(CellPixels(urlBefore, 22)),
@@ -8431,8 +8441,9 @@ public sealed partial class AcceptanceTests
         Assert.IsTrue(lastLog.EndsWith(lastLine + "\n", StringComparison.Ordinal), "the stop line and its newline end the file");
         Assert.IsTrue(lastLog.Split('\n').Any(line => line.TrimEnd() == "bye-9"), "the output just before logoff is in the file");
         string windowPath = Path.Combine(_directory, "window.json");
-        Assert.IsTrue(File.Exists(windowPath), "logoff saved the window");
-        Assert.IsTrue(File.GetLastWriteTime(windowPath) >= began, "logoff saved the window");
+        string saveTrace = string.Join(" | ", (File.Exists(app.KeyTracePath) ? File.ReadAllLines(app.KeyTracePath) : []).Where(line => line.Contains(" window-save", StringComparison.Ordinal)));
+        Assert.IsTrue(File.Exists(windowPath), $"logoff saved the window (trace: {saveTrace})");
+        Assert.IsTrue(File.GetLastWriteTime(windowPath) >= began, $"logoff saved the window: written {File.GetLastWriteTime(windowPath):HH:mm:ss.fff}, logoff {began:HH:mm:ss.fff} (trace: {saveTrace})");
 
         // The app keeps the file open with write access; a reader must share it.
         static string ReadLog(string path)
