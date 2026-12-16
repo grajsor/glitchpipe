@@ -2564,7 +2564,9 @@ it. The drawer's filter waits
   sessions, newest first, each with its quoted name as the argument; a
   session the user removes stays out until it is connected again. They are
   updated just after a connection starts, once the app is idle, never before
-  the tab is ready (2026-12-10).
+  the tab is ready (2026-12-10). Any write of the saved sessions (a rename, a
+  delete, an import, Undo, Use Backup) rebuilds the list once the app is idle,
+  so a renamed or deleted session leaves it at once (D29).
 - **The window comes first:** at start the window is drawn before anything is
   put in it. The crash notice, the startup tabs (or the drawer or the
   connection dialog) and the jump list's refresh begin after its first

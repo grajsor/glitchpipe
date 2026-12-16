@@ -12663,6 +12663,23 @@ public sealed partial class AcceptanceTests
         }
     }
 
+    [TestMethod]
+    public async Task A_renamed_session_leaves_the_jump_list()
+    {
+        string name = "jl" + Guid.NewGuid().ToString("N")[..8];
+        string renamed = "rn" + Guid.NewGuid().ToString("N")[..8];
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession(name, "sshtest", "key", Out("client_ed25519")));
+        File.WriteAllText(Path.Combine(_directory, "recent-sessions.json"), $$"""{"version":1,"names":["{{name}}"],"removed":[]}""");
+        await using AppDriver app = await StartAsync();
+        await AppDriver.WaitAsync(() => JumpListHolds(name) == true, Short, $"the jump list holds {name}");
+
+        await app.EditSavedAsync(name);
+        app.SetValue("FormName", renamed);
+        app.Invoke("SaveSessionButton");
+        await app.WaitSavedAsync(renamed);
+        await AppDriver.WaitAsync(() => JumpListHolds(name) == false, Short, $"the jump list drops {name} once it is renamed");
+    }
+
     /// <summary>
     /// The app's taskbar button, on a taskbar only (any monitor's): named after
     /// its window, or after the exe or a pinned shortcut that says "ssh". A
@@ -12712,6 +12729,43 @@ public sealed partial class AcceptanceTests
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Whether a taskbar jump list file holds <paramref name="text"/> (UTF-16, at
+    /// any byte offset): Windows keeps each app's list in
+    /// Recent\CustomDestinations\*.customDestinations-ms. Null when a file could
+    /// not be read (it is being written): a wait takes neither answer from that.
+    /// </summary>
+    private static bool? JumpListHolds(string text)
+    {
+        string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Recent), "CustomDestinations");
+        if (!Directory.Exists(folder))
+        {
+            return false;
+        }
+
+        byte[] needle = Encoding.Unicode.GetBytes(text);
+        try
+        {
+            foreach (string file in Directory.GetFiles(folder, "*.customDestinations-ms"))
+            {
+                if (File.ReadAllBytes(file).AsSpan().IndexOf(needle) >= 0)
+                {
+                    return true;
+                }
+            }
+        }
+        catch (IOException)
+        {
+            return null;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return null;
+        }
+
+        return false;
     }
 
     [DllImport("dwmapi.dll")]
