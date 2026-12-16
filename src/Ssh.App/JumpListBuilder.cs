@@ -15,6 +15,7 @@ public static class JumpListBuilder
     private static readonly object PendingLock = new();
     private static readonly List<string> Pending = [];
     private static bool _updateQueued;
+    private static bool _refreshRequested;
 
     /// <summary>The running app's taskbar ID.</summary>
     public static string AppId => AppIdFor(
@@ -116,20 +117,47 @@ public static class JumpListBuilder
         app.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(ApplyPending));
     }
 
+    /// <summary>
+    /// A saved-sessions write (rename, delete, import, Undo, a backup used): the list is built again once the app is idle, so a renamed or deleted session leaves it.
+    /// </summary>
+    public static void RequestRefresh()
+    {
+        if (Application.Current is not { } app)
+        {
+            return;
+        }
+
+        lock (PendingLock)
+        {
+            _refreshRequested = true;
+            if (_updateQueued)
+            {
+                return;
+            }
+
+            _updateQueued = true;
+        }
+
+        app.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(ApplyPending));
+    }
+
     /// <summary>Applies a connection still waiting for the idle update; the window's close calls it.</summary>
     public static void FlushPending() => ApplyPending();
 
     private static void ApplyPending()
     {
         string[] names;
+        bool refresh;
         lock (PendingLock)
         {
             names = [.. Pending];
             Pending.Clear();
+            refresh = _refreshRequested;
+            _refreshRequested = false;
             _updateQueued = false;
         }
 
-        if (names.Length == 0)
+        if (names.Length == 0 && !refresh)
         {
             return;
         }

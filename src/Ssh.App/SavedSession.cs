@@ -1086,6 +1086,7 @@ public sealed class SavedSessionStore
         }
 
         Load();
+        JumpListBuilder.RequestRefresh();
     }
 
     /// <summary>Puts sessions, folders and (when given) their colours back, with the same changed-file check as a save.</summary>
@@ -1558,6 +1559,8 @@ public sealed class SavedSessionStore
         {
             CommitLocked(sessions, folders, colours);
         }
+
+        JumpListBuilder.RequestRefresh();
     }
 
     private void CommitLocked(

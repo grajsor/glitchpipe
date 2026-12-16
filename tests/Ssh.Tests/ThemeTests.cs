@@ -90,6 +90,48 @@ public sealed class ThemeTests
         Assert.AreEqual("ToggleButton", At(290), "an editable list opens from its chevron");
     });
 
+    [TestMethod]
+    public void A_focused_checked_box_looks_different_from_a_checked_one() => OnSta(() =>
+    {
+        ResourceDictionary theme = LoadTheme();
+        var template = (ControlTemplate)((Style)theme[typeof(CheckBox)]).Setters.OfType<Setter>()
+            .Single(setter => setter.Property == Control.TemplateProperty).Value;
+        Assert.AreNotEqual(Look(template, isChecked: true, focused: false), Look(template, isChecked: true, focused: true),
+            "a focused checked box looks different from a checked one");
+        Assert.AreNotEqual(Look(template, isChecked: false, focused: false), Look(template, isChecked: false, focused: true),
+            "a focused unchecked box looks different from an unchecked one");
+    });
+
+    /// <summary>The template triggers' setters in effect for one state of an enabled box, as sorted "Target.Property=Value".</summary>
+    private static string Look(ControlTemplate template, bool isChecked, bool focused)
+    {
+        bool Holds(DependencyProperty property, object? value) =>
+            (property == System.Windows.Controls.Primitives.ToggleButton.IsCheckedProperty && Equals(value, isChecked))
+            || (property == UIElement.IsKeyboardFocusedProperty && Equals(value, focused))
+            || (property == UIElement.IsEnabledProperty && Equals(value, true));
+        var look = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        foreach (TriggerBase trigger in template.Triggers)
+        {
+            (bool holds, SetterBaseCollection setters) = trigger switch
+            {
+                Trigger single => (Holds(single.Property, single.Value), single.Setters),
+                MultiTrigger multi => (multi.Conditions.All(condition => Holds(condition.Property, condition.Value)), multi.Setters),
+                _ => (false, new SetterBaseCollection()),
+            };
+            if (!holds)
+            {
+                continue;
+            }
+
+            foreach (Setter setter in setters.OfType<Setter>())
+            {
+                look[$"{setter.TargetName}.{setter.Property.Name}"] = Convert.ToString(setter.Value, System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty;
+            }
+        }
+
+        return string.Join(';', look.Select(entry => $"{entry.Key}={entry.Value}"));
+    }
+
     /// <summary>Theme.xaml parsed loose, outside the app: its local: types (the palette its brushes bind to) need their assembly named.</summary>
     private static ResourceDictionary LoadTheme()
     {

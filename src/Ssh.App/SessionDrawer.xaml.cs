@@ -2040,10 +2040,7 @@ public partial class SessionDrawer : UserControl
 
         DrawerMessage.Text = text;
         DrawerMessage.Foreground = (Brush)FindResource(tone);
-        if (!string.Equals(tone, "Dim", StringComparison.Ordinal))
-        {
-            Live.Announce(DrawerMessage);
-        }
+        Live.Announce(DrawerMessage, routine: string.Equals(tone, "Dim", StringComparison.Ordinal));
     }
 
     private void Ask(string question, string yes, Action onYes)

@@ -1434,7 +1434,8 @@ native terminal and the remote desktop without resizing either. It slides in ove
 150 ms, ease-out, and slides back out the same way when it closes from inside
 the app (a click outside, Escape, the corner, opening a session); it appears
 and goes at once with Windows' animations off, and goes at once when the
-window moves, resizes, minimizes or loses activation. The slide-in starts
+window moves, resizes, minimizes or loses activation. While it slides out it is already closed and
+takes no press (D34). The slide-in starts
 once the popup has drawn three frames off its edge, so it never starts on a
 late first frame. A reload that finds the same rows (most openings) keeps the
 tree's list as it is, its rows built, instead of a new list that WPF builds
@@ -2119,12 +2120,14 @@ the defaults; a bad one, as above.
   active tab's status row: a field, `Aa`, `↑`/`↓`, a count (`1 of 3` /
   `no match`) and `×`. Typing searches after 150 ms of quiet, highlighting
   every match and scrolling the current one into view. `Aa` matches case:
-  off finds any case, on only the exact case; Alt+C toggles it while the field
+  off finds any case, on only the exact case; Alt+C toggles it while the bar
   has the keyboard, it searches again at once, and the choice stays for that
   tab (2026-12-11). Enter
   goes to the next older match (`forward=false`), Shift+Enter to the previous;
   a step past an end wraps. Escape or `×` calls `ClearFind` (no highlight, no
-  selection) and gives the terminal the keyboard. An empty field clears the
+  selection) and gives the terminal the keyboard. Alt+C and Escape work from any
+  control in the bar; Enter and Space press a focused button, and Enter,
+  Shift+Enter step the find from the field (D31). An empty field clears the
   highlights and the count. A click in the terminal closes the bar. The bar
   belongs to its tab: switching hides it and coming back shows its text. An
   RDP tab has no find.
@@ -2573,7 +2576,9 @@ it. The drawer's filter waits
   sessions, newest first, each with its quoted name as the argument; a
   session the user removes stays out until it is connected again. They are
   updated just after a connection starts, once the app is idle, never before
-  the tab is ready (2026-12-10).
+  the tab is ready (2026-12-10). Any write of the saved sessions (a rename, a
+  delete, an import, Undo, Use Backup) rebuilds the list once the app is idle,
+  so a renamed or deleted session leaves it at once (D29).
 - **The window comes first:** at start the window is drawn before anything is
   put in it. The crash notice, the startup tabs (or the drawer or the
   connection dialog) and the jump list's refresh begin after its first

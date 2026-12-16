@@ -13,9 +13,18 @@ public static class Live
     private static readonly ConditionalWeakTable<TextBlock, string> Last = new();
 
     /// <summary>Raises LiveRegionChanged once per changed, non-empty text on this line.</summary>
-    public static void Announce(TextBlock line)
+    public static void Announce(TextBlock line) => Announce(line, routine: false);
+
+    /// <summary>A routine message forgets the line's last announced text and raises nothing, so the same message can be announced again later.</summary>
+    public static void Announce(TextBlock line, bool routine)
     {
         ArgumentNullException.ThrowIfNull(line);
+        if (routine)
+        {
+            _ = Last.Remove(line);
+            return;
+        }
+
         string text = line.Text;
         if (string.IsNullOrWhiteSpace(text))
         {

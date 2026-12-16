@@ -1012,7 +1012,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _findTimer.Start();
     }
 
-    private void FindField_PreviewKeyDown(object sender, KeyEventArgs e)
+    private void FindBar_PreviewKeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.Escape)
         {
@@ -1021,7 +1021,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return;
         }
 
-        // Alt+C toggles the case option while the field has the keyboard
+        // Alt+C toggles the case option while the bar has the keyboard
         // (PLAN.md 5); WPF reports an Alt chord's key as Key.System.
         Key key = e.Key == Key.System ? e.SystemKey : e.Key;
         if (key == Key.C && Keyboard.Modifiers == ModifierKeys.Alt)
@@ -1032,6 +1032,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         // Find next searches back up the scrollback; find previous comes down.
+        // Only from the field: Enter on a focused bar button still presses it (D31).
+        if (!FindField.IsKeyboardFocusWithin)
+        {
+            return;
+        }
+
         KeyMap keys = AppSettings.Current.KeyMap;
         if (keys.Matches(KeyCommand.FindNext, e) || keys.Matches(KeyCommand.FindPrevious, e))
         {
@@ -8537,10 +8543,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         MessageText.Text = text;
         MessageText.Foreground = brush;
-        if (!string.Equals(color, "Dim", StringComparison.Ordinal))
-        {
-            Live.Announce(MessageText);
-        }
+        Live.Announce(MessageText, routine: string.Equals(color, "Dim", StringComparison.Ordinal));
     }
 
     private void SetBadge(string text, Brush brush)
