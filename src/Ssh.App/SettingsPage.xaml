@@ -79,6 +79,7 @@
                                             </Trigger>
                                             <Trigger Property="IsSelected" Value="True">
                                                 <Setter TargetName="Row" Property="Background" Value="{StaticResource RowSel}" />
+                                                <Setter TargetName="Row" Property="TextElement.Foreground" Value="{StaticResource SelFg}" />
                                             </Trigger>
                                             <Trigger Property="IsKeyboardFocused" Value="True">
                                                 <Setter TargetName="Row" Property="BorderBrush" Value="{StaticResource Acc}" />
@@ -182,12 +183,32 @@
                                         </ComboBox>
                                     </DockPanel>
                                     <DockPanel Style="{StaticResource FormRow}">
-                                        <TextBlock Text="window theme" Style="{StaticResource FormLabel}" />
+                                        <TextBlock Text="theme" Style="{StaticResource FormLabel}" />
+                                        <ComboBox x:Name="ThemeCombo"
+                                                  Width="{StaticResource ChoiceWidth}"
+                                                  HorizontalAlignment="Left"
+                                                  ToolTip="the app's colours; as Windows follows Windows' app mode; the terminal keeps its own colours"
+                                                  SelectionChanged="ThemeCombo_SelectionChanged"
+                                                  automation:AutomationProperties.Name="Theme"
+                                                  automation:AutomationProperties.AutomationId="ThemeCombo">
+                                            <ComboBoxItem Content="dark" />
+                                            <ComboBoxItem Content="light" />
+                                            <ComboBoxItem Content="as Windows" />
+                                        </ComboBox>
+                                    </DockPanel>
+                                    <TextBlock x:Name="ThemeNote"
+                                               Style="{StaticResource FieldNote}"
+                                               Text="high contrast is on in Windows: the app uses its colours"
+                                               Visibility="Collapsed"
+                                               automation:AutomationProperties.AutomationId="ThemeNote"
+                                               automation:AutomationProperties.LiveSetting="Polite" />
+                                    <DockPanel Style="{StaticResource FormRow}">
+                                        <TextBlock Text="dark shade" Style="{StaticResource FormLabel}" />
                                         <ComboBox x:Name="WindowColoursCombo"
                                                   Width="{StaticResource ChoiceWidth}"
                                                   HorizontalAlignment="Left"
-                                                  ToolTip="the app's own background; the terminal has its own colours below"
-                                                  automation:AutomationProperties.Name="Window theme"
+                                                  ToolTip="the dark theme's background; the terminal has its own colours below"
+                                                  automation:AutomationProperties.Name="Dark shade"
                                                   automation:AutomationProperties.AutomationId="WindowColoursCombo" />
                                     </DockPanel>
                                     <DockPanel Style="{StaticResource FormRow}">
@@ -849,6 +870,7 @@
                                                                             </Trigger>
                                                                             <Trigger Property="IsSelected" Value="True">
                                                                                 <Setter TargetName="Row" Property="Background" Value="{StaticResource RowSel}" />
+                                                                                <Setter TargetName="Row" Property="TextElement.Foreground" Value="{StaticResource SelFg}" />
                                                                             </Trigger>
                                                                             <Trigger Property="IsKeyboardFocused" Value="True">
                                                                                 <Setter TargetName="Row" Property="BorderBrush" Value="{StaticResource Acc}" />

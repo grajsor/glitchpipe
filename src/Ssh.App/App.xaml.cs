@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using Microsoft.Win32;
 
 namespace Ssh.App;
 
@@ -15,6 +16,9 @@ public partial class App : Application, IDisposable
 
     /// <summary>The window a handed-over second start opens its arguments in.</summary>
     private MainWindow? _window;
+
+    /// <summary>The test seam's poll for its theme file (WindowsLook.SeamPath); null without the seam.</summary>
+    private DispatcherTimer? _themePoll;
 
     /// <summary>Handoffs that arrived before the window existed.</summary>
     private readonly List<string[]> _pendingHandoffs = [];
@@ -167,7 +171,30 @@ public partial class App : Application, IDisposable
         _ = LogSweep.SweepAsync(settings.EffectiveLogFolder, settings.LogKeepDays);
         settings.ApplyInterfaceFont();
         settings.ApplyTabFont();
-        settings.ApplyWindowColours();
+        settings.ApplyTheme();
+        if (WindowsLook.SeamPath is { } seam)
+        {
+            // The test seam: poll its file (as RdpKeyRouting's seam does) and
+            // re-apply when its write time moves; a failed read keeps the last
+            // look, and a changed write time retries.
+            _themePoll = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+            _themePoll.Tick += (_, _) =>
+            {
+                if (File.GetLastWriteTimeUtc(seam) != WindowsLook.SeamWriteUtc)
+                {
+                    AppSettings.Current.ApplyTheme();
+                }
+            };
+            _themePoll.Start();
+        }
+        else
+        {
+            // Windows' own events: every preference change re-applies; Apply raises
+            // only when a colour differs. ImmersiveColorSet arrives as General,
+            // SPI_SETHIGHCONTRAST as Accessibility and WM_SYSCOLORCHANGE as Color:
+            // all three re-apply.
+            SystemEvents.UserPreferenceChanged += (_, _) => Dispatcher.BeginInvoke(() => AppSettings.Current.ApplyTheme());
+        }
 
         if (Environment.GetEnvironmentVariable("SSH_TRACE_BINDINGS") is { Length: > 0 } tracePath)
         {

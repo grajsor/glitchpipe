@@ -31,14 +31,6 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
   every start. Worth another look when the WPF bug is fixed and the plain
   in-memory single file works.
 
-- **A light theme, and Windows' high-contrast mode** (from the 8 and 15
-  December code reads, kept 2026-12-17). `Theme.xaml` is one dark palette and
-  nothing reads Windows' light/dark choice or `SystemParameters.HighContrast`.
-  A second palette with a `theme` setting (`dark`, `light`, `windows`), and
-  high contrast mapped to the system colours with the `windowColours` and
-  accent overrides off; the terminal keeps its ANSI palette. Large: every
-  screen needs a look, and PLAN.md says "dark only" today.
-
 - **Export the whole profile, not just sessions** (15 December code read,
   kept 2026-12-17). `Export…` writes only sessions and their passwords.
   A full export would add the settings, layouts and key bindings under the

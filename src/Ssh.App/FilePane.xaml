@@ -74,35 +74,35 @@
                         <GridViewColumn x:Name="SizeColumn" Header="size" Width="68" HeaderContainerStyle="{StaticResource FileHeadingRight}">
                             <GridViewColumn.CellTemplate>
                                 <DataTemplate>
-                                    <TextBlock Text="{Binding SizeText}" Foreground="{StaticResource Dim}" TextAlignment="Right" />
+                                    <TextBlock Text="{Binding SizeText}" Style="{StaticResource RowNote}" TextAlignment="Right" />
                                 </DataTemplate>
                             </GridViewColumn.CellTemplate>
                         </GridViewColumn>
                         <GridViewColumn x:Name="PermissionsColumn" Header="permissions" Width="92">
                             <GridViewColumn.CellTemplate>
                                 <DataTemplate>
-                                    <TextBlock Text="{Binding Permissions}" Foreground="{StaticResource Dim}" />
+                                    <TextBlock Text="{Binding Permissions}" Style="{StaticResource RowNote}" />
                                 </DataTemplate>
                             </GridViewColumn.CellTemplate>
                         </GridViewColumn>
                         <GridViewColumn x:Name="OwnerColumn" Header="owner" Width="76">
                             <GridViewColumn.CellTemplate>
                                 <DataTemplate>
-                                    <TextBlock Text="{Binding Owner}" Foreground="{StaticResource Dim}" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="{Binding Owner}" Style="{StaticResource RowNote}" TextTrimming="CharacterEllipsis" />
                                 </DataTemplate>
                             </GridViewColumn.CellTemplate>
                         </GridViewColumn>
                         <GridViewColumn x:Name="GroupColumn" Header="group" Width="76">
                             <GridViewColumn.CellTemplate>
                                 <DataTemplate>
-                                    <TextBlock Text="{Binding Group}" Foreground="{StaticResource Dim}" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="{Binding Group}" Style="{StaticResource RowNote}" TextTrimming="CharacterEllipsis" />
                                 </DataTemplate>
                             </GridViewColumn.CellTemplate>
                         </GridViewColumn>
                         <GridViewColumn x:Name="ChangedColumn" Header="changed" Width="68" HeaderContainerStyle="{StaticResource FileHeadingLast}">
                             <GridViewColumn.CellTemplate>
                                 <DataTemplate>
-                                    <TextBlock Text="{Binding ChangedText}" Foreground="{StaticResource Dim}" TextAlignment="Right" ToolTip="{Binding ChangedFull}" />
+                                    <TextBlock Text="{Binding ChangedText}" Style="{StaticResource RowNote}" TextAlignment="Right" ToolTip="{Binding ChangedFull}" />
                                 </DataTemplate>
                             </GridViewColumn.CellTemplate>
                         </GridViewColumn>

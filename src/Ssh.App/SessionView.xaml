@@ -629,22 +629,13 @@
                       Background="Transparent"
                       Visibility="Collapsed">
                     <!-- A Cylon sweep in Acc: a bright core fading out on both
-                         sides, running back and forth (SweepBusyLine). -->
+                         sides, running back and forth (SweepBusyLine). The stops
+                         are Theme.xaml's BusySweep, bound to the palette. -->
                     <Rectangle x:Name="BusySegment"
                                Width="160"
                                Height="2"
-                               HorizontalAlignment="Left">
-                        <Rectangle.Fill>
-                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
-                                <GradientStop Color="#006EA8FE" Offset="0" />
-                                <GradientStop Color="#666EA8FE" Offset="0.3" />
-                                <GradientStop Color="#FF6EA8FE" Offset="0.46" />
-                                <GradientStop Color="#FFCFE2FF" Offset="0.5" />
-                                <GradientStop Color="#FF6EA8FE" Offset="0.54" />
-                                <GradientStop Color="#666EA8FE" Offset="0.7" />
-                                <GradientStop Color="#006EA8FE" Offset="1" />
-                            </LinearGradientBrush>
-                        </Rectangle.Fill>
+                               HorizontalAlignment="Left"
+                               Fill="{StaticResource BusySweep}">
                         <Rectangle.RenderTransform>
                             <TranslateTransform x:Name="BusyTransform" />
                         </Rectangle.RenderTransform>

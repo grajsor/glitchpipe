@@ -144,7 +144,9 @@ delegation are all per session.
 
 ### Yours to tune
 
-Five colour schemes, the app's background in grey, blue-grey or dark blue,
+Five colour schemes, a dark or light window (or as Windows is, following it,
+and Windows' high contrast honoured), the dark one's background in grey,
+blue-grey or dark blue,
 your fonts, the cursor's shape and blink, the bell (a
 flash, a tone you pick, or both), scrollback, the words to highlight, session
 logs to plain text (old ones can go to the Recycle Bin after a number of days),
@@ -265,5 +267,5 @@ cd shh
 | [FUTURE.md](FUTURE.md) | ideas not planned yet |
 | [BENCHMARKS.md](documentation/BENCHMARKS.md) | the speed measurements |
 
-1,210 tests (942 unit and live, 251 acceptance, 17 against a real Windows
+1,216 tests (946 unit and live, 253 acceptance, 17 against a real Windows
 host) drive the real exe against a test server with SSH, RDP and Kerberos.

@@ -17,7 +17,7 @@ type while they run.
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
 .\build.ps1 -Acceptance               # build, publish, then the 53 release acceptance tests
-.\build.ps1 -Acceptance -Full         # all 251, as the nightly's gate runs them
+.\build.ps1 -Acceptance -Full         # all 253, as the nightly's gate runs them
 
 # Against the fixture container:
 $env:SSH_FIXTURE_REMOTE = 'root@<container>'
@@ -32,8 +32,8 @@ that still never starts (a locked desktop, where posted mouse input does not
 reach the app) is skipped (Inconclusive, with the reason). Once a drag starts,
 it is checked in full. The drags are on the "By hand" list either way.
 
-The whole suite is 1,210 tests (942 unit and live, 251 acceptance, 17 Windows
-RDP); `-Full` runs the 251 acceptance ones.
+The whole suite is 1,216 tests (946 unit and live, 253 acceptance, 17 Windows
+RDP); `-Full` runs the 253 acceptance ones.
 
 Without `SSH_ACCEPTANCE=1` they are skipped, so a plain `dotnet test` never
 opens a window. Each test gets its own `known_hosts`, `sessions.json`,
@@ -43,7 +43,7 @@ clipboard is snapshotted and put back in full around the copy and paste tests.
 Two tests stop and restart the fixture (`down.sh` / `up.sh`). The label in
 the code says which tests a release runs: `[TestCategory("Release")]` marks
 the release set (53), and every other acceptance test is nightly-only (the
-nightly runs all 251). The release set is listed by
+nightly runs all 253). The release set is listed by
 `dotnet test tests\Ssh.Tests\Ssh.Tests.csproj --list-tests --filter "TestCategory=Acceptance&TestCategory=Release"`,
 and everything else by the same command with `TestCategory!=Release`.
 A new test is nightly-only unless the plan says otherwise; see
@@ -134,7 +134,9 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | Closing a tab while the server floods it keeps the app up, three times over (the session's output is unhooked before the terminal goes) | `Closing_a_flooding_tab_keeps_the_app_up` |
 | The drawer lists folders and their counts, sessions without a folder first and `⚡` for a startup session; Open connects with the session's terminal type | `Drawer_lists_folders_and_opens_with_terminal` |
 | The row menu: Open, Open in New Tab (always a tab), Edit (opens the dialog filled in, adds no tab, does not connect), Duplicate (`NAME (2)`, selected), Delete asked in the drawer's message line with Cancel the default and Escape keeping it | `Drawer_row_menu_acts` |
-| Menus use `Panel`, a `BtnLine` edge, 5 px radius, `Line` separators and no shadow; Edit, Delete, Duplicate Tab and Close Tab name `F2`, `Delete`, `Ctrl+Shift+D` and `Ctrl+Shift+W`; the `window theme` setting is saved and a menu opened after Apply is the new shade, with no restart | `Context_menus_use_the_theme_and_name_their_shortcuts`, `ThemeTests.Theme_defines_implicit_menu_styles` |
+| Menus use `Panel`, a `BtnLine` edge, 5 px radius, `Line` separators and no shadow; Edit, Delete, Duplicate Tab and Close Tab name `F2`, `Delete`, `Ctrl+Shift+D` and `Ctrl+Shift+W`; the `dark shade` setting is saved and a menu opened after Apply is the new shade, with no restart | `Context_menus_use_the_theme_and_name_their_shortcuts`, `ThemeTests.Theme_defines_implicit_menu_styles` |
+| Every brush and gradient in the theme takes its colour from the palette's table, Theme.xaml holds no colour literal, and every theme has every token | `ThemeTests.Every_colour_comes_from_the_palette` |
+| High contrast maps every token to one of Windows' five system colours | `ThemeTests.High_contrast_maps_every_token_to_a_system_colour` |
 | A press anywhere on a closed list opens it, not only on the chevron; an editable list keeps its text for typing and opens from the chevron | `ThemeTests.A_press_anywhere_on_a_closed_list_opens_it` |
 | The window's one `≡` tab menu acts on the active tab: Duplicate duplicates it, Close closes it, and Enter/Escape work the keyboard | `The_tab_menu_acts_on_the_active_tab` |
 | The tab menu shows only what applies: Paste and Forwards… on a connected SSH tab, Copy with a selection, Select All on a terminal, Reset Screen and Scrollback on a terminal, the tab items and About on an RDP tab, and only About when there is no tab, with 3 separators on a connected tab and no leading, trailing or doubled separator; About opens a 440-wide box with who made it, the version, the build's local date and time, the exe, the runtime and the running time, and Escape closes it | `The_tab_menu_shows_only_what_applies` |
@@ -147,7 +149,11 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | Find (`Ctrl+Shift+F` or the tab menu) shows a focused field, searches after the debounce, counts and steps matches with Enter/Shift+Enter, closes on Escape with no selection and gives the terminal the keyboard; the menu item opens it | `Find_highlights_steps_and_gives_the_keyboard_back`, `The_tab_menu_selects_all` |
 | Find's keys work from any control in its bar: Tab to `Aa`, Space and Enter press it, Escape closes the bar and gives the terminal the keyboard | `Find_keys_work_from_any_control_in_the_bar` |
 | Reset Screen and Scrollback empties the history, resets the character set and cursor mode, keeps the connection, says `screen reset`, and Up reaches the shell normally | `Reset_screen_and_scrollback_repairs_the_terminal`, `TerminalNativeTests.Ris_and_erase_scrollback_empty_the_history`, `TerminalBridgeTests.A_reset_is_never_inside_a_shown_chunk` |
-| Field and combo edges are `FieldLine` (`#626B7D`, 3.53:1 on `Input`, 3.12:1 on `Panel`) when unfocused and keep the focus colour when focused | `ThemeTests.FieldLine_meets_3_to_1` |
+| Field and combo edges are `FieldLine` (`#626B7D` dark, `#7A8494` light; 3.53:1 on `Input`, 3.12:1 on `Panel` — the grey shade's; light 3.78:1 / 3.28:1) when unfocused and keep the focus colour when focused | `ThemeTests.FieldLine_meets_3_to_1` |
+| Light's text pairs pass AA (4.5:1; 3:1 for field edges and the scroll bar's thumb) | `ThemeTests.Light_text_pairs_pass_AA` |
+| `theme` reads and writes as a word, an unknown one is dark, and resolves against Windows' light/dark, and high contrast wins | `ThemeTests.Theme_setting_reads_writes_and_resolves` |
+| `theme` `light`, and `as Windows` with Windows light, paint the header, a menu and the Settings dialog in the light palette; `as Windows` follows Windows going dark with no restart; the Settings `theme` row shows the saved value, greys `dark shade` in light, and Apply of `dark` repaints the open dialog with no restart | `The_light_theme_paints_the_window_menus_and_settings` |
+| With Windows in high contrast the header, a menu and the Settings dialog take Windows' colours whatever `theme` says, the theme rows are greyed with a note, and all of it follows high contrast going off and on while Settings is open | `High_contrast_paints_the_app_in_windows_colours` |
 | Focus comes back after Yes, Cancel, a notice's action and a drawer answer, without stealing it from a field the action focused | `Focus_returns_after_a_question_or_a_notice` |
 | Copy and Paste in the tab menu use the active terminal's selection and clipboard | `The_tab_menu_selects_all` |
 | Save by typing a name into the form | `A_new_session_goes_to_the_bottom` |
@@ -528,6 +534,9 @@ paths under `tests\sshd\out\` (they are not in the `~/.ssh/id_*` list). To
 keep your own `known_hosts` untouched, start the exe with
 `$env:SSH_KNOWN_HOSTS = "$env:TEMP\ssh-manual-known_hosts"`.
 
+- [ ] **Follow Windows live:** Settings → Personalization → Colors → app mode (Light/Dark) with `theme` `as Windows`: the app follows within a second; with `theme` `dark` or `light` it keeps the setting.
+- [ ] **High contrast live:** Left Alt + Left Shift + Print Screen on and off, and a switch between two contrast themes (Aquatic ↔ Desert): the app follows each time, the active pill has a 1 px `Acc` outline, and a highlighted menu item with a check, `New key…`, a selected file row, a drawer row and folder, a focused launch card part, a drag over a folder and the no-folder bar, and a file viewer selection all read; the launch card's `▶` may not, it is decoration.
+- [ ] **The light look:** every screen once in light: the drawer, Settings' pages, the connection form, a file tab and its viewer's selection, the forwards card, a question card, the build-age label of a dev build, an RDP and a local tab; the update pill shows only on a release build — a dev build shows `built … ago` instead — so it is looked at when the next release is installed.
 - [ ] **Drag a tab to another group (7.12):** with two groups, drag a pill onto the other group's strip (a title-bar segment too): a 2 px `Acc` bar in that strip marks the slot under the pointer (between two pills, or after the last), no group box shows, and the tab lands there; onto the middle of a group it lands at the strip's end; onto a side the highlight covers that half and the group splits there; onto a side too small for the minimum nothing shows and the tab goes back.
 - [ ] **Drag a tab to another window (7.2):** with two windows, drag a pill onto the other window's strip (a 2 px `Acc` bar at the slot), its group box (the tab lands at the end), or a side (the half is highlighted and the group splits); an empty window takes it anywhere as its group box; Escape or a lost capture puts the tab back.
 - [ ] **A pill under a dialog does not drag:** with a modal dialog (Settings, the connection form) open over a window, a pill in that window does not start a drag and a pill dragged from another window onto it shows no target and goes back.

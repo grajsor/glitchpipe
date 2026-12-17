@@ -28,7 +28,7 @@ an SSH tab's own connection; input sent to several tabs; the session drawer
 with its folders; the Settings dialog for the defaults and the look.
 
 **Not in the app:** host certificates
-(`@cert-authority`), `Match` blocks, a light theme. Adding anything is a change
+(`@cert-authority`), `Match` blocks. Adding anything is a change
 to this file first.
 
 ## 2. Security
@@ -2028,7 +2028,8 @@ to `%APPDATA%\ssh\settings.json`:
 | `tabFont`, `tabFontWidth` | Segoe UI, `normal` (Windows Terminal's tab font) | the tab titles' font: any installed family, not only monospace, so a narrow one fits more of each title; width `normal`, `semiCondensed` or `condensed`, where the family has it: in Settings the width choice is greyed, keeping its value, with the note `this font has one width` when the chosen family has only one (most do; Bahnschrift has three), since WPF does not narrow a font that has no narrow face (the user, 2026-12-10: the width seemed to do nothing). A font is a family name: `\`, `/` and `:` (and URI schemes) are refused as `font must be a font family name` |
 | `cursorShape` | `block` | the terminal cursor: `block`, `underline` or `bar`; an unknown value reads as `block` and the rest of the file is kept; a program's cursor reset (DECSCUSR 0, ESC [ 0 q or ESC [ q) brings back this cursor and its blink, not the terminal's built-in default |
 | `cursorBlink` | true | whether the cursor blinks; Windows' animation effects off always means steady |
-| `windowColours` | `blueGrey` | the app's own background (`Bg`, `Panel`, `Line`, and the drawer's folder bars), edited as the `window theme` row on the Appearance page: `grey`, `blueGrey` or `darkBlue`, shown as `grey`, `blue-grey` and `dark blue`; a change repaints every open window on Save, with no restart; the terminal keeps its own colours (`colorScheme`); an unknown value reads as `blueGrey` and the rest of the file is kept |
+| `theme` | `dark` | the app's own colours: `dark`, `light` or `windows` (as Windows' app mode, `AppsUseLightTheme`, following it live), edited as the `theme` row on the Appearance page, shown as `dark`, `light`, `as Windows`; a change repaints every open window on Save, with no restart; while Windows' high contrast is on the app takes Windows' colours whatever this says (8), and the row and `dark shade` are greyed, keeping their values, with the note `high contrast is on in Windows: the app uses its colours`, all following a change while Settings is open; the terminal keeps its own colours (`colorScheme`) in every theme; an unknown value reads as `dark` and the rest of the file is kept |
+| `windowColours` | `blueGrey` | the dark theme's background (`Bg`, `Panel`, `Line`, and the drawer's folder bars), edited as the `dark shade` row on the Appearance page: `grey`, `blueGrey` or `darkBlue`, shown as `grey`, `blue-grey` and `dark blue`; a change repaints every open window on Save, with no restart; greyed, keeping its value, while `theme` is `light`; the terminal keeps its own colours (`colorScheme`); an unknown value reads as `blueGrey` and the rest of the file is kept |
 | `colorScheme` | xterm | the terminal's palette: `xterm`, `campbell`, `oneHalfDark`, `solarizedDark` or `tango`, shown as display names with a 16-colour strip under the `terminal colours` row; a change repaints every open terminal; an unknown value reads as `xterm` and the rest of the file is kept |
 | `bell` | flash | what a bell from the remote does: `off`, `flash`, `beep` or `flashAndBeep`, shown as `off`, `flash`, `beep`, `flash and beep`; a BEL that ends a title, link or DCS string never rings; an unknown value reads as `flash` and the rest of the file is kept |
 | `bellToneHertz` | 800 | the pitch of the bell's tone, 200–4000 Hz |
@@ -3154,9 +3155,10 @@ rules, colour, type, metrics and grid, section 6 its components, section 8
 interaction and accessibility, section 9 do and don't, section 10 how it is
 kept (the catalogue and layout tests are TOOLING.md's). SCREENS.md is this
 app's side of it, numbered the same: its chrome, its own components and words,
-and section 7 its screens. In short:
-dark only, monospace throughout, lowercase labels and Title Case actions,
-inline messages (no toasts), every colour a named token in `Theme.xaml`. The
+and section 7 its screens. In short: dark by default, a light theme, and
+Windows' high contrast followed live (DESIGNGUIDE 2), monospace throughout,
+lowercase labels and Title Case actions, inline messages (no toasts), every
+colour a named token in `Theme.xaml`. The
 header's right cluster is the caption buttons alone; `Settings` and the saved
 sessions are the drawer's. The window works from 900 × 520.
 

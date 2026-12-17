@@ -125,6 +125,9 @@ internal sealed class AppDriver : IAsyncDisposable
 
     public string SettingsPath => Path.Combine(Directory_, "settings.json");
 
+    /// <summary>The fake Windows app mode / high contrast word the app is pointed at (SSH_WINDOWS_THEME).</summary>
+    public string WindowsThemePath => Path.Combine(Directory_, "windows-theme.txt");
+
     public string ConfigPath => Path.Combine(Directory_, "config");
 
     public string KeyDirectory => Path.Combine(Directory_, "keys");
@@ -452,6 +455,16 @@ internal sealed class AppDriver : IAsyncDisposable
         info.Environment["SSH_SESSIONS"] = Path.Combine(Directory_, "sessions.json");
         info.Environment["SSH_SETTINGS"] = Path.Combine(Directory_, "settings.json");
         info.Environment["SSH_WINDOW"] = Path.Combine(Directory_, "window.json");
+        // Every app under test sees Windows dark and not in high contrast, whatever
+        // this desktop is set to; a test writes another word to the file, before
+        // the start or while the app runs.
+        string windowsTheme = Path.Combine(Directory_, "windows-theme.txt");
+        if (!File.Exists(windowsTheme))
+        {
+            File.WriteAllText(windowsTheme, "dark");
+        }
+
+        info.Environment["SSH_WINDOWS_THEME"] = windowsTheme;
         info.Environment["SSH_AUTH_SOCK"] = $@"\\.\pipe\fkshh-no-agent-{Guid.NewGuid():N}";
         info.Environment["SSH_CONFIG"] = Path.Combine(Directory_, "config");
         info.Environment["SSH_PUTTY_SESSIONS"] = $@"Software\GlitchPipeTests\NoPutty-{new DirectoryInfo(Directory_).Name}";
@@ -507,6 +520,16 @@ internal sealed class AppDriver : IAsyncDisposable
         info.Environment["SSH_SESSIONS"] = Path.Combine(directory, "sessions.json");
         info.Environment["SSH_SETTINGS"] = Path.Combine(directory, "settings.json");
         info.Environment["SSH_WINDOW"] = Path.Combine(directory, "window.json");
+        // Every app under test sees Windows dark and not in high contrast, whatever
+        // this desktop is set to; a test writes another word to the file, before
+        // the start or while the app runs.
+        string windowsTheme = Path.Combine(directory, "windows-theme.txt");
+        if (!File.Exists(windowsTheme))
+        {
+            File.WriteAllText(windowsTheme, "dark");
+        }
+
+        info.Environment["SSH_WINDOWS_THEME"] = windowsTheme;
         // No app under test ever reaches the user's own SSH agent; a test that
         // wants one passes a TestAgent's pipe.
         info.Environment["SSH_AUTH_SOCK"] = $@"\\.\pipe\fkshh-no-agent-{Guid.NewGuid():N}";
@@ -902,6 +925,8 @@ internal sealed class AppDriver : IAsyncDisposable
         ["TerminalFontSizeField"] = "SettingsPageAppearance",
         ["TabTitleCombo"] = "SettingsPageAppearance",
         ["DrawerPlacementCombo"] = "SettingsPageAppearance",
+        ["ThemeCombo"] = "SettingsPageAppearance",
+        ["ThemeNote"] = "SettingsPageAppearance",
         ["ColorSchemeCombo"] = "SettingsPageAppearance",
         ["WindowColoursCombo"] = "SettingsPageAppearance",
         ["ColorSchemeSwatches"] = "SettingsPageAppearance",

@@ -26,7 +26,8 @@ screens are checked by the geometry tests and the screen catalogue
 
 ## 1. The look here
 
-A dark, dense, monospaced terminal client. The terminal is the product: a tab
+A dense, monospaced terminal client, dark by default (light and high contrast:
+DESIGNGUIDE 2). The terminal is the product: a tab
 is its terminal. The header, the status line and the drawer are chrome: they
 must not take space from the terminal, and nothing is drawn over the native
 terminal window (WPF cannot, so a card is a popup of its own).
@@ -44,16 +45,21 @@ terminal window (WPF cannot, so a card is a popup of its own).
 | `Line` | every 1 px border and divider: the header's bottom, cards, rows, the drawer's edge, the table header |
 | `Fg` | body text, field text, forward sentences, table rows |
 | `Dim` | labels, notes, hints, status text, table headers, inactive pills, metadata |
-| `Bright` | form and dialog titles, the brand, an active pill's text, button text, the check mark |
+| `Bright` | form and dialog titles, the brand, an active pill's text, button text |
 | `Acc` | focus borders, the border of the file pane in use, the checked checkbox, the selection brush, the busy line, the activity mark, the drop marks (the drawer's line, a strip's bar, the group and tear-off highlights), a folder's name in a file pane, `New key…` in the key list, the update pill's text and border, the version row's `(up to date)` |
+| `AccCore` | the busy line's middle |
+| `OnFill` | a glyph on a strong fill: a checked checkbox's check, the close caption's × under the pointer |
 | `Input` | text, password and combo fields; the checkbox well; the “no folder” bar |
-| `BtnBg` | a button's fill, a hovered caption button, a highlighted menu or combo item, the brand button while the drawer is open |
+| `BtnBg` | a button's fill, a hovered caption button, the brand button while the drawer is open |
 | `BtnHover` | a hovered button or pill close, a folder toggle under the pointer |
 | `BtnDown` | a pressed button, a pressed pill close, the find bar's case toggle while on |
 | `BtnLine` | button borders, popup and tooltip borders, the drag ghost, the no-folder bar |
 | `FieldLine` | an unfocused input, combo or checkbox border |
 | `RowHover` | a hovered table or drawer row, a hovered pill, the brand under the pointer |
 | `RowSel` | a selected row or combo item, the drag ghost, the drop target, the update pill's fill |
+| `HotBg` | a highlighted menu, combo or key-list item |
+| `SelFg` | text on a selected row, a highlighted menu, combo or key-list item |
+| `TextSel` | the file viewer's selection |
 | `Bar` | a folder's header in the drawer, a section card's head in Settings |
 | `Thumb` | a scrollbar thumb |
 | `ThumbHover` | a hovered or dragged scrollbar thumb |
@@ -63,17 +69,13 @@ terminal window (WPF cannot, so a card is a popup of its own).
 | `CloseHover` | the close caption button under the pointer |
 | `CloseDown` | the close caption button pressed |
 
-The theme still defines a few tokens this application does not paint (the
-category badges and the filter-hit marks of the application the palette came
-from, and a few unused line and success shades). They are not part of the
-guide: a token enters it when a screen uses it.
-
 The saved sessions' colours (7.15) add `Violet` (`#B58CFF`).
 
 ### Terminal content
 
 The terminal is the Windows Terminal control: its own surface, painted black,
-never a design token and never a light theme. Its colours are the
+never a design token: it keeps its colour scheme in the dark, light and
+high-contrast themes alike. Its colours are the
 ANSI palette of the colour scheme setting, xterm by default
 (`SessionView.MakeTheme`); 256-colour and 24-bit escapes pass
 through exactly. Messages the app writes into it (`[connection lost: …]`) are
@@ -175,7 +177,8 @@ The sizes outside the guide's 11, 12 and 13 px, all deliberate:
 ### The busy line
 
 **2 px** `Acc` at the top of the terminal card, swept like a Cylon eye: a
-160 px glow (a light core fading to nothing on both sides) runs from the left
+160 px glow (a light core in dark, none in light, fading to nothing on both
+sides) runs from the left
 edge to the right and back, easing at each end, about 0.9 s per 600 DIP each
 way. It runs the whole time the tab connects, including while a login question
 waits for an answer. No spinner.
@@ -625,8 +628,12 @@ the value column 478 (section 5). A page without sections is one card with
 no head. Only the chosen page shows: Appearance (one card: the rows above;
 `sessions drawer` is a `ChoiceWidth` combo after `tab title` with `in the tab group`,
 `under the +`, `full height, marked`;
-`window theme` is a `ChoiceWidth` combo above `terminal colours`: `grey`,
-`blue-grey`, `dark blue`), Terminal (`copy and paste`, `scrollback`, `bell`,
+`theme` is a `ChoiceWidth` combo after `sessions drawer`: `dark`, `light`,
+`as Windows`, with, under it only in high contrast, a `FieldNote`
+`high contrast is on in Windows: the app uses its colours`;
+`dark shade` is a `ChoiceWidth` combo above `terminal colours`: `grey`,
+`blue-grey`, `dark blue`, greyed while `theme` is `light` and in high
+contrast), Terminal (`copy and paste`, `scrollback`, `bell`,
 `logs`, `highlight`; `bell` is `bell`, then `tone` (72 px, `Hz`) with a `Play` button 8 px
 after the hint, then `length` (72 px, `ms`); `logs` is the log folder with its
 note, `timestamp each line`, then `keep logs` (60 px, `days · 0 keeps them

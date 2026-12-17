@@ -47,8 +47,6 @@ public sealed class FileViewer : FrameworkElement, IDisposable
     private bool _selecting;
     private readonly System.Windows.Controls.MenuItem _copyItem = new() { Header = "Copy" };
 
-    private static readonly Brush SelectionBrush = MakeSelectionBrush();
-
     /// <summary>The window, encoding, wrap width and end the current lines were made for (vetting G-5).</summary>
     private (long Start, int Count, ViewerEncoding Encoding, int Wrap, bool AtEnd)? _linesFor;
 
@@ -74,14 +72,6 @@ public sealed class FileViewer : FrameworkElement, IDisposable
     // OnRender reads the Bg brush itself; a bound brush's colour change does
     // not repaint a manual drawing, so the palette change asks for one.
     private void OnPaletteChanged(object? sender, PropertyChangedEventArgs e) => InvalidateVisual();
-
-    private static SolidColorBrush MakeSelectionBrush()
-    {
-        // The terminal's selection colour (PLAN.md 6).
-        var brush = new SolidColorBrush(Color.FromRgb(0x26, 0x4F, 0x78));
-        brush.Freeze();
-        return brush;
-    }
 
     /// <summary>Kept free at the right edge for the scroll bar that lies over the viewer.</summary>
     public double RightInset { get; set; }
@@ -500,6 +490,7 @@ public sealed class FileViewer : FrameworkElement, IDisposable
     {
         base.OnRender(drawingContext);
         drawingContext.DrawRectangle((Brush)(TryFindResource("Bg") ?? Brushes.Black), null, new Rect(0, 0, ActualWidth, ActualHeight));
+        Brush selection = (Brush)(TryFindResource("TextSel") ?? Brushes.Transparent);
         if (_source is null || _count == 0)
         {
             return;
@@ -516,6 +507,9 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         int index = IndexAtTop();
         double y = 0;
         Brush foreground = (Brush)(TryFindResource("Fg") ?? Brushes.Gainsboro);
+        Brush selectedText = (Brush)(TryFindResource("SelFg") ?? foreground);
+        bool redrawSelection = selectedText is SolidColorBrush selectedBrush &&
+            foreground is SolidColorBrush foregroundBrush && selectedBrush.Color != foregroundBrush.Color;
         for (int row = 0; row < rows && index + row < _lines.Count; row++)
         {
             ViewerLine line = _lines[index + row];
@@ -527,6 +521,7 @@ public sealed class FileViewer : FrameworkElement, IDisposable
                 text = text[..columns];
             }
 
+            Rect? selectedCell = null;
             if (_anchor is { } anchor && _caret is { } caret && anchor != caret)
             {
                 ((long Row, int Column) from, (long Row, int Column) to) =
@@ -539,12 +534,21 @@ public sealed class FileViewer : FrameworkElement, IDisposable
                     first = Math.Max(0, first);
                     if (last > first)
                     {
-                        drawingContext.DrawRectangle(SelectionBrush, null, new Rect(first * cellWidth, y, (last - first) * cellWidth, cellHeight));
+                        Rect rect = new(first * cellWidth, y, (last - first) * cellWidth, cellHeight);
+                        drawingContext.DrawRectangle(selection, null, rect);
+                        selectedCell = rect;
                     }
                 }
             }
 
             DrawRow(text, row, y, cellWidth, cellHeight, typeface, size, dpi, foreground, drawingContext);
+            if (redrawSelection && selectedCell is { } clip)
+            {
+                // High contrast: the selected glyphs are drawn again in SelFg over the Highlight fill.
+                drawingContext.PushClip(new RectangleGeometry(clip));
+                DrawRow(text, row, y, cellWidth, cellHeight, typeface, size, dpi, selectedText, drawingContext);
+                drawingContext.Pop();
+            }
 
             y += cellHeight;
         }

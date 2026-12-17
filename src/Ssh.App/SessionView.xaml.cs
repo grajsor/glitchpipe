@@ -8804,17 +8804,16 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     // ------------------------------------------------------------------ plumbing
 
-    private static readonly Brush AccBrush = Freeze(new SolidColorBrush(Color.FromRgb(0x6E, 0xA8, 0xFE)));
-    private static readonly Brush BadBrush = Freeze(new SolidColorBrush(Color.FromRgb(0xEF, 0x6B, 0x73)));
-    private static readonly Brush WarnBrush = Freeze(new SolidColorBrush(Color.FromRgb(0xE3, 0xB3, 0x41)));
-    private static readonly Brush OkBrush = Freeze(new SolidColorBrush(Color.FromRgb(0x4C, 0xC3, 0x8A)));
-    private static readonly Brush DimBrush = Freeze(new SolidColorBrush(Color.FromRgb(0x8A, 0x93, 0xA3)));
+    // The palette's own brushes (Theme.xaml), read once on the UI thread at
+    // construction so a theme switch repaints them and the connect thread can
+    // still read them (SetBadgeOnUi("asks", WarnBrush)).
+    private Brush AccBrush { get; } = Token("Acc");
+    private Brush BadBrush { get; } = Token("Bad");
+    private Brush WarnBrush { get; } = Token("Warn");
+    private Brush OkBrush { get; } = Token("Ok");
+    private Brush DimBrush { get; } = Token("Dim");
 
-    private static SolidColorBrush Freeze(SolidColorBrush brush)
-    {
-        brush.Freeze();
-        return brush;
-    }
+    private static Brush Token(string key) => (Brush)Application.Current.FindResource(key);
 
     /// <summary>
     /// The zoom a key press asks for: 1 in, -1 out, 0 back; null for another

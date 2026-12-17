@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Globalization;
 using System.IO;
 using System.Windows;
@@ -75,6 +76,8 @@ public partial class SettingsPage : UserControl
         KeyChoices.WatchNewKey(AgentKeyField, OpenAgentNewKey);
         TabFontCombo.SelectionChanged += (_, _) => ShowTabFontWidths();
         TerminalFontCombo.SelectionChanged += (_, _) => ShowHighlightPreview();
+        // Weak: the theme rows follow a palette change while the dialog is open.
+        PropertyChangedEventManager.AddHandler(Palette.Current, (_, _) => ShowThemeRows(), string.Empty);
         Loaded += (_, _) => FitForm();
         SizeChanged += (_, _) => FitForm();
     }
@@ -535,7 +538,9 @@ public partial class SettingsPage : UserControl
         TabTitleCombo.SelectedIndex = (int)settings.TabTitle;
         DrawerPlacementCombo.SelectedIndex = (int)settings.DrawerPlacement;
         ColorSchemeCombo.SelectedIndex = (int)settings.ColorScheme;
+        ThemeCombo.SelectedIndex = (int)settings.Theme;
         WindowColoursCombo.SelectedIndex = (int)settings.WindowColours;
+        ShowThemeRows();
         BellCombo.SelectedIndex = (int)settings.Bell;
         BellToneField.Text = settings.BellToneHertz.ToString(CultureInfo.InvariantCulture);
         BellLengthField.Text = settings.BellToneMilliseconds.ToString(CultureInfo.InvariantCulture);
@@ -760,6 +765,7 @@ public partial class SettingsPage : UserControl
             TabFontWidth = TabFontWidthCombo.SelectedIndex >= 0 ? (TabFontWidth)TabFontWidthCombo.SelectedIndex : TabFontWidth.Condensed,
             CursorShape = CursorShapeCombo.SelectedIndex >= 0 ? (CursorShape)CursorShapeCombo.SelectedIndex : CursorShape.Block,
             ColorScheme = ColorSchemeCombo.SelectedIndex >= 0 ? (ColorScheme)ColorSchemeCombo.SelectedIndex : ColorScheme.Xterm,
+            Theme = ThemeCombo.SelectedIndex >= 0 ? (AppTheme)ThemeCombo.SelectedIndex : AppTheme.Dark,
             WindowColours = WindowColoursCombo.SelectedIndex >= 0 ? (WindowColours)WindowColoursCombo.SelectedIndex : WindowColours.BlueGrey,
             Bell = BellCombo.SelectedIndex >= 0 ? (Bell)BellCombo.SelectedIndex : Bell.Flash,
             BellToneHertz = int.TryParse(BellToneField.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int bellHertz)
@@ -831,9 +837,9 @@ public partial class SettingsPage : UserControl
             settings.ApplyTabFont();
         }
 
-        if (before.WindowColours != settings.WindowColours)
+        if (before.WindowColours != settings.WindowColours || before.Theme != settings.Theme)
         {
-            settings.ApplyWindowColours();
+            settings.ApplyTheme();
         }
 
         Saved?.Invoke(before, settings);
@@ -1368,6 +1374,17 @@ public partial class SettingsPage : UserControl
     {
         ShowSwatches(ColorSchemeCombo.SelectedIndex >= 0 ? (ColorScheme)ColorSchemeCombo.SelectedIndex : ColorScheme.Xterm);
         ShowHighlightPreview();
+    }
+
+    private void ThemeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e) => ShowThemeRows();
+
+    /// <summary>The dark shade applies to dark only (greyed, keeping its value, while the theme is light); high contrast disables both rows and shows the note.</summary>
+    private void ShowThemeRows()
+    {
+        bool high = Palette.Current.IsHighContrast;
+        ThemeNote.Visibility = high ? Visibility.Visible : Visibility.Collapsed;
+        ThemeCombo.IsEnabled = !high;
+        WindowColoursCombo.IsEnabled = !high && ThemeCombo.SelectedIndex != (int)AppTheme.Light;
     }
 
     private static readonly string[] HighlightSamples =

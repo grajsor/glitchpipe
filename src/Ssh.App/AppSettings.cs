@@ -178,6 +178,10 @@ public sealed record AppSettings
     [JsonConverter(typeof(ColorSchemeConverter))]
     public ColorScheme ColorScheme { get; init; } = ColorScheme.Xterm;
 
+    /// <summary>The app's own colours (PLAN.md 5): dark or light, or as Windows' app mode is; high contrast wins over it.</summary>
+    [JsonConverter(typeof(AppThemeConverter))]
+    public AppTheme Theme { get; init; } = AppTheme.Dark;
+
     /// <summary>The app's own background shade (PLAN.md 5); the terminal's colours are <see cref="ColorScheme"/>.</summary>
     [JsonConverter(typeof(WindowColoursConverter))]
     public WindowColours WindowColours { get; init; } = WindowColours.BlueGrey;
@@ -793,12 +797,12 @@ public sealed record AppSettings
         }
     }
 
-    /// <summary>Puts <see cref="WindowColours"/> into the palette the theme's brushes bind to. UI thread only.</summary>
-    public void ApplyWindowColours()
+    /// <summary>Puts the theme and shade into the palette the theme's brushes bind to. UI thread only.</summary>
+    public void ApplyTheme()
     {
         if (Application.Current is not null)
         {
-            Palette.Current.Apply(WindowColours);
+            Palette.Current.Apply(Palette.Resolve(Theme, WindowsLook.Read()), WindowColours);
         }
     }
 }
