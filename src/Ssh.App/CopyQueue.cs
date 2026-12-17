@@ -174,9 +174,11 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
         changed.ToUniversalTime() - changedThere.ToUniversalTime() > TimeSpan.FromSeconds(2);
 
     /// <summary>
-    /// Each request the queue makes on its copy channel: lstat, delete, an upload
-    /// (one, however many packets), set time, rename, create folder, chmod, chown.
-    /// A test seam (<c>LiveTests.Files.A_typed_copy_replaces</c> counts a new file's).
+    /// Each request the queue makes on its copy channel: lstat, open, delete, an
+    /// upload (one, however many packets), set time, rename, create folder, chmod,
+    /// chown. A test seam (<c>LiveTests.Files.A_typed_copy_replaces</c> counts a
+    /// new file's; <c>LiveTests.Files.A_small_download_takes_its_start_from_the_listing</c>
+    /// counts a small download's).
     /// </summary>
     public int ServerRequests => Volatile.Read(ref _serverRequests);
 
@@ -1233,134 +1235,147 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
             }
         }
 
-        (long Size, DateTime Changed)? before = await RemoteSourceAsync(remotePath).ConfigureAwait(false);
         string part = destination + ".shh-part";
+        (long Size, DateTime Changed)? before;
 
-        // A part left by a connection or server failure continues when the
-        // server's file is the one it was cut from: the same size and time, a
-        // plain file, shorter than the source (PLAN.md 7.1, 2026-12-10).
-        long startAt = work != FileWork.Move && before is { } cutFrom && PartCanContinue(part, cutFrom)
-            ? new FileInfo(part).Length
-            : 0;
-        if (startAt == 0)
+        // The listing is older than the open, so the check after the copy covers
+        // at least today's window; a mismatch is an old listing or a change, and
+        // is copied again from a fresh stat.
+        for (bool listed = work == FileWork.Copy && entry.Size > 0 && entry.Size <= SmallFile &&
+            entry.Changed != DateTime.MinValue && !File.Exists(part); ; listed = false)
         {
-            DeleteLocal(part);
-        }
+            before = listed ? (entry.Size, entry.Changed) : await RemoteSourceAsync(remotePath).ConfigureAwait(false);
 
-        long total = entry.Size;
-        long done = startAt;
-        var fileWatch = Stopwatch.StartNew();
-        FileStream partStream;
-        try
-        {
-            partStream = new FileStream(part, startAt > 0 ? FileMode.Append : FileMode.CreateNew, FileAccess.Write, FileShare.None);
-        }
-        catch
-        {
-            DeleteLocal(part);
-            throw;
-        }
+            // A part left by a connection or server failure continues when the
+            // server's file is the one it was cut from: the same size and time, a
+            // plain file, shorter than the source (PLAN.md 7.1, 2026-12-10).
+            long startAt = work != FileWork.Move && before is { } cutFrom && PartCanContinue(part, cutFrom)
+                ? new FileInfo(part).Length
+                : 0;
+            if (startAt == 0)
+            {
+                DeleteLocal(part);
+            }
 
-        using (partStream)
-        {
-            SftpFileStream source;
+            long total = entry.Size;
+            long done = startAt;
+            var fileWatch = Stopwatch.StartNew();
+            FileStream partStream;
             try
             {
-                source = await Channel().OpenAsync(remotePath, FileMode.Open, FileAccess.Read, CancellationToken.None).ConfigureAwait(false);
-                if (startAt > 0)
-                {
-                    source.Seek(startAt, SeekOrigin.Begin);
-                }
+                partStream = new FileStream(part, startAt > 0 ? FileMode.Append : FileMode.CreateNew, FileAccess.Write, FileShare.None);
             }
             catch
             {
-                // The server side failed: the part is what a later attempt continues.
-                // Closed before it is stamped, so the close cannot move its time.
-                partStream.Dispose();
-                KeepPartIfAny(part, before?.Changed);
+                DeleteLocal(part);
                 throw;
             }
 
-            await using (source)
+            using (partStream)
             {
-                byte[] buffer = new byte[ReadBlock];
-                while (!_stopped)
+                SftpFileStream source;
+                try
                 {
-                    int read;
-                    try
+                    source = await Channel().OpenAsync(remotePath, FileMode.Open, FileAccess.Read, CancellationToken.None).ConfigureAwait(false);
+                    if (startAt > 0)
                     {
-                        read = await source.ReadAsync(buffer, CancellationToken.None).ConfigureAwait(false);
+                        source.Seek(startAt, SeekOrigin.Begin);
                     }
-                    catch
-                    {
-                        partStream.Dispose();
-                        KeepPartIfAny(part, before?.Changed);
-                        throw;
-                    }
-
-                    if (read == 0)
-                    {
-                        break;
-                    }
-
-                    MarkMoved();
-                    try
-                    {
-                        await partStream.WriteAsync(buffer.AsMemory(0, read), CancellationToken.None).ConfigureAwait(false);
-                    }
-                    catch
-                    {
-                        // Writing here failed (a full disk, a locked file): no part.
-                        // The stream is closed first, or the delete could not run.
-                        partStream.Dispose();
-                        DeleteLocal(part);
-                        throw;
-                    }
-
-                    done += read;
-                    Report(entry.Name, toFolder, done, total, work, fileWatch);
-                    source.MaxReadAhead = Math.Max(2, _pace.Limit / ReadBlock);
+                }
+                catch
+                {
+                    // The server side failed: the part is what a later attempt continues.
+                    // Closed before it is stamped, so the close cannot move its time.
+                    partStream.Dispose();
+                    KeepPartIfAny(part, before?.Changed);
+                    throw;
                 }
 
-                if (!_stopped)
+                await using (source)
                 {
-                    // Stamped on the open file, after the last byte is flushed:
-                    // by path it is an open, a set and a close of its own, about
-                    // 23 ms a file on a share over VPN (PLAN.md 7.1, 2026-12-13).
-                    try
+                    byte[] buffer = new byte[ReadBlock];
+                    while (!_stopped)
                     {
-                        await partStream.FlushAsync(CancellationToken.None).ConfigureAwait(false);
-                        File.SetLastWriteTimeUtc(partStream.SafeFileHandle, entry.Changed);
+                        int read;
+                        try
+                        {
+                            read = await source.ReadAsync(buffer, CancellationToken.None).ConfigureAwait(false);
+                        }
+                        catch
+                        {
+                            partStream.Dispose();
+                            KeepPartIfAny(part, before?.Changed);
+                            throw;
+                        }
+
+                        if (read == 0)
+                        {
+                            break;
+                        }
+
+                        MarkMoved();
+                        try
+                        {
+                            await partStream.WriteAsync(buffer.AsMemory(0, read), CancellationToken.None).ConfigureAwait(false);
+                        }
+                        catch
+                        {
+                            // Writing here failed (a full disk, a locked file): no part.
+                            // The stream is closed first, or the delete could not run.
+                            partStream.Dispose();
+                            DeleteLocal(part);
+                            throw;
+                        }
+
+                        done += read;
+                        if (listed && done > entry.Size) break;
+                        Report(entry.Name, toFolder, done, total, work, fileWatch);
+                        source.MaxReadAhead = Math.Max(2, _pace.Limit / ReadBlock);
                     }
-                    catch
+
+                    if (!_stopped)
                     {
-                        partStream.Dispose();
-                        DeleteLocal(part);
-                        throw;
+                        // Stamped on the open file, after the last byte is flushed:
+                        // by path it is an open, a set and a close of its own, about
+                        // 23 ms a file on a share over VPN (PLAN.md 7.1, 2026-12-13).
+                        try
+                        {
+                            await partStream.FlushAsync(CancellationToken.None).ConfigureAwait(false);
+                            File.SetLastWriteTimeUtc(partStream.SafeFileHandle, entry.Changed);
+                        }
+                        catch
+                        {
+                            partStream.Dispose();
+                            DeleteLocal(part);
+                            throw;
+                        }
                     }
                 }
             }
-        }
 
-        if (_stopped)
-        {
-            DeleteLocal(part);
-            return;
-        }
-
-        // The server's file must be the one the copy started with: a file that
-        // shrank or grew, or was replaced, is a copy that changed under us, and
-        // its part is not a whole file (2026-12-10). A move keeps its own check
-        // after the rename, which keeps the copy and reports the original.
-        if (work != FileWork.Move)
-        {
-            (long Size, DateTime Changed)? after = await RemoteSourceAsync(remotePath).ConfigureAwait(false);
-            if (before is not { } from || after is not { } to || done != from.Size || done != to.Size || from.Changed != to.Changed)
+            if (_stopped)
             {
                 DeleteLocal(part);
-                batch.Failed.Add(new CopyProblem(entry.Name, "it changed during the copy"));
                 return;
             }
+
+            // The server's file must be the one the copy started with: a file that
+            // shrank or grew, or was replaced, is a copy that changed under us, and
+            // its part is not a whole file (2026-12-10). A move keeps its own check
+            // after the rename, which keeps the copy and reports the original.
+            if (work != FileWork.Move)
+            {
+                (long Size, DateTime Changed)? after = await RemoteSourceAsync(remotePath).ConfigureAwait(false);
+                if (before is not { } from || after is not { } to || done != from.Size || done != to.Size || from.Changed != to.Changed)
+                {
+                    DeleteLocal(part);
+                    if (listed) continue;
+                    batch.Failed.Add(new CopyProblem(entry.Name, "it changed during the copy"));
+                    return;
+                }
+            }
+
+            break;
         }
 
         try
