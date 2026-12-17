@@ -3052,7 +3052,16 @@ setting `checkForUpdates` on (default on) and a public key built in
 (`UpdateKey.PublicKey`, base64 SubjectPublicKeyInfo) checks Forgejo's
 releases: 30 s after the window is shown, then every 24 hours while it runs.
 A development build never checks, and an empty key means no network call at
-all. Only a release whose tag is `YYMMDD.N` and newer than the running build
+all. Instead, a development build with a build time (`BuildTime`, set by
+`build.ps1`) shows in every window, where the update pill would be, how long
+ago it was built, to the minute: `built just now` under a minute, then
+`built 53m ago`, `built 21h 53m ago`, `built 2d 21h 53m ago` (`AppVersion.Age`), in
+`Dim` text in a `Line` outline of the pill's shape (`BuildAgeStyle`), not a
+button; its tooltip is the version, the build time and `a dev build does not
+update itself`. One app-wide timer at background priority ticks only when the
+text next changes (`AppVersion.UntilAgeChanges`: just past each whole minute
+of the age). A release build, and a test that sets
+`SSH_UPDATE_VERSION`, show none. Only a release whose tag is `YYMMDD.N` and newer than the running build
 (compared as date, then number) and that has both `Ssh.App-<tag>.exe` and
 `Ssh.App-<tag>.exe.sig` is offered. A release without a `.sig` is never
 offered (`<tag> is not signed`). The exe is downloaded into

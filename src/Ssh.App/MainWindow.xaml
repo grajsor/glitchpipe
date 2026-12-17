@@ -512,6 +512,12 @@
                                   Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
                                   StrokeThickness="1" />
                         </Button>
+                        <Label x:Name="BuildAge"
+                               Style="{StaticResource BuildAgeStyle}"
+                               Margin="8,0,8,0"
+                               Visibility="Collapsed"
+                               automation:AutomationProperties.AutomationId="BuildAge"
+                               shell:WindowChrome.IsHitTestVisibleInChrome="True" />
                         <Button x:Name="UpdatePill"
                                 Style="{StaticResource UpdatePillStyle}"
                                 Margin="8,0,8,0"

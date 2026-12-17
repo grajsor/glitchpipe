@@ -17,7 +17,7 @@ type while they run.
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
 .\build.ps1 -Acceptance               # build, publish, then the 53 release acceptance tests
-.\build.ps1 -Acceptance -Full         # all 250, as the nightly's gate runs them
+.\build.ps1 -Acceptance -Full         # all 251, as the nightly's gate runs them
 
 # Against the fixture container:
 $env:SSH_FIXTURE_REMOTE = 'root@<container>'
@@ -32,8 +32,8 @@ that still never starts (a locked desktop, where posted mouse input does not
 reach the app) is skipped (Inconclusive, with the reason). Once a drag starts,
 it is checked in full. The drags are on the "By hand" list either way.
 
-The whole suite is 1,199 tests (932 unit and live, 250 acceptance, 17 Windows
-RDP); `-Full` runs the 250 acceptance ones.
+The whole suite is 1,209 tests (941 unit and live, 251 acceptance, 17 Windows
+RDP); `-Full` runs the 251 acceptance ones.
 
 Without `SSH_ACCEPTANCE=1` they are skipped, so a plain `dotnet test` never
 opens a window. Each test gets its own `known_hosts`, `sessions.json`,
@@ -43,7 +43,7 @@ clipboard is snapshotted and put back in full around the copy and paste tests.
 Two tests stop and restart the fixture (`down.sh` / `up.sh`). The label in
 the code says which tests a release runs: `[TestCategory("Release")]` marks
 the release set (53), and every other acceptance test is nightly-only (the
-nightly runs all 250). The release set is listed by
+nightly runs all 251). The release set is listed by
 `dotnet test tests\Ssh.Tests\Ssh.Tests.csproj --list-tests --filter "TestCategory=Acceptance&TestCategory=Release"`,
 and everything else by the same command with `TestCategory!=Release`.
 A new test is nightly-only unless the plan says otherwise; see
@@ -468,6 +468,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | Settings is one dialog for every window: opening it in a second window brings the one dialog there (the first window takes input again, the second is under it), Apply saves, Escape closes, and the Save reaches both windows' tab titles; shown in one window, `Edit Commands…` from the other brings it there on the Commands page | `Settings_is_one_dialog_for_every_window` |
 | A second start (a saved name, and `--new`) goes to the window activated last, opens no new window, and the dialog is owned by that window; a tab connecting in the window behind does not take the front | `A_second_start_goes_to_the_window_used_last` |
 | The update pill shows in every window, including a window opened after the update was found | `A_signed_update_is_offered_and_restarts_into_it` |
+| A dev build says how long ago it was built where the update pill would be (`built 2d 21h 53m ago`); a release build does not | `A_dev_build_says_how_long_ago_it_was_built` |
 | Closing a window that still has tabs asks about that window's own tabs, closes them with it and leaves the other window open; a window whose last tab closes or moves away closes while another is open; `Exit` is the tab menu's last item, asks once counting every window's tabs, and closes every window and the app | `Closing_a_window_closes_its_tabs_and_exit_asks_once`, `A_live_terminal_tab_moves_to_a_second_window`, `A_live_rdp_tab_moves_to_a_second_window` |
 | Closing the only window saves its place in `window.json` and its tabs in `tabs.json`, leaves no crash report and exits | `Closing_the_only_window_saves_its_place_and_tabs` |
 | A moved tab's Edit Session form is owned by its new window | `A_live_terminal_tab_moves_to_a_second_window` |
