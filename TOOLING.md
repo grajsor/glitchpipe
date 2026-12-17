@@ -676,8 +676,16 @@ reason the restart and kill tests may stop sessions or the daemons: no other run
 is using them. Kill scripts name their own connection (`ssh_kill.sh
 <client-port>`) and tests use per-test `/tmp` names and tmux sockets, so even
 within one run the checks stay apart. `up.sh` adopts a daemon already on a port
-only when it runs this checkout's config (`out/<name>.conf`); another
-checkout's sshd there is an error naming it.
+only when it runs this checkout's config (`out/<name>.conf`). A daemon another
+checkout's `up.sh` started (its config, `KRB5_CONFIG` or log is in some
+`tests/sshd/out/`) is stopped, with its sessions, and this checkout's is
+started: a finished or deleted worktree's fixture no longer blocks the next
+one, nor holds files in that worktree. Any other process on a fixture port is
+still an error. `down.sh` stops a pid only when it is a daemon started from
+its own `out/`, since its pid files may be stale after a takeover; and
+`ci\cleanup-worktrees.ps1` runs a worktree's `down.sh` before removing it
+(2026-12-17: a laptop round lost time stopping an earlier worktree's KDC
+and sshd by hand).
 
 The fixture runs in WSL or the container: four sshd instances (2222–2225), an
 xrdp server (3390) and a Kerberos realm.
