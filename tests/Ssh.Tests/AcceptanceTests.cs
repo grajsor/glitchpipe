@@ -2118,7 +2118,9 @@ public sealed partial class AcceptanceTests
         AppDriver.Click(app.Pills()[0]);  // wait: a "on"
         await AppDriver.WaitAsync(() => app.Pills()[0].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal), Short, "a has the keyboard");
         Term a = await app.ActiveTerminalAsync();
-        await app.ChordAsync(0x57, ctrl: true, shift: true);
+        AppDriver.Click(app.Pills()[1]);
+        await AppDriver.WaitAsync(() => app.Pills()[1].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal), Short, "b has the keyboard");
+        await app.ClosePillAsync(0);  // a's question asked while b has the keyboard: the focus it gives back is b's, in this window
         Assert.AreEqual("close a?", await app.WaitConfirmAsync(step: "closing a"));
         await DragPillToAsync(app, "a tab", TitleBarPoint(secondRect, scale), () => second.PillCount() == 1, "a's pill, its question open, onto the second window", dragTrace);
         Assert.AreEqual("close a?", await second.WaitConfirmAsync(step: "the moved tab's question"), "the question moved with its tab");
