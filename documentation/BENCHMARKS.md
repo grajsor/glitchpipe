@@ -9,8 +9,8 @@ current figures are here; superseded runs are in this file's git history.
 | Terminal output, plain text | 53.7 MB/s (level with Windows Terminal + `ssh.exe`) | 2026-12-10 |
 | Terminal output, colour-heavy | 75.0 MB/s (level with Windows Terminal + `ssh.exe`) | 2026-12-10 |
 | Keystroke to parsed echo | 0.53 ms median, 0.66 ms p90 | 2026-12-08 |
-| One 1 GiB file, down / up | 198 / 205 MB/s (`sftp.exe`: 163 / 194) | 2026-12-10 |
-| 10,000 small files, down / up | 662 / 2,357 files/s (`sftp.exe`: 723 / 763) | 2026-12-10 |
+| One 1 GiB file, down / up | 66.5 / 61.5 MB/s (`sftp.exe`: 44.4 / 35.6) | 2026-12-17 |
+| 10,000 small files, down / up | 208.7 / 295.1 files/s (`sftp.exe`: 78.5 / 94.1) | 2026-12-17 |
 | Peak memory, one session streaming | about 280 MB | 2026-12-10 |
 
 ## The machines
@@ -110,24 +110,26 @@ cannot be timed this way without real keystrokes, which the tests never send.
 
 This app's copy queue against Windows' `sftp.exe`, on the WSL box against the
 fixture container over the LAN, three runs per cell with the clients
-alternating, medians, 2026-12-10:
+alternating, medians, 2026-12-17:
 
 | Case | Way | Link | GlitchPipe | `sftp.exe` |
 |---|---|---|---:|---:|
-| 1 GiB file | down | direct | 197.8 MB/s | 163.1 MB/s |
-| 1 GiB file | down | jump host | 185.3 MB/s | n/a |
-| 1 GiB file | up | direct | 204.6 MB/s | 194.2 MB/s |
-| 1 GiB file | up | jump host | 219.5 MB/s | n/a |
-| 10,000 × 4 KiB | down | direct | 661.5 files/s | 722.6 files/s |
-| 10,000 × 4 KiB | down | jump host | 648.0 files/s | n/a |
-| 10,000 × 4 KiB | up | direct | 2,356.8 files/s | 763.4 files/s |
-| 10,000 × 4 KiB | up | jump host | 1,938.8 files/s | n/a |
+| 1 GiB file | down | direct | 66.5 MB/s | 44.4 MB/s |
+| 1 GiB file | down | jump host | 62.5 MB/s | n/a |
+| 1 GiB file | up | direct | 61.5 MB/s | 35.6 MB/s |
+| 1 GiB file | up | jump host | 61.2 MB/s | n/a |
+| 10,000 × 4 KiB | down | direct | 208.7 files/s | 78.5 files/s |
+| 10,000 × 4 KiB | down | jump host | 188.8 files/s | n/a |
+| 10,000 × 4 KiB | up | direct | 295.1 files/s | 94.1 files/s |
+| 10,000 × 4 KiB | up | jump host | 283.9 files/s | n/a |
 
 - **Big files** are bandwidth bound; the app is ahead both ways.
 - **Small files** are round-trip bound. Uploads go six at a time
-  (`CopyQueue.Lanes`), three times `sftp.exe`'s serial loop. Downloads are
-  8 % behind it: each downloaded file asks the server for its size at the
-  start and the end, so a file that changes during the copy is caught.
+  (`CopyQueue.Lanes`), about three times `sftp.exe`'s serial loop. Downloads
+  are ahead of it: 208.7 against `sftp.exe`'s 78.5 files/s direct, 188.8
+  through the jump host. A small download takes its start from the listing
+  and asks the server for its size once, at the end; an old listing that no
+  longer matches costs one more copy, never a failure.
 - **Jump host:** the app tunnels through the container to itself.
   `sftp.exe -J` hangs on that box (no bytes, no CPU), so it has no jump
   figures.
@@ -180,6 +182,14 @@ Each line is a choice in the code and the figure that made it.
 - **Scrollback up to 32,000 lines** (2026-11-28). The control clamps its
   buffer at 32,767 rows. One terminal, 120 columns, filled: about 70 MB at
   1,000 and 10,000 lines, 107 MB at 32,000 (Settings rounds them to 70 and 110 MB).
+- **One stat a small download** (2026-12-17). The 10,000 × 4 KiB download
+  went from 197.7 to 208.7 files/s direct (+5.6 %) and 179.9 to 188.8
+  files/s through the jump host (+4.9 %); `sftp.exe` measured 78.8 and 78.5
+  files/s direct. Those changes are inside the spread of the rows this
+  change does not touch (the 1 GiB file and the uploads: −4.3 % to +45.8 %).
+  A small download starts from the listing it was chosen from and asks the
+  server for its size once, after the copy; an old listing that does not
+  match costs one more copy.
 
 ## How to measure
 

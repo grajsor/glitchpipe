@@ -191,8 +191,9 @@ the same server through each client's own window, timed on the server.
   8–13× on colour.
 - **0.53 ms** from a keystroke to its echo in the terminal, on the same
   machine.
-- **Files at about 200 MB/s** each way for one big file, ahead of `sftp.exe`;
-  10,000 small files upload three times as fast as it, six at a time.
+- **Files at about 65 MB/s** each way for one big file, ahead of `sftp.exe`;
+  10,000 small files upload three times and download 2.7 times as fast as
+  it, six at a time.
 - **Where it loses:** memory. .NET, WPF and the Windows Terminal renderer in one
   process take about 280 MB, where PuTTY needs 28.
 
