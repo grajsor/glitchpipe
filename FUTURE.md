@@ -44,6 +44,29 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
   level of folders, and `@cert-authority` lines in `known_hosts` are ignored
   (PLAN.md 1). Moved from PLAN.md's "Next".
 
+- **A light theme, and Windows' high-contrast mode** (from the 8 and 15
+  December code reads, kept 2026-12-17). `Theme.xaml` is one dark palette and
+  nothing reads Windows' light/dark choice or `SystemParameters.HighContrast`.
+  A second palette with a `theme` setting (`dark`, `light`, `windows`), and
+  high contrast mapped to the system colours with the `windowColours` and
+  accent overrides off; the terminal keeps its ANSI palette. Large: every
+  screen needs a look, and PLAN.md says "dark only" today.
+
+- **One fewer SFTP round trip per small downloaded file** (15 December code
+  read, kept 2026-12-17). Downloads of 10,000 small files run at 662 files/s
+  against `sftp.exe`'s 723 (documentation/BENCHMARKS.md); `CopyQueue` stats
+  the remote file before opening and again after closing. For a plain copy
+  with no resumable `.shh-part`, use the listing's size and time as the
+  "before" and keep one check after; keep the first stat for resumed parts and
+  moves. Measure before and after.
+
+- **Export the whole profile, not just sessions** (15 December code read,
+  kept 2026-12-17). `Export…` writes only sessions and their passwords.
+  A full export would add the settings, layouts and key bindings under the
+  same passphrase, say what it leaves out (`known_hosts`, private keys, local
+  paths, `localProgram`, `editor`, `logFolder`, update state), and on import
+  show what will be overwritten. The sessions-only export stays as it is.
+
 - **From SecureCRT's menus** (`docs/ideas/securecrt-menus/`, gone through
   2026-12-14), in this order:
   1. **Make a key and put it on the server** (its Create Public Key and
@@ -57,8 +80,8 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
   3. **The agent's keys**: list, add and remove the keys in the Windows
      OpenSSH agent from Settings; goes with the agent-forwarding idea above.
      Done 2026-12-14 (merge `agent-keys`; PLAN.md 3.10).
-  4. **Clear the scrollback only**: the tab menu has Reset Screen and
-     Scrollback; this keeps the screen and drops the history.
+  4. **Clear the scrollback only**: dropped 2026-12-17 (the user: Reset
+     Screen and Scrollback is close enough).
   5. **Keyword highlighting**: words such as `error` and `failed` coloured in
      the output, if the terminal control lets the app colour its text (check
      that first). Done 2026-12-14 (merge `keyword-highlight`; PLAN.md 6).
