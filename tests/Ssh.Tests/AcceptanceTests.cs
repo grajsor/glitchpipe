@@ -1928,6 +1928,17 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => !second.IsShown("SettingsCard"), Short, "Escape closes the moved dialog");
         await AppDriver.WaitAsync(() => app.PillNames()[0] == "sshtest@a tab", Short, "a Save reaches the first window's tabs");
         await AppDriver.WaitAsync(() => second.PillNames()[0] == "sshtest@b tab", Short, "and the second window's");
+
+        // Shown in one window, opened at a page from the other: the moved dialog shows that page.
+        await app.OpenSettingsAsync();
+        Assert.IsFalse(((SelectionItemPattern)app.Get("SettingsPageCommands").GetCurrentPattern(SelectionItemPattern.Pattern)).Current.IsSelected, "precondition: Settings opens on another page");
+        _ = await TabMenuAsync(second);
+        ((ExpandCollapsePattern)(await second.WaitMenuItemAsync("Send Command", Short)).GetCurrentPattern(ExpandCollapsePattern.Pattern)).Expand();
+        AppDriver.Click(await second.WaitMenuItemAsync("Edit Commands…", Short));
+        await AppDriver.WaitAsync(
+            () => app.TopLevelWithId("SettingsDialog") is [var moved] && AppDriver.OwnerOf(new IntPtr(moved.Current.NativeWindowHandle)) == second.MainWindowHandle &&
+                ((SelectionItemPattern)second.Get("SettingsPageCommands").GetCurrentPattern(SelectionItemPattern.Pattern)).Current.IsSelected,
+            Short, "Edit Commands from the second window brings the dialog there on the Commands page");
     }
 
     [TestMethod]
@@ -2106,11 +2117,18 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => AppDriver.ForegroundWindow() == app.MainWindowHandle, Short, "the first window is in front");
         AppDriver.Click(app.Pills()[0]);  // wait: a "on"
         await AppDriver.WaitAsync(() => app.Pills()[0].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal), Short, "a has the keyboard");
+        Term a = await app.ActiveTerminalAsync();
         await app.ChordAsync(0x57, ctrl: true, shift: true);
         Assert.AreEqual("close a?", await app.WaitConfirmAsync(step: "closing a"));
         await DragPillToAsync(app, "a tab", TitleBarPoint(secondRect, scale), () => second.PillCount() == 1, "a's pill, its question open, onto the second window", dragTrace);
         Assert.AreEqual("close a?", await second.WaitConfirmAsync(step: "the moved tab's question"), "the question moved with its tab");
         Assert.IsFalse(app.IsShown("ConfirmText"), "the first window no longer asks it");
+        second.ConfirmCancel();
+        await AppDriver.WaitAsync(
+            () => AppDriver.ForegroundWindow() == second.MainWindowHandle && second.FocusedHwnd() == a.Hwnd,
+            Short, "answered in the new window, the keyboard stays there, on the moved tab");
+        await second.ChordAsync(0x57, ctrl: true, shift: true);
+        Assert.AreEqual("close a?", await second.WaitConfirmAsync(step: "closing a in the new window"));
         second.ConfirmYes();
         await AppDriver.WaitAsync(() => app.AppWindowHandles().Length == 1, Short, "answered in the new window: a closes, and its window with it");
         Assert.AreEqual("b tab", string.Join('|', app.PillNames()), "b stays");
@@ -2192,6 +2210,92 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task A_pill_dropped_on_another_program_over_a_window_opens_a_window()
+    {
+        if (AppDriver.DesktopIsLocked()) { Assert.Inconclusive("the desktop is locked, and posted mouse input cannot reach it; drag by hand (ACCEPTANCE.md)"); }
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), TwoSessions("a", "b"));
+        string dragTrace = Path.Combine(_directory, "drag-trace.txt");
+        await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_DRAG_TRACE"] = dragTrace });
+        await app.OpenSavedAsync("a");  // wait connected
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "a connects");
+        await app.OpenSavedInNewTabAsync("b");  // wait 2 pills, connected
+        await AppDriver.WaitAsync(
+            () => app.PillNames() is ["a tab", "b tab"] && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+            Short, "a and b connect");
+        IntPtr[] before = app.AppWindowHandles();
+        await app.ChordAsync(0x4E, ctrl: true, shift: true);
+        AppDriver second = await app.WaitNewAppWindowAsync(before, "a second window");
+        double scale = app.Scale();
+        (_, Rect secondRect) = StackWindows(app, second);
+        Point drop = TitleBarPoint(secondRect, scale);
+        using (AppDriver.ForeignWindowOver(new Rect(drop.X - (120 * scale), secondRect.Top + (2 * scale), 240 * scale, 60 * scale)))
+        {
+            before = app.AppWindowHandles();
+            await DragPillToAsync(app, "a tab", drop, () => app.AppWindowHandles().Length == 3, "a's pill onto another program in front of the second window", dragTrace);
+        }
+
+        AppDriver torn = await app.WaitNewAppWindowAsync(before, "the torn-off window");
+        Assert.AreEqual("a tab", string.Join('|', torn.PillNames()), "the drop opens a window holding the tab");
+        Assert.AreEqual(0, second.PillCount(), "the window behind the other program takes nothing");
+        Assert.AreEqual("b tab", string.Join('|', app.PillNames()), "b stays");
+    }
+
+    [TestMethod]
+    public async Task An_unused_first_window_in_the_record_is_not_restored()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), TwoSessions("a", "b"));
+        File.WriteAllText(Path.Combine(_directory, "settings.json"), JsonSerializer.Serialize(new { reopenTabs = true }));
+        // A stale window.json from a maximised run: the record's placement wins, maximised or not.
+        WindowPlacement.Save(new WindowPlacement(100, 100, 1000, 600, true) { ImportOffered = true }, Path.Combine(_directory, "window.json"));
+        File.WriteAllText(Path.Combine(_directory, "tabs.json"), JsonSerializer.Serialize(new
+        {
+            version = 3,
+            tabs = new object[] { new { session = "gone" } },
+            windows = new object[]
+            {
+                new { left = 40, top = 40, width = 1000, height = 560, tabs = new object[] { new { session = "gone" } } },
+                new { left = 160, top = 60, width = 1000, height = 560, tabs = new object[] { new { session = "b" } } },
+            },
+            active = 1,
+        }));
+        await using AppDriver app = await StartAsync();
+        await AppDriver.WaitAsync(() => app.PillNames() is ["b tab"] && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the second record's tab opens in the first window");
+        await AppDriver.PauseAsync(1000); // negative window, anchored on the connect: no second window follows
+        Assert.AreEqual(1, app.AppWindowHandles().Length, "the record's unused first window opens no window");
+        Assert.AreEqual("Maximize", app.Find("MaximizeButton")!.Current.Name, "the record's normal state wins over a stale maximised window.json");
+        double scale = app.Scale();
+        Rect placed = app.WindowRect();
+        Assert.AreEqual(160 * scale, placed.Left, 2, "at the record's left");
+        Assert.AreEqual(60 * scale, placed.Top, 2, "at the record's top");
+    }
+
+    [TestMethod]
+    public async Task A_window_with_a_notice_stays_when_its_last_tab_closes()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), TwoSessions("a", "b"));
+        File.WriteAllText(Path.Combine(_directory, "settings.json"), """{ "terminalFontSize": 99 }""");
+        await using AppDriver app = await StartAsync();
+        await AppDriver.WaitAsync(() => app.IsShown("ConfirmText"), Short, "the settings notice");
+        string notice = app.Text("ConfirmText");
+        await app.OpenSavedAsync("a");  // wait connected
+        await AppDriver.WaitAsync(() => app.PillNames() is ["a tab"] && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "a connects under the notice");
+        IntPtr[] before = app.AppWindowHandles();
+        await app.ChordAsync(0x4E, ctrl: true, shift: true);
+        _ = await app.WaitNewAppWindowAsync(before, "a second window");
+        app.BringToFront();
+        await app.ClosePillAsync(0);
+        Assert.AreEqual("close a?", await app.WaitConfirmAsync(step: "closing a"));
+        app.ConfirmYes();
+        await AppDriver.WaitAsync(() => app.PillCount() == 0 && app.IsShown("ConfirmText") && app.Text("ConfirmText") == notice, Short, "the notice comes back once the tab is closed");
+        await AppDriver.PauseAsync(1000); // negative window, anchored on the notice: the window does not close
+        Assert.AreEqual(2, app.AppWindowHandles().Length, "a window still asking keeps its notice instead of closing empty");
+        Assert.AreEqual(notice, app.Text("ConfirmText"), "the notice is still there to answer");
+    }
+
+    [TestMethod]
     public async Task Every_window_comes_back_at_the_next_start()
     {
         Assert.IsTrue(SystemParameters.WorkArea.Width >= 1180 && SystemParameters.WorkArea.Height >= 640, $"precondition: room for the recorded window: {SystemParameters.WorkArea}");
@@ -2221,6 +2325,10 @@ public sealed partial class AcceptanceTests
             Assert.AreEqual(160 * scale, placed.Left, 2, "the second window's left");
             Assert.AreEqual(60 * scale, placed.Top, 2, "the second window's top");
             await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "a connects");
+            string trace = TraceText(app.KeyTracePath);
+            int built = trace.IndexOf("startup phase=restore-built ", StringComparison.Ordinal);
+            int connects = trace.IndexOf("startup phase=restore-connects ", StringComparison.Ordinal);
+            Assert.IsTrue(built >= 0 && connects > built, $"every window is built before the first connect starts (PLAN.md 7.2): built at {built}, connects at {connects}");
             for (int index = 0; index < 2; index++)
             {
                 AppDriver.Click(second.Pills()[index]);

@@ -354,6 +354,77 @@ internal sealed class AppDriver : IAsyncDisposable
     /// <summary>The desktop's foreground window, or zero.</summary>
     public static IntPtr ForegroundWindow() => GetForegroundWindow();
 
+    /// <summary>
+    /// A plain topmost window of the test's own process (another program, to the
+    /// app) over <paramref name="pixels"/>, never activated; disposing closes it.
+    /// </summary>
+    public static IDisposable ForeignWindowOver(Rect pixels)
+    {
+        var ready = new TaskCompletionSource<uint>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var thread = new Thread(() =>
+        {
+            IntPtr hwnd = CreateWindowEx(
+                0x8 | 0x80 | 0x08000000, // WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE
+                "STATIC", "another program", unchecked((int)0x90000000), // WS_POPUP | WS_VISIBLE
+                (int)pixels.Left, (int)pixels.Top, (int)pixels.Width, (int)pixels.Height,
+                IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+            if (hwnd == IntPtr.Zero)
+            {
+                ready.SetException(new Win32Exception(Marshal.GetLastWin32Error()));
+                return;
+            }
+
+            ready.SetResult(GetCurrentThreadId());
+            while (GetMessage(out NativeMessage message, IntPtr.Zero, 0, 0) > 0)
+            {
+                _ = DispatchMessage(ref message);
+            }
+
+            _ = DestroyWindow(hwnd);
+        }) { IsBackground = true };
+        thread.Start();
+        uint id = ready.Task.GetAwaiter().GetResult();
+        return new ForeignWindow(id, thread);
+    }
+
+    private sealed class ForeignWindow(uint thread, Thread pump) : IDisposable
+    {
+        public void Dispose()
+        {
+            _ = PostThreadMessage(thread, 0x12 /* WM_QUIT */, IntPtr.Zero, IntPtr.Zero);
+            _ = pump.Join(TimeSpan.FromSeconds(5));
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeMessage
+    {
+        public IntPtr Hwnd;
+        public uint Message;
+        public IntPtr WParam;
+        public IntPtr LParam;
+        public uint Time;
+        public int X;
+        public int Y;
+    }
+
+    [DllImport("user32.dll", EntryPoint = "CreateWindowExW", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr CreateWindowEx(int exStyle, string className, string title, int style, int x, int y, int width, int height, IntPtr parent, IntPtr menu, IntPtr instance, IntPtr param);
+
+    [DllImport("user32.dll", EntryPoint = "GetMessageW")]
+    private static extern int GetMessage(out NativeMessage message, IntPtr hwnd, uint min, uint max);
+
+    [DllImport("user32.dll", EntryPoint = "DispatchMessageW")]
+    private static extern IntPtr DispatchMessage(ref NativeMessage message);
+
+    [DllImport("user32.dll", EntryPoint = "PostThreadMessageW")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool PostThreadMessage(uint thread, uint message, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool DestroyWindow(IntPtr hwnd);
+
     /// <summary>Posts a mouse move at client coordinates <paramref name="x"/>, <paramref name="y"/>.</summary>
     public static void PostMove(IntPtr hwnd, int x, int y) => _ = PostMessage(hwnd, WmMouseMove, 0, Point(x, y));
 

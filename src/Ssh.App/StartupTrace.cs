@@ -7,7 +7,8 @@ namespace Ssh.App;
 /// <c>SSH_KEY_TRACE</c>'s <c>startup</c> line: the phases of one launch, from
 /// <c>on-startup</c> and <c>before-window</c> through <c>xaml-done</c>,
 /// <c>window-built</c>, <c>show-called</c>, <c>loaded</c>,
-/// <c>crash-notice-done</c>, <c>questions-waited</c>, <c>startup-tabs-done</c>,
+/// <c>crash-notice-done</c>, <c>questions-waited</c>, <c>restore-built</c>,
+/// <c>restore-connects</c>, <c>startup-tabs-done</c>,
 /// <c>show-returned</c>, <c>jumplist-done</c>, <c>window-shown</c> and
 /// <c>first-terminal</c> to <c>first-idle</c> (TOOLING.md lists them), with the
 /// time since the process started, so a nightly can say whether a test's first

@@ -127,36 +127,55 @@ internal static class AppWindows
     }
 
     /// <summary>
-    /// The first registered window, in EnumWindows' z order, that is visible,
-    /// not minimised and whose rectangle holds <paramref name="screenPixels"/>.
-    /// Enabled or not: the caller decides what a disabled window means.
+    /// The app window under <paramref name="screenPixels"/>: the first visible,
+    /// not minimised, not cloaked top-level window in EnumWindows' z order whose
+    /// rectangle holds the point, or null when that is another program's (a drop
+    /// there tears off). The app's own other windows (popups, dialogs) and
+    /// click-through windows are looked through. Enabled or not: the caller
+    /// decides what a disabled window means.
     /// </summary>
     public static MainWindow? At(Point screenPixels)
     {
         MainWindow? hit = null;
+        uint own = (uint)Environment.ProcessId;
         _ = EnumWindows(
             (hwnd, _) =>
             {
-                if (!ByHandle.TryGetValue(hwnd, out MainWindow? window) ||
-                    !IsWindowVisible(hwnd) ||
+                if (!IsWindowVisible(hwnd) ||
                     IsIconic(hwnd) ||
-                    !GetWindowRect(hwnd, out NativeRect rect))
-                {
-                    return true;
-                }
-
-                if (screenPixels.X < rect.Left || screenPixels.X >= rect.Right ||
+                    (GetWindowLongPtr(hwnd, GwlExStyle).ToInt64() & WsExTransparent) != 0 ||
+                    (DwmGetWindowAttribute(hwnd, DwmwaCloaked, out int cloaked, sizeof(int)) == 0 && cloaked != 0) ||
+                    !GetWindowRect(hwnd, out NativeRect rect) ||
+                    screenPixels.X < rect.Left || screenPixels.X >= rect.Right ||
                     screenPixels.Y < rect.Top || screenPixels.Y >= rect.Bottom)
                 {
                     return true;
                 }
 
-                hit = window;
-                return false;
+                if (ByHandle.TryGetValue(hwnd, out MainWindow? window))
+                {
+                    hit = window;
+                    return false;
+                }
+
+                return GetWindowThreadProcessId(hwnd, out uint process) != 0 && process == own;
             },
             IntPtr.Zero);
         return hit;
     }
+
+    private const int GwlExStyle = -20;
+    private const long WsExTransparent = 0x20;
+    private const int DwmwaCloaked = 14;
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+    private static extern IntPtr GetWindowLongPtr(IntPtr hwnd, int index);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out int value, int size);
 
     private delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
 

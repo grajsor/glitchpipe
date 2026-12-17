@@ -468,6 +468,9 @@ public partial class SettingsPage : UserControl
         Live.Announce(AgentKeysMessage);
     }
 
+    /// <summary>Shows a page of the open dialog, its edits kept.</summary>
+    public void ShowPageAt(int index) => SelectPage(index);
+
     private void SelectPage(int index)
     {
         if (_categoryItems.Length > 0)
