@@ -2125,6 +2125,8 @@ public sealed partial class AcceptanceTests
         await DragPillToAsync(app, "a tab", TitleBarPoint(secondRect, scale), () => second.PillCount() == 1, "a's pill, its question open, onto the second window", dragTrace);
         Assert.AreEqual("close a?", await second.WaitConfirmAsync(step: "the moved tab's question"), "the question moved with its tab");
         Assert.IsFalse(app.IsShown("ConfirmText"), "the first window no longer asks it");
+        second.Get("ConfirmCancelButton").SetFocus();  // the user tabs into the card: the keyboard leaves the tab
+        await AppDriver.WaitAsync(() => second.Get("ConfirmCancelButton").Current.HasKeyboardFocus, Short, "the card's Cancel has the keyboard");
         second.ConfirmCancel();
         await AppDriver.WaitAsync(
             () => AppDriver.ForegroundWindow() == second.MainWindowHandle && second.FocusedHwnd() == a.Hwnd,
