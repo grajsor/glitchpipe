@@ -6288,7 +6288,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             bool card = Window.GetWindow(this) is MainWindow window && window.QuestionCardOpen;
             AppendKeyTrace(string.Create(
                 CultureInfo.InvariantCulture,
-                $"{DateTime.Now:O} focus terminal caller={caller} active={IsActive} card={card}"));
+                $"{DateTime.Now:O} focus terminal caller={caller} active={IsActive} card={card} front={AppWindows.NumberOf(AppWindows.InFront())} own={AppWindows.NumberOf(Window.GetWindow(this) as MainWindow)}"));
         }
 
         if (_terminal is null || !IsActive)

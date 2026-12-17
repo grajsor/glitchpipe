@@ -1963,7 +1963,22 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => AppDriver.ForegroundWindow() == app.MainWindowHandle, Short, "the first window is in front");
         await AppDriver.WaitAsync(() => second.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "c connects in the window behind");
         await AppDriver.PauseAsync(500); // negative window: a focus taken by c's connect would show within it
-        Assert.AreEqual(app.MainWindowHandle, AppDriver.ForegroundWindow(), "a tab connecting in the window behind leaves the front alone");
+        IntPtr front = AppDriver.ForegroundWindow();
+        if (front != app.MainWindowHandle)
+        {
+            string what;
+            try
+            {
+                AutomationElement.AutomationElementInformation info = AutomationElement.FromHandle(front).Current;
+                what = $"class '{info.ClassName}' name '{info.Name}' pid {info.ProcessId} (the app's is {app.ProcessId})";
+            }
+            catch (Exception ex) when (ex is ElementNotAvailableException or ArgumentException or InvalidOperationException)
+            {
+                what = ex.GetType().Name;
+            }
+
+            Assert.Fail($"a tab connecting in the window behind leaves the front alone: front 0x{front:X} is {what}; first 0x{app.MainWindowHandle:X}, second 0x{second.MainWindowHandle:X}");
+        }
         Assert.AreEqual(0, await app.StartSecondCopyAsync("--new"), "the second copy exits");
         try
         {
