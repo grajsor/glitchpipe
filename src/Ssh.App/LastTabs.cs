@@ -29,20 +29,30 @@ public sealed record LastTab(string Session, string Target, string Protocol)
 }
 
 /// <summary>
-/// <c>tabs.json</c>: every terminal tab in reading order, the layout and the
-/// tab that had the keyboard (PLAN.md 3.6). Version 1 had tabs only, and reads
-/// as one strip.
+/// One window's tabs in <c>tabs.json</c>: every terminal tab in reading order,
+/// its layout and the tab that had the keyboard (PLAN.md 3.6).
 /// </summary>
 public sealed record LastTabsFile(IReadOnlyList<LastTab> Tabs, LayoutRecord? Layout, int? Keyboard)
 {
     public static LastTabsFile Empty { get; } = new([], null, null);
 }
 
+/// <summary>One recorded window (PLAN.md 7.2): its tabs and its own placement, when it has one.</summary>
+public sealed record LastWindow(LastTabsFile Tabs, WindowPlacement? Placement);
+
 /// <summary>
-/// The window's tabs, in reading order, in <c>tabs.json</c> beside
-/// settings.json (PLAN.md 3.6): every terminal tab, the same session more than
-/// once and a Duplicate included, with the layout and the keyboard's tab. A
-/// file tab is not recorded.
+/// <c>tabs.json</c> version 3 (PLAN.md 3.6, 7.2): every window in open order,
+/// with its placement and last-active index. The top-level tabs/layout/keyboard
+/// are the first window's copy for older builds.
+/// </summary>
+public sealed record LastWindowsFile(IReadOnlyList<LastWindow> Windows, int Active)
+{
+    public static LastWindowsFile Empty { get; } = new([], 0);
+}
+
+/// <summary>
+/// The windows, their tabs, layout and keyboard tab in <c>tabs.json</c> beside
+/// settings.json (PLAN.md 3.6, 7.2). A file tab is not recorded.
 /// </summary>
 public static class LastTabs
 {
@@ -55,35 +65,27 @@ public static class LastTabs
     };
 
     private static readonly object PendingLock = new();
-    private static LastTabsFile? _pending;
+    private static LastWindowsFile? _pending;
     private static Task? _writer;
 
     public static string FilePath =>
         Path.Combine(Path.GetDirectoryName(AppSettings.FilePath) ?? AppContext.BaseDirectory, "tabs.json");
 
-    /// <summary>The recorded tabs, layout and keyboard tab; a missing or unreadable file is nothing.</summary>
-    public static LastTabsFile Read()
+    /// <summary>The recorded windows; a missing or unreadable file is nothing.</summary>
+    public static LastWindowsFile ReadAll()
     {
         try
         {
             if (!File.Exists(FilePath) || new FileInfo(FilePath).Length > 64 * 1024)
             {
-                return LastTabsFile.Empty;
+                return LastWindowsFile.Empty;
             }
 
-            if (JsonSerializer.Deserialize<TabFile>(File.ReadAllText(FilePath), Options) is not { } file)
-            {
-                return LastTabsFile.Empty;
-            }
-
-            // Version 1 had no layout: one strip, the last tab in front.
-            return file.Version >= 2
-                ? FromEntries(file.Tabs, file.Layout, file.Keyboard)
-                : FromEntries(file.Tabs, null, null);
+            return Parse(File.ReadAllText(FilePath));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
-            return LastTabsFile.Empty;
+            return LastWindowsFile.Empty;
         }
     }
 
@@ -143,20 +145,86 @@ public static class LastTabs
         ];
     }
 
-    /// <summary>Writes the tabs, the layout and the keyboard tab; a write failure never breaks the app.</summary>
-    public static void Write(LastTabsFile file)
+    /// <summary>The JSON text: version 3, every window, the first window copied to the version 2 fields.</summary>
+    internal static string Serialize(LastWindowsFile file)
     {
         ArgumentNullException.ThrowIfNull(file);
-        var written = new TabFile
+        LastTabsFile first = file.Windows.Count > 0 ? file.Windows[0].Tabs : LastTabsFile.Empty;
+        var written = new WindowsFile
         {
-            Version = 2,
-            Layout = file.Layout,
-            Keyboard = file.Keyboard,
-            Tabs = ToEntries(file.Tabs),
+            Version = 3,
+            Tabs = ToEntries(first.Tabs),
+            Layout = first.Layout,
+            Keyboard = first.Keyboard,
+            Windows =
+            [
+                .. file.Windows.Select(window => new WindowFile
+                {
+                    Left = window.Placement?.Left,
+                    Top = window.Placement?.Top,
+                    Width = window.Placement?.Width,
+                    Height = window.Placement?.Height,
+                    Maximized = window.Placement?.Maximized,
+                    Tabs = ToEntries(window.Tabs.Tabs),
+                    Layout = window.Tabs.Layout,
+                    Keyboard = window.Tabs.Keyboard,
+                }),
+            ],
+            Active = file.Active,
         };
+        return JsonSerializer.Serialize(written, Options);
+    }
+
+    /// <summary>The file's windows; bad JSON and missing files are nothing (PLAN.md 7.2).</summary>
+    internal static LastWindowsFile Parse(string json)
+    {
         try
         {
-            SafeFile.WriteAllText(FilePath, JsonSerializer.Serialize(written, Options));
+            if (JsonSerializer.Deserialize<WindowsFile>(json, Options) is not { } file)
+            {
+                return LastWindowsFile.Empty;
+            }
+
+            if (file.Version >= 3 && file.Windows is { Count: > 0 })
+            {
+                List<LastWindow> windows = [];
+                foreach (WindowFile window in file.Windows)
+                {
+                    LastTabsFile tabs = FromEntries(window.Tabs, window.Layout, window.Keyboard);
+                    WindowPlacement? placement = window.Left is double left &&
+                        window.Top is double top &&
+                        window.Width is double width &&
+                        window.Height is double height &&
+                        width > 0 &&
+                        height > 0
+                        ? new WindowPlacement(left, top, width, height, window.Maximized ?? false)
+                        : null;
+                    windows.Add(new LastWindow(tabs, placement));
+                }
+
+                int active = file.Active >= 0 && file.Active < windows.Count ? file.Active : 0;
+                return new LastWindowsFile(windows, active);
+            }
+
+            // Version 1 had no layout: one strip, the last tab in front.
+            LastTabsFile old = file.Version >= 2
+                ? FromEntries(file.Tabs, file.Layout, file.Keyboard)
+                : FromEntries(file.Tabs, null, null);
+            return new LastWindowsFile([new LastWindow(old, null)], 0);
+        }
+        catch (Exception ex) when (ex is JsonException or NotSupportedException or ArgumentException or InvalidOperationException)
+        {
+            return LastWindowsFile.Empty;
+        }
+    }
+
+    /// <summary>Writes every window's record; a write failure never breaks the app.</summary>
+    public static void Write(LastWindowsFile file)
+    {
+        ArgumentNullException.ThrowIfNull(file);
+        try
+        {
+            SafeFile.WriteAllText(FilePath, Serialize(file));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -169,7 +237,7 @@ public static class LastTabs
     /// (about 15 ms per tab change, 2026-12-10); exit and a crash flush with
     /// <see cref="Flush"/>.
     /// </summary>
-    public static void WriteLater(LastTabsFile file)
+    public static void WriteLater(LastWindowsFile file)
     {
         ArgumentNullException.ThrowIfNull(file);
         lock (PendingLock)
@@ -188,7 +256,7 @@ public static class LastTabs
         // The newest list is taken first, so the running write (an older list)
         // finishes before it and the newest is always written last.
         Task? writer;
-        LastTabsFile? pending;
+        LastWindowsFile? pending;
         lock (PendingLock)
         {
             writer = _writer;
@@ -218,7 +286,7 @@ public static class LastTabs
     {
         while (true)
         {
-            LastTabsFile? next;
+            LastWindowsFile? next;
             lock (PendingLock)
             {
                 next = _pending;
@@ -234,9 +302,32 @@ public static class LastTabs
         }
     }
 
-    internal sealed class TabFile
+    internal sealed class WindowsFile
     {
-        public int Version { get; init; } = 2;
+        public int Version { get; init; } = 3;
+
+        public List<TabEntry>? Tabs { get; init; }
+
+        public LayoutRecord? Layout { get; init; }
+
+        public int? Keyboard { get; init; }
+
+        public List<WindowFile>? Windows { get; init; }
+
+        public int Active { get; init; }
+    }
+
+    internal sealed class WindowFile
+    {
+        public double? Left { get; init; }
+
+        public double? Top { get; init; }
+
+        public double? Width { get; init; }
+
+        public double? Height { get; init; }
+
+        public bool? Maximized { get; init; }
 
         public List<TabEntry>? Tabs { get; init; }
 

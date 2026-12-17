@@ -53,7 +53,9 @@ output or rang its bell. **Duplicate** opens a second shell on the same
 connection, without logging in again. **Send Input to All Tabs** types into
 every server at once, and any tab can sit it out; **Send Command** types one
 of your saved commands. Tabs can sit in **groups**, several on screen at
-once, side by side or stacked.
+once, side by side or stacked. **New Window** (`Ctrl+Shift+N`) opens a second
+window; drag a tab onto another window, or off the window to tear it off, and
+every window comes back at the next start.
 
 </td>
 </tr>
@@ -254,5 +256,5 @@ cd shh
 | [FUTURE.md](FUTURE.md) | ideas not planned yet |
 | [BENCHMARKS.md](documentation/BENCHMARKS.md) | the speed measurements |
 
-1,183 tests (931 unit and live, 235 acceptance, 17 against a real Windows
+1,196 tests (932 unit and live, 247 acceptance, 17 against a real Windows
 host) drive the real exe against a test server with SSH, RDP and Kerberos.

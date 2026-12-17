@@ -16,23 +16,24 @@ type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # build, publish, then the 54 release acceptance tests
-.\build.ps1 -Acceptance -Full         # all 235, as the nightly's gate runs them
+.\build.ps1 -Acceptance               # build, publish, then the 53 release acceptance tests
+.\build.ps1 -Acceptance -Full         # all 247, as the nightly's gate runs them
 
 # Against the fixture container:
 $env:SSH_FIXTURE_REMOTE = 'root@<container>'
 .\build.ps1 -Acceptance -Full
 ```
 
-The two tests that post mouse drags (`Tab_pills_reorder_by_dragging`,
-`Drawer_drags_sessions_between_folders`) give the app's window the mouse capture
-a posted press needs and post to the popup the element is in. A drag that still
-never starts (a locked desktop, where posted mouse input does not reach the
-app) is skipped (Inconclusive, with the reason). Once a drag starts, it is
-checked in full. The drags are on the "By hand" list either way.
+The tests that post mouse drags (`Tab_pills_reorder_by_dragging`,
+`Drawer_drags_sessions_between_folders`,
+`A_live_terminal_tab_moves_to_a_second_window`) give the app's window the mouse
+capture a posted press needs and post to the popup the element is in. A drag
+that still never starts (a locked desktop, where posted mouse input does not
+reach the app) is skipped (Inconclusive, with the reason). Once a drag starts,
+it is checked in full. The drags are on the "By hand" list either way.
 
-The whole suite is 1,183 tests (931 unit and live, 235 acceptance, 17 Windows
-RDP); `-Full` runs the 235 acceptance ones.
+The whole suite is 1,196 tests (932 unit and live, 247 acceptance, 17 Windows
+RDP); `-Full` runs the 247 acceptance ones.
 
 Without `SSH_ACCEPTANCE=1` they are skipped, so a plain `dotnet test` never
 opens a window. Each test gets its own `known_hosts`, `sessions.json`,
@@ -42,7 +43,7 @@ clipboard is snapshotted and put back in full around the copy and paste tests.
 Two tests stop and restart the fixture (`down.sh` / `up.sh`). The label in
 the code says which tests a release runs: `[TestCategory("Release")]` marks
 the release set (53), and every other acceptance test is nightly-only (the
-nightly runs all 235). The release set is listed by
+nightly runs all 247). The release set is listed by
 `dotnet test tests\Ssh.Tests\Ssh.Tests.csproj --list-tests --filter "TestCategory=Acceptance&TestCategory=Release"`,
 and everything else by the same command with `TestCategory!=Release`.
 A new test is nightly-only unless the plan says otherwise; see
@@ -424,6 +425,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | The cursor blinks only when Windows animation effects are on (the setting is read, never changed) | `Cursor_blink_follows_the_windows_animation_setting` |
 | The window's minimum is 900 × 520 and the form and status line fit; warnings come first, the visible fingerprint is short, and the full line with the full fingerprint is in `HelpText` | `Minimum_window_fits_the_connect_row_and_status_line` |
 | The window opens at its saved `window.json` bounds, writes a resize on close, and the second start uses it; an off-screen or tiny rectangle falls back/clamps; a rectangle bigger than its monitor's work area, and the default on a small one, are fitted into it | `The_window_comes_back_where_it_was`, `WindowPlacementTests` |
+| A window that starts maximized keeps its edges on screen: its caption's Close button and its left edge lie inside the monitor's work area, and it offers Restore | `A_window_that_starts_maximized_keeps_its_edges_on_screen` |
 | Closing the window with a connected RDP tab exits within 3 s, three times | `Closing_the_window_with_an_rdp_tab_exits_promptly` |
 | The RDP control is only the system `%SystemRoot%\System32\mstscax.dll`; a foreign, network or normalised-away path is refused | `RdpControlTests` |
 | An RDP session names `clipboard shared`, warns once in the header, and a tunneled one whose certificate the app could not read says `certificate not verified` in `Warn`; the notice has one action and Escape dismisses it | `An_rdp_session_says_the_clipboard_is_shared_and_warns_once`, `An_rdp_startup_session_connects_in_its_own_tab`, `The_clipboard_notice_stays_answered_after_a_run_without_rdp`, `Rdp_through_an_ssh_session` |
@@ -456,6 +458,26 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | **Arrange Tabs…** arranges four open tabs into a 2 × 2 (four strips, the keyboard tab alone in the top-left) and back into one strip with the keyboard tab on | `Tabs_split_into_groups_and_join_again` |
 | RDP full screen from a split window still covers the monitor, and the other group's terminal is hidden | `Rdp_full_screen_covers_the_monitor_and_the_strip_leaves_it` |
 | The restart brings every terminal tab back: a Duplicate where it sat (`b\|a\|a\|c`, the second marked), `c` in its own group, the recorded keyboard tab, and the duplicate sharing `a`'s connection | `The_last_tabs_reopen_when_asked` |
+
+### Windows (PLAN.md 7.2)
+
+| Item | Test |
+|---|---|
+| `New Window` (≡, Ctrl+Shift+N) opens an empty window on its launcher; a pill dragged onto another window lands there live: same terminal window, scrollback, connection, forward, the keyboard and the window in front; its Duplicate left behind still works | `A_live_terminal_tab_moves_to_a_second_window` |
+| An RDP tab dragged onto another window moves live: the server's display follows it, a posted move reaches the remote pointer, the remote screen repaints, it has the keyboard, and closing it does not freeze | `A_live_rdp_tab_moves_to_a_second_window` |
+| Settings is one dialog for every window: opening it in a second window brings the one dialog there (the first window takes input again, the second is under it), Apply saves, Escape closes, and the Save reaches both windows' tab titles | `Settings_is_one_dialog_for_every_window` |
+| A second start (a saved name, and `--new`) goes to the window activated last, opens no new window, and the dialog is owned by that window; a tab connecting in the window behind does not take the front | `A_second_start_goes_to_the_window_used_last` |
+| The update pill shows in every window, including a window opened after the update was found | `A_signed_update_is_offered_and_restarts_into_it` |
+| Closing a window that still has tabs asks about that window's own tabs, closes them with it and leaves the other window open; a window whose last tab closes or moves away closes while another is open; `Exit` is the tab menu's last item, asks once counting every window's tabs, and closes every window and the app | `Closing_a_window_closes_its_tabs_and_exit_asks_once`, `A_live_terminal_tab_moves_to_a_second_window`, `A_live_rdp_tab_moves_to_a_second_window` |
+| Closing the only window saves its place in `window.json` and its tabs in `tabs.json`, leaves no crash report and exits | `Closing_the_only_window_saves_its_place_and_tabs` |
+| A moved tab's Edit Session form is owned by its new window | `A_live_terminal_tab_moves_to_a_second_window` |
+| A question card moves with its tab: after the move the new window asks `close a?` and the old window no longer asks it; answering Yes in the new window closes the tab and its emptied window | `A_question_moves_with_its_tab` |
+| A window under a modal dialog takes no tab: the drag over it drops with the trace `tab drop window=2 target=modal` and the tab returns to its place | `A_window_under_a_dialog_takes_no_tab` |
+| A file tab dragged to another window keeps its folder, loads in its new window (its `files loaded` trace twice), `Files (SFTP)` again brings the file tab's window forward without a second tab, and closing its terminal, by its × or by its window's ×, tells the file tab across windows (its `files terminal closed` trace) while the file tab keeps working | `A_file_tab_in_another_window_follows_its_terminal` |
+| A pill dropped outside every app window shows the tear-off outline while held, opens a window there holding the live tab with the keyboard, inside the drop point's work area with its left/top at the pointer shifted only as far as needed; the outline goes with the drop; dragging the tab back closes the torn-off window and lands it where dropped | `A_pill_dropped_outside_every_window_opens_a_window_there` |
+
+| `tabs.json` version 3 keeps every window (tabs, layout, keyboard, placement) and the last-active index, with the first window copied into the version 2 fields; version 2 reads as one window with no placement; an active index past the windows is the first | `LastTabsTests.Version_3_keeps_every_window_and_the_version_2_fields` |
+| Every recorded window comes back at the next start at its recorded placement with its tabs, a cross-window Duplicate after its original sharing that original's connection across windows (two connections for three tabs), and Exit records every window once; the crash notice counts every window's tabs, Reopen brings every window back as one strip without its own notice, closing a non-last window records only the other and leaves `window.json` and its flags alone, and logoff with two windows records both | `Every_window_comes_back_at_the_next_start` |
 
 ### Saved layouts (PLAN.md 4.5)
 
@@ -503,6 +525,18 @@ keep your own `known_hosts` untouched, start the exe with
 `$env:SSH_KNOWN_HOSTS = "$env:TEMP\ssh-manual-known_hosts"`.
 
 - [ ] **Drag a tab to another group (7.12):** with two groups, drag a pill onto the other group's strip (a title-bar segment too): a 2 px `Acc` bar in that strip marks the slot under the pointer (between two pills, or after the last), no group box shows, and the tab lands there; onto the middle of a group it lands at the strip's end; onto a side the highlight covers that half and the group splits there; onto a side too small for the minimum nothing shows and the tab goes back.
+- [ ] **Drag a tab to another window (7.2):** with two windows, drag a pill onto the other window's strip (a 2 px `Acc` bar at the slot), its group box (the tab lands at the end), or a side (the half is highlighted and the group splits); an empty window takes it anywhere as its group box; Escape or a lost capture puts the tab back.
+- [ ] **A pill under a dialog does not drag:** with a modal dialog (Settings, the connection form) open over a window, a pill in that window does not start a drag and a pill dragged from another window onto it shows no target and goes back.
+- [ ] **Type and click in a moved RDP tab:** with an RDP tab dragged to a second window, typing and clicking reach the remote desktop, the window keeps the keyboard, and closing the tab does not freeze the app.
+- [ ] **A session's colour changed in one window's drawer recolours its tab in the other window.**
+- [ ] **A file tab with its viewer open, moved: the viewer follows the new window and hides with it.**
+- [ ] **A Duplicate and its original in two windows both type and close independently.**
+- [ ] **Find bar open with text in a moved tab stays open with its text.**
+- [ ] **A tab's colour mark and badges move with its pill.**
+- [ ] **Tear off by hand:** drag a pill off the window (a 1 px `Acc` outline the window's size at the pointer), release: the window opens there; drag it back: it closes.
+- [ ] **Tear off near a large monitor's right edge** (larger than 1280 × 840 DIP): the window's top-left is at the pointer, shifted left just enough to fit, not centred.
+- [ ] **Two monitors with different scaling:** a tear-off on the second monitor opens at the right size and place.
+- [ ] **New Window's cascade:** `New Window` opens 32 DIP right and down from the opening window's normal bounds, on that window's monitor's work area, also from a window near the screen's bottom-right corner, and never maximised.
 - [ ] **Escape during a drag:** the tab goes back where it was, and no group changes.
 - [ ] **A divider drag with an RDP tab beside it:** the surfaces re-fit live and the remote screen resizes once, on release.
 - [ ] **A double-click on a divider:** both sides become equal, and the tab in each keeps its own size.

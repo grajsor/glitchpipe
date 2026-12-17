@@ -1,4 +1,5 @@
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Windows;
 
@@ -119,4 +120,72 @@ public sealed record WindowPlacement(
 
     private static double Fit(double size, double room, double minimum) =>
         room > 0 ? Math.Max(minimum, Math.Min(size, room)) : size;
+
+    /// <summary>
+    /// Every monitor's work area in DIPs at the system DPI, the unit of
+    /// <see cref="SystemParameters.WorkArea"/>; empty when Windows does not say.
+    /// </summary>
+    internal static List<Rect> MonitorWorkAreas()
+    {
+        var areas = new List<Rect>();
+        double scale = GetDpiForSystem() / 96.0;
+        if (scale <= 0)
+        {
+            return areas;
+        }
+
+        _ = EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (monitor, _, _, _) =>
+        {
+            var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+            if (GetMonitorInfo(monitor, ref info))
+            {
+                areas.Add(new Rect(
+                    info.Work.Left / scale,
+                    info.Work.Top / scale,
+                    (info.Work.Right - info.Work.Left) / scale,
+                    (info.Work.Bottom - info.Work.Top) / scale));
+            }
+
+            return true;
+        }, IntPtr.Zero);
+        return areas;
+    }
+
+    /// <summary>The whole virtual screen in DIPs at the system DPI (PLAN.md 7.2).</summary>
+    internal static Rect VirtualScreen() => new(
+        SystemParameters.VirtualScreenLeft,
+        SystemParameters.VirtualScreenTop,
+        SystemParameters.VirtualScreenWidth,
+        SystemParameters.VirtualScreenHeight);
+
+    private delegate bool MonitorEnumProc(IntPtr monitor, IntPtr hdc, IntPtr rect, IntPtr data);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeRect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MonitorInfo
+    {
+        public int Size;
+        public NativeRect Monitor;
+        public NativeRect Work;
+        public uint Flags;
+    }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool EnumDisplayMonitors(IntPtr hdc, IntPtr clip, MonitorEnumProc callback, IntPtr data);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetDpiForSystem();
 }

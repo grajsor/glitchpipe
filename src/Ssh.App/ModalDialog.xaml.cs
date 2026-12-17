@@ -24,7 +24,7 @@ namespace Ssh.App;
 /// </summary>
 public partial class ModalDialog : Window
 {
-    private readonly Window _owner;
+    private Window _owner;
     private readonly FrameworkElement _content;
     private string _contentTitle;
     private FrameworkElement? _page;
@@ -156,6 +156,40 @@ public partial class ModalDialog : Window
         UpdateHeight();
         Center();
         Activate();
+    }
+
+    /// <summary>
+    /// Moves the dialog to <paramref name="owner"/> (one Settings dialog for
+    /// every window, PLAN.md 7.2): releases the old owner if it was counted,
+    /// moves the owner subscriptions, sets Owner and, when the dialog is shown,
+    /// takes the new owner, centres and activates.
+    /// </summary>
+    public void MoveTo(Window owner)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+        if (ReferenceEquals(_owner, owner))
+        {
+            return;
+        }
+
+        bool shown = IsVisible;
+        if (_counted)
+        {
+            ReleaseOwner();
+        }
+
+        _owner.SizeChanged -= OnOwnerChanged;
+        _owner.LocationChanged -= OnOwnerChanged;
+        _owner = owner;
+        Owner = owner;
+        _owner.SizeChanged += OnOwnerChanged;
+        _owner.LocationChanged += OnOwnerChanged;
+        if (shown)
+        {
+            TakeOwner();
+            Center();
+            Activate();
+        }
     }
 
     /// <summary>Shows the modal form: the main window takes no input until it closes.</summary>

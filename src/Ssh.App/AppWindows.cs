@@ -1,0 +1,211 @@
+using System.Runtime.InteropServices;
+using System.Windows;
+
+namespace Ssh.App;
+
+/// <summary>
+/// The app's open windows (PLAN.md 7.2): open order, each window's number,
+/// and the z-order hit test a tab drag uses.
+/// </summary>
+internal static class AppWindows
+{
+    public const string NumberProperty = "GlitchPipe.Window";
+
+    private static readonly List<MainWindow> Windows = [];
+    private static readonly List<MainWindow> ActivationOrder = [];
+    private static readonly Dictionary<MainWindow, int> Numbers = [];
+    private static readonly Dictionary<IntPtr, MainWindow> ByHandle = [];
+    private static int _next;
+
+    /// <summary>Exit, logoff or Restart Now is closing every window: record and save once (PLAN.md 7.2).</summary>
+    public static bool Quitting { get; set; }
+
+    /// <summary>The registered windows in open order.</summary>
+    public static IReadOnlyList<MainWindow> All => Windows;
+
+    /// <summary>
+    /// The window used last: the highest of ours in the z order (an activation puts a window on
+    /// top at once, before WPF dispatches its Activated; gates 759-764), else the one activated
+    /// last, else the last opened.
+    /// </summary>
+    public static MainWindow? Last
+    {
+        get
+        {
+            MainWindow? top = null;
+            _ = EnumWindows(
+                (hwnd, _) =>
+                {
+                    if (ByHandle.TryGetValue(hwnd, out MainWindow? window) && Windows.Contains(window) && IsWindowVisible(hwnd) && !IsIconic(hwnd))
+                    {
+                        top = window;
+                        return false;
+                    }
+
+                    return true;
+                },
+                IntPtr.Zero);
+            return top ?? ActivationOrder.LastOrDefault(Windows.Contains) ?? Windows.LastOrDefault();
+        }
+    }
+
+    /// <summary>Records a window's activation (PLAN.md 7.2: handoffs go to the window activated last).</summary>
+    public static void Activated(MainWindow window)
+    {
+        ArgumentNullException.ThrowIfNull(window);
+        if (!Windows.Contains(window))
+        {
+            return;
+        }
+
+        _ = ActivationOrder.Remove(window);
+        ActivationOrder.Add(window);
+    }
+
+    /// <summary>The window activated last among <paramref name="windows"/>, or the last opened among them.</summary>
+    public static MainWindow? LastAmong(IReadOnlyCollection<MainWindow> windows)
+    {
+        ArgumentNullException.ThrowIfNull(windows);
+        if (windows.Count == 0)
+        {
+            return null;
+        }
+
+        for (int index = ActivationOrder.Count - 1; index >= 0; index--)
+        {
+            if (windows.Contains(ActivationOrder[index]))
+            {
+                return ActivationOrder[index];
+            }
+        }
+
+        return Windows.LastOrDefault(windows.Contains) ?? windows.First();
+    }
+
+    /// <summary>1-based creation number, never reused in the process; 0 for null or an unknown window.</summary>
+    public static int NumberOf(MainWindow? window) =>
+        window is not null && Numbers.TryGetValue(window, out int number) ? number : 0;
+
+    /// <summary>The registered window whose tabs hold <paramref name="tab"/>, or null.</summary>
+    public static MainWindow? Holding(IAppTab tab)
+    {
+        ArgumentNullException.ThrowIfNull(tab);
+        return Windows.FirstOrDefault(window => window.Tabs.Contains(tab));
+    }
+
+    public static void Register(MainWindow window, IntPtr hwnd)
+    {
+        ArgumentNullException.ThrowIfNull(window);
+        if (hwnd == IntPtr.Zero || Numbers.ContainsKey(window))
+        {
+            return;
+        }
+
+        _next++;
+        Numbers[window] = _next;
+        Windows.Add(window);
+        ByHandle[hwnd] = window;
+        _ = SetProp(hwnd, NumberProperty, (IntPtr)_next);
+    }
+
+    /// <summary>Idempotent: drops the window from the registry, its property, and hands the app's main window on.</summary>
+    public static void Unregister(MainWindow window, IntPtr hwnd)
+    {
+        ArgumentNullException.ThrowIfNull(window);
+        if (hwnd != IntPtr.Zero)
+        {
+            _ = RemoveProp(hwnd, NumberProperty);
+            ByHandle.Remove(hwnd);
+        }
+
+        _ = Windows.Remove(window);
+        _ = ActivationOrder.Remove(window);
+        if (Application.Current is { } app)
+        {
+            app.MainWindow = Windows.FirstOrDefault();
+        }
+    }
+
+    /// <summary>
+    /// The first registered window, in EnumWindows' z order, that is visible,
+    /// not minimised and whose rectangle holds <paramref name="screenPixels"/>.
+    /// Enabled or not: the caller decides what a disabled window means.
+    /// </summary>
+    public static MainWindow? At(Point screenPixels)
+    {
+        MainWindow? hit = null;
+        _ = EnumWindows(
+            (hwnd, _) =>
+            {
+                if (!ByHandle.TryGetValue(hwnd, out MainWindow? window) ||
+                    !IsWindowVisible(hwnd) ||
+                    IsIconic(hwnd) ||
+                    !GetWindowRect(hwnd, out NativeRect rect))
+                {
+                    return true;
+                }
+
+                if (screenPixels.X < rect.Left || screenPixels.X >= rect.Right ||
+                    screenPixels.Y < rect.Top || screenPixels.Y >= rect.Bottom)
+                {
+                    return true;
+                }
+
+                hit = window;
+                return false;
+            },
+            IntPtr.Zero);
+        return hit;
+    }
+
+    private delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeRect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool EnumWindows(EnumWindowsProc callback, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetWindowRect(IntPtr hwnd, out NativeRect rect);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsWindowVisible(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsIconic(IntPtr hwnd);
+
+    /// <summary>The app's window in front, its dialogs counting as it; null when another program is.</summary>
+    public static MainWindow? InFront() =>
+        ByHandle.TryGetValue(GetAncestor(GetForegroundWindow(), 3 /* GA_ROOTOWNER */), out MainWindow? window) && Windows.Contains(window) ? window : null;
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
+
+    /// <summary>False under a native modal dialog (Save As, Browse), which WPF's IsEnabled does not see.</summary>
+    public static bool IsNativeEnabled(IntPtr hwnd) => IsWindowEnabled(hwnd);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsWindowEnabled(IntPtr hwnd);
+
+    [DllImport("user32.dll", EntryPoint = "SetPropW", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetProp(IntPtr hwnd, string name, IntPtr value);
+
+    [DllImport("user32.dll", EntryPoint = "RemovePropW", CharSet = CharSet.Unicode)]
+    private static extern IntPtr RemoveProp(IntPtr hwnd, string name);
+}

@@ -93,6 +93,20 @@ internal sealed class AppDriver : IAsyncDisposable
         _keyTracePath = keyTracePath;
     }
 
+    /// <summary>A driver for another window of the same app (see <see cref="InWindow"/>): its dispose does nothing.</summary>
+    private AppDriver(Process process, string directory, IntPtr hwnd, string keyTracePath)
+    {
+        _process = process;
+        Directory_ = directory;
+        _hwnd = hwnd;
+        Window = AutomationElement.FromHandle(hwnd);
+        _keyTracePath = keyTracePath;
+        _detached = true;
+    }
+
+    /// <summary>False for the driver that owns the process; dispose does nothing for a second window's driver.</summary>
+    private readonly bool _detached;
+
     /// <summary>
     /// The main window's handle, read once: it never changes, and reading it
     /// through UI Automation on every key press and every search blocked while
@@ -194,6 +208,154 @@ internal sealed class AppDriver : IAsyncDisposable
 
     /// <summary>The app window's native handle, for RealInput's foreground check.</summary>
     public IntPtr MainWindowHandle => _hwnd;
+
+    private const string WindowProperty = "GlitchPipe.Window";
+    private const uint GwOwner = 4;
+
+    [DllImport("user32.dll", EntryPoint = "GetPropW", CharSet = CharSet.Unicode)]
+    private static extern IntPtr GetProp(IntPtr hwnd, string name);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetDpiForWindow(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsChild(IntPtr parent, IntPtr child);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
+    private const uint MonitorDefaultToNearest = 2;
+
+    /// <summary>The app's window number property on a native window, or 0.</summary>
+    public static int WindowNumber(IntPtr hwnd) => hwnd == IntPtr.Zero ? 0 : unchecked((int)GetProp(hwnd, WindowProperty).ToInt64());
+
+    /// <summary>The process's visible top-level windows that carry a window number, by number.</summary>
+    public IntPtr[] AppWindowHandles()
+    {
+        uint mine = (uint)_process.Id;
+        var found = new List<IntPtr>();
+        _ = EnumWindows(
+            (hwnd, unused) =>
+            {
+                _ = GetWindowThreadProcessId(hwnd, out uint process);
+                if (process == mine && IsWindowVisibleNative(hwnd) && WindowNumber(hwnd) > 0)
+                {
+                    found.Add(hwnd);
+                }
+
+                return true;
+            },
+            IntPtr.Zero);
+        return [.. found.OrderBy(WindowNumber)];
+    }
+
+    /// <summary>A driver for another window of the same app: same process, folder and trace; dispose does nothing.</summary>
+    public AppDriver InWindow(IntPtr hwnd) => new(_process, Directory_, hwnd, _keyTracePath);
+
+    /// <summary>Waits for exactly one new app window beyond <paramref name="before"/> and returns its driver.</summary>
+    public async Task<AppDriver> WaitNewAppWindowAsync(IReadOnlyCollection<IntPtr> before, string what)
+    {
+        IntPtr[] fresh = [];
+        await WaitAsync(() => (fresh = [.. AppWindowHandles().Except(before)]).Length == 1, TimeSpan.FromSeconds(15), what);
+        return InWindow(fresh[0]);
+    }
+
+    /// <summary>The window's outer rectangle in screen pixels.</summary>
+    public Rect WindowRect()
+    {
+        if (!GetWindowRect(_hwnd, out ScreenRect rect))
+        {
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+        }
+
+        return new Rect(rect.Left, rect.Top, rect.Right - rect.Left, rect.Bottom - rect.Top);
+    }
+
+    /// <summary>The work area of the window's monitor, in screen pixels.</summary>
+    public Rect WorkArea() => WorkAreaOf(MonitorFromWindow(_hwnd, MonitorDefaultToNearest));
+
+    /// <summary>The work area of the monitor under a screen point, in screen pixels.</summary>
+    public static Rect WorkAreaAt(Point screenPixels)
+    {
+        var point = new CursorPoint { X = (int)Math.Round(screenPixels.X), Y = (int)Math.Round(screenPixels.Y) };
+        return WorkAreaOf(MonitorFromPoint(point, MonitorDefaultToNearest));
+    }
+
+    private static Rect WorkAreaOf(IntPtr monitor)
+    {
+        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+        if (monitor == IntPtr.Zero || !GetMonitorInfo(monitor, ref info))
+        {
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+        }
+
+        return new Rect(info.Work.Left, info.Work.Top, info.Work.Right - info.Work.Left, info.Work.Bottom - info.Work.Top);
+    }
+
+    /// <summary>The window's DPI scale (1.0 at 96 DPI).</summary>
+    public double Scale() => GetDpiForWindow(_hwnd) / 96.0;
+
+    /// <summary>Places and sizes the window in screen pixels, without changing z-order or activating it.</summary>
+    public void Place(Rect pixels)
+    {
+        const uint NoZOrderNoActivate = 0x0004 | 0x0010;
+        if (!SetWindowPos(
+                _hwnd,
+                IntPtr.Zero,
+                (int)Math.Round(pixels.Left),
+                (int)Math.Round(pixels.Top),
+                (int)Math.Round(pixels.Width),
+                (int)Math.Round(pixels.Height),
+                NoZOrderNoActivate))
+        {
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+        }
+    }
+
+    /// <summary>Every visible top-level window of the process whose automation id is <paramref name="automationId"/>.</summary>
+    public AutomationElement[] TopLevelWithId(string automationId)
+    {
+        uint mine = (uint)_process.Id;
+        var found = new List<AutomationElement>();
+        _ = EnumWindows(
+            (hwnd, unused) =>
+            {
+                _ = GetWindowThreadProcessId(hwnd, out uint process);
+                if (process != mine || !IsWindowVisibleNative(hwnd))
+                {
+                    return true;
+                }
+
+                try
+                {
+                    AutomationElement element = AutomationElement.FromHandle(hwnd);
+                    if (element.Current.AutomationId == automationId)
+                    {
+                        found.Add(element);
+                    }
+                }
+                catch (Exception ex) when (ex is ElementNotAvailableException or InvalidOperationException or COMException)
+                {
+                    // closed while enumerating
+                }
+
+                return true;
+            },
+            IntPtr.Zero);
+        return [.. found];
+    }
+
+    /// <summary>The window's owner (GW_OWNER), or zero.</summary>
+    public static IntPtr OwnerOf(IntPtr hwnd) => GetWindow(hwnd, GwOwner);
+
+    /// <summary>True when <paramref name="child"/> is a child (at any depth) of <paramref name="parent"/>.</summary>
+    public static bool IsChildOf(IntPtr parent, IntPtr child) => parent != IntPtr.Zero && child != IntPtr.Zero && IsChild(parent, child);
+
+    /// <summary>The desktop's foreground window, or zero.</summary>
+    public static IntPtr ForegroundWindow() => GetForegroundWindow();
+
+    /// <summary>Posts a mouse move at client coordinates <paramref name="x"/>, <paramref name="y"/>.</summary>
+    public static void PostMove(IntPtr hwnd, int x, int y) => _ = PostMessage(hwnd, WmMouseMove, 0, Point(x, y));
 
     /// <summary>
     /// The main window as UI Automation finds it now. The element captured at
@@ -355,7 +517,7 @@ internal sealed class AppDriver : IAsyncDisposable
                     {
                         process.Refresh();
                         IntPtr handle = process.MainWindowHandle;
-                        if (handle != IntPtr.Zero && AutomationElement.FromHandle(handle) is { } byHandle && IsAppWindow(byHandle, strip))
+                        if (handle != IntPtr.Zero && WindowNumber(handle) == 1 && AutomationElement.FromHandle(handle) is { } byHandle && IsAppWindow(byHandle, strip))
                         {
                             window = byHandle;
                             return true;
@@ -363,7 +525,7 @@ internal sealed class AppDriver : IAsyncDisposable
 
                         foreach (AutomationElement top in AutomationElement.RootElement.FindAll(TreeScope.Children, mine))
                         {
-                            if (IsAppWindow(top, strip))
+                            if (IsAppWindow(top, strip) && WindowNumber(new IntPtr(top.Current.NativeWindowHandle)) == 1)
                             {
                                 window = top;
                                 return true;
@@ -1394,7 +1556,7 @@ internal sealed class AppDriver : IAsyncDisposable
     /// down, before the release. It may take up to <see cref="DragHeldLimit"/>;
     /// its own failure is the drag's failure, and the button is released
     /// either way.</param>
-    public async Task DragAsync(AutomationElement element, double dx, double dy = 0, Func<Task>? whileHeld = null)
+    public async Task DragAsync(AutomationElement element, double dx, double dy = 0, Func<Task>? whileHeld = null, bool horizontalFirst = false)
     {
         (IntPtr hwnd, NativePoint start, NativePoint end) = ClientPoints(element, dx, dy);
         // Every step on one dedicated thread, as HoldModifiersAsync's are: an
@@ -1405,7 +1567,7 @@ internal sealed class AppDriver : IAsyncDisposable
         {
             try
             {
-                DragOnOneThread(hwnd, start, end, whileHeld);
+                DragOnOneThread(hwnd, start, end, whileHeld, horizontalFirst);
                 done.SetResult();
             }
             catch (Exception ex)
@@ -1436,7 +1598,7 @@ internal sealed class AppDriver : IAsyncDisposable
     /// <summary>How long a drag's mid-drag step may run before the drag gives up and releases the button.</summary>
     private static readonly TimeSpan DragHeldLimit = TimeSpan.FromMinutes(2);
 
-    private static void DragOnOneThread(IntPtr hwnd, NativePoint start, NativePoint end, Func<Task>? whileHeld)
+    private static void DragOnOneThread(IntPtr hwnd, NativePoint start, NativePoint end, Func<Task>? whileHeld, bool horizontalFirst)
     {
         uint appThread = GetWindowThreadProcessId(hwnd, out _);
         uint dragThread = GetCurrentThreadId();
@@ -1449,6 +1611,17 @@ internal sealed class AppDriver : IAsyncDisposable
             Thread.Sleep(15);
             _ = PostMessage(hwnd, WmLButtonDown, MkLButton, Point(start.X, start.Y));
             Thread.Sleep(15);
+            if (horizontalFirst)
+            {
+                // A posted press is not held by WPF (Mouse.LeftButton reads the
+                // real mouse, which is up), so the strip has no capture until
+                // its first move past the drag distance. That move has to stay
+                // inside the strip, as a user's first move does.
+                int nudge = end.X >= start.X ? 20 : -20;
+                _ = PostMessage(hwnd, WmMouseMove, MkLButton, Point(start.X + nudge, start.Y));
+                Thread.Sleep(15);
+            }
+
             // Eight moves 15 ms apart, as MoveAsync posts them.
             for (int step = 1; step <= 8; step++)
             {
@@ -1588,7 +1761,7 @@ internal sealed class AppDriver : IAsyncDisposable
             (hwnd, unused) =>
             {
                 _ = GetWindowThreadProcessId(hwnd, out uint process);
-                if (process != mine || !GetWindowRect(hwnd, out WindowRect rect))
+                if (process != mine || !GetWindowRect(hwnd, out ScreenRect rect))
                 {
                     return true;
                 }
@@ -1620,7 +1793,7 @@ internal sealed class AppDriver : IAsyncDisposable
             {
                 _ = GetWindowThreadProcessId(hwnd, out uint process);
                 if (process == mine && hwnd != MainWindowHandle && IsWindowVisibleNative(hwnd) &&
-                    GetWindowRect(hwnd, out WindowRect rect))
+                    GetWindowRect(hwnd, out ScreenRect rect))
                 {
                     found.Add(new Rect(rect.Left, rect.Top, rect.Right - rect.Left, rect.Bottom - rect.Top));
                 }
@@ -1632,7 +1805,7 @@ internal sealed class AppDriver : IAsyncDisposable
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct WindowRect
+    private struct ScreenRect
     {
         public int Left;
         public int Top;
@@ -1642,7 +1815,7 @@ internal sealed class AppDriver : IAsyncDisposable
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool GetWindowRect(IntPtr hwnd, out WindowRect rect);
+    private static extern bool GetWindowRect(IntPtr hwnd, out ScreenRect rect);
 
     /// <summary>Eight moves 15 ms apart from <paramref name="start"/> to <paramref name="end"/>.</summary>
     private static async Task MoveAsync(IntPtr hwnd, NativePoint start, NativePoint end, int buttons)
@@ -2402,21 +2575,19 @@ internal sealed class AppDriver : IAsyncDisposable
     /// <summary>Where the machine's real pointer is, and the main window's rectangle, in screen pixels.</summary>
     public string RealPointerReport()
     {
-        _ = GetWindowRect(MainWindowHandle, out WindowRect window);
+        _ = GetWindowRect(MainWindowHandle, out ScreenRect window);
         string rect = $"window ({window.Left}, {window.Top}, {window.Right}, {window.Bottom})";
         return GetCursorPos(out CursorPoint point)
             ? $"real pointer ({point.X}, {point.Y}), {rect}"
             : $"real pointer unknown, {rect}";
     }
 
-    private const uint MonitorDefaultToNearest = 2;
-
     [StructLayout(LayoutKind.Sequential)]
     private struct MonitorInfo
     {
         public int Size;
-        public WindowRect Monitor;
-        public WindowRect Work;
+        public ScreenRect Monitor;
+        public ScreenRect Work;
         public uint Flags;
     }
 
@@ -2438,7 +2609,7 @@ internal sealed class AppDriver : IAsyncDisposable
     public void MoveOffRealPointer()
     {
         if (!GetCursorPos(out CursorPoint pointer) ||
-            !GetWindowRect(MainWindowHandle, out WindowRect window) ||
+            !GetWindowRect(MainWindowHandle, out ScreenRect window) ||
             pointer.X < window.Left || pointer.X >= window.Right ||
             pointer.Y < window.Top || pointer.Y >= window.Bottom)
         {
@@ -2508,7 +2679,7 @@ internal sealed class AppDriver : IAsyncDisposable
 
         Move(left, top);
 
-        if (GetWindowRect(MainWindowHandle, out WindowRect moved) &&
+        if (GetWindowRect(MainWindowHandle, out ScreenRect moved) &&
             pointer.X >= moved.Left && pointer.X < moved.Right &&
             pointer.Y >= moved.Top && pointer.Y < moved.Bottom)
         {
@@ -2517,7 +2688,7 @@ internal sealed class AppDriver : IAsyncDisposable
     }
 
     /// <summary>True when 640 × 420 of the window at (left, top) stays on the work area.</summary>
-    private static bool KeepsOnScreen(int left, int top, int width, int height, WindowRect work) =>
+    private static bool KeepsOnScreen(int left, int top, int width, int height, ScreenRect work) =>
         left >= work.Left && top >= work.Top &&
         Math.Min(left + width, work.Right) - left >= 640 &&
         Math.Min(top + height, work.Bottom) - top >= 420;
@@ -2534,8 +2705,57 @@ internal sealed class AppDriver : IAsyncDisposable
     /// </summary>
     public void PostClose() => _ = PostMessage(_hwnd, 0x0010, 0, 0);
 
-    /// <summary>Bring the app window forward without any OS input.</summary>
-    public void BringToFront() => SetForegroundWindow(_hwnd);
+    /// <summary>Bring the app window forward without any OS input (attaching to the foreground thread when the lock refuses).</summary>
+    public void BringToFront()
+    {
+        for (int attempt = 0; attempt < 20; attempt++)
+        {
+            _ = SetForegroundWindow(_hwnd);
+            if (GetForegroundWindow() == _hwnd)
+            {
+                return;
+            }
+
+            Thread.Sleep(25);
+        }
+
+        IntPtr foreground = GetForegroundWindow();
+        uint foregroundThread = foreground == IntPtr.Zero ? 0 : GetWindowThreadProcessId(foreground, out _);
+        uint targetThread = GetWindowThreadProcessId(_hwnd, out _);
+        uint current = GetCurrentThreadId();
+        bool attachedForeground = foregroundThread != 0 && foregroundThread != current && AttachThreadInput(current, foregroundThread, true);
+        bool attachedTarget = targetThread != 0 && targetThread != current && targetThread != foregroundThread && AttachThreadInput(current, targetThread, true);
+        try
+        {
+            _ = ShowWindow(_hwnd, 9 /* SW_RESTORE */);
+            _ = BringWindowToTop(_hwnd);
+            _ = SetForegroundWindow(_hwnd);
+            _ = SetFocus(_hwnd);
+        }
+        finally
+        {
+            if (attachedTarget)
+            {
+                _ = AttachThreadInput(current, targetThread, false);
+            }
+
+            if (attachedForeground)
+            {
+                _ = AttachThreadInput(current, foregroundThread, false);
+            }
+        }
+    }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ShowWindow(IntPtr hwnd, int command);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool BringWindowToTop(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr SetFocus(IntPtr hwnd);
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -2611,19 +2831,55 @@ internal sealed class AppDriver : IAsyncDisposable
     public IntPtr[] TopLevelWindows()
     {
         uint mine = (uint)_process.Id;
-        var found = new List<IntPtr>();
+        var visible = new List<IntPtr>();
         _ = EnumWindows(
             (hwnd, unused) =>
             {
                 _ = GetWindowThreadProcessId(hwnd, out uint process);
                 if (process == mine && IsWindowVisibleNative(hwnd))
                 {
-                    found.Add(hwnd);
+                    visible.Add(hwnd);
                 }
 
                 return true;
             },
             IntPtr.Zero);
+        IntPtr[] apps = [.. visible.Where(hwnd => WindowNumber(hwnd) > 0)];
+        if (apps.Length <= 1)
+        {
+            return [.. visible];
+        }
+
+        // With several app windows, another window and its popups (the root
+        // owner chain's end is that window) are not this driver's.
+        var found = new List<IntPtr>();
+        foreach (IntPtr hwnd in visible)
+        {
+            if (hwnd != _hwnd && WindowNumber(hwnd) > 0)
+            {
+                continue;
+            }
+
+            IntPtr owner = hwnd;
+            for (int guard = 0; guard < 32; guard++)
+            {
+                IntPtr next = GetWindow(owner, GwOwner);
+                if (next == IntPtr.Zero)
+                {
+                    break;
+                }
+
+                owner = next;
+            }
+
+            if (owner != IntPtr.Zero && owner != _hwnd && WindowNumber(owner) > 0)
+            {
+                continue;
+            }
+
+            found.Add(hwnd);
+        }
+
         return [.. found];
     }
 
@@ -3592,6 +3848,11 @@ internal sealed class AppDriver : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        if (_detached)
+        {
+            return;
+        }
+
         long began = Stopwatch.GetTimestamp();
         try
         {

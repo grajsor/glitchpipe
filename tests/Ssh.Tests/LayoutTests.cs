@@ -598,7 +598,7 @@ public sealed class LayoutTests
         Rect header = Bounds(app, "MaximizeButton");
         (IntPtr menu, _, string[] menuItems) = await TabMenuAsync(app);
         Assert.AreEqual(
-            "Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Install Public Key…|Log to File|Reset Screen and Scrollback|Send Command|Duplicate Tab|Edit Session…|Send Input to All Tabs|Leave This Tab Out|Join All Tabs|Reconnect All|Arrange Tabs…|Save Layout…|Close Tab|Settings|About",
+            "Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Install Public Key…|Log to File|Reset Screen and Scrollback|Send Command|Duplicate Tab|Edit Session…|Send Input to All Tabs|Leave This Tab Out|Join All Tabs|Reconnect All|Arrange Tabs…|Save Layout…|Close Tab|New Window|Settings|About|Exit",
             string.Join('|', menuItems),
             "an ended SSH tab keeps every item in place");
         string[] greyed = ["Copy", "Paste", "Forwards…", "Files (SFTP)", "Install Public Key…", "Log to File", "Send Command", "Send Input to All Tabs", "Join All Tabs", "Leave This Tab Out"];

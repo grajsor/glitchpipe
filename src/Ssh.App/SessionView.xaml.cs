@@ -1831,6 +1831,20 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         ShowEnded($"{name} exited with code {text}", "closed", code == 0 ? DimBrush : BadBrush);
     }
 
+    /// <summary>
+    /// The tab moved to another window: its forms and questions follow it
+    /// (OwnerWindow), and the paste box and link tip, which belong to the old
+    /// window, let go of it.
+    /// </summary>
+    public void MovedTo(Window window)
+    {
+        ArgumentNullException.ThrowIfNull(window);
+        OwnerWindow = window;
+        PasteBox.IsOpen = false;
+        DetachPasteBoxWindow();
+        HideLinkTip();
+    }
+
     public void RefreshFocus()
     {
         if (!IsActive)
@@ -6274,11 +6288,19 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             bool card = Window.GetWindow(this) is MainWindow window && window.QuestionCardOpen;
             AppendKeyTrace(string.Create(
                 CultureInfo.InvariantCulture,
-                $"{DateTime.Now:O} focus terminal caller={caller} active={IsActive} card={card}"));
+                $"{DateTime.Now:O} focus terminal caller={caller} active={IsActive} card={card} front={AppWindows.NumberOf(AppWindows.InFront())} own={AppWindows.NumberOf(Window.GetWindow(this) as MainWindow)}"));
         }
 
         if (_terminal is null || !IsActive)
         {
+            return;
+        }
+
+        if (Window.GetWindow(this) is MainWindow own && AppWindows.InFront() is { } front && !ReferenceEquals(front, own))
+        {
+            // Another of the app's windows is in front (Windows' view: WPF's IsActive lags):
+            // any focus here, WPF's too (it still thinks this window holds the keyboard),
+            // activates this window and takes the front (gates 765, 770).
             return;
         }
 

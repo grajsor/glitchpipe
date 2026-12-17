@@ -389,7 +389,7 @@ public sealed partial class AcceptanceTests
     /// A_jump_host_is_another_saved_session, Five_tabs_and_a_server_going_away).
     /// A test that has written its own known_hosts keeps it.
     /// </summary>
-    private Task<AppDriver> StartAsync(
+    private async Task<AppDriver> StartAsync(
         IDictionary<string, string>? env = null,
         bool clipboardNoticed = true,
         IReadOnlyList<string>? args = null,
@@ -404,7 +404,7 @@ public sealed partial class AcceptanceTests
             }
         }
 
-        return AppDriver.StartAsync(Exe, _directory, env, clipboardNoticed, TestContext.TestName, args);
+        return await AppDriver.StartAsync(Exe, _directory, env, clipboardNoticed, TestContext.TestName, args);
     }
 
     private void Note(string text) => TestContext.WriteLine(text);
@@ -1809,6 +1809,593 @@ public sealed partial class AcceptanceTests
             string.Join(',', joined.Where((_, index) => index != on)),
             string.Join(',', app.GroupPills(1).Select(pill => pill.Current.Name)),
             "the other tabs stay in their group, in order");
+    }
+
+    [TestMethod]
+    public async Task Closing_a_window_closes_its_tabs_and_exit_asks_once()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 4,
+            folders = Array.Empty<string>(),
+            sessions = new object[]
+            {
+                new { name = "a", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+                new { name = "b", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+                new { name = "c", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+            },
+        }));
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("a");  // wait connected
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "a connects");
+        IntPtr[] before = app.AppWindowHandles();
+        await app.ChordAsync(0x4E, ctrl: true, shift: true);
+        AppDriver second = await app.WaitNewAppWindowAsync(before, "a second window");
+        await second.OpenSavedAsync("b");
+        await AppDriver.WaitAsync(() => second.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "b connects");  // a menu opened while b connects can lose its item
+        await second.OpenSavedInNewTabAsync("c");
+        await AppDriver.WaitAsync(
+            () => second.PillNames() is ["b tab", "c tab"] && second.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+            Short, "b and c connect in the second window");
+        await AppDriver.WaitAsync(() => app.LocalPortsTo(2222).Length == 3, Short, "three connections");
+        second.PostClose();
+        Assert.AreEqual("2 sessions open · close all?", await second.WaitConfirmAsync(step: "closing the second window"), "closing a window asks about its own tabs");
+        Assert.IsFalse(app.IsShown("ConfirmText"), "the first window asks nothing");
+        second.ConfirmYes();
+        await AppDriver.WaitAsync(() => app.AppWindowHandles().Length == 1, Short, "the closed window goes");
+        await AppDriver.WaitAsync(() => app.LocalPortsTo(2222).Length == 1, Short, "its tabs close with it");
+        Assert.IsFalse(app.HasExited, "the app stays with its other window");
+        Assert.AreEqual("a tab", string.Join('|', app.PillNames()), "the first window keeps its tab");
+
+        before = app.AppWindowHandles();
+        await app.ChordAsync(0x4E, ctrl: true, shift: true);
+        AppDriver third = await app.WaitNewAppWindowAsync(before, "a third window");
+        await third.OpenSavedAsync("b");  // wait connected
+        await AppDriver.WaitAsync(() => third.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "b connects in the third window");
+        string title = third.PillTitle(0);
+        await third.ClosePillAsync(0);
+        Assert.AreEqual($"close {title}?", await third.WaitConfirmAsync());
+        third.ConfirmYes();
+        await AppDriver.WaitAsync(() => app.AppWindowHandles().Length == 1, Short, "a window whose last tab closes goes, while another is open");
+
+        before = app.AppWindowHandles();
+        await app.ChordAsync(0x4E, ctrl: true, shift: true);
+        AppDriver fourth = await app.WaitNewAppWindowAsync(before, "a fourth window");
+        await fourth.OpenSavedAsync("c");  // wait connected
+        await AppDriver.WaitAsync(() => fourth.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "c connects in the fourth window");
+        (_, _, string[] items) = await TabMenuAsync(app);
+        Assert.AreEqual("Exit", items[^1], "Exit is the tab menu's last item");
+        AppDriver.Click(await app.WaitMenuItemAsync("Exit", Short));
+        Assert.AreEqual("2 sessions open · close all?", await app.WaitConfirmAsync(step: "Exit"), "Exit asks once, counting every window's tabs");
+        Assert.IsFalse(fourth.IsShown("ConfirmText"), "the other window asks nothing");
+        app.ConfirmYes();
+        await AppDriver.WaitAsync(() => app.HasExited, Short, "Exit closes every window and the app");
+    }
+
+    [TestMethod]
+    public async Task Closing_the_only_window_saves_its_place_and_tabs()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), TwoSessions("a", "b"));
+        WindowPlacement.Save(new WindowPlacement(100, 100, 1000, 600, false), Path.Combine(_directory, "window.json"));
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("a");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "a connects");  // a menu opened while a connects can lose its item
+        await app.OpenSavedInNewTabAsync("b");
+        await AppDriver.WaitAsync(
+            () => app.PillNames() is ["a tab", "b tab"] && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+            Short, "a and b connect");
+        double scale = app.Scale();
+        Rect work = app.WorkArea();
+        app.Place(new Rect(work.Left + (140 * scale), work.Top + (120 * scale), 1000 * scale, 600 * scale));
+        app.PostClose();
+        _ = await app.WaitConfirmAsync(step: "closing the only window");
+        app.ConfirmYes();
+        await AppDriver.WaitAsync(() => app.HasExited, Short, "the app exits with its only window");
+        Assert.IsFalse(Directory.Exists(Path.Combine(_directory, "crash")) && Directory.EnumerateFiles(Path.Combine(_directory, "crash")).Any(), "the close leaves no crash report");
+        WindowPlacement saved = WindowPlacement.Load(Path.Combine(_directory, "window.json"))!;
+        Assert.AreEqual((work.Left / scale) + 140, saved.Left, 2, "the only window's place is saved");
+        Assert.AreEqual((work.Top / scale) + 120, saved.Top, 2, "the only window's place is saved (top)");
+        Assert.AreEqual("a|b", RecordedSessions(Path.Combine(_directory, "tabs.json")), "the only window's tabs are recorded");
+    }
+
+    [TestMethod]
+    public async Task Settings_is_one_dialog_for_every_window()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), TwoSessions("a", "b"));
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("a");  // wait connected and app.PillNames()[0] == "a tab"
+        await AppDriver.WaitAsync(() => app.PillNames().FirstOrDefault() == "a tab" && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "a connects");
+        IntPtr[] before = app.AppWindowHandles();
+        await app.ChordAsync(0x4E, ctrl: true, shift: true);
+        AppDriver second = await app.WaitNewAppWindowAsync(before, "a second window");
+        await second.OpenSavedAsync("b");  // wait connected and second.PillNames()[0] == "b tab"
+        await AppDriver.WaitAsync(() => second.PillNames().FirstOrDefault() == "b tab" && second.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "b connects in the second window");
+        await app.OpenSettingsAsync();
+        _ = await TabMenuAsync(second);
+        AppDriver.Click(await second.WaitMenuItemAsync("Settings", Short));
+        await AppDriver.WaitAsync(
+            () => app.TopLevelWithId("SettingsDialog") is [var only] && AppDriver.OwnerOf(new IntPtr(only.Current.NativeWindowHandle)) == second.MainWindowHandle,
+            Short, "Settings from the second window brings the one dialog to it");
+        Assert.IsTrue(app.Window.Current.IsEnabled, "the first window takes input again");
+        Assert.IsFalse(second.Window.Current.IsEnabled, "the second window is under the dialog");
+        second.SelectCombo("TabTitleCombo", "user@name");
+        second.Invoke("ApplySettingsButton");
+        await AppDriver.WaitAsync(() => second.Text("SettingsMessage") == "saved", Short, "settings saved");
+        await second.EscapeAsync();
+        await AppDriver.WaitAsync(() => !second.IsShown("SettingsCard"), Short, "Escape closes the moved dialog");
+        await AppDriver.WaitAsync(() => app.PillNames()[0] == "sshtest@a tab", Short, "a Save reaches the first window's tabs");
+        await AppDriver.WaitAsync(() => second.PillNames()[0] == "sshtest@b tab", Short, "and the second window's");
+    }
+
+    [TestMethod]
+    public async Task A_second_start_goes_to_the_window_used_last()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 4,
+            folders = Array.Empty<string>(),
+            sessions = new object[]
+            {
+                new { name = "a", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+                new { name = "b", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+                new { name = "c", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+            },
+        }));
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("a");  // wait connected
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "a connects");
+        IntPtr[] before = app.AppWindowHandles();
+        await app.ChordAsync(0x4E, ctrl: true, shift: true);
+        AppDriver second = await app.WaitNewAppWindowAsync(before, "a second window");
+        await second.OpenSavedAsync("b");  // wait connected
+        await AppDriver.WaitAsync(() => second.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "b connects in the second window");
+        second.BringToFront();
+        await AppDriver.WaitAsync(() => AppDriver.ForegroundWindow() == second.MainWindowHandle, Short, "the second window is in front");
+        Assert.AreEqual(0, await app.StartSecondCopyAsync("c"), "the second copy hands over and exits");
+        await AppDriver.WaitAsync(() => string.Join('|', second.PillNames()) == "b tab|c tab", Short, "the handed-over session opens in the window used last");
+        Assert.AreEqual("a tab", string.Join('|', app.PillNames()), "not in the first window");
+        Assert.AreEqual(2, app.AppWindowHandles().Length, "a handoff opens no window");
+        app.BringToFront();
+        await AppDriver.WaitAsync(() => AppDriver.ForegroundWindow() == app.MainWindowHandle, Short, "the first window is in front");
+        await AppDriver.WaitAsync(() => second.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "c connects in the window behind");
+        await AppDriver.PauseAsync(500); // negative window: a focus taken by c's connect would show within it
+        IntPtr front = AppDriver.ForegroundWindow();
+        if (front != app.MainWindowHandle)
+        {
+            string what;
+            try
+            {
+                AutomationElement.AutomationElementInformation info = AutomationElement.FromHandle(front).Current;
+                what = $"class '{info.ClassName}' name '{info.Name}' pid {info.ProcessId} (the app's is {app.ProcessId})";
+            }
+            catch (Exception ex) when (ex is ElementNotAvailableException or ArgumentException or InvalidOperationException)
+            {
+                what = ex.GetType().Name;
+            }
+
+            Assert.Fail($"a tab connecting in the window behind leaves the front alone: front 0x{front:X} is {what}; first 0x{app.MainWindowHandle:X}, second 0x{second.MainWindowHandle:X}");
+        }
+        Assert.AreEqual(0, await app.StartSecondCopyAsync("--new"), "the second copy exits");
+        try
+        {
+            await AppDriver.WaitAsync(
+                () => app.TopLevelWithId("ConnectDialog") is [var form] && AppDriver.OwnerOf(new IntPtr(form.Current.NativeWindowHandle)) == app.MainWindowHandle,
+                Short, "--new opens its dialog over the window used last, now the first");
+        }
+        catch (TimeoutException ex)
+        {
+            string forms = string.Join(", ", app.TopLevelWithId("ConnectDialog").Select(form => $"0x{AppDriver.OwnerOf(new IntPtr(form.Current.NativeWindowHandle)):X}"));
+            throw new TimeoutException($"{ex.Message}; dialog owners [{forms}], first 0x{app.MainWindowHandle:X}, second 0x{second.MainWindowHandle:X}, foreground 0x{AppDriver.ForegroundWindow():X}, pills '{string.Join('|', app.PillNames())}' / '{string.Join('|', second.PillNames())}'", ex);
+        }
+    }
+
+    [TestMethod]
+    [Timeout(300_000, CooperativeCancellation = false)] // bounds a frozen app, not the test's own waits
+    public async Task A_live_terminal_tab_moves_to_a_second_window()
+    {
+        if (AppDriver.DesktopIsLocked()) { Assert.Inconclusive("the desktop is locked, and posted mouse input cannot reach it; drag by hand (ACCEPTANCE.md)"); }
+        int port = FreePort();
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 4,
+            folders = Array.Empty<string>(),
+            sessions = new object[]
+            {
+                new { name = "a", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", forwards = $"L {port}:127.0.0.1:2222" },
+                new { name = "b", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+            },
+        }));
+        string dragTrace = Path.Combine(_directory, "drag-trace.txt");
+        await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_DRAG_TRACE"] = dragTrace });
+        Note($"app pid {app.ProcessId}");  // the process to end if this run times out
+        await app.OpenSavedAsync("a");  // wait: connected
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "a connects");
+        Term a = await app.ActiveTerminalAsync();
+        await a.RunAsync("echo top-$((2*3)); seq 1 120; echo before-$((6*7))");
+        await a.WaitForAsync("before-42");
+        // a's pill menu → Duplicate Tab; wait 2 pills, connected
+        await app.OpenContextMenuAsync(app.Pills()[0]);
+        AppDriver.Click(await app.WaitMenuItemAsync("Duplicate Tab", Short));
+        await AppDriver.WaitAsync(() => app.Pills().Length == 2 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "a's Duplicate connects");
+        Term copy = await app.ActiveTerminalAfterAsync(a.Hwnd);
+        await app.OpenSavedInNewTabAsync("b");  // wait 3 pills, connected
+        await AppDriver.WaitAsync(() => app.Pills().Length == 3 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "b connects");
+        int[] ports = app.LocalPortsTo(2222);
+
+        IntPtr[] before = app.AppWindowHandles();
+        await app.ChordAsync(0x4E, ctrl: true, shift: true);
+        AppDriver second = await app.WaitNewAppWindowAsync(before, "Ctrl+Shift+N opens a window");
+        await AppDriver.WaitAsync(() => second.IsShown("SessionDrawer"), Short, "the new window opens on its launcher");
+        Assert.AreEqual(0, second.PillCount(), "the new window has no tab");
+        IntPtr[] two = app.AppWindowHandles();
+        _ = await TabMenuAsync(app);
+        AppDriver.Click(await app.WaitMenuItemAsync("New Window", Short));
+        AppDriver third = await app.WaitNewAppWindowAsync(two, "the tab menu's New Window opens a window");
+        third.PostClose();
+        await AppDriver.WaitAsync(() => app.AppWindowHandles().Length == 2, Short, "an empty window closes without a question");
+
+        double scale = app.Scale();
+        (_, Rect secondRect) = StackWindows(app, second);
+        await DragPillToAsync(app, "a tab", TitleBarPoint(secondRect, scale), () => second.PillCount() == 1, "a's pill onto the second window", dragTrace);
+        Assert.IsTrue(await app.PostedMessagesTakenAsync(TimeSpan.FromSeconds(5)), "the app answers after the move");
+        Assert.AreEqual("a tab", string.Join('|', second.PillNames()), "a is in the second window");
+        Assert.AreEqual("a tab|b tab", string.Join('|', app.PillNames()), "the Duplicate and b stay in the first");
+        Assert.IsTrue(AppDriver.IsChildOf(second.MainWindowHandle, a.Hwnd), "a's terminal window is in the second window");
+        Assert.IsFalse(AppDriver.IsChildOf(app.MainWindowHandle, a.Hwnd), "and no longer in the first");
+        await AppDriver.WaitAsync(
+            () => app.FocusedHwnd() == a.Hwnd && AppDriver.ForegroundWindow() == second.MainWindowHandle,
+            Short, "the moved tab has the keyboard, its new window in front");
+        StringAssert.Contains(a.Text(), "top-6", "the scrollback above the screen came with it");
+        StringAssert.Contains(a.Text(), "before-42", "the screen came with it");
+        await a.RunAsync("echo after-$((7*7))");
+        await a.WaitForAsync("after-49");
+        StringAssert.StartsWith(second.Text("StatusLine"), "connected", "the moved tab is still connected");
+        CollectionAssert.AreEquivalent(ports, app.LocalPortsTo(2222), "nothing reconnected");
+        using (var client = new TcpClient())
+        {
+            await client.ConnectAsync(IPAddress.Loopback, port);
+            byte[] banner = new byte[7];
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            await client.GetStream().ReadExactlyAsync(banner, timeout.Token);
+            Assert.AreEqual("SSH-2.0", Encoding.ASCII.GetString(banner), "the moved tab's forward still carries");
+        }
+
+        AppDriver.Click(app.Pills()[0]);  // wait: its ItemStatus starts "on"
+        await AppDriver.WaitAsync(() => app.Pills()[0].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal), Short, "the Duplicate has the keyboard");
+        await copy.RunAsync("echo copy-$((5*5))");
+        await copy.WaitForAsync("copy-25");  // the Duplicate left behind still works on the shared connection
+        _ = await TabMenuAsync(second);
+        AppDriver.Click(await second.WaitMenuItemAsync("Edit Session…", Short));
+        await AppDriver.WaitAsync(() => app.TopLevelWithId("ConnectDialog").Length == 1, Short, "a's form opens");
+        IntPtr form = new(app.TopLevelWithId("ConnectDialog")[0].Current.NativeWindowHandle);
+        Assert.AreEqual(second.MainWindowHandle, AppDriver.OwnerOf(form), "the moved tab's form is owned by its new window");
+        second.Invoke("CancelDialogButton");
+        await AppDriver.WaitAsync(() => app.TopLevelWithId("ConnectDialog").Length == 0, Short, "the form closes");
+        await DragPillToAsync(second, "a tab", AfterLastPill(app), () => app.PillCount() == 3, "a's pill back onto the first window", dragTrace);
+        await AppDriver.WaitAsync(() => app.AppWindowHandles().Length == 1, Short, "the window whose last tab moved away closes");
+        Assert.AreEqual("a tab|b tab|a tab", string.Join('|', app.PillNames()), "a lands after b, where it was dropped");
+        await a.RunAsync("echo back-$((9*9))");
+        await a.WaitForAsync("back-81");
+    }
+
+    [TestMethod]
+    public async Task A_question_moves_with_its_tab()
+    {
+        if (AppDriver.DesktopIsLocked()) { Assert.Inconclusive("the desktop is locked, and posted mouse input cannot reach it; drag by hand (ACCEPTANCE.md)"); }
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), TwoSessions("a", "b"));
+        string dragTrace = Path.Combine(_directory, "drag-trace.txt");
+        await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_DRAG_TRACE"] = dragTrace });
+        await app.OpenSavedAsync("a");  // wait connected
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "a connects");
+        await app.OpenSavedInNewTabAsync("b");  // wait 2 pills, connected
+        await AppDriver.WaitAsync(
+            () => app.PillNames() is ["a tab", "b tab"] && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+            Short, "a and b connect");
+        IntPtr[] before = app.AppWindowHandles();
+        await app.ChordAsync(0x4E, ctrl: true, shift: true);
+        AppDriver second = await app.WaitNewAppWindowAsync(before, "a second window");
+        double scale = app.Scale();
+        (_, Rect secondRect) = StackWindows(app, second);
+        app.BringToFront();
+        await AppDriver.WaitAsync(() => AppDriver.ForegroundWindow() == app.MainWindowHandle, Short, "the first window is in front");
+        AppDriver.Click(app.Pills()[0]);  // wait: a "on"
+        await AppDriver.WaitAsync(() => app.Pills()[0].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal), Short, "a has the keyboard");
+        await app.ChordAsync(0x57, ctrl: true, shift: true);
+        Assert.AreEqual("close a?", await app.WaitConfirmAsync(step: "closing a"));
+        await DragPillToAsync(app, "a tab", TitleBarPoint(secondRect, scale), () => second.PillCount() == 1, "a's pill, its question open, onto the second window", dragTrace);
+        Assert.AreEqual("close a?", await second.WaitConfirmAsync(step: "the moved tab's question"), "the question moved with its tab");
+        Assert.IsFalse(app.IsShown("ConfirmText"), "the first window no longer asks it");
+        second.ConfirmYes();
+        await AppDriver.WaitAsync(() => app.AppWindowHandles().Length == 1, Short, "answered in the new window: a closes, and its window with it");
+        Assert.AreEqual("b tab", string.Join('|', app.PillNames()), "b stays");
+    }
+
+    [TestMethod]
+    public async Task A_window_under_a_dialog_takes_no_tab()
+    {
+        if (AppDriver.DesktopIsLocked()) { Assert.Inconclusive("the desktop is locked, and posted mouse input cannot reach it; drag by hand (ACCEPTANCE.md)"); }
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), TwoSessions("a", "b"));
+        string dragTrace = Path.Combine(_directory, "drag-trace.txt");
+        await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_DRAG_TRACE"] = dragTrace });
+        await app.OpenSavedAsync("a");  // wait connected
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "a connects");
+        await app.OpenSavedInNewTabAsync("b");
+        await AppDriver.WaitAsync(
+            () => app.PillNames() is ["a tab", "b tab"] && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+            Short, "a and b connect");
+        IntPtr[] before = app.AppWindowHandles();
+        await app.ChordAsync(0x4E, ctrl: true, shift: true);
+        AppDriver second = await app.WaitNewAppWindowAsync(before, "a second window");
+        double scale = app.Scale();
+        second.BringToFront();
+        await AppDriver.WaitAsync(() => AppDriver.ForegroundWindow() == second.MainWindowHandle, Short, "the second window is in front");
+        _ = await TabMenuAsync(second);
+        AppDriver.Click(await second.WaitMenuItemAsync("Settings", Short));
+        await AppDriver.WaitAsync(() => !second.Window.Current.IsEnabled, Short, "the second window is under its Settings dialog");
+        (_, Rect secondRect) = StackWindows(app, second);
+        await DragPillToAsync(app, "a tab", TitleBarPoint(secondRect, scale),
+            () => TraceText(dragTrace).Contains("tab drop window=2 target=modal", StringComparison.Ordinal),
+            "a's pill onto the window under a dialog", dragTrace);
+        Assert.AreEqual("a tab|b tab", string.Join('|', app.PillNames()), "the tab goes back to its place");
+        Assert.AreEqual(0, second.PillCount(), "a window under a dialog takes no tab");
+    }
+
+    [TestMethod]
+    public async Task A_pill_dropped_outside_every_window_opens_a_window_there()
+    {
+        if (AppDriver.DesktopIsLocked()) { Assert.Inconclusive("the desktop is locked, and posted mouse input cannot reach it; drag by hand (ACCEPTANCE.md)"); }
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), TwoSessions("a", "b"));
+        string dragTrace = Path.Combine(_directory, "drag-trace.txt");
+        await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_DRAG_TRACE"] = dragTrace });
+        await app.OpenSavedAsync("a");  // wait connected
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "a connects");
+        Term a = await app.ActiveTerminalAsync();
+        await app.OpenSavedInNewTabAsync("b");  // wait 2 pills, connected
+        await AppDriver.WaitAsync(
+            () => app.PillNames() is ["a tab", "b tab"] && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+            Short, "b connects");
+        double scale = app.Scale();
+        Rect work = app.WorkArea();
+        app.Place(new Rect(work.Left, work.Top, 900 * scale, 520 * scale));
+        Rect first = app.WindowRect();
+        var drop = new Point(first.Right + (150 * scale), first.Top + (300 * scale));
+        Assert.IsTrue(drop.X + (50 * scale) < work.Right, $"precondition: room right of the window: work {work}, window {first}");
+        IntPtr[] before = app.AppWindowHandles();
+        bool outline = false;
+        await DragPillToAsync(app, "a tab", drop, () => app.AppWindowHandles().Length == 2, "a's pill outside every window", dragTrace,
+            whileHeld: async () => outline = await SeenAsync(() => app.IsShown("TearOffOutline"), TimeSpan.FromSeconds(2)));
+        AppDriver torn = await app.WaitNewAppWindowAsync(before, "the torn-off window");
+        Assert.IsTrue(outline, "while held outside every window, an outline shows where the window will open");
+        Assert.IsFalse(app.IsShown("TearOffOutline"), "the outline goes with the drop");
+        Rect placed = torn.WindowRect();
+        Rect area = AppDriver.WorkAreaAt(drop);
+        Assert.IsTrue(placed.Left >= area.Left - 1 && placed.Top >= area.Top - 1 && placed.Right <= area.Right + 1 && placed.Bottom <= area.Bottom + 1, $"the new window lies inside the drop point's work area: {placed} in {area}");
+        Assert.AreEqual(Math.Min(drop.X, area.Right - placed.Width), placed.Left, 2, "its left is the drop point's, shifted only as far as the work area needs");
+        Assert.AreEqual(Math.Min(drop.Y, area.Bottom - placed.Height), placed.Top, 2, "its top is the drop point's, shifted only as far as the work area needs");
+        Assert.AreEqual("a tab", string.Join('|', torn.PillNames()), "it holds the dropped tab");
+        Assert.AreEqual("b tab", string.Join('|', app.PillNames()), "b stays");
+        await AppDriver.WaitAsync(() => app.FocusedHwnd() == a.Hwnd, Short, "the torn-off tab has the keyboard");
+        await a.RunAsync("echo torn-$((8*8))");
+        await a.WaitForAsync("torn-64");
+        _ = StackWindows(app, torn);
+        await DragPillToAsync(torn, "a tab", AfterLastPill(app), () => app.PillCount() == 2, "a's pill back", dragTrace);
+        await AppDriver.WaitAsync(() => app.AppWindowHandles().Length == 1, Short, "the torn-off window closes when its tab leaves");
+        Assert.AreEqual("b tab|a tab", string.Join('|', app.PillNames()), "a lands where it was dropped");
+    }
+
+    [TestMethod]
+    public async Task Every_window_comes_back_at_the_next_start()
+    {
+        Assert.IsTrue(SystemParameters.WorkArea.Width >= 1180 && SystemParameters.WorkArea.Height >= 640, $"precondition: room for the recorded window: {SystemParameters.WorkArea}");
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), TwoSessions("a", "b"));
+        File.WriteAllText(Path.Combine(_directory, "settings.json"), JsonSerializer.Serialize(new { reopenTabs = true }));
+        WindowPlacement.Save(new WindowPlacement(100, 100, 1000, 600, false) { ImportOffered = true }, Path.Combine(_directory, "window.json"));
+        File.WriteAllText(Path.Combine(_directory, "tabs.json"), JsonSerializer.Serialize(new
+        {
+            version = 3,
+            tabs = new object[] { new { session = "a" } },
+            windows = new object[]
+            {
+                new { tabs = new object[] { new { session = "a" } } },
+                new { left = 160, top = 60, width = 1000, height = 560, tabs = new object[] { new { session = "b" }, new { session = "a", duplicate = true } } },
+            },
+            active = 1,
+        }));
+        await using (AppDriver app = await StartAsync())
+        {
+            await AppDriver.WaitAsync(() => app.AppWindowHandles().Length == 2, Short, "both recorded windows open");
+            AppDriver second = app.InWindow(app.AppWindowHandles()[1]);
+            await AppDriver.WaitAsync(() => string.Join('|', second.PillNames()) == "b tab|a tab", Short, "the second window's tabs, the Duplicate after b");
+            Assert.AreEqual("a tab", string.Join('|', app.PillNames()), "the first window's tab");
+            double scale = second.Scale();
+            Rect placed = second.WindowRect();
+            Assert.AreEqual(160 * scale, placed.Left, 2, "the second window's left");
+            Assert.AreEqual(60 * scale, placed.Top, 2, "the second window's top");
+            await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "a connects");
+            for (int index = 0; index < 2; index++)
+            {
+                AppDriver.Click(second.Pills()[index]);
+                await AppDriver.WaitAsync(
+                    () => second.Pills()[index].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal) && second.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+                    Short, $"the second window's tab {index} connects");
+            }
+
+            Assert.AreEqual(2, app.LocalPortsTo(2222).Length, "a Duplicate shares its original's connection across windows");
+            _ = await TabMenuAsync(app);
+            AppDriver.Click(await app.WaitMenuItemAsync("Exit", Short));
+            _ = await app.WaitConfirmAsync(step: "Exit");
+            app.ConfirmYes();
+            await AppDriver.WaitAsync(() => app.HasExited, Short, "Exit closes the app");
+        }
+
+        using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(Path.Combine(_directory, "tabs.json"))))
+        {
+            JsonElement root = document.RootElement;
+            JsonElement windows = root.GetProperty("windows");
+            Assert.AreEqual(2, windows.GetArrayLength(), "Exit records every window, once");
+            Assert.AreEqual("b|a*", Sessions(windows[1].GetProperty("tabs")), "the second window's tabs");
+            Assert.AreEqual("a", Sessions(root.GetProperty("tabs")), "the version 2 fields hold the first window's");
+            Assert.AreEqual(160, windows[1].GetProperty("left").GetDouble(), 2, "the second window's place");
+        }
+
+        File.WriteAllText(Path.Combine(_directory, "settings.json"), JsonSerializer.Serialize(new { reopenTabs = false }));
+        string crashDirectory = Path.Combine(_directory, "crash");
+        Directory.CreateDirectory(crashDirectory);
+        string report = Path.Combine(crashDirectory, "crash-20261217-101500.txt");
+        File.WriteAllText(report, "any text");
+        await using (AppDriver app = await StartAsync())
+        {
+            await AppDriver.WaitAsync(() => app.IsShown("ConfirmText"), Short, "the crash notice");
+            StringAssert.Contains(app.Text("ConfirmText"), "3 tabs were open", "the notice counts every window's tabs");
+            app.ConfirmYes();
+            await AppDriver.WaitAsync(() => app.AppWindowHandles().Length == 2, Short, "Reopen brings back every window");
+            AppDriver second = app.InWindow(app.AppWindowHandles()[1]);
+            await AppDriver.WaitAsync(() => string.Join('|', second.PillNames()) == "b tab|a tab", Short, "with its tabs");
+            Assert.IsFalse(second.IsShown("ConfirmText"), "the restored window shows no notice of its own");
+            for (int index = 0; index < 2; index++)
+            {
+                AppDriver.Click(second.Pills()[index]);
+                await AppDriver.WaitAsync(
+                    () => second.Pills()[index].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal) && second.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+                    Short, $"the reopened tab {index} connects, so closing its window asks");
+            }
+
+            // Closing one window leaves the others' state alone.
+            WindowPlacement kept = WindowPlacement.Load(Path.Combine(_directory, "window.json"))!;
+            second.PostClose();
+            _ = await second.WaitConfirmAsync(step: "closing the second window");
+            second.ConfirmYes();
+            await AppDriver.WaitAsync(() => app.AppWindowHandles().Length == 1, Short, "the second window closes");
+            await AppDriver.WaitAsync(
+                () => RecordedWindows(Path.Combine(_directory, "tabs.json")) == "a",
+                Short, "the record keeps the other window, and only it");
+            WindowPlacement after = WindowPlacement.Load(Path.Combine(_directory, "window.json"))!;
+            Assert.AreEqual((kept.Left, kept.Top, kept.CrashNoticed, kept.ImportOffered), (after.Left, after.Top, after.CrashNoticed, after.ImportOffered), "closing a window that is not the last leaves window.json alone");
+            Assert.IsTrue(after.ImportOffered, "the app flags written before are kept");
+
+            // Logoff with two windows records both.
+            IntPtr[] before = app.AppWindowHandles();
+            await app.ChordAsync(0x4E, ctrl: true, shift: true);
+            AppDriver again = await app.WaitNewAppWindowAsync(before, "a new second window");
+            await again.OpenSavedAsync("b");  // wait connected
+            await AppDriver.WaitAsync(() => again.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "b connects in the new second window");
+            await app.EndWindowsSessionAsync();
+        }
+
+        Assert.AreEqual("a/b", RecordedWindows(Path.Combine(_directory, "tabs.json")), "logoff records every window, once");
+    }
+
+    [TestMethod]
+    [Timeout(300_000, CooperativeCancellation = false)] // bounds a frozen app, not the test's own waits
+    public async Task A_live_rdp_tab_moves_to_a_second_window()
+    {
+        if (AppDriver.DesktopIsLocked()) { Assert.Inconclusive("the desktop is locked, and posted mouse input cannot reach it; drag by hand (ACCEPTANCE.md)"); }
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 4,
+            folders = Array.Empty<string>(),
+            sessions = new object[]
+            {
+                new { name = "b", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+                new { name = "xrdp", folder = string.Empty, host = FixtureHost.Address, port = 3390, user = "sshtest", auth = "password", protocol = "rdp", rdp = new { } },
+            },
+        }));
+        AppDriver.SavePasswordFor(_directory, $"rdp:sshtest@{FixtureHost.Address}:3390", Password);
+        string rdpTrace = Path.Combine(_directory, "rdp-trace.txt"), dragTrace = Path.Combine(_directory, "drag-trace.txt");
+        await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_RDP_TRACE"] = rdpTrace, ["SSH_DRAG_TRACE"] = dragTrace });
+        Note($"app pid {app.ProcessId}");  // the process to end if this run times out
+        await app.OpenSavedAsync("b");  // wait connected
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "b connects");
+        await app.OpenSavedInNewTabAsync("xrdp");
+        await app.AnswerRdpCertificateAsync(Short);
+        (int w0, int h0, _) = await WaitForRdpSizeAsync(app, null, TimeSpan.FromSeconds(30));
+        if (app.IsShown("ConfirmText") && app.Text("ConfirmText").Contains("clipboard shared", StringComparison.Ordinal))
+        {
+            app.ConfirmYes();
+        }
+
+        string rdpPill = app.Pills()[1].Current.Name;
+        IntPtr[] before = app.AppWindowHandles();
+        _ = await TabMenuAsync(app);   // not the key: the remote desktop has the keyboard
+        AppDriver.Click(await app.WaitMenuItemAsync("New Window", Short));
+        AppDriver second = await app.WaitNewAppWindowAsync(before, "New Window");
+        double scale = app.Scale();
+        (_, Rect secondRect) = StackWindows(app, second);
+        (int w1, int h1, _) = await WaitForRdpSizeAsync(app, (w0, h0), TimeSpan.FromSeconds(30));
+        app.BringToFront();
+        await AppDriver.WaitAsync(() => WindowsRdpTests.FocusedClass(app) == "IHWindowClass", Short, "precondition: the remote desktop has the keyboard before the move");
+
+        // the input probe at (41, 37) and the repaint probe with 00C000, in the first window
+        IntPtr input = WindowsRdpTests.FindChild(app.MainWindowHandle, "IHWindowClass");
+        Assert.AreNotEqual(IntPtr.Zero, input, "precondition: the remote desktop's input window is there");
+        _ = GetClientRect(input, out FullScreenRect inputClient);
+        double k = w1 / (double)(inputClient.Right - inputClient.Left);
+        AppDriver.PostMove(input, 41, 37);
+        await AppDriver.WaitAsync(
+            () =>
+            {
+                (int x, int y) = RemotePointer();
+                return Math.Abs(x - (41 * k)) <= 3 && Math.Abs(y - (37 * k)) <= 3;
+            },
+            TimeSpan.FromSeconds(10),
+            "precondition: a posted move reaches the remote pointer before the move");
+        PaintRemote("00C000");
+        await AppDriver.WaitAsync(
+            () => PixelsNear(app, "00C000") >= 500,
+            TimeSpan.FromSeconds(10),
+            "precondition: the remote desktop repaints before the move");
+
+        await DragPillToAsync(app, rdpPill, TitleBarPoint(secondRect, scale), () => second.PillCount() == 1, "the rdp pill onto the second window", dragTrace);
+        Assert.IsTrue(await app.PostedMessagesTakenAsync(TimeSpan.FromSeconds(5)), "the app answers after the move");
+        Assert.AreEqual("b tab", string.Join('|', app.PillNames()), "b stays in the first window");
+        Rect work = app.WorkArea();
+        second.Place(new Rect(work.Left, work.Top, secondRect.Width, secondRect.Height));
+        second.BringToFront();
+        (int w2, int h2, string remote) = await WaitForRdpSizeAsync(second, (w1, h1), TimeSpan.FromSeconds(30));
+        Assert.AreEqual($"{w2}x{h2}", remote, "the server's display follows the moved tab");
+        await AppDriver.WaitAsync(
+            () => WindowsRdpTests.FocusedClass(second) == "IHWindowClass" && AppDriver.IsChildOf(second.MainWindowHandle, second.FocusedHwnd()),
+            Short, "the moved remote desktop has the keyboard, inside its new window");
+
+        // the input probe at (137, 91) in the second window
+        IntPtr movedInput = WindowsRdpTests.FindChild(second.MainWindowHandle, "IHWindowClass");
+        Assert.AreNotEqual(IntPtr.Zero, movedInput, "the moved remote desktop's input window is there");
+        _ = GetClientRect(movedInput, out FullScreenRect movedClient);
+        double movedK = w2 / (double)(movedClient.Right - movedClient.Left);
+        AppDriver.PostMove(movedInput, 137, 91);
+        await AppDriver.WaitAsync(
+            () =>
+            {
+                (int x, int y) = RemotePointer();
+                return Math.Abs(x - (137 * movedK)) <= 3 && Math.Abs(y - (91 * movedK)) <= 3;
+            },
+            TimeSpan.FromSeconds(10),
+            "a posted move reaches the remote pointer after the move");
+
+        // the repaint probe with 0000C0 in the second window
+        PaintRemote("0000C0");
+        await AppDriver.WaitAsync(
+            () => PixelsNear(second, "0000C0") >= 500,
+            TimeSpan.FromSeconds(10),
+            "the moved remote desktop repaints");
+
+        string title = second.PillTitle(0);
+        await second.ClosePillAsync(0);
+        Assert.AreEqual($"close {title}?", await second.WaitConfirmAsync());
+        second.ConfirmYes();
+        await AppDriver.WaitAsync(() => app.AppWindowHandles().Length == 1, Short, "the moved rdp tab closes within the close wait, and its window with it");
+        Assert.IsTrue(await app.PostedMessagesTakenAsync(TimeSpan.FromSeconds(5)), "the app answers after the close");
+        Assert.IsFalse(app.HasExited, "the app is still up");
     }
 
     /// <summary>
@@ -4410,6 +4997,20 @@ public sealed partial class AcceptanceTests
         }
     }
 
+    [TestMethod]
+    public async Task A_window_that_starts_maximized_keeps_its_edges_on_screen()
+    {
+        File.WriteAllText(Path.Combine(_directory, "window.json"), """{"Left":100,"Top":100,"Width":1000,"Height":600,"Maximized":true}""");
+        await using AppDriver app = await StartAsync();
+        Rect work = app.WorkArea();
+        await AppDriver.WaitAsync(() => app.Find("CloseButton") is { } close && !close.Current.BoundingRectangle.IsEmpty, Short, "the caption is drawn");
+        Rect close = app.Find("CloseButton")!.Current.BoundingRectangle;
+        Rect drawer = app.Find("DrawerButton")!.Current.BoundingRectangle;
+        Assert.AreEqual("Restore", app.Find("MaximizeButton")!.Current.Name, "a maximized window offers Restore");
+        Assert.IsTrue(close.Right <= work.Right + 1 && close.Top >= work.Top - 1, $"the close button is on screen: {close} in {work}");
+        Assert.IsTrue(drawer.Left >= work.Left - 1, $"the left edge is on screen: {drawer} in {work}");
+    }
+
     [TestCategory("Release")]
     [TestMethod]
     public async Task The_window_comes_back_where_it_was()
@@ -5383,7 +5984,7 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
 
         (IntPtr menu, AutomationElement root, string[] items) = await TabMenuAsync(app);
-        Assert.AreEqual("Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Install Public Key…|Log to File|Reset Screen and Scrollback|Send Command|Duplicate Tab|Edit Session…|Send Input to All Tabs|Leave This Tab Out|Join All Tabs|Reconnect All|Arrange Tabs…|Save Layout…|Close Tab|Settings|About", string.Join('|', items), "an SSH tab's items are the same in the same places");
+        Assert.AreEqual("Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Install Public Key…|Log to File|Reset Screen and Scrollback|Send Command|Duplicate Tab|Edit Session…|Send Input to All Tabs|Leave This Tab Out|Join All Tabs|Reconnect All|Arrange Tabs…|Save Layout…|Close Tab|New Window|Settings|About|Exit", string.Join('|', items), "an SSH tab's items are the same in the same places");
         Assert.IsFalse((await app.WaitMenuItemAsync("Copy", Short)).Current.IsEnabled, "Copy is greyed without a selection");
         Assert.IsFalse((await app.WaitMenuItemAsync("Leave This Tab Out", Short)).Current.IsEnabled, "leave-out is greyed while sending is off");
         string[] greyedBeforeSelection = ["Copy", "Leave This Tab Out", "Join All Tabs", "Reconnect All"];
@@ -5392,7 +5993,7 @@ public sealed partial class AcceptanceTests
             Assert.IsTrue((await app.WaitMenuItemAsync(name, Short)).Current.IsEnabled, $"{name} is enabled");
         }
         int separators = root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Separator)).Count;
-        Assert.AreEqual(3, separators, "separators around Reset and before Settings");
+        Assert.AreEqual(4, separators, "separators around Reset, before New Window and before Exit");
         await CloseTabMenuAsync(app, menu);
 
         // A right-click on the title bar's free space opens the same menu as the
@@ -5426,7 +6027,7 @@ public sealed partial class AcceptanceTests
         (double x, double y) = page.CellCenter("MenuCopyWord", 3);
         await page.DoubleClickAsync(x, y);
         (menu, _, items) = await TabMenuAsync(app);
-        Assert.AreEqual("Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Install Public Key…|Log to File|Reset Screen and Scrollback|Send Command|Duplicate Tab|Edit Session…|Send Input to All Tabs|Leave This Tab Out|Join All Tabs|Reconnect All|Arrange Tabs…|Save Layout…|Close Tab|Settings|About", string.Join('|', items), "a selection adds Copy");
+        Assert.AreEqual("Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Install Public Key…|Log to File|Reset Screen and Scrollback|Send Command|Duplicate Tab|Edit Session…|Send Input to All Tabs|Leave This Tab Out|Join All Tabs|Reconnect All|Arrange Tabs…|Save Layout…|Close Tab|New Window|Settings|About|Exit", string.Join('|', items), "a selection adds Copy");
         Assert.IsTrue((await app.WaitMenuItemAsync("Copy", Short)).Current.IsEnabled, "a selection enables Copy");
         await CloseTabMenuAsync(app, menu);
 
@@ -5439,7 +6040,7 @@ public sealed partial class AcceptanceTests
         app.ConfirmYes();
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last tab closed");
         (menu, _, items) = await TabMenuAsync(app);
-        Assert.AreEqual("Settings|About", string.Join('|', items), "no tab: Settings and About");
+        Assert.AreEqual("New Window|Settings|About|Exit", string.Join('|', items), "no tab: New Window, Settings and About");
         AppDriver.Click(await app.WaitMenuItemAsync("Settings", Short));
         await AppDriver.WaitAsync(() => app.Find("SettingsDialog") is not null, Short, "Settings opens from the tab menu");
         await app.EscapeAsync();
@@ -5469,7 +6070,7 @@ public sealed partial class AcceptanceTests
             "the RDP tab connects");
         string rdpTitle = app.PillTitle(0);
         (menu, _, items) = await TabMenuAsync(app);
-        Assert.AreEqual("Duplicate Tab|Edit Session…|Full Screen|Join All Tabs|Reconnect All|Arrange Tabs…|Save Layout…|Close Tab|Settings|About", string.Join('|', items), "an RDP tab has only the tab items");
+        Assert.AreEqual("Duplicate Tab|Edit Session…|Full Screen|Join All Tabs|Reconnect All|Arrange Tabs…|Save Layout…|Close Tab|New Window|Settings|About|Exit", string.Join('|', items), "an RDP tab has only the tab items");
         await CloseTabMenuAsync(app, menu);
 
         // Edit Session on the connected RDP tab: Reconnect uses the form, so
@@ -8711,6 +9312,10 @@ public sealed partial class AcceptanceTests
                     () => app.IsShown("UpdatePill") && app.AllText().Contains("update " + Tag, StringComparison.Ordinal),
                     TimeSpan.FromSeconds(30),
                     "UpdatePill shows update " + Tag);
+                IntPtr[] windows = app.AppWindowHandles();
+                await app.ChordAsync(0x4E, ctrl: true, shift: true);
+                AppDriver second = await app.WaitNewAppWindowAsync(windows, "a second window");
+                await AppDriver.WaitAsync(() => second.IsShown("UpdatePill"), Short, "the update pill shows in every window");
                 await AppDriver.WaitAsync(
                     () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
                     Short,
@@ -9152,16 +9757,6 @@ public sealed partial class AcceptanceTests
                 TimeSpan.FromSeconds(15),
                 "the duplicate shares a's connection while pw still asks");
             Assert.IsTrue(app.Pills()[0].Current.ItemStatus.Contains("asks", StringComparison.Ordinal), "pw is still asking");
-        }
-
-        static string RecordedSessions(string path)
-        {
-            using JsonDocument document = JsonDocument.Parse(File.ReadAllText(path));
-            return string.Join('|', document.RootElement.GetProperty("tabs").EnumerateArray().Select(entry =>
-            {
-                string name = entry.TryGetProperty("session", out JsonElement session) ? session.GetString()! : entry.GetProperty("target").GetString()!;
-                return entry.TryGetProperty("duplicate", out JsonElement duplicate) && duplicate.GetBoolean() ? name + "*" : name;
-            }));
         }
 
         /// <summary>True once tabs.json's layout has a split: the two groups the chord made (vetting L-5).</summary>
@@ -12165,6 +12760,70 @@ public sealed partial class AcceptanceTests
                 $"{what}: no visible terminal; pills [{string.Join(" | ", app.PillNames())}], " +
                 $"status '{app.Text("StatusLine")}', question card {app.IsShown("ConfirmCancelButton")}",
                 ex);
+        }
+    }
+
+    /// <summary>Window one at its work area's top-left at the minimum size (900 × 520 DIP), the other right
+    /// below it at its own size (it may run past the screen): the second's title bar is outside the
+    /// first whatever their z-order, so the hit test sees the same window either way.</summary>
+    private static (Rect First, Rect Second) StackWindows(AppDriver first, AppDriver second)
+    {
+        double scale = first.Scale();
+        Rect work = first.WorkArea();
+        first.Place(new Rect(work.Left, work.Top, 900 * scale, 520 * scale));
+        Rect one = first.WindowRect();
+        Rect size = second.WindowRect();
+        second.Place(new Rect(work.Left, one.Bottom + (8 * scale), size.Width, size.Height));
+        Rect two = second.WindowRect();
+        Assert.IsTrue(two.Top + (40 * scale) < work.Bottom, $"precondition: the second window's title bar is on screen: work {work}, second {two}");
+        return (one, two);
+    }
+
+    private static Point TitleBarPoint(Rect window, double scale) => new(window.Left + (300 * scale), window.Top + (17 * scale));
+
+    /// <summary>The right quarter of the last pill: a drop there lands after it.</summary>
+    private static Point AfterLastPill(AppDriver app)
+    {
+        Rect last = app.Pills()[^1].Current.BoundingRectangle;
+        return new Point(last.Right - (last.Width / 4), last.Top + (last.Height / 2));
+    }
+
+    private async Task DragPillToAsync(AppDriver from, string pill, Point target, Func<bool> landed, string what, string dragTrace, Func<Task>? whileHeld = null)
+    {
+        for (int attempt = 1; attempt <= 3; attempt++)
+        {
+            int begins = CountTraceLines(dragTrace, "tab begin");
+            from.BringToFront();
+            await AppDriver.PauseAsync(150);
+            AutomationElement element = from.Pills().First(item => item.Current.Name == pill);
+            Rect bounds = element.Current.BoundingRectangle;
+            await from.DragAsync(element, target.X - (bounds.Left + (bounds.Width / 2)), target.Y - (bounds.Top + (bounds.Height / 2)), whileHeld, horizontalFirst: true);
+            if (await SeenAsync(landed, TimeSpan.FromSeconds(5)))
+            {
+                return;
+            }
+
+            if (CountTraceLines(dragTrace, "tab begin") > begins)
+            {
+                Assert.Fail($"{what}: the drag began but did not land; trace:\n{TraceTail(dragTrace, 20)}");
+            }
+
+            Note($"{what}: the posted drag did not reach the app (attempt {attempt} of 3); {from.RealPointerReport()}");
+        }
+
+        AssertPostedMouseLanded(false, what);
+    }
+
+    private static async Task<bool> SeenAsync(Func<bool> condition, TimeSpan timeout)
+    {
+        try
+        {
+            await AppDriver.WaitAsync(condition, timeout, "the state");
+            return true;
+        }
+        catch (TimeoutException)
+        {
+            return false;
         }
     }
 
@@ -15485,6 +16144,196 @@ public sealed partial class AcceptanceTests
         return Fixture("rdp_size.sh").Trim();
     }
 
+    /// <summary>The top-level tabs' session names joined by '|', a Duplicate marked '*'.</summary>
+    private static string RecordedSessions(string path)
+    {
+        using JsonDocument document = JsonDocument.Parse(File.ReadAllText(path));
+        return Sessions(document.RootElement.GetProperty("tabs"));
+    }
+
+    private static string Sessions(JsonElement tabs) => string.Join('|', tabs.EnumerateArray().Select(entry =>
+    {
+        string name = entry.TryGetProperty("session", out JsonElement session) ? session.GetString()! : entry.GetProperty("target").GetString()!;
+        return entry.TryGetProperty("duplicate", out JsonElement duplicate) && duplicate.GetBoolean() ? name + "*" : name;
+    }));
+
+    /// <summary>Each recorded window's tabs joined by '|', windows joined by '/'; empty while unreadable.</summary>
+    private static string RecordedWindows(string path)
+    {
+        try
+        {
+            using JsonDocument document = JsonDocument.Parse(File.ReadAllText(path));
+            return string.Join('/', document.RootElement.GetProperty("windows").EnumerateArray().Select(window => Sessions(window.GetProperty("tabs"))));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or KeyNotFoundException or InvalidOperationException)
+        {
+            return string.Empty;
+        }
+    }
+
+    /// <summary>The remote X display's root pointer, from rdp_x.sh's one "X Y" line.</summary>
+    private static (int X, int Y) RemotePointer()
+    {
+        string output = Fixture("rdp_x.sh", "pointer");
+        string[] matches = [.. output
+            .Split('\n')
+            .Select(line => line.TrimEnd('\r'))
+            .Where(line => Regex.IsMatch(line, @"^\d+ \d+$"))];
+        if (matches.Length != 1)
+        {
+            Assert.Fail($"rdp_x.sh pointer: expected one 'X Y' line, got:\n{output}");
+        }
+
+        string[] parts = matches[0].Split(' ');
+        return (int.Parse(parts[0], CultureInfo.InvariantCulture), int.Parse(parts[1], CultureInfo.InvariantCulture));
+    }
+
+    private static void PaintRemote(string rrggbb)
+    {
+        string output = Fixture("rdp_x.sh", "paint", rrggbb);
+        Assert.AreEqual(string.Empty, output, $"rdp_x.sh paint {rrggbb}");
+    }
+
+    /// <summary>Pixels of the RDP surface's captured element within 24 of the colour in each channel.</summary>
+    private static int PixelsNear(AppDriver app, string rrggbb)
+    {
+        (_, _, IReadOnlyList<string> pixels) = app.ElementPixels(app.Get("RdpSurface"));
+        (int red, int green, int blue) = Rgb(rrggbb);
+        return pixels.Count(pixel =>
+        {
+            (int r, int g, int b) = Rgb(pixel);
+            return Near(r, g, b, red, green, blue);
+        });
+    }
+
+    /// <summary>The same count from the screen DC over the RDP surface's rectangle (the window in front).</summary>
+    private static int ScreenPixelsNear(AppDriver app, string rrggbb)
+    {
+        Rect bounds = app.Get("RdpSurface").Current.BoundingRectangle;
+        int left = (int)Math.Round(bounds.Left);
+        int top = (int)Math.Round(bounds.Top);
+        int width = (int)Math.Round(bounds.Width);
+        int height = (int)Math.Round(bounds.Height);
+        if (width < 1 || height < 1)
+        {
+            throw new InvalidOperationException($"RdpSurface has no pixels: {bounds}");
+        }
+
+        IntPtr screen = GetDC(IntPtr.Zero);
+        IntPtr memory = CreateCompatibleDC(screen);
+        IntPtr bitmap = CreateCompatibleBitmap(screen, width, height);
+        IntPtr old = SelectObject(memory, bitmap);
+        try
+        {
+            if (!BitBlt(memory, 0, 0, width, height, screen, left, top, SrcCopy))
+            {
+                throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+            }
+
+            _ = SelectObject(memory, old);
+            old = IntPtr.Zero;
+            var header = new ScreenBitmapInfo
+            {
+                Size = Marshal.SizeOf<ScreenBitmapInfo>(),
+                Width = width,
+                Height = -height,
+                Planes = 1,
+                BitCount = 32,
+            };
+            byte[] pixels = new byte[width * height * 4];
+            if (GetDIBits(memory, bitmap, 0, (uint)height, pixels, ref header, 0) == 0)
+            {
+                throw new InvalidOperationException("GetDIBits failed for the screen capture");
+            }
+
+            (int red, int green, int blue) = Rgb(rrggbb);
+            int count = 0;
+            for (int i = 0; i + 2 < pixels.Length; i += 4)
+            {
+                if (Near(pixels[i + 2], pixels[i + 1], pixels[i], red, green, blue))
+                {
+                    count++;
+                }
+            }
+
+            return count;
+        }
+        finally
+        {
+            if (old != IntPtr.Zero)
+            {
+                _ = SelectObject(memory, old);
+            }
+
+            _ = DeleteObject(bitmap);
+            _ = DeleteDC(memory);
+            _ = ReleaseDC(IntPtr.Zero, screen);
+        }
+    }
+
+    private static bool Near(int r, int g, int b, int red, int green, int blue) =>
+        Math.Abs(r - red) <= 24 && Math.Abs(g - green) <= 24 && Math.Abs(b - blue) <= 24;
+
+    private static (int R, int G, int B) Rgb(string colour)
+    {
+        string hex = colour.TrimStart('#');
+        return (int.Parse(hex.AsSpan(0, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture),
+            int.Parse(hex.AsSpan(2, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture),
+            int.Parse(hex.AsSpan(4, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture));
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ScreenBitmapInfo
+    {
+        public int Size;
+        public int Width;
+        public int Height;
+        public short Planes;
+        public short BitCount;
+        public int Compression;
+        public int SizeImage;
+        public int XPelsPerMeter;
+        public int YPelsPerMeter;
+        public int ClrUsed;
+        public int ClrImportant;
+    }
+
+    private const uint SrcCopy = 0x00CC0020;
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetDC(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    private static extern int ReleaseDC(IntPtr hwnd, IntPtr dc);
+
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr CreateCompatibleDC(IntPtr dc);
+
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr CreateCompatibleBitmap(IntPtr dc, int width, int height);
+
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr SelectObject(IntPtr dc, IntPtr obj);
+
+    [DllImport("gdi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool DeleteObject(IntPtr obj);
+
+    [DllImport("gdi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool DeleteDC(IntPtr dc);
+
+    [DllImport("gdi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool BitBlt(IntPtr dest, int x, int y, int width, int height, IntPtr source, int sourceX, int sourceY, uint rop);
+
+    [DllImport("gdi32.dll")]
+    private static extern int GetDIBits(IntPtr dc, IntPtr bitmap, uint start, uint lines, byte[] bits, ref ScreenBitmapInfo info, uint usage);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetClientRect(IntPtr hwnd, out FullScreenRect rect);
+
     private static async Task<(int Width, int Height, string Remote)> WaitForRdpSizeAsync(
         AppDriver app,
         (int Width, int Height)? differentFrom,
@@ -16396,7 +17245,7 @@ public sealed partial class AcceptanceTests
         await app.ChordAsync(0x43, ctrl: true, keyUpAfterChar: true, until: () => term.Text().Contains("Control-C", StringComparison.Ordinal)); // a real Ctrl+C key, its ^C before its key-up: win32-input-mode carries the Ctrl state
         await term.WaitForAsync("Control-C");                                  // Ctrl+C reaches the program
         (IntPtr menu, _, string[] items) = await TabMenuAsync(app);           // the class's own helpers, as The_tab_menu_shows_only_what_applies uses them
-        Assert.AreEqual("Copy|Paste|Select All|Find…|Log to File|Reset Screen and Scrollback|Send Command|Duplicate Tab|Edit Session…|Join All Tabs|Reconnect All|Arrange Tabs…|Save Layout…|Close Tab|Settings|About",
+        Assert.AreEqual("Copy|Paste|Select All|Find…|Log to File|Reset Screen and Scrollback|Send Command|Duplicate Tab|Edit Session…|Join All Tabs|Reconnect All|Arrange Tabs…|Save Layout…|Close Tab|New Window|Settings|About|Exit",
             string.Join('|', items), "a local tab's menu has no Forwards, Files, Send Input to All Tabs or Leave This Tab Out");
         await CloseTabMenuAsync(app, menu);
         await term.TypeAsync("exit 3"); await term.EnterAsync();

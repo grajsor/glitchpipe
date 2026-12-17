@@ -108,12 +108,19 @@
                       Click="CloseTabMenu_Click"
                       automation:AutomationProperties.AutomationId="TabMenuClose" />
             <Separator automation:AutomationProperties.AutomationId="TabMenuSeparator3" />
+            <MenuItem Header="New Window"
+                      Click="NewWindowMenu_Click"
+                      automation:AutomationProperties.AutomationId="TabMenuNewWindow" />
             <MenuItem Header="Settings"
                       Click="SettingsMenu_Click"
                       automation:AutomationProperties.AutomationId="TabMenuSettings" />
             <MenuItem Header="About"
                       Click="AboutMenu_Click"
                       automation:AutomationProperties.AutomationId="TabMenuAbout" />
+            <Separator automation:AutomationProperties.AutomationId="TabMenuSeparator4" />
+            <MenuItem Header="Exit"
+                      Click="ExitMenu_Click"
+                      automation:AutomationProperties.AutomationId="TabMenuExit" />
         </ContextMenu>
         <!-- Every strip shares the pill: group 1's in the title bar and each
              other group's strip in its own rectangle (PLAN.md 7). -->
@@ -308,6 +315,24 @@
                IsHitTestVisible="False"
                PopupAnimation="None">
             <Border x:Name="StripDropBar" Width="2" Height="10" Background="{StaticResource Acc}" />
+        </Popup>
+
+        <!-- Where a tab dragged outside every app window opens one (PLAN.md
+             7.2): the drop highlight's look at the new window's size and place. -->
+        <Popup x:Name="TearOffPopup"
+               Placement="Absolute"
+               StaysOpen="True"
+               AllowsTransparency="True"
+               Focusable="False"
+               IsHitTestVisible="False"
+               PopupAnimation="None">
+            <Grid x:Name="TearOffBox" Width="10" Height="10">
+                <Border Background="{StaticResource Acc}" Opacity="0.2" CornerRadius="0" />
+                <Border BorderBrush="{StaticResource Acc}" BorderThickness="1" CornerRadius="0" />
+                <TextBlock Text=" "
+                           Foreground="Transparent"
+                           automation:AutomationProperties.AutomationId="TearOffOutline" />
+            </Grid>
         </Popup>
 
         <!-- The group the full-height drawer would land in (PLAN.md 7,
@@ -552,9 +577,11 @@
         <!-- ================================ content ================================ -->
         <Grid x:Name="ContentArea" Grid.Row="1" Margin="2">
             <!-- Every tab surface is a child of this one panel for its whole
-                 life (PLAN.md 7): switching a tab only changes visibility, so
-                 a terminal or RDP window never changes parent. The panel puts
-                 each group's front tab where the layout says. -->
+                 life within a window (PLAN.md 7): switching a tab only changes
+                 visibility, so a terminal or RDP window never changes parent,
+                 except a move between windows (7.2), the one re-parent of a
+                 live native window. The panel puts each group's front tab
+                 where the layout says. -->
             <local:TabGroupsPanel x:Name="TabHostsGrid" />
             <!-- A group below the top row has its 32 px strip here, and the
                  dividers between groups are here, over the tab surfaces. No

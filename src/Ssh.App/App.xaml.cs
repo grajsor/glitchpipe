@@ -21,18 +21,20 @@ public partial class App : Application, IDisposable
 
     private void OnHandoff(string[] args)
     {
-        MainWindow? window;
+        MainWindow? fallback;
         lock (_pendingHandoffs)
         {
-            window = _window;
-            if (window is null)
+            fallback = _window;
+            if (fallback is null)
             {
                 _pendingHandoffs.Add(args);
                 return;
             }
         }
 
-        Dispatcher.Invoke(() => window.Handoff(args));
+        // The window activated last (PLAN.md 7.2), resolved on the UI thread when it runs.
+        // With no window registered the app is closing: the handoff is dropped.
+        Dispatcher.Invoke(() => AppWindows.Last?.Handoff(args));
     }
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
@@ -46,10 +48,7 @@ public partial class App : Application, IDisposable
     protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
     {
         base.OnSessionEnding(e);
-        if (MainWindow is Ssh.App.MainWindow window)
-        {
-            window.CloseForSessionEnd();
-        }
+        Ssh.App.MainWindow.QuitAll(sessionEnd: true);
     }
 
     /// <summary>The thread pool's minimum worker threads (PLAN.md 3.6).</summary>
@@ -236,12 +235,7 @@ public partial class App : Application, IDisposable
         }
         else if (WindowPlacement.Load() is { } saved)
         {
-            var virtualScreen = new Rect(
-                SystemParameters.VirtualScreenLeft,
-                SystemParameters.VirtualScreenTop,
-                SystemParameters.VirtualScreenWidth,
-                SystemParameters.VirtualScreenHeight);
-            WindowPlacement placement = WindowPlacement.Clamp(saved, virtualScreen, SystemParameters.WorkArea, MonitorWorkAreas());
+            WindowPlacement placement = WindowPlacement.Clamp(saved, WindowPlacement.VirtualScreen(), SystemParameters.WorkArea, WindowPlacement.MonitorWorkAreas());
             window.WindowStartupLocation = WindowStartupLocation.Manual;
             window.Left = placement.Left;
             window.Top = placement.Top;
@@ -262,6 +256,9 @@ public partial class App : Application, IDisposable
         }
 
         StartupTrace.Mark("show-called");
+        window.Show();
+        StartupTrace.Mark("show-returned");
+
         string[][] queued;
         lock (_pendingHandoffs)
         {
@@ -270,13 +267,10 @@ public partial class App : Application, IDisposable
             _pendingHandoffs.Clear();
         }
 
-        window.Show();
-        StartupTrace.Mark("show-returned");
-
         // Handoffs that arrived while the window was being made, in order.
         foreach (string[] args in queued)
         {
-            window.Handoff(args);
+            (AppWindows.Last ?? window).Handoff(args);
         }
         _ = Task.Run(() => UnpackedCopies.Clean(AppContext.BaseDirectory, DateTime.UtcNow));
 
@@ -332,67 +326,6 @@ public partial class App : Application, IDisposable
             });
         }
     }
-
-    /// <summary>
-    /// Every monitor's work area in DIPs at the system DPI, the unit of
-    /// <see cref="SystemParameters.WorkArea"/>; empty when Windows does not say.
-    /// </summary>
-    private static List<Rect> MonitorWorkAreas()
-    {
-        var areas = new List<Rect>();
-        double scale = GetDpiForSystem() / 96.0;
-        if (scale <= 0)
-        {
-            return areas;
-        }
-
-        _ = EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (monitor, _, _, _) =>
-        {
-            var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
-            if (GetMonitorInfo(monitor, ref info))
-            {
-                areas.Add(new Rect(
-                    info.Work.Left / scale,
-                    info.Work.Top / scale,
-                    (info.Work.Right - info.Work.Left) / scale,
-                    (info.Work.Bottom - info.Work.Top) / scale));
-            }
-
-            return true;
-        }, IntPtr.Zero);
-        return areas;
-    }
-
-    private delegate bool MonitorEnumProc(IntPtr monitor, IntPtr hdc, IntPtr rect, IntPtr data);
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct NativeRect
-    {
-        public int Left;
-        public int Top;
-        public int Right;
-        public int Bottom;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct MonitorInfo
-    {
-        public int Size;
-        public NativeRect Monitor;
-        public NativeRect Work;
-        public uint Flags;
-    }
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool EnumDisplayMonitors(IntPtr hdc, IntPtr clip, MonitorEnumProc callback, IntPtr data);
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
-
-    [DllImport("user32.dll")]
-    private static extern uint GetDpiForSystem();
 
     private static void PlaceOnPrimaryWorkArea(Window window)
     {

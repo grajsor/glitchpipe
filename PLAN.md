@@ -576,33 +576,48 @@ positional targets on the command line, the startup sessions are skipped**
 (3.1).
 
 **Reopen the last tabs:** `reopenTabs` (off by default) brings back every
-terminal tab in its place. The window writes `tabs.json` beside
-`settings.json` whenever a tab connects, is linked to a session, closes or
-moves (after the startup tabs have opened, however the app started), and when
-the window closes: `{ "version": 2, "tabs": [...], "layout": {...},
-"keyboard": <tab index> }`. Each tab is `{ "session": "<name>" }` or, for a
-typed target, `{ "target": "<user@host[:port]>", "protocol": "ssh" | "rdp" }`
-or, for a local program (3.15), `{ "protocol": "local" }`, which reopens
-started with the current `localProgram` (there is nothing to ask); the same
-session may appear more than once, and a **Duplicate**'s second shell
-is recorded where it sits with `"duplicate": true` (it comes back sharing its
-original's connection, or connecting anew when the server refuses another
-shell); it follows its original's reconnect rule, typed secret or not, and
-waits only for its own original, never for another tab that is
-still asking. A file tab is still not recorded, and a group left with nothing to
-restore is dropped. `layout` is the groups and their sizes (7), `keyboard` the
-tab that had the keyboard. **Version 1** (tabs only) reads as one strip. A `null` tab entry reads as one that names nothing and keeps its place; a `null` child in `layout` is skipped.
-On start with the setting on, the tabs are built in the recorded order — a
-connect-at-startup session that is in the record opens in its recorded place,
-its first entry, and one that is not is added at the end of the keyboard
-group — then the layout is restored, then the recorded keyboard tab is
-selected (the recorded keyboard tab wins over the mark; the mark decides
-when the record names none), and only then do the connections start, together. Each terminal is
-prepared while its tab is selected, as above, and an entry that can no longer
-open (a deleted session) leaves its place empty. Typed targets come back as
-their prefilled forms. A crash's reopen (setting off) brings its tabs back as
-one strip, without the layout. With the setting off the file is still kept but not
-read.
+recorded window and every terminal tab in its place. The app writes
+`tabs.json` beside `settings.json` whenever a tab connects, is linked to a
+session, closes or moves (after the startup tabs have opened, however the app
+started), and when a window or the app closes, with **version 3**:
+`{ "version": 3, "tabs": [...], "layout": {...}, "keyboard": <index>,
+"windows": [ { "left", "top", "width", "height", "maximized", "tabs": [...],
+"layout": {...}, "keyboard": <index> }, ... ], "active": <index> }`. Each
+window has its placement in DIP at the system DPI (as `window.json` has it),
+its tabs, layout and keyboard tab; `active` is the window activated last. The
+top-level `tabs`/`layout`/`keyboard` are a copy of `windows[0]` for older
+builds; a version 3 reader ignores them unless `windows` is missing or empty.
+Each tab is `{ "session": "<name>" }` or, for a typed target,
+`{ "target": "<user@host[:port]>", "protocol": "ssh" | "rdp" }` or, for a
+local program (3.15), `{ "protocol": "local" }`, which reopens started with
+the current `localProgram` (there is nothing to ask); the same session may
+appear more than once, and a **Duplicate**'s second shell is recorded where it
+sits with `"duplicate": true` (it comes back sharing its original's
+connection, or connecting anew when the server refuses another shell); it
+follows its original's reconnect rule, typed secret or not, and waits only for
+its own original, never for another tab that is still asking. A file tab is
+still not recorded, and a group left with nothing to restore is dropped.
+`layout` is the groups and their sizes (7), `keyboard` the tab that had the
+keyboard. **Versions 1 and 2** read as one window with no placement of its
+own; version 1 has one strip. A `null` tab entry reads as one that names
+nothing and keeps its place; a `null` child in `layout` is skipped.
+On start with the setting on, every window is restored in reading order:
+window 0's record joins the first window (a connect-at-startup session that is
+in the record opens in its recorded place and one that is not is added at the
+end of the keyboard group), and each later window with at least one openable
+entry opens as its own window at its recorded placement (clamped, else
+cascaded) with its tabs, layout and keyboard tab; a later window left with no
+tab closes, and the window recorded active is brought forward last. Each
+window's build phase finishes before the next starts, and only then do all the
+connections start, together. A restored window shows no start notice of its
+own. A Duplicate looks back across all restored windows in reading order for
+the nearest earlier entry of its session; with none it opens as a plain
+session tab on its own connection (a saved layout keeps today's rule: a lone
+Duplicate there opens no tab). Typed targets come back as their prefilled
+forms, an entry that can no longer open (a deleted session) leaves its place
+empty, and a crash's reopen (setting off) brings every window back as one
+strip each, without the layout. With the setting off the file is still kept
+but only one window is opened.
 
 Every `ConnectionInfo` the app makes sets SSH.NET's `MaxSessions` to 100: its
 default of 10 makes the 11th channel wait for ever, while the server's own
@@ -1831,8 +1846,9 @@ every terminal tab (saved sessions, Duplicates marked, typed targets), the
 groups and their sizes, and the keyboard tab. File tabs are left out, so a
 layout opens through the restart's own restore, with its rules: a session
 deleted since leaves its place empty, a Duplicate shares its original's
-connection once that is connected, and a typed target comes back as a
-filled-in form.
+connection once that is connected, a lone Duplicate still opens no tab (the
+across-windows restore rule does not apply to a layout), and a typed target
+comes back as a filled-in form.
 
 **Saving.** The tab menu's `Save Layout…` (`TabMenuSaveLayout`) sits after
 `Arrange Tabs…` and is greyed while no open tab could be recorded (only file
@@ -1932,7 +1948,7 @@ place's own key), `sessions drawer`, `file tab`, `find bar` and `paste box`:
 
 | Place | Commands (setting name, default) |
 |---|---|
-| everywhere | sessions (`sessions`, Shift+Tab), new tab (`newTab`, Ctrl+Shift+T), close tab (`closeTab`, Ctrl+Shift+W), duplicate tab (`duplicateTab`, Ctrl+Shift+D), next tab (`nextTab`, Ctrl+Tab), previous tab (`previousTab`, Ctrl+Shift+Tab), go to tab 1–9 (`goToTab`, Alt), move tab left / right (`moveTabLeft`, `moveTabRight`, Ctrl+Shift+PageUp / PageDown), find (`find`, Ctrl+Shift+F), copy (`copy`, Ctrl+Shift+C), paste (`paste`, Ctrl+Shift+V), second paste (`pasteAlso`, Shift+Insert), zoom in (`zoomIn`, Ctrl+Plus; Shift may be added), zoom in, numpad (`zoomInNumpad`, Ctrl+Add), zoom out (`zoomOut`, Ctrl+Minus), zoom out, numpad (`zoomOutNumpad`, Ctrl+Subtract), zoom back (`zoomReset`, Ctrl+0; with Ctrl+0 the numpad's 0 too), select all (`selectAll`, no key), forwards (`forwards`, no key), files (sftp) (`files`, no key), log to file (`logToFile`, no key), reset screen (`resetTerminal`, no key), edit session (`editSession`, no key), send to all tabs (`inputToAllTabs`, no key), focus group (`focusGroup`, Ctrl+Alt with the arrows), move tab to group (`moveTabToGroup`, Ctrl+Alt+Shift with the arrows), join all tabs (`joinAllTabs`, no key), full screen (`fullScreen`, no key), settings (`settings`, no key) |
+| everywhere | sessions (`sessions`, Shift+Tab), new tab (`newTab`, Ctrl+Shift+T), new window (`newWindow`, Ctrl+Shift+N), close tab (`closeTab`, Ctrl+Shift+W), duplicate tab (`duplicateTab`, Ctrl+Shift+D), next tab (`nextTab`, Ctrl+Tab), previous tab (`previousTab`, Ctrl+Shift+Tab), go to tab 1–9 (`goToTab`, Alt), move tab left / right (`moveTabLeft`, `moveTabRight`, Ctrl+Shift+PageUp / PageDown), find (`find`, Ctrl+Shift+F), copy (`copy`, Ctrl+Shift+C), paste (`paste`, Ctrl+Shift+V), second paste (`pasteAlso`, Shift+Insert), zoom in (`zoomIn`, Ctrl+Plus; Shift may be added), zoom in, numpad (`zoomInNumpad`, Ctrl+Add), zoom out (`zoomOut`, Ctrl+Minus), zoom out, numpad (`zoomOutNumpad`, Ctrl+Subtract), zoom back (`zoomReset`, Ctrl+0; with Ctrl+0 the numpad's 0 too), select all (`selectAll`, no key), forwards (`forwards`, no key), files (sftp) (`files`, no key), log to file (`logToFile`, no key), reset screen (`resetTerminal`, no key), edit session (`editSession`, no key), send to all tabs (`inputToAllTabs`, no key), focus group (`focusGroup`, Ctrl+Alt with the arrows), move tab to group (`moveTabToGroup`, Ctrl+Alt+Shift with the arrows), join all tabs (`joinAllTabs`, no key), full screen (`fullScreen`, no key), settings (`settings`, no key) |
 | sessions drawer | filter (`drawerFilter`, Ctrl+F), edit or rename (`drawerEdit`, F2), delete (`drawerDelete`, Delete) |
 | file tab | rename (`fileRename`, F2), view (`fileView`, F3), edit (`fileEdit`, F4), copy (`fileCopy`, F5), move (`fileMove`, F6), new folder (`fileNewFolder`, F7), delete (`fileDelete`, F8), read again (`fileReload`, Ctrl+R), mark a row (`fileMark`, Insert), other pane (`fileOtherPane`, Tab), to the panes (`filePanes`, Ctrl+Up), to command line (`fileCommandLine`, Ctrl+Down) |
 | find bar | find next (`findNext`, Enter), find previous (`findPrevious`, Shift+Enter) |
@@ -2298,7 +2314,9 @@ the defaults; a bad one, as above.
   freely: side by side (`Columns`) or stacked (`Rows`), any depth. Every tab
   surface stays a child of the one content panel — switching a tab changes
   visibility, a group's front tab is placed in the group's rectangle and the
-  others are hidden, so no terminal or RDP window ever changes parent. The
+  others are hidden, so no terminal or RDP window ever changes parent within a
+  window; a move between windows (7.2) is the one exception, and the only
+  re-parent of a live native window. The
   gap between groups is 6 DIP with a 1 px `Line` in it; a group is at least
   200 × 140 DIP including its strip, and a split that would go under it is not
   offered. Empty space stays `Bg`.
@@ -2445,7 +2463,10 @@ the defaults; a bad one, as above.
   and its Edit Session… opens the `local program` box (3.15). It ends with a
   separator, Settings and About, also on a file tab and with no
   tab (then it is only Settings and About, without the separator); a pill's own
-  menu has no About. About opens a box with the app's name, who made it, the
+  menu has no About. `New Window` sits right after the separator below
+  `Close Tab`, before `Settings`, on `≡` only; with no tab the menu reads
+  `New Window`, `Settings`, `About` (the separator is hidden). `New Window`
+  opens a second window of the app (7.2). About opens a box with the app's name, who made it, the
   version, the build's date and time, and facts about the exe. The box blocks
   nothing: the window keeps taking input while it shows, and the box stays over
   the window until Close, its × or Escape closes it (closing the window or
@@ -2920,6 +2941,104 @@ target only on a reparse point; the window's close question counts terminal
 tabs; a file tab closed while it reconnects disposes what it opened; F5 in the
 drive list says `a drive cannot be copied`.
 
+### 7.2 Windows
+
+The app can show several windows in its one process. Each window is a
+`MainWindow` with its own tabs, groups, layout, drawer, question bar and
+title-bar segments; a tab lives in exactly one window at a time.
+
+**Opening a window.** `New Window` in the tab menu `≡` (`TabMenuNewWindow`,
+shown only on `≡`, right after the separator below `Close Tab` and before
+`Settings`), or its key `newWindow` (`Ctrl+Shift+N` by default, an
+`everywhere` key in 5), opens an empty window of the default size
+(`WindowPlacement.DefaultWidth/Height`) whose top-left is 32 DIP right and
+down from the opening window's normal bounds, fitted to the monitors' work
+areas and never maximised. It opens its launcher exactly as the app does with
+no tabs. A window whose last tab leaves (moved away or closed) closes itself,
+except the last window, which stays with its launcher as today.
+
+**Closing a window and the app.** Closing a window that still has tabs closes
+them, with the same close question the app asks today (`CloseQuestions.ForWindow`)
+when any is connected or has unsent edits; the question counts that window's
+tabs only. Closing the last window quits the app, as today. `Exit` in the tab
+menu `≡` (`TabMenuExit`, after a separator below `About`, on `≡` only, no key)
+quits the app: with one window it is that window's close; with more it asks
+once over every window's connected tabs, copies and edits, then saves every
+window's file edits (a failure keeps the app) or keeps their unsent edits as
+copies, records and closes every window. `Close Without Saving` lists every
+window's unsent edits and quits. Quitting by `Exit`, logoff or `Restart Now`
+sets an app-wide quitting flag, records and saves the app's state once, then
+closes every window without a question; a window closing during quit does not
+record. Logoff also lists every window's unsent edits for the next start.
+`Restart Now` records every window once and closes them all.
+
+**Moving a tab between windows.** A pill dragged out of its strip behaves as
+it does between groups: over another app window, that window's own strips and
+groups are the targets and it draws the same strip bar, group box and split
+halves (`StripDropPopup`, `DropHighlightBox`); an empty window takes the tab
+anywhere as a drop into its one group; a window that is not enabled (a modal
+dialog blocks it) takes nothing. Releasing moves the tab live: its
+`view.Element` leaves one `TabHostsGrid` and joins the other's in one
+dispatcher operation, with no reconnect and no `DisposeSession`; WPF re-parents
+the native window. The target window is activated and the moved tab keeps the
+keyboard; Escape or a lost capture puts it back. A pill in a window with a
+modal dialog cannot start a drag (the disabled window gives it no press).
+
+**Tear-off.** A pill dropped outside every app window opens a new window at
+the drop point, with no launcher, holding that tab live. While it is held
+outside every window, a 1 px `Acc` outline of the window's default size shows
+where it will open (the drop highlight's look). The new window is the default
+size, shrunk to the monitor's work area under the pointer when larger (never
+below the minimum), and its top-left is at the drop point shifted only as far
+as that work area needs (never centred). The tab keeps the keyboard; if the
+move is refused the new window closes. The outline closes on the drop or a
+cancelled drag.
+
+**What moves with a tab.** Its session and connection, terminal and
+scrollback, file pane and file-view link, port forwards, open questions,
+find-bar state and pill marks. A question card does not stop a drag: a tab
+with a question open moves, and the question moves with it and is answered in
+the new window. A Duplicate and its original may be in different windows;
+sharing the connection is unaffected. A file tab and its terminal may be in
+different windows and stay linked: `Files (SFTP)` on the terminal again
+selects the file tab where it is and brings that window forward, and closing
+the terminal tells its file tabs in every window. The connection form stays
+one per window: two windows can each show one. A window under a dialog takes
+no tab.
+
+**App-wide versus per window.** **App-wide (one owner):** settings
+(`AppSettings.Current`; a Save in any window's Settings reaches every window's
+tabs), the update check, card and pill, first-start notices (crash, unsent
+edits, settings, import offer: shown once, in the first window), the jump
+list, the single-instance handoff (a second `ssh` start, `--new`, `--drawer`
+or a jump-list click goes to the window activated last), `tabs.json`, logoff,
+and the update restart (`_updating` blocks every window's close). **Per
+window:** its groups and layout, Send to All (its own tabs), saved layouts,
+full screen, its drawer and overlays, its question bar and its title-bar
+segments.
+
+The builder calls: Settings is **one dialog for the app**; opening it from any
+window brings that dialog to the window it is opened from, and its Save and
+`SessionsChanged` reach every window's tabs and drawers. The update pill shows
+in every window; the card opens in the window whose pill or About was used;
+`Later` hides it everywhere. A window opened later shows the pill on its first
+render. A handoff goes to the window activated last. The connection form stays
+one per window: two windows can each show one.
+
+**Restore.** Every window is recorded with its placement, groups, tabs and
+keyboard tab in `tabs.json` version 3, and `window.json` keeps only the
+app-wide flags and the first window's placement (so an older build started
+after this one still finds a placement); every write of either file is the
+whole app's state, so closing one window leaves the other windows' record and
+`window.json` alone. `reopenTabs`, a crash reopen, Restart Now and the layout
+restore bring every window back as 3.6 says.
+
+**RDP:** moves like any tab (verdict, 2026-12-17: the spike moved a live RDP
+tab into a second window; the server's display followed it, a posted move
+reached the remote pointer, the remote screen repainted, the moved tab had the
+keyboard in its new window, and closing it left the app answering and up).
+The spike's evidence is in `second-window-RESULT.md`, Task 2.
+
 ## Updates
 
 A release build (its version is `v<YYMMDD.N>`, see TOOLING.md) with the
@@ -2944,14 +3063,15 @@ exe's bytes (hashed as it is read, never loaded whole), DER (`DSASignatureFormat
 built-in key. A signature that does not verify is not offered (`<tag> not
 offered: its signature does not verify`) and the downloaded file is deleted.
 
-A ready update shows a pill `update <tag>` in the title bar before the
-window's menu button. Clicking it opens the update card under the pill, their
-right edges lined up: title
+A ready update shows a pill `update <tag>` in every window's title bar before
+its menu button, and a window opened later shows the pill on its first render.
+Clicking a window's pill opens the update card in that window, under the pill,
+their right edges lined up: title
 `GlitchPipe <tag> is ready`, detail `downloaded and signature checked · you
 have <current> · your tabs reconnect after the restart`, and `Restart Now`
 (the default), `Later` and `What's New` (the release page in the browser).
-Escape, a click outside or `Later` closes the card; `Later` hides the pill
-until the next start. When the exe's folder is not writable (tried by
+Escape, a click outside or `Later` closes the card; `Later` hides the pill in
+every window until the next start. When the exe's folder is not writable (tried by
 creating and deleting a file there when the card opens), the detail says
 `can't replace <exe path>: no write access · download it from the releases
 page`, and only `What's New` and `Later` show.
@@ -2962,8 +3082,8 @@ hashing exactly the bytes it writes, and checks that hash against the
 release's signature again. A copy that does not verify is deleted, and the
 card shows `the update's signature does not verify` in `Bad`. Only then does
 it delete an older `<exe>.old`, rename the running exe to `<exe>.old` and
-`<exe>.new` to `<exe>`, start it with `--after-update`, and close the window
-without the close question. Until the renames, `<exe>` is never touched. A
+`<exe>.new` to `<exe>`, start it with `--after-update`, and record and close
+every window without the close question. Until the renames, `<exe>` is never touched. A
 failed step puts the old exe back, and the card shows the error in `Bad`.
 The new instance deletes `<exe>.old` (retrying for up to
 5 s while the old process ends) and reopens the recorded tabs as a crash
@@ -3086,9 +3206,10 @@ seam that fails on purpose one second after the window appears. Crash reports
 older than 30 days are moved to the Recycle Bin at start, after the crash
 notice has read them (2026-12-11).
 
-A Windows logoff or restart closes the app as a confirmed close does: no close
-question, tabs are recorded, `window.json` is saved, and every tab is disposed,
-so a running log gets its stop line. The session end is not cancelled.
+A Windows logoff or restart closes every window as a confirmed close does: no
+close question, every window's unsent edits are listed for the next start,
+tabs are recorded, `window.json` is saved, and every tab is disposed, so a
+running log gets its stop line. The session end is not cancelled.
 
 The `SSH_*` test variables (`SSH_KNOWN_HOSTS`, `SSH_SESSIONS`, `SSH_SETTINGS`,
 `SSH_RECENT`, `SSH_CONFIG`, `SSH_KEY_DIR`, `SSH_WINDOW`, `SSH_CRASH_DIR`,

@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Globalization;
 using System.IO;
 using System.Runtime.ExceptionServices;
@@ -25,22 +26,22 @@ public partial class MainWindow : Window, ITabDragSink
     private readonly Overlay _drawer;
     private readonly SessionDrawer _drawerContent;
     private ModalDialog? _settingsDialog;
-    private ModalDialog? _settingsCache;
+    private static ModalDialog? _settingsCache;
     private ModalDialog? _aboutDialog;
     private AboutPage? _aboutContent;
     private Overlay? _updateCard;
-    private UpdateResult.Ready? _updateReady;
-    private bool _updateDismissed;
-    private bool _updateChecking;
-    private DispatcherTimer? _updateTimer;
-    private UpdateResult? _updateResult;
+    private static UpdateResult.Ready? _updateReady;
+    private static bool _updateDismissed;
+    private static bool _updateChecking;
+    private static DispatcherTimer? _updateTimer;
+    private static UpdateResult? _updateResult;
 
     /// <summary>The local program's box, while it is open (PLAN.md 3.15).</summary>
     private ModalDialog? _localProgramDialog;
     private Overlay? _forwardsCard;
     private ForwardsCard? _forwardsContent;
     private SettingsPage? _settingsContent;
-    private SettingsPage? _settingsCachePage;
+    private static SettingsPage? _settingsCachePage;
     private Overlay? _importSheet;
     private ImportSheet? _importContent;
     private Overlay? _exportSheet;
@@ -68,21 +69,35 @@ public partial class MainWindow : Window, ITabDragSink
     private bool _closeConfirmed;
 
     /// <summary>Restart Now's swap is running: a close waits for it (the process must not exit mid-swap).</summary>
-    private bool _updating;
+    private static bool _updating;
     private bool _sendToAll;
-    private LastTabsFile? _reopenAfterCrash;
-    private bool _tabsRecordable;
+    private LastWindowsFile? _reopenAfterCrash;
+    private static bool s_tabsRecordable;
     private bool _openingOverlay;
     private IInputElement? _focusBeforeAsk;
     private long _confirmShownAt;
-    private string _crashNoticed = string.Empty;
+    private IntPtr _hwnd;
+    private static string _crashNoticed = string.Empty;
+
+    private sealed record TabHooks(bool AddTab, bool Form);
+
+    private sealed record TabPlace(
+        bool HadKeyboard,
+        TabGroup<IAppTab>? Group,
+        int GroupIndex,
+        int Slot,
+        bool KeyboardGroup,
+        int Index);
+
+    /// <summary>What this window subscribed to each tab, so a move can hand it to the new window.</summary>
+    private readonly Dictionary<IAppTab, (TabHooks Hooks, List<Action> Removals)> _detach = [];
 
     /// <summary>Tabs whose Save and Close is running: a second close does nothing (T67-14).</summary>
     private readonly HashSet<IAppTab> _closingTabs = [];
 
     /// <summary>The window's Save and Close or the layout's Save and Open is running: a second one does nothing (F6-5).</summary>
     private bool _savingForWindow;
-    private bool _rdpClipboardNoticed;
+    private static bool _rdpClipboardNoticed;
     private readonly IReadOnlyList<CommandTarget> _commandTargets;
 
     /// <summary>The parsed command line at startup: the drawer or the new dialog (PLAN.md 7).</summary>
@@ -149,12 +164,15 @@ public partial class MainWindow : Window, ITabDragSink
         _drawerContent.LocalProgramPicked += PickLocalProgram;
         _drawerContent.SessionsChanged += () =>
         {
-            // One read for every tab: the drawer read the file for its own
-            // reload, and the shared reader hands the same parse on (H-1).
+            // One read for every tab of every window: the drawer read the file
+            // for its own reload, and the shared reader hands the same parse on (H-1).
             SavedSessionLoadResult current = SavedSessionStore.Shared.Read();
-            foreach (SessionView tab in Tabs.OfType<SessionView>())
+            foreach (MainWindow window in AppWindows.All)
             {
-                tab.RefreshColour(current);
+                foreach (SessionView tab in window.Tabs.OfType<SessionView>())
+                {
+                    tab.RefreshColour(current);
+                }
             }
         };
         _drawerContent.NewSessionRequested += NewSessionHere;
@@ -178,7 +196,11 @@ public partial class MainWindow : Window, ITabDragSink
 
         Loaded += (_, _) => StartupTrace.Mark("loaded");
         Deactivated += (_, _) => UpdateRdpKeyHook("window not in front");
-        Activated += (_, _) => UpdateRdpKeyHook();
+        Activated += (_, _) =>
+        {
+            AppWindows.Activated(this);
+            UpdateRdpKeyHook();
+        };
     }
 
     /// <summary>Done once the startup tabs have begun; a handoff before that waits for it.</summary>
@@ -196,6 +218,19 @@ public partial class MainWindow : Window, ITabDragSink
     {
         ContentRendered -= OnFirstContentRendered;
         StartupTrace.Mark("window-shown");
+        if (_secondary)
+        {
+            ShowUpdatePill();
+            if (_launcherOnFirstRender)
+            {
+                OpenLauncherOrDialog();
+            }
+
+            _startupBegun.TrySetResult();
+            return;
+        }
+
+        ShowUpdatePill();
         if (StartupCommand is { AfterUpdate: true })
         {
             if (Environment.ProcessPath is { } updatedExe)
@@ -203,7 +238,7 @@ public partial class MainWindow : Window, ITabDragSink
                 _ = Task.Run(() => UpdateSwap.DeleteOld(updatedExe));
             }
 
-            _reopenAfterCrash = LastTabs.Read();
+            _reopenAfterCrash = LastTabs.ReadAll();
         }
 
         StartUpdateTimer();
@@ -234,14 +269,17 @@ public partial class MainWindow : Window, ITabDragSink
     /// the app at all (2026-11-28). The driver's marker message is logged too,
     /// so a chord can end after the app has drained everything it posted.
     /// </summary>
+    private static bool s_keyTraceInstalled;
+
     private static void TraceKeys()
     {
         string? path = Environment.GetEnvironmentVariable("SSH_KEY_TRACE") is { Length: > 0 } given ? given : null;
-        if (path is null)
+        if (path is null || s_keyTraceInstalled)
         {
             return;
         }
 
+        s_keyTraceInstalled = true;
         ComponentDispatcher.ThreadFilterMessage += (ref MSG msg, ref bool handled) =>
         {
             if (msg.message == ChordMarkerMessage)
@@ -383,10 +421,7 @@ public partial class MainWindow : Window, ITabDragSink
 
         _drawerContent.RefreshLocalTip();
         AppSettings after = AppSettings.Current;
-        foreach (IAppTab tab in Tabs)
-        {
-            tab.SettingsChanged(before, after);
-        }
+        SettingsChanged(before, after);
 
         OpenLocal();
     }
@@ -426,12 +461,9 @@ public partial class MainWindow : Window, ITabDragSink
         {
             _drawerContent.RefreshLocalTip();
 
-            // As Settings does on Save: this window's tabs take what changed (a local tab its font).
+            // As Settings does on Save: every window's tabs take what changed (a local tab its font).
             AppSettings after = AppSettings.Current;
-            foreach (IAppTab tab in Tabs)
-            {
-                tab.SettingsChanged(before, after);
-            }
+            SettingsChanged(before, after);
 
             before = after;
             if (closes)
@@ -903,7 +935,7 @@ public partial class MainWindow : Window, ITabDragSink
         {
             // Every way out (and an exception) turns recording on, so a window
             // with no startup tabs still writes tabs.json.
-            _tabsRecordable = true;
+            s_tabsRecordable = true;
             RecordTabs();
         }
     }
@@ -915,7 +947,7 @@ public partial class MainWindow : Window, ITabDragSink
             await OpenCommandTargetsAsync();
             if (_reopenAfterCrash is { } crashTabs)
             {
-                await OpenRecordedTabsAsync(crashTabs, SavedSessionStore.Shared.Read().Sessions, []);
+                await RestoreWindowsAsync(crashTabs, SavedSessionStore.Shared.Read().Sessions, []);
             }
 
             return;
@@ -926,7 +958,7 @@ public partial class MainWindow : Window, ITabDragSink
             OpenNewConnection(null);
             if (_reopenAfterCrash is { } crashTabs)
             {
-                await OpenRecordedTabsAsync(crashTabs, SavedSessionStore.Shared.Read().Sessions, []);
+                await RestoreWindowsAsync(crashTabs, SavedSessionStore.Shared.Read().Sessions, []);
             }
 
             return;
@@ -937,7 +969,7 @@ public partial class MainWindow : Window, ITabDragSink
             OpenLauncherOrDialog();
             if (_reopenAfterCrash is { } crashTabs)
             {
-                await OpenRecordedTabsAsync(crashTabs, SavedSessionStore.Shared.Read().Sessions, []);
+                await RestoreWindowsAsync(crashTabs, SavedSessionStore.Shared.Read().Sessions, []);
             }
 
             return;
@@ -945,15 +977,125 @@ public partial class MainWindow : Window, ITabDragSink
 
         SavedSessionLoadResult loadedSessions = SavedSessionStore.Shared.Read();
         List<SavedSession> startup = [.. SavedSessionStore.InStartupOrder(loadedSessions.Sessions)];
-        LastTabsFile recorded = _reopenAfterCrash ??
-            (AppSettings.Current.ReopenTabs ? LastTabs.Read() : LastTabsFile.Empty);
-        if (startup.Count == 0 && !recorded.Tabs.Any(tab => tab.Session.Length > 0 || tab.Target.Length > 0))
+        LastWindowsFile recorded = _reopenAfterCrash ??
+            (AppSettings.Current.ReopenTabs ? LastTabs.ReadAll() : LastWindowsFile.Empty);
+        if (startup.Count == 0 && !AnyOpenable(recorded, loadedSessions.Sessions))
         {
             OpenLauncherOrDialog();
             return;
         }
 
-        await OpenRecordedTabsAsync(recorded, loadedSessions.Sessions, startup);
+        await RestoreWindowsAsync(recorded, loadedSessions.Sessions, startup);
+    }
+
+    /// <summary>The crash notice's openable rule plus the local tab: a session that still exists, a typed target, or local.</summary>
+    internal static bool IsOpenable(LastTab tab, IReadOnlyList<SavedSession> sessions, bool includeLocal)
+    {
+        if (includeLocal &&
+            string.Equals(tab.Protocol, "local", StringComparison.OrdinalIgnoreCase) &&
+            tab.Session.Length == 0 &&
+            tab.Target.Length == 0)
+        {
+            return true;
+        }
+
+        return tab.Session.Length > 0
+            ? sessions.Any(session => string.Equals(session.Name, tab.Session, StringComparison.OrdinalIgnoreCase))
+            : tab.Target.Length > 0;
+    }
+
+    private static bool AnyOpenable(LastWindowsFile recorded, IReadOnlyList<SavedSession> sessions) =>
+        // Local tabs alone open the launcher, as before windows; beside a remote tab they come back too.
+        recorded.Windows.Any(window => window.Tabs.Tabs.Any(tab => IsOpenable(tab, sessions, includeLocal: false)));
+
+    /// <summary>
+    /// Restores every recorded window (PLAN.md 7.2): window 0 into this one
+    /// (startup sessions join it), each later one with at least one openable
+    /// entry into an open window of its own, builds in reading order and all
+    /// connects together; the window active last is brought forward at the end.
+    /// </summary>
+    private async Task RestoreWindowsAsync(LastWindowsFile recorded, IReadOnlyList<SavedSession> sessions, IReadOnlyList<SavedSession> startup)
+    {
+        var reopened = new List<(string Name, SessionView View)>();
+        var starts = new Dictionary<SessionView, Task>();
+        var openings = new List<Task>();
+        var byRecord = new Dictionary<int, MainWindow>();
+        WindowPlacement firstBounds = WindowPlacement.FromWindow(this);
+        LastWindow firstRecord = recorded.Windows.Count > 0
+            ? recorded.Windows[0]
+            : new LastWindow(LastTabsFile.Empty, null);
+        if (firstRecord.Placement is { } firstPlacement)
+        {
+            ApplyWindowPlacement(this, firstPlacement);
+        }
+
+        RestoreShare firstShare = new(reopened, starts) { Built = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously) };
+        openings.Add(OpenRecordedTabsAsync(firstRecord.Tabs, sessions, startup, share: firstShare));
+        byRecord[0] = this;
+        await firstShare.Built.Task;
+
+        for (int index = 1; index < recorded.Windows.Count; index++)
+        {
+            LastWindow windowRecord = recorded.Windows[index];
+            if (!windowRecord.Tabs.Tabs.Any(tab => IsOpenable(tab, sessions, includeLocal: true)))
+            {
+                continue;
+            }
+
+            WindowPlacement raw = windowRecord.Placement ??
+                new WindowPlacement(
+                    firstBounds.Left + (32 * index),
+                    firstBounds.Top + (32 * index),
+                    WindowPlacement.DefaultWidth,
+                    WindowPlacement.DefaultHeight,
+                    false);
+            WindowPlacement placement = WindowPlacement.Clamp(
+                raw,
+                WindowPlacement.VirtualScreen(),
+                SystemParameters.WorkArea,
+                WindowPlacement.MonitorWorkAreas());
+            MainWindow window = OpenWindow(placement, launcher: false);
+            RestoreShare share = new(reopened, starts) { Built = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously) };
+            Task opening = window.OpenRecordedTabsAsync(windowRecord.Tabs, sessions, [], share: share);
+            openings.Add(opening);
+            await share.Built.Task;
+            if (window.Tabs.Count == 0)
+            {
+                window._closeConfirmed = true;
+                window.Close();
+            }
+            else
+            {
+                byRecord[index] = window;
+            }
+        }
+
+        MainWindow active = byRecord.TryGetValue(recorded.Active, out MainWindow? chosen) ? chosen : this;
+        // Activate, not BringForward: its Focus() would take the keyboard from
+        // the terminal a startup connect has just focused (gate 759).
+        if (!ReferenceEquals(active, this))
+        {
+            _ = active.Activate();
+        }
+        await Task.WhenAll(openings);
+    }
+
+    private static void ApplyWindowPlacement(MainWindow window, WindowPlacement raw)
+    {
+        WindowPlacement placement = WindowPlacement.Clamp(
+            raw,
+            WindowPlacement.VirtualScreen(),
+            SystemParameters.WorkArea,
+            WindowPlacement.MonitorWorkAreas());
+        window.WindowStartupLocation = WindowStartupLocation.Manual;
+        window.Left = placement.Left;
+        window.Top = placement.Top;
+        window.Width = placement.Width;
+        window.Height = placement.Height;
+        if (placement.Maximized)
+        {
+            window.WindowState = WindowState.Maximized;
+        }
     }
 
     /// <summary>Connects one prepared startup tab; a failure is reported by the tab itself.</summary>
@@ -979,7 +1121,48 @@ public partial class MainWindow : Window, ITabDragSink
     /// adds no startup tabs and opens no launcher; the answer is how many tabs
     /// it made.
     /// </summary>
-    private async Task<int> OpenRecordedTabsAsync(LastTabsFile recorded, IReadOnlyList<SavedSession> sessions, IReadOnlyList<SavedSession> startup, bool fromLayout = false)
+    /// <summary>The connection starts and duplicate waits shared across the windows of one restore (PLAN.md 7.2).</summary>
+    internal sealed class RestoreShare
+    {
+        public RestoreShare(
+            List<(string Name, SessionView View)>? reopened = null,
+            Dictionary<SessionView, Task>? starts = null)
+        {
+            Reopened = reopened ?? [];
+            Starts = starts ?? [];
+        }
+
+        public List<(string Name, SessionView View)> Reopened { get; }
+
+        public Dictionary<SessionView, Task> Starts { get; }
+
+        public TaskCompletionSource? Built { get; set; }
+    }
+
+    private async Task<int> OpenRecordedTabsAsync(
+        LastTabsFile recorded,
+        IReadOnlyList<SavedSession> sessions,
+        IReadOnlyList<SavedSession> startup,
+        bool fromLayout = false,
+        RestoreShare? share = null)
+    {
+        share ??= new RestoreShare();
+        try
+        {
+            return await OpenRecordedTabsCoreAsync(recorded, sessions, startup, fromLayout, share);
+        }
+        finally
+        {
+            _ = share.Built?.TrySetResult();
+        }
+    }
+
+    private async Task<int> OpenRecordedTabsCoreAsync(
+        LastTabsFile recorded,
+        IReadOnlyList<SavedSession> sessions,
+        IReadOnlyList<SavedSession> startup,
+        bool fromLayout,
+        RestoreShare share)
     {
         List<(LastTab Record, SavedSession? Session)> opens = [];
         foreach (LastTab record in recorded.Tabs)
@@ -1016,7 +1199,9 @@ public partial class MainWindow : Window, ITabDragSink
         var duplicates = new List<(SessionView Copy, SessionView Original)>();
         // The sessions met so far, by name: a Duplicate shares the nearest
         // earlier one's connection, and the tab has not adopted its session yet.
-        List<(string Name, SessionView View)> reopened = [];
+        // This window's entries feed the active-startup lookup; the shared list
+        // spans every restored window.
+        List<(string Name, SessionView View)> ownReopened = [];
         int created = Tabs.Count;
         foreach ((LastTab record, SavedSession? session) in opens)
         {
@@ -1055,32 +1240,37 @@ public partial class MainWindow : Window, ITabDragSink
             {
                 // A duplicate reopens after its original, once that tab is connected.
                 SessionView? original = null;
-                for (int i = reopened.Count - 1; i >= 0; i--)
+                for (int i = share.Reopened.Count - 1; i >= 0; i--)
                 {
-                    if (string.Equals(reopened[i].Name, record.Session, StringComparison.OrdinalIgnoreCase))
+                    if (string.Equals(share.Reopened[i].Name, record.Session, StringComparison.OrdinalIgnoreCase))
                     {
-                        original = reopened[i].View;
+                        original = share.Reopened[i].View;
                         break;
                     }
                 }
 
-                if (original is null)
+                if (original is not null)
                 {
-                    tabsByIndex.Add(null); // its original could not open: no place to share from
+                    if (AddTab() is { } copy)
+                    {
+                        tabsByIndex.Add(copy);
+                        duplicates.Add((copy, original));
+                    }
+                    else
+                    {
+                        tabsByIndex.Add(null);
+                    }
+
                     continue;
                 }
 
-                if (AddTab() is { } copy)
+                if (fromLayout)
                 {
-                    tabsByIndex.Add(copy);
-                    duplicates.Add((copy, original));
-                }
-                else
-                {
-                    tabsByIndex.Add(null);
+                    tabsByIndex.Add(null); // a layout keeps today's "no tab" for a lone Duplicate
+                    continue;
                 }
 
-                continue;
+                // A restore's lone Duplicate opens as a plain session tab below.
             }
 
             if (record.Session.Length > 0)
@@ -1092,7 +1282,8 @@ public partial class MainWindow : Window, ITabDragSink
                 }
 
                 tabsByIndex.Add(view);
-                reopened.Add((record.Session, view));
+                ownReopened.Add((record.Session, view));
+                share.Reopened.Add((record.Session, view));
                 try
                 {
                     await view.PrepareTerminalAsync();
@@ -1127,6 +1318,7 @@ public partial class MainWindow : Window, ITabDragSink
                 OpenLauncherOrDialog();
             }
 
+            _ = share.Built?.TrySetResult();
             return Tabs.Count - created;
         }
 
@@ -1145,7 +1337,7 @@ public partial class MainWindow : Window, ITabDragSink
         IAppTab? keyboard = recorded.Keyboard is int at && at >= 0 && at < tabsByIndex.Count ? tabsByIndex[at] : null;
         if (keyboard is null && !fromLayout && SavedSessionStore.ActiveStartup(startup) is { } activeStartup)
         {
-            foreach ((string name, SessionView view) in reopened)
+            foreach ((string name, SessionView view) in ownReopened)
             {
                 if (string.Equals(name, activeStartup.Name, StringComparison.OrdinalIgnoreCase))
                 {
@@ -1171,22 +1363,28 @@ public partial class MainWindow : Window, ITabDragSink
             SelectTab(keyboard ?? Tabs[^1]);
         }
 
-        Dictionary<SessionView, Task> starts = [];
+        Dictionary<SessionView, Task> starts = share.Starts;
+        var ownStarts = new List<Task>();
         foreach ((SessionView view, SavedSession session) in pending)
         {
-            starts[view] = StartupTabAsync(view, session);
+            Task start = StartupTabAsync(view, session);
+            starts[view] = start;
+            ownStarts.Add(start);
         }
 
         foreach (SessionView view in locals.Where(Tabs.Contains))
         {
-            starts[view] = view.StartLocalTabAsync();
+            Task start = view.StartLocalTabAsync();
+            starts[view] = start;
+            ownStarts.Add(start);
         }
 
         // A duplicate comes after its own original is connected, and shares the
         // connection when it allows it (PLAN.md 3.6). It waits for that tab
         // only: another tab still asking must not hold it (2026-12-11).
         List<Task> copies = [.. duplicates.Select(pair => FillAfterAsync(pair.Copy, pair.Original, starts.GetValueOrDefault(pair.Original)))];
-        await Task.WhenAll(starts.Values.Concat(copies));
+        _ = share.Built?.TrySetResult();
+        await Task.WhenAll(ownStarts.Concat(copies));
 
         return Tabs.Count - created;
     }
@@ -1400,6 +1598,11 @@ public partial class MainWindow : Window, ITabDragSink
                 return;
             }
 
+            if (FocusTracePath is not null)
+            {
+                AppendKeyTrace(FocusTracePath, string.Create(CultureInfo.InvariantCulture, $"{DateTime.Now:O} handoff window={AppWindows.NumberOf(this)} of {AppWindows.All.Count}"));
+            }
+
             BringForward();
             ParsedCommandLine command = CommandLine.Parse(args, FindSavedSession);
             if (command.NewConnection)
@@ -1574,18 +1777,6 @@ public partial class MainWindow : Window, ITabDragSink
     {
         CloseDrawer();
         var view = new SessionView { OwnerWindow = this };
-        view.LocalEditRequested += EditLocalProgram;
-        // Ctrl+Alt+Break in the remote desktop: the control asks to go or to
-        // leave from its own idea of full screen, which is wrong when full
-        // screen came from the menu or the app's key. Each press toggles the
-        // app's own full screen instead (PLAN.md 3.13).
-        view.FullScreenRequested += _ =>
-        {
-            if (ReferenceEquals(view, _active))
-            {
-                ToggleFullScreen();
-            }
-        };
         RegisterTab(view);
 
         if (launcher)
@@ -1618,20 +1809,9 @@ public partial class MainWindow : Window, ITabDragSink
             : Layout.Groups[0];
         Layout.Add(view, group);
         TabHostsGrid.Children.Add(view.Element);
-        view.PropertyChanged += (_, e) =>
+        if (!_detach.ContainsKey(view))
         {
-            // The colour mark takes 8 px of the pill, so it lays the strip out again too.
-            if (e.PropertyName is nameof(IAppTab.TabTitle) or nameof(IAppTab.HasColour))
-            {
-                RequestStripLayout();
-            }
-        };
-        view.PropertyChanged += (_, _) => RecomputeInputTargets();
-        if (view is SessionView terminal)
-        {
-            terminal.UserTyped += (text, paste) => RelayUserInput(terminal, text, paste);
-            terminal.RecordChanged += RecordTabs;
-            terminal.KeyboardWanted += () => KeyboardMovedTo(terminal);
+            Attach(view, new TabHooks(AddTab: true, Form: false));
         }
 
         SelectTab(view);
@@ -1639,6 +1819,69 @@ public partial class MainWindow : Window, ITabDragSink
         ShowEmptyState();
         RecordTabs();
         RecomputeInputTargets();
+    }
+
+    /// <summary>
+    /// Subscribes what this window hangs on a tab and records every removal,
+    /// so moving the tab to another window hands the same handlers over.
+    /// </summary>
+    private void Attach(IAppTab view, TabHooks hooks)
+    {
+        var removals = new List<Action>();
+        PropertyChangedEventHandler layout = (_, e) =>
+        {
+            // The colour mark takes 8 px of the pill, so it lays the strip out again too.
+            if (e.PropertyName is nameof(IAppTab.TabTitle) or nameof(IAppTab.HasColour))
+            {
+                RequestStripLayout();
+            }
+        };
+        view.PropertyChanged += layout;
+        removals.Add(() => view.PropertyChanged -= layout);
+        PropertyChangedEventHandler targets = (_, _) => RecomputeInputTargets();
+        view.PropertyChanged += targets;
+        removals.Add(() => view.PropertyChanged -= targets);
+        if (view is SessionView terminal)
+        {
+            Action<string, bool> typed = (text, paste) => RelayUserInput(terminal, text, paste);
+            terminal.UserTyped += typed;
+            removals.Add(() => terminal.UserTyped -= typed);
+            Action record = RecordTabs;
+            terminal.RecordChanged += record;
+            removals.Add(() => terminal.RecordChanged -= record);
+            Action keyboard = () => KeyboardMovedTo(terminal);
+            terminal.KeyboardWanted += keyboard;
+            removals.Add(() => terminal.KeyboardWanted -= keyboard);
+        }
+
+        if (hooks.AddTab && view is SessionView addTab)
+        {
+            Action edit = EditLocalProgram;
+            addTab.LocalEditRequested += edit;
+            removals.Add(() => addTab.LocalEditRequested -= edit);
+            // Ctrl+Alt+Break in the remote desktop: the control asks to go or to
+            // leave from its own idea of full screen, which is wrong when full
+            // screen came from the menu or the app's key. Each press toggles the
+            // app's own full screen instead (PLAN.md 3.13).
+            Action<bool> full = _ =>
+            {
+                if (ReferenceEquals(addTab, _active))
+                {
+                    ToggleFullScreen();
+                }
+            };
+            addTab.FullScreenRequested += full;
+            removals.Add(() => addTab.FullScreenRequested -= full);
+        }
+
+        if (hooks.Form && view is SessionView form)
+        {
+            Action cancelled = () => OnFormCancelled(form);
+            form.FormCancelled += cancelled;
+            removals.Add(() => form.FormCancelled -= cancelled);
+        }
+
+        _detach[view] = (hooks, removals);
     }
 
     /// <summary>Sets one checkable item's state by the AutomationId its XAML carries.</summary>
@@ -1686,14 +1929,37 @@ public partial class MainWindow : Window, ITabDragSink
     }
 
     /// <summary>Writes the window's tabs, left to right, for the next start (PLAN.md 3.6).</summary>
-    private void RecordTabs()
+    private void RecordTabs() => RecordAll();
+
+    /// <summary>
+    /// The app's tabs.json write (PLAN.md 7.2): every registered window except
+    /// <paramref name="closing"/>, in open order, with its placement and the
+    /// index of the window activated last among them. Gated on the first
+    /// window's start having turned recording on.
+    /// </summary>
+    internal static void RecordAll(bool force = false, MainWindow? closing = null)
     {
-        if (!_tabsRecordable)
+        if (AppWindows.Quitting && !force)
         {
             return;
         }
 
-        LastTabs.WriteLater(CurrentRecord());
+        if (!s_tabsRecordable)
+        {
+            return;
+        }
+
+        List<MainWindow> included = [.. AppWindows.All.Where(window => !ReferenceEquals(window, closing))];
+        if (included.Count == 0)
+        {
+            return;
+        }
+
+        MainWindow? last = AppWindows.LastAmong(included);
+        int active = last is null ? 0 : Math.Max(0, included.IndexOf(last));
+        LastTabs.WriteLater(new LastWindowsFile(
+            [.. included.Select(window => new LastWindow(window.CurrentRecord(), WindowPlacement.FromWindow(window)))],
+            active));
     }
 
     /// <summary>
@@ -1841,9 +2107,11 @@ public partial class MainWindow : Window, ITabDragSink
     private SessionView NewPendingView()
     {
         var view = new SessionView { OwnerWindow = this, IsPending = true };
-        view.FormCancelled += () => OnFormCancelled(view);
-        view.ConnectRequested += () => OnPendingConnect(view);
-        view.SavedPending += () =>
+        Attach(view, new TabHooks(AddTab: false, Form: true));
+        Action connect = () => OnPendingConnect(view);
+        view.ConnectRequested += connect;
+        _detach[view].Removals.Add(() => view.ConnectRequested -= connect);
+        Action saved = () =>
         {
             if (ReferenceEquals(_pendingView, view))
             {
@@ -1852,6 +2120,8 @@ public partial class MainWindow : Window, ITabDragSink
 
             ShowEmptyState();
         };
+        view.SavedPending += saved;
+        _detach[view].Removals.Add(() => view.SavedPending -= saved);
         return view;
     }
 
@@ -2388,14 +2658,14 @@ public partial class MainWindow : Window, ITabDragSink
             {
                 Text = question,
                 Action = saveEdits ? "Save and Close" : "Close",
-                OnYes = () => _ = CloseTabAsync(view, saveEdits),
+                OnYes = () => _ = AppWindows.Holding(view)?.CloseTabAsync(view, saveEdits),
                 Tab = view,
                 Source = QuestionSource.User,
                 // An edit whose save already failed may never upload (a file
                 // the user may not write, a server that is gone): the tab
                 // must still be closable (F6-1).
                 More = saveEdits && view is FileView { OffersCloseWithoutSaving: true }
-                    ? [new QuestionChoice("Close Without Saving", () => CloseTabWithoutSaving(view))]
+                    ? [new QuestionChoice("Close Without Saving", () => AppWindows.Holding(view)?.CloseTabWithoutSaving(view))]
                     : [],
             });
             return;
@@ -2408,7 +2678,7 @@ public partial class MainWindow : Window, ITabDragSink
         else
         {
             // No save to await: a synchronous close, as before (T67-22).
-            RemoveTab(view);
+            RemoveTab(view, closesEmptyWindow: true);
         }
     }
 
@@ -2438,7 +2708,7 @@ public partial class MainWindow : Window, ITabDragSink
 
             if (Tabs.Contains(view))
             {
-                RemoveTab(view);
+                RemoveTab(view, closesEmptyWindow: true);
             }
 
             if (saveEdits)
@@ -2474,7 +2744,7 @@ public partial class MainWindow : Window, ITabDragSink
             UnsentEditStore.Add(files.UnsentEdits);
         }
 
-        RemoveTab(view);
+        RemoveTab(view, closesEmptyWindow: true);
     }
 
     /// <summary>The key trace's <c>save-and-close</c> line: how a tab's Save and Close ended, for the tests (F6-2).</summary>
@@ -2486,7 +2756,7 @@ public partial class MainWindow : Window, ITabDragSink
         }
     }
 
-    private void RemoveTab(IAppTab view)
+    private void RemoveTab(IAppTab view, bool closesEmptyWindow = false)
     {
         foreach (Question removed in _questions.RemoveTab(view))
         {
@@ -2494,17 +2764,47 @@ public partial class MainWindow : Window, ITabDragSink
         }
 
         CloseDrawer();
-        int index = Tabs.IndexOf(view);
-        if (index < 0)
+        if (!Tabs.Contains(view))
         {
             return;
         }
 
+        TabPlace place = DetachTab(view);
+        view.DisposeSession();
+        if (view is FileView file)
+        {
+            file.Terminal.RefreshSharedStatus();
+        }
+        else if (view is SessionView terminal)
+        {
+            TellFilesTerminalClosed(terminal);
+        }
+
+        AfterTabLeft(place, closesEmptyWindow);
+    }
+
+    /// <summary>
+    /// Takes a tab out of this window's collections, layout and panel, and
+    /// drops what the window subscribed to it; what it was before, for AfterTabLeft.
+    /// </summary>
+    private TabPlace DetachTab(IAppTab view)
+    {
         bool hadKeyboard = ReferenceEquals(view, _active);
         TabGroup<IAppTab>? group = TryGroupOf(view);
         int groupIndex = group is null ? 0 : GroupNumber(group) - 1;
         int slot = group?.IndexOf(view) ?? -1;
         bool keyboardGroup = _active is not null && group is not null && ReferenceEquals(TryGroupOf(_active), group);
+        int index = Tabs.IndexOf(view);
+        if (_detach.TryGetValue(view, out (TabHooks Hooks, List<Action> Removals) entry))
+        {
+            foreach (Action removal in entry.Removals)
+            {
+                removal();
+            }
+
+            _detach.Remove(view);
+        }
+
         Tabs.Remove(view);
         if (ReferenceEquals(_active, view))
         {
@@ -2528,50 +2828,50 @@ public partial class MainWindow : Window, ITabDragSink
         TabHostsGrid.Children.Remove(view.Element);
         Layout.Remove(view);
         TabGroupsPanel.SetBounds(view.Element, null);
-        view.DisposeSession();
-        if (view is FileView file)
-        {
-            file.Terminal.RefreshSharedStatus();
-        }
-        else if (view is SessionView terminal)
-        {
-            foreach (FileView files in TabInfos.Select(info => info.View).OfType<FileView>().Where(item => ReferenceEquals(item.Terminal, terminal)).ToList())
-            {
-                files.TerminalClosed();
-            }
-        }
+        return new TabPlace(hadKeyboard, group, groupIndex, slot, keyboardGroup, index);
+    }
 
+    /// <summary>Strip layout, record, input marks, the empty state and the keyboard after a tab left.</summary>
+    private void AfterTabLeft(TabPlace place, bool closesEmptyWindow = false)
+    {
         RequestStripLayout();
         RecordTabs();
         RecomputeInputTargets();
 
         if (Tabs.Count == 0)
         {
+            if (closesEmptyWindow && AppWindows.All.Count > 1)
+            {
+                _closeConfirmed = true;
+                _ = Dispatcher.BeginInvoke(() => Close());
+                return;
+            }
+
             ShowEmptyState();
             return;
         }
 
         // The keyboard goes to the closed tab's group's next front tab, or, the
         // group gone, to the front tab of the group that took its place (PLAN.md 7).
-        if (hadKeyboard)
+        if (place.HadKeyboard)
         {
-            IAppTab? next = group is { Front: { } front }
+            IAppTab? next = place.Group is { Front: { } front }
                 ? front
-                : Layout.Groups[Math.Min(groupIndex, Layout.Groups.Count - 1)].Front;
-            SelectTab(next ?? Tabs[Math.Min(index, Tabs.Count - 1)]);
+                : Layout.Groups[Math.Min(place.GroupIndex, Layout.Groups.Count - 1)].Front;
+            SelectTab(next ?? Tabs[Math.Min(place.Index, Tabs.Count - 1)]);
             return;
         }
 
         // A tab of the keyboard's own group: its neighbour is selected, as
         // closing a background tab always did. A tab of another group leaves
         // the keyboard where it is (PLAN.md 7).
-        if (keyboardGroup && group is { Tabs.Count: > 0 } same && slot >= 0)
+        if (place.KeyboardGroup && place.Group is { Tabs.Count: > 0 } same && place.Slot >= 0)
         {
-            SelectTab(same.Tabs[Math.Min(slot, same.Tabs.Count - 1)]);
+            SelectTab(same.Tabs[Math.Min(place.Slot, same.Tabs.Count - 1)]);
             return;
         }
 
-        SelectTab(_active is { } active && Tabs.Contains(active) ? active : Tabs[Math.Min(index, Tabs.Count - 1)]);
+        SelectTab(_active is { } active && Tabs.Contains(active) ? active : Tabs[Math.Min(place.Index, Tabs.Count - 1)]);
     }
 
     // --------------------------------------------------------------- groups
@@ -3107,58 +3407,6 @@ public partial class MainWindow : Window, ITabDragSink
     /// <see cref="TabLayout{TTab}.DropZone"/> names the side or the middle
     /// (PLAN.md 7). A side the layout refuses shows nothing.
     /// </summary>
-    bool ITabDragSink.Over(IAppTab tab, Point screenPoint)
-    {
-        ArgumentNullException.ThrowIfNull(tab);
-        Point at = TabHostsGrid.PointFromScreen(screenPoint);
-        IReadOnlyDictionary<TabGroup<IAppTab>, Rect> rects = Layout.Arrange(ContentSize);
-
-        // Over a strip — a top-row group's segment in the title bar too: into
-        // that group, at the slot under the pointer.
-        foreach (GroupStrip strip in AllStrips())
-        {
-            if (strip.Container.IsVisible && Contains(strip.Container, screenPoint) && rects.TryGetValue(strip.Group, out Rect over))
-            {
-                int slot = PillSlot(strip, tab, screenPoint);
-                _dropTarget = (strip.Group, DropSide.Into, slot);
-                DropHighlightPopup.IsOpen = false;
-                ShowStripMarker(strip, tab, slot);
-                return true;
-            }
-        }
-
-        foreach (TabGroup<IAppTab> group in Layout.Groups)
-        {
-            Rect rect = rects[group];
-            if (!rect.Contains(at))
-            {
-                continue;
-            }
-
-            DropSide side = TabLayout<IAppTab>.DropZone(rect, at);
-            if (side == DropSide.Into)
-            {
-                _dropTarget = (group, side, group.Tabs.Count);
-                ShowDropHighlight(rect, side);
-                return true;
-            }
-
-            if (!Layout.CanSplit(group, side, ContentSize))
-            {
-                break;
-            }
-
-            _dropTarget = (group, side, 0);
-            ShowDropHighlight(rect, side);
-            return true;
-        }
-
-        _dropTarget = null;
-        DropHighlightPopup.IsOpen = false;
-        StripDropPopup.IsOpen = false;
-        return false;
-    }
-
     private static bool Contains(FrameworkElement element, Point screenPoint)
     {
         Point local = element.PointFromScreen(screenPoint);
@@ -3190,47 +3438,6 @@ public partial class MainWindow : Window, ITabDragSink
 
         return index;
     }
-
-    void ITabDragSink.Drop(IAppTab tab)
-    {
-        DropHighlightPopup.IsOpen = false;
-        StripDropPopup.IsOpen = false;
-        if (_dropTarget is not { } target)
-        {
-            return;
-        }
-
-        _dropTarget = null;
-        if (!Layout.Groups.Contains(target.Group))
-        {
-            // The group went away between the drag and the drop (vetting C-2/T45-8).
-            return;
-        }
-
-        if (target.Side == DropSide.Into)
-        {
-            Layout.Move(tab, target.Group, target.Index);
-        }
-        else
-        {
-            _ = Layout.SplitOff(tab, target.Group, target.Side);
-        }
-
-        SelectTab(tab);
-        SyncGroups();
-        RequestStripLayout();
-        RecordTabs();
-    }
-
-    void ITabDragSink.Cancel()
-    {
-        _dropTarget = null;
-        DropHighlightPopup.IsOpen = false;
-        StripDropPopup.IsOpen = false;
-    }
-
-    bool ITabDragSink.OverAnotherStrip(ItemsControl strip, Point screenPoint) =>
-        AllStrips().Any(other => !ReferenceEquals(other.Items, strip) && other.Container.IsVisible && Contains(other.Container, screenPoint));
 
     /// <summary>Draws the landing place over the window: the group, or the half a side drop takes.</summary>
     private void ShowDropHighlight(Rect rect, DropSide side)
@@ -4206,12 +4413,32 @@ public partial class MainWindow : Window, ITabDragSink
             // A notice is not worth failing the start for.
         }
 
-        LastTabsFile recorded = AppSettings.Current.ReopenTabs ? LastTabsFile.Empty : LastTabs.Read();
+        LastWindowsFile recorded = AppSettings.Current.ReopenTabs ? LastWindowsFile.Empty : LastTabs.ReadAll();
         SavedSessionLoadResult loaded = SavedSessionStore.Shared.Read();
-        LastTab[] openable = [.. recorded.Tabs.Where(tab => tab.Session.Length > 0
-            ? loaded.Sessions.Any(session => string.Equals(session.Name, tab.Session, StringComparison.OrdinalIgnoreCase))
-            : tab.Target.Length > 0)];
-        if (openable.Length == 0)
+        List<LastWindow> kept = [];
+        int total = 0;
+        int active = 0;
+        for (int index = 0; index < recorded.Windows.Count; index++)
+        {
+            LastWindow window = recorded.Windows[index];
+            LastTab[] openable = [.. window.Tabs.Tabs.Where(tab => IsOpenable(tab, loaded.Sessions, includeLocal: true))];
+            if (openable.Length == 0)
+            {
+                continue;
+            }
+
+            if (index == recorded.Active)
+            {
+                active = kept.Count;
+            }
+
+            total += openable.Length;
+            // Only the tabs that can open are kept, so the layout's indexes
+            // would point past them: a crashed window's tabs come back as one strip.
+            kept.Add(new LastWindow(new LastTabsFile(openable, null, null), window.Placement));
+        }
+
+        if (total == 0)
         {
             AskNotice(
                 $"the last session ended with an error · report in {report}",
@@ -4222,14 +4449,12 @@ public partial class MainWindow : Window, ITabDragSink
 
         Ask(new Question
         {
-            Text = CrashNotice.Text(report, openable.Length),
-            Action = CrashNotice.ReopenLabel(openable.Length),
+            Text = CrashNotice.Text(report, total),
+            Action = CrashNotice.ReopenLabel(total),
             ShowCancel = false,
             Source = QuestionSource.App,
             More = [new QuestionChoice("Open Folder", () => ExplorerOpener.SelectFile(report))],
-            // Only the tabs that can open are kept, so the layout's indexes
-            // would point past them: a crashed window's tabs come back as one strip.
-            OnYes = () => _reopenAfterCrash = new LastTabsFile(openable, null, null),
+            OnYes = () => _reopenAfterCrash = new LastWindowsFile(kept, active),
         });
     }
 
@@ -4386,39 +4611,67 @@ public partial class MainWindow : Window, ITabDragSink
 
         // Only the first open builds the window and page (about 400 ms of window
         // creation and layout, 2026-12-10); later opens show the hidden pair.
+        // Settings is one dialog for the whole app (PLAN.md 7.2): opening it from
+        // another window moves it there.
         ModalDialog dialog;
         SettingsPage content;
+        bool movedWhileShown = false;
         if (_settingsCache is { } cached && _settingsCachePage is { } cachedPage)
         {
             dialog = cached;
             content = cachedPage;
+            if (!ReferenceEquals(dialog.Owner, this))
+            {
+                bool wasShown = dialog.IsVisible;
+                if (dialog.Owner is MainWindow previous)
+                {
+                    previous._settingsDialog = null;
+                    previous._settingsContent = null;
+                }
+
+                dialog.MoveTo(this);
+                movedWhileShown = wasShown;
+            }
         }
         else
         {
             content = new SettingsPage();
-            content.Saved += (before, after) =>
-            {
-                ShowKeys();
-                foreach (IAppTab tab in Tabs)
-                {
-                    tab.SettingsChanged(before, after);
-                }
-
-                RequestStripLayout();
-            };
+            content.Saved += (before, after) => SettingsChanged(before, after);
             dialog = new ModalDialog(this, content, "settings", "SettingsDialog");
             content.Host = dialog;
             dialog.Width = FormMetrics.Width + SettingsPage.CategoriesWidth + SettingsPage.CategoriesGap;
             content.CloseRequested += dialog.RequestCancel;
-            dialog.Cancelled += () => CloseSettings(dialog);
+            dialog.Cancelled += () => (dialog.Owner as MainWindow)?.CloseSettings(dialog);
             _settingsCache = dialog;
             _settingsCachePage = content;
         }
 
         _settingsDialog = dialog;
         _settingsContent = content;
+        if (movedWhileShown)
+        {
+            // The page keeps its edits; MoveTo brought the shown dialog over.
+            dialog.Activate();
+            return;
+        }
+
         dialog.ShowOver();
         content.Open(page);
+    }
+
+    /// <summary>Settings were saved: every window's keys, tabs and strips take the change (PLAN.md 7.2).</summary>
+    internal static void SettingsChanged(AppSettings before, AppSettings after)
+    {
+        foreach (MainWindow window in AppWindows.All)
+        {
+            window.ShowKeys();
+            foreach (IAppTab tab in window.Tabs)
+            {
+                tab.SettingsChanged(before, after);
+            }
+
+            window.RequestStripLayout();
+        }
     }
 
     /// <summary>Closes Settings without saving; the keyboard goes back to the active terminal.</summary>
@@ -4491,7 +4744,7 @@ public partial class MainWindow : Window, ITabDragSink
     // ----------------------------------------------------------------- update
 
     /// <summary>30 s after the window shows, then every 24 hours while it runs (PLAN.md Updates).</summary>
-    private void StartUpdateTimer()
+    private static void StartUpdateTimer()
     {
         if (_updateTimer is not null)
         {
@@ -4519,7 +4772,7 @@ public partial class MainWindow : Window, ITabDragSink
         _updateTimer.Start();
     }
 
-    private async Task RunUpdateCheckAsync(bool manual = false)
+    private static async Task RunUpdateCheckAsync(bool manual = false)
     {
         if (_updateChecking)
         {
@@ -4542,33 +4795,57 @@ public partial class MainWindow : Window, ITabDragSink
         }
     }
 
-    private void ApplyUpdateResult(UpdateResult result)
+    private static void ApplyUpdateResult(UpdateResult result)
     {
         _updateResult = result;
         switch (result)
         {
             case UpdateResult.Ready ready:
                 _updateReady = ready;
-                UpdatePill.Content = $"update {ready.Tag}";
-                AutomationProperties.SetName(UpdatePill, $"GlitchPipe {ready.Tag} is ready: open the update card");
-                UpdatePill.Visibility = _updateDismissed ? Visibility.Collapsed : Visibility.Visible;
-                RequestStripLayout();
+                foreach (MainWindow window in AppWindows.All)
+                {
+                    window.ShowUpdatePill();
+                }
+
                 break;
             case UpdateResult.NotOffered:
             case UpdateResult.Failed:
                 _updateReady = null;
-                UpdatePill.Visibility = Visibility.Collapsed;
-                RequestStripLayout();
+                foreach (MainWindow window in AppWindows.All)
+                {
+                    window.ShowUpdatePill();
+                }
+
                 break;
         }
 
         SetAboutVersionNote(result, checking: false);
     }
 
-    private void SetAboutVersionNote(UpdateResult? result, bool checking)
+    /// <summary>Shows or hides this window's update pill from the app-wide update state (PLAN.md Updates).</summary>
+    private void ShowUpdatePill()
+    {
+        if (_updateReady is { } ready && !_updateDismissed)
+        {
+            UpdatePill.Content = $"update {ready.Tag}";
+            AutomationProperties.SetName(UpdatePill, $"GlitchPipe {ready.Tag} is ready: open the update card");
+            UpdatePill.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            UpdatePill.Visibility = Visibility.Collapsed;
+        }
+
+        RequestStripLayout();
+    }
+
+    private static void SetAboutVersionNote(UpdateResult? result, bool checking)
     {
         (string text, VersionNoteKind kind, string? detail) = UpdateCheck.VersionNote(result, checking);
-        _aboutContent?.SetVersionNote(text, kind, detail);
+        foreach (MainWindow window in AppWindows.All)
+        {
+            window._aboutContent?.SetVersionNote(text, kind, detail);
+        }
     }
 
     private void UpdatePill_Click(object sender, RoutedEventArgs e) => OpenUpdateCard();
@@ -4676,16 +4953,17 @@ public partial class MainWindow : Window, ITabDragSink
             UpdateRestartButton.IsEnabled = true;
         }
 
-        _closeConfirmed = true;
-        Close();
+        QuitAll(false);
     }
 
     private void UpdateLater_Click(object sender, RoutedEventArgs e)
     {
         _updateDismissed = true;
-        _updateCard?.Close();
-        UpdatePill.Visibility = Visibility.Collapsed;
-        RequestStripLayout();
+        foreach (MainWindow window in AppWindows.All)
+        {
+            window._updateCard?.Close();
+            window.ShowUpdatePill();
+        }
     }
 
     private void UpdateNews_Click(object sender, RoutedEventArgs e)
@@ -4863,6 +5141,7 @@ public partial class MainWindow : Window, ITabDragSink
         SetTabItemKey(menu, "TabMenuReset", keys.Text(KeyCommand.ResetTerminal));
         SetTabItemKey(menu, "TabMenuEditSession", keys.Text(KeyCommand.EditSession));
         SetTabItemKey(menu, "TabMenuSendInput", keys.Text(KeyCommand.InputToAllTabs));
+        SetTabItemKey(menu, "TabMenuNewWindow", keys.Text(KeyCommand.NewWindow));
         SetTabItemKey(menu, "TabMenuSettings", keys.Text(KeyCommand.Settings));
         SetTabItemKey(menu, "TabMenuFullScreen", keys.Text(KeyCommand.FullScreen));
         SetTabItemKey(menu, "TabMenuSendCommand", keys.Text(KeyCommand.SendCommand));
@@ -4911,8 +5190,11 @@ public partial class MainWindow : Window, ITabDragSink
             ShowTabItem(menu, "TabMenuLeaveOut", false);
             ShowTabItem(menu, "TabMenuClose", true);
             ShowTabItem(menu, "TabMenuSeparator3", menuButton && hasTab);
+            ShowTabItem(menu, "TabMenuNewWindow", menuButton);
             ShowTabItem(menu, "TabMenuSettings", menuButton);
             ShowTabItem(menu, "TabMenuAbout", menuButton);
+            ShowTabItem(menu, "TabMenuSeparator4", menuButton);
+            ShowTabItem(menu, "TabMenuExit", menuButton);
             return;
         }
 
@@ -4960,8 +5242,11 @@ public partial class MainWindow : Window, ITabDragSink
         SetTabItemCheck(menu, "TabMenuLeaveOut", view?.LeftOut == true);
         ShowTabItem(menu, "TabMenuClose", tab);
         ShowTabItem(menu, "TabMenuSeparator3", menuButton && hasTab);
+        ShowTabItem(menu, "TabMenuNewWindow", menuButton);
         ShowTabItem(menu, "TabMenuSettings", menuButton);
         ShowTabItem(menu, "TabMenuAbout", menuButton);
+        ShowTabItem(menu, "TabMenuSeparator4", menuButton);
+        ShowTabItem(menu, "TabMenuExit", menuButton);
     }
 
     /// <summary>Shows or hides one item of the shared menu by the AutomationId its XAML carries.</summary>
@@ -5124,10 +5409,14 @@ public partial class MainWindow : Window, ITabDragSink
     /// </summary>
     private async Task OpenFilesAsync(SessionView terminal)
     {
-        if (TabInfos.Select(info => info.View).OfType<FileView>().FirstOrDefault(view => ReferenceEquals(view.Terminal, terminal)) is { } open)
+        foreach (MainWindow window in AppWindows.All)
         {
-            SelectTab(open);
-            return;
+            if (window.TabInfos.Select(info => info.View).OfType<FileView>().FirstOrDefault(view => ReferenceEquals(view.Terminal, terminal)) is { } open)
+            {
+                window.BringForward();
+                window.SelectTab(open);
+                return;
+            }
         }
 
         if (_filesOpening)
@@ -5385,6 +5674,17 @@ public partial class MainWindow : Window, ITabDragSink
             return true;
         }
 
+        if (keys.Matches(KeyCommand.NewWindow, e))
+        {
+            if (!e.IsRepeat)
+            {
+                OpenNewWindow();
+            }
+
+            e.Handled = true;
+            return true;
+        }
+
         if (_active is not null && keys.Matches(KeyCommand.CloseTab, e))
         {
             CloseTab(_active);
@@ -5616,14 +5916,7 @@ public partial class MainWindow : Window, ITabDragSink
 
     private void Window_StateChanged(object? sender, EventArgs e)
     {
-        bool maximized = WindowState == WindowState.Maximized;
-        double border = System.Windows.Shell.WindowChrome.GetWindowChrome(this)?.ResizeBorderThickness.Left ?? 6;
-        Root.Margin = maximized ? new Thickness(border) : new Thickness(0);
-        ResizeGrip.Visibility = maximized ? Visibility.Collapsed : Visibility.Visible;
-        MaximizeGlyph.Data = Geometry.Parse(maximized ? RestoreGlyphData : MaximizeGlyphData);
-        string name = maximized ? "Restore" : "Maximize";
-        AutomationProperties.SetName(MaximizeButton, name);
-        MaximizeButton.ToolTip = name;
+        ApplyStateLook();
         if (WindowState == WindowState.Minimized)
         {
             QuestionPopup.IsOpen = false;
@@ -5633,6 +5926,23 @@ public partial class MainWindow : Window, ITabDragSink
         {
             ShowCurrentQuestion();
         }
+    }
+
+    /// <summary>
+    /// The maximised window's margin (its frame lies past the screen's edges), grip and
+    /// caption button. Also at the window's creation: a window that starts maximised
+    /// raises no StateChanged, and its edges were drawn off screen.
+    /// </summary>
+    private void ApplyStateLook()
+    {
+        bool maximized = WindowState == WindowState.Maximized;
+        double border = System.Windows.Shell.WindowChrome.GetWindowChrome(this)?.ResizeBorderThickness.Left ?? 6;
+        Root.Margin = maximized ? new Thickness(border) : new Thickness(0);
+        ResizeGrip.Visibility = maximized ? Visibility.Collapsed : Visibility.Visible;
+        MaximizeGlyph.Data = Geometry.Parse(maximized ? RestoreGlyphData : MaximizeGlyphData);
+        string name = maximized ? "Restore" : "Maximize";
+        AutomationProperties.SetName(MaximizeButton, name);
+        MaximizeButton.ToolTip = name;
     }
 
     /// <summary>The window's Save and Close: file edits first; one left keeps the window open (T67-7).</summary>
@@ -5685,25 +5995,180 @@ public partial class MainWindow : Window, ITabDragSink
         CloseConfirmed();
     }
 
-    /// <summary>
-    /// Windows is ending the session: close as a confirmed close does, so the
-    /// close question asks nothing and the whole close runs (B-1). No question
-    /// is possible, so unsent edits are left and listed for the next start (T67-7).
-    /// </summary>
-    public void CloseForSessionEnd()
+    private void SaveUnsentEdits() => UnsentEditStore.Add(OpenFileViews().SelectMany(view => view.UnsentEdits));
+
+    private void ExitMenu_Click(object sender, RoutedEventArgs e)
     {
-        UnsentEditStore.Add(OpenFileViews().SelectMany(view => view.UnsentEdits));
-        _closeConfirmed = true;
-        Close();
+        if (AppWindows.All.Count == 1)
+        {
+            Close();
+            return;
+        }
+
+        int connected = AppWindows.All.Sum(window => window.Tabs.OfType<SessionView>().Count(tab => tab.CloseQuestion is not null));
+        int copies = AppWindows.All.Sum(window => window.OpenFileViews().Count(view => view.IsCopying));
+        int edits = AppWindows.All.Sum(window => window.OpenFileViews().Sum(view => view.UnsentEditCount));
+        if (CloseQuestions.ForWindow(connected, copies, edits) is { } question)
+        {
+            Ask(new Question
+            {
+                Text = question.Text,
+                Action = question.Action,
+                OnYes = edits > 0 ? () => _ = ConfirmExitWithSaveAsync() : () => QuitAll(false),
+                Source = QuestionSource.User,
+                More = edits > 0 && AppWindows.All.Any(window => window.OpenFileViews().Any(view => view.OffersCloseWithoutSaving))
+                    ? [new QuestionChoice("Close Without Saving", CloseExitWithoutSaving)]
+                    : [],
+            });
+            return;
+        }
+
+        QuitAll(false);
+    }
+
+    /// <summary>Exit's Save and Close: every window's file edits first; a failure keeps the app (PLAN.md 7.2).</summary>
+    private async Task ConfirmExitWithSaveAsync()
+    {
+        if (_savingForWindow)
+        {
+            return;
+        }
+
+        _savingForWindow = true;
+        try
+        {
+            foreach (MainWindow window in AppWindows.All)
+            {
+                if (!await window.SaveFileEditsAsync())
+                {
+                    return;
+                }
+            }
+
+            QuitAll(false);
+        }
+        catch (Exception ex)
+        {
+            CrashOnDispatcher(ex);
+        }
+        finally
+        {
+            _savingForWindow = false;
+        }
+    }
+
+    private void CloseExitWithoutSaving()
+    {
+        if (_savingForWindow)
+        {
+            return;
+        }
+
+        foreach (MainWindow window in AppWindows.All)
+        {
+            window.SaveUnsentEdits();
+        }
+
+        QuitAll(false);
+    }
+
+    /// <summary>
+    /// Exit, logoff and Restart Now: record and save the app once, then close
+    /// every window without a question (PLAN.md 7.2). Only the first call does it.
+    /// </summary>
+    /// <summary>A terminal tab closed (its × or its window's): its file tabs in every window hear it.</summary>
+    private static void TellFilesTerminalClosed(SessionView terminal)
+    {
+        foreach (FileView files in AppWindows.All
+            .SelectMany(window => window.TabInfos.Select(info => info.View).OfType<FileView>())
+            .Where(item => ReferenceEquals(item.Terminal, terminal))
+            .ToList())
+        {
+            files.TerminalClosed();
+        }
+    }
+
+    internal static void QuitAll(bool sessionEnd)
+    {
+        if (AppWindows.Quitting)
+        {
+            return;
+        }
+
+        AppWindows.Quitting = true;
+        foreach (MainWindow window in AppWindows.All)
+        {
+            // The recorded place is the window's, not full screen's.
+            window.LeaveFullScreen();
+        }
+
+        if (sessionEnd)
+        {
+            foreach (MainWindow window in AppWindows.All)
+            {
+                window.SaveUnsentEdits();
+            }
+        }
+
+        RecordAll(force: true);
+        LastTabs.Flush();
+        JumpListBuilder.FlushPending();
+        if (AppWindows.All.Count > 0)
+        {
+            SaveWindowFile(AppWindows.All[0]);
+        }
+
+        foreach (MainWindow window in AppWindows.All.ToList())
+        {
+            window._closeConfirmed = true;
+            window.Close();
+        }
+    }
+
+    /// <summary>The app's window.json write: the first window's placement and the app-wide flags (PLAN.md 7.2).</summary>
+    private static void SaveWindowFile(MainWindow first)
+    {
+        try
+        {
+            WindowPlacement current = WindowPlacement.Load() ?? WindowPlacement.FromWindow(first);
+            WindowPlacement.Save(WindowPlacement.FromWindow(first) with
+            {
+                CrashNoticed = _crashNoticed,
+                // Another build's window may have shown it meanwhile.
+                RdpClipboardNoticed = _rdpClipboardNoticed || current.RdpClipboardNoticed,
+                ForgetAtStart = current.ForgetAtStart,
+                RdpStripPinned = current.RdpStripPinned,
+                ImportOffered = current.ImportOffered,
+            });
+            if (FocusTracePath is not null)
+            {
+                AppendKeyTrace(FocusTracePath, string.Create(CultureInfo.InvariantCulture, $"{DateTime.Now:O} window-saved {WindowPlacement.FilePath}"));
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // A window position is a convenience; closing must not fail on it.
+            // The key trace says why, for a test that missed the save (nightly 703).
+            if (FocusTracePath is not null)
+            {
+                AppendKeyTrace(FocusTracePath, string.Create(CultureInfo.InvariantCulture, $"{DateTime.Now:O} window-save-failed {ex.GetType().Name}: {ex.Message}"));
+            }
+        }
     }
 
     private void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
         if (_updating)
         {
+            // This window stays: a quit that reached it did not happen, so Exit and × work again.
             e.Cancel = true;
+            AppWindows.Quitting = false;
+            _closeConfirmed = false;
             return;
         }
+
+        bool quitting = AppWindows.Quitting;
+        bool last = AppWindows.All.Count == 1;
 
         CloseDrawer();
         if (_settingsDialog is { } settings)
@@ -5747,53 +6212,56 @@ public partial class MainWindow : Window, ITabDragSink
         }
 
         // The close really happens: the hidden Settings window must not outlive
-        // the main one, or the app would never exit.
-        _settingsCache?.CloseForm();
+        // its owner, or the app would never exit.
+        if (_settingsCache is { } cache && ReferenceEquals(cache.Owner, this))
+        {
+            cache.CloseForm();
+            _settingsCache = null;
+            _settingsCachePage = null;
+        }
         LeaveFullScreen();
         _rdpKeyHook?.Close();
         _rdpKeyHook = null;
-        RecordTabs();
-        LastTabs.Flush();
-        JumpListBuilder.FlushPending();
-        try
+        if (!quitting && last)
         {
-            WindowPlacement current = WindowPlacement.Load() ?? WindowPlacement.FromWindow(this);
-            WindowPlacement.Save(WindowPlacement.FromWindow(this) with
-            {
-                CrashNoticed = _crashNoticed,
-                // Another build's window may have shown it meanwhile.
-                RdpClipboardNoticed = _rdpClipboardNoticed || current.RdpClipboardNoticed,
-                ForgetAtStart = current.ForgetAtStart,
-                RdpStripPinned = current.RdpStripPinned,
-                ImportOffered = current.ImportOffered,
-            });
-            if (FocusTracePath is not null)
-            {
-                AppendKeyTrace(FocusTracePath, string.Create(CultureInfo.InvariantCulture, $"{DateTime.Now:O} window-saved {WindowPlacement.FilePath}"));
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // A window position is a convenience; closing must not fail on it.
-            // The key trace says why, for a test that missed the save (nightly 703).
-            if (FocusTracePath is not null)
-            {
-                AppendKeyTrace(FocusTracePath, string.Create(CultureInfo.InvariantCulture, $"{DateTime.Now:O} window-save-failed {ex.GetType().Name}: {ex.Message}"));
-            }
+            RecordAll(force: true);
+            LastTabs.Flush();
+            JumpListBuilder.FlushPending();
+            SaveWindowFile(this);
         }
 
         foreach (IAppTab tab in Tabs.ToArray())
         {
             tab.DisposeSession();
+            if (tab is SessionView terminal)
+            {
+                TellFilesTerminalClosed(terminal);
+            }
         }
+
+        if (!quitting && !last)
+        {
+            RecordAll(closing: this);
+        }
+
+        AppWindows.Unregister(this, _hwnd);
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        base.OnClosed(e);
+        AppWindows.Unregister(this, _hwnd);
     }
 
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
+        ApplyStateLook();
         if (PresentationSource.FromVisual(this) is HwndSource source)
         {
+            _hwnd = source.Handle;
             source.AddHook(WindowProc);
+            AppWindows.Register(this, source.Handle);
         }
     }
 
