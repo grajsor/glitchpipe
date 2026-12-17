@@ -8257,6 +8257,64 @@ public sealed partial class AcceptanceTests
         await app.EscapeAsync();
     }
 
+    /// <summary>The window's header, the ≡ menu and the Settings dialog in one theme, read at fixed points.</summary>
+    private static async Task AssertLookAsync(AppDriver app, string panel, string btnLine, string line, string what)
+    {
+        int top = (int)Math.Round(4 * app.Scale());  // inside the 40 DIP header, above the 32 DIP pills
+        (int width, _, IReadOnlyList<string> header) = await PixelsAsync(
+            () => AppDriver.WindowPixels(app.MainWindowHandle),
+            shot => shot.Pixels[(top * shot.Width) + (shot.Width / 2)] == panel,
+            $"{what}: the header is painted");
+        Assert.AreEqual(panel, header[(top * width) + (width / 2)], $"{what}: the header is Panel");
+
+        (IntPtr menu, _, _) = await TabMenuAsync(app);
+        (width, _, IReadOnlyList<string> band) = await PixelsAsync(
+            () => AppDriver.WindowPixels(menu),
+            shot => shot.Pixels[shot.Width / 2] == btnLine,
+            $"{what}: the menu is painted");
+        Assert.AreEqual(btnLine, band[width / 2], $"{what}: the menu edge is BtnLine");
+        Assert.AreEqual(panel, band[(2 * width) + (width / 2)], $"{what}: the menu band is Panel");
+        await CloseTabMenuAsync(app, menu);
+
+        await app.OpenSettingsAsync();
+        int caption = (int)Math.Round(10 * app.Scale());  // inside the 36 DIP caption
+        (width, _, IReadOnlyList<string> dialog) = await PixelsAsync(
+            () => app.ElementPixels(app.Get("SettingsDialog")),
+            shot => shot.Pixels[(caption * shot.Width) + (shot.Width / 2)] == panel,
+            $"{what}: the dialog is painted");
+        Assert.AreEqual(line, dialog[width / 2], $"{what}: the dialog's edge is Line");
+        Assert.AreEqual(panel, dialog[(caption * width) + (width / 2)], $"{what}: the dialog's caption is Panel");
+    }
+
+    [TestMethod]
+    public async Task The_light_theme_paints_the_window_menus_and_settings()
+    {
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("a", "sshtest", "key", Out("client_ed25519")));
+        File.WriteAllText(Path.Combine(_directory, "settings.json"), """{ "theme": "light" }""");
+        await using (AppDriver app = await StartAsync())
+        {
+            await AppDriver.WaitAsync(() => app.DrawerSessionRow("a") is not null, Short, "the session row");
+            await AssertLookAsync(app, "#ECEFF3", "#A7B1BF", "#C9D1DC", "light");
+            // [Task 3 adds the Settings switch here]
+        }
+
+        File.WriteAllText(Path.Combine(_directory, "settings.json"), """{ "theme": "windows" }""");
+        File.WriteAllText(Path.Combine(_directory, "windows-theme.txt"), "light");
+        await using (AppDriver app = await StartAsync())
+        {
+            await AppDriver.WaitAsync(() => app.DrawerSessionRow("a") is not null, Short, "the session row");
+            await AssertLookAsync(app, "#ECEFF3", "#A7B1BF", "#C9D1DC", "as Windows, Windows light");
+
+            File.WriteAllText(app.WindowsThemePath, "dark");  // Windows goes dark while the app runs
+            int top = (int)Math.Round(4 * app.Scale());
+            (int width, _, IReadOnlyList<string> header) = await PixelsAsync(
+                () => AppDriver.WindowPixels(app.MainWindowHandle),
+                shot => shot.Pixels[(top * shot.Width) + (shot.Width / 2)] == "#141922",
+                "as Windows follows Windows going dark");
+            Assert.AreEqual("#141922", header[(top * width) + (width / 2)], "the header is dark Panel, with no restart");
+        }
+    }
+
     [TestMethod]
     public async Task Drawer_row_menu_acts()
     {

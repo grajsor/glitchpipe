@@ -148,7 +148,10 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | Find (`Ctrl+Shift+F` or the tab menu) shows a focused field, searches after the debounce, counts and steps matches with Enter/Shift+Enter, closes on Escape with no selection and gives the terminal the keyboard; the menu item opens it | `Find_highlights_steps_and_gives_the_keyboard_back`, `The_tab_menu_selects_all` |
 | Find's keys work from any control in its bar: Tab to `Aa`, Space and Enter press it, Escape closes the bar and gives the terminal the keyboard | `Find_keys_work_from_any_control_in_the_bar` |
 | Reset Screen and Scrollback empties the history, resets the character set and cursor mode, keeps the connection, says `screen reset`, and Up reaches the shell normally | `Reset_screen_and_scrollback_repairs_the_terminal`, `TerminalNativeTests.Ris_and_erase_scrollback_empty_the_history`, `TerminalBridgeTests.A_reset_is_never_inside_a_shown_chunk` |
-| Field and combo edges are `FieldLine` (`#626B7D`, 3.53:1 on `Input`, 3.12:1 on `Panel`) when unfocused and keep the focus colour when focused | `ThemeTests.FieldLine_meets_3_to_1` |
+| Field and combo edges are `FieldLine` (`#626B7D` dark, `#7A8494` light; 3.53:1 on `Input`, 3.12:1 on `Panel` — the grey shade's; light 3.78:1 / 3.28:1) when unfocused and keep the focus colour when focused | `ThemeTests.FieldLine_meets_3_to_1` |
+| Light's text pairs pass AA (4.5:1; 3:1 for field edges and the scroll bar's thumb) | `ThemeTests.Light_text_pairs_pass_AA` |
+| `theme` reads and writes as a word, an unknown one is dark, and resolves against Windows' light/dark | `ThemeTests.Theme_setting_reads_writes_and_resolves` |
+| `theme` `light`, and `as Windows` with Windows light, paint the header, a menu and the Settings dialog in the light palette; `as Windows` follows Windows going dark with no restart | `The_light_theme_paints_the_window_menus_and_settings` |
 | Focus comes back after Yes, Cancel, a notice's action and a drawer answer, without stealing it from a field the action focused | `Focus_returns_after_a_question_or_a_notice` |
 | Copy and Paste in the tab menu use the active terminal's selection and clipboard | `The_tab_menu_selects_all` |
 | Save by typing a name into the form | `A_new_session_goes_to_the_bottom` |

@@ -884,6 +884,7 @@ code can already read or replace those files.
 | `SSH_ACCEPTANCE=1`, `SSH_ACCEPTANCE_EXE` | run the UI tests, against that exe |
 | `SSH_ACCEPTANCE_UIA=1`, `SSH_ACCEPTANCE_UIA_FILE` | count UI Automation queries, `GetText` calls and characters; write the totals to that file at assembly cleanup |
 | `SSH_ACCEPTANCE_TIME=1`, `SSH_ACCEPTANCE_TIME_FILE` | count app starts, waits, terminal waits, connects and posted-input delays; write the totals to that file at assembly cleanup |
+| `SSH_WINDOWS_THEME=<file>` | test seam: a file holding `light`, `dark` or `highContrast`, what the app takes Windows' app mode and high contrast to be; read at start and again whenever it changes (polled every 250 ms); when set, nothing is read from Windows or followed. AppDriver points every app at `windows-theme.txt` in the test folder, `dark` unless the test writes another word |
 | `SSH_NO_STABLE_CACHE=1` | the driver looks up StatusLine, MessageLine and ConnectButton every time instead of reusing an on-screen element (a diagnostic for a suspected stale element) |
 | `SSH_TEST_HOST` | replaces `127.0.0.1` for the fixture, if WSL's localhost forwarding is off; `build.ps1` sets it in remote mode |
 | `SSH_FIXTURE_REMOTE=user@host` | run the fixture in the container over ssh instead of WSL |
