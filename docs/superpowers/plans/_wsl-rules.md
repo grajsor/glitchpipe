@@ -1,6 +1,6 @@
 # The rules every WSL plan carries
 
-Every plan for the WSL box copies the four sections below **word for word**,
+Every plan for the build laptop copies the four sections below **word for word**,
 filling in only the `<…>` parts. The agent there reads only its plan, so a
 rule that isn't in the plan doesn't exist for it. The handoff message is
 last.
@@ -28,11 +28,11 @@ removed.
 
 - **Branch:** `<branch>`, from its tip (this plan's commit or later). Never
   merge, never push `master`.
-- **Machine:** the WSL box, for the whole round. <If real-Windows RDP tests
+- **Machine:** the build laptop, for the whole round, with its own WSL fixture. <If real-Windows RDP tests
   run: `SSH_WINRDP_HOST=RDP_VM_HOST`, `SSH_WINRDP_USER=RDP_VM_USER`,
   `SSH_WINRDP_PASSWORD=RDP_VM_PASSWORD`, `SSH_WINRDP_DOMAIN_USER=RDP_VM_DOMAIN_USER`
   from infra.env.>
-- **The desktop is locked.** Use posted messages, UI Automation and the
+- **Treat the desktop as locked** (the laptop's is logged on, but its tests also run where it is not). Use posted messages, UI Automation and the
   attached-thread key state (`AppDriver.HoldModifiersAsync`/`ChordAsync`)
   only. Never SendInput, keybd_event, or the real key or mouse state.
 - **How to run one test:** `dotnet build ssh.slnx -c Release` (this compiles
