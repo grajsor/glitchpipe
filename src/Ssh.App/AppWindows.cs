@@ -163,6 +163,13 @@ internal static class AppWindows
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool IsIconic(IntPtr hwnd);
 
+    /// <summary>False under a native modal dialog (Save As, Browse), which WPF's IsEnabled does not see.</summary>
+    public static bool IsNativeEnabled(IntPtr hwnd) => IsWindowEnabled(hwnd);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsWindowEnabled(IntPtr hwnd);
+
     [DllImport("user32.dll", EntryPoint = "SetPropW", CharSet = CharSet.Unicode, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetProp(IntPtr hwnd, string name, IntPtr value);

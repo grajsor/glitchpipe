@@ -1005,7 +1005,8 @@ public partial class MainWindow : Window, ITabDragSink
     }
 
     private static bool AnyOpenable(LastWindowsFile recorded, IReadOnlyList<SavedSession> sessions) =>
-        recorded.Windows.Any(window => window.Tabs.Tabs.Any(tab => IsOpenable(tab, sessions, includeLocal: true)));
+        // Local tabs alone open the launcher, as before windows; beside a remote tab they come back too.
+        recorded.Windows.Any(window => window.Tabs.Tabs.Any(tab => IsOpenable(tab, sessions, includeLocal: false)));
 
     /// <summary>
     /// Restores every recorded window (PLAN.md 7.2): window 0 into this one
@@ -2766,13 +2767,7 @@ public partial class MainWindow : Window, ITabDragSink
         }
         else if (view is SessionView terminal)
         {
-            foreach (FileView files in AppWindows.All
-                .SelectMany(window => window.TabInfos.Select(info => info.View).OfType<FileView>())
-                .Where(item => ReferenceEquals(item.Terminal, terminal))
-                .ToList())
-            {
-                files.TerminalClosed();
-            }
+            TellFilesTerminalClosed(terminal);
         }
 
         AfterTabLeft(place, closesEmptyWindow);
@@ -6061,6 +6056,18 @@ public partial class MainWindow : Window, ITabDragSink
     /// Exit, logoff and Restart Now: record and save the app once, then close
     /// every window without a question (PLAN.md 7.2). Only the first call does it.
     /// </summary>
+    /// <summary>A terminal tab closed (its × or its window's): its file tabs in every window hear it.</summary>
+    private static void TellFilesTerminalClosed(SessionView terminal)
+    {
+        foreach (FileView files in AppWindows.All
+            .SelectMany(window => window.TabInfos.Select(info => info.View).OfType<FileView>())
+            .Where(item => ReferenceEquals(item.Terminal, terminal))
+            .ToList())
+        {
+            files.TerminalClosed();
+        }
+    }
+
     internal static void QuitAll(bool sessionEnd)
     {
         if (AppWindows.Quitting)
@@ -6069,6 +6076,12 @@ public partial class MainWindow : Window, ITabDragSink
         }
 
         AppWindows.Quitting = true;
+        foreach (MainWindow window in AppWindows.All)
+        {
+            // The recorded place is the window's, not full screen's.
+            window.LeaveFullScreen();
+        }
+
         if (sessionEnd)
         {
             foreach (MainWindow window in AppWindows.All)
@@ -6127,7 +6140,10 @@ public partial class MainWindow : Window, ITabDragSink
     {
         if (_updating)
         {
+            // This window stays: a quit that reached it did not happen, so Exit and × work again.
             e.Cancel = true;
+            AppWindows.Quitting = false;
+            _closeConfirmed = false;
             return;
         }
 
@@ -6197,6 +6213,10 @@ public partial class MainWindow : Window, ITabDragSink
         foreach (IAppTab tab in Tabs.ToArray())
         {
             tab.DisposeSession();
+            if (tab is SessionView terminal)
+            {
+                TellFilesTerminalClosed(terminal);
+            }
         }
 
         if (!quitting && !last)

@@ -33,7 +33,8 @@ public partial class App : Application, IDisposable
         }
 
         // The window activated last (PLAN.md 7.2), resolved on the UI thread when it runs.
-        Dispatcher.Invoke(() => (AppWindows.Last ?? fallback).Handoff(args));
+        // With no window registered the app is closing: the handoff is dropped.
+        Dispatcher.Invoke(() => AppWindows.Last?.Handoff(args));
     }
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]

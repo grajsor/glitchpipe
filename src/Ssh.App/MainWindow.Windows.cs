@@ -151,7 +151,8 @@ public partial class MainWindow
         from.Tabs.Contains(tab) &&
         !from._closingTabs.Contains(tab) &&
         tab is not SessionView { IsFormShown: true } &&
-        to.IsEnabled;
+        to.IsEnabled &&
+        AppWindows.IsNativeEnabled(to._hwnd);
 
     /// <summary>Whether the tab may leave this window for a new one: the source's half of step 1.</summary>
     private bool CanLeaveTab(IAppTab tab) =>

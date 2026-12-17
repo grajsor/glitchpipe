@@ -429,6 +429,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         if (_viewerOpen)
         {
             DetachViewerWindow();
+            IsVisibleChanged += ViewerVisibleChanged;
             AttachViewerWindow(window);
             ShowOrHideViewerPopup();
         }

@@ -157,6 +157,14 @@ public sealed partial class AcceptanceTests
             await AppDriver.WaitAsync(() => TraceLineCount(TraceText(dragTrace), "files terminal closed") == 1, Short, "the file tab hears its terminal closed, across windows");
             await AppDriver.PauseAsync(1000); // the 500 ms check runs at least once
             Assert.IsFalse(second.Text("StatusLine").StartsWith("connection lost", StringComparison.Ordinal), "the file tab keeps working after its terminal closed");
+            app.BringToFront();
+            await AppDriver.WaitAsync(() => AppDriver.ForegroundWindow() == app.MainWindowHandle, Short, "the first window is in front again");
+            await OpenFilesTabAsync(app);  // b's file tab, beside b
+            await DragPillToAsync(app, app.Pills()[1].Current.Name, TitleBarPoint(secondRect, scale), () => second.PillCount() == 2, "b's file tab onto the second window", dragTrace);
+            app.PostClose();
+            _ = await app.WaitConfirmAsync(step: "closing the first window");
+            app.ConfirmYes();
+            await AppDriver.WaitAsync(() => TraceLineCount(TraceText(dragTrace), "files terminal closed") == 2, Short, "a window's × tells its terminals' file tabs in other windows");
         }
         finally
         {
