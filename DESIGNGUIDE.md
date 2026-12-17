@@ -14,9 +14,9 @@ toolkit.
 
 ## 1. The look
 
-**A dark, dense, monospaced tool: near-black blue-grey surfaces, thin 1 px
-lines, compact rows, one blue accent, and colour used only to say what state
-something is in.**
+**A dense, monospaced tool, dark by default: near-black blue-grey surfaces (or
+their light counterparts), thin 1 px lines, compact rows, one blue accent, and
+colour used only to say what state something is in.**
 
 It should feel quiet, fast and precise — a tool you keep open all day, not a
 marketing page. There are no gradients (a busy line's sweep and the app's own
@@ -29,7 +29,8 @@ else is a thin frame around it.
 1. **The content first.** Chrome (a header, a status line, a side panel)
    never takes space from the main content. Nothing is drawn over a native
    child window (WPF cannot, so anything over it is a popup of its own).
-2. **One accent.** Blue (`Acc`, `#6EA8FE`) means focus, active, running, new,
+2. **One accent.** Blue (`Acc`, `#6EA8FE` dark, `#0A58CA` light) means focus,
+   active, running, new,
    selected or progress; as text it also marks an entry that opens or adds
    something in a list (a folder, `New…`). It is not the default button colour
    and never a fill for a whole surface, except a drop highlight's 20 %
@@ -38,7 +39,8 @@ else is a thin frame around it.
    warning/watch or a question, red means failure/negative. Nothing is coloured
    “for variety”.
 4. **Structure is a 1 px line.** Cards, rows, inputs and headers are defined by
-   borders, not shadows; the active tab by taking the content's fill.
+   borders, not shadows; the active tab by taking the content's fill (in high
+   contrast, a 1 px `Acc` outline: section 2).
 5. **Small type.** 11, 12 and 13 px only. Hierarchy comes from contrast,
    spacing and case — not from 24 px headings. An app names its few
    exceptions in its screens file.
@@ -68,60 +70,66 @@ else is a thin frame around it.
 
 ### Implementation discipline
 
-Keep every colour, font, radius and control template in `Theme.xaml`. Views
+Keep every brush, font, radius and control template in `Theme.xaml`. Views
 carry layout and semantic resource keys only — no hex literals, no per-screen
 fonts, no one-off button styles, and no literal width or left margin where a
-theme class exists. The one exception is a busy line's sweep: its gradient stops
-are `Acc` at several opacities around a lighter core, written in the view, and
-they move with `Acc`. If a screen needs a new colour, add a named token, document
-it here, and use it everywhere. That is what keeps the screens looking like one
-application instead of many.
+theme class exists. The colours' values live in `Palette.cs`, one table per
+theme, and `Theme.xaml`'s brushes and gradient stops bind to it; views use the
+keys. The busy line's sweep is `Theme.xaml`'s `BusySweep`, its stops bound to
+`AccFade`, `AccHalf`, `Acc` and `AccCore`. If a screen needs a new colour, add a
+named token, document it here, and use it everywhere. That is what keeps the
+screens looking like one application instead of many.
 
 ---
 
 ## 2. Colour
 
-Every brush an app paints, its hex, and its role. All of them are
-`Theme.xaml` resources; no view carries a hex of its own but the busy line's
-sweep (section 1). (A native content
+Every brush an app paints, its value, and its role. All of them are
+`Theme.xaml` resources; no view carries a hex of its own. (A native content
 surface with its own palette, such as a terminal, is the exception; its
 colours never leave that surface.)
 
 ### Core
 
-| Token | Hex | Role |
-|---|---|---|
-| `Bg` | `#0F131A` | the window behind everything, a modal dialog's background, the active tab's fill, a section card |
-| `Panel` | `#141922` | raised surfaces: headers, cards, side panels, sheets, menus, popups, tooltips, a dialog's frame |
-| `Line` | `#262D3A` | every 1 px border and divider: a header's edge, cards, rows, a panel's edge, a table header |
-| `Fg` | `#D7DBE3` | body text, field text, sentences, table rows |
-| `Dim` | `#8A93A3` | labels, notes, hints, status text, table headers, inactive tabs, metadata |
-| `Bright` | `#FFFFFF` | form and dialog titles, a brand, an active tab's text, button text, the check mark |
-| `Acc` | `#6EA8FE` | focus borders, the border of the pane in use, a checked checkbox, the selection brush, a busy line, an activity mark, the drop marks, a folder's name in a file list, a list's `New…` entry |
-| `Input` | `#0F1115` | text, password and combo fields; the checkbox well; a drop bar |
-| `BtnBg` | `#2A3140` | a button's fill, a hovered caption button, a highlighted menu or combo item, a brand button while its panel is open |
-| `BtnHover` | `#323A4C` | a hovered button or tab close, a tree toggle under the pointer |
-| `BtnDown` | `#242A37` | a pressed button or tab close, a checked bar toggle |
-| `BtnLine` | `#3B4457` | button borders, popup and tooltip borders, a drag ghost, a drop bar |
-| `FieldLine` | `#626B7D` | an unfocused input, combo or checkbox border |
-| `RowHover` | `#1E2229` | a hovered table, list or tree row, a hovered tab, a brand under the pointer |
-| `RowSel` | `#263043` | a selected row or combo item, a drag ghost, a drop target |
-| `Bar` | `#202836` | a group header's fill in a list or tree, a section card's head |
-| `Thumb` | `#3A414E` | a scrollbar thumb |
-| `ThumbHover` | `#4D5667` | a hovered or dragged scrollbar thumb |
+| Token | Dark | Light | Role |
+|---|---|---|---|
+| `Bg` | `#0F131A` | `#F7F8FA` | the window behind everything, a modal dialog's background, the active tab's fill, a section card |
+| `Panel` | `#141922` | `#ECEFF3` | raised surfaces: headers, cards, side panels, sheets, menus, popups, tooltips, a dialog's frame |
+| `Line` | `#262D3A` | `#C9D1DC` | every 1 px border and divider: a header's edge, cards, rows, a panel's edge, a table header |
+| `Fg` | `#D7DBE3` | `#1F2430` | body text, field text, sentences, table rows |
+| `Dim` | `#8A93A3` | `#525B6A` | labels, notes, hints, status text, table headers, inactive tabs, metadata |
+| `Bright` | `#FFFFFF` | `#0B0E14` | form and dialog titles, a brand, an active tab's text, button text |
+| `Acc` | `#6EA8FE` | `#0A58CA` | focus borders, the border of the pane in use, a checked checkbox, the selection brush, a busy line, an activity mark, the drop marks, a folder's name in a file list, a list's `New…` entry |
+| `AccCore` | `#CFE2FF` | `#0A58CA` | the busy line's bright middle |
+| `OnFill` | `#FFFFFF` | `#FFFFFF` | a glyph on a strong fill: the checkbox's check, the close caption's × under the pointer |
+| `Input` | `#0F1115` | `#FFFFFF` | text, password and combo fields; the checkbox well; a drop bar |
+| `BtnBg` | `#2A3140` | `#E1E6ED` | a button's fill, a hovered caption button, a brand button while its panel is open |
+| `BtnHover` | `#323A4C` | `#D5DCE5` | a hovered button or tab close, a tree toggle under the pointer |
+| `BtnDown` | `#242A37` | `#C8D0DB` | a pressed button or tab close, a checked bar toggle |
+| `BtnLine` | `#3B4457` | `#A7B1BF` | button borders, popup and tooltip borders, a drag ghost, a drop bar |
+| `FieldLine` | `#626B7D` | `#7A8494` | an unfocused input, combo or checkbox border |
+| `RowHover` | `#1E2229` | `#E5E9EF` | a hovered table, list or tree row, a hovered tab, a brand under the pointer |
+| `RowSel` | `#263043` | `#D3E2F7` | a selected row or combo item, a drag ghost, a drop target |
+| `HotBg` | `#2A3140` | `#E1E6ED` | a highlighted menu, combo or key-list item |
+| `SelFg` | `#D7DBE3` | `#1F2430` | text on a `RowSel` or `HotBg` fill |
+| `TextSel` | `#264F78` | `#B9D3F5` | the file viewer's selection |
+| `Bar` | `#202836` | `#E1E6ED` | a group header's fill in a list or tree, a section card's head |
+| `Thumb` | `#3A414E` | `#7F8796` | a scrollbar thumb |
+| `ThumbHover` | `#4D5667` | `#626B7A` | a hovered or dragged scrollbar thumb |
 
-`Bg`, `Panel`, `Line` and `Bar` come in three shades the user picks; the table shows the default. Every other token is the same in all three.
+`Bg`, `Panel`, `Line` and `Bar` come in three dark shades the user picks; light
+has one. Every other token is the same in all three dark shades.
 
 ### Semantic
 
-| Token | Hex | Role |
-|---|---|---|
-| `Ok` | `#4CC38A` | success text, a quiet-state mark |
-| `Warn` | `#E3B341` | warnings, questions, the border of the tab a question is about, a target that refused |
-| `Bad` | `#EF6B73` | errors, a failed state, a refused value |
-| `Violet` | `#B58CFF` | a colour the user picks to mark an item, beside `Bad`, `Warn`, `Ok` and `Acc`; never a state |
-| `CloseHover` | `#C42B1C` | the close caption button under the pointer |
-| `CloseDown` | `#9F2318` | the close caption button pressed |
+| Token | Dark | Light | Role |
+|---|---|---|---|
+| `Ok` | `#4CC38A` | `#16733A` | success text, a quiet-state mark |
+| `Warn` | `#E3B341` | `#8A5D00` | warnings, questions, the border of the tab a question is about, a target that refused |
+| `Bad` | `#EF6B73` | `#C9252D` | errors, a failed state, a refused value |
+| `Violet` | `#B58CFF` | `#7C4DD6` | a colour the user picks to mark an item, beside `Bad`, `Warn`, `Ok` and `Acc`; never a state |
+| `CloseHover` | `#C42B1C` | `#C42B1C` | the close caption button under the pointer |
+| `CloseDown` | `#9F2318` | `#9F2318` | the close caption button pressed |
 
 A token the theme defines but no screen paints is not part of this guide: a
 token enters it when a screen uses it. Where each token is painted in this app
@@ -140,32 +148,81 @@ is SCREENS.md 2.
   platform's close-button convention.
 - **No fills for messages.** An error or warning is coloured text on the normal
   surface, not a red or amber block.
-- **Dark only.** There is no light theme, and no token changes with the system
-  theme.
+- **Three themes.** Dark is the default (three shades the user picks), light
+  its counterpart, and Windows' high contrast wins while it is on.
 
 ### Contrast
 
-WCAG ratios, computed from the palette (not estimated), for the default shade:
+WCAG ratios, computed from the palette (not estimated), for the default dark
+shade and for light:
 
-| Pair | Ratio |
-|---|---|
-| `Fg` on `Bg` | 13.41:1 |
-| `Fg` on `Panel` | 12.70:1 |
-| `Fg` on `Input` | 13.62:1 |
-| `Dim` on `Bg` | 6.01:1 |
-| `Dim` on `Panel` | 5.69:1 |
-| `Acc` on `Bg` | 7.71:1 |
-| `Ok` on `Bg` | 8.40:1 |
-| `Warn` on `Bg` | 9.56:1 |
-| `Bad` on `Bg` | 6.22:1 |
-| `Bright` on `BtnBg` | 13.03:1 |
-| `Fg` on `RowSel` | 9.54:1 |
-| `Dim` on `RowSel` | 4.28:1 |
+| Pair | Dark | Light |
+|---|---|---|
+| `Fg` on `Bg` | 13.41:1 | 14.60:1 |
+| `Fg` on `Panel` | 12.70:1 | 13.45:1 |
+| `Fg` on `Input` | 13.62:1 | 15.52:1 |
+| `Dim` on `Bg` | 6.01:1 | 6.45:1 |
+| `Dim` on `Panel` | 5.69:1 | 5.94:1 |
+| `Acc` on `Bg` | 7.71:1 | 6.06:1 |
+| `Ok` on `Bg` | 8.40:1 | 5.57:1 |
+| `Warn` on `Bg` | 9.56:1 | 5.42:1 |
+| `Bad` on `Bg` | 6.22:1 | 5.22:1 |
+| `Bright` on `BtnBg` | 13.03:1 | 15.40:1 |
+| `Fg` on `RowSel` | 9.54:1 | 11.82:1 |
+| `Dim` on `RowSel` | 4.28:1 | 5.22:1 |
+| `Acc` on `RowSel` (the update pill, `New key…`) | 5.48:1 | 4.90:1 |
+| `Acc` on `HotBg` (`New key…` highlighted) | 5.39:1 | 5.13:1 |
+| `Fg` on `TextSel` | 6.12:1 | 10.12:1 |
+| `OnFill` on `Acc` (the check) | 2.42:1 | 6.44:1 |
+| `OnFill` on `CloseHover` | 5.66:1 | 5.66:1 |
+| `FieldLine` on `Input` | 3.53:1 | 3.78:1 |
+| `FieldLine` on `Panel` | 3.29:1 | 3.28:1 |
+| `Thumb` on `Bg` | 1.81:1 | 3.40:1 |
+
+Light also: `Ok` 5.13, `Warn` 4.99, `Bad` 4.81, `Violet` 4.68 on `Panel`;
+`Violet` 5.08 on `Bg`; `Thumb` 3.13 on `Panel`. Below AA in light: `Warn`,
+`Bad`, `Violet` on `RowSel` (4.39, 4.22, 4.11) — no state text is drawn on a
+selected row, and the session colour stripes are non-text (3:1 needed).
+Non-text below 3:1 in both themes: `Line` and `BtnLine` (structure lines, quiet
+by design: light 1.45 and 1.88, dark 1.35 and 1.80), dark's `Thumb` (1.81,
+unchanged) and dark's check (2.42, unchanged); light's `Thumb` meets 3:1.
 
 Every body pair passes AA in all three shades; the lowest on `Bg` or `Panel` is
 `Dim` on the lightest shade's `Panel`, 5.39:1. The one that does not pass is
 `Dim` on a selected row (4.28:1); a selected row's labels are still readable, and no body copy uses it.
 Re-check any new pair before shipping.
+
+### High contrast
+
+While Windows' high contrast is on, it wins over `theme`: every token takes one
+of Windows' five system colours (`GetSysColor`):
+
+| Token | System colour |
+|---|---|
+| `Bg`, `Panel`, `Bar`, `Input`, `BtnBg`, `BtnHover`, `BtnDown`, `RowHover`, `OnFill` | Window |
+| `Line`, `Fg`, `Dim`, `Bright`, `BtnLine`, `FieldLine`, `Thumb`, `Ok`, `Warn`, `Bad`, `Violet` | WindowText |
+| `Acc`, `AccCore`, `ThumbHover`, `CloseHover`, `CloseDown` | HotTrack |
+| `RowSel`, `HotBg`, `TextSel` | Highlight |
+| `SelFg` | HighlightText |
+
+`AccFade` and `AccHalf` are derived from `Acc`, so they are HotTrack as well.
+
+**What is off:** the `windowColours` shades (high contrast ignores them), every
+hover fill (`BtnHover` and `RowHover` are Window, so nothing changes under the
+pointer; keyboard focus (`Acc`) and selection (Highlight) still show), the
+colour marks' hues (a session's stripe draws in WindowText, a blue one in
+HotTrack; the colour name is still in the editor), and the active pill's fill
+cue (`Bg` and `Panel` are both Window; the active pill gets a 1 px `Acc`
+outline on its three sides instead).
+
+**Text on a Highlight fill:** WindowText or HotTrack on Highlight is unreadable
+in Windows' contrast themes (Aquatic 1.46:1 and 1.03:1, Desert 1.44:1 and
+1.05:1; HighlightText on Highlight 7.89 and 7.27), so every text or glyph
+drawn on a `RowSel`, `HotBg` or `TextSel` fill takes `SelFg` in high contrast.
+Dark and light keep their colours exactly.
+
+**Known:** the launch card's `▶` (`Acc`, decoration beside its text) on a
+focused or pressed part may not read.
 
 ---
 
@@ -559,9 +616,12 @@ in the app, never in a system dialog, with Cancel the default.
 
 ### Accessibility
 
-- **Contrast:** every body pair on `Bg` and `Panel` passes AA (section 2); the
-  one below is `Dim` on `RowSel` at 4.28:1, a selected row's labels only.
+- **Contrast:** every body pair on `Bg` and `Panel` passes AA in dark and light
+  (section 2); the one below is `Dim` on `RowSel` at 4.28:1 in dark, 5.22:1 in
+  light, a selected row's labels only.
   Re-check a new pair before shipping.
+- **High contrast:** Windows' high contrast replaces every token with a system
+  colour (section 2) and is followed live.
 - **Focus:** every keyboard-focusable control has a visible 1 px `Acc` focus
   border. Do not remove it; do not rely on hover alone. An app names any
   exception, with its reason, in its screens file. The main content is

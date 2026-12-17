@@ -339,6 +339,7 @@
                                                 </Trigger>
                                                 <Trigger Property="IsSelected" Value="True">
                                                     <Setter TargetName="Row" Property="Background" Value="{StaticResource RowSel}" />
+                                                    <Setter TargetName="Row" Property="TextElement.Foreground" Value="{StaticResource SelFg}" />
                                                 </Trigger>
                                                 <Trigger Property="IsKeyboardFocused" Value="True">
                                                     <Setter TargetName="Row" Property="BorderBrush" Value="{StaticResource Acc}" />
@@ -456,6 +457,7 @@
                                             </Trigger>
                                             <Trigger Property="IsSelected" Value="True">
                                                 <Setter TargetName="Row" Property="Background" Value="{StaticResource RowSel}" />
+                                                <Setter TargetName="Row" Property="TextElement.Foreground" Value="{StaticResource SelFg}" />
                                             </Trigger>
                                             <Trigger Property="IsKeyboardFocused" Value="True">
                                                 <Setter TargetName="Row" Property="BorderBrush" Value="{StaticResource Acc}" />

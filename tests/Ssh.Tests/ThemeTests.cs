@@ -1,10 +1,14 @@
 using System.IO;
 using System.Runtime.ExceptionServices;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Markup;
+using System.Xml.Linq;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Ssh.App;
+using Color = System.Windows.Media.Color;
 
 namespace Ssh.Tests;
 
@@ -14,35 +18,23 @@ public sealed class ThemeTests
     [TestMethod]
     public void FieldLine_meets_3_to_1()
     {
-        string path = Path.Combine(FixtureHost.RepoRoot, "src", "Ssh.App", "Theme.xaml");
-        System.Xml.Linq.XDocument theme = System.Xml.Linq.XDocument.Load(path);
-        string Color(string key) => theme.Descendants()
-            .First(element => element.Attributes().Any(attribute =>
-                attribute.Name.LocalName == "Key" && attribute.Value == key))
-            .Attributes().First(attribute => attribute.Name.LocalName == "Color").Value;
-
-        double field = Luminance(Color("FieldLine"));
-        Assert.IsTrue(Contrast(field, Luminance(Color("Input"))) >= 3.0, "FieldLine on Input");
-
-        // Panel is bound to the window colours palette (PLAN.md 5), so it has no
-        // hex in the file: every shade is checked.
-        foreach (Ssh.App.WindowColours colours in Enum.GetValues<Ssh.App.WindowColours>())
+        foreach (WindowColours colours in Enum.GetValues<WindowColours>())
         {
-            string panel = $"#{Ssh.App.Palette.Of(colours).Panel:X6}";
-            Assert.IsTrue(Contrast(field, Luminance(panel)) >= 3.0, $"FieldLine on Panel, {colours}");
+            IReadOnlyDictionary<string, Color> dark = Palette.Colours(ThemeKind.Dark, colours);
+            Assert.IsTrue(Contrast(Luminance(dark["FieldLine"]), Luminance(dark["Input"])) >= 3.0, $"FieldLine on Input, {colours}");
+            Assert.IsTrue(Contrast(Luminance(dark["FieldLine"]), Luminance(dark["Panel"])) >= 3.0, $"FieldLine on Panel, {colours}");
         }
     }
 
-    private static double Luminance(string hex)
+    private static double Luminance(Color colour)
     {
-        double Channel(int offset)
+        double Channel(byte channel)
         {
-            double value = int.Parse(hex.AsSpan(offset, 2), System.Globalization.NumberStyles.HexNumber,
-                System.Globalization.CultureInfo.InvariantCulture) / 255.0;
+            double value = channel / 255.0;
             return value <= 0.03928 ? value / 12.92 : Math.Pow((value + 0.055) / 1.055, 2.4);
         }
 
-        return (0.2126 * Channel(1)) + (0.7152 * Channel(3)) + (0.0722 * Channel(5));
+        return (0.2126 * Channel(colour.R)) + (0.7152 * Channel(colour.G)) + (0.0722 * Channel(colour.B));
     }
 
     private static double Contrast(double a, double b) =>
@@ -61,9 +53,40 @@ public sealed class ThemeTests
         menu.Measure(new Size(300, 300));
         menu.Arrange(new Rect(0, 0, 300, 300));
         menu.UpdateLayout();
-        Assert.AreEqual(Ssh.App.Palette.Current.Line, (separator.Background as System.Windows.Media.SolidColorBrush)?.Color, "a menu's separator is Line");
+        Assert.AreEqual(Ssh.App.Palette.Current["Line"], (separator.Background as System.Windows.Media.SolidColorBrush)?.Color, "a menu's separator is Line");
         Assert.AreEqual(new Thickness(0, 4, 0, 4), separator.Margin, "a menu's separator spans the menu");
     });
+
+    /// <summary>Every brush and gradient stop in Theme.xaml takes its colour from the palette, and every theme has every key it binds.</summary>
+    [TestMethod]
+    public void Every_colour_comes_from_the_palette()
+    {
+        string text = File.ReadAllText(Path.Combine(FixtureHost.RepoRoot, "src", "Ssh.App", "Theme.xaml"));
+        Assert.IsFalse(Regex.IsMatch(text, "#[0-9A-Fa-f]{6}"), "Theme.xaml has no colour literal");
+        XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
+        var theme = XDocument.Parse(text);
+        var bound = new HashSet<string>(StringComparer.Ordinal);
+        foreach (XElement element in theme.Descendants().Where(e => e.Attribute("Color") is not null))
+        {
+            Match match = Regex.Match((string)element.Attribute("Color")!, @"^\{Binding \[(\w+)\], Source=\{x:Static local:Palette\.Current\}\}$");
+            Assert.IsTrue(match.Success, $"{element.Name.LocalName} {(string?)element.Attribute(x + "Key")}'s colour is bound to the palette");
+            if (element.Name.LocalName == "SolidColorBrush")
+            {
+                Assert.AreEqual((string)element.Attribute(x + "Key")!, match.Groups[1].Value, "a brush binds to its own token");
+            }
+
+            _ = bound.Add(match.Groups[1].Value);
+        }
+
+        foreach (ThemeKind kind in Enum.GetValues<ThemeKind>())
+        {
+            foreach (WindowColours shade in Enum.GetValues<WindowColours>())
+            {
+                IReadOnlyDictionary<string, Color> colours = Palette.Colours(kind, shade);
+                Assert.AreEqual(string.Empty, string.Join(' ', bound.Where(key => !colours.ContainsKey(key)).Order(StringComparer.Ordinal)), $"keys with no {kind} {shade} value");
+            }
+        }
+    }
 
     private static readonly string[] Choices = ["in the tab group", "under the +"];
 

@@ -793,12 +793,12 @@ public sealed record AppSettings
         }
     }
 
-    /// <summary>Puts <see cref="WindowColours"/> into the palette the theme's brushes bind to. UI thread only.</summary>
-    public void ApplyWindowColours()
+    /// <summary>Puts the theme and shade into the palette the theme's brushes bind to. UI thread only.</summary>
+    public void ApplyTheme()
     {
         if (Application.Current is not null)
         {
-            Palette.Current.Apply(WindowColours);
+            Palette.Current.Apply(ThemeKind.Dark, WindowColours);
         }
     }
 }

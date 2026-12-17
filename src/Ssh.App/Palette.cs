@@ -5,6 +5,12 @@ using System.Windows.Media;
 
 namespace Ssh.App;
 
+/// <summary>The app's own interface theme (PLAN.md 5, <c>theme</c>).</summary>
+public enum ThemeKind
+{
+    Dark,
+}
+
 /// <summary>The app's own background shades (PLAN.md 5, <c>windowColours</c>).</summary>
 public enum WindowColours
 {
@@ -14,23 +20,53 @@ public enum WindowColours
 }
 
 /// <summary>
-/// The colours Theme.xaml's <c>Bg</c>, <c>Panel</c>, <c>Line</c> and <c>Bar</c>
-/// brushes bind to. A brush with a bound colour is never frozen, so a change
-/// here repaints every user of it at once. UI thread only.
+/// The interface colours, one table per theme: the dark table's 25 non-shade
+/// tokens plus the four shade surfaces, the light table, and Windows' high
+/// contrast (DESIGNGUIDE 2). Every brush in Theme.xaml binds its colour to an
+/// indexer of <see cref="Current"/>: a brush with a bound colour is never
+/// frozen, so one <see cref="Apply"/> repaints every user of every token at
+/// once. UI thread only.
 /// </summary>
 public sealed class Palette : INotifyPropertyChanged
 {
-    private Palette() => Set(WindowColours.BlueGrey);
+    /// <summary>The dark theme's 25 non-shade tokens; <see cref="Of"/> supplies Bg, Panel, Line and Bar.</summary>
+    private static readonly Dictionary<string, int> DarkTokens = new(StringComparer.Ordinal)
+    {
+        ["Fg"] = 0xD7DBE3,
+        ["Dim"] = 0x8A93A3,
+        ["Bright"] = 0xFFFFFF,
+        ["Acc"] = 0x6EA8FE,
+        ["AccCore"] = 0xCFE2FF,
+        ["OnFill"] = 0xFFFFFF,
+        ["Input"] = 0x0F1115,
+        ["BtnBg"] = 0x2A3140,
+        ["BtnHover"] = 0x323A4C,
+        ["BtnDown"] = 0x242A37,
+        ["BtnLine"] = 0x3B4457,
+        ["FieldLine"] = 0x626B7D,
+        ["RowHover"] = 0x1E2229,
+        ["RowSel"] = 0x263043,
+        ["HotBg"] = 0x2A3140,
+        ["SelFg"] = 0xD7DBE3,
+        ["TextSel"] = 0x264F78,
+        ["Thumb"] = 0x3A414E,
+        ["ThumbHover"] = 0x4D5667,
+        ["Ok"] = 0x4CC38A,
+        ["Warn"] = 0xE3B341,
+        ["Bad"] = 0xEF6B73,
+        ["Violet"] = 0xB58CFF,
+        ["CloseHover"] = 0xC42B1C,
+        ["CloseDown"] = 0x9F2318,
+    };
+
+    private IReadOnlyDictionary<string, Color> _current;
+
+    private Palette() => _current = Colours(ThemeKind.Dark, WindowColours.BlueGrey);
 
     public static Palette Current { get; } = new();
 
-    public Color Bg { get; private set; }
-
-    public Color Panel { get; private set; }
-
-    public Color Line { get; private set; }
-
-    public Color Bar { get; private set; }
+    /// <summary>The current table's colour for one token; an unknown key throws <see cref="KeyNotFoundException"/> (a binding leaves the brush transparent).</summary>
+    public Color this[string token] => _current[token];
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -48,20 +84,49 @@ public sealed class Palette : INotifyPropertyChanged
         _ => "blue-grey",
     };
 
-    /// <summary>Switches the shade; every bound brush follows.</summary>
-    public void Apply(WindowColours colours)
+    /// <summary>
+    /// Every token of one theme: the dark shade's four surfaces, the theme's
+    /// own tokens, and AccFade and AccHalf derived from its Acc; every kind
+    /// returns the same key set.
+    /// </summary>
+    public static IReadOnlyDictionary<string, Color> Colours(ThemeKind kind, WindowColours shade)
     {
-        Set(colours);
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(string.Empty)); // empty: every property
+        var table = new Dictionary<string, Color>(StringComparer.Ordinal);
+        if (kind == ThemeKind.Dark)
+        {
+            (int bg, int panel, int line, int bar) = Of(shade);
+            table["Bg"] = Rgb(bg);
+            table["Panel"] = Rgb(panel);
+            table["Line"] = Rgb(line);
+            table["Bar"] = Rgb(bar);
+            foreach ((string key, int value) in DarkTokens)
+            {
+                table[key] = Rgb(value);
+            }
+        }
+        else
+        {
+            throw new ArgumentOutOfRangeException(nameof(kind), kind, "no colour table for this theme");
+        }
+
+        Color acc = table["Acc"];
+        table["AccFade"] = Color.FromArgb(0x00, acc.R, acc.G, acc.B);
+        table["AccHalf"] = Color.FromArgb(0x66, acc.R, acc.G, acc.B);
+        return table;
     }
 
-    private void Set(WindowColours colours)
+    /// <summary>Switches the theme and shade; every bound brush follows, and a change that alters no colour raises nothing.</summary>
+    public void Apply(ThemeKind kind, WindowColours shade)
     {
-        (int bg, int panel, int line, int bar) = Of(colours);
-        Bg = Rgb(bg);
-        Panel = Rgb(panel);
-        Line = Rgb(line);
-        Bar = Rgb(bar);
+        IReadOnlyDictionary<string, Color> next = Colours(kind, shade);
+        if (_current.Count == next.Count &&
+            _current.All(pair => next.TryGetValue(pair.Key, out Color colour) && colour == pair.Value))
+        {
+            return;
+        }
+
+        _current = next;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(string.Empty)); // empty: every property and indexer
     }
 
     private static Color Rgb(int rgb) => Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);

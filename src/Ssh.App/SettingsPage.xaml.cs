@@ -833,7 +833,7 @@ public partial class SettingsPage : UserControl
 
         if (before.WindowColours != settings.WindowColours)
         {
-            settings.ApplyWindowColours();
+            settings.ApplyTheme();
         }
 
         Saved?.Invoke(before, settings);
