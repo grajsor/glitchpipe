@@ -44,8 +44,13 @@ if ((${#missing[@]})); then
 fi
 [[ -x $SSHD ]] || die "$SSHD not found after install"
 
-# The fixture never needed port 22 off; a container's own sshd is how the
-# build machine reaches it.
+# A packaged sshd this run installed goes off: it starts on 22 (ssh.socket),
+# Windows' own port under mirrored networking, and the fixture runs its own.
+# One already there stays: a container's own sshd is how the build machine
+# reaches it.
+if [[ " ${missing[*]} " == *" openssh-server "* ]]; then
+  sudo systemctl disable --now ssh.socket ssh.service 2>/dev/null || true
+fi
 # Nor the packaged KDC: the fixture runs its own realm (section 4).
 sudo systemctl disable --now krb5-kdc.service krb5-admin-server.service 2>/dev/null || true
 # xrdp has its own packaged services; the fixture runs the daemons itself.
