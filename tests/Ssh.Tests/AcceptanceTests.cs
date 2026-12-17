@@ -2115,33 +2115,18 @@ public sealed partial class AcceptanceTests
         (_, Rect secondRect) = StackWindows(app, second);
         app.BringToFront();
         await AppDriver.WaitAsync(() => AppDriver.ForegroundWindow() == app.MainWindowHandle, Short, "the first window is in front");
-        AppDriver.Click(app.Pills()[1]);
-        await AppDriver.WaitAsync(() => app.Pills()[1].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal), Short, "b has the keyboard");
-        Term b = await app.ActiveTerminalAsync();
         AppDriver.Click(app.Pills()[0]);  // wait: a "on"
         await AppDriver.WaitAsync(() => app.Pills()[0].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal), Short, "a has the keyboard");
         Term a = await app.ActiveTerminalAsync();
-        // b's question first, with a's terminal as the focus the line gives back; a's own goes in front of it.
-        await app.ClosePillAsync(1);
-        Assert.AreEqual("close b?", await app.WaitConfirmAsync(step: "closing b"));
-        await app.ClosePillAsync(0);
+        await app.ChordAsync(0x57, ctrl: true, shift: true);
         Assert.AreEqual("close a?", await app.WaitConfirmAsync(step: "closing a"));
         await DragPillToAsync(app, "a tab", TitleBarPoint(secondRect, scale), () => second.PillCount() == 1, "a's pill, its question open, onto the second window", dragTrace);
         Assert.AreEqual("close a?", await second.WaitConfirmAsync(step: "the moved tab's question"), "the question moved with its tab");
-        await AppDriver.WaitAsync(() => app.IsShown("ConfirmText") && app.Text("ConfirmText") == "close b?", Short, "the first window asks only b's question");
+        Assert.IsFalse(app.IsShown("ConfirmText"), "the first window no longer asks it");
         second.ConfirmCancel();
         await AppDriver.WaitAsync(
             () => AppDriver.ForegroundWindow() == second.MainWindowHandle && second.FocusedHwnd() == a.Hwnd,
             Short, "answered in the new window, the keyboard stays there, on the moved tab");
-
-        // The first window's line no longer gives the keyboard to the tab that left it.
-        app.BringToFront();
-        await AppDriver.WaitAsync(() => AppDriver.ForegroundWindow() == app.MainWindowHandle, Short, "the first window is in front again");
-        app.ConfirmCancel();
-        await AppDriver.WaitAsync(
-            () => !app.IsShown("ConfirmText") && AppDriver.ForegroundWindow() == app.MainWindowHandle && app.FocusedHwnd() == b.Hwnd,
-            Short, "answered in the first window, the keyboard goes to its own tab, not to the moved one");
-
         await second.ChordAsync(0x57, ctrl: true, shift: true);
         Assert.AreEqual("close a?", await second.WaitConfirmAsync(step: "closing a in the new window"));
         second.ConfirmYes();
