@@ -745,6 +745,65 @@ public sealed partial class LiveTests
     }
 
     /// <summary>
+    /// A small download takes its start from the listing: an open and one stat.
+    /// A listing the file no longer matches costs one more copy with the server's
+    /// size at the start, never a failure (PLAN.md 7.1, 2026-12-17).
+    /// </summary>
+    [TestMethod]
+    public async Task A_small_download_takes_its_start_from_the_listing()
+    {
+        RequireFixture();
+        string remote = $"/tmp/shh-files-{Guid.NewGuid():N}";
+        RemoteRun($"mkdir -p '{remote}' && printf one > '{remote}/small.txt'");
+        string target = Path.Combine(_directory, "target");
+        Directory.CreateDirectory(target);
+        try
+        {
+            (Session session, _) = await OpenShellAsync(ModernPort, KeyAuth("client_ed25519"));
+            await using (session)
+            {
+                RemoteFiles files = session.OpenFiles(out string? refusal) ?? throw new AssertFailedException(refusal ?? "no files");
+                await using (files)
+                {
+                    var queue = new CopyQueue(new LocalFiles(), files);
+
+                    // the lines inside, in order:
+                    FileEntry listed = (await files.ListAsync(remote)).Single(entry => entry.Name == "small.txt");
+
+                    // A part here (one that cannot continue) takes today's stat first.
+                    File.WriteAllBytes(Path.Combine(target, "small.txt.shh-part"), [0x78]);
+                    int requests = queue.ServerRequests;
+                    CopyReport withPart = await RunCopyAsync(queue, [new CopyItem(CopyDirection.ToHere, remote, listed, target)], TimeSpan.FromSeconds(30));
+                    Assert.AreEqual(1, withPart.Copied, withPart.Summary);
+                    Assert.AreEqual(3, queue.ServerRequests - requests, "a part here takes today's stat");
+                    File.Delete(Path.Combine(target, "small.txt"));
+
+                    requests = queue.ServerRequests;
+                    CopyReport copy = await RunCopyAsync(queue, [new CopyItem(CopyDirection.ToHere, remote, listed, target)], TimeSpan.FromSeconds(30));
+                    Assert.AreEqual(1, copy.Copied, copy.Summary);
+                    Assert.AreEqual("one", File.ReadAllText(Path.Combine(target, "small.txt")), "the server's bytes");
+                    Assert.AreEqual(2, queue.ServerRequests - requests, "a listed small file costs an open and one stat");
+
+                    // The file changes after it was listed: the same old entry copies the new file.
+                    RemoteRun($"printf 'two and more' > '{remote}/small.txt'");
+                    File.Delete(Path.Combine(target, "small.txt"));
+                    requests = queue.ServerRequests;
+                    CopyReport stale = await RunCopyAsync(queue, [new CopyItem(CopyDirection.ToHere, remote, listed, target)], TimeSpan.FromSeconds(30));
+                    Assert.AreEqual(1, stale.Copied, stale.Summary);
+                    Assert.AreEqual(0, stale.Failed.Count, stale.Summary);
+                    Assert.AreEqual("two and more", File.ReadAllText(Path.Combine(target, "small.txt")), "the server's file now, whole");
+                    Assert.AreEqual(5, queue.ServerRequests - requests, "an old listing costs one more copy: open and stat, then stat, open, stat");
+                    Assert.AreEqual(0, Directory.GetFiles(target, "*.shh-part", SearchOption.AllDirectories).Length, "no part is left");
+                }
+            }
+        }
+        finally
+        {
+            RemoteRun($"rm -rf '{remote}'");
+        }
+    }
+
+    /// <summary>
     /// An upload cut by a dropped connection keeps its server part, and the next
     /// upload of the same file through the same remembered list continues it
     /// (2026-12-10).

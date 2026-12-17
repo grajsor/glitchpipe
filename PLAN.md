@@ -2710,7 +2710,12 @@ since an owner change and the writes clear setuid and setgid),
 and renamed over the old one, so a failed or stopped copy leaves the old file
 whole. A download takes the server file's size when it starts and again when it
 ends; when the bytes written differ from either, the copy fails as `it changed
-during the copy` and its part file is removed (2026-12-10). A move keeps its own
+during the copy` and its part file is removed (2026-12-10). A copied file of
+1 MiB or less, with no part file here, takes its start from the listing it was
+chosen from, one request a file less; when its end differs from that listing (an
+old listing, or a change during the copy), its part is removed and it is copied
+once more with the server's size and time taken at the start, and only that copy
+can fail as `it changed during the copy` (2026-12-17). A move keeps its own
 check: it keeps the copy and reports `copied, but it changed meanwhile: the
 original is kept`. When a copy fails because the connection or the
 server failed, its part file is kept. The next copy of the same file to the same

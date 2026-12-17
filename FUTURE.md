@@ -39,14 +39,6 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
   accent overrides off; the terminal keeps its ANSI palette. Large: every
   screen needs a look, and PLAN.md says "dark only" today.
 
-- **One fewer SFTP round trip per small downloaded file** (15 December code
-  read, kept 2026-12-17). Downloads of 10,000 small files run at 662 files/s
-  against `sftp.exe`'s 723 (documentation/BENCHMARKS.md); `CopyQueue` stats
-  the remote file before opening and again after closing. For a plain copy
-  with no resumable `.shh-part`, use the listing's size and time as the
-  "before" and keep one check after; keep the first stat for resumed parts and
-  moves. Measure before and after.
-
 - **Export the whole profile, not just sessions** (15 December code read,
   kept 2026-12-17). `Export…` writes only sessions and their passwords.
   A full export would add the settings, layouts and key bindings under the

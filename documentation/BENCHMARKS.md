@@ -19,11 +19,14 @@ current figures are here; superseded runs are in this file's git history.
   instructions), Windows 11 Enterprise 26300, 125 % DPI. The server is the WSL
   sshd fixture on the same PC (`tests/sshd`, port 2222), so client and server
   share the CPU.
-- **The WSL box** (file copies): the fixture container `FIXTURE_HOST` over
-  the LAN.
-- **The build VM** (one cross-check, below): the fixture container on the same
-  cluster. Its colour figure is low for every build (about 24 MB/s): the VM
-  has no GPU, so the terminal draws in software.
+- **The build VM** (file copies, and one terminal cross-check below): the
+  fixture container on the same cluster, no network between them. Its colour
+  figure is low for every build (about 24 MB/s): the VM has no GPU, so the
+  terminal draws in software.
+- **The WSL box** (one before-and-after, under Decisions): the fixture
+  container `FIXTURE_HOST` over Wi-Fi, a far slower link than the build VM's
+  (`sftp.exe` downloads 78.5 small files/s there against 722.6), so its file
+  figures are compared only with each other.
 
 ## Terminal output
 
@@ -108,8 +111,8 @@ cannot be timed this way without real keystrokes, which the tests never send.
 
 ## File copies
 
-This app's copy queue against Windows' `sftp.exe`, on the WSL box against the
-fixture container over the LAN, three runs per cell with the clients
+This app's copy queue against Windows' `sftp.exe`, on the build VM against the
+fixture container on the same cluster, three runs per cell with the clients
 alternating, medians, 2026-12-10:
 
 | Case | Way | Link | GlitchPipe | `sftp.exe` |
@@ -125,9 +128,11 @@ alternating, medians, 2026-12-10:
 
 - **Big files** are bandwidth bound; the app is ahead both ways.
 - **Small files** are round-trip bound. Uploads go six at a time
-  (`CopyQueue.Lanes`), three times `sftp.exe`'s serial loop. Downloads are
-  8 % behind it: each downloaded file asks the server for its size at the
-  start and the end, so a file that changes during the copy is caught.
+  (`CopyQueue.Lanes`), three times `sftp.exe`'s serial loop. Downloads were
+  8 % behind it while each downloaded file asked the server for its size at
+  the start and the end; a small one now takes its start from the listing
+  and asks once, at the end, so a file that changes during the copy is still
+  caught (**One stat a small download**, below).
 - **Jump host:** the app tunnels through the container to itself.
   `sftp.exe -J` hangs on that box (no bytes, no CPU), so it has no jump
   figures.
@@ -180,6 +185,13 @@ Each line is a choice in the code and the figure that made it.
 - **Scrollback up to 32,000 lines** (2026-11-28). The control clamps its
   buffer at 32,767 rows. One terminal, 120 columns, filled: about 70 MB at
   1,000 and 10,000 lines, 107 MB at 32,000 (Settings rounds them to 70 and 110 MB).
+- **One stat a small download** (2026-12-17). A listed small download is an
+  open and one stat instead of three requests
+  (`LiveTests.A_small_download_takes_its_start_from_the_listing`). Measured
+  before and after on the WSL box the same day, the 10,000 × 4 KiB download
+  went from 197.7 to 208.7 files/s direct (+5.6 %) and 179.9 to 188.8 through
+  the jump host (+4.9 %), inside that run's spread (−4.3 % to +45.8 % on the
+  rows the change does not touch); kept for the request it saves.
 
 ## How to measure
 
