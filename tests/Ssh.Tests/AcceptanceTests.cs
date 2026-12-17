@@ -1958,9 +1958,17 @@ public sealed partial class AcceptanceTests
         app.BringToFront();
         await AppDriver.WaitAsync(() => AppDriver.ForegroundWindow() == app.MainWindowHandle, Short, "the first window is in front");
         Assert.AreEqual(0, await app.StartSecondCopyAsync("--new"), "the second copy exits");
-        await AppDriver.WaitAsync(
-            () => app.TopLevelWithId("ConnectDialog") is [var form] && AppDriver.OwnerOf(new IntPtr(form.Current.NativeWindowHandle)) == app.MainWindowHandle,
-            Short, "--new opens its dialog over the window used last, now the first");
+        try
+        {
+            await AppDriver.WaitAsync(
+                () => app.TopLevelWithId("ConnectDialog") is [var form] && AppDriver.OwnerOf(new IntPtr(form.Current.NativeWindowHandle)) == app.MainWindowHandle,
+                Short, "--new opens its dialog over the window used last, now the first");
+        }
+        catch (TimeoutException ex)
+        {
+            string forms = string.Join(", ", app.TopLevelWithId("ConnectDialog").Select(form => $"0x{AppDriver.OwnerOf(new IntPtr(form.Current.NativeWindowHandle)):X}"));
+            throw new TimeoutException($"{ex.Message}; dialog owners [{forms}], first 0x{app.MainWindowHandle:X}, second 0x{second.MainWindowHandle:X}, foreground 0x{AppDriver.ForegroundWindow():X}, pills '{string.Join('|', app.PillNames())}' / '{string.Join('|', second.PillNames())}'", ex);
+        }
     }
 
     [TestMethod]

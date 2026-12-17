@@ -1071,7 +1071,12 @@ public partial class MainWindow : Window, ITabDragSink
         }
 
         MainWindow active = byRecord.TryGetValue(recorded.Active, out MainWindow? chosen) ? chosen : this;
-        active.BringForward();
+        // Activate, not BringForward: its Focus() would take the keyboard from
+        // the terminal a startup connect has just focused (gate 759).
+        if (!ReferenceEquals(active, this))
+        {
+            _ = active.Activate();
+        }
         await Task.WhenAll(openings);
     }
 
