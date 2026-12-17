@@ -18,15 +18,15 @@ public sealed class AppVersionTests
     }
 
     [TestMethod]
-    [DataRow(-30, "built just now", 91)]
+    [DataRow(-30, "built just now", 31)]
     [DataRow(0, "built just now", 61)]
     [DataRow(59, "built just now", 2)]
-    [DataRow(60, "built 1 min ago", 61)]
-    [DataRow(59 * 60 + 30, "built 59 min ago", 31)]
-    [DataRow(3600, "built 1 h ago", 3601)]
-    [DataRow(47 * 3600 + 3599, "built 47 h ago", 2)]
-    [DataRow(48 * 3600, "built 2 d ago", 86401)]
-    [DataRow(3 * 86400 + 10, "built 3 d ago", 86391)]
+    [DataRow(60, "built 1m ago", 61)]
+    [DataRow(59 * 60 + 30, "built 59m ago", 31)]
+    [DataRow(3600, "built 1h 0m ago", 61)]
+    [DataRow(23 * 3600 + 59 * 60 + 59, "built 23h 59m ago", 2)]
+    [DataRow(86400, "built 1d 0h 0m ago", 61)]
+    [DataRow(2 * 86400 + 21 * 3600 + 53 * 60 + 10, "built 2d 21h 53m ago", 51)]
     public void Age_and_its_next_change(int seconds, string expected, int nextChangeSeconds)
     {
         TimeSpan age = TimeSpan.FromSeconds(seconds);

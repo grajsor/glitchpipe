@@ -55,28 +55,24 @@ public static class AppVersion
         ? utc.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)
         : "unknown";
 
-    /// <summary>A dev build's age as the title bar shows it (PLAN.md Updates).</summary>
-    public static string Age(TimeSpan age) => age.TotalMinutes switch
-    {
-        < 1 => "built just now",
-        < 60 => string.Create(CultureInfo.InvariantCulture, $"built {(int)age.TotalMinutes} min ago"),
-        < 48 * 60 => string.Create(CultureInfo.InvariantCulture, $"built {(int)age.TotalHours} h ago"),
-        _ => string.Create(CultureInfo.InvariantCulture, $"built {(int)age.TotalDays} d ago"),
-    };
-
-    /// <summary>How long until <see cref="Age"/>'s text changes, plus a second so the tick lands past the change.</summary>
-    public static TimeSpan UntilAgeChanges(TimeSpan age)
+    /// <summary>A dev build's age as the title bar shows it, to the minute (PLAN.md Updates).</summary>
+    public static string Age(TimeSpan age)
     {
         if (age < TimeSpan.FromMinutes(1))
         {
-            return TimeSpan.FromMinutes(1) - age + TimeSpan.FromSeconds(1);
+            return "built just now";
         }
 
-        TimeSpan step = age.TotalMinutes < 60 ? TimeSpan.FromMinutes(1)
-            : age.TotalHours < 48 ? TimeSpan.FromHours(1)
-            : TimeSpan.FromDays(1);
-        return step - TimeSpan.FromTicks(age.Ticks % step.Ticks) + TimeSpan.FromSeconds(1);
+        string text = age.Days > 0 ? string.Create(CultureInfo.InvariantCulture, $"{age.Days}d {age.Hours}h {age.Minutes}m")
+            : age.Hours > 0 ? string.Create(CultureInfo.InvariantCulture, $"{age.Hours}h {age.Minutes}m")
+            : string.Create(CultureInfo.InvariantCulture, $"{age.Minutes}m");
+        return $"built {text} ago";
     }
+
+    /// <summary>How long until <see cref="Age"/>'s text changes (the next whole minute), plus a second so the tick lands past it.</summary>
+    public static TimeSpan UntilAgeChanges(TimeSpan age) =>
+        (age < TimeSpan.Zero ? -age : TimeSpan.FromTicks(TimeSpan.TicksPerMinute - (age.Ticks % TimeSpan.TicksPerMinute)))
+        + TimeSpan.FromSeconds(1);
 
     private static bool IsRelease(string value)
     {

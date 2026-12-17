@@ -591,7 +591,7 @@ public sealed partial class AcceptanceTests
         if (version.StartsWith("dev", StringComparison.Ordinal))
         {
             await AppDriver.WaitAsync(() => app.IsShown("BuildAge"), Short, $"{version}: the build's age shows");
-            StringAssert.Matches(app.Text("BuildAge"), new Regex(@"^built (just now|\d+ (min|h|d) ago)$"), "the age reads as time since the build");
+            StringAssert.Matches(app.Text("BuildAge"), new Regex(@"^built (just now|((\d+d )?\d+h )?\d+m ago)$"), "the age reads as time since the build");
             Assert.IsFalse(app.IsShown("UpdatePill"), "a dev build has no update pill");
         }
         else
