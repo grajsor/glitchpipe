@@ -17,7 +17,7 @@ type while they run.
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
 .\build.ps1 -Acceptance               # build, publish, then the 53 release acceptance tests
-.\build.ps1 -Acceptance -Full         # all 253, as the nightly's gate runs them
+.\build.ps1 -Acceptance -Full         # all 252, as the nightly's gate runs them
 
 # Against the fixture container:
 $env:SSH_FIXTURE_REMOTE = 'root@<container>'
@@ -32,8 +32,8 @@ that still never starts (a locked desktop, where posted mouse input does not
 reach the app) is skipped (Inconclusive, with the reason). Once a drag starts,
 it is checked in full. The drags are on the "By hand" list either way.
 
-The whole suite is 1,216 tests (946 unit and live, 253 acceptance, 17 Windows
-RDP); `-Full` runs the 253 acceptance ones.
+The whole suite is 1,212 tests (943 unit and live, 252 acceptance, 17 Windows
+RDP); `-Full` runs the 252 acceptance ones.
 
 Without `SSH_ACCEPTANCE=1` they are skipped, so a plain `dotnet test` never
 opens a window. Each test gets its own `known_hosts`, `sessions.json`,
@@ -43,7 +43,7 @@ clipboard is snapshotted and put back in full around the copy and paste tests.
 Two tests stop and restart the fixture (`down.sh` / `up.sh`). The label in
 the code says which tests a release runs: `[TestCategory("Release")]` marks
 the release set (53), and every other acceptance test is nightly-only (the
-nightly runs all 253). The release set is listed by
+nightly runs all 252). The release set is listed by
 `dotnet test tests\Ssh.Tests\Ssh.Tests.csproj --list-tests --filter "TestCategory=Acceptance&TestCategory=Release"`,
 and everything else by the same command with `TestCategory!=Release`.
 A new test is nightly-only unless the plan says otherwise; see
@@ -112,7 +112,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | A refused key on open falls back to the login lines in the terminal on the same connection and the typed password connects | `A_refused_key_on_open_asks_the_password_in_the_terminal` |
 | Three wrong passwords after a refused key end `disconnected · login failed` with Reconnect | `Three_wrong_passwords_after_a_refused_key_end_the_tab` |
 | A Shift+right-click paste at `Password:` takes the whole line, a trailing newline submits it, and nothing is echoed | `A_session_with_no_user_asks_the_user_name_in_the_terminal` |
-| Edit in the drawer fills the form; an RDP session keeps its `rdp` block and moves its saved password to the new `rdp:` target with its host; an SSH session moves its password with its port; key auth forgets it; the user field's tooltip names the user forms of ssh and of rdp | `Editing_an_rdp_session_keeps_its_settings_and_moves_its_password` |
+| Edit in the drawer fills the form; an RDP session keeps its `rdp` block and moves its saved password to the new `rdp:` target with its host; an SSH session moves its password with its port; key auth forgets it | `Editing_an_rdp_session_keeps_its_settings_and_moves_its_password` |
 | Kerberos logs in with `gssapi-with-mic` and sshd checks the MIC; a principal not allowed for the user is refused; a context error reaches the message; a server without Kerberos says so | `LiveTests.Kerberos_…` (MIT GSS-API in WSL or the container) |
 | The form offers `kerberos`, with neither key nor password; against the fixture SSPI's own failure reaches the message line; `delegate kerberos ticket` is saved | `Empty_user_asks_like_putty_and_kerberos_is_offered` |
 | A delegated ticket reaches the server (`klist` there shows sshtest's `krbtgt`); without delegation the server has none | `LiveTests.Kerberos_delegation_gives_the_server_a_ticket_only_when_asked` (MIT GSS-API in WSL or the container) |
@@ -134,7 +134,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | Closing a tab while the server floods it keeps the app up, three times over (the session's output is unhooked before the terminal goes) | `Closing_a_flooding_tab_keeps_the_app_up` |
 | The drawer lists folders and their counts, sessions without a folder first and `⚡` for a startup session; Open connects with the session's terminal type | `Drawer_lists_folders_and_opens_with_terminal` |
 | The row menu: Open, Open in New Tab (always a tab), Edit (opens the dialog filled in, adds no tab, does not connect), Duplicate (`NAME (2)`, selected), Delete asked in the drawer's message line with Cancel the default and Escape keeping it | `Drawer_row_menu_acts` |
-| Menus use `Panel`, a `BtnLine` edge, 5 px radius, `Line` separators and no shadow; Edit, Delete, Duplicate Tab and Close Tab name `F2`, `Delete`, `Ctrl+Shift+D` and `Ctrl+Shift+W`; the `dark shade` setting is saved and a menu opened after Apply is the new shade, with no restart | `Context_menus_use_the_theme_and_name_their_shortcuts`, `ThemeTests.Theme_defines_implicit_menu_styles` |
+| Edit, Delete, Duplicate Tab and Close Tab name `F2`, `Delete`, `Ctrl+Shift+D` and `Ctrl+Shift+W`; the `dark shade` setting is saved and a menu opened after Apply is the new shade, with no restart | `Context_menus_use_the_theme_and_name_their_shortcuts` |
 | Every brush and gradient in the theme takes its colour from the palette's table, Theme.xaml holds no colour literal, and every theme has every token | `ThemeTests.Every_colour_comes_from_the_palette` |
 | High contrast maps every token to one of Windows' five system colours | `ThemeTests.High_contrast_maps_every_token_to_a_system_colour` |
 | A press anywhere on a closed list opens it, not only on the chevron; an editable list keeps its text for typing and opens from the chevron | `ThemeTests.A_press_anywhere_on_a_closed_list_opens_it` |
@@ -246,7 +246,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | A session's colour is a 2 × 14 mark before the name on its pill and after the name in its drawer row; it is set in the form and from the row's menu, a folder's from its menu; a folder's colour reaches its sessions and an open tab, and a session's own colour wins | `Edit_from_the_drawer_saves_through_the_form` |
 | A saved command is sent from the tab menu with Enter, merges the session's then the app's, follows Send Input to All Tabs and is disabled when the tab is not connected; Edit Commands opens its own Settings page | `Saved_commands_are_sent_from_the_tab_menu` |
 | A jump host may have its own jump host: the status line names the chain, there is one connection per hop and the target, the server's key is trusted once, and a loop is refused at open with nothing connected; a `ProxyJump` chain is imported only when each hop names the one before it; a chain of four is the most | `A_jump_host_may_have_its_own_jump_host`, `SshConfigTests.Only_a_single_alias_proxy_jump_is_imported`, `SavedSessionStoreTests.Field_limits_and_rules_are_enforced` |
-| With `reopenTabs` off and tabs in `tabs.json`, the crash notice says `N tabs were open` (`1 tab was open`) with `Reopen N Tabs` (`Reopen 1 Tab`) and `Open Folder`, no Cancel; Reopen opens each recorded tab once, to the right of the start's own, and no empty form; the same report is offered once | `A_crash_offers_to_reopen_its_tabs`, `CrashReportTests.The_notice_counts_the_tabs_that_were_open` |
+| With `reopenTabs` off and tabs in `tabs.json`, the crash notice says `N tabs were open` (`1 tab was open`) with `Reopen N Tabs` (`Reopen 1 Tab`) and `Open Folder`, no Cancel; Reopen opens each recorded tab once, to the right of the start's own, and no empty form; the same report is offered once | `A_crash_offers_to_reopen_its_tabs` |
 | An export with more than 1,000,000 PBKDF2 iterations is refused before deriving; exactly 1,000,000 still decrypts | `An_iteration_count_over_the_ceiling_is_refused_before_deriving`, `The_ceiling_itself_still_decrypts` |
 | Scrollback defaults to 10,000, refuses 999 and 32,001 with the exact message, accepts 1,000/32,000, a stored 50,000 or 100,000 loads as 32,000 with the other settings kept, and a new tab keeps only its 2,000-line tail while an old tab keeps 10,000 | `Scrollback_defaults_to_ten_thousand_and_has_bounds`, `A_stored_scrollback_above_the_cap_loads_as_the_cap`, `Scrollback_round_trips_and_absent_means_ten_thousand`, `The_scrollback_follows_the_setting` |
 | A double-click selects at the app's delimiters and the selection stays on screen after copy; a double-click drag snaps word by word; a click that drifts no more than the click drift setting (5 px by default) leaves the clipboard alone, and a larger drift copies; a Shift+drag stays selected; delimiter changes reach open tabs | `A_double_click_leaves_the_word_selected`, `The_click_drift_setting_decides_when_a_move_is_a_drag`, `The_click_drift_setting_decides_when_a_move_is_a_drag`; wide characters manual |
@@ -424,7 +424,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | Escape closes the paste box by keyboard, sends nothing, and the terminal has the keyboard again | `The_paste_box_takes_the_keyboard` |
 | The link under the pointer is underlined across the whole link and the pointer becomes a hand; moving off restores every cell; an OSC 8 link behaves the same | `Hovering_a_link_underlines_it_and_shows_the_hand` |
 | The underline survives Ctrl but goes on `WM_MOUSELEAVE`, on a key, and when the view scrolls | `Hovering_a_link_underlines_it_and_shows_the_hand` |
-| An OSC 8 link shows `<address> · Ctrl+click to open` after half a second, inside the terminal and not over the link; a detected URL shows no tip, nor a link that cannot open (`file:`), which gets no hand either; moving off, leaving or a tab change hides it | `An_osc8_link_says_where_it_goes` |
+| An OSC 8 link shows its address after half a second, inside the terminal and not over the link; a detected URL shows no tip, nor a link that cannot open (`file:`), which gets no hand either; moving off, leaving or a tab change hides it | `An_osc8_link_says_where_it_goes` |
 | Words end at the delimiters (whitespace always) | `TerminalBridgeTests.Words_split_at_the_delimiters` |
 | The server's OSC 52 gets CAN in place of its `;` and the rest of it is dropped (BEL, ST, CAN or another escape ends it; a leading zero or a stray character in the number is still 52); every other text and sequence passes as the same string; a sequence split anywhere is cut the same; `Reset` goes back to ground; the bridge lets the sequence through by default (the setting's default), cancels it with the setting off and says so, and a new connection starts the guard over | `ClipboardGuardTests.An_osc_52_is_cancelled_and_the_rest_passes` |
 | `Ctrl`+wheel zooms the font (a plain wheel does not) and the server gets the new grid | `Fonts_follow_the_settings_the_session_and_ctrl_wheel` |
@@ -474,7 +474,6 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | Settings is one dialog for every window: opening it in a second window brings the one dialog there (the first window takes input again, the second is under it), Apply saves, Escape closes, and the Save reaches both windows' tab titles; shown in one window, `Edit Commands…` from the other brings it there on the Commands page | `Settings_is_one_dialog_for_every_window` |
 | A second start (a saved name, and `--new`) goes to the window activated last, opens no new window, and the dialog is owned by that window; a tab connecting in the window behind does not take the front | `A_second_start_goes_to_the_window_used_last` |
 | The update pill shows in every window, including a window opened after the update was found | `A_signed_update_is_offered_and_restarts_into_it` |
-| A dev build says how long ago it was built where the update pill would be (`built 2d 21h 53m ago`); a release build does not | `A_dev_build_says_how_long_ago_it_was_built` |
 | Closing a window that still has tabs asks about that window's own tabs, closes them with it and leaves the other window open; a window whose last tab closes or moves away closes while another is open; `Exit` is the tab menu's last item, asks once counting every window's tabs, and closes every window and the app | `Closing_a_window_closes_its_tabs_and_exit_asks_once`, `A_live_terminal_tab_moves_to_a_second_window`, `A_live_rdp_tab_moves_to_a_second_window` |
 | Closing the only window saves its place in `window.json` and its tabs in `tabs.json`, leaves no crash report and exits | `Closing_the_only_window_saves_its_place_and_tabs` |
 | A moved tab's Edit Session form is owned by its new window | `A_live_terminal_tab_moves_to_a_second_window` |
