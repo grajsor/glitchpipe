@@ -254,7 +254,7 @@ public sealed class WindowsRdpTests
     /// <summary>The host's own end of a session whose account is signing out from the previous connection.</summary>
     private const string SignedOutEnd = "disconnected · you signed out of the remote session";
 
-    private static string FocusedClass(AppDriver app)
+    internal static string FocusedClass(AppDriver app)
     {
         IntPtr focused = app.FocusedHwnd();
         char[] name = new char[256];
@@ -798,7 +798,7 @@ public sealed class WindowsRdpTests
         return false;
     }
 
-    private static IntPtr FindChild(IntPtr parent, string className)
+    internal static IntPtr FindChild(IntPtr parent, string className)
     {
         IntPtr child = IntPtr.Zero;
         while ((child = FindWindowEx(parent, child, null, null)) != IntPtr.Zero)

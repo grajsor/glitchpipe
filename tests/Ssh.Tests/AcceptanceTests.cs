@@ -1889,6 +1889,110 @@ public sealed partial class AcceptanceTests
         await copy.WaitForAsync("copy-25");  // the Duplicate left behind still works on the shared connection
     }
 
+    [TestMethod]
+    [Timeout(300_000, CooperativeCancellation = false)] // bounds a frozen app, not the test's own waits
+    public async Task A_live_rdp_tab_moves_to_a_second_window()
+    {
+        if (AppDriver.DesktopIsLocked()) { Assert.Inconclusive("the desktop is locked, and posted mouse input cannot reach it; drag by hand (ACCEPTANCE.md)"); }
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 4,
+            folders = Array.Empty<string>(),
+            sessions = new object[]
+            {
+                new { name = "b", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+                new { name = "xrdp", folder = string.Empty, host = FixtureHost.Address, port = 3390, user = "sshtest", auth = "password", protocol = "rdp", rdp = new { } },
+            },
+        }));
+        AppDriver.SavePasswordFor(_directory, $"rdp:sshtest@{FixtureHost.Address}:3390", Password);
+        string rdpTrace = Path.Combine(_directory, "rdp-trace.txt"), dragTrace = Path.Combine(_directory, "drag-trace.txt");
+        await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_RDP_TRACE"] = rdpTrace, ["SSH_DRAG_TRACE"] = dragTrace });
+        Note($"app pid {app.ProcessId}");  // the process to end if this run times out
+        await app.OpenSavedAsync("b");  // wait connected
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "b connects");
+        await app.OpenSavedInNewTabAsync("xrdp");
+        await app.AnswerRdpCertificateAsync(Short);
+        (int w0, int h0, _) = await WaitForRdpSizeAsync(app, null, TimeSpan.FromSeconds(30));
+        if (app.IsShown("ConfirmText") && app.Text("ConfirmText").Contains("clipboard shared", StringComparison.Ordinal))
+        {
+            app.ConfirmYes();
+        }
+
+        string rdpPill = app.Pills()[1].Current.Name;
+        IntPtr[] before = app.AppWindowHandles();
+        _ = await TabMenuAsync(app);   // not the key: the remote desktop has the keyboard
+        AppDriver.Click(await app.WaitMenuItemAsync("New Window", Short));
+        AppDriver second = await app.WaitNewAppWindowAsync(before, "New Window");
+        double scale = app.Scale();
+        (_, Rect secondRect) = StackWindows(app, second);
+        (int w1, int h1, _) = await WaitForRdpSizeAsync(app, (w0, h0), TimeSpan.FromSeconds(30));
+        app.BringToFront();
+        await AppDriver.WaitAsync(() => WindowsRdpTests.FocusedClass(app) == "IHWindowClass", Short, "precondition: the remote desktop has the keyboard before the move");
+
+        // the input probe at (41, 37) and the repaint probe with 00C000, in the first window
+        IntPtr input = WindowsRdpTests.FindChild(app.MainWindowHandle, "IHWindowClass");
+        Assert.AreNotEqual(IntPtr.Zero, input, "precondition: the remote desktop's input window is there");
+        _ = GetClientRect(input, out FullScreenRect inputClient);
+        double k = w1 / (double)(inputClient.Right - inputClient.Left);
+        AppDriver.PostMove(input, 41, 37);
+        await AppDriver.WaitAsync(
+            () =>
+            {
+                (int x, int y) = RemotePointer();
+                return Math.Abs(x - (41 * k)) <= 3 && Math.Abs(y - (37 * k)) <= 3;
+            },
+            TimeSpan.FromSeconds(10),
+            "precondition: a posted move reaches the remote pointer before the move");
+        PaintRemote("00C000");
+        await AppDriver.WaitAsync(
+            () => PixelsNear(app, "00C000") >= 500,
+            TimeSpan.FromSeconds(10),
+            "precondition: the remote desktop repaints before the move");
+
+        await DragPillToAsync(app, rdpPill, TitleBarPoint(secondRect, scale), () => second.PillCount() == 1, "the rdp pill onto the second window", dragTrace);
+        Assert.IsTrue(await app.PostedMessagesTakenAsync(TimeSpan.FromSeconds(5)), "the app answers after the move");
+        Assert.AreEqual("b tab", string.Join('|', app.PillNames()), "b stays in the first window");
+        Rect work = app.WorkArea();
+        second.Place(new Rect(work.Left, work.Top, secondRect.Width, secondRect.Height));
+        second.BringToFront();
+        (int w2, int h2, string remote) = await WaitForRdpSizeAsync(second, (w1, h1), TimeSpan.FromSeconds(30));
+        Assert.AreEqual($"{w2}x{h2}", remote, "the server's display follows the moved tab");
+        await AppDriver.WaitAsync(
+            () => WindowsRdpTests.FocusedClass(second) == "IHWindowClass" && AppDriver.IsChildOf(second.MainWindowHandle, second.FocusedHwnd()),
+            Short, "the moved remote desktop has the keyboard, inside its new window");
+
+        // the input probe at (137, 91) in the second window
+        IntPtr movedInput = WindowsRdpTests.FindChild(second.MainWindowHandle, "IHWindowClass");
+        Assert.AreNotEqual(IntPtr.Zero, movedInput, "the moved remote desktop's input window is there");
+        _ = GetClientRect(movedInput, out FullScreenRect movedClient);
+        double movedK = w2 / (double)(movedClient.Right - movedClient.Left);
+        AppDriver.PostMove(movedInput, 137, 91);
+        await AppDriver.WaitAsync(
+            () =>
+            {
+                (int x, int y) = RemotePointer();
+                return Math.Abs(x - (137 * movedK)) <= 3 && Math.Abs(y - (91 * movedK)) <= 3;
+            },
+            TimeSpan.FromSeconds(10),
+            "a posted move reaches the remote pointer after the move");
+
+        // the repaint probe with 0000C0 in the second window
+        PaintRemote("0000C0");
+        await AppDriver.WaitAsync(
+            () => PixelsNear(second, "0000C0") >= 500,
+            TimeSpan.FromSeconds(10),
+            "the moved remote desktop repaints");
+
+        string title = second.PillTitle(0);
+        await second.ClosePillAsync(0);
+        Assert.AreEqual($"close {title}?", await second.WaitConfirmAsync());
+        second.ConfirmYes();
+        await AppDriver.WaitAsync(() => second.PillCount() == 0, Short, "the moved rdp tab closes within the close wait");  // Task 4 rewrites this line
+        Assert.IsTrue(await app.PostedMessagesTakenAsync(TimeSpan.FromSeconds(5)), "the app answers after the close");
+        Assert.IsFalse(app.HasExited, "the app is still up");
+    }
+
     /// <summary>
     /// An RDP tab that ends in a group without the keyboard leaves the keyboard
     /// where it is (D17: its Reconnect took it); its Reconnect gets the keyboard
@@ -15626,6 +15730,169 @@ public sealed partial class AcceptanceTests
     {
         return Fixture("rdp_size.sh").Trim();
     }
+
+    /// <summary>The remote X display's root pointer, from rdp_x.sh's one "X Y" line.</summary>
+    private static (int X, int Y) RemotePointer()
+    {
+        string output = Fixture("rdp_x.sh", "pointer");
+        string[] matches = [.. output
+            .Split('\n')
+            .Select(line => line.TrimEnd('\r'))
+            .Where(line => Regex.IsMatch(line, @"^\d+ \d+$"))];
+        if (matches.Length != 1)
+        {
+            Assert.Fail($"rdp_x.sh pointer: expected one 'X Y' line, got:\n{output}");
+        }
+
+        string[] parts = matches[0].Split(' ');
+        return (int.Parse(parts[0], CultureInfo.InvariantCulture), int.Parse(parts[1], CultureInfo.InvariantCulture));
+    }
+
+    private static void PaintRemote(string rrggbb)
+    {
+        string output = Fixture("rdp_x.sh", "paint", rrggbb);
+        Assert.AreEqual(string.Empty, output, $"rdp_x.sh paint {rrggbb}");
+    }
+
+    /// <summary>Pixels of the RDP surface's captured element within 24 of the colour in each channel.</summary>
+    private static int PixelsNear(AppDriver app, string rrggbb)
+    {
+        (_, _, IReadOnlyList<string> pixels) = app.ElementPixels(app.Get("RdpSurface"));
+        (int red, int green, int blue) = Rgb(rrggbb);
+        return pixels.Count(pixel =>
+        {
+            (int r, int g, int b) = Rgb(pixel);
+            return Near(r, g, b, red, green, blue);
+        });
+    }
+
+    /// <summary>The same count from the screen DC over the RDP surface's rectangle (the window in front).</summary>
+    private static int ScreenPixelsNear(AppDriver app, string rrggbb)
+    {
+        Rect bounds = app.Get("RdpSurface").Current.BoundingRectangle;
+        int left = (int)Math.Round(bounds.Left);
+        int top = (int)Math.Round(bounds.Top);
+        int width = (int)Math.Round(bounds.Width);
+        int height = (int)Math.Round(bounds.Height);
+        if (width < 1 || height < 1)
+        {
+            throw new InvalidOperationException($"RdpSurface has no pixels: {bounds}");
+        }
+
+        IntPtr screen = GetDC(IntPtr.Zero);
+        IntPtr memory = CreateCompatibleDC(screen);
+        IntPtr bitmap = CreateCompatibleBitmap(screen, width, height);
+        IntPtr old = SelectObject(memory, bitmap);
+        try
+        {
+            if (!BitBlt(memory, 0, 0, width, height, screen, left, top, SrcCopy))
+            {
+                throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+            }
+
+            _ = SelectObject(memory, old);
+            old = IntPtr.Zero;
+            var header = new ScreenBitmapInfo
+            {
+                Size = Marshal.SizeOf<ScreenBitmapInfo>(),
+                Width = width,
+                Height = -height,
+                Planes = 1,
+                BitCount = 32,
+            };
+            byte[] pixels = new byte[width * height * 4];
+            if (GetDIBits(memory, bitmap, 0, (uint)height, pixels, ref header, 0) == 0)
+            {
+                throw new InvalidOperationException("GetDIBits failed for the screen capture");
+            }
+
+            (int red, int green, int blue) = Rgb(rrggbb);
+            int count = 0;
+            for (int i = 0; i + 2 < pixels.Length; i += 4)
+            {
+                if (Near(pixels[i + 2], pixels[i + 1], pixels[i], red, green, blue))
+                {
+                    count++;
+                }
+            }
+
+            return count;
+        }
+        finally
+        {
+            if (old != IntPtr.Zero)
+            {
+                _ = SelectObject(memory, old);
+            }
+
+            _ = DeleteObject(bitmap);
+            _ = DeleteDC(memory);
+            _ = ReleaseDC(IntPtr.Zero, screen);
+        }
+    }
+
+    private static bool Near(int r, int g, int b, int red, int green, int blue) =>
+        Math.Abs(r - red) <= 24 && Math.Abs(g - green) <= 24 && Math.Abs(b - blue) <= 24;
+
+    private static (int R, int G, int B) Rgb(string colour)
+    {
+        string hex = colour.TrimStart('#');
+        return (int.Parse(hex.AsSpan(0, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture),
+            int.Parse(hex.AsSpan(2, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture),
+            int.Parse(hex.AsSpan(4, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture));
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ScreenBitmapInfo
+    {
+        public int Size;
+        public int Width;
+        public int Height;
+        public short Planes;
+        public short BitCount;
+        public int Compression;
+        public int SizeImage;
+        public int XPelsPerMeter;
+        public int YPelsPerMeter;
+        public int ClrUsed;
+        public int ClrImportant;
+    }
+
+    private const uint SrcCopy = 0x00CC0020;
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetDC(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    private static extern int ReleaseDC(IntPtr hwnd, IntPtr dc);
+
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr CreateCompatibleDC(IntPtr dc);
+
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr CreateCompatibleBitmap(IntPtr dc, int width, int height);
+
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr SelectObject(IntPtr dc, IntPtr obj);
+
+    [DllImport("gdi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool DeleteObject(IntPtr obj);
+
+    [DllImport("gdi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool DeleteDC(IntPtr dc);
+
+    [DllImport("gdi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool BitBlt(IntPtr dest, int x, int y, int width, int height, IntPtr source, int sourceX, int sourceY, uint rop);
+
+    [DllImport("gdi32.dll")]
+    private static extern int GetDIBits(IntPtr dc, IntPtr bitmap, uint start, uint lines, byte[] bits, ref ScreenBitmapInfo info, uint usage);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetClientRect(IntPtr hwnd, out FullScreenRect rect);
 
     private static async Task<(int Width, int Height, string Remote)> WaitForRdpSizeAsync(
         AppDriver app,

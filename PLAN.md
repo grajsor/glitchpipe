@@ -2962,10 +2962,11 @@ sharing the connection is unaffected. A file tab and its terminal may be in
 different windows and stay linked. The connection form stays one per window:
 two windows can each show one.
 
-**RDP:** decided by Task 2, the spike that moves a live RDP tab into a second
-window. If refused, an RDP tab stays in its window: dropping one on another
-window or outside every window puts it back and shows the inline reason
-`rdp tabs stay in their window`.
+**RDP:** moves like any tab (verdict, 2026-12-17: the spike moved a live RDP
+tab into a second window; the server's display followed it, a posted move
+reached the remote pointer, the remote screen repainted, the moved tab had the
+keyboard in its new window, and closing it left the app answering and up).
+The spike's evidence is in `second-window-RESULT.md`, Task 2.
 
 ## Updates
 

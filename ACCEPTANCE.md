@@ -463,6 +463,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | Item | Test |
 |---|---|
 | `New Window` (≡, Ctrl+Shift+N) opens an empty window on its launcher; a pill dragged onto another window lands there live: same terminal window, scrollback, connection, forward, the keyboard and the window in front; its Duplicate left behind still works | `A_live_terminal_tab_moves_to_a_second_window` |
+| An RDP tab dragged onto another window moves live: the server's display follows it, a posted move reaches the remote pointer, the remote screen repaints, it has the keyboard, and closing it does not freeze | `A_live_rdp_tab_moves_to_a_second_window` |
 
 ### Saved layouts (PLAN.md 4.5)
 
@@ -512,6 +513,7 @@ keep your own `known_hosts` untouched, start the exe with
 - [ ] **Drag a tab to another group (7.12):** with two groups, drag a pill onto the other group's strip (a title-bar segment too): a 2 px `Acc` bar in that strip marks the slot under the pointer (between two pills, or after the last), no group box shows, and the tab lands there; onto the middle of a group it lands at the strip's end; onto a side the highlight covers that half and the group splits there; onto a side too small for the minimum nothing shows and the tab goes back.
 - [ ] **Drag a tab to another window (7.2):** with two windows, drag a pill onto the other window's strip (a 2 px `Acc` bar at the slot), its group box (the tab lands at the end), or a side (the half is highlighted and the group splits); an empty window takes it anywhere as its group box; Escape or a lost capture puts the tab back.
 - [ ] **A pill under a dialog does not drag:** with a modal dialog (Settings, the connection form) open over a window, a pill in that window does not start a drag and a pill dragged from another window onto it shows no target and goes back.
+- [ ] **Type and click in a moved RDP tab:** with an RDP tab dragged to a second window, typing and clicking reach the remote desktop, the window keeps the keyboard, and closing the tab does not freeze the app.
 - [ ] **New Window's cascade:** `New Window` opens 32 DIP right and down from the opening window's normal bounds, on that window's monitor's work area, also from a window near the screen's bottom-right corner, and never maximised.
 - [ ] **Escape during a drag:** the tab goes back where it was, and no group changes.
 - [ ] **A divider drag with an RDP tab beside it:** the surfaces re-fit live and the remote screen resizes once, on release.
