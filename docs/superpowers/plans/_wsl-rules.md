@@ -152,12 +152,14 @@ line each. The report gets a line on each.>
 
 ## The handoff message (for the user to paste)
 
-> Pull `<branch>` (tip `<sha>`) and execute `<plan path>` task by task with
+> Fetch origin, create `<branch>` from `origin/master` and execute `<plan path>` task by task with
 > superpowers:executing-plans; report in `<X>-RESULT.md` and push after every
 > task. Expected: <one sentence>.
 
 The message always names superpowers:executing-plans. It never repeats the
-rules.
+rules, and never names a commit: master moves between the handoff and the
+round, and the box's own master is stale until it fetches (2026-12-17: a
+named tip the box did not have cost the light theme round its first minutes).
 
 ## After the round (the development machine, not in the plan)
 
