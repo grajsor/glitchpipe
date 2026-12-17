@@ -602,7 +602,9 @@ keyboard. **Versions 1 and 2** read as one window with no placement of its
 own; version 1 has one strip. A `null` tab entry reads as one that names
 nothing and keeps its place; a `null` child in `layout` is skipped.
 On start with the setting on, every window is restored in reading order:
-window 0's record joins the first window (a connect-at-startup session that is
+the first record with an openable entry (window 0's, unless that one has none)
+joins the first window at its placement, normal or maximised as recorded (a
+connect-at-startup session that is
 in the record opens in its recorded place and one that is not is added at the
 end of the keyboard group), and each later window with at least one openable
 entry opens as its own window at its recorded placement (clamped, else
@@ -2955,7 +2957,9 @@ shown only on `≡`, right after the separator below `Close Tab` and before
 down from the opening window's normal bounds, fitted to the monitors' work
 areas and never maximised. It opens its launcher exactly as the app does with
 no tabs. A window whose last tab leaves (moved away or closed) closes itself,
-except the last window, which stays with its launcher as today.
+except the last window, which stays with its launcher as today, and a window
+still asking a question (a start notice), which stays empty so the notice is
+not lost.
 
 **Closing a window and the app.** Closing a window that still has tabs closes
 them, with the same close question the app asks today (`CloseQuestions.ForWindow`)
@@ -2985,7 +2989,9 @@ keyboard; Escape or a lost capture puts it back. A pill in a window with a
 modal dialog cannot start a drag (the disabled window gives it no press).
 
 **Tear-off.** A pill dropped outside every app window opens a new window at
-the drop point, with no launcher, holding that tab live. While it is held
+the drop point, with no launcher, holding that tab live. A point where another
+program's window is in front of an app window counts as outside; the app's own
+popups and dialogs do not hide the window under them. While it is held
 outside every window, a 1 px `Acc` outline of the window's default size shows
 where it will open (the drop highlight's look). The new window is the default
 size, shrunk to the monitor's work area under the pointer when larger (never

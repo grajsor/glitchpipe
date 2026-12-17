@@ -1021,62 +1021,75 @@ public partial class MainWindow : Window, ITabDragSink
         var openings = new List<Task>();
         var byRecord = new Dictionary<int, MainWindow>();
         WindowPlacement firstBounds = WindowPlacement.FromWindow(this);
+        // An unused first window in the record (no openable entry) does not take the first window.
+        int first = Math.Max(0, recorded.Windows.ToList().FindIndex(window => window.Tabs.Tabs.Any(tab => IsOpenable(tab, sessions, includeLocal: true))));
         LastWindow firstRecord = recorded.Windows.Count > 0
-            ? recorded.Windows[0]
+            ? recorded.Windows[first]
             : new LastWindow(LastTabsFile.Empty, null);
         if (firstRecord.Placement is { } firstPlacement)
         {
             ApplyWindowPlacement(this, firstPlacement);
         }
 
-        RestoreShare firstShare = new(reopened, starts) { Built = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously) };
-        openings.Add(OpenRecordedTabsAsync(firstRecord.Tabs, sessions, startup, share: firstShare));
-        byRecord[0] = this;
-        await firstShare.Built.Task;
-
-        for (int index = 1; index < recorded.Windows.Count; index++)
+        // Every window's connects wait until the last window is built (PLAN.md 7.2).
+        var go = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
         {
-            LastWindow windowRecord = recorded.Windows[index];
-            if (!windowRecord.Tabs.Tabs.Any(tab => IsOpenable(tab, sessions, includeLocal: true)))
+            RestoreShare firstShare = new(reopened, starts) { Built = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously), Go = go.Task };
+            openings.Add(OpenRecordedTabsAsync(firstRecord.Tabs, sessions, startup, share: firstShare));
+            byRecord[first] = this;
+            await firstShare.Built.Task;
+
+            for (int index = first + 1; index < recorded.Windows.Count; index++)
             {
-                continue;
+                LastWindow windowRecord = recorded.Windows[index];
+                if (!windowRecord.Tabs.Tabs.Any(tab => IsOpenable(tab, sessions, includeLocal: true)))
+                {
+                    continue;
+                }
+
+                WindowPlacement raw = windowRecord.Placement ??
+                    new WindowPlacement(
+                        firstBounds.Left + (32 * index),
+                        firstBounds.Top + (32 * index),
+                        WindowPlacement.DefaultWidth,
+                        WindowPlacement.DefaultHeight,
+                        false);
+                WindowPlacement placement = WindowPlacement.Clamp(
+                    raw,
+                    WindowPlacement.VirtualScreen(),
+                    SystemParameters.WorkArea,
+                    WindowPlacement.MonitorWorkAreas());
+                MainWindow window = OpenWindow(placement, launcher: false);
+                RestoreShare share = new(reopened, starts) { Built = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously), Go = go.Task };
+                Task opening = window.OpenRecordedTabsAsync(windowRecord.Tabs, sessions, [], share: share);
+                openings.Add(opening);
+                await share.Built.Task;
+                if (window.Tabs.Count == 0)
+                {
+                    window._closeConfirmed = true;
+                    window.Close();
+                }
+                else
+                {
+                    byRecord[index] = window;
+                }
             }
 
-            WindowPlacement raw = windowRecord.Placement ??
-                new WindowPlacement(
-                    firstBounds.Left + (32 * index),
-                    firstBounds.Top + (32 * index),
-                    WindowPlacement.DefaultWidth,
-                    WindowPlacement.DefaultHeight,
-                    false);
-            WindowPlacement placement = WindowPlacement.Clamp(
-                raw,
-                WindowPlacement.VirtualScreen(),
-                SystemParameters.WorkArea,
-                WindowPlacement.MonitorWorkAreas());
-            MainWindow window = OpenWindow(placement, launcher: false);
-            RestoreShare share = new(reopened, starts) { Built = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously) };
-            Task opening = window.OpenRecordedTabsAsync(windowRecord.Tabs, sessions, [], share: share);
-            openings.Add(opening);
-            await share.Built.Task;
-            if (window.Tabs.Count == 0)
+            MainWindow active = byRecord.TryGetValue(recorded.Active, out MainWindow? chosen) ? chosen : this;
+            // Activate, not BringForward: its Focus() would take the keyboard from
+            // the terminal a startup connect has just focused (gate 759).
+            if (!ReferenceEquals(active, this))
             {
-                window._closeConfirmed = true;
-                window.Close();
-            }
-            else
-            {
-                byRecord[index] = window;
+                _ = active.Activate();
             }
         }
-
-        MainWindow active = byRecord.TryGetValue(recorded.Active, out MainWindow? chosen) ? chosen : this;
-        // Activate, not BringForward: its Focus() would take the keyboard from
-        // the terminal a startup connect has just focused (gate 759).
-        if (!ReferenceEquals(active, this))
+        finally
         {
-            _ = active.Activate();
+            StartupTrace.Mark("restore-built");
+            go.TrySetResult();
         }
+
         await Task.WhenAll(openings);
     }
 
@@ -1088,6 +1101,8 @@ public partial class MainWindow : Window, ITabDragSink
             SystemParameters.WorkArea,
             WindowPlacement.MonitorWorkAreas());
         window.WindowStartupLocation = WindowStartupLocation.Manual;
+        // A stale window.json may have started the window maximised (M-4).
+        window.WindowState = WindowState.Normal;
         window.Left = placement.Left;
         window.Top = placement.Top;
         window.Width = placement.Width;
@@ -1101,6 +1116,7 @@ public partial class MainWindow : Window, ITabDragSink
     /// <summary>Connects one prepared startup tab; a failure is reported by the tab itself.</summary>
     private static async Task StartupTabAsync(SessionView view, SavedSession session)
     {
+        StartupTrace.Mark("restore-connects");
         try
         {
             await view.OpenSavedSessionAsync(session);
@@ -1137,6 +1153,9 @@ public partial class MainWindow : Window, ITabDragSink
         public Dictionary<SessionView, Task> Starts { get; }
 
         public TaskCompletionSource? Built { get; set; }
+
+        /// <summary>Done once every window of the restore is built: only then do the connects start.</summary>
+        public Task Go { get; init; } = Task.CompletedTask;
     }
 
     private async Task<int> OpenRecordedTabsAsync(
@@ -1363,16 +1382,19 @@ public partial class MainWindow : Window, ITabDragSink
             SelectTab(keyboard ?? Tabs[^1]);
         }
 
+        _ = share.Built?.TrySetResult();
+        await share.Go;
         Dictionary<SessionView, Task> starts = share.Starts;
         var ownStarts = new List<Task>();
-        foreach ((SessionView view, SavedSession session) in pending)
+        // A tab closed while the other windows were built does not connect; one moved to another window does.
+        foreach ((SessionView view, SavedSession session) in pending.Where(pair => AppWindows.Holding(pair.View) is not null))
         {
             Task start = StartupTabAsync(view, session);
             starts[view] = start;
             ownStarts.Add(start);
         }
 
-        foreach (SessionView view in locals.Where(Tabs.Contains))
+        foreach (SessionView view in locals.Where(view => AppWindows.Holding(view) is not null))
         {
             Task start = view.StartLocalTabAsync();
             starts[view] = start;
@@ -1383,7 +1405,6 @@ public partial class MainWindow : Window, ITabDragSink
         // connection when it allows it (PLAN.md 3.6). It waits for that tab
         // only: another tab still asking must not hold it (2026-12-11).
         List<Task> copies = [.. duplicates.Select(pair => FillAfterAsync(pair.Copy, pair.Original, starts.GetValueOrDefault(pair.Original)))];
-        _ = share.Built?.TrySetResult();
         await Task.WhenAll(ownStarts.Concat(copies));
 
         return Tabs.Count - created;
@@ -1821,6 +1842,18 @@ public partial class MainWindow : Window, ITabDragSink
         RecomputeInputTargets();
     }
 
+    /// <summary>Unsubscribes what <see cref="Attach"/> hung on a tab and forgets it.</summary>
+    private void DropHooks(IAppTab view)
+    {
+        if (_detach.Remove(view, out (TabHooks Hooks, List<Action> Removals) entry))
+        {
+            foreach (Action removal in entry.Removals)
+            {
+                removal();
+            }
+        }
+    }
+
     /// <summary>
     /// Subscribes what this window hangs on a tab and records every removal,
     /// so moving the tab to another window hands the same handlers over.
@@ -2116,6 +2149,7 @@ public partial class MainWindow : Window, ITabDragSink
             if (ReferenceEquals(_pendingView, view))
             {
                 _pendingView = null;
+                DropHooks(view);
             }
 
             ShowEmptyState();
@@ -2795,16 +2829,7 @@ public partial class MainWindow : Window, ITabDragSink
         int slot = group?.IndexOf(view) ?? -1;
         bool keyboardGroup = _active is not null && group is not null && ReferenceEquals(TryGroupOf(_active), group);
         int index = Tabs.IndexOf(view);
-        if (_detach.TryGetValue(view, out (TabHooks Hooks, List<Action> Removals) entry))
-        {
-            foreach (Action removal in entry.Removals)
-            {
-                removal();
-            }
-
-            _detach.Remove(view);
-        }
-
+        DropHooks(view);
         Tabs.Remove(view);
         if (ReferenceEquals(_active, view))
         {
@@ -2840,7 +2865,8 @@ public partial class MainWindow : Window, ITabDragSink
 
         if (Tabs.Count == 0)
         {
-            if (closesEmptyWindow && AppWindows.All.Count > 1)
+            // A window with a question still open (an app notice) stays until it is answered (M-9).
+            if (closesEmptyWindow && AppWindows.All.Count > 1 && _questions.Current is null)
             {
                 _closeConfirmed = true;
                 _ = Dispatcher.BeginInvoke(() => Close());
@@ -4190,7 +4216,8 @@ public partial class MainWindow : Window, ITabDragSink
             return;
         }
 
-        if (_focusBeforeAsk is UIElement { IsVisible: true, IsEnabled: true } element)
+        // A question moved in from another window remembers that window's focus (M-8).
+        if (_focusBeforeAsk is UIElement { IsVisible: true, IsEnabled: true } element && ReferenceEquals(Window.GetWindow(element), this))
         {
             _ = element.Focus();
             return;
@@ -4595,6 +4622,11 @@ public partial class MainWindow : Window, ITabDragSink
         LeaveFullScreen();
         if (_settingsDialog is { } already)
         {
+            if (page is int shown)
+            {
+                _settingsContent?.ShowPageAt(shown);
+            }
+
             already.Activate();
             return;
         }
@@ -4651,6 +4683,11 @@ public partial class MainWindow : Window, ITabDragSink
         if (movedWhileShown)
         {
             // The page keeps its edits; MoveTo brought the shown dialog over.
+            if (page is int shown)
+            {
+                content.ShowPageAt(shown);
+            }
+
             dialog.Activate();
             return;
         }
