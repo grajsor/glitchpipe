@@ -53,7 +53,8 @@ output or rang its bell. **Duplicate** opens a second shell on the same
 connection, without logging in again. **Send Input to All Tabs** types into
 every server at once, and any tab can sit it out; **Send Command** types one
 of your saved commands. Tabs can sit in **groups**, several on screen at
-once, side by side or stacked.
+once, side by side or stacked, and a new tab's drawer (`+`) opens right in
+the group you're in.
 
 **As many windows as you like.** **New Window** (`Ctrl+Shift+N`, or the tab
 menu `≡`) opens another one. Drag a tab's pill onto another window, into its
@@ -143,9 +144,11 @@ delegation are all per session.
 
 ### Yours to tune
 
-Five colour schemes, your fonts, the cursor's shape and blink, the bell (a
+Five colour schemes, the app's background in grey, blue-grey or dark blue,
+your fonts, the cursor's shape and blink, the bell (a
 flash, a tone you pick, or both), scrollback, the words to highlight, session
-logs to plain text, and the sessions that open at startup, in their order,
+logs to plain text (old ones can go to the Recycle Bin after a number of days),
+and the sessions that open at startup, in their order,
 with the one to land on. Reopen last time's tabs if you like. The agent's
 keys are listed and changed in one place.
 
