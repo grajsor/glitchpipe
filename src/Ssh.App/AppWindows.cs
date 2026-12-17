@@ -185,6 +185,16 @@ internal static class AppWindows
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool IsIconic(IntPtr hwnd);
 
+    /// <summary>The app's window in front, its dialogs counting as it; null when another program is.</summary>
+    public static MainWindow? InFront() =>
+        ByHandle.TryGetValue(GetAncestor(GetForegroundWindow(), 3 /* GA_ROOTOWNER */), out MainWindow? window) && Windows.Contains(window) ? window : null;
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
+
     /// <summary>False under a native modal dialog (Save As, Browse), which WPF's IsEnabled does not see.</summary>
     public static bool IsNativeEnabled(IntPtr hwnd) => IsWindowEnabled(hwnd);
 
