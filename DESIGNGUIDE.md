@@ -19,8 +19,9 @@ lines, compact rows, one blue accent, and colour used only to say what state
 something is in.**
 
 It should feel quiet, fast and precise — a tool you keep open all day, not a
-marketing page. There are no gradients, shadows, glass panels, oversized
-headings or decorative illustrations. The content is the product; everything
+marketing page. There are no gradients (a busy line's sweep and the app's own
+mark aside), shadows, glass panels, oversized headings or decorative
+illustrations. The content is the product; everything
 else is a thin frame around it.
 
 ### The rules
@@ -29,15 +30,18 @@ else is a thin frame around it.
    never takes space from the main content. Nothing is drawn over a native
    child window (WPF cannot, so anything over it is a popup of its own).
 2. **One accent.** Blue (`Acc`, `#6EA8FE`) means focus, active, running, new,
-   selected or progress. It is not the default button colour and never a fill
-   for a whole surface.
+   selected or progress; as text it also marks an entry that opens or adds
+   something in a list (a folder, `New…`). It is not the default button colour
+   and never a fill for a whole surface, except a drop highlight's 20 %
+   (section 6, Drop marks).
 3. **Colour is semantic.** Green means success/positive, amber means
    warning/watch or a question, red means failure/negative. Nothing is coloured
    “for variety”.
-4. **Structure is a 1 px line.** Cards, rows, inputs, tabs and headers are
-   defined by borders, not shadows.
+4. **Structure is a 1 px line.** Cards, rows, inputs and headers are defined by
+   borders, not shadows; the active tab by taking the content's fill.
 5. **Small type.** 11, 12 and 13 px only. Hierarchy comes from contrast,
-   spacing and case — not from 24 px headings.
+   spacing and case — not from 24 px headings. An app names its few
+   exceptions in its screens file.
 6. **Monospace everywhere.** `Cascadia Mono` first, then `Consolas`, then
    `Courier New`. It is what makes columns, ports, versions and messages line
    up. An app may make one deliberate exception, named with its reason in its
@@ -67,7 +71,9 @@ else is a thin frame around it.
 Keep every colour, font, radius and control template in `Theme.xaml`. Views
 carry layout and semantic resource keys only — no hex literals, no per-screen
 fonts, no one-off button styles, and no literal width or left margin where a
-theme class exists. If a screen needs a new colour, add a named token, document
+theme class exists. The one exception is a busy line's sweep: its gradient stops
+are `Acc` at several opacities around a lighter core, written in the view, and
+they move with `Acc`. If a screen needs a new colour, add a named token, document
 it here, and use it everywhere. That is what keeps the screens looking like one
 application instead of many.
 
@@ -76,7 +82,8 @@ application instead of many.
 ## 2. Colour
 
 Every brush an app paints, its hex, and its role. All of them are
-`Theme.xaml` resources; no view carries a hex of its own. (A native content
+`Theme.xaml` resources; no view carries a hex of its own but the busy line's
+sweep (section 1). (A native content
 surface with its own palette, such as a terminal, is the exception; its
 colours never leave that surface.)
 
@@ -84,22 +91,22 @@ colours never leave that surface.)
 
 | Token | Hex | Role |
 |---|---|---|
-| `Bg` | `#0F131A` | the window behind everything, a modal dialog's background |
+| `Bg` | `#0F131A` | the window behind everything, a modal dialog's background, the active tab's fill, a section card |
 | `Panel` | `#141922` | raised surfaces: headers, cards, side panels, sheets, menus, popups, tooltips, a dialog's frame |
 | `Line` | `#262D3A` | every 1 px border and divider: a header's edge, cards, rows, a panel's edge, a table header |
 | `Fg` | `#D7DBE3` | body text, field text, sentences, table rows |
 | `Dim` | `#8A93A3` | labels, notes, hints, status text, table headers, inactive tabs, metadata |
 | `Bright` | `#FFFFFF` | form and dialog titles, a brand, an active tab's text, button text, the check mark |
-| `Acc` | `#6EA8FE` | focus borders, an active tab's border, a checked checkbox, the selection brush, a busy line, an activity mark, a drop line, a strip's drop bar |
+| `Acc` | `#6EA8FE` | focus borders, the border of the pane in use, a checked checkbox, the selection brush, a busy line, an activity mark, the drop marks, a folder's name in a file list, a list's `New…` entry |
 | `Input` | `#0F1115` | text, password and combo fields; the checkbox well; a drop bar |
-| `BtnBg` | `#2A3140` | a button's fill, an active tab's fill |
-| `BtnHover` | `#323A4C` | a hovered button or tab, a tree toggle under the pointer |
-| `BtnDown` | `#242A37` | a pressed button, a pressed close |
-| `BtnLine` | `#3B4457` | button and active-tab borders, popup and tooltip borders, a drag ghost, a drop bar |
+| `BtnBg` | `#2A3140` | a button's fill, a hovered caption button, a highlighted menu or combo item, a brand button while its panel is open |
+| `BtnHover` | `#323A4C` | a hovered button or tab close, a tree toggle under the pointer |
+| `BtnDown` | `#242A37` | a pressed button or tab close, a checked bar toggle |
+| `BtnLine` | `#3B4457` | button borders, popup and tooltip borders, a drag ghost, a drop bar |
 | `FieldLine` | `#626B7D` | an unfocused input, combo or checkbox border |
 | `RowHover` | `#1E2229` | a hovered table, list or tree row, a hovered tab, a brand under the pointer |
 | `RowSel` | `#263043` | a selected row or combo item, a drag ghost, a drop target |
-| `Bar` | `#202836` | a group header's fill in a list or tree |
+| `Bar` | `#202836` | a group header's fill in a list or tree, a section card's head |
 | `Thumb` | `#3A414E` | a scrollbar thumb |
 | `ThumbHover` | `#4D5667` | a hovered or dragged scrollbar thumb |
 
@@ -110,8 +117,9 @@ colours never leave that surface.)
 | Token | Hex | Role |
 |---|---|---|
 | `Ok` | `#4CC38A` | success text, a quiet-state mark |
-| `Warn` | `#E3B341` | warnings, questions, a target that refused |
+| `Warn` | `#E3B341` | warnings, questions, the border of the tab a question is about, a target that refused |
 | `Bad` | `#EF6B73` | errors, a failed state, a refused value |
+| `Violet` | `#B58CFF` | a colour the user picks to mark an item, beside `Bad`, `Warn`, `Ok` and `Acc`; never a state |
 | `CloseHover` | `#C42B1C` | the close caption button under the pointer |
 | `CloseDown` | `#9F2318` | the close caption button pressed |
 
@@ -121,8 +129,8 @@ is SCREENS.md 2.
 
 ### The semantic rules
 
-- **Accent is not decoration.** It marks focus, the active tab, the checked
-  state, a selection, a running task and new activity. If two things on a
+- **Accent is not decoration.** It marks focus, the pane in use, the checked
+  state, a selection, a running task, new activity and where a drag lands. If two things on a
   screen are blue, one of them is probably wrong.
 - **Green, amber and red are state words first.** `Ok` for a saved value or a
   quiet state; `Warn` for a question or something the user should know;
@@ -137,25 +145,26 @@ is SCREENS.md 2.
 
 ### Contrast
 
-WCAG ratios, computed from the palette (not estimated):
+WCAG ratios, computed from the palette (not estimated), for the default shade:
 
 | Pair | Ratio |
 |---|---|
-| `Fg` on `Bg` | 13.94:1 |
-| `Fg` on `Panel` | 13.54:1 |
+| `Fg` on `Bg` | 13.41:1 |
+| `Fg` on `Panel` | 12.70:1 |
 | `Fg` on `Input` | 13.62:1 |
-| `Dim` on `Bg` | 6.25:1 |
-| `Dim` on `Panel` | 6.07:1 |
-| `Acc` on `Bg` | 8.01:1 |
-| `Ok` on `Bg` | 8.73:1 |
-| `Warn` on `Bg` | 9.94:1 |
-| `Bad` on `Bg` | 6.47:1 |
+| `Dim` on `Bg` | 6.01:1 |
+| `Dim` on `Panel` | 5.69:1 |
+| `Acc` on `Bg` | 7.71:1 |
+| `Ok` on `Bg` | 8.40:1 |
+| `Warn` on `Bg` | 9.56:1 |
+| `Bad` on `Bg` | 6.22:1 |
 | `Bright` on `BtnBg` | 13.03:1 |
 | `Fg` on `RowSel` | 9.54:1 |
 | `Dim` on `RowSel` | 4.28:1 |
 
-Every body pair passes AA. The one that does not is `Dim` on a selected row
-(4.28:1); a selected row's labels are still readable, and no body copy uses it.
+Every body pair passes AA in all three shades; the lowest on `Bg` or `Panel` is
+`Dim` on the lightest shade's `Panel`, 5.39:1. The one that does not pass is
+`Dim` on a selected row (4.28:1); a selected row's labels are still readable, and no body copy uses it.
 Re-check any new pair before shipping.
 
 ---
@@ -178,13 +187,13 @@ family; the stack above stays behind it.
 |---|---|---|---|
 | Window / body / fields / table cells | 13 px | normal | `Fg` |
 | Form title, dialog title, brand | 13 px | bold | `Bright` |
-| Section heading (an eyebrow) | 12 px | normal | `Dim` |
 | A section card's name | 13 px | normal | `Fg` |
 | Tooltip, a small card's title | 12 px | normal | `Fg` / `Dim` |
 | Labels, notes, hints, status line, badges, table header, metadata | 11 px | normal | `Dim`, or the state colour |
 | Tab title | 12 px | normal | `Dim` / `Fg` / `Bright` |
 
-There are no 16, 18, 20 or 24 px headings. If something needs emphasis, use
+There are no heading sizes; an app names any larger title in its screens file
+(rule 5). If something needs emphasis, use
 `Bright`, bold or spacing — not scale. Line height is WPF's normal line box at
 13 px (about 1.35).
 
@@ -192,7 +201,7 @@ There are no 16, 18, 20 or 24 px headings. If something needs emphasis, use
 
 - **Labels are lowercase:** `name`, `size`.
 - **Actions are Title Case:** `Save`, `Cancel`.
-- **Section eyebrows are uppercase:** `GENERAL`; a section card's name is lowercase: `general`.
+- **A section card's name is lowercase:** `general`.
 - **No exclamation marks and no emoji.** Unicode glyphs are controls: `×`
   close, `≡` the main menu, `▾` a drop-down, `+` new, `·` separators, `…` for something that opens or
   truncates.
@@ -205,14 +214,15 @@ There are no 16, 18, 20 or 24 px headings. If something needs emphasis, use
 ### Text rendering
 
 ```xml
-FontFamily="{StaticResource Mono}"
+FontFamily="{DynamicResource Mono}"
 FontSize="13"
 TextOptions.TextFormattingMode="Display"
 UseLayoutRounding="True"
 SnapsToDevicePixels="True"
 ```
 
-`Display` rounds monospace advances to whole pixels, which keeps columns crisp
+`Mono` is a `DynamicResource` because the user can change the font while the app
+runs. `Display` rounds monospace advances to whole pixels, which keeps columns crisp
 but makes measured widths slightly wider than the ideal. At 13 px a character
 is about 8 px, so widths are written as characters plus padding: the label
 column is 144 (16 characters), a number field 72 (5–6), a choice 200, a name
@@ -238,8 +248,7 @@ Use these values, or sums of them: `2, 3, 4, 6, 8, 10, 12, 14, 16, 18, 24`.
 | Window content margin | 2 |
 | Form row | margin `0, 3` (about 27 px high, 6 px between) |
 | Checkbox row | `FormCheck` margin `144, 2, 0, 2`, 26 px apart |
-| Section heading | 18 above, 8 below (`0, 18, 0, 8`) |
-| First heading in the form | 12 above, 8 below |
+| Between section cards | 10 |
 | Note under a field | 11 px, at the value edge, 2 above / 4 below |
 | Hint right of a short field | 8 after the field |
 | Dialog content | `16, 12, 16, 16` |
@@ -251,16 +260,21 @@ Use these values, or sums of them: `2, 3, 4, 6, 8, 10, 12, 14, 16, 18, 24`.
 
 | Element | Radius |
 |---|---|
+| A colour swatch | 2 |
 | Checkbox well, small glyph buttons (a tab's close, a tree's toggle) | 3 |
 | Badge, tooltip, drag ghost | 4 |
-| Button, input, combo box, tab, popup | 5 |
-| Card | 6 |
+| Button, input, combo box, popup | 5 |
+| Card, a group header's bar | 6 |
+| Tab, its top corners only | 8 |
+| A notice pill in the title bar | 10 |
 
-The largest radius in the system is 6. No 12–16 px “friendly” cards.
+Nothing with a frame around content goes above 6; the tab and the pill are
+shapes of their own. No 12–16 px “friendly” cards.
 
 ### Borders and elevation
 
-- Every bordered element: **1 px**. No 2 px borders for emphasis.
+- Every bordered element: **1 px**. No 2 px borders for emphasis (a drop line is
+  not a border; section 6, Drop marks).
 - Focus: **1 px `Acc`** on the control's own border; never a glow.
 - Busy: a **2 px** `Acc` line at the top of the surface that is busy; never a
   spinner.
@@ -329,7 +343,7 @@ cases in its screens file.
   (`FormRow` margin `0,3`).
 - A checkbox-only row is the same height, and a group of checkboxes is 26 px
   apart (`FormCheck`), tighter than a field row so the group reads as one.
-- A section heading has 18 px above and 8 px below.
+- Section cards are 10 px apart.
 - A note under a field is 11 px, starts at the value edge and wraps at the
   value column (`FieldNote` margin `144,2,0,4`, `MaxWidth` 500).
 - A hint to the right of a short field is 11 px `Dim`, 8 px after it, worded
@@ -340,9 +354,12 @@ cases in its screens file.
 ### The rule
 
 No view carries a literal width or left margin where a theme class exists.
-`git grep -n 'Margin="144' src` finds nothing; widths are
-`{StaticResource NumberWidth}`, `ChoiceWidth`, `NameWidth` or
-`FormValueWidth`. Section 10 is how it is kept true.
+Widths are `{StaticResource NumberWidth}`, `ChoiceWidth`, `NameWidth` or
+`FormValueWidth` (`SectionValueWidth` inside a section card), and a checkbox or
+a note gets its 144 from `FormCheck` or `FieldNote`. `Margin="144,…"` in a view
+is only for what has no class: a state line, a swatch strip or a preview at the
+value edge, or a note that needs another gap above or below. Section 10 is how
+it is kept true.
 
 ---
 
@@ -369,6 +386,9 @@ answers.
 
 **`BarField`** — a bar's `TextBox`: height 20, font 12, padding `4,0`,
 centred.
+
+**`Toggle.Bar`** — a bar's on/off button, with `Button.Bar`'s look; checked, it
+takes `BtnDown` as its fill and an `Acc` border.
 
 ### Text inputs
 
@@ -407,7 +427,7 @@ centred.
 
 `Panel` fill, 1 px `Line` border, radius 6, no shadow. A card on a `Panel`
 surface (a group of rows in a side panel) takes `Bg` as its fill. Do not nest
-cards; use section headings and dividers inside one. The one exception is a
+cards; use dividers inside one. The one exception is a
 section card on a `Panel` card or popup (an editor's part, the drawer's
 groups), which takes `Bg`. A card shown inside a dialog drops its own frame
 and takes the dialog's value edge.
@@ -419,7 +439,8 @@ inside the frame), a 1 px `Line` under the head, and the name in it at 13 px
 head and above the bottom, the form's rows with no line between them; 10 px
 between two section cards. The form grid sits inside the padding, so its
 value column is the form's less 22 (the frame and the padding). A card with
-no name has no head. A screen uses section cards or eyebrows, not both.
+no name has no head. Section cards are the only way a form is divided: there
+are no headings between its rows.
 
 ### The modal dialog
 
@@ -487,6 +508,21 @@ A `ListView` with quiet rows and header:
   selected `RowSel`, keyboard focus a 1 px `Acc` border;
 - no zebra stripes, no vertical grid lines, no horizontal scroll bar.
 
+A file list is the denser kind: rows and header 24 px, no line between rows,
+the header on the card's own colour, and the keyboard's 1 px `Acc` frame laid
+over the row so it moves nothing.
+
+### Drop marks
+
+Where a dragged thing would land, or a panel will open:
+
+- **a place** (a pane, a new window): a 1 px `Acc` border around a 20 % `Acc`
+  fill, square corners, exactly the size of the place;
+- **a slot between items** (rows, tabs): a 2 px `Acc` line at the slot;
+- **an item that takes the drop** (a group header): the item lit `RowSel`.
+
+Only one shows at a time, and it takes no mouse input.
+
 ### Empty state
 
 One quiet sentence in `Dim`, centred in the content area, with at most a
@@ -506,7 +542,7 @@ An app's screens are not part of the guide; this app's are SCREENS.md 7.
 |---|---|
 | Hover | an instant colour change; no transition in WPF |
 | Press | the darker fill (`BtnDown`); no scale or bounce |
-| Focus | a 1 px `Acc` border; never removed without a replacement |
+| Focus | a 1 px `Acc` border; never removed without a replacement, but for the exceptions an app names |
 | Selection | `RowSel`; no animation |
 | Hover a link | the link is underlined and the pointer is a hand |
 | Busy | a 2 px `Acc` line on the busy surface; no spinner |
@@ -527,7 +563,8 @@ in the app, never in a system dialog, with Cancel the default.
   one below is `Dim` on `RowSel` at 4.28:1, a selected row's labels only.
   Re-check a new pair before shipping.
 - **Focus:** every keyboard-focusable control has a visible 1 px `Acc` focus
-  border. Do not remove it; do not rely on hover alone. The main content is
+  border. Do not remove it; do not rely on hover alone. An app names any
+  exception, with its reason, in its screens file. The main content is
   the focus target when it is showing.
 - **Keyboard:** the primary workflow works without a mouse, and every question
   has Cancel and Escape.
@@ -540,7 +577,8 @@ in the app, never in a system dialog, with Cancel the default.
   message lets the same message be announced again; streamed content is never
   announced.
 - **Targets:** buttons at least 20 px high on a status line and 24 px
-  elsewhere (`Button.Small`), caption buttons 46 × 40, table rows 28 px,
+  elsewhere (`Button.Small`), caption buttons 46 × 40, table rows 28 px (24 in
+  a file list),
   checkbox 14 px plus its full text label as the hit area.
 - **Type:** 13 px is the minimum for body text; 11 px is for labels, notes,
   badges and metadata, never a paragraph.
@@ -574,14 +612,14 @@ in the app, never in a system dialog, with Cancel the default.
 ### Don't
 
 - Don't fill buttons with accent blue, or use a second accent.
-- Don't use gradients, glass, blur, glows or drop shadows.
+- Don't use gradients (beyond a busy line's sweep and the app's mark), glass, blur, glows or drop shadows.
 - Don't use 12–16 px card radii.
-- Don't use 18–32 px headings.
+- Don't use 18–32 px headings (beyond the exceptions an app names, rule 5).
 - Don't use a second font family (beyond the one exception an app names, rule
   6).
 - Don't use zebra stripes or vertical grid lines.
 - Don't use colour alone to distinguish a state.
-- Don't put a literal width or `Margin="144` in a view; use the class.
+- Don't put a literal width or left margin in a view where a class gives it.
 - Don't draw over a native child window; anything over it is its own popup.
 - Don't open a system dialog at all: every question is in the app.
 - Don't show a password or passphrase in a list, a table or a message.
@@ -594,6 +632,8 @@ in the app, never in a system dialog, with Cancel the default.
 
 Screens are kept fixed by a screenshot catalogue and geometry tests: when a
 change moves a number, its test moves with it in the same change, and a
-tolerance is never widened to make a failure pass. This app's catalogue and
+tolerance is never widened to make a failure pass. The tests cover what a user
+could lose; the grid, the colours and the gaps are checked by eye on the
+catalogue. This app's catalogue and
 tests are in [TOOLING.md](TOOLING.md) (The screen catalogue and the layout
 tests).
