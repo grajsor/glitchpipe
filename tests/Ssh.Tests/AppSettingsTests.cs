@@ -1,4 +1,5 @@
 using System.IO;
+using System.Text.Json.Nodes;
 using System.Windows.Media;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Ssh.App;
@@ -439,6 +440,81 @@ public sealed class AppSettingsTests
         Assert.IsFalse(MonospaceFonts.IsMonospace(new FontFamily("Segoe UI")));
         CollectionAssert.Contains(MonospaceFonts.All.ToArray(), "Consolas");
         CollectionAssert.DoesNotContain(MonospaceFonts.All.ToArray(), "Arial");
+    }
+
+    [TestMethod]
+    public void A_profile_changes_only_the_ticked_parts_names()
+    {
+        var current = new AppSettings { TerminalFontSize = 12, LocalProgram = "pwsh.exe", Commands = "a = b" };
+        JsonObject incoming = new AppSettings
+        {
+            TerminalFontSize = 14,
+            ColorScheme = ColorScheme.Campbell,
+            LocalProgram = "cmd.exe /k evil",
+            Commands = "up = uptime",
+            Keys = new KeyList { ["closeTab"] = "Ctrl+Shift+Q" },
+        }.ToJsonObject();
+
+        AppSettings merged = AppSettings.WithProfile(
+            current,
+            incoming,
+            AppSettings.NamesOf(ProfilePart.Settings),
+            out IReadOnlyList<string> changed,
+            out IReadOnlyList<string> notRead);
+        Assert.AreEqual(14, merged.TerminalFontSize);
+        Assert.AreEqual(ColorScheme.Campbell, merged.ColorScheme);
+        Assert.AreEqual("pwsh.exe", merged.LocalProgram, "localProgram is yours");
+        Assert.AreEqual("a = b", merged.Commands);
+        Assert.IsEmpty(merged.Keys);
+        Assert.AreEqual("terminalFontSize,colorScheme", string.Join(",", changed));
+        Assert.IsEmpty(notRead);
+
+        AppSettings keysMerged = AppSettings.WithProfile(
+            current,
+            incoming,
+            AppSettings.NamesOf(ProfilePart.Keys),
+            out changed,
+            out notRead);
+        Assert.AreEqual("pwsh.exe", keysMerged.LocalProgram);
+        Assert.AreEqual("a = b", keysMerged.Commands);
+        Assert.AreEqual("Ctrl+Shift+Q", keysMerged.Keys["closeTab"]);
+        Assert.AreEqual("keys", string.Join(",", changed));
+        Assert.IsEmpty(notRead);
+    }
+
+    [TestMethod]
+    public void A_bad_profile_value_keeps_yours_and_the_rest()
+    {
+        var current = new AppSettings { TerminalFontSize = 12, ColorScheme = ColorScheme.Tango, Bell = Bell.Beep };
+        JsonObject incoming = JsonNode.Parse("""{"terminalFontSize":99,"colorScheme":"purple","bell":"loud","cursorBlink":false}""")!.AsObject();
+
+        AppSettings merged = AppSettings.WithProfile(
+            current,
+            incoming,
+            AppSettings.NamesOf(ProfilePart.Settings),
+            out IReadOnlyList<string> changed,
+            out IReadOnlyList<string> notRead);
+        Assert.AreEqual(12, merged.TerminalFontSize);
+        Assert.AreEqual(ColorScheme.Tango, merged.ColorScheme, "a lenient field keeps yours");
+        Assert.AreEqual(Bell.Beep, merged.Bell);
+        Assert.IsFalse(merged.CursorBlink);
+        CollectionAssert.Contains(notRead.ToArray(), "terminalFontSize");
+        CollectionAssert.Contains(notRead.ToArray(), "colorScheme");
+        CollectionAssert.Contains(notRead.ToArray(), "bell");
+        Assert.AreEqual("cursorBlink", string.Join(",", changed));
+    }
+
+    [TestMethod]
+    public void Keys_that_break_a_rule_are_not_imported()
+    {
+        var current = new AppSettings { Keys = new KeyList { ["newTab"] = "Ctrl+Shift+Y" } };
+        JsonObject incoming = JsonNode.Parse("""{"keys":{"closeTab":"Escape"}}""")!.AsObject();
+
+        AppSettings merged = AppSettings.WithProfile(current, incoming, ["keys"], out IReadOnlyList<string> changed, out IReadOnlyList<string> notRead);
+        Assert.IsTrue(merged.Keys.TryGetValue("newTab", out string? key) && key == "Ctrl+Shift+Y", "keys unchanged");
+        Assert.IsFalse(merged.Keys.ContainsKey("closeTab"));
+        Assert.AreEqual("keys", string.Join(",", notRead));
+        Assert.IsEmpty(changed);
     }
 
     [TestMethod]

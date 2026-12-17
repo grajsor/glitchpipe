@@ -117,6 +117,75 @@ public sealed record AppSettings
 
     internal JsonObject ToJsonObject() => JsonSerializer.SerializeToNode(this, JsonOptions)!.AsObject();
 
+    internal static AppSettings WithProfile(
+        AppSettings current,
+        JsonObject incoming,
+        IReadOnlyCollection<string> names,
+        out IReadOnlyList<string> changed,
+        out IReadOnlyList<string> notRead)
+    {
+        ArgumentNullException.ThrowIfNull(current);
+        ArgumentNullException.ThrowIfNull(incoming);
+        ArgumentNullException.ThrowIfNull(names);
+        List<string> considered = [.. names.Where(incoming.ContainsKey)];
+        changed = [];
+        if (considered.Count == 0)
+        {
+            notRead = [];
+            return current;
+        }
+
+        var filtered = new JsonObject();
+        foreach (string name in considered)
+        {
+            filtered[name] = incoming[name]?.DeepClone();
+        }
+
+        var readNotRead = new List<string>();
+        AppSettings? read = Read(filtered.ToJsonString(JsonOptions), readNotRead);
+        if (read is null || readNotRead.Any(name => !considered.Contains(name)))
+        {
+            notRead = considered;
+            return current;
+        }
+
+        JsonObject readJson = read.ToJsonObject();
+        List<string> counted = [];
+        foreach (string name in considered)
+        {
+            if (!readNotRead.Contains(name) && JsonNode.DeepEquals(readJson[name], incoming[name]))
+            {
+                counted.Add(name);
+            }
+        }
+
+        JsonObject currentJson = current.ToJsonObject();
+        var resultJson = new JsonObject();
+        foreach ((string name, JsonNode? value) in currentJson)
+        {
+            resultJson[name] = value?.DeepClone();
+        }
+
+        foreach (string name in counted)
+        {
+            resultJson[name] = readJson[name]?.DeepClone();
+        }
+
+        var resultNotRead = new List<string>();
+        AppSettings? result = Read(resultJson.ToJsonString(JsonOptions), resultNotRead);
+        if (result is null || resultNotRead.Count > 0)
+        {
+            notRead = considered;
+            return current;
+        }
+
+        JsonObject resultObject = result.ToJsonObject();
+        List<string> order = [.. ProfileSettingNames, "keys", "commands"];
+        changed = [.. order.Where(name => !JsonNode.DeepEquals(currentJson[name], resultObject[name]))];
+        notRead = [.. considered.Where(name => !counted.Contains(name))];
+        return result;
+    }
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNameCaseInsensitive = true,

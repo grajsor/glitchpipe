@@ -36,6 +36,57 @@ public sealed class SavedLayoutsTests
     }
 
     [TestMethod]
+    public void A_profile_import_adds_replaces_and_stops_at_50()
+    {
+        var store = new SavedLayouts(_path);
+        var web = new LastTabsFile([LastTab.OfSession("web")], null, 0);
+        for (int i = 1; i <= 48; i++)
+        {
+            store.Save(new SavedLayout($"l{i:00}", web));
+        }
+
+        store.Save(new SavedLayout("work", web));
+        var incoming = new List<SavedLayout>
+        {
+            new("work", new LastTabsFile([LastTab.OfSession("db")], null, 0)),
+            new("l01", web),
+            new("a", web),
+            new("b", web),
+        };
+
+        LayoutImportPlan plan = store.PlanImport(incoming);
+        Assert.AreEqual("b", string.Join(",", plan.Skipped));
+        Assert.AreEqual("work", string.Join(",", plan.Replaced));
+        Assert.AreEqual("a", string.Join(",", plan.Added));
+        Assert.IsFalse(plan.TooLarge);
+
+        LayoutImportPlan imported = store.Import(incoming);
+        CollectionAssert.AreEqual(plan.Added.ToArray(), imported.Added.ToArray());
+        CollectionAssert.AreEqual(plan.Replaced.ToArray(), imported.Replaced.ToArray());
+        CollectionAssert.AreEqual(plan.Skipped.ToArray(), imported.Skipped.ToArray());
+        Assert.AreEqual(plan.TooLarge, imported.TooLarge);
+
+        IReadOnlyList<SavedLayout> after = new SavedLayouts(_path).Read();
+        Assert.AreEqual(50, after.Count);
+        Assert.AreEqual("db", after.Single(layout => layout.Name == "work").Tabs.Tabs.Single().Session);
+    }
+
+    [TestMethod]
+    public void A_profile_import_too_large_writes_nothing()
+    {
+        var store = new SavedLayouts(_path);
+        store.Save(new SavedLayout("work", new LastTabsFile([LastTab.OfSession("web")], null, 0)));
+        byte[] before = File.ReadAllBytes(_path);
+        LastTab tab = LastTab.OfTarget("someone@a-rather-long-host-name.example.com", false);
+        var big = new SavedLayout("big", new LastTabsFile([.. Enumerable.Repeat(tab, 20_000)], null, 0));
+
+        Assert.IsTrue(store.PlanImport([big]).TooLarge);
+        InvalidOperationException error = Assert.ThrowsExactly<InvalidOperationException>(() => store.Import([big]));
+        Assert.AreEqual("the layouts would be larger than layouts.json can be", error.Message);
+        CollectionAssert.AreEqual(before, File.ReadAllBytes(_path));
+    }
+
+    [TestMethod]
     public void Null_layouts_and_null_tabs_are_skipped_or_kept_in_place()
     {
         File.WriteAllText(_path, """{"version":1,"layouts":[null,{"name":"pair","tabs":[null,{"session":"s"}],"layout":{"tabs":[0,1],"front":1},"keyboard":1}]}""");

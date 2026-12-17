@@ -4714,6 +4714,22 @@ public partial class MainWindow : Window, ITabDragSink
     /// <summary>Settings were saved: every window's keys, tabs and strips take the change (PLAN.md 7.2).</summary>
     internal static void SettingsChanged(AppSettings before, AppSettings after)
     {
+        if (!string.Equals(before.InterfaceFont, after.InterfaceFont, StringComparison.Ordinal))
+        {
+            after.ApplyInterfaceFont();
+        }
+
+        if (!string.Equals(before.TabFont, after.TabFont, StringComparison.Ordinal) ||
+            before.TabFontWidth != after.TabFontWidth)
+        {
+            after.ApplyTabFont();
+        }
+
+        if (before.WindowColours != after.WindowColours || before.Theme != after.Theme)
+        {
+            after.ApplyTheme();
+        }
+
         foreach (MainWindow window in AppWindows.All)
         {
             window.ShowKeys();

@@ -32,6 +32,35 @@ public sealed record ImportOffer(ImportSource Source, int Count);
 
 public static class SessionImport
 {
+    internal static string SettingsNote(IReadOnlyList<string> changed, IReadOnlyList<string> notRead)
+    {
+        ArgumentNullException.ThrowIfNull(changed);
+        ArgumentNullException.ThrowIfNull(notRead);
+        string[] security = ["agentForwarding", "askBeforeAgentSigns", "serverSetsClipboard"];
+        HashSet<string> changedSet = [.. changed];
+        List<string> ordered = [.. security.Where(changedSet.Contains)];
+        ordered.AddRange(AppSettings.ProfileSettingNames.Where(name => !security.Contains(name) && changedSet.Contains(name)));
+        string text;
+        if (ordered.Count == 0)
+        {
+            text = "settings: nothing changes";
+        }
+        else
+        {
+            int show = Math.Min(ordered.Count, Math.Max(6, security.Count(changedSet.Contains)));
+            string names = string.Join(", ", ordered.Take(show));
+            int rest = ordered.Count - show;
+            text = rest > 0 ? $"settings: {names} and {rest} more change" : $"settings: {names} change";
+        }
+
+        if (notRead.Count > 0)
+        {
+            text += $" · settings: {string.Join(", ", notRead)} not read · yours kept";
+        }
+
+        return text;
+    }
+
     /// <summary>In the order the source picker lists them; <see cref="ImportSource.SshConfig"/> is the default.</summary>
     public static IReadOnlyList<ImportSource> Sources { get; } = [ImportSource.SshConfig, ImportSource.ShhFile, ImportSource.PuTTY, ImportSource.SecureCrt];
 

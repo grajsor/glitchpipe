@@ -824,24 +824,6 @@ public partial class SettingsPage : UserControl
             return false;
         }
 
-        // A font that did not change does not rebuild the app-wide resources
-        // (vetting J-3).
-        if (!string.Equals(before.InterfaceFont, settings.InterfaceFont, StringComparison.Ordinal))
-        {
-            settings.ApplyInterfaceFont();
-        }
-
-        if (!string.Equals(before.TabFont, settings.TabFont, StringComparison.Ordinal) ||
-            before.TabFontWidth != settings.TabFontWidth)
-        {
-            settings.ApplyTabFont();
-        }
-
-        if (before.WindowColours != settings.WindowColours || before.Theme != settings.Theme)
-        {
-            settings.ApplyTheme();
-        }
-
         Saved?.Invoke(before, settings);
         // The interface font may have changed the pages' heights.
         _ = Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, FitForm);
