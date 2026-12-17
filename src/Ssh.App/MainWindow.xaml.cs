@@ -2485,14 +2485,14 @@ public partial class MainWindow : Window, ITabDragSink
             {
                 Text = question,
                 Action = saveEdits ? "Save and Close" : "Close",
-                OnYes = () => _ = CloseTabAsync(view, saveEdits),
+                OnYes = () => _ = AppWindows.Holding(view)?.CloseTabAsync(view, saveEdits),
                 Tab = view,
                 Source = QuestionSource.User,
                 // An edit whose save already failed may never upload (a file
                 // the user may not write, a server that is gone): the tab
                 // must still be closable (F6-1).
                 More = saveEdits && view is FileView { OffersCloseWithoutSaving: true }
-                    ? [new QuestionChoice("Close Without Saving", () => CloseTabWithoutSaving(view))]
+                    ? [new QuestionChoice("Close Without Saving", () => AppWindows.Holding(view)?.CloseTabWithoutSaving(view))]
                     : [],
             });
             return;
@@ -2604,7 +2604,10 @@ public partial class MainWindow : Window, ITabDragSink
         }
         else if (view is SessionView terminal)
         {
-            foreach (FileView files in TabInfos.Select(info => info.View).OfType<FileView>().Where(item => ReferenceEquals(item.Terminal, terminal)).ToList())
+            foreach (FileView files in AppWindows.All
+                .SelectMany(window => window.TabInfos.Select(info => info.View).OfType<FileView>())
+                .Where(item => ReferenceEquals(item.Terminal, terminal))
+                .ToList())
             {
                 files.TerminalClosed();
             }
@@ -5221,10 +5224,14 @@ public partial class MainWindow : Window, ITabDragSink
     /// </summary>
     private async Task OpenFilesAsync(SessionView terminal)
     {
-        if (TabInfos.Select(info => info.View).OfType<FileView>().FirstOrDefault(view => ReferenceEquals(view.Terminal, terminal)) is { } open)
+        foreach (MainWindow window in AppWindows.All)
         {
-            SelectTab(open);
-            return;
+            if (window.TabInfos.Select(info => info.View).OfType<FileView>().FirstOrDefault(view => ReferenceEquals(view.Terminal, terminal)) is { } open)
+            {
+                window.BringForward();
+                window.SelectTab(open);
+                return;
+            }
         }
 
         if (_filesOpening)

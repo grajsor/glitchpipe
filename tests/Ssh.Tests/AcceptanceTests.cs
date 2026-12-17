@@ -389,7 +389,7 @@ public sealed partial class AcceptanceTests
     /// A_jump_host_is_another_saved_session, Five_tabs_and_a_server_going_away).
     /// A test that has written its own known_hosts keeps it.
     /// </summary>
-    private Task<AppDriver> StartAsync(
+    private async Task<AppDriver> StartAsync(
         IDictionary<string, string>? env = null,
         bool clipboardNoticed = true,
         IReadOnlyList<string>? args = null,
@@ -404,7 +404,9 @@ public sealed partial class AcceptanceTests
             }
         }
 
-        return AppDriver.StartAsync(Exe, _directory, env, clipboardNoticed, TestContext.TestName, args);
+        AppDriver app = await AppDriver.StartAsync(Exe, _directory, env, clipboardNoticed, TestContext.TestName, args);
+        app.BringToFront();
+        return app;
     }
 
     private void Note(string text) => TestContext.WriteLine(text);
@@ -2039,11 +2041,82 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Pills()[0].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal), Short, "the Duplicate has the keyboard");
         await copy.RunAsync("echo copy-$((5*5))");
         await copy.WaitForAsync("copy-25");  // the Duplicate left behind still works on the shared connection
+        _ = await TabMenuAsync(second);
+        AppDriver.Click(await second.WaitMenuItemAsync("Edit Session…", Short));
+        await AppDriver.WaitAsync(() => app.TopLevelWithId("ConnectDialog").Length == 1, Short, "a's form opens");
+        IntPtr form = new(app.TopLevelWithId("ConnectDialog")[0].Current.NativeWindowHandle);
+        Assert.AreEqual(second.MainWindowHandle, AppDriver.OwnerOf(form), "the moved tab's form is owned by its new window");
+        second.Invoke("CancelDialogButton");
+        await AppDriver.WaitAsync(() => app.TopLevelWithId("ConnectDialog").Length == 0, Short, "the form closes");
         await DragPillToAsync(second, "a tab", AfterLastPill(app), () => app.PillCount() == 3, "a's pill back onto the first window", dragTrace);
         await AppDriver.WaitAsync(() => app.AppWindowHandles().Length == 1, Short, "the window whose last tab moved away closes");
         Assert.AreEqual("a tab|b tab|a tab", string.Join('|', app.PillNames()), "a lands after b, where it was dropped");
         await a.RunAsync("echo back-$((9*9))");
         await a.WaitForAsync("back-81");
+    }
+
+    [TestMethod]
+    public async Task A_question_moves_with_its_tab()
+    {
+        if (AppDriver.DesktopIsLocked()) { Assert.Inconclusive("the desktop is locked, and posted mouse input cannot reach it; drag by hand (ACCEPTANCE.md)"); }
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), TwoSessions("a", "b"));
+        string dragTrace = Path.Combine(_directory, "drag-trace.txt");
+        await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_DRAG_TRACE"] = dragTrace });
+        await app.OpenSavedAsync("a");  // wait connected
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "a connects");
+        await app.OpenSavedInNewTabAsync("b");  // wait 2 pills, connected
+        await AppDriver.WaitAsync(
+            () => app.PillNames() is ["a tab", "b tab"] && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+            Short, "a and b connect");
+        IntPtr[] before = app.AppWindowHandles();
+        await app.ChordAsync(0x4E, ctrl: true, shift: true);
+        AppDriver second = await app.WaitNewAppWindowAsync(before, "a second window");
+        double scale = app.Scale();
+        (_, Rect secondRect) = StackWindows(app, second);
+        app.BringToFront();
+        await AppDriver.WaitAsync(() => AppDriver.ForegroundWindow() == app.MainWindowHandle, Short, "the first window is in front");
+        AppDriver.Click(app.Pills()[0]);  // wait: a "on"
+        await AppDriver.WaitAsync(() => app.Pills()[0].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal), Short, "a has the keyboard");
+        await app.ChordAsync(0x57, ctrl: true, shift: true);
+        Assert.AreEqual("close a?", await app.WaitConfirmAsync(step: "closing a"));
+        await DragPillToAsync(app, "a tab", TitleBarPoint(secondRect, scale), () => second.PillCount() == 1, "a's pill, its question open, onto the second window", dragTrace);
+        Assert.AreEqual("close a?", await second.WaitConfirmAsync(step: "the moved tab's question"), "the question moved with its tab");
+        Assert.IsFalse(app.IsShown("ConfirmText"), "the first window no longer asks it");
+        second.ConfirmYes();
+        await AppDriver.WaitAsync(() => app.AppWindowHandles().Length == 1, Short, "answered in the new window: a closes, and its window with it");
+        Assert.AreEqual("b tab", string.Join('|', app.PillNames()), "b stays");
+    }
+
+    [TestMethod]
+    public async Task A_window_under_a_dialog_takes_no_tab()
+    {
+        if (AppDriver.DesktopIsLocked()) { Assert.Inconclusive("the desktop is locked, and posted mouse input cannot reach it; drag by hand (ACCEPTANCE.md)"); }
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), TwoSessions("a", "b"));
+        string dragTrace = Path.Combine(_directory, "drag-trace.txt");
+        await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_DRAG_TRACE"] = dragTrace });
+        await app.OpenSavedAsync("a");  // wait connected
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "a connects");
+        await app.OpenSavedInNewTabAsync("b");
+        await AppDriver.WaitAsync(
+            () => app.PillNames() is ["a tab", "b tab"] && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+            Short, "a and b connect");
+        IntPtr[] before = app.AppWindowHandles();
+        await app.ChordAsync(0x4E, ctrl: true, shift: true);
+        AppDriver second = await app.WaitNewAppWindowAsync(before, "a second window");
+        double scale = app.Scale();
+        second.BringToFront();
+        await AppDriver.WaitAsync(() => AppDriver.ForegroundWindow() == second.MainWindowHandle, Short, "the second window is in front");
+        _ = await TabMenuAsync(second);
+        AppDriver.Click(await second.WaitMenuItemAsync("Settings", Short));
+        await AppDriver.WaitAsync(() => !second.Window.Current.IsEnabled, Short, "the second window is under its Settings dialog");
+        (_, Rect secondRect) = StackWindows(app, second);
+        await DragPillToAsync(app, "a tab", TitleBarPoint(secondRect, scale),
+            () => TraceText(dragTrace).Contains("tab drop window=2 target=modal", StringComparison.Ordinal),
+            "a's pill onto the window under a dialog", dragTrace);
+        Assert.AreEqual("a tab|b tab", string.Join('|', app.PillNames()), "the tab goes back to its place");
+        Assert.AreEqual(0, second.PillCount(), "a window under a dialog takes no tab");
     }
 
     [TestMethod]

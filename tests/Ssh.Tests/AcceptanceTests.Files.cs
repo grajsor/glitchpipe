@@ -103,6 +103,75 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task A_file_tab_in_another_window_follows_its_terminal()
+    {
+        if (AppDriver.DesktopIsLocked()) { Assert.Inconclusive("the desktop is locked, and posted mouse input cannot reach it; drag by hand (ACCEPTANCE.md)"); }
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 4,
+            folders = Array.Empty<string>(),
+            sessions = new object[]
+            {
+                new { name = "modern", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+                new { name = "b", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+            },
+        }));
+        string dragTrace = Path.Combine(_directory, "drag-trace.txt");
+        await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_DRAG_TRACE"] = dragTrace });
+        await app.OpenSavedAsync("modern");  // wait connected
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "modern connects");
+        Term page = await app.ActiveTerminalAsync();
+        string folder = $"/tmp/acc-files-{Guid.NewGuid():N}";
+        await page.RunAsync($"mkdir -p '{folder}' && printf a > '{folder}/one.txt'");
+        try
+        {
+            await OpenFilesTabAsync(app);
+            await NavigateAsync(app, "RemotePath", folder, "one.txt");
+            string filePill = app.Pills()[1].Current.Name;
+            app.BringToFront();
+            await AppDriver.WaitAsync(() => AppDriver.ForegroundWindow() == app.MainWindowHandle, Short, "the first window is in front");
+            await app.OpenSavedInNewTabAsync("b");  // wait 3 pills, connected
+            await AppDriver.WaitAsync(
+                () => app.Pills().Length == 3 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+                Short, "b connects in the first window");
+            IntPtr[] before = app.AppWindowHandles();
+            await app.ChordAsync(0x4E, ctrl: true, shift: true);
+            AppDriver second = await app.WaitNewAppWindowAsync(before, "a second window");
+            double scale = app.Scale();
+            (_, Rect secondRect) = StackWindows(app, second);
+            await DragPillToAsync(app, filePill, TitleBarPoint(secondRect, scale), () => second.PillCount() == 1, "the file tab onto the second window", dragTrace);
+            await AppDriver.WaitAsync(() => TraceLineCount(TraceText(dragTrace), "files loaded") == 2, Short, "the moved file tab is loaded in its new window");
+            Assert.AreEqual(folder, second.Value("RemotePath"), "the moved file tab keeps its folder");
+            app.BringToFront();
+            await AppDriver.WaitAsync(() => AppDriver.ForegroundWindow() == app.MainWindowHandle, Short, "the first window is in front");
+            await app.OpenContextMenuAsync(app.Pills()[0]);  // the terminal's menu, as Files_opens_beside_the_terminal opens it
+            AppDriver.Click(await app.WaitMenuItemAsync("Files (SFTP)", Short));
+            await AppDriver.WaitAsync(() => AppDriver.ForegroundWindow() == second.MainWindowHandle, Short, "Files again brings the file tab's window forward");
+            await AppDriver.PauseAsync(1000); // negative window: a wrongly opened second file tab would appear within it
+            Assert.AreEqual(2, app.PillCount(), "no second file tab");
+            string title = app.PillTitle(0);
+            await app.ClosePillAsync(0);
+            Assert.AreEqual($"close {title}?", await app.WaitConfirmAsync());
+            app.ConfirmYes();
+            await AppDriver.WaitAsync(
+                () => second.Text("StatusLine").StartsWith("connection lost · open Files", StringComparison.Ordinal),
+                Short, "the file tab hears its terminal closed, across windows");
+        }
+        finally
+        {
+            try
+            {
+                _ = await FixtureHost.RunBashAsync($"rm -rf '{folder}'");
+            }
+            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
+            {
+                Trace.WriteLine($"cleanup of {folder} failed: {ex.Message}");
+            }
+        }
+    }
+
+    [TestMethod]
     public async Task A_server_without_sftp_gets_a_notice()
     {
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new

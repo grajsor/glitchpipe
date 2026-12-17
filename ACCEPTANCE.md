@@ -469,6 +469,10 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | The update pill shows in every window, including a window opened after the update was found | `A_signed_update_is_offered_and_restarts_into_it` |
 | Closing a window that still has tabs asks about that window's own tabs, closes them with it and leaves the other window open; a window whose last tab closes or moves away closes while another is open; `Exit` is the tab menu's last item, asks once counting every window's tabs, and closes every window and the app | `Closing_a_window_closes_its_tabs_and_exit_asks_once`, `A_live_terminal_tab_moves_to_a_second_window`, `A_live_rdp_tab_moves_to_a_second_window` |
 | Closing the only window saves its place in `window.json` and its tabs in `tabs.json`, leaves no crash report and exits | `Closing_the_only_window_saves_its_place_and_tabs` |
+| A moved tab's Edit Session form is owned by its new window | `A_live_terminal_tab_moves_to_a_second_window` |
+| A question card moves with its tab: after the move the new window asks `close a?` and the old window no longer asks it; answering Yes in the new window closes the tab and its emptied window | `A_question_moves_with_its_tab` |
+| A window under a modal dialog takes no tab: the drag over it drops with the trace `tab drop window=2 target=modal` and the tab returns to its place | `A_window_under_a_dialog_takes_no_tab` |
+| A file tab dragged to another window keeps its folder, loads in its new window (its `files loaded` trace twice), `Files (SFTP)` again brings the file tab's window forward without a second tab, and closing its terminal tells the file tab across windows | `A_file_tab_in_another_window_follows_its_terminal` |
 
 ### Saved layouts (PLAN.md 4.5)
 
@@ -520,6 +524,10 @@ keep your own `known_hosts` untouched, start the exe with
 - [ ] **A pill under a dialog does not drag:** with a modal dialog (Settings, the connection form) open over a window, a pill in that window does not start a drag and a pill dragged from another window onto it shows no target and goes back.
 - [ ] **Type and click in a moved RDP tab:** with an RDP tab dragged to a second window, typing and clicking reach the remote desktop, the window keeps the keyboard, and closing the tab does not freeze the app.
 - [ ] **A session's colour changed in one window's drawer recolours its tab in the other window.**
+- [ ] **A file tab with its viewer open, moved: the viewer follows the new window and hides with it.**
+- [ ] **A Duplicate and its original in two windows both type and close independently.**
+- [ ] **Find bar open with text in a moved tab stays open with its text.**
+- [ ] **A tab's colour mark and badges move with its pill.**
 - [ ] **New Window's cascade:** `New Window` opens 32 DIP right and down from the opening window's normal bounds, on that window's monitor's work area, also from a window near the screen's bottom-right corner, and never maximised.
 - [ ] **Escape during a drag:** the tab goes back where it was, and no group changes.
 - [ ] **A divider drag with an RDP tab beside it:** the surfaces re-fit live and the remote screen resizes once, on release.

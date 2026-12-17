@@ -1831,6 +1831,20 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         ShowEnded($"{name} exited with code {text}", "closed", code == 0 ? DimBrush : BadBrush);
     }
 
+    /// <summary>
+    /// The tab moved to another window: its forms and questions follow it
+    /// (OwnerWindow), and the paste box and link tip, which belong to the old
+    /// window, let go of it.
+    /// </summary>
+    public void MovedTo(Window window)
+    {
+        ArgumentNullException.ThrowIfNull(window);
+        OwnerWindow = window;
+        PasteBox.IsOpen = false;
+        DetachPasteBoxWindow();
+        HideLinkTip();
+    }
+
     public void RefreshFocus()
     {
         if (!IsActive)

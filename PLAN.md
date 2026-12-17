@@ -2974,8 +2974,11 @@ find-bar state and pill marks. A question card does not stop a drag: a tab
 with a question open moves, and the question moves with it and is answered in
 the new window. A Duplicate and its original may be in different windows;
 sharing the connection is unaffected. A file tab and its terminal may be in
-different windows and stay linked. The connection form stays one per window:
-two windows can each show one.
+different windows and stay linked: `Files (SFTP)` on the terminal again
+selects the file tab where it is and brings that window forward, and closing
+the terminal tells its file tabs in every window. The connection form stays
+one per window: two windows can each show one. A window under a dialog takes
+no tab.
 
 **App-wide versus per window.** **App-wide (one owner):** settings
 (`AppSettings.Current`; a Save in any window's Settings reaches every window's

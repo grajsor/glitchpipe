@@ -55,6 +55,9 @@ public interface IAppTab : INotifyPropertyChanged
 
     void RefreshFocus();
 
+    /// <summary>The tab moved to another window (PLAN.md 7.2): re-point what it cached about its window.</summary>
+    void MovedTo(Window window);
+
     /// <summary>Settings were saved: <paramref name="before"/> is what was in force, <paramref name="after"/> what is now.</summary>
     void SettingsChanged(AppSettings before, AppSettings after);
 

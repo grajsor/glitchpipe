@@ -63,6 +63,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     private string _pillQuestion = string.Empty;
     private bool _naming;
     private bool _shownBefore;
+    private bool _loadedOnce;
     private NameMode _nameMode;
     private FilePane? _namePane;
     private string _nameFolder = string.Empty;
@@ -134,12 +135,18 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         _watch.Start();
         Loaded += async (_, _) =>
         {
-            await Task.WhenAll(
-                LocalPane.GoAsync(LocalPane.Side.Home),
-                RemotePane.GoAsync(RemotePane.Side.Home)).ConfigureAwait(true);
-            ActivatePane(RemotePane);
-            UpdatePrompt();
-            RemotePane.FocusList();
+            if (!_loadedOnce)
+            {
+                _loadedOnce = true;
+                await Task.WhenAll(
+                    LocalPane.GoAsync(LocalPane.Side.Home),
+                    RemotePane.GoAsync(RemotePane.Side.Home)).ConfigureAwait(true);
+                ActivatePane(RemotePane);
+                UpdatePrompt();
+                RemotePane.FocusList();
+            }
+
+            DragTrace.Write("files loaded");
         };
     }
 
@@ -412,6 +419,18 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         else
         {
             _activePane.FocusList();
+        }
+    }
+
+    /// <summary>The tab moved to another window: a viewer that is open follows it, with its panes kept.</summary>
+    public void MovedTo(Window window)
+    {
+        ArgumentNullException.ThrowIfNull(window);
+        if (_viewerOpen)
+        {
+            DetachViewerWindow();
+            AttachViewerWindow(window);
+            ShowOrHideViewerPopup();
         }
     }
 
@@ -856,11 +875,13 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
         using CancellationTokenRegistration registration = token.Register(() =>
         {
-            if (window is not null)
+            Dispatcher.Invoke(() =>
             {
-                window.Dispatcher.Invoke(() => window.RemoveQuestion(question));
-            }
-
+                if (Window.GetWindow(this) is MainWindow owner)
+                {
+                    owner.RemoveQuestion(question);
+                }
+            });
             answer.TrySetResult(ExistingAnswer.Stop);
         });
         return await answer.Task.ConfigureAwait(false);
@@ -1101,7 +1122,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         }
 
         FilesState state = FilesConnection.Next(
-            _files.IsConnected,
+            _files.IsConnected && !_terminalClosed,
             _terminalClosed,
             Terminal.IsConnected,
             string.Equals(_files.Server, Terminal.ServerIdentity, StringComparison.Ordinal));
@@ -1306,14 +1327,9 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         _viewerOpening = false;
         _viewerOpen = true;
         _viewerPane = pane;
-        _viewerWindow = Window.GetWindow(this);
-        if (_viewerWindow is { } window)
+        if (Window.GetWindow(this) is { } window)
         {
-            window.LocationChanged += ViewerWindowChanged;
-            window.SizeChanged += ViewerWindowChanged;
-            window.Activated += ViewerWindowChanged;
-            window.Deactivated += ViewerWindowChanged;
-            window.StateChanged += ViewerWindowChanged;
+            AttachViewerWindow(window);
         }
 
         IsVisibleChanged += ViewerVisibleChanged;
@@ -1484,6 +1500,17 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     }
 
     private Window? _viewerWindow;
+
+    /// <summary>Attaches the viewer popup to <paramref name="window"/>, so it follows it and hides with it.</summary>
+    private void AttachViewerWindow(Window window)
+    {
+        _viewerWindow = window;
+        window.LocationChanged += ViewerWindowChanged;
+        window.SizeChanged += ViewerWindowChanged;
+        window.Activated += ViewerWindowChanged;
+        window.Deactivated += ViewerWindowChanged;
+        window.StateChanged += ViewerWindowChanged;
+    }
 
     private void DetachViewerWindow()
     {

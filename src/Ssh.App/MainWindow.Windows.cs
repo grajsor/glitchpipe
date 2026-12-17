@@ -104,6 +104,7 @@ public partial class MainWindow
         from.CloseDrawer();
         from._forwardsCard?.Close();
 
+        IReadOnlyList<Question> moving = from._questions.RemoveTab(tab);
         TabHooks hooks = from._detach[tab].Hooks;
         TabPlace place = from.DetachTab(tab);
 
@@ -121,6 +122,11 @@ public partial class MainWindow
 
         to.TabHostsGrid.Children.Add(tab.Element);
         to.Attach(tab, hooks);
+        tab.MovedTo(to);
+        foreach (Question question in moving)
+        {
+            _ = to.Ask(question);
+        }
 
         from.AfterTabLeft(place, closesEmptyWindow: true);
         from.UpdateRdpKeyHook();
