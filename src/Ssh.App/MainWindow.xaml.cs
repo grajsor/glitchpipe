@@ -4216,14 +4216,27 @@ public partial class MainWindow : Window, ITabDragSink
             return;
         }
 
-        // A question moved in from another window remembers that window's focus (M-8).
-        if (_focusBeforeAsk is UIElement { IsVisible: true, IsEnabled: true } element && ReferenceEquals(Window.GetWindow(element), this))
+        // A question moved in from another window remembers that window's focus (M-8);
+        // a dialog this window owns (the connection form, Settings) is its own.
+        if (_focusBeforeAsk is UIElement { IsVisible: true, IsEnabled: true } element && ReferenceEquals(MainWindowOf(element), this))
         {
             _ = element.Focus();
             return;
         }
 
         _active?.RefreshFocus();
+    }
+
+    /// <summary>The app window an element belongs to: its own window, or the one owning its dialog.</summary>
+    private static MainWindow? MainWindowOf(DependencyObject element)
+    {
+        Window? window = Window.GetWindow(element);
+        while (window is not null and not MainWindow)
+        {
+            window = window.Owner;
+        }
+
+        return window as MainWindow;
     }
 
     /// <summary>
