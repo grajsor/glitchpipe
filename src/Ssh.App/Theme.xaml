@@ -349,6 +349,34 @@
         </Setter>
     </Style>
 
+    <!-- A dev build's age where the update pill would be (PLAN.md Updates):
+         Dim text in a 1 px Line outline, the pill's shape, not a button. -->
+    <Style x:Key="BuildAgeStyle" TargetType="Label">
+        <Setter Property="BorderBrush" Value="{StaticResource Line}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Foreground" Value="{StaticResource Dim}" />
+        <Setter Property="FontFamily" Value="{DynamicResource Mono}" />
+        <Setter Property="FontSize" Value="11.5" />
+        <Setter Property="Padding" Value="10,2" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Label">
+                    <Border BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="10"
+                            SnapsToDevicePixels="True">
+                        <ContentPresenter Margin="{TemplateBinding Padding}"
+                                          HorizontalAlignment="Center"
+                                          VerticalAlignment="Center"
+                                          RecognizesAccessKey="False" />
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- The update pill in the title bar (PLAN.md Updates, mock-up A): Acc
          text on a dark accent fill with a 1 px Acc border, corner radius 10. -->
     <Style x:Key="UpdatePillStyle" TargetType="Button">

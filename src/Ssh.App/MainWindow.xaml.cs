@@ -35,6 +35,7 @@ public partial class MainWindow : Window, ITabDragSink
     private static bool _updateChecking;
     private static DispatcherTimer? _updateTimer;
     private static UpdateResult? _updateResult;
+    private static DispatcherTimer? _buildAgeTimer;
 
     /// <summary>The local program's box, while it is open (PLAN.md 3.15).</summary>
     private ModalDialog? _localProgramDialog;
@@ -218,6 +219,7 @@ public partial class MainWindow : Window, ITabDragSink
     {
         ContentRendered -= OnFirstContentRendered;
         StartupTrace.Mark("window-shown");
+        ShowBuildAge();
         if (_secondary)
         {
             ShowUpdatePill();
@@ -4886,6 +4888,58 @@ public partial class MainWindow : Window, ITabDragSink
             UpdatePill.Visibility = Visibility.Collapsed;
         }
 
+        RequestStripLayout();
+    }
+
+    /// <summary>
+    /// A dev build never updates itself, so where the update pill would be it
+    /// says how long ago it was built; one app-wide timer ticks only when that
+    /// text changes (PLAN.md Updates).
+    /// </summary>
+    private void ShowBuildAge()
+    {
+        string version = AppVersion.Current();
+        if (AppVersion.BuiltUtc() is not { } built ||
+            !version.StartsWith("dev", StringComparison.Ordinal) ||
+            Environment.GetEnvironmentVariable("SSH_UPDATE_VERSION") is { Length: > 0 })
+        {
+            return;
+        }
+
+        BuildAge.ToolTip = $"{version} · built {AppVersion.BuildTime()} · a dev build does not update itself";
+        BuildAge.Visibility = Visibility.Visible;
+        SetBuildAge(DateTimeOffset.UtcNow - built);
+        if (_buildAgeTimer is null)
+        {
+            var timer = new DispatcherTimer(DispatcherPriority.Background)
+            {
+                Interval = AppVersion.UntilAgeChanges(DateTimeOffset.UtcNow - built),
+            };
+            timer.Tick += (_, _) =>
+            {
+                TimeSpan age = DateTimeOffset.UtcNow - built;
+                foreach (MainWindow window in AppWindows.All)
+                {
+                    window.SetBuildAge(age);
+                }
+
+                timer.Interval = AppVersion.UntilAgeChanges(age);
+            };
+            _buildAgeTimer = timer;
+            timer.Start();
+        }
+    }
+
+    private void SetBuildAge(TimeSpan age)
+    {
+        string text = AppVersion.Age(age);
+        if (BuildAge.Visibility != Visibility.Visible || Equals(BuildAge.Content, text))
+        {
+            return;
+        }
+
+        BuildAge.Content = text;
+        AutomationProperties.SetName(BuildAge, text);
         RequestStripLayout();
     }
 

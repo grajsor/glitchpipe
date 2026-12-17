@@ -583,6 +583,25 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task A_dev_build_says_how_long_ago_it_was_built()
+    {
+        string version = AppVersion.Label(FileVersionInfo.GetVersionInfo(Exe).ProductVersion);
+        await using AppDriver app = await StartAsync();
+
+        if (version.StartsWith("dev", StringComparison.Ordinal))
+        {
+            await AppDriver.WaitAsync(() => app.IsShown("BuildAge"), Short, $"{version}: the build's age shows");
+            StringAssert.Matches(app.Text("BuildAge"), new Regex(@"^built (just now|\d+ (min|h|d) ago)$"), "the age reads as time since the build");
+            Assert.IsFalse(app.IsShown("UpdatePill"), "a dev build has no update pill");
+        }
+        else
+        {
+            await AppDriver.PauseAsync(1000);
+            Assert.IsFalse(app.IsShown("BuildAge"), $"{version}: a release build shows no build age");
+        }
+    }
+
+    [TestMethod]
     public async Task Encrypted_key_asks_for_its_passphrase_in_place()
     {
         await using AppDriver app = await StartAsync();

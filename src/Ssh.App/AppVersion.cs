@@ -34,23 +34,48 @@ public static class AppVersion
     public static string Current() => Label(
         Assembly.GetEntryAssembly()?.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion);
 
-    /// <summary>The publish's UTC time as local time, or "unknown" when the build did not set it.</summary>
-    public static string BuildTime()
+    /// <summary>The publish's UTC time, or null when the build did not set it.</summary>
+    public static DateTimeOffset? BuiltUtc()
     {
         string? value = Assembly.GetEntryAssembly()
             ?.GetCustomAttributes<AssemblyMetadataAttribute>()
             .FirstOrDefault(attribute => attribute.Key == "BuildTime")?.Value;
-        if (string.IsNullOrWhiteSpace(value) ||
-            !DateTimeOffset.TryParse(
+        return !string.IsNullOrWhiteSpace(value) &&
+            DateTimeOffset.TryParse(
                 value,
                 CultureInfo.InvariantCulture,
                 DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
-                out DateTimeOffset utc))
+                out DateTimeOffset utc)
+            ? utc
+            : null;
+    }
+
+    /// <summary>The publish's UTC time as local time, or "unknown" when the build did not set it.</summary>
+    public static string BuildTime() => BuiltUtc() is { } utc
+        ? utc.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)
+        : "unknown";
+
+    /// <summary>A dev build's age as the title bar shows it (PLAN.md Updates).</summary>
+    public static string Age(TimeSpan age) => age.TotalMinutes switch
+    {
+        < 1 => "built just now",
+        < 60 => string.Create(CultureInfo.InvariantCulture, $"built {(int)age.TotalMinutes} min ago"),
+        < 48 * 60 => string.Create(CultureInfo.InvariantCulture, $"built {(int)age.TotalHours} h ago"),
+        _ => string.Create(CultureInfo.InvariantCulture, $"built {(int)age.TotalDays} d ago"),
+    };
+
+    /// <summary>How long until <see cref="Age"/>'s text changes, plus a second so the tick lands past the change.</summary>
+    public static TimeSpan UntilAgeChanges(TimeSpan age)
+    {
+        if (age < TimeSpan.FromMinutes(1))
         {
-            return "unknown";
+            return TimeSpan.FromMinutes(1) - age + TimeSpan.FromSeconds(1);
         }
 
-        return utc.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+        TimeSpan step = age.TotalMinutes < 60 ? TimeSpan.FromMinutes(1)
+            : age.TotalHours < 48 ? TimeSpan.FromHours(1)
+            : TimeSpan.FromDays(1);
+        return step - TimeSpan.FromTicks(age.Ticks % step.Ticks) + TimeSpan.FromSeconds(1);
     }
 
     private static bool IsRelease(string value)
