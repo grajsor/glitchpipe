@@ -8225,6 +8225,18 @@ public sealed partial class AcceptanceTests
         await app.EscapeAsync();
     }
 
+    /// <summary>A finished import or export's message: its heading and text as one line, after OK closes it.</summary>
+    private static async Task<string> SheetResultAsync(AppDriver app, string what)
+    {
+        await AppDriver.WaitAsync(() => app.IsShown("MessageDialog"), Short, what);
+        string heading = app.Text("MessageHeading");
+        string text = app.Text("MessageText").Replace("\r\n", "\n", StringComparison.Ordinal).Replace("\n", " · ", StringComparison.Ordinal);
+        await app.WaitFocusAsync("MessageOk", "OK has the keyboard");
+        app.Invoke("MessageOk");
+        await AppDriver.WaitAsync(() => app.Find("MessageDialog") is null, Short, "OK closes the message");
+        return text.Length > 0 ? $"{heading} · {text}" : heading;
+    }
+
     /// <summary>The window's header, the ≡ menu and the Settings dialog in one theme, read at fixed points.</summary>
     private static async Task AssertLookAsync(AppDriver app, string panel, string btnLine, string line, string what)
     {
@@ -14377,9 +14389,9 @@ public sealed partial class AcceptanceTests
 
         app.Invoke("ImportSessionsButton");
         await app.WaitSavedAsync("one");
+        StringAssert.Contains(await SheetResultAsync(app, "the import's result"), "imported 3 session(s)");
         await AppDriver.WaitAsync(() => app.IsShown("SessionDrawer"), Short, "the drawer after the import");
         await AppDriver.WaitAsync(() => app.DrawerFolderRow("ssh config") is not null, Short, "the imported folder");
-        StringAssert.Contains(app.Text("DrawerMessage"), "imported 3 session(s)");
         using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath)))
         {
             Assert.AreEqual(3, document.RootElement.GetProperty("sessions").EnumerateArray()
@@ -14453,8 +14465,8 @@ public sealed partial class AcceptanceTests
             Assert.IsTrue(app.Get("ExportSessionsButton").Current.IsEnabled);
 
             await app.SaveAsAsync(file, "ExportSessionsButton");
+            Assert.AreEqual("exported 3 session(s) with 1 saved password(s) · shared.json", await SheetResultAsync(app, "the export's result"));
             await AppDriver.WaitAsync(() => app.IsShown("SessionDrawer"), Short, "the drawer after the export");
-            Assert.AreEqual("exported 3 session(s) with 1 saved password(s) to shared.json", app.Text("DrawerMessage"));
         }
 
         string text = File.ReadAllText(file);
@@ -14480,8 +14492,8 @@ public sealed partial class AcceptanceTests
             Assert.AreEqual(string.Empty, app.Value("ImportFolderField"), "the sessions bring their folders");
             app.Invoke("ImportSessionsButton");
             await app.WaitSavedAsync("web");
+            StringAssert.Contains(await SheetResultAsync(app, "the import's result"), "imported 3 session(s) · 1 saved password(s)");
             await AppDriver.WaitAsync(() => app.DrawerFolderRow("work") is not null && app.DrawerFolderRow("home") is not null, Short, "the folders");
-            StringAssert.Contains(app.Text("DrawerMessage"), "imported 3 session(s) · 1 saved password(s)");
             Assert.AreEqual("nas-secret-1", app.SavedPassword("bmr@nas.lan"));
             using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath)))
             {
@@ -14521,6 +14533,7 @@ public sealed partial class AcceptanceTests
             app.SetValue("ImportPassphraseField", "correct horse");
             app.Invoke("ImportSessionsButton");
             await app.WaitSavedAsync("old");
+            _ = await SheetResultAsync(app, "the old file's result");
             Assert.AreEqual("old-secret-1", app.SavedPassword("bmr@old.lan"));
 
             await OpenShhFileAsync(app, plainFile);
@@ -14603,8 +14616,7 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => !app.Text("ImportProfileNotes").Contains("layouts", StringComparison.Ordinal), Short, "the note drops the layouts");
         Assert.IsNotNull(app.FindButton("Import Profile"));
         app.Invoke("ImportSessionsButton");
-        await AppDriver.WaitAsync(() => app.Text("DrawerMessage").StartsWith("imported", StringComparison.Ordinal), Short, "the import finished");
-        Assert.AreEqual("imported 2 session(s) · 0 saved password(s) · kept your saved password for bmr@nas.lan · 3 setting(s) changed", app.Text("DrawerMessage"));
+        Assert.AreEqual("imported 2 session(s) · 0 saved password(s) · kept your saved password for bmr@nas.lan · 3 setting(s) changed", await SheetResultAsync(app, "the import finished"));
         Assert.AreEqual("kept-here", app.SavedPassword("bmr@nas.lan"), "a password saved here wins");
         using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SettingsPath)))
         {
@@ -14643,8 +14655,7 @@ public sealed partial class AcceptanceTests
         Assert.IsFalse(app.Get("ImportList").Current.IsEnabled, "no sessions, no table");
         Assert.IsFalse(app.Get("ImportPasswordsPart").Current.IsEnabled, "no sessions, no passwords");
         app.Invoke("ImportSessionsButton");
-        await AppDriver.WaitAsync(() => app.Text("DrawerMessage").StartsWith("imported the profile", StringComparison.Ordinal), Short, "the layouts import");
-        Assert.AreEqual("imported the profile · 0 layout(s) added, 1 replaced", app.Text("DrawerMessage"));
+        Assert.AreEqual("imported the profile · 0 layout(s) added, 1 replaced", await SheetResultAsync(app, "the layouts import"));
         Assert.AreEqual(sessionsBefore, File.ReadAllText(app.SessionsPath), "unticked sessions are not imported");
         StringAssert.Contains(File.ReadAllText(layoutsPath), "\"web\"", "the profile's work layout replaced this PC's");
 
@@ -14741,8 +14752,8 @@ public sealed partial class AcceptanceTests
             app.SetValue("ExportPassphraseField", "correct horse");
             app.SetValue("ExportPassphraseAgainField", "correct horse");
             await app.SaveAsAsync(everything, "ExportSessionsButton");
+            Assert.AreEqual("exported the profile · everything.json · 2 session(s) · 1 saved password(s) · settings · keys · commands · 1 layout(s)", await SheetResultAsync(app, "the export's result"));
             await AppDriver.WaitAsync(() => app.IsShown("SessionDrawer"), Short, "the drawer after the export");
-            Assert.AreEqual("exported the profile to everything.json: 2 session(s), 1 saved password(s), settings, keys, commands, 1 layout(s)", app.Text("DrawerMessage"));
 
             // A subset: settings and keys only, and still a passphrase.
             await app.OpenExportAsync();
@@ -14758,6 +14769,7 @@ public sealed partial class AcceptanceTests
             app.SetValue("ExportPassphraseField", "correct horse");
             app.SetValue("ExportPassphraseAgainField", "correct horse");
             await app.SaveAsAsync(subset, "ExportSessionsButton");
+            _ = await SheetResultAsync(app, "the subset's result");
             await AppDriver.WaitAsync(() => app.IsShown("SessionDrawer"), Short, "the drawer after the subset");
         }
 
@@ -14833,6 +14845,7 @@ public sealed partial class AcceptanceTests
 
             app.Invoke("ImportSessionsButton");
             await app.WaitSavedAsync("my web");
+            _ = await SheetResultAsync(app, "the putty import's result");
             await AppDriver.WaitAsync(() => app.DrawerFolderRow("putty") is not null, Short, "the putty folder");
             using JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath));
             JsonElement imported = document.RootElement.GetProperty("sessions").EnumerateArray().Single();
@@ -14899,6 +14912,7 @@ public sealed partial class AcceptanceTests
 
         app.Invoke("ImportSessionsButton");
         await app.WaitSavedAsync("db");
+        _ = await SheetResultAsync(app, "the SecureCRT import's result");
         await AppDriver.WaitAsync(() => app.DrawerFolderRow("work") is not null, Short, "SecureCRT's folder");
         using JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath));
         Dictionary<string, JsonElement> saved = document.RootElement.GetProperty("sessions").EnumerateArray()

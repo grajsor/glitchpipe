@@ -32,7 +32,7 @@ public partial class ExportSheet : UserControl
     public event Action? Done;
 
     /// <summary>What the sheet did, for the drawer's message line; null when it was cancelled.</summary>
-    public string? Result { get; private set; }
+    public SheetResult? Result { get; private set; }
 
     /// <summary>The drawer opened the sheet: every saved session, all ticked.</summary>
     public void Start()
@@ -491,12 +491,12 @@ public partial class ExportSheet : UserControl
                 pieces.Add($"{layouts.Count} layout(s)");
             }
 
-            Result = $"exported the profile to {fileName}: {string.Join(", ", pieces)}";
+            Result = new SheetResult("export", "exported the profile", $"{fileName}\n{string.Join(" · ", pieces)}", dialog.FileName);
         }
         else
         {
             string withPasswords = passwords is null ? string.Empty : $" with {passwords.Count} saved password(s)";
-            Result = $"exported {sessions.Count} session(s){withPasswords} to {fileName}";
+            Result = new SheetResult("export", $"exported {sessions.Count} session(s){withPasswords}", fileName, dialog.FileName);
         }
 
         Done?.Invoke();

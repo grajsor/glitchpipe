@@ -1668,8 +1668,10 @@ are under the card. A sheet is not
 light-dismissed: only `Cancel`, Escape outside a field, or the import closes
 it, so a stray click never loses the preview. It follows the window when it
 moves or resizes and hides while the window is minimized. After it closes, a
-finished import reloads the drawer and says `imported N session(s)` in its
-message line; a cancelled one just reopens the drawer.
+finished import shows its result as a message (the information icon, the
+heading `imported N session(s)` and what else changed, one line each, and
+`OK`); OK, Escape or × reloads the drawer and opens it. A cancelled one just
+reopens the drawer.
 
 Every source is only read, never written, and nothing in it is executed.
 On the first start, when there is no sessions file and `window.json` does not
@@ -1889,9 +1891,10 @@ Notes say `has saved password` and, when a ticked session's jump host is
 unticked, `jump host bastion not exported`. `Export N sessions…` opens a Save dialog
 (`shh-sessions-YYYY-MM-DD.json`); the file is written through a temporary
 file, and the passphrase boxes are cleared afterwards. The sheet is never
-light-dismissed, follows the window and hides with it minimized; closing it
-reloads the drawer, which says `exported N session(s) … to <file>` when the
-file was written.
+light-dismissed, follows the window and hides with it minimized; a written
+file shows its result as a message (the information icon, `exported N
+session(s) …` or `exported the profile`, then the file's name and its parts,
+with `Open Folder` and `OK`), and the drawer reloads and opens after it.
 
 **What goes in.** `everything` starts ticked and every *available* part is
 ticked and disabled; unticking it enables the available parts and keeps their

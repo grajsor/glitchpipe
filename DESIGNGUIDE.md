@@ -506,6 +506,26 @@ id is the caller's, and so are its title and close ids. Escape, `Cancel` and
 `×` close it; the main window takes no input while it shows. A sheet is not a
 dialog (section 4, Sheets).
 
+### The message page
+
+Something said once, that needs no form, is a page of the one modal dialog
+(`MessagePage`, opened by `MainWindow.ShowMessage`), 480 wide:
+
+- an icon at the top left, 32 px, 14 px before the text: `Info` is an `Acc`
+  disc with a `Panel` "i" (a 4 px dot over a 3.5 × 12 bar with round ends);
+  `None` leaves the column out. A new kind (a warning) is a new value of
+  `MessageIcon` drawn the same way, never a bitmap;
+- a heading in `Bright` 13 px (left out when empty), 6 px over the text;
+- the text in `Fg` 12 px, 18 px lines, one fact a line;
+- the buttons 16 px below, right-aligned, 8 px apart, in the order given, at
+  least 96 wide. Any set works (`OK`; `Open Folder` and `OK`; `Accept and
+  save` and `Cancel`); one is the default and has the keyboard, and one may be
+  the cancel button that Escape and `×` stand for. Every button closes the
+  page; the caller decides what it meant.
+
+It replaces a long result in a message line: the import and export results
+use it, and so does the RDP host-key question.
+
 ### Menus
 
 A menu that a `≡` or `▾` button opens and that a right-click or the menu key opens on

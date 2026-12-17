@@ -5655,7 +5655,19 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         StopWaitingForRdpHostKeyOwner();
-        var page = new RdpHostKeyPage(request.Question);
+        // The SSH tab's terminal words (stage 2); Cancel is the default, as the
+        // native box's No was (PLAN.md 3.13).
+        HostKeyQuestion question = request.Question;
+        string display = Session.DisplayHost(question.Host, question.Port);
+        string text = question.OtherKnownTypes.Count == 0
+            ? $"The authenticity of host '{display}' can't be established.\r\n" +
+              $"{question.KeyType} key fingerprint is {question.Fingerprint}."
+            : $"known_hosts has {string.Join(", ", question.OtherKnownTypes)} for {display}, " +
+              $"but the server sent a new {question.KeyType} key {question.Fingerprint}.\r\n" +
+              "This is expected only if the server's keys were changed on purpose.";
+        var accept = new MessageButton("Accept and save", "RdpHostKeyAccept");
+        var page = new MessagePage("RdpHostKey", MessageIcon.None, string.Empty, text,
+            [accept, new MessageButton("Cancel", "RdpHostKeyCancel", IsDefault: true, IsCancel: true)]);
         var dialog = new ModalDialog(owner, page, "rdp host key", "RdpHostKeyDialog");
         _rdpHostKeyDialog = dialog;
         SetBadge("asks", WarnBrush);
@@ -5663,7 +5675,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         // Accept, Cancel, Escape and the caption × all close the page; only
         // Accept trusts the key. A declined key keeps the box's ending.
         dialog.Cancelled += () => AnswerRdpHostKey(request, accepted: false);
-        page.Answered += accepted => AnswerRdpHostKey(request, accepted);
+        page.Chosen += choice => AnswerRdpHostKey(request, ReferenceEquals(choice, accept));
         dialog.ShowOver();
     }
 

@@ -5165,20 +5165,75 @@ public partial class MainWindow : Window, ITabDragSink
     }
 
     /// <summary>A sheet closed: back to its place in the drawer, with what it did.</summary>
-    private void FinishSheet(Overlay sheet, string? result)
+    private void FinishSheet(Overlay sheet, SheetResult? result)
     {
-        // The drawer takes the keyboard from here: the tab's terminal must not
-        // grab it in between, or the drawer would be open but unresponsive.
+        // The drawer (or the result's message) takes the keyboard from here:
+        // the tab's terminal must not grab it in between, or the drawer would
+        // be open but unresponsive.
         _openingOverlay = true;
         try
         {
             sheet.Close();
-            _drawerContent.Reload();
-            if (result is { Length: > 0 })
+        }
+        finally
+        {
+            _openingOverlay = false;
+        }
+
+        if (result is null)
+        {
+            ReopenDrawer();
+            return;
+        }
+
+        var openFolder = new MessageButton("Open Folder", "MessageOpenFolder");
+        var ok = new MessageButton("OK", "MessageOk", IsDefault: true, IsCancel: true);
+        ShowMessage(result.Title, MessageIcon.Info, result.Heading, result.Text, result.File is null ? [ok] : [openFolder, ok], choice =>
+        {
+            if (ReferenceEquals(choice, openFolder) && result.File is { } file)
             {
-                _drawerContent.ShowStatus(result);
+                ExplorerOpener.SelectFile(file);
             }
 
+            ReopenDrawer();
+        });
+    }
+
+    /// <summary>
+    /// The one modal dialog with a message page (DESIGNGUIDE.md 4); every
+    /// button closes it, and Escape and × count as the cancel button (null
+    /// when there is none).
+    /// </summary>
+    internal void ShowMessage(string title, MessageIcon icon, string heading, string text, IReadOnlyList<MessageButton> buttons, Action<MessageButton?> closed)
+    {
+        ArgumentNullException.ThrowIfNull(buttons);
+        ArgumentNullException.ThrowIfNull(closed);
+        var page = new MessagePage("Message", icon, heading, text, buttons);
+        var dialog = new ModalDialog(this, page, title, "MessageDialog") { Width = 480 };
+        bool answered = false;
+        void Answer(MessageButton? choice)
+        {
+            if (answered)
+            {
+                return;
+            }
+
+            answered = true;
+            dialog.CloseForm();
+            closed(choice);
+        }
+
+        page.Chosen += Answer;
+        dialog.Cancelled += () => Answer(buttons.FirstOrDefault(button => button.IsCancel));
+        dialog.ShowOver();
+    }
+
+    private void ReopenDrawer()
+    {
+        _openingOverlay = true;
+        try
+        {
+            _drawerContent.Reload();
             LeaveFullScreen();
             OpenDrawer();
             SetDrawerOpen(true);

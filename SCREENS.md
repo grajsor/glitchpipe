@@ -964,7 +964,15 @@ Its other states share the row:
   value column when the session can keep one, and `Connect`/`Cancel` at the
   bottom right. It centres over the window; Cancel, Escape and × all end
   the tab the same way. Catalogue: `18-rdp-login.png`.
-- **RDP host-key page:** the same frame, title `rdp host key`, for a jump host
+- **Message:** the same frame, 480 wide, with the message page (DESIGNGUIDE.md
+  4): the information icon, a heading and one fact a line, buttons at the
+  bottom right. Import's result: title `import`, `imported N session(s)` and
+  what else changed, `OK`. Export's result: title `export`, `exported the
+  profile` (or `exported N session(s) with M saved password(s)`), the file's
+  name and its parts, `Open Folder` and `OK`. OK, Escape and × close it and
+  the drawer opens.
+- **RDP host-key page:** the same frame and the message page with no icon,
+  title `rdp host key`, for a jump host
   whose key is unknown: the SSH terminal's own words in `Fg` 12 px, wrapping
   at the form width (`The authenticity of host '[host]:port' can't be
   established.` and `ED25519 key fingerprint is SHA256:…`, or the

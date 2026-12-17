@@ -49,7 +49,7 @@ public partial class ImportSheet : UserControl
     public event Action? Done;
 
     /// <summary>What the sheet did, for the drawer's message line; null when it was cancelled.</summary>
-    public string? Result { get; private set; }
+    public SheetResult? Result { get; private set; }
 
     /// <summary>The drawer opened the sheet: a fresh preview against the file as it is now.</summary>
     private int _generation;
@@ -961,7 +961,7 @@ public partial class ImportSheet : UserControl
         }
 
         pieces.AddRange(failures);
-        Result = pieces.Count > 0 ? $"{baseResult} · {string.Join(" · ", pieces)}" : baseResult;
+        Result = new SheetResult("import", baseResult, string.Join("\n", pieces));
         ImportPassphraseField.Clear();
         ImportFilePassphraseField.Clear();
         _importSecrets = null;
