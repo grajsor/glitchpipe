@@ -826,6 +826,9 @@ Catalogue: `10-import.png`.
 │ │ ☑  nas     home    nas.lan     22    bmr   key        …     │ │
 │ └─────────────────────────────────────────────────────────────┘ │
 │ notes at the value edge                                         │
+│ passphrase [••••••••]  [Decrypt]                                │
+│ include    [x] everything [x] sessions [x] passwords [x] settings … │
+│ settings: terminalFontSize, colorScheme change · keys change · … │
 │ passwords  [x] import saved passwords  passphrase [••••••••]    │
 │ folder     [ home ]                                             │
 ╰─────────────────────────────────────────────────────────────────╯
@@ -843,12 +846,30 @@ message                                   [Cancel] [Import 3 sessions]
   user/auth/key and a flexible notes column (`Warn` for what is left behind,
   `Bad` for refusals).
 - `ImportGlobalNotes` is a `FieldNote` at the value edge.
+- `ImportDecryptRow` is a `FormRow` shown only for a sealed version 3 file,
+  until it is decrypted: the `passphrase` label, the choice `ImportFilePassphraseField`
+  (`File passphrase`) and the `Decrypt` button 8 after it; Enter in the field
+  decrypts. A wrong passphrase says `wrong passphrase (or the file is damaged) ·
+  nothing was imported` and selects the field again.
+- `ImportPartsRow` is the export sheet's include row for a decrypted version 3
+  file: `FormRow` with the `include` label and a `WrapPanel` of `FormCheck`s —
+  `everything`, `sessions`, `passwords`, `settings`, `keys`, `commands`,
+  `layouts`. `everything` starts ticked, ticks every held part and greys every
+  box; unticking it keeps the ticks and frees the held parts; a part the file
+  does not hold is unticked and greyed whatever `everything` says; `passwords`
+  is unavailable while `sessions` is unticked.
+- `ImportProfileNotes` is a `FieldNote` at the value edge, shown while the
+  file holds a profile part: one joined line per ticked part (`settings: …`,
+  `keys …`, `commands …`, `layouts: adds … · replaces …`).
 - The `passwords` row is a `FormRow` with the `passwords` label, the
   `FormCheck` at the value edge, then the inline `passphrase` label and the
-  choice password box. It shows only for an export file that has passwords.
+  choice password box. It shows only for a version 1 or 2 export file that has
+  passwords; version 3 files use `ImportDecryptRow` and `ImportPartsRow`.
 - `folder` is the card's last `FormRow`: the choice field at the value edge.
+  It is disabled while the sessions part is unticked.
 - Under the card, 8 px down: the message, then `Cancel` and
-  `Import N sessions` at the right.
+  `Import N sessions` (or `Import Profile` while a profile part is ticked) at
+  the right.
 
 ### 7.8 Export
 

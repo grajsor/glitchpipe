@@ -17,8 +17,12 @@ public enum ImportSource
 /// </summary>
 public sealed record ImportCandidate(SavedSession Session, IReadOnlyList<string> Notes, string? Refusal = null);
 
-/// <summary>What a source offers, notes about the source as a whole, and (an export file only) its encrypted passwords.</summary>
-public sealed record ImportResult(IReadOnlyList<ImportCandidate> Candidates, IReadOnlyList<string> Notes, SessionSecrets? Secrets = null);
+/// <summary>What a source offers, notes about the source as a whole, and (an export file only) its encrypted passwords or read file.</summary>
+public sealed record ImportResult(
+    IReadOnlyList<ImportCandidate> Candidates,
+    IReadOnlyList<string> Notes,
+    SessionSecrets? Secrets = null,
+    SessionExchangeFile? Exchange = null);
 
 /// <summary>
 /// A candidate as it would be imported next to the saved sessions: its final
@@ -137,8 +141,17 @@ public static class SessionImport
                 ArgumentNullException.ThrowIfNull(path);
                 SessionExchangeFile file = SessionExchange.ReadFile(path);
                 string exported = file.Exported is { } when ? $"exported {when.ToLocalTime():yyyy-MM-dd HH:mm}" : string.Empty;
+                if (file.Sealed is not null)
+                {
+                    return new ImportResult(
+                        [],
+                        [.. new[] { exported, "the file is encrypted · enter its passphrase" }.Where(note => note.Length > 0)],
+                        null,
+                        file);
+                }
+
                 string secrets = file.Secrets is null ? "no saved passwords in the file" : "the file has saved passwords, encrypted";
-                return new ImportResult(file.Candidates, [.. new[] { exported, secrets }.Where(note => note.Length > 0)], file.Secrets);
+                return new ImportResult(file.Candidates, [.. new[] { exported, secrets }.Where(note => note.Length > 0)], file.Secrets, file);
             case ImportSource.PuTTY:
                 return PuttyImport.Load();
             case ImportSource.SecureCrt:

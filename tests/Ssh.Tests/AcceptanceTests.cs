@@ -14541,6 +14541,160 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task Import_a_whole_profile()
+    {
+        // This PC: a coloured folder, its own settings, layout and a saved nas password.
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 5, folders = new List<string> { "work" },
+            folderColours = new Dictionary<string, string> { ["work"] = "red" }, sessions = Array.Empty<object>(),
+        }));
+        File.WriteAllText(Path.Combine(_directory, "settings.json"), """{"terminalFontSize":11,"localProgram":"pwsh.exe -nologo"}""");
+        string layoutsPath = Path.Combine(_directory, "layouts.json");
+        File.WriteAllText(layoutsPath, """{"version":1,"layouts":[{"name":"work","tabs":[{"target":"me@there"}],"keyboard":0}]}""");
+        string layoutsBefore = File.ReadAllText(layoutsPath);
+        AppDriver.SavePasswordFor(_directory, "bmr@nas.lan", "kept-here");
+
+        // The other PC's export, made with the app's own writer.
+        SavedSession web = new() { Name = "web", Folder = "work", Host = "web.lan", User = "bmr", Auth = SavedSessionAuth.Key };
+        SavedSession nas = new() { Name = "nas", Folder = "home", Host = "nas.lan", User = "bmr", Auth = SavedSessionAuth.Password };
+        var settings = new AppSettings
+        {
+            TerminalFontSize = 14, ColorScheme = ColorScheme.Campbell, Keys = new KeyList { ["closeTab"] = "Ctrl+Shift+Q" },
+            Commands = "up = uptime", LocalProgram = "cmd.exe /k evil", Editor = @"C:\tools\a-editor.exe",
+        };
+        SavedLayout layout = new("work", new LastTabsFile([LastTab.OfSession("web")], null, 0));
+        string profile = Path.Combine(_directory, "profile.json");
+        string subset = Path.Combine(_directory, "subset.json");
+        File.WriteAllText(profile, SessionExchange.WriteProfile(
+            new ProfileExport(Enum.GetValues<ProfilePart>().ToHashSet(), [web, nas],
+                new Dictionary<string, string> { ["work"] = "blue", ["home"] = "green" },
+                new Dictionary<string, string> { ["bmr@nas.lan"] = "nas-secret-1" }, settings, [layout]),
+            "correct horse", DateTimeOffset.Now, SessionExchange.MinIterations));
+        File.WriteAllText(subset, SessionExchange.WriteProfile(
+            new ProfileExport(new HashSet<ProfilePart> { ProfilePart.Settings, ProfilePart.Keys }, [], new Dictionary<string, string>(), null, settings, []),
+            "correct horse", DateTimeOffset.Now, SessionExchange.MinIterations));
+
+        await using AppDriver app = await StartAsync();
+        string settingsBefore = File.ReadAllText(app.SettingsPath);
+        await OpenShhFileAsync(app, profile);
+        await AppDriver.WaitAsync(() => app.IsShown("ImportDecryptRow"), Short, "a sealed file asks for its passphrase");
+        StringAssert.Contains(app.Text("ImportGlobalNotes"), "the file is encrypted");
+        Assert.IsFalse(app.Get("ImportSessionsButton").Current.IsEnabled, "nothing to import before the passphrase");
+
+        app.SetValue("ImportFilePassphraseField", "wrong horse");
+        app.Invoke("ImportDecryptButton");
+        await AppDriver.WaitAsync(() => app.Text("ImportMessage").StartsWith("wrong passphrase", StringComparison.Ordinal), Short, "the wrong passphrase");
+        await app.WaitFocusAsync("ImportFilePassphraseField", "the passphrase box asks again");
+        Assert.AreEqual(settingsBefore, File.ReadAllText(app.SettingsPath), "a wrong passphrase writes nothing");
+
+        app.SetValue("ImportFilePassphraseField", "correct horse");
+        app.Invoke("ImportDecryptButton");
+        await AppDriver.WaitAsync(() => app.IsShown("ImportPartsRow"), Short, "the file's parts");
+        Assert.AreEqual(ToggleState.On, ToggleOf(app, "ImportEverythingCheck"), "everything starts ticked");
+        foreach (string part in ImportParts)
+        {
+            Assert.AreEqual(ToggleState.On, ToggleOf(app, part), $"{part} is held and ticked");
+            Assert.IsFalse(app.Get(part).Current.IsEnabled, $"{part} is greyed under everything");
+        }
+
+        StringAssert.Contains(app.Text("ImportProfileNotes"), "settings: terminalFontSize, colorScheme change");
+        StringAssert.Contains(app.Text("ImportProfileNotes"), "replaces work");
+        AssertAllControlsNamed(app.Get("ImportSheet"));
+
+        // All but commands and layouts.
+        Toggle(app, "ImportEverythingCheck");
+        await AppDriver.WaitAsync(() => app.Get("ImportLayoutsPart").Current.IsEnabled, Short, "the parts are free");
+        Toggle(app, "ImportLayoutsPart");
+        Toggle(app, "ImportCommandsPart");
+        await AppDriver.WaitAsync(() => !app.Text("ImportProfileNotes").Contains("layouts", StringComparison.Ordinal), Short, "the note drops the layouts");
+        Assert.IsNotNull(app.FindButton("Import Profile"));
+        app.Invoke("ImportSessionsButton");
+        await AppDriver.WaitAsync(() => app.Text("DrawerMessage").StartsWith("imported", StringComparison.Ordinal), Short, "the import finished");
+        Assert.AreEqual("imported 2 session(s) · 0 saved password(s) · kept your saved password for bmr@nas.lan · 3 setting(s) changed", app.Text("DrawerMessage"));
+        Assert.AreEqual("kept-here", app.SavedPassword("bmr@nas.lan"), "a password saved here wins");
+        using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SettingsPath)))
+        {
+            JsonElement root = document.RootElement;
+            Assert.AreEqual(14, root.GetProperty("terminalFontSize").GetInt32(), "the profile's font size");
+            Assert.AreEqual("campbell", root.GetProperty("colorScheme").GetString());
+            Assert.AreEqual("Ctrl+Shift+Q", root.GetProperty("keys").GetProperty("closeTab").GetString());
+            Assert.AreEqual(string.Empty, root.GetProperty("commands").GetString(), "unticked commands are not imported");
+            Assert.AreEqual("pwsh.exe -nologo", root.GetProperty("localProgram").GetString(), "this PC's program stays");
+            Assert.AreEqual(string.Empty, root.GetProperty("editor").GetString(), "the other PC's editor never came");
+        }
+
+        using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath)))
+        {
+            JsonElement colours = document.RootElement.GetProperty("folderColours");
+            Assert.AreEqual("red", colours.GetProperty("work").GetString(), "the colour here wins");
+            Assert.AreEqual("green", colours.GetProperty("home").GetString(), "a new folder's colour came");
+        }
+
+        Assert.AreEqual(layoutsBefore, File.ReadAllText(layoutsPath), "unticked layouts are not imported");
+        await app.OpenSettingsAsync();
+        Assert.AreEqual("14", app.Value("TerminalFontSizeField"), "the running app took the settings");
+        await app.EscapeAsync();
+
+        // The same file, layouts only: the sessions part stays out.
+        string sessionsBefore = File.ReadAllText(app.SessionsPath);
+        await OpenShhFileAsync(app, profile);
+        await DecryptAsync(app);
+        Toggle(app, "ImportEverythingCheck");
+        await AppDriver.WaitAsync(() => app.Get("ImportSessionsPart").Current.IsEnabled, Short, "the parts are free");
+        foreach (string part in new[] { "ImportSessionsPart", "ImportSettingsPart", "ImportKeysPart", "ImportCommandsPart" })
+        {
+            Toggle(app, part);
+        }
+
+        Assert.IsFalse(app.Get("ImportList").Current.IsEnabled, "no sessions, no table");
+        Assert.IsFalse(app.Get("ImportPasswordsPart").Current.IsEnabled, "no sessions, no passwords");
+        app.Invoke("ImportSessionsButton");
+        await AppDriver.WaitAsync(() => app.Text("DrawerMessage").StartsWith("imported the profile", StringComparison.Ordinal), Short, "the layouts import");
+        Assert.AreEqual("imported the profile · 0 layout(s) added, 1 replaced", app.Text("DrawerMessage"));
+        Assert.AreEqual(sessionsBefore, File.ReadAllText(app.SessionsPath), "unticked sessions are not imported");
+        StringAssert.Contains(File.ReadAllText(layoutsPath), "\"web\"", "the profile's work layout replaced this PC's");
+
+        // The subset: what it does not hold is shown and cannot be ticked.
+        await OpenShhFileAsync(app, subset);
+        await DecryptAsync(app);
+        foreach (string missing in new[] { "ImportSessionsPart", "ImportPasswordsPart", "ImportCommandsPart", "ImportLayoutsPart" })
+        {
+            Assert.AreEqual(ToggleState.Off, ToggleOf(app, missing), $"{missing}: not in the file, even under everything");
+        }
+
+        Toggle(app, "ImportEverythingCheck");
+        await AppDriver.WaitAsync(() => app.Get("ImportSettingsPart").Current.IsEnabled, Short, "the held parts are free");
+        foreach (string missing in new[] { "ImportSessionsPart", "ImportPasswordsPart", "ImportCommandsPart", "ImportLayoutsPart" })
+        {
+            Assert.IsFalse(app.Get(missing).Current.IsEnabled, $"{missing} cannot be ticked");
+        }
+
+        Assert.AreEqual("settings: nothing changes · keys: nothing changes", app.Text("ImportProfileNotes"), "this PC already has them");
+        app.Invoke("ImportCancelButton");
+    }
+
+    private static readonly string[] ImportParts =
+        ["ImportSessionsPart", "ImportPasswordsPart", "ImportSettingsPart", "ImportKeysPart", "ImportCommandsPart", "ImportLayoutsPart"];
+
+    private static async Task OpenShhFileAsync(AppDriver app, string file)
+    {
+        await app.OpenImportAsync();
+        await AppDriver.WaitAsync(() => app.IsShown("ImportSourceCombo"), Short, "the import sheet");
+        app.SelectCombo("ImportSourceCombo", "shh export file");
+        await AppDriver.WaitAsync(() => app.IsShown("ImportBrowseButton"), Short, "Browse for the file");
+        await app.PickKeyAsync(file, "ImportBrowseButton");
+    }
+
+    private static async Task DecryptAsync(AppDriver app)
+    {
+        await AppDriver.WaitAsync(() => app.IsShown("ImportDecryptRow"), Short, "the passphrase row");
+        app.SetValue("ImportFilePassphraseField", "correct horse");
+        app.Invoke("ImportDecryptButton");
+        await AppDriver.WaitAsync(() => app.IsShown("ImportPartsRow"), Short, "the file's parts");
+    }
+
+    [TestMethod]
     public async Task Import_from_putty()
     {
         string key = $@"Software\fkshh-test\putty-{Guid.NewGuid():N}";

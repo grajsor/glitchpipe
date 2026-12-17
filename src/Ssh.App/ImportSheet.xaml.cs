@@ -1,6 +1,8 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.IO;
+using System.Security.Cryptography;
+using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -26,6 +28,9 @@ public partial class ImportSheet : UserControl
     private string? _importPath;
     private bool _choosingSource;
     private SessionSecrets? _importSecrets;
+    private SessionExchangeFile? _exchange;
+    private ProfilePreview? _profilePreview;
+    private bool _updatingParts;
 
     public ImportSheet()
     {
@@ -67,6 +72,19 @@ public partial class ImportSheet : UserControl
         _readOnly = false;
         _importPath = null;
         _importSource = source;
+        _importSecrets = null;
+        _exchange = null;
+        _profilePreview = null;
+        ImportFilePassphraseField.Clear();
+        _updatingParts = true;
+        ImportEverythingCheck.IsChecked = false;
+        ImportSessionsPart.IsChecked = false;
+        ImportPasswordsPart.IsChecked = false;
+        ImportSettingsPart.IsChecked = false;
+        ImportKeysPart.IsChecked = false;
+        ImportCommandsPart.IsChecked = false;
+        ImportLayoutsPart.IsChecked = false;
+        _updatingParts = false;
         _choosingSource = true;
         ImportSourceCombo.SelectedIndex = SessionImport.Sources.ToList().IndexOf(_importSource);
         _choosingSource = false;
@@ -102,7 +120,10 @@ public partial class ImportSheet : UserControl
         _decryptRun++;
         _decrypting = false;
         _importSecrets = null;
+        _exchange = null;
+        _profilePreview = null;
         ImportPassphraseField.Clear();
+        ImportFilePassphraseField.Clear();
         Result = null;
         Done?.Invoke();
     }
@@ -160,9 +181,21 @@ public partial class ImportSheet : UserControl
         _decrypting = false;
         _importRows.Clear();
         _importSecrets = null;
-        ImportPasswordsRow.Visibility = Visibility.Collapsed;
+        _exchange = null;
+        _profilePreview = null;
+        ImportFilePassphraseField.Clear();
         ImportPassphraseField.Clear();
         ImportPasswordsCheck.IsChecked = true;
+        _updatingParts = true;
+        ImportEverythingCheck.IsChecked = false;
+        ImportSessionsPart.IsChecked = false;
+        ImportPasswordsPart.IsChecked = false;
+        ImportSettingsPart.IsChecked = false;
+        ImportKeysPart.IsChecked = false;
+        ImportCommandsPart.IsChecked = false;
+        ImportLayoutsPart.IsChecked = false;
+        _updatingParts = false;
+        UpdateImportState();
         bool needsPath = SessionImport.NeedsPath(_importSource);
         bool canBrowse = SessionImport.CanBrowse(_importSource);
         ImportBrowseButton.Visibility = canBrowse ? Visibility.Visible : Visibility.Collapsed;
@@ -238,7 +271,19 @@ public partial class ImportSheet : UserControl
         _scanning = false;
         ImportGlobalNotes.Text = string.Join(" · ", work.Result.Notes);
         _importSecrets = work.Result.Secrets;
-        ImportPasswordsRow.Visibility = _importSecrets is null ? Visibility.Collapsed : Visibility.Visible;
+        if (work.Result.Exchange is { Sealed: not null } sealedFile)
+        {
+            _exchange = sealedFile;
+            _profilePreview = null;
+            ImportFilePassphraseField.Clear();
+            AskForImportFilePassphrase();
+        }
+        else
+        {
+            _exchange = null;
+            _profilePreview = null;
+        }
+
         UpdateImportState();
     }
 
@@ -371,6 +416,255 @@ public partial class ImportSheet : UserControl
 
     private void ImportFolderField_TextChanged(object sender, TextChangedEventArgs e) => UpdateImportState();
 
+    private void ImportParts_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_updatingParts)
+        {
+            return;
+        }
+
+        UpdateImportState();
+    }
+
+    private async void ImportDecrypt_Click(object sender, RoutedEventArgs e)
+    {
+        _ = await DecryptProfileAsync(_generation).ConfigureAwait(true);
+    }
+
+    private void ImportFilePassphraseField_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter)
+        {
+            return;
+        }
+
+        e.Handled = true;
+        if (ImportDecryptButton.IsEnabled)
+        {
+            _ = DecryptProfileAsync(_generation);
+        }
+    }
+
+    private void AskForImportFilePassphrase()
+    {
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+        {
+            ImportFilePassphraseField.Focus();
+            _ = Keyboard.Focus(ImportFilePassphraseField);
+            ImportFilePassphraseField.SelectAll();
+        });
+    }
+
+    private static string ExportedNote(DateTimeOffset? exported) =>
+        exported is { } when ? $"exported {when.ToLocalTime():yyyy-MM-dd HH:mm}" : string.Empty;
+
+    private static ProfilePreview BuildPreview(SessionExchangeFile opened)
+    {
+        AppSettings current = AppSettings.Current;
+        JsonObject settings = opened.Settings ?? new JsonObject();
+        IReadOnlyList<string> settingsChanged = [];
+        IReadOnlyList<string> settingsNotRead = [];
+        IReadOnlyList<string> keysChanged = [];
+        IReadOnlyList<string> keysNotRead = [];
+        IReadOnlyList<string> commandsChanged = [];
+        IReadOnlyList<string> commandsNotRead = [];
+        if (opened.Parts.Contains(ProfilePart.Settings))
+        {
+            _ = AppSettings.WithProfile(current, settings, AppSettings.NamesOf(ProfilePart.Settings), out settingsChanged, out settingsNotRead);
+        }
+
+        if (opened.Parts.Contains(ProfilePart.Keys))
+        {
+            _ = AppSettings.WithProfile(current, settings, AppSettings.NamesOf(ProfilePart.Keys), out keysChanged, out keysNotRead);
+        }
+
+        if (opened.Parts.Contains(ProfilePart.Commands))
+        {
+            _ = AppSettings.WithProfile(current, settings, AppSettings.NamesOf(ProfilePart.Commands), out commandsChanged, out commandsNotRead);
+        }
+
+        LayoutImportPlan layouts = opened.Parts.Contains(ProfilePart.Layouts)
+            ? new SavedLayouts().PlanImport(opened.Layouts)
+            : new LayoutImportPlan([], [], [], false);
+        return new ProfilePreview(settingsChanged, settingsNotRead, keysChanged, keysNotRead, commandsChanged, commandsNotRead, layouts);
+    }
+
+    private async Task<bool> DecryptProfileAsync(int generation)
+    {
+        if (_decrypting || _exchange is not { Sealed: not null } || generation != _generation)
+        {
+            return false;
+        }
+
+        SessionExchangeFile sealedFile = _exchange;
+        string passphrase = ImportFilePassphraseField.Password;
+        int run = ++_decryptRun;
+        _decrypting = true;
+        UpdateImportState();
+        bool wrong = false;
+        try
+        {
+            IReadOnlyList<SavedSession> existing = _sessions;
+            (SessionExchangeFile Opened, IReadOnlyList<PlannedImport> Plan, ProfilePreview Preview) work =
+                await Task.Run(() =>
+                {
+                    SessionExchangeFile opened = SessionExchange.Open(sealedFile, passphrase);
+                    IReadOnlyList<PlannedImport> plan = SessionImport.Plan(existing.ToList(), opened.Candidates);
+                    ProfilePreview preview = BuildPreview(opened);
+                    return (opened, plan, preview);
+                }).ConfigureAwait(true);
+            if (generation != _generation)
+            {
+                return false;
+            }
+
+            _exchange = work.Opened;
+            _profilePreview = work.Preview;
+            var rows = new List<ImportRow>(work.Plan.Count);
+            foreach (PlannedImport planned in work.Plan)
+            {
+                var row = new ImportRow(planned);
+                row.PropertyChanged += (_, _) => UpdateImportState();
+                rows.Add(row);
+            }
+
+            _importRows = new ObservableCollection<ImportRow>(rows);
+            ImportList.ItemsSource = _importRows;
+            ImportFilePassphraseField.Clear();
+            ImportGlobalNotes.Text = ExportedNote(work.Opened.Exported);
+            _updatingParts = true;
+            ImportEverythingCheck.IsChecked = true;
+            _updatingParts = false;
+            UpdateImportState();
+            return true;
+        }
+        catch (Exception ex) when (ex is CryptographicException or InvalidDataException)
+        {
+            wrong = generation == _generation;
+        }
+        finally
+        {
+            if (run == _decryptRun)
+            {
+                _decrypting = false;
+                UpdateImportState();
+            }
+        }
+
+        if (wrong)
+        {
+            ImportMessage.Text = "wrong passphrase (or the file is damaged) · nothing was imported";
+            Live.Announce(ImportMessage);
+            AskForImportFilePassphrase();
+        }
+
+        return false;
+    }
+
+    private static void SetPart(CheckBox box, bool isChecked, bool isEnabled)
+    {
+        if (box.IsChecked != isChecked)
+        {
+            box.IsChecked = isChecked;
+        }
+
+        box.IsEnabled = isEnabled;
+    }
+
+    private List<ProfilePart> TickedProfileParts()
+    {
+        if (_profilePreview is null || _exchange is not { } opened)
+        {
+            return [];
+        }
+
+        List<ProfilePart> parts = [];
+        if (opened.Parts.Contains(ProfilePart.Settings) && ImportSettingsPart.IsChecked == true)
+        {
+            parts.Add(ProfilePart.Settings);
+        }
+
+        if (opened.Parts.Contains(ProfilePart.Keys) && ImportKeysPart.IsChecked == true)
+        {
+            parts.Add(ProfilePart.Keys);
+        }
+
+        if (opened.Parts.Contains(ProfilePart.Commands) && ImportCommandsPart.IsChecked == true)
+        {
+            parts.Add(ProfilePart.Commands);
+        }
+
+        if (opened.Parts.Contains(ProfilePart.Layouts) && ImportLayoutsPart.IsChecked == true)
+        {
+            parts.Add(ProfilePart.Layouts);
+        }
+
+        return parts;
+    }
+
+    private string ProfileNotes()
+    {
+        if (_profilePreview is not { } preview || _exchange is not { } opened)
+        {
+            return string.Empty;
+        }
+
+        List<string> notes = [];
+        if (opened.Parts.Contains(ProfilePart.Settings) && ImportSettingsPart.IsChecked == true)
+        {
+            notes.Add(SessionImport.SettingsNote(preview.SettingsChanged, preview.SettingsNotRead));
+        }
+
+        if (opened.Parts.Contains(ProfilePart.Keys) && ImportKeysPart.IsChecked == true)
+        {
+            notes.Add(SettingPartNote("keys", preview.KeysChanged, preview.KeysNotRead));
+        }
+
+        if (opened.Parts.Contains(ProfilePart.Commands) && ImportCommandsPart.IsChecked == true)
+        {
+            notes.Add(SettingPartNote("commands", preview.CommandsChanged, preview.CommandsNotRead));
+        }
+
+        if (opened.Parts.Contains(ProfilePart.Layouts) && ImportLayoutsPart.IsChecked == true)
+        {
+            notes.Add(LayoutsNote(preview.Layouts));
+        }
+
+        return string.Join(" · ", notes);
+    }
+
+    private static string SettingPartNote(string name, IReadOnlyList<string> changed, IReadOnlyList<string> notRead) =>
+        changed.Contains(name) ? $"{name} change"
+        : notRead.Contains(name) ? $"{name}: not read · yours kept"
+        : $"{name}: nothing changes";
+
+    private static string LayoutsNote(LayoutImportPlan plan)
+    {
+        if (plan.TooLarge)
+        {
+            return "layouts: too large · yours kept";
+        }
+
+        List<string> parts = [];
+        if (plan.Added.Count > 0)
+        {
+            parts.Add($"adds {string.Join(", ", plan.Added)}");
+        }
+
+        if (plan.Replaced.Count > 0)
+        {
+            parts.Add($"replaces {string.Join(", ", plan.Replaced)}");
+        }
+
+        string text = parts.Count > 0 ? $"layouts: {string.Join(" · ", parts)}" : "layouts: nothing changes";
+        if (plan.Skipped.Count > 0)
+        {
+            text += $" · layouts: at most 50 · {plan.Skipped.Count} not imported";
+        }
+
+        return text;
+    }
+
     private void UpdateImportState()
     {
         if (ImportSessionsButton is null)
@@ -378,30 +672,86 @@ public partial class ImportSheet : UserControl
             return;
         }
 
+        bool opened = _profilePreview is not null && _exchange is not null;
+        bool sealedWaiting = _exchange is { Sealed: not null };
+        bool sessionsTicked = true;
+        if (opened)
+        {
+            bool everything = ImportEverythingCheck.IsChecked == true;
+            bool sessionsHeld = _exchange!.Parts.Contains(ProfilePart.Sessions);
+            bool passwordsHeld = _exchange.Parts.Contains(ProfilePart.Passwords);
+            bool settingsHeld = _exchange.Parts.Contains(ProfilePart.Settings);
+            bool keysHeld = _exchange.Parts.Contains(ProfilePart.Keys);
+            bool commandsHeld = _exchange.Parts.Contains(ProfilePart.Commands);
+            bool layoutsHeld = _exchange.Parts.Contains(ProfilePart.Layouts);
+            _updatingParts = true;
+            try
+            {
+                if (everything)
+                {
+                    SetPart(ImportSessionsPart, sessionsHeld, false);
+                    SetPart(ImportPasswordsPart, passwordsHeld, false);
+                    SetPart(ImportSettingsPart, settingsHeld, false);
+                    SetPart(ImportKeysPart, keysHeld, false);
+                    SetPart(ImportCommandsPart, commandsHeld, false);
+                    SetPart(ImportLayoutsPart, layoutsHeld, false);
+                }
+                else
+                {
+                    bool passwordsAvailable = passwordsHeld && sessionsHeld && ImportSessionsPart.IsChecked == true;
+                    SetPart(ImportSessionsPart, sessionsHeld && ImportSessionsPart.IsChecked == true, sessionsHeld);
+                    SetPart(ImportPasswordsPart, passwordsAvailable && ImportPasswordsPart.IsChecked == true, passwordsAvailable);
+                    SetPart(ImportSettingsPart, settingsHeld && ImportSettingsPart.IsChecked == true, settingsHeld);
+                    SetPart(ImportKeysPart, keysHeld && ImportKeysPart.IsChecked == true, keysHeld);
+                    SetPart(ImportCommandsPart, commandsHeld && ImportCommandsPart.IsChecked == true, commandsHeld);
+                    SetPart(ImportLayoutsPart, layoutsHeld && ImportLayoutsPart.IsChecked == true, layoutsHeld);
+                }
+            }
+            finally
+            {
+                _updatingParts = false;
+            }
+
+            sessionsTicked = sessionsHeld && ImportSessionsPart.IsChecked == true;
+        }
+
+        ImportDecryptRow.Visibility = sealedWaiting ? Visibility.Visible : Visibility.Collapsed;
+        ImportPartsRow.Visibility = opened ? Visibility.Visible : Visibility.Collapsed;
+        ImportProfileNotes.Visibility = opened && SessionExchange.IsProfile(_exchange!.Parts) ? Visibility.Visible : Visibility.Collapsed;
+        ImportProfileNotes.Text = opened ? ProfileNotes() : string.Empty;
+        ImportPasswordsRow.Visibility = _importSecrets is null ? Visibility.Collapsed : Visibility.Visible;
+
         int selected = _importRows.Count(row => row.Selected && row.CanSelect);
         string folder = ImportFolderField.Text.Trim();
         bool folderValid = folder.Length <= 40 && !folder.Any(char.IsControl);
         bool limit = _sessions.Count + selected > SavedSessionStore.MaxSessions;
-        ImportSessionsButton.Content = selected == 1 ? "Import 1 session" : $"Import {selected} sessions";
+        bool profileTicked = opened && TickedProfileParts().Count > 0;
+        bool actionEnabled = !_scanning && !_decrypting && !sealedWaiting && folderValid &&
+            ((sessionsTicked && !_readOnly && selected > 0 && !limit) || profileTicked);
+        ImportSessionsButton.Content = profileTicked
+            ? "Import Profile"
+            : selected == 1 ? "Import 1 session" : $"Import {selected} sessions";
         AutomationProperties.SetName(ImportSessionsButton, ImportSessionsButton.Content.ToString()!);
-        ImportSessionsButton.IsEnabled = !_scanning && !_decrypting && !_readOnly && selected > 0 && folderValid && !limit;
+        ImportSessionsButton.IsEnabled = actionEnabled;
         ImportCancelButton.IsEnabled = !_decrypting;
 
         // What the import reads stays as it was clicked while the passphrase
         // is checked (vetting R45-3).
         ImportSourceCombo.IsEnabled = !_decrypting;
         ImportBrowseButton.IsEnabled = !_decrypting;
-        ImportList.IsEnabled = !_decrypting;
-        ImportFolderField.IsEnabled = !_decrypting;
+        ImportList.IsEnabled = !_decrypting && sessionsTicked && !sealedWaiting;
+        ImportFolderField.IsEnabled = !_decrypting && sessionsTicked && !sealedWaiting;
         ImportPasswordsCheck.IsEnabled = !_decrypting;
         ImportPassphraseField.IsEnabled = !_decrypting && ImportPasswordsCheck.IsChecked == true;
+        ImportFilePassphraseField.IsEnabled = !_decrypting;
+        ImportDecryptButton.IsEnabled = !_decrypting;
         ImportMessage.Text = _scanning
             ? _scanMessage
             : _decrypting
                 ? "decrypting…"
-                : _readOnly
+                : sessionsTicked && _readOnly
                     ? "saved sessions could not be read · fix sessions.json first"
-                    : limit
+                    : sessionsTicked && limit
                         ? "2,000 saved sessions is the limit"
                         : folderValid
                             ? string.Empty
@@ -410,27 +760,40 @@ public partial class ImportSheet : UserControl
 
     private async void ImportSessions_Click(object sender, RoutedEventArgs e)
     {
-        string folder = ImportFolderField.Text.Trim();
-        List<ImportRow> selected = _importRows
-            .Where(row => row.Selected && row.CanSelect)
-            .ToList();
-        if (selected.Count == 0)
+        bool openedProfile = _profilePreview is not null && _exchange is not null;
+        SessionExchangeFile? opened = openedProfile ? _exchange : null;
+        bool sessionsTicked = !openedProfile ||
+            (opened!.Parts.Contains(ProfilePart.Sessions) && ImportSessionsPart.IsChecked == true);
+        bool passwordsTicked = openedProfile
+            ? opened!.Parts.Contains(ProfilePart.Passwords) && sessionsTicked && ImportPasswordsPart.IsChecked == true
+            : _importSecrets is not null && ImportPasswordsCheck.IsChecked == true;
+        List<ProfilePart> tickedProfile = openedProfile ? [.. TickedProfileParts()] : [];
+        List<ImportRow> selectedRows = sessionsTicked
+            ? _importRows.Where(row => row.Selected && row.CanSelect).ToList()
+            : [];
+        if (selectedRows.Count == 0 && tickedProfile.Count == 0)
         {
+            ImportMessage.Text = "nothing ticked to import";
+            Live.Announce(ImportMessage);
             return;
         }
 
+        string folder = ImportFolderField.Text.Trim();
         var additions = new List<SavedSession>();
-        foreach (ImportRow row in selected)
+        if (sessionsTicked)
         {
-            // Sessions that bring a folder keep it; the field is for the rest.
-            SavedSession session = row.Session.Folder.Length > 0 ? row.Session : row.Session with { Folder = folder };
-            if (!SavedSession.TryValidate(session, out string error))
+            foreach (ImportRow row in selectedRows)
             {
-                ImportMessage.Text = $"{row.Name}: {error}";
-                return;
-            }
+                // Sessions that bring a folder keep it; the field is for the rest.
+                SavedSession session = row.Session.Folder.Length > 0 ? row.Session : row.Session with { Folder = folder };
+                if (!SavedSession.TryValidate(session, out string error))
+                {
+                    ImportMessage.Text = $"{row.Name}: {error}";
+                    return;
+                }
 
-            additions.Add(session);
+                additions.Add(session);
+            }
         }
 
         var sessions = _sessions.ToList();
@@ -455,42 +818,168 @@ public partial class ImportSheet : UserControl
             return;
         }
 
-        try
+        if (openedProfile)
         {
-            _store.Save(sessions);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
-        {
-            ImportMessage.Text = ex.Message;
-            Live.Announce(ImportMessage);
-            return;
+            passwords = passwordsTicked
+                ? opened!.Passwords ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                : null;
         }
 
-        string passwordNote = string.Empty;
+        string baseResult = sessionsTicked ? $"imported {additions.Count} session(s)" : "imported the profile";
+        List<string> pieces = [];
+        List<string> failures = [];
+        if (sessionsTicked)
+        {
+            try
+            {
+                _store.Save(sessions);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                ImportMessage.Text = ex.Message;
+                Live.Announce(ImportMessage);
+                return;
+            }
+
+            if (openedProfile && additions.Count > 0 && opened!.FolderColours.Count > 0)
+            {
+                try
+                {
+                    // ponytail: one write per folder; a few folders, a batch write if it ever matters.
+                    foreach (string folderName in additions
+                        .Select(session => session.Folder)
+                        .Where(name => name.Length > 0)
+                        .Distinct(StringComparer.OrdinalIgnoreCase))
+                    {
+                        if (!opened.FolderColours.TryGetValue(folderName, out string? colour) || colour.Length == 0)
+                        {
+                            continue;
+                        }
+
+                        if (_store.FolderColours.TryGetValue(folderName, out string? here) && here.Length > 0)
+                        {
+                            continue;
+                        }
+
+                        _store.SetFolderColour(folderName, colour);
+                    }
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
+                {
+                    failures.Add($"folder colours could not be saved: {ex.Message}");
+                }
+            }
+        }
+
         if (passwords is not null)
         {
             try
             {
                 (int written, List<string> kept) = WritePasswords(additions, passwords);
-                passwordNote = $" · {written} saved password(s)";
+                pieces.Add($"{written} saved password(s)");
                 if (kept.Count > 0)
                 {
-                    passwordNote += $" · kept your saved password for {string.Join(", ", kept)}";
+                    pieces.Add($"kept your saved password for {string.Join(", ", kept)}");
                 }
             }
             catch (Win32Exception ex)
             {
-                passwordNote = $" · but {ex.Message}";
+                failures.Add($"but {ex.Message}");
             }
         }
 
+        bool settingsLast = false;
+        if (openedProfile && opened!.Settings is { } incomingSettings)
+        {
+            List<ProfilePart> settingsParts = [.. tickedProfile.Where(part =>
+                part is ProfilePart.Settings or ProfilePart.Keys or ProfilePart.Commands)];
+            if (settingsParts.Count > 0)
+            {
+                List<string> namesToImport = [];
+                foreach (ProfilePart part in settingsParts)
+                {
+                    namesToImport.AddRange(AppSettings.NamesOf(part));
+                }
+
+                AppSettings before = AppSettings.Current;
+                AppSettings after = before;
+                IReadOnlyList<string> changedSettings = [];
+                bool written = true;
+                bool failed = false;
+                try
+                {
+                    written = AppSettings.Update(latest =>
+                    {
+                        after = AppSettings.WithProfile(
+                            latest,
+                            incomingSettings,
+                            namesToImport,
+                            out IReadOnlyList<string> changed,
+                            out _);
+                        changedSettings = changed;
+                        return after;
+                    }, out _);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    failed = true;
+                    failures.Add($"settings could not be saved: {ex.Message}");
+                }
+
+                if (!failed)
+                {
+                    MainWindow.SettingsChanged(before, after);
+                    if (changedSettings.Count > 0)
+                    {
+                        pieces.Add($"{changedSettings.Count} setting(s) changed");
+                    }
+
+                    settingsLast = !written;
+                }
+            }
+        }
+
+        if (openedProfile && tickedProfile.Contains(ProfilePart.Layouts))
+        {
+            try
+            {
+                LayoutImportPlan plan = new SavedLayouts().Import(opened!.Layouts);
+                if (plan.Added.Count > 0 || plan.Replaced.Count > 0)
+                {
+                    pieces.Add($"{plan.Added.Count} layout(s) added, {plan.Replaced.Count} replaced");
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                failures.Add($"layouts could not be saved: {ex.Message}");
+            }
+        }
+
+        if (settingsLast)
+        {
+            pieces.Add("settings last until the app closes");
+        }
+
+        pieces.AddRange(failures);
+        Result = pieces.Count > 0 ? $"{baseResult} · {string.Join(" · ", pieces)}" : baseResult;
         ImportPassphraseField.Clear();
+        ImportFilePassphraseField.Clear();
         _importSecrets = null;
-        Result = $"imported {additions.Count} session(s){passwordNote}";
+        _exchange = null;
+        _profilePreview = null;
         Done?.Invoke();
     }
 
     private void ImportCancel_Click(object sender, RoutedEventArgs e) => Cancel();
+
+    private sealed record ProfilePreview(
+        IReadOnlyList<string> SettingsChanged,
+        IReadOnlyList<string> SettingsNotRead,
+        IReadOnlyList<string> KeysChanged,
+        IReadOnlyList<string> KeysNotRead,
+        IReadOnlyList<string> CommandsChanged,
+        IReadOnlyList<string> CommandsNotRead,
+        LayoutImportPlan Layouts);
 
     private sealed class ImportRow : INotifyPropertyChanged
     {
