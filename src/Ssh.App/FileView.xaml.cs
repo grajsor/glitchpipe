@@ -1112,7 +1112,11 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     }
 
     /// <summary>The terminal tab this file tab was opened from has closed (PLAN.md 7.1).</summary>
-    internal void TerminalClosed() => _terminalClosed = true;
+    internal void TerminalClosed()
+    {
+        _terminalClosed = true;
+        DragTrace.Write("files terminal closed");
+    }
 
     private async Task WatchAsync()
     {
@@ -1122,7 +1126,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         }
 
         FilesState state = FilesConnection.Next(
-            _files.IsConnected && !_terminalClosed,
+            _files.IsConnected,
             _terminalClosed,
             Terminal.IsConnected,
             string.Equals(_files.Server, Terminal.ServerIdentity, StringComparison.Ordinal));

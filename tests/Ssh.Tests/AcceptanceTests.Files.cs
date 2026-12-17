@@ -154,9 +154,9 @@ public sealed partial class AcceptanceTests
             await app.ClosePillAsync(0);
             Assert.AreEqual($"close {title}?", await app.WaitConfirmAsync());
             app.ConfirmYes();
-            await AppDriver.WaitAsync(
-                () => second.Text("StatusLine").StartsWith("connection lost · open Files", StringComparison.Ordinal),
-                Short, "the file tab hears its terminal closed, across windows");
+            await AppDriver.WaitAsync(() => TraceLineCount(TraceText(dragTrace), "files terminal closed") == 1, Short, "the file tab hears its terminal closed, across windows");
+            await AppDriver.PauseAsync(1000); // the 500 ms check runs at least once
+            Assert.IsFalse(second.Text("StatusLine").StartsWith("connection lost", StringComparison.Ordinal), "the file tab keeps working after its terminal closed");
         }
         finally
         {
