@@ -21,6 +21,9 @@ SSHD=/usr/sbin/sshd
 
 say() { printf 'up.sh: %s\n' "$*"; }
 die() { printf 'up.sh: error: %s\n' "$*" >&2; exit 1; }
+# A closed localhost port can hang instead of refusing under WSL's mirrored
+# networking (the build laptop): every probe gives up after a second.
+listening() { timeout 1 bash -c "exec 3<>/dev/tcp/127.0.0.1/$1" 2>/dev/null; }
 
 # Private material in out/ is 600, including files left 644 by an older
 # chmod -R. The two directories sshd must traverse are 711; krb5.conf is the
@@ -220,6 +223,9 @@ sudo chmod 600 /home/sshtest/.ssh/authorized_keys
 
 # The daemons read PAM per login; this proves every config still parses. After
 # the keys: a new checkout has no host keys before section 3 makes them.
+# sshd -t needs its privilege-separation directory too: with the packaged
+# service off (section 1, or a container), no unit makes it.
+sudo install -d -m 755 /run/sshd
 for conf in modern.conf kbd.conf legacy.conf kerberos.conf; do
   sudo "$SSHD" -t -f "$conf" || die "sshd -t rejected $conf"
 done
@@ -303,9 +309,7 @@ add_host_principal "$(hostname -f 2>/dev/null || hostname)"
 # running is what matters, not what the pid file says.
 running_pid() { # running_pid <comm> [port]
   local comm=$1 port=${2:-} pid
-  if [[ -n $port ]] && (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
-    exec 3>&- 2>/dev/null || true
-    exec 3<&- 2>/dev/null || true
+  if [[ -n $port ]] && listening "$port"; then
     pid="$(sudo ss -ltnpH "sport = :$port" 2>/dev/null |
       sed -n 's/.*pid=\([0-9][0-9]*\).*/\1/p' | head -n 1)"
     [[ -n $pid ]] && { printf '%s\n' "$pid"; return 0; }
@@ -374,20 +378,16 @@ else
   echo $! >"$OUT/kdc.pid"
   for i in $(seq 1 50); do
     kill -0 "$(cat "$OUT/kdc.pid")" 2>/dev/null || die "kdc died while starting; see out/krb5/kdc.log"
-    (exec 3<>/dev/tcp/127.0.0.1/8888) 2>/dev/null && break
+    listening 8888 && break
     sleep 0.1
   done
-  (exec 3<>/dev/tcp/127.0.0.1/8888) 2>/dev/null || die "kdc did not listen on 8888; see out/krb5/kdc.log"
+  listening 8888 || die "kdc did not listen on 8888; see out/krb5/kdc.log"
   say "kdc up on 8888 (pid $(cat "$OUT/kdc.pid"))"
 fi
 
 fix_out_modes
 
 # --- 5. daemons ------------------------------------------------------------
-# The packaged service is off in a container, so sshd no longer gets this
-# directory from its unit; without it every instance fails privilege separation.
-sudo install -d -m 755 /run/sshd
-
 start_instance() { # start_instance <name> <port> <config> [VAR=value ...]
   local name=$1 port=$2 conf=$3 pidfile="$OUT/$1.pid"
   shift 3
@@ -400,9 +400,7 @@ start_instance() { # start_instance <name> <port> <config> [VAR=value ...]
   # in its command line, also in its "[listener]" title): another checkout's
   # sshd would log to that checkout's out/, and this one's log would stay
   # empty (vetting V12-15; the KDC below is told apart the same way).
-  if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
-    exec 3>&- 2>/dev/null || true
-    exec 3<&- 2>/dev/null || true
+  if listening "$port"; then
     local running cmdline
     running="$(sudo ss -ltnpH "sport = :$port" 2>/dev/null |
       sed -n 's/.*pid=\([0-9][0-9]*\).*/\1/p' | head -n 1)"
@@ -428,9 +426,7 @@ start_instance() { # start_instance <name> <port> <config> [VAR=value ...]
   local pid
   local i
   for i in $(seq 1 100); do
-    if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
-      exec 3>&- 2>/dev/null || true
-      exec 3<&- 2>/dev/null || true
+    if listening "$port"; then
       # $! is the sudo wrapper; sudo may fork, so record the real listener.
       pid="$(sudo ss -ltnpH "sport = :$port" 2>/dev/null |
         sed -n 's/.*pid=\([0-9][0-9]*\).*/\1/p' | head -n 1)"
@@ -519,9 +515,7 @@ start_xrdp_process() { # start_xrdp_process <name> <wait-port|""> <command...>
     return 0
   fi
   for i in $(seq 1 100); do
-    if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
-      exec 3>&- 2>/dev/null || true
-      exec 3<&- 2>/dev/null || true
+    if listening "$port"; then
       pid="$(sudo ss -ltnpH "sport = :$port" 2>/dev/null |
         sed -n 's/.*pid=\([0-9][0-9]*\).*/\1/p' | head -n 1)"
       [[ -n $pid ]] || pid=$wrapper
