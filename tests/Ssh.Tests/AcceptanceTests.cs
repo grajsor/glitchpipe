@@ -1961,6 +1961,9 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual(2, app.AppWindowHandles().Length, "a handoff opens no window");
         app.BringToFront();
         await AppDriver.WaitAsync(() => AppDriver.ForegroundWindow() == app.MainWindowHandle, Short, "the first window is in front");
+        await AppDriver.WaitAsync(() => second.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "c connects in the window behind");
+        await AppDriver.PauseAsync(500); // negative window: a focus taken by c's connect would show within it
+        Assert.AreEqual(app.MainWindowHandle, AppDriver.ForegroundWindow(), "a tab connecting in the window behind leaves the front alone");
         Assert.AreEqual(0, await app.StartSecondCopyAsync("--new"), "the second copy exits");
         try
         {

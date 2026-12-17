@@ -6296,6 +6296,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return;
         }
 
+        if (Window.GetWindow(this) is { } own && !own.IsActive && AppWindows.All.Any(window => window.IsActive))
+        {
+            // Another of the app's windows is in use: SetFocus here would activate this
+            // window and take the front from it (gate 765). Its activation restores this.
+            FocusManager.SetFocusedElement(own, _terminal);
+            return;
+        }
+
         _terminal.Focus();
         if (_terminalHwnd != IntPtr.Zero)
         {
