@@ -17,7 +17,7 @@ type while they run.
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
 .\build.ps1 -Acceptance               # build, publish, then the 53 release acceptance tests
-.\build.ps1 -Acceptance -Full         # all 246, as the nightly's gate runs them
+.\build.ps1 -Acceptance -Full         # all 247, as the nightly's gate runs them
 
 # Against the fixture container:
 $env:SSH_FIXTURE_REMOTE = 'root@<container>'
@@ -32,8 +32,8 @@ that still never starts (a locked desktop, where posted mouse input does not
 reach the app) is skipped (Inconclusive, with the reason). Once a drag starts,
 it is checked in full. The drags are on the "By hand" list either way.
 
-The whole suite is 1,195 tests (932 unit and live, 246 acceptance, 17 Windows
-RDP); `-Full` runs the 246 acceptance ones.
+The whole suite is 1,196 tests (932 unit and live, 247 acceptance, 17 Windows
+RDP); `-Full` runs the 247 acceptance ones.
 
 Without `SSH_ACCEPTANCE=1` they are skipped, so a plain `dotnet test` never
 opens a window. Each test gets its own `known_hosts`, `sessions.json`,
@@ -43,7 +43,7 @@ clipboard is snapshotted and put back in full around the copy and paste tests.
 Two tests stop and restart the fixture (`down.sh` / `up.sh`). The label in
 the code says which tests a release runs: `[TestCategory("Release")]` marks
 the release set (53), and every other acceptance test is nightly-only (the
-nightly runs all 246). The release set is listed by
+nightly runs all 247). The release set is listed by
 `dotnet test tests\Ssh.Tests\Ssh.Tests.csproj --list-tests --filter "TestCategory=Acceptance&TestCategory=Release"`,
 and everything else by the same command with `TestCategory!=Release`.
 A new test is nightly-only unless the plan says otherwise; see
@@ -425,6 +425,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | The cursor blinks only when Windows animation effects are on (the setting is read, never changed) | `Cursor_blink_follows_the_windows_animation_setting` |
 | The window's minimum is 900 × 520 and the form and status line fit; warnings come first, the visible fingerprint is short, and the full line with the full fingerprint is in `HelpText` | `Minimum_window_fits_the_connect_row_and_status_line` |
 | The window opens at its saved `window.json` bounds, writes a resize on close, and the second start uses it; an off-screen or tiny rectangle falls back/clamps; a rectangle bigger than its monitor's work area, and the default on a small one, are fitted into it | `The_window_comes_back_where_it_was`, `WindowPlacementTests` |
+| A window that starts maximized keeps its edges on screen: its caption's Close button and its left edge lie inside the monitor's work area, and it offers Restore | `A_window_that_starts_maximized_keeps_its_edges_on_screen` |
 | Closing the window with a connected RDP tab exits within 3 s, three times | `Closing_the_window_with_an_rdp_tab_exits_promptly` |
 | The RDP control is only the system `%SystemRoot%\System32\mstscax.dll`; a foreign, network or normalised-away path is refused | `RdpControlTests` |
 | An RDP session names `clipboard shared`, warns once in the header, and a tunneled one whose certificate the app could not read says `certificate not verified` in `Warn`; the notice has one action and Escape dismisses it | `An_rdp_session_says_the_clipboard_is_shared_and_warns_once`, `An_rdp_startup_session_connects_in_its_own_tab`, `The_clipboard_notice_stays_answered_after_a_run_without_rdp`, `Rdp_through_an_ssh_session` |

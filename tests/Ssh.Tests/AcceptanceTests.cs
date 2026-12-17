@@ -4975,6 +4975,20 @@ public sealed partial class AcceptanceTests
         }
     }
 
+    [TestMethod]
+    public async Task A_window_that_starts_maximized_keeps_its_edges_on_screen()
+    {
+        File.WriteAllText(Path.Combine(_directory, "window.json"), """{"Left":100,"Top":100,"Width":1000,"Height":600,"Maximized":true}""");
+        await using AppDriver app = await StartAsync();
+        Rect work = app.WorkArea();
+        await AppDriver.WaitAsync(() => app.Find("CloseButton") is { } close && !close.Current.BoundingRectangle.IsEmpty, Short, "the caption is drawn");
+        Rect close = app.Find("CloseButton")!.Current.BoundingRectangle;
+        Rect drawer = app.Find("DrawerButton")!.Current.BoundingRectangle;
+        Assert.AreEqual("Restore", app.Find("MaximizeButton")!.Current.Name, "a maximized window offers Restore");
+        Assert.IsTrue(close.Right <= work.Right + 1 && close.Top >= work.Top - 1, $"the close button is on screen: {close} in {work}");
+        Assert.IsTrue(drawer.Left >= work.Left - 1, $"the left edge is on screen: {drawer} in {work}");
+    }
+
     [TestCategory("Release")]
     [TestMethod]
     public async Task The_window_comes_back_where_it_was()

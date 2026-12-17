@@ -256,5 +256,5 @@ cd shh
 | [FUTURE.md](FUTURE.md) | ideas not planned yet |
 | [BENCHMARKS.md](documentation/BENCHMARKS.md) | the speed measurements |
 
-1,195 tests (932 unit and live, 246 acceptance, 17 against a real Windows
+1,196 tests (932 unit and live, 247 acceptance, 17 against a real Windows
 host) drive the real exe against a test server with SSH, RDP and Kerberos.
