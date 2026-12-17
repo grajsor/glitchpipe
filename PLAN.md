@@ -2968,6 +2968,16 @@ the native window. The target window is activated and the moved tab keeps the
 keyboard; Escape or a lost capture puts it back. A pill in a window with a
 modal dialog cannot start a drag (the disabled window gives it no press).
 
+**Tear-off.** A pill dropped outside every app window opens a new window at
+the drop point, with no launcher, holding that tab live. While it is held
+outside every window, a 1 px `Acc` outline of the window's default size shows
+where it will open (the drop highlight's look). The new window is the default
+size, shrunk to the monitor's work area under the pointer when larger (never
+below the minimum), and its top-left is at the drop point shifted only as far
+as that work area needs (never centred). The tab keeps the keyboard; if the
+move is refused the new window closes. The outline closes on the drop or a
+cancelled drag.
+
 **What moves with a tab.** Its session and connection, terminal and
 scrollback, file pane and file-view link, port forwards, open questions,
 find-bar state and pill marks. A question card does not stop a drag: a tab

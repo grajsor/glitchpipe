@@ -1617,12 +1617,7 @@ internal sealed class AppDriver : IAsyncDisposable
                 // real mouse, which is up), so the strip has no capture until
                 // its first move past the drag distance. That move has to stay
                 // inside the strip, as a user's first move does.
-                int nudge = Math.Max(20, (int)Math.Round((end.X - start.X) / 8.0));
-                if (nudge == 0)
-                {
-                    nudge = 20;
-                }
-
+                int nudge = end.X >= start.X ? 20 : -20;
                 _ = PostMessage(hwnd, WmMouseMove, MkLButton, Point(start.X + nudge, start.Y));
                 Thread.Sleep(15);
             }

@@ -2120,6 +2120,50 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task A_pill_dropped_outside_every_window_opens_a_window_there()
+    {
+        if (AppDriver.DesktopIsLocked()) { Assert.Inconclusive("the desktop is locked, and posted mouse input cannot reach it; drag by hand (ACCEPTANCE.md)"); }
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), TwoSessions("a", "b"));
+        string dragTrace = Path.Combine(_directory, "drag-trace.txt");
+        await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_DRAG_TRACE"] = dragTrace });
+        await app.OpenSavedAsync("a");  // wait connected
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "a connects");
+        Term a = await app.ActiveTerminalAsync();
+        await app.OpenSavedInNewTabAsync("b");  // wait 2 pills, connected
+        await AppDriver.WaitAsync(
+            () => app.PillNames() is ["a tab", "b tab"] && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+            Short, "b connects");
+        double scale = app.Scale();
+        Rect work = app.WorkArea();
+        app.Place(new Rect(work.Left, work.Top, 900 * scale, 520 * scale));
+        Rect first = app.WindowRect();
+        var drop = new Point(first.Right + (150 * scale), first.Top + (300 * scale));
+        Assert.IsTrue(drop.X + (50 * scale) < work.Right, $"precondition: room right of the window: work {work}, window {first}");
+        IntPtr[] before = app.AppWindowHandles();
+        bool outline = false;
+        await DragPillToAsync(app, "a tab", drop, () => app.AppWindowHandles().Length == 2, "a's pill outside every window", dragTrace,
+            whileHeld: async () => outline = await SeenAsync(() => app.IsShown("TearOffOutline"), TimeSpan.FromSeconds(2)));
+        AppDriver torn = await app.WaitNewAppWindowAsync(before, "the torn-off window");
+        Assert.IsTrue(outline, "while held outside every window, an outline shows where the window will open");
+        Assert.IsFalse(app.IsShown("TearOffOutline"), "the outline goes with the drop");
+        Rect placed = torn.WindowRect();
+        Rect area = AppDriver.WorkAreaAt(drop);
+        Assert.IsTrue(placed.Left >= area.Left - 1 && placed.Top >= area.Top - 1 && placed.Right <= area.Right + 1 && placed.Bottom <= area.Bottom + 1, $"the new window lies inside the drop point's work area: {placed} in {area}");
+        Assert.AreEqual(Math.Min(drop.X, area.Right - placed.Width), placed.Left, 2, "its left is the drop point's, shifted only as far as the work area needs");
+        Assert.AreEqual(Math.Min(drop.Y, area.Bottom - placed.Height), placed.Top, 2, "its top is the drop point's, shifted only as far as the work area needs");
+        Assert.AreEqual("a tab", string.Join('|', torn.PillNames()), "it holds the dropped tab");
+        Assert.AreEqual("b tab", string.Join('|', app.PillNames()), "b stays");
+        await AppDriver.WaitAsync(() => app.FocusedHwnd() == a.Hwnd, Short, "the torn-off tab has the keyboard");
+        await a.RunAsync("echo torn-$((8*8))");
+        await a.WaitForAsync("torn-64");
+        _ = StackWindows(app, torn);
+        await DragPillToAsync(torn, "a tab", AfterLastPill(app), () => app.PillCount() == 2, "a's pill back", dragTrace);
+        await AppDriver.WaitAsync(() => app.AppWindowHandles().Length == 1, Short, "the torn-off window closes when its tab leaves");
+        Assert.AreEqual("b tab|a tab", string.Join('|', app.PillNames()), "a lands where it was dropped");
+    }
+
+    [TestMethod]
     [Timeout(300_000, CooperativeCancellation = false)] // bounds a frozen app, not the test's own waits
     public async Task A_live_rdp_tab_moves_to_a_second_window()
     {

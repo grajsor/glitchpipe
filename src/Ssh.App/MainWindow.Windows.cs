@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
@@ -152,6 +153,75 @@ public partial class MainWindow
         tab is not SessionView { IsFormShown: true } &&
         to.IsEnabled;
 
+    /// <summary>Whether the tab may leave this window for a new one: the source's half of step 1.</summary>
+    private bool CanLeaveTab(IAppTab tab) =>
+        Tabs.Contains(tab) &&
+        !_closingTabs.Contains(tab) &&
+        tab is not SessionView { IsFormShown: true };
+
+    /// <summary>
+    /// A window torn off at <paramref name="screenPixels"/> (PLAN.md 7.2): the
+    /// monitor's work area under the point in DIP, the default size shrunk to
+    /// it (never below the minimum), and the top-left at the drop point shifted
+    /// the least the work area needs (never centred).
+    /// </summary>
+    private static WindowPlacement TearOffPlacement(Point screenPixels)
+    {
+        double scale = GetDpiForSystem() / 96.0;
+        if (scale <= 0)
+        {
+            scale = 1;
+        }
+
+        var point = new NativePoint { X = (int)Math.Round(screenPixels.X), Y = (int)Math.Round(screenPixels.Y) };
+        IntPtr monitor = MonitorFromPoint(point, MonitorDefaultToNearest);
+        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+        Rect work;
+        if (monitor != IntPtr.Zero && GetMonitorInfo(monitor, ref info))
+        {
+            work = new Rect(
+                info.Work.Left / scale,
+                info.Work.Top / scale,
+                (info.Work.Right - info.Work.Left) / scale,
+                (info.Work.Bottom - info.Work.Top) / scale);
+        }
+        else
+        {
+            work = SystemParameters.WorkArea;
+        }
+
+        Point p = new(screenPixels.X / scale, screenPixels.Y / scale);
+        double width = Math.Max(WindowPlacement.MinWidth, Math.Min(WindowPlacement.DefaultWidth, work.Width));
+        double height = Math.Max(WindowPlacement.MinHeight, Math.Min(WindowPlacement.DefaultHeight, work.Height));
+        double left = Math.Clamp(p.X, work.Left, Math.Max(work.Left, work.Right - width));
+        double top = Math.Clamp(p.Y, work.Top, Math.Max(work.Top, work.Bottom - height));
+        return new WindowPlacement(left, top, width, height, false);
+    }
+
+    private void ShowTearOffOutline(Point screenPoint)
+    {
+        WindowPlacement placement = TearOffPlacement(screenPoint);
+        double scale = PresentationSource.FromVisual(this)?.CompositionTarget?.TransformToDevice.M11 ?? 1;
+        double system = GetDpiForSystem() / 96.0;
+        if (system <= 0)
+        {
+            system = 1;
+        }
+
+        TearOffBox.Width = Math.Max(1, placement.Width * system / scale);
+        TearOffBox.Height = Math.Max(1, placement.Height * system / scale);
+        TearOffPopup.HorizontalOffset = placement.Left * system / scale;
+        TearOffPopup.VerticalOffset = placement.Top * system / scale;
+        TearOffBox.Opacity = 1;
+        TearOffPopup.IsOpen = true;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromPoint(NativePoint point, uint flags);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetDpiForSystem();
+
     bool ITabDragSink.Over(IAppTab tab, Point screenPoint)
     {
         ArgumentNullException.ThrowIfNull(tab);
@@ -166,6 +236,7 @@ public partial class MainWindow
                 previous.ClearDropMarks();
             }
 
+            ClearDropMarks(closeTearOff: false);
             _dropWindow = this;
             bool target = ShowDropAt(tab, screenPoint);
             _dropOutcome = target ? "target" : "none";
@@ -176,7 +247,7 @@ public partial class MainWindow
 
         if (under is not null && !under.IsEnabled)
         {
-            ClearEveryMark();
+            ClearEveryMark(closeTearOff: false);
             _dropWindow = null;
             _dropOutcome = "modal";
             _dropKind = "modal";
@@ -186,7 +257,7 @@ public partial class MainWindow
 
         if (under is not null && !CanAcceptMove(tab, this, under))
         {
-            ClearEveryMark();
+            ClearEveryMark(closeTearOff: false);
             _dropWindow = null;
             _dropOutcome = "none";
             _dropKind = "none";
@@ -196,15 +267,26 @@ public partial class MainWindow
 
         if (under is null)
         {
-            ClearEveryMark();
+            if (!CanLeaveTab(tab))
+            {
+                ClearEveryMark(closeTearOff: false);
+                _dropWindow = null;
+                _dropOutcome = "none";
+                _dropKind = "none";
+                TraceDrop("over", 0, "none");
+                return false;
+            }
+
+            ClearEveryMark(closeTearOff: false);
             _dropWindow = null;
-            _dropOutcome = "none";
-            _dropKind = "none";
-            TraceDrop("over", 0, "none");
+            _dropOutcome = "new";
+            _dropKind = "new";
+            ShowTearOffOutline(screenPoint);
+            TraceDrop("over", 0, "new");
             return false;
         }
 
-        ClearEveryMark();
+        ClearEveryMark(closeTearOff: false);
         _dropWindow = under;
         bool accepted = under.ShowDropAt(tab, screenPoint);
         _dropOutcome = accepted ? "target" : "none";
@@ -248,6 +330,15 @@ public partial class MainWindow
             else
             {
                 _ = MoveTab(tab, this, target, at);
+            }
+        }
+        else if (outcome == "new")
+        {
+            MainWindow opened = OpenWindow(TearOffPlacement(_dropPoint), launcher: false);
+            if (!MoveTab(tab, this, opened, (opened.Layout.Groups[0], DropSide.Into, 0)))
+            {
+                opened._closeConfirmed = true;
+                opened.Close();
             }
         }
 
@@ -332,16 +423,29 @@ public partial class MainWindow
     }
 
     /// <summary>Closes this window's drop marks and forgets its target.</summary>
-    private void ClearDropMarks()
+    private void ClearDropMarks(bool closeTearOff = true)
     {
         _dropTarget = null;
         DropHighlightPopup.IsOpen = false;
         StripDropPopup.IsOpen = false;
+        if (closeTearOff)
+        {
+            TearOffPopup.IsOpen = false;
+            TearOffBox.Opacity = 0;
+        }
+        else
+        {
+            // Keep the popup open while the pointer is still on a drag through
+            // another window: closing and reopening it makes WPF synchronise a
+            // move at the real pointer after each new popup. The box is hidden
+            // by opacity, which does not hide/show the popup window.
+            TearOffBox.Opacity = 0;
+        }
     }
 
-    private void ClearEveryMark()
+    private void ClearEveryMark(bool closeTearOff = true)
     {
-        ClearDropMarks();
+        ClearDropMarks(closeTearOff);
         if (_dropWindow is { } previous && !ReferenceEquals(previous, this))
         {
             previous.ClearDropMarks();

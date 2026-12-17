@@ -473,6 +473,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | A question card moves with its tab: after the move the new window asks `close a?` and the old window no longer asks it; answering Yes in the new window closes the tab and its emptied window | `A_question_moves_with_its_tab` |
 | A window under a modal dialog takes no tab: the drag over it drops with the trace `tab drop window=2 target=modal` and the tab returns to its place | `A_window_under_a_dialog_takes_no_tab` |
 | A file tab dragged to another window keeps its folder, loads in its new window (its `files loaded` trace twice), `Files (SFTP)` again brings the file tab's window forward without a second tab, and closing its terminal tells the file tab across windows | `A_file_tab_in_another_window_follows_its_terminal` |
+| A pill dropped outside every app window shows the tear-off outline while held, opens a window there holding the live tab with the keyboard, inside the drop point's work area with its left/top at the pointer shifted only as far as needed; the outline goes with the drop; dragging the tab back closes the torn-off window and lands it where dropped | `A_pill_dropped_outside_every_window_opens_a_window_there` |
 
 ### Saved layouts (PLAN.md 4.5)
 
@@ -528,6 +529,9 @@ keep your own `known_hosts` untouched, start the exe with
 - [ ] **A Duplicate and its original in two windows both type and close independently.**
 - [ ] **Find bar open with text in a moved tab stays open with its text.**
 - [ ] **A tab's colour mark and badges move with its pill.**
+- [ ] **Tear off by hand:** drag a pill off the window (a 1 px `Acc` outline the window's size at the pointer), release: the window opens there; drag it back: it closes.
+- [ ] **Tear off near a large monitor's right edge** (larger than 1280 × 840 DIP): the window's top-left is at the pointer, shifted left just enough to fit, not centred.
+- [ ] **Two monitors with different scaling:** a tear-off on the second monitor opens at the right size and place.
 - [ ] **New Window's cascade:** `New Window` opens 32 DIP right and down from the opening window's normal bounds, on that window's monitor's work area, also from a window near the screen's bottom-right corner, and never maximised.
 - [ ] **Escape during a drag:** the tab goes back where it was, and no group changes.
 - [ ] **A divider drag with an RDP tab beside it:** the surfaces re-fit live and the remote screen resizes once, on release.

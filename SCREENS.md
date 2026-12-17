@@ -345,6 +345,10 @@ the layout tests).
 
 ### 7.1 The header, the tab strip and the tab menu
 
+A pill dragged outside every app window shows the tear-off outline: the drop
+highlight's look (1 px `Acc` border and 20% `Acc` fill) at the new window's
+default size and place.
+
 Catalogue: `08-tab-menu.png`, `09-pill-menu.png`, `14-ended-tab.png`.
 
 ```

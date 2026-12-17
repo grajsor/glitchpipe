@@ -317,6 +317,24 @@
             <Border x:Name="StripDropBar" Width="2" Height="10" Background="{StaticResource Acc}" />
         </Popup>
 
+        <!-- Where a tab dragged outside every app window opens one (PLAN.md
+             7.2): the drop highlight's look at the new window's size and place. -->
+        <Popup x:Name="TearOffPopup"
+               Placement="Absolute"
+               StaysOpen="True"
+               AllowsTransparency="True"
+               Focusable="False"
+               IsHitTestVisible="False"
+               PopupAnimation="None">
+            <Grid x:Name="TearOffBox" Width="10" Height="10">
+                <Border Background="{StaticResource Acc}" Opacity="0.2" CornerRadius="0" />
+                <Border BorderBrush="{StaticResource Acc}" BorderThickness="1" CornerRadius="0" />
+                <TextBlock Text=" "
+                           Foreground="Transparent"
+                           automation:AutomationProperties.AutomationId="TearOffOutline" />
+            </Grid>
+        </Popup>
+
         <!-- The group the full-height drawer would land in (PLAN.md 7,
              drawerPlacement): the drop highlight's look over the keyboard
              group's content while the drawer is open. -->
