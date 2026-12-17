@@ -86,6 +86,12 @@ removed.
   every task, so that little is lost. (2026-12-03: an agent stopped three
   rounds early, the last one at "its context limit" with the context 53 %
   full.)
+- **The round's last act is the done tag,** however the round ends (the
+  last task pushed, or the stop rule): after the last push and the fixture
+  down, `git tag -f done/<branch>` and `git push -f origin done/<branch>`,
+  and nothing after it, not even a report fix. The development machine
+  watches for the tag, deletes it and starts the vet; never push it before
+  the round has ended.
 
 ## Global Constraints
 
@@ -154,6 +160,13 @@ The message always names superpowers:executing-plans. It never repeats the
 rules.
 
 ## After the round (the development machine, not in the plan)
+
+It starts when `done/<branch>` is on origin. When the user hands a round
+over, watch for it (a background `git ls-remote --tags origin
+done/<branch>` every 5 minutes); when it appears, delete it at once
+(`git push origin :refs/tags/done/<branch>`), fetch the branch and vet. No
+tag and no new commit on the branch for 3 hours: tell the user the round
+looks stalled (a crash or a usage limit pushes no tag).
 
 1. Vet fully: every new and changed file read, XAML included, and every
    test read for races, timeouts counted as success, and assertions that
