@@ -307,7 +307,10 @@ The tab menu is one `ContextMenu` (`TabMenu`, `x:Shared="False"`) opened by
 (`Ctrl+Shift+F`), `Forwards…`, `Files (SFTP)`, `Log to File`, a separator,
 `Reset Screen and Scrollback`, a separator, `Duplicate Tab` (`Ctrl+Shift+D`),
 `Edit Session…`, `Send Input to All Tabs`, `Leave This Tab Out`, `Close Tab`
-(`Ctrl+Shift+W`), then a separator, `Settings` and `About` (PLAN.md 7). An SSH
+(`Ctrl+Shift+W`), then a separator, `New Window` (`Ctrl+Shift+N`), `Settings`
+and `About` (PLAN.md 7). With no tab the menu reads `New Window`, `Settings`,
+`About`, without a separator. `New Window` is on `≡` only, never a pill's
+menu. An SSH
 tab's menu always lists the same items; one that can't be used now is shown
 greyed, and only items that never apply to the tab's kind are hidden. About is
 on `≡` only, not a pill's menu, and is alone when there is no tab. Escape
@@ -402,9 +405,11 @@ Catalogue: `08-tab-menu.png`, `09-pill-menu.png`, `14-ended-tab.png`.
   window's hangs at the right, under the caption buttons (7.10).
 
 The `≡` and a pill's right-click open the same tab menu (section 6); `≡` acts
-on the active tab, a pill's menu on that pill's tab. A connected SSH tab's menu
+on the active tab, a pill's menu on that pill's tab and has neither
+`New Window` nor `About`. A connected SSH tab's menu
 adds `Files (SFTP)` after `Forwards…` (7.13), then `Log to File` (ticked while
-a log runs).
+a log runs). `New Window` appears after the separator below `Close Tab`,
+before `Settings`, on `≡` only (PLAN.md 7.2).
 
 ### 7.1a The full-screen strip
 

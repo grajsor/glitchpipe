@@ -108,6 +108,9 @@
                       Click="CloseTabMenu_Click"
                       automation:AutomationProperties.AutomationId="TabMenuClose" />
             <Separator automation:AutomationProperties.AutomationId="TabMenuSeparator3" />
+            <MenuItem Header="New Window"
+                      Click="NewWindowMenu_Click"
+                      automation:AutomationProperties.AutomationId="TabMenuNewWindow" />
             <MenuItem Header="Settings"
                       Click="SettingsMenu_Click"
                       automation:AutomationProperties.AutomationId="TabMenuSettings" />
@@ -552,9 +555,11 @@
         <!-- ================================ content ================================ -->
         <Grid x:Name="ContentArea" Grid.Row="1" Margin="2">
             <!-- Every tab surface is a child of this one panel for its whole
-                 life (PLAN.md 7): switching a tab only changes visibility, so
-                 a terminal or RDP window never changes parent. The panel puts
-                 each group's front tab where the layout says. -->
+                 life within a window (PLAN.md 7): switching a tab only changes
+                 visibility, so a terminal or RDP window never changes parent,
+                 except a move between windows (7.2), the one re-parent of a
+                 live native window. The panel puts each group's front tab
+                 where the layout says. -->
             <local:TabGroupsPanel x:Name="TabHostsGrid" />
             <!-- A group below the top row has its 32 px strip here, and the
                  dividers between groups are here, over the tab surfaces. No

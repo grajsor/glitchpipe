@@ -7,8 +7,10 @@ namespace Ssh.App;
 /// The one content panel every tab's surface stays a child of (PLAN.md 7, tab
 /// groups). Each child is arranged at its attached <see cref="BoundsProperty"/>;
 /// a child without bounds is arranged to nothing, which is how a tab behind its
-/// group's front tab is hidden. Nothing is ever reparented: a terminal or RDP
-/// window keeps its parent for the tab's whole life.
+/// group's front tab is hidden. Nothing is ever reparented within a window: a
+/// terminal or RDP window keeps its parent for the tab's whole life, except a
+/// move between windows (PLAN.md 7.2), the one re-parent of a live native
+/// window.
 /// </summary>
 public sealed class TabGroupsPanel : Panel
 {

@@ -1811,6 +1811,84 @@ public sealed partial class AcceptanceTests
             "the other tabs stay in their group, in order");
     }
 
+    [TestMethod]
+    [Timeout(300_000, CooperativeCancellation = false)] // bounds a frozen app, not the test's own waits
+    public async Task A_live_terminal_tab_moves_to_a_second_window()
+    {
+        if (AppDriver.DesktopIsLocked()) { Assert.Inconclusive("the desktop is locked, and posted mouse input cannot reach it; drag by hand (ACCEPTANCE.md)"); }
+        int port = FreePort();
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 4,
+            folders = Array.Empty<string>(),
+            sessions = new object[]
+            {
+                new { name = "a", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", forwards = $"L {port}:127.0.0.1:2222" },
+                new { name = "b", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+            },
+        }));
+        string dragTrace = Path.Combine(_directory, "drag-trace.txt");
+        await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_DRAG_TRACE"] = dragTrace });
+        Note($"app pid {app.ProcessId}");  // the process to end if this run times out
+        await app.OpenSavedAsync("a");  // wait: connected
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "a connects");
+        Term a = await app.ActiveTerminalAsync();
+        await a.RunAsync("echo top-$((2*3)); seq 1 120; echo before-$((6*7))");
+        await a.WaitForAsync("before-42");
+        // a's pill menu → Duplicate Tab; wait 2 pills, connected
+        await app.OpenContextMenuAsync(app.Pills()[0]);
+        AppDriver.Click(await app.WaitMenuItemAsync("Duplicate Tab", Short));
+        await AppDriver.WaitAsync(() => app.Pills().Length == 2 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "a's Duplicate connects");
+        Term copy = await app.ActiveTerminalAfterAsync(a.Hwnd);
+        await app.OpenSavedInNewTabAsync("b");  // wait 3 pills, connected
+        await AppDriver.WaitAsync(() => app.Pills().Length == 3 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "b connects");
+        int[] ports = app.LocalPortsTo(2222);
+
+        IntPtr[] before = app.AppWindowHandles();
+        await app.ChordAsync(0x4E, ctrl: true, shift: true);
+        AppDriver second = await app.WaitNewAppWindowAsync(before, "Ctrl+Shift+N opens a window");
+        await AppDriver.WaitAsync(() => second.IsShown("SessionDrawer"), Short, "the new window opens on its launcher");
+        Assert.AreEqual(0, second.PillCount(), "the new window has no tab");
+        IntPtr[] two = app.AppWindowHandles();
+        _ = await TabMenuAsync(app);
+        AppDriver.Click(await app.WaitMenuItemAsync("New Window", Short));
+        AppDriver third = await app.WaitNewAppWindowAsync(two, "the tab menu's New Window opens a window");
+        third.PostClose();
+        await AppDriver.WaitAsync(() => app.AppWindowHandles().Length == 2, Short, "an empty window closes without a question");
+
+        double scale = app.Scale();
+        (_, Rect secondRect) = StackWindows(app, second);
+        await DragPillToAsync(app, "a tab", TitleBarPoint(secondRect, scale), () => second.PillCount() == 1, "a's pill onto the second window", dragTrace);
+        Assert.IsTrue(await app.PostedMessagesTakenAsync(TimeSpan.FromSeconds(5)), "the app answers after the move");
+        Assert.AreEqual("a tab", string.Join('|', second.PillNames()), "a is in the second window");
+        Assert.AreEqual("a tab|b tab", string.Join('|', app.PillNames()), "the Duplicate and b stay in the first");
+        Assert.IsTrue(AppDriver.IsChildOf(second.MainWindowHandle, a.Hwnd), "a's terminal window is in the second window");
+        Assert.IsFalse(AppDriver.IsChildOf(app.MainWindowHandle, a.Hwnd), "and no longer in the first");
+        await AppDriver.WaitAsync(
+            () => app.FocusedHwnd() == a.Hwnd && AppDriver.ForegroundWindow() == second.MainWindowHandle,
+            Short, "the moved tab has the keyboard, its new window in front");
+        StringAssert.Contains(a.Text(), "top-6", "the scrollback above the screen came with it");
+        StringAssert.Contains(a.Text(), "before-42", "the screen came with it");
+        await a.RunAsync("echo after-$((7*7))");
+        await a.WaitForAsync("after-49");
+        StringAssert.StartsWith(second.Text("StatusLine"), "connected", "the moved tab is still connected");
+        CollectionAssert.AreEquivalent(ports, app.LocalPortsTo(2222), "nothing reconnected");
+        using (var client = new TcpClient())
+        {
+            await client.ConnectAsync(IPAddress.Loopback, port);
+            byte[] banner = new byte[7];
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            await client.GetStream().ReadExactlyAsync(banner, timeout.Token);
+            Assert.AreEqual("SSH-2.0", Encoding.ASCII.GetString(banner), "the moved tab's forward still carries");
+        }
+
+        AppDriver.Click(app.Pills()[0]);  // wait: its ItemStatus starts "on"
+        await AppDriver.WaitAsync(() => app.Pills()[0].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal), Short, "the Duplicate has the keyboard");
+        await copy.RunAsync("echo copy-$((5*5))");
+        await copy.WaitForAsync("copy-25");  // the Duplicate left behind still works on the shared connection
+    }
+
     /// <summary>
     /// An RDP tab that ends in a group without the keyboard leaves the keyboard
     /// where it is (D17: its Reconnect took it); its Reconnect gets the keyboard
@@ -5383,7 +5461,7 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
 
         (IntPtr menu, AutomationElement root, string[] items) = await TabMenuAsync(app);
-        Assert.AreEqual("Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Install Public Key…|Log to File|Reset Screen and Scrollback|Send Command|Duplicate Tab|Edit Session…|Send Input to All Tabs|Leave This Tab Out|Join All Tabs|Reconnect All|Arrange Tabs…|Save Layout…|Close Tab|Settings|About", string.Join('|', items), "an SSH tab's items are the same in the same places");
+        Assert.AreEqual("Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Install Public Key…|Log to File|Reset Screen and Scrollback|Send Command|Duplicate Tab|Edit Session…|Send Input to All Tabs|Leave This Tab Out|Join All Tabs|Reconnect All|Arrange Tabs…|Save Layout…|Close Tab|New Window|Settings|About", string.Join('|', items), "an SSH tab's items are the same in the same places");
         Assert.IsFalse((await app.WaitMenuItemAsync("Copy", Short)).Current.IsEnabled, "Copy is greyed without a selection");
         Assert.IsFalse((await app.WaitMenuItemAsync("Leave This Tab Out", Short)).Current.IsEnabled, "leave-out is greyed while sending is off");
         string[] greyedBeforeSelection = ["Copy", "Leave This Tab Out", "Join All Tabs", "Reconnect All"];
@@ -5426,7 +5504,7 @@ public sealed partial class AcceptanceTests
         (double x, double y) = page.CellCenter("MenuCopyWord", 3);
         await page.DoubleClickAsync(x, y);
         (menu, _, items) = await TabMenuAsync(app);
-        Assert.AreEqual("Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Install Public Key…|Log to File|Reset Screen and Scrollback|Send Command|Duplicate Tab|Edit Session…|Send Input to All Tabs|Leave This Tab Out|Join All Tabs|Reconnect All|Arrange Tabs…|Save Layout…|Close Tab|Settings|About", string.Join('|', items), "a selection adds Copy");
+        Assert.AreEqual("Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Install Public Key…|Log to File|Reset Screen and Scrollback|Send Command|Duplicate Tab|Edit Session…|Send Input to All Tabs|Leave This Tab Out|Join All Tabs|Reconnect All|Arrange Tabs…|Save Layout…|Close Tab|New Window|Settings|About", string.Join('|', items), "a selection adds Copy");
         Assert.IsTrue((await app.WaitMenuItemAsync("Copy", Short)).Current.IsEnabled, "a selection enables Copy");
         await CloseTabMenuAsync(app, menu);
 
@@ -5439,7 +5517,7 @@ public sealed partial class AcceptanceTests
         app.ConfirmYes();
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last tab closed");
         (menu, _, items) = await TabMenuAsync(app);
-        Assert.AreEqual("Settings|About", string.Join('|', items), "no tab: Settings and About");
+        Assert.AreEqual("New Window|Settings|About", string.Join('|', items), "no tab: New Window, Settings and About");
         AppDriver.Click(await app.WaitMenuItemAsync("Settings", Short));
         await AppDriver.WaitAsync(() => app.Find("SettingsDialog") is not null, Short, "Settings opens from the tab menu");
         await app.EscapeAsync();
@@ -5469,7 +5547,7 @@ public sealed partial class AcceptanceTests
             "the RDP tab connects");
         string rdpTitle = app.PillTitle(0);
         (menu, _, items) = await TabMenuAsync(app);
-        Assert.AreEqual("Duplicate Tab|Edit Session…|Full Screen|Join All Tabs|Reconnect All|Arrange Tabs…|Save Layout…|Close Tab|Settings|About", string.Join('|', items), "an RDP tab has only the tab items");
+        Assert.AreEqual("Duplicate Tab|Edit Session…|Full Screen|Join All Tabs|Reconnect All|Arrange Tabs…|Save Layout…|Close Tab|New Window|Settings|About", string.Join('|', items), "an RDP tab has only the tab items");
         await CloseTabMenuAsync(app, menu);
 
         // Edit Session on the connected RDP tab: Reconnect uses the form, so
@@ -12168,6 +12246,70 @@ public sealed partial class AcceptanceTests
         }
     }
 
+    /// <summary>Window one at its work area's top-left at the minimum size (900 × 520 DIP), the other right
+    /// below it at its own size (it may run past the screen): the second's title bar is outside the
+    /// first whatever their z-order, so the hit test sees the same window either way.</summary>
+    private static (Rect First, Rect Second) StackWindows(AppDriver first, AppDriver second)
+    {
+        double scale = first.Scale();
+        Rect work = first.WorkArea();
+        first.Place(new Rect(work.Left, work.Top, 900 * scale, 520 * scale));
+        Rect one = first.WindowRect();
+        Rect size = second.WindowRect();
+        second.Place(new Rect(work.Left, one.Bottom + (8 * scale), size.Width, size.Height));
+        Rect two = second.WindowRect();
+        Assert.IsTrue(two.Top + (40 * scale) < work.Bottom, $"precondition: the second window's title bar is on screen: work {work}, second {two}");
+        return (one, two);
+    }
+
+    private static Point TitleBarPoint(Rect window, double scale) => new(window.Left + (300 * scale), window.Top + (17 * scale));
+
+    /// <summary>The right quarter of the last pill: a drop there lands after it.</summary>
+    private static Point AfterLastPill(AppDriver app)
+    {
+        Rect last = app.Pills()[^1].Current.BoundingRectangle;
+        return new Point(last.Right - (last.Width / 4), last.Top + (last.Height / 2));
+    }
+
+    private async Task DragPillToAsync(AppDriver from, string pill, Point target, Func<bool> landed, string what, string dragTrace, Func<Task>? whileHeld = null)
+    {
+        for (int attempt = 1; attempt <= 3; attempt++)
+        {
+            int begins = CountTraceLines(dragTrace, "tab begin");
+            from.BringToFront();
+            await AppDriver.PauseAsync(150);
+            AutomationElement element = from.Pills().First(item => item.Current.Name == pill);
+            Rect bounds = element.Current.BoundingRectangle;
+            await from.DragAsync(element, target.X - (bounds.Left + (bounds.Width / 2)), target.Y - (bounds.Top + (bounds.Height / 2)), whileHeld, horizontalFirst: true);
+            if (await SeenAsync(landed, TimeSpan.FromSeconds(5)))
+            {
+                return;
+            }
+
+            if (CountTraceLines(dragTrace, "tab begin") > begins)
+            {
+                Assert.Fail($"{what}: the drag began but did not land; trace:\n{TraceTail(dragTrace, 20)}");
+            }
+
+            Note($"{what}: the posted drag did not reach the app (attempt {attempt} of 3); {from.RealPointerReport()}");
+        }
+
+        AssertPostedMouseLanded(false, what);
+    }
+
+    private static async Task<bool> SeenAsync(Func<bool> condition, TimeSpan timeout)
+    {
+        try
+        {
+            await AppDriver.WaitAsync(condition, timeout, "the state");
+            return true;
+        }
+        catch (TimeoutException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>
     /// Posts a drag until the expected pill order appears. WPF sometimes drops
     /// mouse messages posted to a window (for instance while the desktop is
@@ -16396,7 +16538,7 @@ public sealed partial class AcceptanceTests
         await app.ChordAsync(0x43, ctrl: true, keyUpAfterChar: true, until: () => term.Text().Contains("Control-C", StringComparison.Ordinal)); // a real Ctrl+C key, its ^C before its key-up: win32-input-mode carries the Ctrl state
         await term.WaitForAsync("Control-C");                                  // Ctrl+C reaches the program
         (IntPtr menu, _, string[] items) = await TabMenuAsync(app);           // the class's own helpers, as The_tab_menu_shows_only_what_applies uses them
-        Assert.AreEqual("Copy|Paste|Select All|Find…|Log to File|Reset Screen and Scrollback|Send Command|Duplicate Tab|Edit Session…|Join All Tabs|Reconnect All|Arrange Tabs…|Save Layout…|Close Tab|Settings|About",
+        Assert.AreEqual("Copy|Paste|Select All|Find…|Log to File|Reset Screen and Scrollback|Send Command|Duplicate Tab|Edit Session…|Join All Tabs|Reconnect All|Arrange Tabs…|Save Layout…|Close Tab|New Window|Settings|About",
             string.Join('|', items), "a local tab's menu has no Forwards, Files, Send Input to All Tabs or Leave This Tab Out");
         await CloseTabMenuAsync(app, menu);
         await term.TypeAsync("exit 3"); await term.EnterAsync();

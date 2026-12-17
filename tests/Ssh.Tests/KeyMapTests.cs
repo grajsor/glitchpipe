@@ -21,13 +21,14 @@ public sealed class KeyMapTests
         KeyMap defaults = KeyMap.Defaults;
         Assert.AreEqual(Chord("Shift+Tab"), defaults[KeyCommand.Sessions]);
         Assert.AreEqual(Chord("Ctrl+Shift+T"), defaults[KeyCommand.NewTab]);
+        Assert.AreEqual(Chord("Ctrl+Shift+N"), defaults[KeyCommand.NewWindow]);
         Assert.AreEqual(Chord("F5"), defaults[KeyCommand.FileCopy]);
         Assert.AreEqual("F3", defaults.Text(KeyCommand.FileView));
         Assert.IsTrue(defaults[KeyCommand.FullScreen].IsNone, "full screen has no key by default");
         Assert.AreEqual(new KeyChord(ModifierKeys.Control, Key.OemPlus), defaults[KeyCommand.ZoomIn]);
         Assert.AreEqual("Alt+1…9", defaults.Text(KeyCommand.GoToTab));
-        Assert.HasCount(50, KeyCommands.All);
-        Assert.HasCount(50, KeyCommands.All.Select(info => info.Name).Distinct(StringComparer.OrdinalIgnoreCase));
+        Assert.HasCount(51, KeyCommands.All);
+        Assert.HasCount(51, KeyCommands.All.Select(info => info.Name).Distinct(StringComparer.OrdinalIgnoreCase));
         Assert.HasCount(Enum.GetValues<KeyCommand>().Length, KeyCommands.All, "every command is listed once");
         Assert.IsTrue(KeyCommands.All.Select((info, at) => (int)info.Command == at).All(inOrder => inOrder), "listed in the enum's order");
 

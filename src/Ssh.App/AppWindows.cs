@@ -1,0 +1,130 @@
+using System.Runtime.InteropServices;
+using System.Windows;
+
+namespace Ssh.App;
+
+/// <summary>
+/// The app's open windows (PLAN.md 7.2): open order, each window's number,
+/// and the z-order hit test a tab drag uses.
+/// </summary>
+internal static class AppWindows
+{
+    public const string NumberProperty = "GlitchPipe.Window";
+
+    private static readonly List<MainWindow> Windows = [];
+    private static readonly Dictionary<MainWindow, int> Numbers = [];
+    private static readonly Dictionary<IntPtr, MainWindow> ByHandle = [];
+    private static int _next;
+
+    /// <summary>The registered windows in open order.</summary>
+    public static IReadOnlyList<MainWindow> All => Windows;
+
+    /// <summary>1-based creation number, never reused in the process; 0 for null or an unknown window.</summary>
+    public static int NumberOf(MainWindow? window) =>
+        window is not null && Numbers.TryGetValue(window, out int number) ? number : 0;
+
+    /// <summary>The registered window whose tabs hold <paramref name="tab"/>, or null.</summary>
+    public static MainWindow? Holding(IAppTab tab)
+    {
+        ArgumentNullException.ThrowIfNull(tab);
+        return Windows.FirstOrDefault(window => window.Tabs.Contains(tab));
+    }
+
+    public static void Register(MainWindow window, IntPtr hwnd)
+    {
+        ArgumentNullException.ThrowIfNull(window);
+        if (hwnd == IntPtr.Zero || Numbers.ContainsKey(window))
+        {
+            return;
+        }
+
+        _next++;
+        Numbers[window] = _next;
+        Windows.Add(window);
+        ByHandle[hwnd] = window;
+        _ = SetProp(hwnd, NumberProperty, (IntPtr)_next);
+    }
+
+    /// <summary>Idempotent: drops the window from the registry, its property, and hands the app's main window on.</summary>
+    public static void Unregister(MainWindow window, IntPtr hwnd)
+    {
+        ArgumentNullException.ThrowIfNull(window);
+        if (hwnd != IntPtr.Zero)
+        {
+            _ = RemoveProp(hwnd, NumberProperty);
+            ByHandle.Remove(hwnd);
+        }
+
+        _ = Windows.Remove(window);
+        if (Application.Current is { } app)
+        {
+            app.MainWindow = Windows.FirstOrDefault();
+        }
+    }
+
+    /// <summary>
+    /// The first registered window, in EnumWindows' z order, that is visible,
+    /// not minimised and whose rectangle holds <paramref name="screenPixels"/>.
+    /// Enabled or not: the caller decides what a disabled window means.
+    /// </summary>
+    public static MainWindow? At(Point screenPixels)
+    {
+        MainWindow? hit = null;
+        _ = EnumWindows(
+            (hwnd, _) =>
+            {
+                if (!ByHandle.TryGetValue(hwnd, out MainWindow? window) ||
+                    !IsWindowVisible(hwnd) ||
+                    IsIconic(hwnd) ||
+                    !GetWindowRect(hwnd, out NativeRect rect))
+                {
+                    return true;
+                }
+
+                if (screenPixels.X < rect.Left || screenPixels.X >= rect.Right ||
+                    screenPixels.Y < rect.Top || screenPixels.Y >= rect.Bottom)
+                {
+                    return true;
+                }
+
+                hit = window;
+                return false;
+            },
+            IntPtr.Zero);
+        return hit;
+    }
+
+    private delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeRect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool EnumWindows(EnumWindowsProc callback, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetWindowRect(IntPtr hwnd, out NativeRect rect);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsWindowVisible(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsIconic(IntPtr hwnd);
+
+    [DllImport("user32.dll", EntryPoint = "SetPropW", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetProp(IntPtr hwnd, string name, IntPtr value);
+
+    [DllImport("user32.dll", EntryPoint = "RemovePropW", CharSet = CharSet.Unicode)]
+    private static extern IntPtr RemoveProp(IntPtr hwnd, string name);
+}

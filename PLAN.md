@@ -1932,7 +1932,7 @@ place's own key), `sessions drawer`, `file tab`, `find bar` and `paste box`:
 
 | Place | Commands (setting name, default) |
 |---|---|
-| everywhere | sessions (`sessions`, Shift+Tab), new tab (`newTab`, Ctrl+Shift+T), close tab (`closeTab`, Ctrl+Shift+W), duplicate tab (`duplicateTab`, Ctrl+Shift+D), next tab (`nextTab`, Ctrl+Tab), previous tab (`previousTab`, Ctrl+Shift+Tab), go to tab 1–9 (`goToTab`, Alt), move tab left / right (`moveTabLeft`, `moveTabRight`, Ctrl+Shift+PageUp / PageDown), find (`find`, Ctrl+Shift+F), copy (`copy`, Ctrl+Shift+C), paste (`paste`, Ctrl+Shift+V), second paste (`pasteAlso`, Shift+Insert), zoom in (`zoomIn`, Ctrl+Plus; Shift may be added), zoom in, numpad (`zoomInNumpad`, Ctrl+Add), zoom out (`zoomOut`, Ctrl+Minus), zoom out, numpad (`zoomOutNumpad`, Ctrl+Subtract), zoom back (`zoomReset`, Ctrl+0; with Ctrl+0 the numpad's 0 too), select all (`selectAll`, no key), forwards (`forwards`, no key), files (sftp) (`files`, no key), log to file (`logToFile`, no key), reset screen (`resetTerminal`, no key), edit session (`editSession`, no key), send to all tabs (`inputToAllTabs`, no key), focus group (`focusGroup`, Ctrl+Alt with the arrows), move tab to group (`moveTabToGroup`, Ctrl+Alt+Shift with the arrows), join all tabs (`joinAllTabs`, no key), full screen (`fullScreen`, no key), settings (`settings`, no key) |
+| everywhere | sessions (`sessions`, Shift+Tab), new tab (`newTab`, Ctrl+Shift+T), new window (`newWindow`, Ctrl+Shift+N), close tab (`closeTab`, Ctrl+Shift+W), duplicate tab (`duplicateTab`, Ctrl+Shift+D), next tab (`nextTab`, Ctrl+Tab), previous tab (`previousTab`, Ctrl+Shift+Tab), go to tab 1–9 (`goToTab`, Alt), move tab left / right (`moveTabLeft`, `moveTabRight`, Ctrl+Shift+PageUp / PageDown), find (`find`, Ctrl+Shift+F), copy (`copy`, Ctrl+Shift+C), paste (`paste`, Ctrl+Shift+V), second paste (`pasteAlso`, Shift+Insert), zoom in (`zoomIn`, Ctrl+Plus; Shift may be added), zoom in, numpad (`zoomInNumpad`, Ctrl+Add), zoom out (`zoomOut`, Ctrl+Minus), zoom out, numpad (`zoomOutNumpad`, Ctrl+Subtract), zoom back (`zoomReset`, Ctrl+0; with Ctrl+0 the numpad's 0 too), select all (`selectAll`, no key), forwards (`forwards`, no key), files (sftp) (`files`, no key), log to file (`logToFile`, no key), reset screen (`resetTerminal`, no key), edit session (`editSession`, no key), send to all tabs (`inputToAllTabs`, no key), focus group (`focusGroup`, Ctrl+Alt with the arrows), move tab to group (`moveTabToGroup`, Ctrl+Alt+Shift with the arrows), join all tabs (`joinAllTabs`, no key), full screen (`fullScreen`, no key), settings (`settings`, no key) |
 | sessions drawer | filter (`drawerFilter`, Ctrl+F), edit or rename (`drawerEdit`, F2), delete (`drawerDelete`, Delete) |
 | file tab | rename (`fileRename`, F2), view (`fileView`, F3), edit (`fileEdit`, F4), copy (`fileCopy`, F5), move (`fileMove`, F6), new folder (`fileNewFolder`, F7), delete (`fileDelete`, F8), read again (`fileReload`, Ctrl+R), mark a row (`fileMark`, Insert), other pane (`fileOtherPane`, Tab), to the panes (`filePanes`, Ctrl+Up), to command line (`fileCommandLine`, Ctrl+Down) |
 | find bar | find next (`findNext`, Enter), find previous (`findPrevious`, Shift+Enter) |
@@ -2298,7 +2298,9 @@ the defaults; a bad one, as above.
   freely: side by side (`Columns`) or stacked (`Rows`), any depth. Every tab
   surface stays a child of the one content panel — switching a tab changes
   visibility, a group's front tab is placed in the group's rectangle and the
-  others are hidden, so no terminal or RDP window ever changes parent. The
+  others are hidden, so no terminal or RDP window ever changes parent within a
+  window; a move between windows (7.2) is the one exception, and the only
+  re-parent of a live native window. The
   gap between groups is 6 DIP with a 1 px `Line` in it; a group is at least
   200 × 140 DIP including its strip, and a split that would go under it is not
   offered. Empty space stays `Bg`.
@@ -2445,7 +2447,10 @@ the defaults; a bad one, as above.
   and its Edit Session… opens the `local program` box (3.15). It ends with a
   separator, Settings and About, also on a file tab and with no
   tab (then it is only Settings and About, without the separator); a pill's own
-  menu has no About. About opens a box with the app's name, who made it, the
+  menu has no About. `New Window` sits right after the separator below
+  `Close Tab`, before `Settings`, on `≡` only; with no tab the menu reads
+  `New Window`, `Settings`, `About` (the separator is hidden). `New Window`
+  opens a second window of the app (7.2). About opens a box with the app's name, who made it, the
   version, the build's date and time, and facts about the exe. The box blocks
   nothing: the window keeps taking input while it shows, and the box stays over
   the window until Close, its × or Escape closes it (closing the window or
@@ -2919,6 +2924,48 @@ scroll; typing searches names as Windows does; a local listing asks for a link
 target only on a reparse point; the window's close question counts terminal
 tabs; a file tab closed while it reconnects disposes what it opened; F5 in the
 drive list says `a drive cannot be copied`.
+
+### 7.2 Windows
+
+The app can show several windows in its one process. Each window is a
+`MainWindow` with its own tabs, groups, layout, drawer, question bar and
+title-bar segments; a tab lives in exactly one window at a time.
+
+**Opening a window.** `New Window` in the tab menu `≡` (`TabMenuNewWindow`,
+shown only on `≡`, right after the separator below `Close Tab` and before
+`Settings`), or its key `newWindow` (`Ctrl+Shift+N` by default, an
+`everywhere` key in 5), opens an empty window of the default size
+(`WindowPlacement.DefaultWidth/Height`) whose top-left is 32 DIP right and
+down from the opening window's normal bounds, fitted to the monitors' work
+areas and never maximised. It opens its launcher exactly as the app does with
+no tabs. A window whose last tab leaves (moved away or closed) closes itself,
+except the last window, which stays with its launcher as today.
+
+**Moving a tab between windows.** A pill dragged out of its strip behaves as
+it does between groups: over another app window, that window's own strips and
+groups are the targets and it draws the same strip bar, group box and split
+halves (`StripDropPopup`, `DropHighlightBox`); an empty window takes the tab
+anywhere as a drop into its one group; a window that is not enabled (a modal
+dialog blocks it) takes nothing. Releasing moves the tab live: its
+`view.Element` leaves one `TabHostsGrid` and joins the other's in one
+dispatcher operation, with no reconnect and no `DisposeSession`; WPF re-parents
+the native window. The target window is activated and the moved tab keeps the
+keyboard; Escape or a lost capture puts it back. A pill in a window with a
+modal dialog cannot start a drag (the disabled window gives it no press).
+
+**What moves with a tab.** Its session and connection, terminal and
+scrollback, file pane and file-view link, port forwards, open questions,
+find-bar state and pill marks. A question card does not stop a drag: a tab
+with a question open moves, and the question moves with it and is answered in
+the new window. A Duplicate and its original may be in different windows;
+sharing the connection is unaffected. A file tab and its terminal may be in
+different windows and stay linked. The connection form stays one per window:
+two windows can each show one.
+
+**RDP:** decided by Task 2, the spike that moves a live RDP tab into a second
+window. If refused, an RDP tab stays in its window: dropping one on another
+window or outside every window puts it back and shows the inline reason
+`rdp tabs stay in their window`.
 
 ## Updates
 

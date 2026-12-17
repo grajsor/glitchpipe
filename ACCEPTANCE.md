@@ -24,12 +24,13 @@ $env:SSH_FIXTURE_REMOTE = 'root@<container>'
 .\build.ps1 -Acceptance -Full
 ```
 
-The two tests that post mouse drags (`Tab_pills_reorder_by_dragging`,
-`Drawer_drags_sessions_between_folders`) give the app's window the mouse capture
-a posted press needs and post to the popup the element is in. A drag that still
-never starts (a locked desktop, where posted mouse input does not reach the
-app) is skipped (Inconclusive, with the reason). Once a drag starts, it is
-checked in full. The drags are on the "By hand" list either way.
+The tests that post mouse drags (`Tab_pills_reorder_by_dragging`,
+`Drawer_drags_sessions_between_folders`,
+`A_live_terminal_tab_moves_to_a_second_window`) give the app's window the mouse
+capture a posted press needs and post to the popup the element is in. A drag
+that still never starts (a locked desktop, where posted mouse input does not
+reach the app) is skipped (Inconclusive, with the reason). Once a drag starts,
+it is checked in full. The drags are on the "By hand" list either way.
 
 The whole suite is 1,183 tests (931 unit and live, 235 acceptance, 17 Windows
 RDP); `-Full` runs the 235 acceptance ones.
@@ -457,6 +458,12 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | RDP full screen from a split window still covers the monitor, and the other group's terminal is hidden | `Rdp_full_screen_covers_the_monitor_and_the_strip_leaves_it` |
 | The restart brings every terminal tab back: a Duplicate where it sat (`b\|a\|a\|c`, the second marked), `c` in its own group, the recorded keyboard tab, and the duplicate sharing `a`'s connection | `The_last_tabs_reopen_when_asked` |
 
+### Windows (PLAN.md 7.2)
+
+| Item | Test |
+|---|---|
+| `New Window` (≡, Ctrl+Shift+N) opens an empty window on its launcher; a pill dragged onto another window lands there live: same terminal window, scrollback, connection, forward, the keyboard and the window in front; its Duplicate left behind still works | `A_live_terminal_tab_moves_to_a_second_window` |
+
 ### Saved layouts (PLAN.md 4.5)
 
 | Item | Test |
@@ -503,6 +510,9 @@ keep your own `known_hosts` untouched, start the exe with
 `$env:SSH_KNOWN_HOSTS = "$env:TEMP\ssh-manual-known_hosts"`.
 
 - [ ] **Drag a tab to another group (7.12):** with two groups, drag a pill onto the other group's strip (a title-bar segment too): a 2 px `Acc` bar in that strip marks the slot under the pointer (between two pills, or after the last), no group box shows, and the tab lands there; onto the middle of a group it lands at the strip's end; onto a side the highlight covers that half and the group splits there; onto a side too small for the minimum nothing shows and the tab goes back.
+- [ ] **Drag a tab to another window (7.2):** with two windows, drag a pill onto the other window's strip (a 2 px `Acc` bar at the slot), its group box (the tab lands at the end), or a side (the half is highlighted and the group splits); an empty window takes it anywhere as its group box; Escape or a lost capture puts the tab back.
+- [ ] **A pill under a dialog does not drag:** with a modal dialog (Settings, the connection form) open over a window, a pill in that window does not start a drag and a pill dragged from another window onto it shows no target and goes back.
+- [ ] **New Window's cascade:** `New Window` opens 32 DIP right and down from the opening window's normal bounds, on that window's monitor's work area, also from a window near the screen's bottom-right corner, and never maximised.
 - [ ] **Escape during a drag:** the tab goes back where it was, and no group changes.
 - [ ] **A divider drag with an RDP tab beside it:** the surfaces re-fit live and the remote screen resizes once, on release.
 - [ ] **A double-click on a divider:** both sides become equal, and the tab in each keeps its own size.
