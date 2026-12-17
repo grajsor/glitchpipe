@@ -8295,7 +8295,24 @@ public sealed partial class AcceptanceTests
         {
             await AppDriver.WaitAsync(() => app.DrawerSessionRow("a") is not null, Short, "the session row");
             await AssertLookAsync(app, "#ECEFF3", "#A7B1BF", "#C9D1DC", "light");
-            // [Task 3 adds the Settings switch here]
+            await AppDriver.WaitAsync(() => app.IsShown("ThemeCombo"), Short, "the theme row");
+            Assert.AreEqual("light", app.ComboSelection("ThemeCombo"), "the row shows the setting");
+            Assert.IsFalse(app.Get("WindowColoursCombo").Current.IsEnabled, "the dark shade is greyed in light");
+            app.SelectCombo("ThemeCombo", "dark");
+            await AppDriver.WaitAsync(() => app.Get("WindowColoursCombo").Current.IsEnabled, Short, "the dark shade is back with dark");
+            app.Invoke("ApplySettingsButton");
+            await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "saved", Short, "saved");
+            using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SettingsPath)))
+            {
+                Assert.AreEqual("dark", document.RootElement.GetProperty("theme").GetString(), "the theme is saved");
+            }
+
+            int caption = (int)Math.Round(10 * app.Scale());
+            (int width, _, IReadOnlyList<string> dialog) = await PixelsAsync(
+                () => app.ElementPixels(app.Get("SettingsDialog")),
+                shot => shot.Pixels[(caption * shot.Width) + (shot.Width / 2)] == "#141922",
+                "the open dialog repaints dark");
+            Assert.AreEqual("#262D3A", dialog[width / 2], "the dialog's edge is dark Line, with no restart");
         }
 
         File.WriteAllText(Path.Combine(_directory, "settings.json"), """{ "theme": "windows" }""");

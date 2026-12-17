@@ -144,7 +144,9 @@ delegation are all per session.
 
 ### Yours to tune
 
-Five colour schemes, the app's background in grey, blue-grey or dark blue,
+Five colour schemes, a dark or light window (or as Windows is, following it,
+and Windows' high contrast honoured), the dark one's background in grey,
+blue-grey or dark blue,
 your fonts, the cursor's shape and blink, the bell (a
 flash, a tone you pick, or both), scrollback, the words to highlight, session
 logs to plain text (old ones can go to the Recycle Bin after a number of days),
