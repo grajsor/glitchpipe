@@ -489,6 +489,11 @@ assertions fail; see [Machines](#machines). A disconnected one fails the
 native-dialog tests. The app gives `Ssh.Tests` its internals
 (`InternalsVisibleTo`), so a member only a test needs can stay `internal`.
 
+An `AutomationId` goes on a control or a `TextBlock`, never on a layout panel
+(`DockPanel`, `StackPanel`, `Grid`): a panel has no UI Automation peer, so the
+id is never found (profile-export round, 2026-12-17). A plan that names a new
+id puts it on an element that has one.
+
 A posted hover only holds while the real pointer is off the app window: opening
 the tip's popup makes Windows post a `WM_MOUSEMOVE` at the real pointer, which
 lands on another cell and clears it. The hover tests therefore move the window
