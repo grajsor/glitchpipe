@@ -442,6 +442,42 @@ public sealed class AppSettingsTests
     }
 
     [TestMethod]
+    public void Every_setting_is_in_or_out_of_a_profile()
+    {
+        IReadOnlyList<string>[] lists =
+        [
+            AppSettings.ProfileSettingNames,
+            ["keys"],
+            ["commands"],
+            AppSettings.ProfileLeftOut,
+        ];
+        for (int i = 0; i < lists.Length; i++)
+        {
+            for (int j = i + 1; j < lists.Length; j++)
+            {
+                Assert.IsEmpty(lists[i].Intersect(lists[j]).ToList(), $"{string.Join(", ", lists[i])} / {string.Join(", ", lists[j])} share a name");
+            }
+        }
+
+        HashSet<string> classified = [.. lists.SelectMany(list => list)];
+        HashSet<string> serialized = new AppSettings().ToJsonObject().Select(pair => pair.Key).ToHashSet();
+        foreach (string name in serialized.Where(name => !classified.Contains(name)))
+        {
+            Assert.Fail($"{name}: decide whether it travels in a profile (PLAN.md 4.4)");
+        }
+
+        foreach (string name in classified.Where(name => !serialized.Contains(name)))
+        {
+            Assert.Fail($"{name}: decide whether it travels in a profile (PLAN.md 4.4)");
+        }
+
+        foreach (IReadOnlyList<string> list in lists)
+        {
+            Assert.AreEqual(list.Count, list.Distinct().Count(), "no name is listed twice");
+        }
+    }
+
+    [TestMethod]
     public void The_never_list_reads_writes_and_ignores_case()
     {
         string path = Path.Combine(Path.GetTempPath(), "ssh-never-" + Guid.NewGuid().ToString("N") + ".json");

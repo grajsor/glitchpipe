@@ -244,6 +244,9 @@ takes leaves it.
   `ssh:proxy:user@host:port`, and an RDP session's as `rdp:user@host:port`
   (3.13). Never in `sessions.json`, `recent.json`, a
   log, a message, an accessible name or the clipboard.
+- Every export (4.4) is encrypted whole under a passphrase; a profile export
+  never carries known_hosts, key files or the agent's keys (the user,
+  2026-12-17).
 - Password boxes are cleared after use. A typed password or passphrase is not
   kept for a reconnect (3.7). A hidden terminal question never echoes, logs,
   traces or puts its answer in the scrollback, and keys typed while one is
@@ -1749,27 +1752,77 @@ stops at 16 levels, and skips files over 1 MiB with one
 What `Export…` writes, picked with `Browse…`; sessions keep their folders
 (the folder field starts empty).
 
-- **Format:** `{"format":"shh-sessions","version":2,"exported":…,"sessions":[…],"secrets":{…}}`.
-  `sessions` are the objects of `sessions.json` version 3 (`protocol` and
-  `rdp` included). Version 1 files are still read; another format or version,
-  a file over 4 MB or over 2,000 sessions is refused whole; an invalid session
-  is a refused row.
-- **Passwords** leave Credential Manager only inside `secrets`, and only when
-  the user ticks `include saved passwords` and gives a passphrase (8 or more
-  characters, typed twice). `secrets` is AES-256-GCM over
-  `{"passwords":{"<credential target>":"…"}}` (session targets and
-  `proxy:…` targets), with the key from PBKDF2-SHA256 of the passphrase,
-  600,000 iterations and a 16-byte salt; a file's count must be
-  100,000–1,000,000. A higher count is refused as damaged before any
-  derivation: a future stronger format needs a new file `version`, never a
-  silent higher count. The export and import key work runs off the UI thread;
-  the sheet says `encrypting…` while it does. Nothing outside `secrets` says which sessions have one.
-- **Importing passwords:** a file with `secrets` shows `import saved
+- **Format:** `{"format":"shh-sessions","version":3,"exported":…,"sealed":{"kdf":"pbkdf2-sha256","iterations":600000,"salt":…,"nonce":…,"tag":…,"data":…}}`.
+  `sealed` is AES-256-GCM (AAD `shh-sessions/3`), key from PBKDF2-SHA256 of
+  the passphrase, over the UTF-8 inner object
+  `{"parts":["sessions","passwords","settings","keys","commands","layouts"],"sessions":[…],"folderColours":{…},"passwords":{…},"settings":{…},"layouts":[…]}`.
+  `parts` lists in enum order the parts the file holds, written in lowercase
+  (`sessions`, `passwords`, `settings`, `keys`, `commands`, `layouts`) and read
+  ordinally, exact. There is one member per held part: `sessions` (the
+  `sessions.json` objects, with `folderColours` for the folders those sessions
+  are in, case ignored, optional inside sessions), `passwords` (credential
+  target to password, only for ticked password sessions and their proxies;
+  `passwords` without `sessions` is refused), `settings` (only the names of the
+  ticked `settings`, `keys` and `commands` parts: `AppSettings.ProfileSettingNames`,
+  `keys` and `commands`), and `layouts` (the `layouts` array of
+  `layouts.json`). Version 1 and 2 files (passwords encrypted under `secrets`,
+  or none) are still read; another format, a version above 3, a file over
+  4 MB or over 2,000 sessions, or an inner object that breaks a rule below is
+  refused whole; an invalid session is a refused row. The inner object is
+  refused with `the export file's parts do not match what it holds` when
+  `parts` is missing, empty, has an unknown or repeated name, a member has no
+  part or a listed part has no member, `passwords` is listed or present without
+  `sessions`, or more than 2,000 sessions or folder colours are held. A
+  `settings` object whose JSON text is over `AppSettings.MaxFileBytes`
+  (256 KiB), or that does not parse as an object (duplicate names included),
+  is refused with `the export file's settings are larger than settings.json can
+  be`; more than `SavedLayouts.MaxLayouts` (50) layouts with `the export file
+  has more than 50 layouts`. Settings names outside the listed parts'
+  `AppSettings.NamesOf`, a folder colour that is empty or not
+  `SessionColours.IsValid`, a layout whose `SavedLayouts.NameError` is not
+  null, a layout whose name repeats an earlier one (case ignored: the first is
+  kept) and an empty or null password are silently dropped. A version above 3
+  says `the export file is version {N}; this app reads versions 1 to 3`, and a
+  bad `sealed` block says `the export file is damaged`.
+- **Encryption:** Every export is encrypted whole (the user, 2026-12-17):
+  `sealed` is AES-256-GCM over the inner object, with the key from
+  PBKDF2-SHA256 of the passphrase, a 16-byte salt, a 12-byte nonce, a 16-byte
+  tag and 600,000 iterations written; a file's count must be 100,000–1,000,000.
+  A higher count is refused as damaged before any derivation: a future stronger
+  format needs a new file `version`, never a silent higher count. The export
+  and import key work runs off the UI thread; the sheet says `encrypting…`
+  while it does. Only format, version and exported are in the clear.
+- **Importing passwords:** A version 1 or 2 file with `secrets` shows `import saved
   passwords` (ticked) and a passphrase box. The passphrase is checked before
   anything is written: a wrong one (or a damaged file) imports nothing and
   asks again. Passwords go to Credential Manager only for imported password
   sessions and their proxies, and never replace one already saved here
   (`kept your saved password for …`).
+- **Importing a version 3 file:** The sheet asks for the passphrase first; nothing
+  is written before the passphrase opens the file. A wrong passphrase (or a
+  damaged file) says `wrong passphrase (or the file is damaged) · nothing was
+  imported` and asks again. Once decrypted, the file's parts are listed with
+  ticks: `everything` starts ticked, a part the file holds is ticked, a part it
+  does not hold is unticked and greyed whatever `everything` says, and
+  `passwords` is unavailable while `sessions` is unticked. The notes say what
+  changes: `SessionImport.SettingsNote` for settings names (`agentForwarding`,
+  `askBeforeAgentSigns` and `serverSetsClipboard` always named first and never
+  cut, at most six other names plus `and {k} more`), `keys` and `commands`
+  changes, and the layouts added, replaced or skipped at 50. `Import Profile`
+  applies only the ticked parts, at once as a Settings save does, in this
+  order: sessions (`SavedSessionStore.Save`, merging exactly as a session
+  import does; a failure here stops the import as before), folder colours
+  (`SetFolderColour` for each imported folder with a file colour and no colour
+  here: a colour here wins), passwords to Credential Manager (never replacing
+  one saved here: `kept your saved password for …`), settings
+  (`AppSettings.WithProfile` name by name through settings.json's own
+  read-and-repair path, then `MainWindow.SettingsChanged`), and layouts
+  (`SavedLayouts.Import`: a same-named layout replaced, a new one added up to
+  50, over 50 skipped as `layouts: at most 50 · {n} not imported`, over
+  256 KiB refused as `layouts: too large · yours kept`). Programs, local paths
+  and `neverOfferSave` never travel. The result is `imported the profile` when
+  sessions are not ticked, else `imported {n} session(s)`, followed by the
+  changed pieces. Version 1 and 2 files import exactly as today.
 
 #### PuTTY
 
@@ -1828,11 +1881,10 @@ else `%APPDATA%\VanDyke\Config` (`SSH_SECURECRT_CONFIG` for tests);
 
 `Export…` in the drawer closes it and opens a **sheet** like the import's over
 the content area, on the same grid, its rows in one `export` section card: the
-table, the `passwords` row (the `passwords` label, then `include saved
-passwords` at the value edge), its `passphrase` row (the two boxes with `again`
-between them) when ticked and the note at the value edge; the message and the
-two actions are under the card. It lists every saved session with a checkbox,
-all ticked.
+table, the include row (everything, sessions, passwords, settings, keys,
+commands, layouts), the passphrase row (the two boxes with again between them,
+always) and the notes at the value edge; the message and the two actions are
+under the card. It lists every saved session with a checkbox, all ticked.
 Notes say `has saved password` and, when a ticked session's jump host is
 unticked, `jump host bastion not exported`. `Export N sessions…` opens a Save dialog
 (`shh-sessions-YYYY-MM-DD.json`); the file is written through a temporary
@@ -1840,6 +1892,52 @@ file, and the passphrase boxes are cleared afterwards. The sheet is never
 light-dismissed, follows the window and hides with it minimized; closing it
 reloads the drawer, which says `exported N session(s) … to <file>` when the
 file was written.
+
+**What goes in.** `everything` starts ticked and every *available* part is
+ticked and disabled; unticking it enables the available parts and keeps their
+ticks; ticking it again ticks every available part. Ticking parts by hand never
+ticks `everything`. A part is unavailable (unticked and disabled, whatever
+`everything` says) when: `sessions` and `passwords` with no saved session;
+`passwords` while `sessions` is unticked; `settings`, `keys` and `commands`
+while `AppSettings.LoadNotice` is not null; `layouts` when
+`SavedLayouts.TryRead()` is null. `sessions` unticked or unavailable disables
+the session table; an unreadable sessions.json still refuses the whole export.
+A profile part ticked shows what a profile never holds. The passphrase is
+always required (at least 8 characters, typed twice); the action is enabled
+when at least one part is ticked (with sessions, at least one row ticked) and
+the passphrase rule holds. The note says the file is encrypted with the
+passphrase, and that no saved passwords are in it while `sessions` is ticked
+and `passwords` is not, that settings, keys and commands are left out when
+settings.json was not read whole, and that layouts are left out when
+layouts.json could not be read. The action reads `Export Profile…` while a
+profile part is ticked, else `Export N sessions…` / `Export 1 session…`; the
+Save dialog names a profile `shh-profile-YYYY-MM-DD.json`, else
+`shh-sessions-YYYY-MM-DD.json`. A profile's result says `exported the profile
+to <file>: <pieces>`; a sessions export keeps `exported N session(s)[ with P
+saved password(s)] to <file>`.
+
+#### What a profile holds
+
+| Part | Holds | Why |
+|---|---|---|
+| sessions | the ticked sessions (`sessions.json` objects) and `folderColours` for the folders those sessions are in | empty folders do not travel; a folder travels with its sessions |
+| passwords | Credential Manager passwords of the ticked password sessions and of their proxies (`SavedPasswords.CredentialTargetOf`, `ParsedProxy.CredentialTarget`) | needs `sessions`; a saved password stays in Credential Manager |
+| settings | `AppSettings.ProfileSettingNames` (the 39 settings.json names plus `theme`, a look choice that travels with the shade) | behaviour and look choices |
+| keys | the settings.json name `keys` | key bindings |
+| commands | the settings.json name `commands` | saved commands |
+| layouts | every layout in `layouts.json`, in its entries' shape | a layout is the portable form of tabs |
+| never | `known_hosts`, `rdp_known_hosts` | a host key is checked on the PC that connects (PLAN.md 2.1) |
+| never | key files and the agent's keys | key material (PLAN.md 2.4) |
+| never | `localProgram`, `editor`, `viewer`, `wakeProgram` | programs the app runs: paths on this PC, and a file from elsewhere must never choose what the app runs |
+| never | `logFolder`, `effectiveLogFolder` | a folder on this PC |
+| never | `neverOfferSave` | about this PC's Credential Manager |
+| never | `tabs.json`, `window.json` | what was open, and where on this PC's screens; a layout is the portable form |
+| never | `recent.json`, `recent-sessions.json` | history, not choices |
+| never | `%LOCALAPPDATA%\\ssh\\updates`, logs, crash reports and `.bad` / `.bak` copies | machine state and history |
+
+A setting added by another round travels when it is a look or behaviour choice
+and goes in `ProfileLeftOut` when it is a path, a program or per-PC state (see
+the Decisions of the 2026-12-17 profile-export plan).
 
 ### 4.5 Saved layouts
 
