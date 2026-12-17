@@ -114,6 +114,10 @@ removed.
   sabotage). At most one more run of the set, and only if a fix touched
   shared code. Never `.\build.ps1 -Acceptance -Full`, never a whole
   category.
+- **The round ends with the fixture down:** after the final run, in the
+  branch's checkout, `wsl.exe -e bash tests/sshd/down.sh`, so its daemons
+  hold no files there and the worktree can be removed. (The next checkout's
+  `up.sh` stops them anyway, but only once it runs.)
 - **Every test that drives a changed screen is named,** nightly-only tests
   included (search all tests for the screen's AutomationIds). When a later
   task removes or rewrites a screen, the earlier tasks list the tests to

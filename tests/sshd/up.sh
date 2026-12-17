@@ -153,11 +153,6 @@ fi
 sudo grep -qF "$NODELAY_MARK" /etc/pam.d/sshd ||
   die "the no-delay PAM rule for the test users is missing"
 
-# The daemons read PAM per login; this proves every config still parses.
-for conf in modern.conf kbd.conf legacy.conf kerberos.conf; do
-  sudo "$SSHD" -t -f "$conf" || die "sshd -t rejected $conf"
-done
-
 say "sshtest keyboard-interactive is unchanged (the PAM rule excludes it)"
 
 # The fixture's shell must be UTF-8: vim, printf's \u escapes and the
@@ -217,6 +212,12 @@ cat "$OUT"/client_ed25519.pub \
     "$OUT"/client_ed25519_enc.pub | sudo tee /home/sshtest/.ssh/authorized_keys >/dev/null
 sudo chown sshtest:sshtest /home/sshtest/.ssh/authorized_keys
 sudo chmod 600 /home/sshtest/.ssh/authorized_keys
+
+# The daemons read PAM per login; this proves every config still parses. After
+# the keys: a new checkout has no host keys before section 3 makes them.
+for conf in modern.conf kbd.conf legacy.conf kerberos.conf; do
+  sudo "$SSHD" -t -f "$conf" || die "sshd -t rejected $conf"
+done
 
 # --- 4. Kerberos -----------------------------------------------------------
 # A private MIT realm, SSHTEST.TEST, with its KDC on 127.0.0.1:8888. Config,
@@ -312,14 +313,55 @@ running_pid() { # running_pid <comm> [port]
 # One environment value of a pid: the KDC on 8888 carries the checkout's
 # KRB5_CONFIG, so another checkout's KDC is told apart instead of adopted.
 pid_env() { # pid_env <pid> <NAME>
-  sudo tr '\0' '\n' <"/proc/$1/environ" 2>/dev/null | sed -n "s/^$2=//p" | head -n 1
+  sudo cat "/proc/$1/environ" 2>/dev/null | tr '\0' '\n' | sed -n "s/^$2=//p" | head -n 1
 }
 
+kill_tree() { # kill_tree <pid>: the pid and every descendant, deepest first (as down.sh)
+  local child
+  for child in $(sudo pgrep -P "$1" 2>/dev/null || true); do
+    kill_tree "$child"
+  done
+  sudo kill "$1" 2>/dev/null || true
+}
+
+# The out/ folder a fixture daemon was started from: its config (sshd), its
+# KRB5_CONFIG (the KDC) or its log (xrdp's stdout). Nothing for any other
+# process, so a daemon that is not a fixture's is never stopped here.
+fixture_out_of() { # fixture_out_of <pid>
+  local re='(/[^ ]*/tests/sshd/out)/' where
+  for where in "$(sudo cat "/proc/$1/cmdline" 2>/dev/null | tr '\0' ' ')" \
+    "$(pid_env "$1" KRB5_CONFIG)" "$(sudo readlink "/proc/$1/fd/1" 2>/dev/null)"; do
+    [[ $where =~ $re ]] && { printf '%s\n' "${BASH_REMATCH[1]}"; return 0; }
+  done
+  return 1
+}
+
+# Another checkout's fixture daemon (a finished or deleted worktree's run left
+# it up, holding files in that worktree): stop it so this checkout's starts.
+# Fails, and stops nothing, for a daemon that is not a fixture's or is this one's.
+take_over() { # take_over <pid> <what>
+  local other _
+  other=$(fixture_out_of "$1") || return 1
+  [[ $other != "$OUT" ]] || return 1
+  say "stopping $2 (pid $1), left running by $other"
+  kill_tree "$1"
+  for _ in $(seq 1 50); do
+    sudo kill -0 "$1" 2>/dev/null || break
+    sleep 0.1
+  done
+  sudo kill -9 "$1" 2>/dev/null || true
+}
+
+kdc_pid=""
 if kdc_pid=$(running_pid krb5kdc 8888); then
   kdc_conf=$(pid_env "$kdc_pid" KRB5_CONFIG)
   if [[ ${kdc_conf:-} != "$KRB/krb5.conf" ]]; then
-    die "a KDC on 8888 belongs to another checkout (${kdc_conf:-unknown config}); stop it with that checkout's tests/sshd/down.sh"
+    take_over "$kdc_pid" "the KDC on 8888" ||
+      die "a KDC on 8888 is not a fixture's (${kdc_conf:-unknown config}); stop it first"
+    kdc_pid=""
   fi
+fi
+if [[ -n $kdc_pid ]]; then
   echo "$kdc_pid" >"$OUT/kdc.pid"
   say "kdc already running (pid $kdc_pid) on 8888"
 else
@@ -361,12 +403,13 @@ start_instance() { # start_instance <name> <port> <config> [VAR=value ...]
       sed -n 's/.*pid=\([0-9][0-9]*\).*/\1/p' | head -n 1)"
     [[ -n $running ]] || die "something listens on $port, but ss names no process for it"
     cmdline="$(sudo cat "/proc/$running/cmdline" 2>/dev/null | tr '\0' ' ' || true)"
-    if [[ $cmdline != *"$OUT/$name.conf"* ]]; then
-      die "the listener on $port (pid $running: ${cmdline:-no command line}) is not this checkout's $name sshd; stop it with its own checkout's tests/sshd/down.sh"
+    if [[ $cmdline == *"$OUT/$name.conf"* ]]; then
+      echo "$running" >"$pidfile"
+      say "$name already running (pid $running) on $port"
+      return 0
     fi
-    echo "$running" >"$pidfile"
-    say "$name already running (pid $running) on $port"
-    return 0
+    take_over "$running" "the $name listener on $port" ||
+      die "the listener on $port (pid $running: ${cmdline:-no command line}) is not a fixture's $name sshd; stop it first"
   fi
   rm -f "$pidfile" "$OUT/$name.log"
   # The committed configs keep relative out/ paths; sudo resets the working
@@ -447,7 +490,7 @@ start_xrdp_process() { # start_xrdp_process <name> <wait-port|""> <command...>
   local name=$1 port=$2 pidfile="$OUT/$1.pid"
   shift 2
   local running
-  if running=$(running_pid "$name" "$port"); then
+  if running=$(running_pid "$name" "$port") && ! take_over "$running" "$name"; then
     echo "$running" >"$pidfile"
     if [[ -n $port ]]; then
       say "$name already running (pid $running) on $port"

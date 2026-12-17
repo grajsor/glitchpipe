@@ -76,7 +76,21 @@ try {
                 if ($age -gt 30) {
                     "$runId focus done $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') failed: cancelled (no word from the runner for $([int]$age) s)" |
                         Out-File $statusFile -Append -Encoding utf8
-                    Get-Process testhost, Ssh.App, dotnet -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+                    # Only this run's processes (its build, tests and apps: the
+                    # task's descendants), never another testhost, dotnet or
+                    # Ssh.App on the machine; not this watchdog's own process.
+                    $all = @(Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, CreationDate)
+                    $born = ($all | Where-Object ProcessId -eq $parent).CreationDate
+                    $tree = [System.Collections.Generic.HashSet[int]]::new()
+                    $queue = [System.Collections.Generic.Queue[int]]::new()
+                    $queue.Enqueue([int]$parent)
+                    while ($queue.Count -gt 0) {
+                        $p = $queue.Dequeue()
+                        foreach ($child in $all | Where-Object { $_.ParentProcessId -eq $p -and $_.ProcessId -ne $PID -and $_.CreationDate -ge $born }) {
+                            if ($tree.Add([int]$child.ProcessId)) { $queue.Enqueue([int]$child.ProcessId) }
+                        }
+                    }
+                    foreach ($p in $tree) { Stop-Process -Id $p -Force -ErrorAction SilentlyContinue }
                     $fixture = Join-Path $repoDir '.fixture-host'
                     $null = & ssh.exe -i (Join-Path $fixture 'id_ed25519') -o IdentitiesOnly=yes -o "UserKnownHostsFile=$(Join-Path $fixture 'known_hosts')" `
                         -o BatchMode=yes -o ConnectTimeout=15 "$fixtureUser@$fixtureHost" `

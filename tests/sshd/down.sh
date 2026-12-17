@@ -18,11 +18,24 @@ kill_tree() {
   sudo kill "$parent" 2>/dev/null || true
 }
 
+# Whether a pid is a daemon started from this out/ (its config, KRB5_CONFIG or
+# log is here). Another checkout's up.sh may have stopped this one's daemons,
+# so a pid file here can name a pid since reused by something else.
+ours() { # ours <pid>
+  local where
+  for where in "$(sudo cat "/proc/$1/cmdline" 2>/dev/null | tr '\0' ' ')" \
+    "$(sudo cat "/proc/$1/environ" 2>/dev/null | tr '\0' '\n' | sed -n 's/^KRB5_CONFIG=//p')" \
+    "$(sudo readlink "/proc/$1/fd/1" 2>/dev/null)"; do
+    [[ $where == *"$OUT/"* ]] && return 0
+  done
+  return 1
+}
+
 for pidfile in "$OUT"/*.pid; do
   [[ -e $pidfile ]] || continue
   pid="$(cat "$pidfile" 2>/dev/null || true)"
   name="$(basename "$pidfile" .pid)"
-  if [[ -n $pid ]] && sudo kill -0 "$pid" 2>/dev/null; then
+  if [[ -n $pid ]] && sudo kill -0 "$pid" 2>/dev/null && ours "$pid"; then
     kill_tree "$pid"
     for _ in $(seq 1 20); do
       sudo kill -0 "$pid" 2>/dev/null || break

@@ -111,6 +111,15 @@ try {
             continue
         }
 
+        # A WSL fixture started from this worktree holds files in it (configs,
+        # the KDC's database, logs): stop it first, or the removal fails on them.
+        $down = Join-Path $wt.Path 'tests\sshd\down.sh'
+        if ((Test-Path -LiteralPath $down) -and
+            (Get-ChildItem -LiteralPath (Join-Path $wt.Path 'tests\sshd\out') -Filter '*.pid' -ErrorAction SilentlyContinue) -and
+            (Get-Command wsl.exe -ErrorAction SilentlyContinue)) {
+            & wsl.exe --cd $wt.Path -e bash tests/sshd/down.sh 2>&1 | Out-Null
+        }
+
         & git worktree remove $wt.Path 2>&1 | Out-Null
         if ($LASTEXITCODE -ne 0) {
             # Git deletes what it can, fails on a file in use, and may still drop
