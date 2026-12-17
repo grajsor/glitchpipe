@@ -5,15 +5,6 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
 
 ## Ideas
 
-- **Test agent forwarding in real environments and make the setting more
-  intuitive.** Today it is proven against the fixture (`LiveTests`
-  `A_forwarded_agent_signs_for_the_server`, acceptance
-  `Agent_forwarding_needs_the_global_switch` and
-  `Agent_forwarding_is_scoped_unless_every_key_is_chosen`). Try it through a
-  real jump host and against real servers (git over ssh, a second hop), and
-  rework how the global switch, the per-session `forward agent` box and the
-  scoped/all-keys choice read together in the form and in settings.
-
 - **Auto-update from Forgejo's releases page.** The app finds a newer release
   there and updates itself. Each release is tagged `YYMMDD.N` and has its exe
   attached as `Ssh.App-<tag>.exe`. To settle when picked up: how the download
@@ -39,10 +30,6 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
   per build is not worth a download more than twice the size, nor 0.16 s on
   every start. Worth another look when the WPF bug is fixed and the plain
   in-memory single file works.
-
-- **Nested folders and host certificates**, if asked: the drawer has one
-  level of folders, and `@cert-authority` lines in `known_hosts` are ignored
-  (PLAN.md 1). Moved from PLAN.md's "Next".
 
 - **A light theme, and Windows' high-contrast mode** (from the 8 and 15
   December code reads, kept 2026-12-17). `Theme.xaml` is one dark palette and
@@ -94,6 +81,11 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
   tab moves files), scripts and recording, hex view, lock session, window
   transparency, always on top, paste as quotation, raw logging, print and
   snapshots (layouts).
+
+## Dropped
+
+- **Agent forwarding in real environments** and **nested folders and host
+  certificates**: dropped 2026-12-17 by the user.
 
 ## Questions
 
