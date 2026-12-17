@@ -404,9 +404,7 @@ public sealed partial class AcceptanceTests
             }
         }
 
-        AppDriver app = await AppDriver.StartAsync(Exe, _directory, env, clipboardNoticed, TestContext.TestName, args);
-        app.BringToFront();
-        return app;
+        return await AppDriver.StartAsync(Exe, _directory, env, clipboardNoticed, TestContext.TestName, args);
     }
 
     private void Note(string text) => TestContext.WriteLine(text);
