@@ -2028,14 +2028,16 @@ public sealed partial class LiveTests
                 Assert.AreEqual(8, session.AgentChannels.Open, output.Text);
 
                 // The ninth channel ends at once: the key is not listed and ssh-add fails.
-                await WriteAsync(session, "ssh-add -l; echo agentrc=$?\r");
-                Assert.IsTrue(await output.WaitForAsync("agentrc=", TimeSpan.FromSeconds(10)), output.Text);
+                // The marker is computed so the command's own echo can never match it.
+                await WriteAsync(session, "ssh-add -l; echo agentrc=$? busy-$((1+1))\r");
+                Assert.IsTrue(await output.WaitForAsync("busy-2", TimeSpan.FromSeconds(10)), output.Text);
                 string busy = output.Text;
                 Assert.IsFalse(
                     busy.Split('\n').Any(line => line.Contains("fixture (RSA)", StringComparison.Ordinal)),
                     "a ninth channel must not reach the agent");
-                string rc = busy.Split('\n').Last(line => line.Contains("agentrc=", StringComparison.Ordinal)).Trim();
-                int code = int.Parse(rc["agentrc=".Length..], System.Globalization.CultureInfo.InvariantCulture);
+                Match rc = Regex.Match(busy, @"agentrc=(\d+) busy-2");
+                Assert.IsTrue(rc.Success, busy);
+                int code = int.Parse(rc.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
                 Assert.AreNotEqual(0, code, $"ssh-add must fail while all 8 channels are held: {busy}");
 
                 // Free the holders; the slots come back and a channel reaches the agent again.
