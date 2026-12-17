@@ -39,18 +39,18 @@ terminal window (WPF cannot, so a card is a popup of its own).
 
 | Token | What uses it |
 |---|---|
-| `Bg` | the window behind everything, the modal dialog's background, a card of sessions in the drawer, Settings' category card and section cards |
+| `Bg` | the window behind everything, the active pill's fill, the modal dialog's background, a card of sessions in the drawer, Settings' category card and section cards |
 | `Panel` | the header, cards, the drawer, the sheets, menus, tooltips, the dialog frame, popups |
 | `Line` | every 1 px border and divider: the header's bottom, cards, rows, the drawer's edge, the table header |
 | `Fg` | body text, field text, forward sentences, table rows |
 | `Dim` | labels, notes, hints, status text, table headers, inactive pills, metadata |
 | `Bright` | form and dialog titles, the brand, an active pill's text, button text, the check mark |
-| `Acc` | focus borders, an active tab's border, the checked checkbox, the selection brush, the busy line, the activity mark, the drawer's drop line, the update pill's text and border, the version row's `(up to date)` |
+| `Acc` | focus borders, the border of the file pane in use, the checked checkbox, the selection brush, the busy line, the activity mark, the drop marks (the drawer's line, a strip's bar, the group and tear-off highlights), a folder's name in a file pane, `New key…` in the key list, the update pill's text and border, the version row's `(up to date)` |
 | `Input` | text, password and combo fields; the checkbox well; the “no folder” bar |
-| `BtnBg` | a button's fill, an active pill's fill |
-| `BtnHover` | a hovered button or pill, a folder toggle under the pointer |
-| `BtnDown` | a pressed button, a pressed pill close |
-| `BtnLine` | button and active-pill borders, popup and tooltip borders, the drag ghost, the no-folder bar |
+| `BtnBg` | a button's fill, a hovered caption button, a highlighted menu or combo item, the brand button while the drawer is open |
+| `BtnHover` | a hovered button or pill close, a folder toggle under the pointer |
+| `BtnDown` | a pressed button, a pressed pill close, the find bar's case toggle while on |
+| `BtnLine` | button borders, popup and tooltip borders, the drag ghost, the no-folder bar |
 | `FieldLine` | an unfocused input, combo or checkbox border |
 | `RowHover` | a hovered table or drawer row, a hovered pill, the brand under the pointer |
 | `RowSel` | a selected row or combo item, the drag ghost, the drop target, the update pill's fill |
@@ -58,7 +58,7 @@ terminal window (WPF cannot, so a card is a popup of its own).
 | `Thumb` | a scrollbar thumb |
 | `ThumbHover` | a hovered or dragged scrollbar thumb |
 | `Ok` | success text, the quiet activity checkmark, the version row's `click to update` link |
-| `Warn` | warnings, the question card's questions, a forward target that refused, the version row's `(update <tag> refused: bad signature)` |
+| `Warn` | warnings, the question card's questions and the border of the pill one is about, a forward target that refused, the version row's `(update <tag> refused: bad signature)` |
 | `Bad` | errors, a failed pill, a failed forward, a refused saved password |
 | `CloseHover` | the close caption button under the pointer |
 | `CloseDown` | the close caption button pressed |
@@ -94,6 +94,15 @@ The one deliberate exception to monospace everywhere: a tab's title uses
 GlitchPipe and a PowerShell window side by side look alike); any installed
 family can be chosen, a narrow one fitting more of a shrinking title. The rest
 of the pill (badge, close) stays in the interface font.
+
+The sizes outside the guide's 11, 12 and 13 px, all deliberate:
+
+| Size | Where |
+|---|---|
+| 20 px bold | the app's name in About, beside its 64 px mark |
+| 15 px | the title of the update card and of the card an ended RDP tab shows |
+| 11.5 px | the update pill |
+| 10 px | a drawer folder's chevron |
 
 ### Where the scale's roles are used
 
@@ -159,7 +168,7 @@ of the pill (badge, close) stays in the interface font.
 | Window content margin | 2 |
 | Header padding | `4, 0, 8, 0` |
 | Header brand gaps | 2 (icon to the strip) |
-| Between tab pills | 4 |
+| Between tab pills | 2 |
 | Drawer edges | 14 |
 | Status line | 20 row, `0, 3, 0, 0` |
 
@@ -226,7 +235,8 @@ dialog's `×`, and the question card's answers.
 `FindNext`, `FindClose`, the save offer's `Save`/`Not now`/`Never`,
 `StatusReconnect`, `StatusEditSession`, `Cancel` (the busy line's).
 
-**`BarField`** is the status line's `TextBox`.
+**`BarField`** is the status line's `TextBox`; **`Toggle.Bar`** is the find
+bar's case toggle.
 
 **Brand button** (`BrandButton`) — the app's icon in the header's corner. 32
 high and centred in the header; transparent, padding `5,3`, margin right 2,
@@ -1037,7 +1047,7 @@ everything else in its tab pill and last in its drawer row, after the `⚡`,
 and a folder's colour is the same mark last on its row, after the count, so
 every mark in the drawer is in one column at the rows' right edge. Settings → **Commands** (the seventh page) holds
 the app's `commands` box; the form's Advanced area has the session's own
-`SAVED COMMANDS` box. The import notice reads `<N> sessions found in
+`saved commands` card. The import notice reads `<N> sessions found in
 <source> · import them?` with one `Import…` action.
 
 ---
@@ -1047,6 +1057,8 @@ the app's `commands` box; the form's Advanced area has the session's own
 - The terminal itself is the focus target when a tab is active.
 - The primary workflow without a mouse: open the drawer, filter, select, open,
   connect; the app keys (PLAN.md 5); every question has Cancel and Escape.
+- The header's tabs, buttons and icon are the one exception to the guide's focus
+  border: they show none (the user: no box around what is clicked in the bar).
 - A pill's accessible name is its title plus `tab`; its `ItemStatus` is the
   state word.
 - The `Polite` message lines: the connection line, the drawer, Settings, both
