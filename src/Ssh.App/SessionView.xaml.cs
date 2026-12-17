@@ -6299,9 +6299,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         if (Window.GetWindow(this) is MainWindow own && AppWindows.InFront() is { } front && !ReferenceEquals(front, own))
         {
             // Another of the app's windows is in front (Windows' view: WPF's IsActive lags):
-            // SetFocus here would activate this window and take the front (gate 765).
-            // Its activation restores this.
-            FocusManager.SetFocusedElement(own, _terminal);
+            // any focus here, WPF's too (it still thinks this window holds the keyboard),
+            // activates this window and takes the front (gates 765, 770).
             return;
         }
 
