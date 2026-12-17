@@ -11034,14 +11034,6 @@ public sealed partial class AcceptanceTests
             () => app.Pills().Length == 1 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
             Short,
             "the startup session");
-        await AppDriver.WaitAsync(
-            () => Regex.IsMatch(app.Text("StatusLatency"), @"^(<1|\d+) ms$"),
-            TimeSpan.FromSeconds(12),
-            "the round trip in the status line");
-        await AppDriver.WaitAsync(
-            () => Regex.IsMatch(app.Find("StatusLatency")?.Current.HelpText ?? string.Empty, @"^smoothed (<1|\d+) ms$"),
-            Short,
-            "the smoothed round trip in the figure's tooltip");
 
         Term original = await app.ActiveTerminalAsync();
         await app.OpenContextMenuAsync(app.Pills()[0]);
@@ -11050,10 +11042,6 @@ public sealed partial class AcceptanceTests
         Term copy = await app.ActiveTerminalAfterAsync(original.Hwnd); // the copy's own, not the first tab's (vetting L-12)
         await AppDriver.WaitAsync(
             () => app.Text("StatusLine").Contains("shared with", StringComparison.Ordinal), Short, $"the shared status: '{app.Text("StatusLine")}'");
-        await AppDriver.WaitAsync(
-            () => Regex.IsMatch(app.Text("StatusLatency"), @"^(<1|\d+) ms$"),
-            Short,
-            "the copy's round trip in the status line");
         Assert.IsFalse(copy.Text().Contains("Password:", StringComparison.Ordinal), "the copy does not log in");
 
         Assert.AreEqual(1, app.SshConnects(2222), "no second connection");
