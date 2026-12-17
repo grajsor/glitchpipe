@@ -926,6 +926,7 @@ internal sealed class AppDriver : IAsyncDisposable
         ["TabTitleCombo"] = "SettingsPageAppearance",
         ["DrawerPlacementCombo"] = "SettingsPageAppearance",
         ["ThemeCombo"] = "SettingsPageAppearance",
+        ["ThemeNote"] = "SettingsPageAppearance",
         ["ColorSchemeCombo"] = "SettingsPageAppearance",
         ["WindowColoursCombo"] = "SettingsPageAppearance",
         ["ColorSchemeSwatches"] = "SettingsPageAppearance",

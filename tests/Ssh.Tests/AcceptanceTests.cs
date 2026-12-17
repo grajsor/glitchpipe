@@ -8333,6 +8333,39 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task High_contrast_paints_the_app_in_windows_colours()
+    {
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("a", "sshtest", "key", Out("client_ed25519")));
+        File.WriteAllText(Path.Combine(_directory, "settings.json"), """{ "theme": "light" }""");  // high contrast wins over it
+        File.WriteAllText(Path.Combine(_directory, "windows-theme.txt"), "highContrast");
+        static string Hex(System.Windows.Media.Color c) => $"#{c.R:X2}{c.G:X2}{c.B:X2}";
+        string window = Hex(System.Windows.SystemColors.WindowColor), text = Hex(System.Windows.SystemColors.WindowTextColor);
+        await using AppDriver app = await StartAsync();
+        await AppDriver.WaitAsync(() => app.DrawerSessionRow("a") is not null, Short, "the session row");
+        await AssertLookAsync(app, window, text, text, "high contrast");
+        await AppDriver.WaitAsync(() => app.IsShown("ThemeNote"), Short, "the note says why the rows are greyed");
+        Assert.AreEqual("high contrast is on in Windows: the app uses its colours", app.Text("ThemeNote"));
+        Assert.IsFalse(app.Get("ThemeCombo").Current.IsEnabled, "the theme row is greyed");
+        Assert.IsFalse(app.Get("WindowColoursCombo").Current.IsEnabled, "the dark shade is greyed");
+        Assert.AreEqual("light", app.ComboSelection("ThemeCombo"), "the setting keeps its value");
+
+        File.WriteAllText(app.WindowsThemePath, "dark");  // high contrast goes off while Settings is open
+        await AppDriver.WaitAsync(() => !app.IsShown("ThemeNote"), Short, "the note goes when high contrast goes off");
+        Assert.IsTrue(app.Get("ThemeCombo").Current.IsEnabled, "the theme row takes input again");
+        Assert.IsFalse(app.Get("WindowColoursCombo").Current.IsEnabled, "the dark shade stays greyed: theme is light");
+        int caption = (int)Math.Round(10 * app.Scale());
+        (int width, _, IReadOnlyList<string> dialog) = await PixelsAsync(
+            () => app.ElementPixels(app.Get("SettingsDialog")),
+            shot => shot.Pixels[(caption * shot.Width) + (shot.Width / 2)] == "#ECEFF3",
+            "the open dialog repaints in the setting's light");
+        Assert.AreEqual("#C9D1DC", dialog[width / 2], "the dialog's edge is light Line");
+
+        File.WriteAllText(app.WindowsThemePath, "highContrast");
+        await AppDriver.WaitAsync(() => app.IsShown("ThemeNote"), Short, "the note comes back with high contrast");
+        Assert.IsFalse(app.Get("ThemeCombo").Current.IsEnabled, "the theme row is greyed again");
+    }
+
+    [TestMethod]
     public async Task Drawer_row_menu_acts()
     {
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());

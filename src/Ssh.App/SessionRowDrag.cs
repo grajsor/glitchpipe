@@ -397,6 +397,11 @@ public sealed class SessionRowDrag
         {
             _noFolderBar.ClearValue(Border.BackgroundProperty);
         }
+
+        if (_noFolderBar is Border { Child: TextBlock text })
+        {
+            text.SetResourceReference(TextBlock.ForegroundProperty, lit ? "SelFg" : "Fg");
+        }
     }
 
     /// <summary>
@@ -501,10 +506,15 @@ public sealed class SessionRowDrag
         }
 
         item.Background = (Brush)_tree.FindResource("RowSel");
+        item.Tag = "drop";
         _highlighted = item;
     }
 
-    private static void Drop(ListBoxItem item) => item.ClearValue(Control.BackgroundProperty);
+    private static void Drop(ListBoxItem item)
+    {
+        item.ClearValue(Control.BackgroundProperty);
+        item.ClearValue(FrameworkElement.TagProperty);
+    }
 
     private void OnRelease(object sender, MouseButtonEventArgs e)
     {

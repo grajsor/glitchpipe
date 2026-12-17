@@ -196,6 +196,12 @@
                                             <ComboBoxItem Content="as Windows" />
                                         </ComboBox>
                                     </DockPanel>
+                                    <TextBlock x:Name="ThemeNote"
+                                               Style="{StaticResource FieldNote}"
+                                               Text="high contrast is on in Windows: the app uses its colours"
+                                               Visibility="Collapsed"
+                                               automation:AutomationProperties.AutomationId="ThemeNote"
+                                               automation:AutomationProperties.LiveSetting="Polite" />
                                     <DockPanel Style="{StaticResource FormRow}">
                                         <TextBlock Text="dark shade" Style="{StaticResource FormLabel}" />
                                         <ComboBox x:Name="WindowColoursCombo"

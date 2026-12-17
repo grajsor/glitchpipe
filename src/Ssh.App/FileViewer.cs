@@ -507,6 +507,9 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         int index = IndexAtTop();
         double y = 0;
         Brush foreground = (Brush)(TryFindResource("Fg") ?? Brushes.Gainsboro);
+        Brush selectedText = (Brush)(TryFindResource("SelFg") ?? foreground);
+        bool redrawSelection = selectedText is SolidColorBrush selectedBrush &&
+            foreground is SolidColorBrush foregroundBrush && selectedBrush.Color != foregroundBrush.Color;
         for (int row = 0; row < rows && index + row < _lines.Count; row++)
         {
             ViewerLine line = _lines[index + row];
@@ -518,6 +521,7 @@ public sealed class FileViewer : FrameworkElement, IDisposable
                 text = text[..columns];
             }
 
+            Rect? selectedCell = null;
             if (_anchor is { } anchor && _caret is { } caret && anchor != caret)
             {
                 ((long Row, int Column) from, (long Row, int Column) to) =
@@ -530,12 +534,21 @@ public sealed class FileViewer : FrameworkElement, IDisposable
                     first = Math.Max(0, first);
                     if (last > first)
                     {
-                        drawingContext.DrawRectangle(selection, null, new Rect(first * cellWidth, y, (last - first) * cellWidth, cellHeight));
+                        Rect rect = new(first * cellWidth, y, (last - first) * cellWidth, cellHeight);
+                        drawingContext.DrawRectangle(selection, null, rect);
+                        selectedCell = rect;
                     }
                 }
             }
 
             DrawRow(text, row, y, cellWidth, cellHeight, typeface, size, dpi, foreground, drawingContext);
+            if (redrawSelection && selectedCell is { } clip)
+            {
+                // High contrast: the selected glyphs are drawn again in SelFg over the Highlight fill.
+                drawingContext.PushClip(new RectangleGeometry(clip));
+                DrawRow(text, row, y, cellWidth, cellHeight, typeface, size, dpi, selectedText, drawingContext);
+                drawingContext.Pop();
+            }
 
             y += cellHeight;
         }

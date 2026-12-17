@@ -145,6 +145,28 @@ public sealed class ThemeTests
         Assert.AreEqual(new WindowsLook(false, true), WindowsLook.Parse("highContrast"));
         Assert.IsNull(WindowsLook.Parse("Light"), "the seam's words are exact");
         Assert.IsNull(WindowsLook.Parse(null), "nothing is no look");
+        Assert.AreEqual(ThemeKind.HighContrast, Palette.Resolve(AppTheme.Light, new WindowsLook(Light: true, HighContrast: true)), "high contrast wins over light");
+        Assert.AreEqual(ThemeKind.HighContrast, Palette.Resolve(AppTheme.Dark, new WindowsLook(Light: false, HighContrast: true)), "high contrast wins over dark");
+        Assert.AreEqual(ThemeKind.HighContrast, Palette.Resolve(AppTheme.Windows, new WindowsLook(Light: true, HighContrast: true)), "high contrast wins over as Windows");
+    }
+
+    private static readonly string[] HighContrastOrder =
+        ["Bg", "Panel", "Bar", "Input", "BtnBg", "BtnHover", "BtnDown", "RowHover", "OnFill",
+         "Line", "Fg", "Dim", "Bright", "BtnLine", "FieldLine", "Thumb", "Ok", "Warn", "Bad", "Violet",
+         "Acc", "AccCore", "ThumbHover", "CloseHover", "CloseDown", "RowSel", "HotBg", "TextSel", "SelFg"];
+
+    [TestMethod]
+    public void High_contrast_maps_every_token_to_a_system_colour()
+    {
+        Color window = Color.FromRgb(1, 1, 1), text = Color.FromRgb(2, 2, 2), highlight = Color.FromRgb(3, 3, 3),
+            highlightText = Color.FromRgb(4, 4, 4), hotTrack = Color.FromRgb(5, 5, 5);
+        IReadOnlyDictionary<string, Color> map = Palette.HighContrast(window, text, highlight, highlightText, hotTrack);
+        string Name(Color colour) => colour == window ? "W" : colour == text ? "T" : colour == highlight ? "H" : colour == highlightText ? "HT" : colour == hotTrack ? "K" : "?";
+        Assert.AreEqual(
+            "Bg=W Panel=W Bar=W Input=W BtnBg=W BtnHover=W BtnDown=W RowHover=W OnFill=W Line=T Fg=T Dim=T Bright=T BtnLine=T FieldLine=T Thumb=T Ok=T Warn=T Bad=T Violet=T Acc=K AccCore=K ThumbHover=K CloseHover=K CloseDown=K RowSel=H HotBg=H TextSel=H SelFg=HT",
+            string.Join(' ', HighContrastOrder.Select(key => $"{key}={Name(map[key])}")),
+            "each token's system colour");
+        CollectionAssert.AreEquivalent(Palette.Colours(ThemeKind.Dark, WindowColours.BlueGrey).Keys.ToArray(), map.Keys.ToArray(), "high contrast has every key");
     }
 
     private static readonly string[] Choices = ["in the tab group", "under the +"];

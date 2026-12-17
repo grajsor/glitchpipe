@@ -13,6 +13,7 @@ public enum ThemeKind
 {
     Dark,
     Light,
+    HighContrast,
 }
 
 /// <summary>The <c>theme</c> setting's words (PLAN.md 5): the app's own colours, or as Windows' app mode is.</summary>
@@ -111,6 +112,9 @@ public sealed class Palette : INotifyPropertyChanged
 
     public static Palette Current { get; } = new();
 
+    /// <summary>True while the current table is Windows' high contrast; set with the table by <see cref="Apply"/>.</summary>
+    public bool IsHighContrast { get; private set; }
+
     /// <summary>The current table's colour for one token; an unknown key throws <see cref="KeyNotFoundException"/> (a binding leaves the brush transparent).</summary>
     public Color this[string token] => _current[token];
 
@@ -130,13 +134,64 @@ public sealed class Palette : INotifyPropertyChanged
         _ => "blue-grey",
     };
 
-    /// <summary>The theme the setting and Windows' look resolve to.</summary>
-    public static ThemeKind Resolve(AppTheme theme, WindowsLook windows) => theme switch
+    /// <summary>The theme the setting and Windows' look resolve to; high contrast wins over the setting.</summary>
+    public static ThemeKind Resolve(AppTheme theme, WindowsLook windows)
     {
-        AppTheme.Light => ThemeKind.Light,
-        AppTheme.Windows => windows.Light ? ThemeKind.Light : ThemeKind.Dark,
-        _ => ThemeKind.Dark,
-    };
+        if (windows.HighContrast)
+        {
+            return ThemeKind.HighContrast;
+        }
+
+        return theme switch
+        {
+            AppTheme.Light => ThemeKind.Light,
+            AppTheme.Windows => windows.Light ? ThemeKind.Light : ThemeKind.Dark,
+            _ => ThemeKind.Dark,
+        };
+    }
+
+    /// <summary>
+    /// The high-contrast table: Windows' five system colours (DESIGNGUIDE 2),
+    /// with AccFade and AccHalf derived from its Acc; every kind's keys.
+    /// </summary>
+    public static IReadOnlyDictionary<string, Color> HighContrast(Color window, Color windowText, Color highlight, Color highlightText, Color hotTrack)
+    {
+        var table = new Dictionary<string, Color>(StringComparer.Ordinal)
+        {
+            ["Bg"] = window,
+            ["Panel"] = window,
+            ["Bar"] = window,
+            ["Input"] = window,
+            ["BtnBg"] = window,
+            ["BtnHover"] = window,
+            ["BtnDown"] = window,
+            ["RowHover"] = window,
+            ["OnFill"] = window,
+            ["Line"] = windowText,
+            ["Fg"] = windowText,
+            ["Dim"] = windowText,
+            ["Bright"] = windowText,
+            ["BtnLine"] = windowText,
+            ["FieldLine"] = windowText,
+            ["Thumb"] = windowText,
+            ["Ok"] = windowText,
+            ["Warn"] = windowText,
+            ["Bad"] = windowText,
+            ["Violet"] = windowText,
+            ["Acc"] = hotTrack,
+            ["AccCore"] = hotTrack,
+            ["ThumbHover"] = hotTrack,
+            ["CloseHover"] = hotTrack,
+            ["CloseDown"] = hotTrack,
+            ["RowSel"] = highlight,
+            ["HotBg"] = highlight,
+            ["TextSel"] = highlight,
+            ["SelFg"] = highlightText,
+        };
+        table["AccFade"] = Color.FromArgb(0x00, hotTrack.R, hotTrack.G, hotTrack.B);
+        table["AccHalf"] = Color.FromArgb(0x66, hotTrack.R, hotTrack.G, hotTrack.B);
+        return table;
+    }
 
     /// <summary>
     /// Every token of one theme: the dark shade's four surfaces or light's
@@ -145,6 +200,11 @@ public sealed class Palette : INotifyPropertyChanged
     /// </summary>
     public static IReadOnlyDictionary<string, Color> Colours(ThemeKind kind, WindowColours shade)
     {
+        if (kind == ThemeKind.HighContrast)
+        {
+            return HighContrast(SysColour(5), SysColour(8), SysColour(13), SysColour(14), SysColour(26));
+        }
+
         Dictionary<string, int> tokens;
         if (kind == ThemeKind.Dark)
         {
@@ -182,14 +242,26 @@ public sealed class Palette : INotifyPropertyChanged
     public void Apply(ThemeKind kind, WindowColours shade)
     {
         IReadOnlyDictionary<string, Color> next = Colours(kind, shade);
-        if (_current.Count == next.Count &&
+        bool high = kind == ThemeKind.HighContrast;
+        if (IsHighContrast == high && _current.Count == next.Count &&
             _current.All(pair => next.TryGetValue(pair.Key, out Color colour) && colour == pair.Value))
         {
             return;
         }
 
         _current = next;
+        IsHighContrast = high;
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(string.Empty)); // empty: every property and indexer
+    }
+
+    /// <summary>Windows' system colour (0x00BBGGRR) at a <c>COLOR_*</c> index.</summary>
+    [DllImport("user32.dll")]
+    private static extern uint GetSysColor(int index);
+
+    private static Color SysColour(int index)
+    {
+        uint value = GetSysColor(index);
+        return Color.FromRgb((byte)(value & 0xFF), (byte)((value >> 8) & 0xFF), (byte)((value >> 16) & 0xFF));
     }
 
     private static Color Rgb(int rgb) => Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);

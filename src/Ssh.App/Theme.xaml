@@ -139,6 +139,37 @@
         <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
 
+    <!-- A drawer, file-pane or list row's text: its colour by role, and in high
+         contrast SelFg while its row is selected or is the drop target (a
+         ListViewItem is a ListBoxItem, so the file pane's cells match too). -->
+    <Style x:Key="RowText" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{StaticResource Fg}" />
+        <Style.Triggers>
+            <MultiDataTrigger>
+                <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True" />
+                    <Condition Binding="{Binding IsHighContrast, Source={x:Static local:Palette.Current}}" Value="True" />
+                </MultiDataTrigger.Conditions>
+                <Setter Property="Foreground" Value="{StaticResource SelFg}" />
+            </MultiDataTrigger>
+            <MultiDataTrigger>
+                <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="drop" />
+                    <Condition Binding="{Binding IsHighContrast, Source={x:Static local:Palette.Current}}" Value="True" />
+                </MultiDataTrigger.Conditions>
+                <Setter Property="Foreground" Value="{StaticResource SelFg}" />
+            </MultiDataTrigger>
+        </Style.Triggers>
+    </Style>
+
+    <Style x:Key="RowNote" TargetType="TextBlock" BasedOn="{StaticResource RowText}">
+        <Setter Property="Foreground" Value="{StaticResource Dim}" />
+    </Style>
+
+    <Style x:Key="RowMark" TargetType="TextBlock" BasedOn="{StaticResource RowText}">
+        <Setter Property="Foreground" Value="{StaticResource Warn}" />
+    </Style>
+
 
     <!-- 16.1: the app's icon in the header's corner is the saved-sessions button. -->
     <Style x:Key="BrandButton" TargetType="Button">
@@ -210,6 +241,21 @@
                             <Setter TargetName="Chevron" Property="Text" Value="▾" />
                             <Setter Property="Foreground" Value="{StaticResource Fg}" />
                         </Trigger>
+                        <!-- High contrast: SelFg while its row is selected or is the drop target. -->
+                        <MultiDataTrigger>
+                            <MultiDataTrigger.Conditions>
+                                <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True" />
+                                <Condition Binding="{Binding IsHighContrast, Source={x:Static local:Palette.Current}}" Value="True" />
+                            </MultiDataTrigger.Conditions>
+                            <Setter Property="Foreground" Value="{StaticResource SelFg}" />
+                        </MultiDataTrigger>
+                        <MultiDataTrigger>
+                            <MultiDataTrigger.Conditions>
+                                <Condition Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="drop" />
+                                <Condition Binding="{Binding IsHighContrast, Source={x:Static local:Palette.Current}}" Value="True" />
+                            </MultiDataTrigger.Conditions>
+                            <Setter Property="Foreground" Value="{StaticResource SelFg}" />
+                        </MultiDataTrigger>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="Bd" Property="Background" Value="{StaticResource BtnHover}" />
                         </Trigger>
@@ -283,6 +329,14 @@
                             <Setter TargetName="Bd" Property="Background" Value="{StaticResource Bg}" />
                             <Setter Property="Foreground" Value="{StaticResource Fg}" />
                         </Trigger>
+                        <!-- High contrast: the active pill's 1 px Acc outline on its three sides. -->
+                        <MultiDataTrigger>
+                            <MultiDataTrigger.Conditions>
+                                <Condition Binding="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" Value="on" />
+                                <Condition Binding="{Binding IsHighContrast, Source={x:Static local:Palette.Current}}" Value="True" />
+                            </MultiDataTrigger.Conditions>
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource Acc}" />
+                        </MultiDataTrigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
@@ -404,6 +458,12 @@
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
+        <Style.Triggers>
+            <!-- High contrast: Panel (Window) keeps Acc's HotTrack text off Highlight. -->
+            <DataTrigger Binding="{Binding IsHighContrast, Source={x:Static local:Palette.Current}}" Value="True">
+                <Setter Property="Background" Value="{StaticResource Panel}" />
+            </DataTrigger>
+        </Style.Triggers>
     </Style>
 
     <!-- 16.1: the mark on a connected SSH tab. Quiet is a green checkmark, new
@@ -981,6 +1041,21 @@
                             <Setter TargetName="Bd" Property="Background" Value="{StaticResource RowSel}" />
                             <Setter Property="Foreground" Value="{StaticResource SelFg}" />
                         </Trigger>
+                        <!-- High contrast: the text on a highlighted or selected item takes SelFg, over New key…'s Acc. -->
+                        <MultiDataTrigger>
+                            <MultiDataTrigger.Conditions>
+                                <Condition Binding="{Binding IsHighlighted, RelativeSource={RelativeSource TemplatedParent}}" Value="True" />
+                                <Condition Binding="{Binding IsHighContrast, Source={x:Static local:Palette.Current}}" Value="True" />
+                            </MultiDataTrigger.Conditions>
+                            <Setter TargetName="Text" Property="TextElement.Foreground" Value="{StaticResource SelFg}" />
+                        </MultiDataTrigger>
+                        <MultiDataTrigger>
+                            <MultiDataTrigger.Conditions>
+                                <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource TemplatedParent}}" Value="True" />
+                                <Condition Binding="{Binding IsHighContrast, Source={x:Static local:Palette.Current}}" Value="True" />
+                            </MultiDataTrigger.Conditions>
+                            <Setter TargetName="Text" Property="TextElement.Foreground" Value="{StaticResource SelFg}" />
+                        </MultiDataTrigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
@@ -1549,6 +1624,14 @@
             <DataTrigger Binding="{Binding Hidden}" Value="True">
                 <Setter Property="Foreground" Value="{StaticResource Dim}" />
             </DataTrigger>
+            <!-- High contrast: a selected row's text takes SelFg, last so it wins over the folder and hidden colours. -->
+            <MultiDataTrigger>
+                <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource Self}}" Value="True" />
+                    <Condition Binding="{Binding IsHighContrast, Source={x:Static local:Palette.Current}}" Value="True" />
+                </MultiDataTrigger.Conditions>
+                <Setter Property="Foreground" Value="{StaticResource SelFg}" />
+            </MultiDataTrigger>
         </Style.Triggers>
     </Style>
 
@@ -1695,6 +1778,16 @@
                             <Setter TargetName="Bd" Property="Background" Value="{StaticResource HotBg}" />
                             <Setter Property="Foreground" Value="{StaticResource SelFg}" />
                         </Trigger>
+                        <!-- High contrast: the gesture, arrow and check on a highlighted row take SelFg. -->
+                        <MultiDataTrigger>
+                            <MultiDataTrigger.Conditions>
+                                <Condition Binding="{Binding IsHighlighted, RelativeSource={RelativeSource TemplatedParent}}" Value="True" />
+                                <Condition Binding="{Binding IsHighContrast, Source={x:Static local:Palette.Current}}" Value="True" />
+                            </MultiDataTrigger.Conditions>
+                            <Setter TargetName="Gesture" Property="Foreground" Value="{StaticResource SelFg}" />
+                            <Setter TargetName="Arrow" Property="Foreground" Value="{StaticResource SelFg}" />
+                            <Setter TargetName="Check" Property="Stroke" Value="{StaticResource SelFg}" />
+                        </MultiDataTrigger>
                         <Trigger Property="HasItems" Value="True">
                             <Setter TargetName="Arrow" Property="Visibility" Value="Visible" />
                         </Trigger>

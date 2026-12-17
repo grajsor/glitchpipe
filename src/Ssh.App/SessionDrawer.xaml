@@ -48,6 +48,21 @@
                                 <Setter TargetName="Bd" Property="Background" Value="{StaticResource RowSel}" />
                                 <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource Acc}" />
                             </Trigger>
+                            <!-- High contrast: the pressed or focused part's text takes SelFg. -->
+                            <MultiDataTrigger>
+                                <MultiDataTrigger.Conditions>
+                                    <Condition Binding="{Binding IsPressed, RelativeSource={RelativeSource TemplatedParent}}" Value="True" />
+                                    <Condition Binding="{Binding IsHighContrast, Source={x:Static local:Palette.Current}}" Value="True" />
+                                </MultiDataTrigger.Conditions>
+                                <Setter TargetName="Bd" Property="TextElement.Foreground" Value="{StaticResource SelFg}" />
+                            </MultiDataTrigger>
+                            <MultiDataTrigger>
+                                <MultiDataTrigger.Conditions>
+                                    <Condition Binding="{Binding IsKeyboardFocused, RelativeSource={RelativeSource TemplatedParent}}" Value="True" />
+                                    <Condition Binding="{Binding IsHighContrast, Source={x:Static local:Palette.Current}}" Value="True" />
+                                </MultiDataTrigger.Conditions>
+                                <Setter TargetName="Bd" Property="TextElement.Foreground" Value="{StaticResource SelFg}" />
+                            </MultiDataTrigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
@@ -358,13 +373,13 @@
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
                                     <TextBlock Text="{Binding Name}"
-                                               Foreground="{StaticResource Fg}"
+                                               Style="{StaticResource RowText}"
                                                TextTrimming="CharacterEllipsis"
                                                VerticalAlignment="Center" />
                                     <TextBlock Grid.Column="1"
                                                Text="{Binding Count}"
                                                FontSize="11"
-                                               Foreground="{StaticResource Dim}"
+                                               Style="{StaticResource RowNote}"
                                                Margin="8,0,0,0"
                                                VerticalAlignment="Center"
                                                automation:AutomationProperties.AutomationId="DrawerLayoutCount" />
@@ -491,7 +506,7 @@
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
                                     <TextBlock Text="{Binding Session.Name}"
-                                               Foreground="{StaticResource Fg}"
+                                               Style="{StaticResource RowText}"
                                                TextTrimming="CharacterEllipsis"
                                                VerticalAlignment="Center"
                                                ToolTip="{Binding Session.Target}" />
@@ -508,7 +523,7 @@
                                                automation:AutomationProperties.AutomationId="DrawerRowColour" />
                                     <TextBlock Grid.Column="1"
                                                Text="{Binding Session.StartupMark}"
-                                               Foreground="{StaticResource Warn}"
+                                               Style="{StaticResource RowMark}"
                                                Margin="6,0,0,0"
                                                ToolTip="connects at startup"
                                                VerticalAlignment="Center" />
@@ -532,7 +547,7 @@
                                     <Grid Grid.Column="1">
                                         <TextBlock x:Name="FolderName"
                                                    Text="{Binding Folder}"
-                                                   Foreground="{StaticResource Fg}"
+                                                   Style="{StaticResource RowText}"
                                                    TextTrimming="CharacterEllipsis"
                                                    VerticalAlignment="Center" />
                                         <!-- Slim, so it fits the 28 px row: the name keeps its place
@@ -560,7 +575,7 @@
                                     <TextBlock Grid.Column="2"
                                                Text="{Binding Count}"
                                                FontSize="11"
-                                               Foreground="{StaticResource Dim}"
+                                               Style="{StaticResource RowNote}"
                                                Margin="8,0,0,0"
                                                VerticalAlignment="Center" />
                                 </Grid>
