@@ -576,33 +576,48 @@ positional targets on the command line, the startup sessions are skipped**
 (3.1).
 
 **Reopen the last tabs:** `reopenTabs` (off by default) brings back every
-terminal tab in its place. The window writes `tabs.json` beside
-`settings.json` whenever a tab connects, is linked to a session, closes or
-moves (after the startup tabs have opened, however the app started), and when
-the window closes: `{ "version": 2, "tabs": [...], "layout": {...},
-"keyboard": <tab index> }`. Each tab is `{ "session": "<name>" }` or, for a
-typed target, `{ "target": "<user@host[:port]>", "protocol": "ssh" | "rdp" }`
-or, for a local program (3.15), `{ "protocol": "local" }`, which reopens
-started with the current `localProgram` (there is nothing to ask); the same
-session may appear more than once, and a **Duplicate**'s second shell
-is recorded where it sits with `"duplicate": true` (it comes back sharing its
-original's connection, or connecting anew when the server refuses another
-shell); it follows its original's reconnect rule, typed secret or not, and
-waits only for its own original, never for another tab that is
-still asking. A file tab is still not recorded, and a group left with nothing to
-restore is dropped. `layout` is the groups and their sizes (7), `keyboard` the
-tab that had the keyboard. **Version 1** (tabs only) reads as one strip. A `null` tab entry reads as one that names nothing and keeps its place; a `null` child in `layout` is skipped.
-On start with the setting on, the tabs are built in the recorded order — a
-connect-at-startup session that is in the record opens in its recorded place,
-its first entry, and one that is not is added at the end of the keyboard
-group — then the layout is restored, then the recorded keyboard tab is
-selected (the recorded keyboard tab wins over the mark; the mark decides
-when the record names none), and only then do the connections start, together. Each terminal is
-prepared while its tab is selected, as above, and an entry that can no longer
-open (a deleted session) leaves its place empty. Typed targets come back as
-their prefilled forms. A crash's reopen (setting off) brings its tabs back as
-one strip, without the layout. With the setting off the file is still kept but not
-read.
+recorded window and every terminal tab in its place. The app writes
+`tabs.json` beside `settings.json` whenever a tab connects, is linked to a
+session, closes or moves (after the startup tabs have opened, however the app
+started), and when a window or the app closes, with **version 3**:
+`{ "version": 3, "tabs": [...], "layout": {...}, "keyboard": <index>,
+"windows": [ { "left", "top", "width", "height", "maximized", "tabs": [...],
+"layout": {...}, "keyboard": <index> }, ... ], "active": <index> }`. Each
+window has its placement in DIP at the system DPI (as `window.json` has it),
+its tabs, layout and keyboard tab; `active` is the window activated last. The
+top-level `tabs`/`layout`/`keyboard` are a copy of `windows[0]` for older
+builds; a version 3 reader ignores them unless `windows` is missing or empty.
+Each tab is `{ "session": "<name>" }` or, for a typed target,
+`{ "target": "<user@host[:port]>", "protocol": "ssh" | "rdp" }` or, for a
+local program (3.15), `{ "protocol": "local" }`, which reopens started with
+the current `localProgram` (there is nothing to ask); the same session may
+appear more than once, and a **Duplicate**'s second shell is recorded where it
+sits with `"duplicate": true` (it comes back sharing its original's
+connection, or connecting anew when the server refuses another shell); it
+follows its original's reconnect rule, typed secret or not, and waits only for
+its own original, never for another tab that is still asking. A file tab is
+still not recorded, and a group left with nothing to restore is dropped.
+`layout` is the groups and their sizes (7), `keyboard` the tab that had the
+keyboard. **Versions 1 and 2** read as one window with no placement of its
+own; version 1 has one strip. A `null` tab entry reads as one that names
+nothing and keeps its place; a `null` child in `layout` is skipped.
+On start with the setting on, every window is restored in reading order:
+window 0's record joins the first window (a connect-at-startup session that is
+in the record opens in its recorded place and one that is not is added at the
+end of the keyboard group), and each later window with at least one openable
+entry opens as its own window at its recorded placement (clamped, else
+cascaded) with its tabs, layout and keyboard tab; a later window left with no
+tab closes, and the window recorded active is brought forward last. Each
+window's build phase finishes before the next starts, and only then do all the
+connections start, together. A restored window shows no start notice of its
+own. A Duplicate looks back across all restored windows in reading order for
+the nearest earlier entry of its session; with none it opens as a plain
+session tab on its own connection (a saved layout keeps today's rule: a lone
+Duplicate there opens no tab). Typed targets come back as their prefilled
+forms, an entry that can no longer open (a deleted session) leaves its place
+empty, and a crash's reopen (setting off) brings every window back as one
+strip each, without the layout. With the setting off the file is still kept
+but only one window is opened.
 
 Every `ConnectionInfo` the app makes sets SSH.NET's `MaxSessions` to 100: its
 default of 10 makes the 11th channel wait for ever, while the server's own
@@ -1831,8 +1846,9 @@ every terminal tab (saved sessions, Duplicates marked, typed targets), the
 groups and their sizes, and the keyboard tab. File tabs are left out, so a
 layout opens through the restart's own restore, with its rules: a session
 deleted since leaves its place empty, a Duplicate shares its original's
-connection once that is connected, and a typed target comes back as a
-filled-in form.
+connection once that is connected, a lone Duplicate still opens no tab (the
+across-windows restore rule does not apply to a layout), and a typed target
+comes back as a filled-in form.
 
 **Saving.** The tab menu's `Save Layout…` (`TabMenuSaveLayout`) sits after
 `Arrange Tabs…` and is greyed while no open tab could be recorded (only file
@@ -3008,6 +3024,14 @@ in every window; the card opens in the window whose pill or About was used;
 `Later` hides it everywhere. A window opened later shows the pill on its first
 render. A handoff goes to the window activated last. The connection form stays
 one per window: two windows can each show one.
+
+**Restore.** Every window is recorded with its placement, groups, tabs and
+keyboard tab in `tabs.json` version 3, and `window.json` keeps only the
+app-wide flags and the first window's placement (so an older build started
+after this one still finds a placement); every write of either file is the
+whole app's state, so closing one window leaves the other windows' record and
+`window.json` alone. `reopenTabs`, a crash reopen, Restart Now and the layout
+restore bring every window back as 3.6 says.
 
 **RDP:** moves like any tab (verdict, 2026-12-17: the spike moved a live RDP
 tab into a second window; the server's display followed it, a posted move

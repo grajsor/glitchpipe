@@ -40,6 +40,26 @@ internal static class AppWindows
         ActivationOrder.Add(window);
     }
 
+    /// <summary>The window activated last among <paramref name="windows"/>, or the last opened among them.</summary>
+    public static MainWindow? LastAmong(IReadOnlyCollection<MainWindow> windows)
+    {
+        ArgumentNullException.ThrowIfNull(windows);
+        if (windows.Count == 0)
+        {
+            return null;
+        }
+
+        for (int index = ActivationOrder.Count - 1; index >= 0; index--)
+        {
+            if (windows.Contains(ActivationOrder[index]))
+            {
+                return ActivationOrder[index];
+            }
+        }
+
+        return Windows.LastOrDefault(windows.Contains) ?? windows.First();
+    }
+
     /// <summary>1-based creation number, never reused in the process; 0 for null or an unknown window.</summary>
     public static int NumberOf(MainWindow? window) =>
         window is not null && Numbers.TryGetValue(window, out int number) ? number : 0;

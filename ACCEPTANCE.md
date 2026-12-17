@@ -475,6 +475,9 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | A file tab dragged to another window keeps its folder, loads in its new window (its `files loaded` trace twice), `Files (SFTP)` again brings the file tab's window forward without a second tab, and closing its terminal tells the file tab across windows | `A_file_tab_in_another_window_follows_its_terminal` |
 | A pill dropped outside every app window shows the tear-off outline while held, opens a window there holding the live tab with the keyboard, inside the drop point's work area with its left/top at the pointer shifted only as far as needed; the outline goes with the drop; dragging the tab back closes the torn-off window and lands it where dropped | `A_pill_dropped_outside_every_window_opens_a_window_there` |
 
+| `tabs.json` version 3 keeps every window (tabs, layout, keyboard, placement) and the last-active index, with the first window copied into the version 2 fields; version 2 reads as one window with no placement; an active index past the windows is the first | `LastTabsTests.Version_3_keeps_every_window_and_the_version_2_fields` |
+| Every recorded window comes back at the next start at its recorded placement with its tabs, a cross-window Duplicate after its original sharing that original's connection across windows (two connections for three tabs), and Exit records every window once; the crash notice counts every window's tabs, Reopen brings every window back as one strip without its own notice, closing a non-last window records only the other and leaves `window.json` and its flags alone, and logoff with two windows records both | `Every_window_comes_back_at_the_next_start` |
+
 ### Saved layouts (PLAN.md 4.5)
 
 | Item | Test |

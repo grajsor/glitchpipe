@@ -2164,6 +2164,109 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task Every_window_comes_back_at_the_next_start()
+    {
+        Assert.IsTrue(SystemParameters.WorkArea.Width >= 1180 && SystemParameters.WorkArea.Height >= 640, $"precondition: room for the recorded window: {SystemParameters.WorkArea}");
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), TwoSessions("a", "b"));
+        File.WriteAllText(Path.Combine(_directory, "settings.json"), JsonSerializer.Serialize(new { reopenTabs = true }));
+        WindowPlacement.Save(new WindowPlacement(100, 100, 1000, 600, false) { ImportOffered = true }, Path.Combine(_directory, "window.json"));
+        File.WriteAllText(Path.Combine(_directory, "tabs.json"), JsonSerializer.Serialize(new
+        {
+            version = 3,
+            tabs = new object[] { new { session = "a" } },
+            windows = new object[]
+            {
+                new { tabs = new object[] { new { session = "a" } } },
+                new { left = 160, top = 60, width = 1000, height = 560, tabs = new object[] { new { session = "b" }, new { session = "a", duplicate = true } } },
+            },
+            active = 1,
+        }));
+        await using (AppDriver app = await StartAsync())
+        {
+            await AppDriver.WaitAsync(() => app.AppWindowHandles().Length == 2, Short, "both recorded windows open");
+            AppDriver second = app.InWindow(app.AppWindowHandles()[1]);
+            await AppDriver.WaitAsync(() => string.Join('|', second.PillNames()) == "b tab|a tab", Short, "the second window's tabs, the Duplicate after b");
+            Assert.AreEqual("a tab", string.Join('|', app.PillNames()), "the first window's tab");
+            double scale = second.Scale();
+            Rect placed = second.WindowRect();
+            Assert.AreEqual(160 * scale, placed.Left, 2, "the second window's left");
+            Assert.AreEqual(60 * scale, placed.Top, 2, "the second window's top");
+            await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "a connects");
+            for (int index = 0; index < 2; index++)
+            {
+                AppDriver.Click(second.Pills()[index]);
+                await AppDriver.WaitAsync(
+                    () => second.Pills()[index].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal) && second.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+                    Short, $"the second window's tab {index} connects");
+            }
+
+            Assert.AreEqual(2, app.LocalPortsTo(2222).Length, "a Duplicate shares its original's connection across windows");
+            _ = await TabMenuAsync(app);
+            AppDriver.Click(await app.WaitMenuItemAsync("Exit", Short));
+            _ = await app.WaitConfirmAsync(step: "Exit");
+            app.ConfirmYes();
+            await AppDriver.WaitAsync(() => app.HasExited, Short, "Exit closes the app");
+        }
+
+        using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(Path.Combine(_directory, "tabs.json"))))
+        {
+            JsonElement root = document.RootElement;
+            JsonElement windows = root.GetProperty("windows");
+            Assert.AreEqual(2, windows.GetArrayLength(), "Exit records every window, once");
+            Assert.AreEqual("b|a*", Sessions(windows[1].GetProperty("tabs")), "the second window's tabs");
+            Assert.AreEqual("a", Sessions(root.GetProperty("tabs")), "the version 2 fields hold the first window's");
+            Assert.AreEqual(160, windows[1].GetProperty("left").GetDouble(), 2, "the second window's place");
+        }
+
+        File.WriteAllText(Path.Combine(_directory, "settings.json"), JsonSerializer.Serialize(new { reopenTabs = false }));
+        string crashDirectory = Path.Combine(_directory, "crash");
+        Directory.CreateDirectory(crashDirectory);
+        string report = Path.Combine(crashDirectory, "crash-20261217-101500.txt");
+        File.WriteAllText(report, "any text");
+        await using (AppDriver app = await StartAsync())
+        {
+            await AppDriver.WaitAsync(() => app.IsShown("ConfirmText"), Short, "the crash notice");
+            StringAssert.Contains(app.Text("ConfirmText"), "3 tabs were open", "the notice counts every window's tabs");
+            app.ConfirmYes();
+            await AppDriver.WaitAsync(() => app.AppWindowHandles().Length == 2, Short, "Reopen brings back every window");
+            AppDriver second = app.InWindow(app.AppWindowHandles()[1]);
+            await AppDriver.WaitAsync(() => string.Join('|', second.PillNames()) == "b tab|a tab", Short, "with its tabs");
+            Assert.IsFalse(second.IsShown("ConfirmText"), "the restored window shows no notice of its own");
+            for (int index = 0; index < 2; index++)
+            {
+                AppDriver.Click(second.Pills()[index]);
+                await AppDriver.WaitAsync(
+                    () => second.Pills()[index].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal) && second.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+                    Short, $"the reopened tab {index} connects, so closing its window asks");
+            }
+
+            // Closing one window leaves the others' state alone.
+            WindowPlacement kept = WindowPlacement.Load(Path.Combine(_directory, "window.json"))!;
+            second.PostClose();
+            _ = await second.WaitConfirmAsync(step: "closing the second window");
+            second.ConfirmYes();
+            await AppDriver.WaitAsync(() => app.AppWindowHandles().Length == 1, Short, "the second window closes");
+            await AppDriver.WaitAsync(
+                () => RecordedWindows(Path.Combine(_directory, "tabs.json")) == "a",
+                Short, "the record keeps the other window, and only it");
+            WindowPlacement after = WindowPlacement.Load(Path.Combine(_directory, "window.json"))!;
+            Assert.AreEqual((kept.Left, kept.Top, kept.CrashNoticed, kept.ImportOffered), (after.Left, after.Top, after.CrashNoticed, after.ImportOffered), "closing a window that is not the last leaves window.json alone");
+            Assert.IsTrue(after.ImportOffered, "the app flags written before are kept");
+
+            // Logoff with two windows records both.
+            IntPtr[] before = app.AppWindowHandles();
+            await app.ChordAsync(0x4E, ctrl: true, shift: true);
+            AppDriver again = await app.WaitNewAppWindowAsync(before, "a new second window");
+            await again.OpenSavedAsync("b");  // wait connected
+            await AppDriver.WaitAsync(() => again.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "b connects in the new second window");
+            await app.EndWindowsSessionAsync();
+        }
+
+        Assert.AreEqual("a/b", RecordedWindows(Path.Combine(_directory, "tabs.json")), "logoff records every window, once");
+    }
+
+    [TestMethod]
     [Timeout(300_000, CooperativeCancellation = false)] // bounds a frozen app, not the test's own waits
     public async Task A_live_rdp_tab_moves_to_a_second_window()
     {
@@ -16003,11 +16106,27 @@ public sealed partial class AcceptanceTests
     private static string RecordedSessions(string path)
     {
         using JsonDocument document = JsonDocument.Parse(File.ReadAllText(path));
-        return string.Join('|', document.RootElement.GetProperty("tabs").EnumerateArray().Select(entry =>
+        return Sessions(document.RootElement.GetProperty("tabs"));
+    }
+
+    private static string Sessions(JsonElement tabs) => string.Join('|', tabs.EnumerateArray().Select(entry =>
+    {
+        string name = entry.TryGetProperty("session", out JsonElement session) ? session.GetString()! : entry.GetProperty("target").GetString()!;
+        return entry.TryGetProperty("duplicate", out JsonElement duplicate) && duplicate.GetBoolean() ? name + "*" : name;
+    }));
+
+    /// <summary>Each recorded window's tabs joined by '|', windows joined by '/'; empty while unreadable.</summary>
+    private static string RecordedWindows(string path)
+    {
+        try
         {
-            string name = entry.TryGetProperty("session", out JsonElement session) ? session.GetString()! : entry.GetProperty("target").GetString()!;
-            return entry.TryGetProperty("duplicate", out JsonElement duplicate) && duplicate.GetBoolean() ? name + "*" : name;
-        }));
+            using JsonDocument document = JsonDocument.Parse(File.ReadAllText(path));
+            return string.Join('/', document.RootElement.GetProperty("windows").EnumerateArray().Select(window => Sessions(window.GetProperty("tabs"))));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or KeyNotFoundException or InvalidOperationException)
+        {
+            return string.Empty;
+        }
     }
 
     /// <summary>The remote X display's root pointer, from rdp_x.sh's one "X Y" line.</summary>

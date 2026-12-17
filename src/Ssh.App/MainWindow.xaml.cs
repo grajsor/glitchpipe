@@ -71,8 +71,8 @@ public partial class MainWindow : Window, ITabDragSink
     /// <summary>Restart Now's swap is running: a close waits for it (the process must not exit mid-swap).</summary>
     private static bool _updating;
     private bool _sendToAll;
-    private LastTabsFile? _reopenAfterCrash;
-    private bool _tabsRecordable;
+    private LastWindowsFile? _reopenAfterCrash;
+    private static bool s_tabsRecordable;
     private bool _openingOverlay;
     private IInputElement? _focusBeforeAsk;
     private long _confirmShownAt;
@@ -238,7 +238,7 @@ public partial class MainWindow : Window, ITabDragSink
                 _ = Task.Run(() => UpdateSwap.DeleteOld(updatedExe));
             }
 
-            _reopenAfterCrash = LastTabs.Read();
+            _reopenAfterCrash = LastTabs.ReadAll();
         }
 
         StartUpdateTimer();
@@ -935,7 +935,7 @@ public partial class MainWindow : Window, ITabDragSink
         {
             // Every way out (and an exception) turns recording on, so a window
             // with no startup tabs still writes tabs.json.
-            _tabsRecordable = true;
+            s_tabsRecordable = true;
             RecordTabs();
         }
     }
@@ -947,7 +947,7 @@ public partial class MainWindow : Window, ITabDragSink
             await OpenCommandTargetsAsync();
             if (_reopenAfterCrash is { } crashTabs)
             {
-                await OpenRecordedTabsAsync(crashTabs, SavedSessionStore.Shared.Read().Sessions, []);
+                await RestoreWindowsAsync(crashTabs, SavedSessionStore.Shared.Read().Sessions, []);
             }
 
             return;
@@ -958,7 +958,7 @@ public partial class MainWindow : Window, ITabDragSink
             OpenNewConnection(null);
             if (_reopenAfterCrash is { } crashTabs)
             {
-                await OpenRecordedTabsAsync(crashTabs, SavedSessionStore.Shared.Read().Sessions, []);
+                await RestoreWindowsAsync(crashTabs, SavedSessionStore.Shared.Read().Sessions, []);
             }
 
             return;
@@ -969,7 +969,7 @@ public partial class MainWindow : Window, ITabDragSink
             OpenLauncherOrDialog();
             if (_reopenAfterCrash is { } crashTabs)
             {
-                await OpenRecordedTabsAsync(crashTabs, SavedSessionStore.Shared.Read().Sessions, []);
+                await RestoreWindowsAsync(crashTabs, SavedSessionStore.Shared.Read().Sessions, []);
             }
 
             return;
@@ -977,15 +977,119 @@ public partial class MainWindow : Window, ITabDragSink
 
         SavedSessionLoadResult loadedSessions = SavedSessionStore.Shared.Read();
         List<SavedSession> startup = [.. SavedSessionStore.InStartupOrder(loadedSessions.Sessions)];
-        LastTabsFile recorded = _reopenAfterCrash ??
-            (AppSettings.Current.ReopenTabs ? LastTabs.Read() : LastTabsFile.Empty);
-        if (startup.Count == 0 && !recorded.Tabs.Any(tab => tab.Session.Length > 0 || tab.Target.Length > 0))
+        LastWindowsFile recorded = _reopenAfterCrash ??
+            (AppSettings.Current.ReopenTabs ? LastTabs.ReadAll() : LastWindowsFile.Empty);
+        if (startup.Count == 0 && !AnyOpenable(recorded, loadedSessions.Sessions))
         {
             OpenLauncherOrDialog();
             return;
         }
 
-        await OpenRecordedTabsAsync(recorded, loadedSessions.Sessions, startup);
+        await RestoreWindowsAsync(recorded, loadedSessions.Sessions, startup);
+    }
+
+    /// <summary>The crash notice's openable rule plus the local tab: a session that still exists, a typed target, or local.</summary>
+    internal static bool IsOpenable(LastTab tab, IReadOnlyList<SavedSession> sessions, bool includeLocal)
+    {
+        if (includeLocal &&
+            string.Equals(tab.Protocol, "local", StringComparison.OrdinalIgnoreCase) &&
+            tab.Session.Length == 0 &&
+            tab.Target.Length == 0)
+        {
+            return true;
+        }
+
+        return tab.Session.Length > 0
+            ? sessions.Any(session => string.Equals(session.Name, tab.Session, StringComparison.OrdinalIgnoreCase))
+            : tab.Target.Length > 0;
+    }
+
+    private static bool AnyOpenable(LastWindowsFile recorded, IReadOnlyList<SavedSession> sessions) =>
+        recorded.Windows.Any(window => window.Tabs.Tabs.Any(tab => IsOpenable(tab, sessions, includeLocal: true)));
+
+    /// <summary>
+    /// Restores every recorded window (PLAN.md 7.2): window 0 into this one
+    /// (startup sessions join it), each later one with at least one openable
+    /// entry into an open window of its own, builds in reading order and all
+    /// connects together; the window active last is brought forward at the end.
+    /// </summary>
+    private async Task RestoreWindowsAsync(LastWindowsFile recorded, IReadOnlyList<SavedSession> sessions, IReadOnlyList<SavedSession> startup)
+    {
+        var reopened = new List<(string Name, SessionView View)>();
+        var starts = new Dictionary<SessionView, Task>();
+        var openings = new List<Task>();
+        var byRecord = new Dictionary<int, MainWindow>();
+        WindowPlacement firstBounds = WindowPlacement.FromWindow(this);
+        LastWindow firstRecord = recorded.Windows.Count > 0
+            ? recorded.Windows[0]
+            : new LastWindow(LastTabsFile.Empty, null);
+        if (firstRecord.Placement is { } firstPlacement)
+        {
+            ApplyWindowPlacement(this, firstPlacement);
+        }
+
+        RestoreShare firstShare = new(reopened, starts) { Built = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously) };
+        openings.Add(OpenRecordedTabsAsync(firstRecord.Tabs, sessions, startup, share: firstShare));
+        byRecord[0] = this;
+        await firstShare.Built.Task;
+
+        for (int index = 1; index < recorded.Windows.Count; index++)
+        {
+            LastWindow windowRecord = recorded.Windows[index];
+            if (!windowRecord.Tabs.Tabs.Any(tab => IsOpenable(tab, sessions, includeLocal: true)))
+            {
+                continue;
+            }
+
+            WindowPlacement raw = windowRecord.Placement ??
+                new WindowPlacement(
+                    firstBounds.Left + (32 * index),
+                    firstBounds.Top + (32 * index),
+                    WindowPlacement.DefaultWidth,
+                    WindowPlacement.DefaultHeight,
+                    false);
+            WindowPlacement placement = WindowPlacement.Clamp(
+                raw,
+                WindowPlacement.VirtualScreen(),
+                SystemParameters.WorkArea,
+                WindowPlacement.MonitorWorkAreas());
+            MainWindow window = OpenWindow(placement, launcher: false);
+            RestoreShare share = new(reopened, starts) { Built = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously) };
+            Task opening = window.OpenRecordedTabsAsync(windowRecord.Tabs, sessions, [], share: share);
+            openings.Add(opening);
+            await share.Built.Task;
+            if (window.Tabs.Count == 0)
+            {
+                window._closeConfirmed = true;
+                window.Close();
+            }
+            else
+            {
+                byRecord[index] = window;
+            }
+        }
+
+        MainWindow active = byRecord.TryGetValue(recorded.Active, out MainWindow? chosen) ? chosen : this;
+        active.BringForward();
+        await Task.WhenAll(openings);
+    }
+
+    private static void ApplyWindowPlacement(MainWindow window, WindowPlacement raw)
+    {
+        WindowPlacement placement = WindowPlacement.Clamp(
+            raw,
+            WindowPlacement.VirtualScreen(),
+            SystemParameters.WorkArea,
+            WindowPlacement.MonitorWorkAreas());
+        window.WindowStartupLocation = WindowStartupLocation.Manual;
+        window.Left = placement.Left;
+        window.Top = placement.Top;
+        window.Width = placement.Width;
+        window.Height = placement.Height;
+        if (placement.Maximized)
+        {
+            window.WindowState = WindowState.Maximized;
+        }
     }
 
     /// <summary>Connects one prepared startup tab; a failure is reported by the tab itself.</summary>
@@ -1011,7 +1115,48 @@ public partial class MainWindow : Window, ITabDragSink
     /// adds no startup tabs and opens no launcher; the answer is how many tabs
     /// it made.
     /// </summary>
-    private async Task<int> OpenRecordedTabsAsync(LastTabsFile recorded, IReadOnlyList<SavedSession> sessions, IReadOnlyList<SavedSession> startup, bool fromLayout = false)
+    /// <summary>The connection starts and duplicate waits shared across the windows of one restore (PLAN.md 7.2).</summary>
+    internal sealed class RestoreShare
+    {
+        public RestoreShare(
+            List<(string Name, SessionView View)>? reopened = null,
+            Dictionary<SessionView, Task>? starts = null)
+        {
+            Reopened = reopened ?? [];
+            Starts = starts ?? [];
+        }
+
+        public List<(string Name, SessionView View)> Reopened { get; }
+
+        public Dictionary<SessionView, Task> Starts { get; }
+
+        public TaskCompletionSource? Built { get; set; }
+    }
+
+    private async Task<int> OpenRecordedTabsAsync(
+        LastTabsFile recorded,
+        IReadOnlyList<SavedSession> sessions,
+        IReadOnlyList<SavedSession> startup,
+        bool fromLayout = false,
+        RestoreShare? share = null)
+    {
+        share ??= new RestoreShare();
+        try
+        {
+            return await OpenRecordedTabsCoreAsync(recorded, sessions, startup, fromLayout, share);
+        }
+        finally
+        {
+            _ = share.Built?.TrySetResult();
+        }
+    }
+
+    private async Task<int> OpenRecordedTabsCoreAsync(
+        LastTabsFile recorded,
+        IReadOnlyList<SavedSession> sessions,
+        IReadOnlyList<SavedSession> startup,
+        bool fromLayout,
+        RestoreShare share)
     {
         List<(LastTab Record, SavedSession? Session)> opens = [];
         foreach (LastTab record in recorded.Tabs)
@@ -1048,7 +1193,9 @@ public partial class MainWindow : Window, ITabDragSink
         var duplicates = new List<(SessionView Copy, SessionView Original)>();
         // The sessions met so far, by name: a Duplicate shares the nearest
         // earlier one's connection, and the tab has not adopted its session yet.
-        List<(string Name, SessionView View)> reopened = [];
+        // This window's entries feed the active-startup lookup; the shared list
+        // spans every restored window.
+        List<(string Name, SessionView View)> ownReopened = [];
         int created = Tabs.Count;
         foreach ((LastTab record, SavedSession? session) in opens)
         {
@@ -1087,32 +1234,37 @@ public partial class MainWindow : Window, ITabDragSink
             {
                 // A duplicate reopens after its original, once that tab is connected.
                 SessionView? original = null;
-                for (int i = reopened.Count - 1; i >= 0; i--)
+                for (int i = share.Reopened.Count - 1; i >= 0; i--)
                 {
-                    if (string.Equals(reopened[i].Name, record.Session, StringComparison.OrdinalIgnoreCase))
+                    if (string.Equals(share.Reopened[i].Name, record.Session, StringComparison.OrdinalIgnoreCase))
                     {
-                        original = reopened[i].View;
+                        original = share.Reopened[i].View;
                         break;
                     }
                 }
 
-                if (original is null)
+                if (original is not null)
                 {
-                    tabsByIndex.Add(null); // its original could not open: no place to share from
+                    if (AddTab() is { } copy)
+                    {
+                        tabsByIndex.Add(copy);
+                        duplicates.Add((copy, original));
+                    }
+                    else
+                    {
+                        tabsByIndex.Add(null);
+                    }
+
                     continue;
                 }
 
-                if (AddTab() is { } copy)
+                if (fromLayout)
                 {
-                    tabsByIndex.Add(copy);
-                    duplicates.Add((copy, original));
-                }
-                else
-                {
-                    tabsByIndex.Add(null);
+                    tabsByIndex.Add(null); // a layout keeps today's "no tab" for a lone Duplicate
+                    continue;
                 }
 
-                continue;
+                // A restore's lone Duplicate opens as a plain session tab below.
             }
 
             if (record.Session.Length > 0)
@@ -1124,7 +1276,8 @@ public partial class MainWindow : Window, ITabDragSink
                 }
 
                 tabsByIndex.Add(view);
-                reopened.Add((record.Session, view));
+                ownReopened.Add((record.Session, view));
+                share.Reopened.Add((record.Session, view));
                 try
                 {
                     await view.PrepareTerminalAsync();
@@ -1159,6 +1312,7 @@ public partial class MainWindow : Window, ITabDragSink
                 OpenLauncherOrDialog();
             }
 
+            _ = share.Built?.TrySetResult();
             return Tabs.Count - created;
         }
 
@@ -1177,7 +1331,7 @@ public partial class MainWindow : Window, ITabDragSink
         IAppTab? keyboard = recorded.Keyboard is int at && at >= 0 && at < tabsByIndex.Count ? tabsByIndex[at] : null;
         if (keyboard is null && !fromLayout && SavedSessionStore.ActiveStartup(startup) is { } activeStartup)
         {
-            foreach ((string name, SessionView view) in reopened)
+            foreach ((string name, SessionView view) in ownReopened)
             {
                 if (string.Equals(name, activeStartup.Name, StringComparison.OrdinalIgnoreCase))
                 {
@@ -1203,22 +1357,28 @@ public partial class MainWindow : Window, ITabDragSink
             SelectTab(keyboard ?? Tabs[^1]);
         }
 
-        Dictionary<SessionView, Task> starts = [];
+        Dictionary<SessionView, Task> starts = share.Starts;
+        var ownStarts = new List<Task>();
         foreach ((SessionView view, SavedSession session) in pending)
         {
-            starts[view] = StartupTabAsync(view, session);
+            Task start = StartupTabAsync(view, session);
+            starts[view] = start;
+            ownStarts.Add(start);
         }
 
         foreach (SessionView view in locals.Where(Tabs.Contains))
         {
-            starts[view] = view.StartLocalTabAsync();
+            Task start = view.StartLocalTabAsync();
+            starts[view] = start;
+            ownStarts.Add(start);
         }
 
         // A duplicate comes after its own original is connected, and shares the
         // connection when it allows it (PLAN.md 3.6). It waits for that tab
         // only: another tab still asking must not hold it (2026-12-11).
         List<Task> copies = [.. duplicates.Select(pair => FillAfterAsync(pair.Copy, pair.Original, starts.GetValueOrDefault(pair.Original)))];
-        await Task.WhenAll(starts.Values.Concat(copies));
+        _ = share.Built?.TrySetResult();
+        await Task.WhenAll(ownStarts.Concat(copies));
 
         return Tabs.Count - created;
     }
@@ -1761,9 +1921,10 @@ public partial class MainWindow : Window, ITabDragSink
     private void RecordTabs() => RecordAll();
 
     /// <summary>
-    /// The app's tabs.json write (PLAN.md 7.2): one owner, the first registered
-    /// window that is not <paramref name="closing"/>. Until Task 7 the record
-    /// still holds one window only.
+    /// The app's tabs.json write (PLAN.md 7.2): every registered window except
+    /// <paramref name="closing"/>, in open order, with its placement and the
+    /// index of the window activated last among them. Gated on the first
+    /// window's start having turned recording on.
     /// </summary>
     internal static void RecordAll(bool force = false, MainWindow? closing = null)
     {
@@ -1772,21 +1933,22 @@ public partial class MainWindow : Window, ITabDragSink
             return;
         }
 
-        if (AppWindows.All.FirstOrDefault(window => !ReferenceEquals(window, closing)) is { } first)
-        {
-            first.WriteOwnRecord();
-        }
-    }
-
-    /// <summary>The tabs.json write itself: only once the window's start has turned recording on.</summary>
-    private void WriteOwnRecord()
-    {
-        if (!_tabsRecordable)
+        if (!s_tabsRecordable)
         {
             return;
         }
 
-        LastTabs.WriteLater(CurrentRecord());
+        List<MainWindow> included = [.. AppWindows.All.Where(window => !ReferenceEquals(window, closing))];
+        if (included.Count == 0)
+        {
+            return;
+        }
+
+        MainWindow? last = AppWindows.LastAmong(included);
+        int active = last is null ? 0 : Math.Max(0, included.IndexOf(last));
+        LastTabs.WriteLater(new LastWindowsFile(
+            [.. included.Select(window => new LastWindow(window.CurrentRecord(), WindowPlacement.FromWindow(window)))],
+            active));
     }
 
     /// <summary>
@@ -4246,12 +4408,32 @@ public partial class MainWindow : Window, ITabDragSink
             // A notice is not worth failing the start for.
         }
 
-        LastTabsFile recorded = AppSettings.Current.ReopenTabs ? LastTabsFile.Empty : LastTabs.Read();
+        LastWindowsFile recorded = AppSettings.Current.ReopenTabs ? LastWindowsFile.Empty : LastTabs.ReadAll();
         SavedSessionLoadResult loaded = SavedSessionStore.Shared.Read();
-        LastTab[] openable = [.. recorded.Tabs.Where(tab => tab.Session.Length > 0
-            ? loaded.Sessions.Any(session => string.Equals(session.Name, tab.Session, StringComparison.OrdinalIgnoreCase))
-            : tab.Target.Length > 0)];
-        if (openable.Length == 0)
+        List<LastWindow> kept = [];
+        int total = 0;
+        int active = 0;
+        for (int index = 0; index < recorded.Windows.Count; index++)
+        {
+            LastWindow window = recorded.Windows[index];
+            LastTab[] openable = [.. window.Tabs.Tabs.Where(tab => IsOpenable(tab, loaded.Sessions, includeLocal: true))];
+            if (openable.Length == 0)
+            {
+                continue;
+            }
+
+            if (index == recorded.Active)
+            {
+                active = kept.Count;
+            }
+
+            total += openable.Length;
+            // Only the tabs that can open are kept, so the layout's indexes
+            // would point past them: a crashed window's tabs come back as one strip.
+            kept.Add(new LastWindow(new LastTabsFile(openable, null, null), window.Placement));
+        }
+
+        if (total == 0)
         {
             AskNotice(
                 $"the last session ended with an error · report in {report}",
@@ -4262,14 +4444,12 @@ public partial class MainWindow : Window, ITabDragSink
 
         Ask(new Question
         {
-            Text = CrashNotice.Text(report, openable.Length),
-            Action = CrashNotice.ReopenLabel(openable.Length),
+            Text = CrashNotice.Text(report, total),
+            Action = CrashNotice.ReopenLabel(total),
             ShowCancel = false,
             Source = QuestionSource.App,
             More = [new QuestionChoice("Open Folder", () => ExplorerOpener.SelectFile(report))],
-            // Only the tabs that can open are kept, so the layout's indexes
-            // would point past them: a crashed window's tabs come back as one strip.
-            OnYes = () => _reopenAfterCrash = new LastTabsFile(openable, null, null),
+            OnYes = () => _reopenAfterCrash = new LastWindowsFile(kept, active),
         });
     }
 
