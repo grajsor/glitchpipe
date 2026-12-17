@@ -237,7 +237,8 @@ public partial class MainWindow
                 previous.ClearDropMarks();
             }
 
-            ClearDropMarks(closeTearOff: false);
+            // ShowDropAt moves the open marks; closing them first on every move flickered.
+            TearOffBox.Opacity = 0;
             _dropWindow = this;
             bool target = ShowDropAt(tab, screenPoint);
             _dropOutcome = target ? "target" : "none";
@@ -287,7 +288,12 @@ public partial class MainWindow
             return false;
         }
 
-        ClearEveryMark(closeTearOff: false);
+        ClearDropMarks(closeTearOff: false);
+        if (_dropWindow is { } left && !ReferenceEquals(left, this) && !ReferenceEquals(left, under))
+        {
+            left.ClearDropMarks();
+        }
+
         _dropWindow = under;
         bool accepted = under.ShowDropAt(tab, screenPoint);
         _dropOutcome = accepted ? "target" : "none";
@@ -367,8 +373,6 @@ public partial class MainWindow
             TabGroup<IAppTab> only = Layout.Groups[0];
             _dropTarget = (only, DropSide.Into, 0);
             _dropKind = "group";
-            DropHighlightPopup.IsOpen = false;
-            StripDropPopup.IsOpen = false;
             ShowDropHighlight(rects.TryGetValue(only, out Rect empty) ? empty : new Rect(ContentSize), DropSide.Into);
             return true;
         }
