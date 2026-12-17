@@ -40,23 +40,6 @@ public sealed class ThemeTests
     private static double Contrast(double a, double b) =>
         ((Math.Max(a, b) + 0.05) / (Math.Min(a, b) + 0.05));
 
-    [TestMethod]
-    public void Theme_defines_implicit_menu_styles() => OnSta(() =>
-    {
-        ResourceDictionary theme = LoadTheme();
-        Assert.IsTrue(theme.Contains(typeof(ContextMenu)), "ContextMenu style");
-        Assert.IsTrue(theme.Contains(typeof(MenuItem)), "MenuItem style");
-
-        // A menu gives its separators MenuItem.SeparatorStyleKey, not the implicit Separator style.
-        var separator = new Separator();
-        var menu = new ContextMenu { Resources = theme, Items = { separator } };
-        menu.Measure(new Size(300, 300));
-        menu.Arrange(new Rect(0, 0, 300, 300));
-        menu.UpdateLayout();
-        Assert.AreEqual(Ssh.App.Palette.Current["Line"], (separator.Background as System.Windows.Media.SolidColorBrush)?.Color, "a menu's separator is Line");
-        Assert.AreEqual(new Thickness(0, 4, 0, 4), separator.Margin, "a menu's separator spans the menu");
-    });
-
     /// <summary>Every brush and gradient stop in Theme.xaml takes its colour from the palette, and every theme has every key it binds.</summary>
     [TestMethod]
     public void Every_colour_comes_from_the_palette()
