@@ -2710,8 +2710,57 @@ internal sealed class AppDriver : IAsyncDisposable
     /// </summary>
     public void PostClose() => _ = PostMessage(_hwnd, 0x0010, 0, 0);
 
-    /// <summary>Bring the app window forward without any OS input.</summary>
-    public void BringToFront() => SetForegroundWindow(_hwnd);
+    /// <summary>Bring the app window forward without any OS input (attaching to the foreground thread when the lock refuses).</summary>
+    public void BringToFront()
+    {
+        for (int attempt = 0; attempt < 20; attempt++)
+        {
+            _ = SetForegroundWindow(_hwnd);
+            if (GetForegroundWindow() == _hwnd)
+            {
+                return;
+            }
+
+            Thread.Sleep(25);
+        }
+
+        IntPtr foreground = GetForegroundWindow();
+        uint foregroundThread = foreground == IntPtr.Zero ? 0 : GetWindowThreadProcessId(foreground, out _);
+        uint targetThread = GetWindowThreadProcessId(_hwnd, out _);
+        uint current = GetCurrentThreadId();
+        bool attachedForeground = foregroundThread != 0 && foregroundThread != current && AttachThreadInput(current, foregroundThread, true);
+        bool attachedTarget = targetThread != 0 && targetThread != current && targetThread != foregroundThread && AttachThreadInput(current, targetThread, true);
+        try
+        {
+            _ = ShowWindow(_hwnd, 9 /* SW_RESTORE */);
+            _ = BringWindowToTop(_hwnd);
+            _ = SetForegroundWindow(_hwnd);
+            _ = SetFocus(_hwnd);
+        }
+        finally
+        {
+            if (attachedTarget)
+            {
+                _ = AttachThreadInput(current, targetThread, false);
+            }
+
+            if (attachedForeground)
+            {
+                _ = AttachThreadInput(current, foregroundThread, false);
+            }
+        }
+    }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ShowWindow(IntPtr hwnd, int command);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool BringWindowToTop(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr SetFocus(IntPtr hwnd);
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

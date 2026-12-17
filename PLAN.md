@@ -2962,6 +2962,25 @@ sharing the connection is unaffected. A file tab and its terminal may be in
 different windows and stay linked. The connection form stays one per window:
 two windows can each show one.
 
+**App-wide versus per window.** **App-wide (one owner):** settings
+(`AppSettings.Current`; a Save in any window's Settings reaches every window's
+tabs), the update check, card and pill, first-start notices (crash, unsent
+edits, settings, import offer: shown once, in the first window), the jump
+list, the single-instance handoff (a second `ssh` start, `--new`, `--drawer`
+or a jump-list click goes to the window activated last), `tabs.json`, logoff,
+and the update restart (`_updating` blocks every window's close). **Per
+window:** its groups and layout, Send to All (its own tabs), saved layouts,
+full screen, its drawer and overlays, its question bar and its title-bar
+segments.
+
+The builder calls: Settings is **one dialog for the app**; opening it from any
+window brings that dialog to the window it is opened from, and its Save and
+`SessionsChanged` reach every window's tabs and drawers. The update pill shows
+in every window; the card opens in the window whose pill or About was used;
+`Later` hides it everywhere. A window opened later shows the pill on its first
+render. A handoff goes to the window activated last. The connection form stays
+one per window: two windows can each show one.
+
 **RDP:** moves like any tab (verdict, 2026-12-17: the spike moved a live RDP
 tab into a second window; the server's display followed it, a posted move
 reached the remote pointer, the remote screen repainted, the moved tab had the
@@ -2992,14 +3011,15 @@ exe's bytes (hashed as it is read, never loaded whole), DER (`DSASignatureFormat
 built-in key. A signature that does not verify is not offered (`<tag> not
 offered: its signature does not verify`) and the downloaded file is deleted.
 
-A ready update shows a pill `update <tag>` in the title bar before the
-window's menu button. Clicking it opens the update card under the pill, their
-right edges lined up: title
+A ready update shows a pill `update <tag>` in every window's title bar before
+its menu button, and a window opened later shows the pill on its first render.
+Clicking a window's pill opens the update card in that window, under the pill,
+their right edges lined up: title
 `GlitchPipe <tag> is ready`, detail `downloaded and signature checked · you
 have <current> · your tabs reconnect after the restart`, and `Restart Now`
 (the default), `Later` and `What's New` (the release page in the browser).
-Escape, a click outside or `Later` closes the card; `Later` hides the pill
-until the next start. When the exe's folder is not writable (tried by
+Escape, a click outside or `Later` closes the card; `Later` hides the pill in
+every window until the next start. When the exe's folder is not writable (tried by
 creating and deleting a file there when the card opens), the detail says
 `can't replace <exe path>: no write access · download it from the releases
 page`, and only `What's New` and `Later` show.

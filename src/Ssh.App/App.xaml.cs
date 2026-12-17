@@ -21,18 +21,19 @@ public partial class App : Application, IDisposable
 
     private void OnHandoff(string[] args)
     {
-        MainWindow? window;
+        MainWindow? fallback;
         lock (_pendingHandoffs)
         {
-            window = _window;
-            if (window is null)
+            fallback = _window;
+            if (fallback is null)
             {
                 _pendingHandoffs.Add(args);
                 return;
             }
         }
 
-        Dispatcher.Invoke(() => window.Handoff(args));
+        // The window activated last (PLAN.md 7.2), resolved on the UI thread when it runs.
+        Dispatcher.Invoke(() => (AppWindows.Last ?? fallback).Handoff(args));
     }
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
@@ -257,6 +258,9 @@ public partial class App : Application, IDisposable
         }
 
         StartupTrace.Mark("show-called");
+        window.Show();
+        StartupTrace.Mark("show-returned");
+
         string[][] queued;
         lock (_pendingHandoffs)
         {
@@ -265,13 +269,10 @@ public partial class App : Application, IDisposable
             _pendingHandoffs.Clear();
         }
 
-        window.Show();
-        StartupTrace.Mark("show-returned");
-
         // Handoffs that arrived while the window was being made, in order.
         foreach (string[] args in queued)
         {
-            window.Handoff(args);
+            (AppWindows.Last ?? window).Handoff(args);
         }
         _ = Task.Run(() => UnpackedCopies.Clean(AppContext.BaseDirectory, DateTime.UtcNow));
 

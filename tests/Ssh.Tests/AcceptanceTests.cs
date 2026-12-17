@@ -1812,6 +1812,73 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task Settings_is_one_dialog_for_every_window()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), TwoSessions("a", "b"));
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("a");  // wait connected and app.PillNames()[0] == "a tab"
+        await AppDriver.WaitAsync(() => app.PillNames().FirstOrDefault() == "a tab" && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "a connects");
+        IntPtr[] before = app.AppWindowHandles();
+        await app.ChordAsync(0x4E, ctrl: true, shift: true);
+        AppDriver second = await app.WaitNewAppWindowAsync(before, "a second window");
+        await second.OpenSavedAsync("b");  // wait connected and second.PillNames()[0] == "b tab"
+        await AppDriver.WaitAsync(() => second.PillNames().FirstOrDefault() == "b tab" && second.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "b connects in the second window");
+        await app.OpenSettingsAsync();
+        _ = await TabMenuAsync(second);
+        AppDriver.Click(await second.WaitMenuItemAsync("Settings", Short));
+        await AppDriver.WaitAsync(
+            () => app.TopLevelWithId("SettingsDialog") is [var only] && AppDriver.OwnerOf(new IntPtr(only.Current.NativeWindowHandle)) == second.MainWindowHandle,
+            Short, "Settings from the second window brings the one dialog to it");
+        Assert.IsTrue(app.Window.Current.IsEnabled, "the first window takes input again");
+        Assert.IsFalse(second.Window.Current.IsEnabled, "the second window is under the dialog");
+        second.SelectCombo("TabTitleCombo", "user@name");
+        second.Invoke("ApplySettingsButton");
+        await AppDriver.WaitAsync(() => second.Text("SettingsMessage") == "saved", Short, "settings saved");
+        await second.EscapeAsync();
+        await AppDriver.WaitAsync(() => !second.IsShown("SettingsCard"), Short, "Escape closes the moved dialog");
+        await AppDriver.WaitAsync(() => app.PillNames()[0] == "sshtest@a tab", Short, "a Save reaches the first window's tabs");
+        await AppDriver.WaitAsync(() => second.PillNames()[0] == "sshtest@b tab", Short, "and the second window's");
+    }
+
+    [TestMethod]
+    public async Task A_second_start_goes_to_the_window_used_last()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 4,
+            folders = Array.Empty<string>(),
+            sessions = new object[]
+            {
+                new { name = "a", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+                new { name = "b", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+                new { name = "c", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+            },
+        }));
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("a");  // wait connected
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "a connects");
+        IntPtr[] before = app.AppWindowHandles();
+        await app.ChordAsync(0x4E, ctrl: true, shift: true);
+        AppDriver second = await app.WaitNewAppWindowAsync(before, "a second window");
+        await second.OpenSavedAsync("b");  // wait connected
+        await AppDriver.WaitAsync(() => second.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "b connects in the second window");
+        second.BringToFront();
+        await AppDriver.WaitAsync(() => AppDriver.ForegroundWindow() == second.MainWindowHandle, Short, "the second window is in front");
+        Assert.AreEqual(0, await app.StartSecondCopyAsync("c"), "the second copy hands over and exits");
+        await AppDriver.WaitAsync(() => string.Join('|', second.PillNames()) == "b tab|c tab", Short, "the handed-over session opens in the window used last");
+        Assert.AreEqual("a tab", string.Join('|', app.PillNames()), "not in the first window");
+        Assert.AreEqual(2, app.AppWindowHandles().Length, "a handoff opens no window");
+        app.BringToFront();
+        await AppDriver.WaitAsync(() => AppDriver.ForegroundWindow() == app.MainWindowHandle, Short, "the first window is in front");
+        Assert.AreEqual(0, await app.StartSecondCopyAsync("--new"), "the second copy exits");
+        await AppDriver.WaitAsync(
+            () => app.TopLevelWithId("ConnectDialog") is [var form] && AppDriver.OwnerOf(new IntPtr(form.Current.NativeWindowHandle)) == app.MainWindowHandle,
+            Short, "--new opens its dialog over the window used last, now the first");
+    }
+
+    [TestMethod]
     [Timeout(300_000, CooperativeCancellation = false)] // bounds a frozen app, not the test's own waits
     public async Task A_live_terminal_tab_moves_to_a_second_window()
     {
@@ -8893,6 +8960,12 @@ public sealed partial class AcceptanceTests
                     () => app.IsShown("UpdatePill") && app.AllText().Contains("update " + Tag, StringComparison.Ordinal),
                     TimeSpan.FromSeconds(30),
                     "UpdatePill shows update " + Tag);
+                IntPtr[] windows = app.AppWindowHandles();
+                await app.ChordAsync(0x4E, ctrl: true, shift: true);
+                AppDriver second = await app.WaitNewAppWindowAsync(windows, "a second window");
+                await AppDriver.WaitAsync(() => second.IsShown("UpdatePill"), Short, "the update pill shows in every window");
+                second.PostClose();  // Task 4 removes this and the next line: Restart Now then closes both windows
+                await AppDriver.WaitAsync(() => app.AppWindowHandles().Length == 1, Short, "the empty second window closes");
                 await AppDriver.WaitAsync(
                     () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
                     Short,

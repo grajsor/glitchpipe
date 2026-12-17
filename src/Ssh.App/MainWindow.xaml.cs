@@ -26,22 +26,22 @@ public partial class MainWindow : Window, ITabDragSink
     private readonly Overlay _drawer;
     private readonly SessionDrawer _drawerContent;
     private ModalDialog? _settingsDialog;
-    private ModalDialog? _settingsCache;
+    private static ModalDialog? _settingsCache;
     private ModalDialog? _aboutDialog;
     private AboutPage? _aboutContent;
     private Overlay? _updateCard;
-    private UpdateResult.Ready? _updateReady;
-    private bool _updateDismissed;
-    private bool _updateChecking;
-    private DispatcherTimer? _updateTimer;
-    private UpdateResult? _updateResult;
+    private static UpdateResult.Ready? _updateReady;
+    private static bool _updateDismissed;
+    private static bool _updateChecking;
+    private static DispatcherTimer? _updateTimer;
+    private static UpdateResult? _updateResult;
 
     /// <summary>The local program's box, while it is open (PLAN.md 3.15).</summary>
     private ModalDialog? _localProgramDialog;
     private Overlay? _forwardsCard;
     private ForwardsCard? _forwardsContent;
     private SettingsPage? _settingsContent;
-    private SettingsPage? _settingsCachePage;
+    private static SettingsPage? _settingsCachePage;
     private Overlay? _importSheet;
     private ImportSheet? _importContent;
     private Overlay? _exportSheet;
@@ -69,7 +69,7 @@ public partial class MainWindow : Window, ITabDragSink
     private bool _closeConfirmed;
 
     /// <summary>Restart Now's swap is running: a close waits for it (the process must not exit mid-swap).</summary>
-    private bool _updating;
+    private static bool _updating;
     private bool _sendToAll;
     private LastTabsFile? _reopenAfterCrash;
     private bool _tabsRecordable;
@@ -164,12 +164,15 @@ public partial class MainWindow : Window, ITabDragSink
         _drawerContent.LocalProgramPicked += PickLocalProgram;
         _drawerContent.SessionsChanged += () =>
         {
-            // One read for every tab: the drawer read the file for its own
-            // reload, and the shared reader hands the same parse on (H-1).
+            // One read for every tab of every window: the drawer read the file
+            // for its own reload, and the shared reader hands the same parse on (H-1).
             SavedSessionLoadResult current = SavedSessionStore.Shared.Read();
-            foreach (SessionView tab in Tabs.OfType<SessionView>())
+            foreach (MainWindow window in AppWindows.All)
             {
-                tab.RefreshColour(current);
+                foreach (SessionView tab in window.Tabs.OfType<SessionView>())
+                {
+                    tab.RefreshColour(current);
+                }
             }
         };
         _drawerContent.NewSessionRequested += NewSessionHere;
@@ -193,7 +196,11 @@ public partial class MainWindow : Window, ITabDragSink
 
         Loaded += (_, _) => StartupTrace.Mark("loaded");
         Deactivated += (_, _) => UpdateRdpKeyHook("window not in front");
-        Activated += (_, _) => UpdateRdpKeyHook();
+        Activated += (_, _) =>
+        {
+            AppWindows.Activated(this);
+            UpdateRdpKeyHook();
+        };
     }
 
     /// <summary>Done once the startup tabs have begun; a handoff before that waits for it.</summary>
@@ -213,6 +220,7 @@ public partial class MainWindow : Window, ITabDragSink
         StartupTrace.Mark("window-shown");
         if (_secondary)
         {
+            ShowUpdatePill();
             if (_launcherOnFirstRender)
             {
                 OpenLauncherOrDialog();
@@ -222,6 +230,7 @@ public partial class MainWindow : Window, ITabDragSink
             return;
         }
 
+        ShowUpdatePill();
         if (StartupCommand is { AfterUpdate: true })
         {
             if (Environment.ProcessPath is { } updatedExe)
@@ -412,10 +421,7 @@ public partial class MainWindow : Window, ITabDragSink
 
         _drawerContent.RefreshLocalTip();
         AppSettings after = AppSettings.Current;
-        foreach (IAppTab tab in Tabs)
-        {
-            tab.SettingsChanged(before, after);
-        }
+        SettingsChanged(before, after);
 
         OpenLocal();
     }
@@ -455,12 +461,9 @@ public partial class MainWindow : Window, ITabDragSink
         {
             _drawerContent.RefreshLocalTip();
 
-            // As Settings does on Save: this window's tabs take what changed (a local tab its font).
+            // As Settings does on Save: every window's tabs take what changed (a local tab its font).
             AppSettings after = AppSettings.Current;
-            foreach (IAppTab tab in Tabs)
-            {
-                tab.SettingsChanged(before, after);
-            }
+            SettingsChanged(before, after);
 
             before = after;
             if (closes)
@@ -4392,39 +4395,67 @@ public partial class MainWindow : Window, ITabDragSink
 
         // Only the first open builds the window and page (about 400 ms of window
         // creation and layout, 2026-12-10); later opens show the hidden pair.
+        // Settings is one dialog for the whole app (PLAN.md 7.2): opening it from
+        // another window moves it there.
         ModalDialog dialog;
         SettingsPage content;
+        bool movedWhileShown = false;
         if (_settingsCache is { } cached && _settingsCachePage is { } cachedPage)
         {
             dialog = cached;
             content = cachedPage;
+            if (!ReferenceEquals(dialog.Owner, this))
+            {
+                bool wasShown = dialog.IsVisible;
+                if (dialog.Owner is MainWindow previous)
+                {
+                    previous._settingsDialog = null;
+                    previous._settingsContent = null;
+                }
+
+                dialog.MoveTo(this);
+                movedWhileShown = wasShown;
+            }
         }
         else
         {
             content = new SettingsPage();
-            content.Saved += (before, after) =>
-            {
-                ShowKeys();
-                foreach (IAppTab tab in Tabs)
-                {
-                    tab.SettingsChanged(before, after);
-                }
-
-                RequestStripLayout();
-            };
+            content.Saved += (before, after) => SettingsChanged(before, after);
             dialog = new ModalDialog(this, content, "settings", "SettingsDialog");
             content.Host = dialog;
             dialog.Width = FormMetrics.Width + SettingsPage.CategoriesWidth + SettingsPage.CategoriesGap;
             content.CloseRequested += dialog.RequestCancel;
-            dialog.Cancelled += () => CloseSettings(dialog);
+            dialog.Cancelled += () => (dialog.Owner as MainWindow)?.CloseSettings(dialog);
             _settingsCache = dialog;
             _settingsCachePage = content;
         }
 
         _settingsDialog = dialog;
         _settingsContent = content;
+        if (movedWhileShown)
+        {
+            // The page keeps its edits; MoveTo brought the shown dialog over.
+            dialog.Activate();
+            return;
+        }
+
         dialog.ShowOver();
         content.Open(page);
+    }
+
+    /// <summary>Settings were saved: every window's keys, tabs and strips take the change (PLAN.md 7.2).</summary>
+    internal static void SettingsChanged(AppSettings before, AppSettings after)
+    {
+        foreach (MainWindow window in AppWindows.All)
+        {
+            window.ShowKeys();
+            foreach (IAppTab tab in window.Tabs)
+            {
+                tab.SettingsChanged(before, after);
+            }
+
+            window.RequestStripLayout();
+        }
     }
 
     /// <summary>Closes Settings without saving; the keyboard goes back to the active terminal.</summary>
@@ -4497,7 +4528,7 @@ public partial class MainWindow : Window, ITabDragSink
     // ----------------------------------------------------------------- update
 
     /// <summary>30 s after the window shows, then every 24 hours while it runs (PLAN.md Updates).</summary>
-    private void StartUpdateTimer()
+    private static void StartUpdateTimer()
     {
         if (_updateTimer is not null)
         {
@@ -4525,7 +4556,7 @@ public partial class MainWindow : Window, ITabDragSink
         _updateTimer.Start();
     }
 
-    private async Task RunUpdateCheckAsync(bool manual = false)
+    private static async Task RunUpdateCheckAsync(bool manual = false)
     {
         if (_updateChecking)
         {
@@ -4548,33 +4579,57 @@ public partial class MainWindow : Window, ITabDragSink
         }
     }
 
-    private void ApplyUpdateResult(UpdateResult result)
+    private static void ApplyUpdateResult(UpdateResult result)
     {
         _updateResult = result;
         switch (result)
         {
             case UpdateResult.Ready ready:
                 _updateReady = ready;
-                UpdatePill.Content = $"update {ready.Tag}";
-                AutomationProperties.SetName(UpdatePill, $"GlitchPipe {ready.Tag} is ready: open the update card");
-                UpdatePill.Visibility = _updateDismissed ? Visibility.Collapsed : Visibility.Visible;
-                RequestStripLayout();
+                foreach (MainWindow window in AppWindows.All)
+                {
+                    window.ShowUpdatePill();
+                }
+
                 break;
             case UpdateResult.NotOffered:
             case UpdateResult.Failed:
                 _updateReady = null;
-                UpdatePill.Visibility = Visibility.Collapsed;
-                RequestStripLayout();
+                foreach (MainWindow window in AppWindows.All)
+                {
+                    window.ShowUpdatePill();
+                }
+
                 break;
         }
 
         SetAboutVersionNote(result, checking: false);
     }
 
-    private void SetAboutVersionNote(UpdateResult? result, bool checking)
+    /// <summary>Shows or hides this window's update pill from the app-wide update state (PLAN.md Updates).</summary>
+    private void ShowUpdatePill()
+    {
+        if (_updateReady is { } ready && !_updateDismissed)
+        {
+            UpdatePill.Content = $"update {ready.Tag}";
+            AutomationProperties.SetName(UpdatePill, $"GlitchPipe {ready.Tag} is ready: open the update card");
+            UpdatePill.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            UpdatePill.Visibility = Visibility.Collapsed;
+        }
+
+        RequestStripLayout();
+    }
+
+    private static void SetAboutVersionNote(UpdateResult? result, bool checking)
     {
         (string text, VersionNoteKind kind, string? detail) = UpdateCheck.VersionNote(result, checking);
-        _aboutContent?.SetVersionNote(text, kind, detail);
+        foreach (MainWindow window in AppWindows.All)
+        {
+            window._aboutContent?.SetVersionNote(text, kind, detail);
+        }
     }
 
     private void UpdatePill_Click(object sender, RoutedEventArgs e) => OpenUpdateCard();
@@ -4689,9 +4744,11 @@ public partial class MainWindow : Window, ITabDragSink
     private void UpdateLater_Click(object sender, RoutedEventArgs e)
     {
         _updateDismissed = true;
-        _updateCard?.Close();
-        UpdatePill.Visibility = Visibility.Collapsed;
-        RequestStripLayout();
+        foreach (MainWindow window in AppWindows.All)
+        {
+            window._updateCard?.Close();
+            window.ShowUpdatePill();
+        }
     }
 
     private void UpdateNews_Click(object sender, RoutedEventArgs e)
@@ -5767,8 +5824,13 @@ public partial class MainWindow : Window, ITabDragSink
         }
 
         // The close really happens: the hidden Settings window must not outlive
-        // the main one, or the app would never exit.
-        _settingsCache?.CloseForm();
+        // its owner, or the app would never exit.
+        if (_settingsCache is { } cache && ReferenceEquals(cache.Owner, this))
+        {
+            cache.CloseForm();
+            _settingsCache = null;
+            _settingsCachePage = null;
+        }
         LeaveFullScreen();
         _rdpKeyHook?.Close();
         _rdpKeyHook = null;

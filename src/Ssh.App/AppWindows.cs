@@ -12,12 +12,30 @@ internal static class AppWindows
     public const string NumberProperty = "GlitchPipe.Window";
 
     private static readonly List<MainWindow> Windows = [];
+    private static readonly List<MainWindow> ActivationOrder = [];
     private static readonly Dictionary<MainWindow, int> Numbers = [];
     private static readonly Dictionary<IntPtr, MainWindow> ByHandle = [];
     private static int _next;
 
     /// <summary>The registered windows in open order.</summary>
     public static IReadOnlyList<MainWindow> All => Windows;
+
+    /// <summary>The registered window activated last; before any activation the last opened.</summary>
+    public static MainWindow? Last =>
+        ActivationOrder.LastOrDefault(Windows.Contains) ?? Windows.LastOrDefault();
+
+    /// <summary>Records a window's activation (PLAN.md 7.2: handoffs go to the window activated last).</summary>
+    public static void Activated(MainWindow window)
+    {
+        ArgumentNullException.ThrowIfNull(window);
+        if (!Windows.Contains(window))
+        {
+            return;
+        }
+
+        _ = ActivationOrder.Remove(window);
+        ActivationOrder.Add(window);
+    }
 
     /// <summary>1-based creation number, never reused in the process; 0 for null or an unknown window.</summary>
     public static int NumberOf(MainWindow? window) =>
@@ -56,6 +74,7 @@ internal static class AppWindows
         }
 
         _ = Windows.Remove(window);
+        _ = ActivationOrder.Remove(window);
         if (Application.Current is { } app)
         {
             app.MainWindow = Windows.FirstOrDefault();
