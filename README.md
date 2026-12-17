@@ -53,9 +53,15 @@ output or rang its bell. **Duplicate** opens a second shell on the same
 connection, without logging in again. **Send Input to All Tabs** types into
 every server at once, and any tab can sit it out; **Send Command** types one
 of your saved commands. Tabs can sit in **groups**, several on screen at
-once, side by side or stacked. **New Window** (`Ctrl+Shift+N`) opens a second
-window; drag a tab onto another window, or off the window to tear it off, and
-every window comes back at the next start.
+once, side by side or stacked.
+
+**As many windows as you like.** **New Window** (`Ctrl+Shift+N`, or the tab
+menu `≡`) opens another one. Drag a tab's pill onto another window, into its
+strip or one of its groups, or let go of it anywhere outside the app, on any
+monitor, and it opens as a window of its own right there. The tab moves live,
+with no reconnect: its scrollback, file pane, forwards and any open question go
+with it, and an RDP tab takes its remote screen along. Every window comes back
+in its place at the next start, and **Exit** in `≡` closes them all at once.
 
 </td>
 </tr>
@@ -235,7 +241,7 @@ cd shh
 | What | Where |
 |---|---|
 | saved sessions, settings, recent targets | `%APPDATA%\ssh\sessions.json`, `settings.json`, `recent.json` |
-| the window's size, last time's tabs | `%APPDATA%\ssh\window.json`, `tabs.json` |
+| every window's place, last time's tabs | `%APPDATA%\ssh\window.json`, `tabs.json` |
 | pinned RDP certificates | `%APPDATA%\ssh\rdp_known_hosts` |
 | saved passwords | Windows Credential Manager (`ssh:…`, `rdp:…`) |
 | host keys, keys | `%USERPROFILE%\.ssh\known_hosts`, `%USERPROFILE%\.ssh` |
