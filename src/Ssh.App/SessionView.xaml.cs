@@ -8507,7 +8507,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         string figure = LatencyFigure(lowest);
         string to = session.RoundTripTo;
-        StatusLatency.Text = to.Length > 0 ? $"{figure} to {to}" : figure;
+        StatusLatency.Text = to.Length > 0 ? $"latency · {figure} to {to}" : $"latency · {figure}";
         string smoothed = session.RoundTrip is { } roundTrip ? $"smoothed {LatencyFigure(roundTrip)}" : string.Empty;
         StatusLatency.ToolTip = smoothed.Length > 0 ? smoothed : null;
         AutomationProperties.SetHelpText(StatusLatency, smoothed);
