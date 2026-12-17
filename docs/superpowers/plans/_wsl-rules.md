@@ -41,6 +41,13 @@ removed.
   `$env:SSH_ACCEPTANCE = '1'; $env:SSH_ACCEPTANCE_EXE = "$PWD\Ssh.App.exe"; $env:SSH_KEY_TRACE_DIR = "<a folder outside the test folders>"`,
   then `dotnet test tests\Ssh.Tests\Ssh.Tests.csproj -c Release --no-build --filter "Name=<Test>"`.
   Republish after every app change, sabotages included.
+- **The fixture first, once:** at setup, `wsl.exe -e bash tests/sshd/up.sh`
+  until it says `fixture is up`, and leave it up for the whole round (it ends
+  with the round, below). A test that is skipped (Inconclusive), or that fails
+  before its first assertion, is the environment until shown otherwise: the
+  fixture (is it this checkout's? `up.sh` again), or the window in front
+  (`RealInput` needs the app there). Look there before the code, and never
+  count a skipped run as a run.
 - **Report:** `<X>-RESULT.md`, committed on the branch with every task's
   commit and pushed with it; it is the only place the runs are seen. Its
   content is replaced each round, and the file is removed at merge.
@@ -165,7 +172,7 @@ named tip the box did not have cost the light theme round its first minutes).
 
 It starts when `done/<branch>` is on origin. When the user hands a round
 over, watch for it (a background `git ls-remote --tags origin
-done/<branch>` every 5 minutes); when it appears, delete it at once
+done/<branch>` every 45 seconds); when it appears, delete it at once
 (`git push origin :refs/tags/done/<branch>`), fetch the branch and vet. No
 tag and no new commit on the branch for 3 hours: tell the user the round
 looks stalled (a crash or a usage limit pushes no tag).
