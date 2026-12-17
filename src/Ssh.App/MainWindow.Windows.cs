@@ -226,6 +226,14 @@ public partial class MainWindow
     bool ITabDragSink.Over(IAppTab tab, Point screenPoint)
     {
         ArgumentNullException.ThrowIfNull(tab);
+        if (!TearOffPopup.IsOpen)
+        {
+            // Opened unseen at the drag's first move, inside the window: opening it
+            // later, outside, made WPF send a move at the real pointer that hid it again.
+            TearOffBox.Opacity = 0;
+            TearOffPopup.IsOpen = true;
+        }
+
         _dropPoint = screenPoint;
         MainWindow? under = AppWindows.At(screenPoint);
         _dropNumber = AppWindows.NumberOf(under);

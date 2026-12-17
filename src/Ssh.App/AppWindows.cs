@@ -23,8 +23,12 @@ internal static class AppWindows
     /// <summary>The registered windows in open order.</summary>
     public static IReadOnlyList<MainWindow> All => Windows;
 
-    /// <summary>The registered window activated last; before any activation the last opened.</summary>
+    /// <summary>
+    /// The registered window activated last; before any activation the last opened. The window
+    /// in front counts first: its activation may not have been dispatched yet (gate 762).
+    /// </summary>
     public static MainWindow? Last =>
+        (ByHandle.TryGetValue(GetForegroundWindow(), out MainWindow? front) && Windows.Contains(front) ? front : null) ??
         ActivationOrder.LastOrDefault(Windows.Contains) ?? Windows.LastOrDefault();
 
     /// <summary>Records a window's activation (PLAN.md 7.2: handoffs go to the window activated last).</summary>
@@ -169,6 +173,9 @@ internal static class AppWindows
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool IsWindowEnabled(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
 
     [DllImport("user32.dll", EntryPoint = "SetPropW", CharSet = CharSet.Unicode, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

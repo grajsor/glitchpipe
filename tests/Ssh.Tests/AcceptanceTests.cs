@@ -1832,7 +1832,9 @@ public sealed partial class AcceptanceTests
         IntPtr[] before = app.AppWindowHandles();
         await app.ChordAsync(0x4E, ctrl: true, shift: true);
         AppDriver second = await app.WaitNewAppWindowAsync(before, "a second window");
-        await second.OpenSavedAsync("b"); await second.OpenSavedInNewTabAsync("c");  // wait 2 pills, both connected
+        await second.OpenSavedAsync("b");
+        await AppDriver.WaitAsync(() => second.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "b connects");  // a menu opened while b connects can lose its item
+        await second.OpenSavedInNewTabAsync("c");
         await AppDriver.WaitAsync(
             () => second.PillNames() is ["b tab", "c tab"] && second.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
             Short, "b and c connect in the second window");
@@ -1878,7 +1880,9 @@ public sealed partial class AcceptanceTests
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), TwoSessions("a", "b"));
         WindowPlacement.Save(new WindowPlacement(100, 100, 1000, 600, false), Path.Combine(_directory, "window.json"));
         await using AppDriver app = await StartAsync();
-        await app.OpenSavedAsync("a"); await app.OpenSavedInNewTabAsync("b");  // wait 2 pills, both connected
+        await app.OpenSavedAsync("a");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "a connects");  // a menu opened while a connects can lose its item
+        await app.OpenSavedInNewTabAsync("b");
         await AppDriver.WaitAsync(
             () => app.PillNames() is ["a tab", "b tab"] && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
             Short, "a and b connect");
