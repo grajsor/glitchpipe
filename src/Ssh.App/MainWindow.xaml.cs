@@ -1598,6 +1598,11 @@ public partial class MainWindow : Window, ITabDragSink
                 return;
             }
 
+            if (FocusTracePath is not null)
+            {
+                AppendKeyTrace(FocusTracePath, string.Create(CultureInfo.InvariantCulture, $"{DateTime.Now:O} handoff window={AppWindows.NumberOf(this)} of {AppWindows.All.Count}"));
+            }
+
             BringForward();
             ParsedCommandLine command = CommandLine.Parse(args, FindSavedSession);
             if (command.NewConnection)

@@ -24,12 +24,30 @@ internal static class AppWindows
     public static IReadOnlyList<MainWindow> All => Windows;
 
     /// <summary>
-    /// The registered window activated last; before any activation the last opened. The window
-    /// in front counts first: its activation may not have been dispatched yet (gate 762).
+    /// The window used last: the highest of ours in the z order (an activation puts a window on
+    /// top at once, before WPF dispatches its Activated; gates 759-764), else the one activated
+    /// last, else the last opened.
     /// </summary>
-    public static MainWindow? Last =>
-        (ByHandle.TryGetValue(GetForegroundWindow(), out MainWindow? front) && Windows.Contains(front) ? front : null) ??
-        ActivationOrder.LastOrDefault(Windows.Contains) ?? Windows.LastOrDefault();
+    public static MainWindow? Last
+    {
+        get
+        {
+            MainWindow? top = null;
+            _ = EnumWindows(
+                (hwnd, _) =>
+                {
+                    if (ByHandle.TryGetValue(hwnd, out MainWindow? window) && Windows.Contains(window) && IsWindowVisible(hwnd) && !IsIconic(hwnd))
+                    {
+                        top = window;
+                        return false;
+                    }
+
+                    return true;
+                },
+                IntPtr.Zero);
+            return top ?? ActivationOrder.LastOrDefault(Windows.Contains) ?? Windows.LastOrDefault();
+        }
+    }
 
     /// <summary>Records a window's activation (PLAN.md 7.2: handoffs go to the window activated last).</summary>
     public static void Activated(MainWindow window)
@@ -173,9 +191,6 @@ internal static class AppWindows
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool IsWindowEnabled(IntPtr hwnd);
-
-    [DllImport("user32.dll")]
-    private static extern IntPtr GetForegroundWindow();
 
     [DllImport("user32.dll", EntryPoint = "SetPropW", CharSet = CharSet.Unicode, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
