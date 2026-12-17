@@ -14470,6 +14470,16 @@ public sealed partial class AcceptanceTests
         {
             await app.OpenExportAsync();
             await AppDriver.WaitAsync(() => app.IsShown("ExportList"), Short, "the export sheet");
+            await app.WaitFocusAsync("ExportPassphraseField", "the passphrase box takes the focus");
+
+            // Sessions and passwords only, and every export still asks for a passphrase.
+            Toggle(app, "ExportEverythingCheck");
+            await AppDriver.WaitAsync(() => app.Get("ExportSettingsPart").Current.IsEnabled, Short, "the parts are free");
+            foreach (string part in new[] { "ExportSettingsPart", "ExportKeysPart", "ExportCommandsPart", "ExportLayoutsPart" })
+            {
+                Toggle(app, part);
+            }
+
             Assert.IsNotNull(app.FindButton("Export 3 sessions…"), "every session starts ticked");
             AssertAllControlsNamed(app.Get("ExportSheet"));
 
@@ -14479,10 +14489,8 @@ public sealed partial class AcceptanceTests
             Assert.IsNotNull(app.FindButton("Export 2 sessions…"));
             Toggle(app.FindCheckBox("Export web")!);
 
-            // Passwords need a passphrase of 8 or more, typed twice.
-            Toggle(app.Get("ExportPasswordsCheck"));
-            await AppDriver.WaitAsync(() => app.IsShown("ExportPassphraseField"), Short, "the passphrase boxes");
-            await app.WaitFocusAsync("ExportPassphraseField", "the passphrase box takes the focus");
+            AssertAllControlsNamed(app.Get("ExportSheet"));
+            Assert.IsTrue(app.IsShown("ExportPassphraseField"), "every export asks for a passphrase");
             Assert.IsFalse(app.Get("ExportSessionsButton").Current.IsEnabled);
             app.SetValue("ExportPassphraseField", "correct horse");
             app.SetValue("ExportPassphraseAgainField", "correct hors");
@@ -14497,30 +14505,25 @@ public sealed partial class AcceptanceTests
 
         string text = File.ReadAllText(file);
         Assert.IsFalse(text.Contains("nas-secret-1", StringComparison.Ordinal), "the password is encrypted");
+        Assert.IsFalse(text.Contains("web.lan", StringComparison.Ordinal), "the whole file is encrypted");
 
         // Another machine: a fresh profile and Credential Manager prefix.
         string other = Path.Combine(_directory, Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(other);
         await using (AppDriver app = await AppDriver.StartAsync(Exe, other))
         {
-            await app.OpenImportAsync();
-            await AppDriver.WaitAsync(() => app.IsShown("ImportSourceCombo"), Short, "the import sheet");
-            app.SelectCombo("ImportSourceCombo", "shh export file");
-            await AppDriver.WaitAsync(() => app.IsShown("ImportBrowseButton"), Short, "Browse for the file");
-            await app.PickKeyAsync(file, "ImportBrowseButton");
-            await AppDriver.WaitAsync(() => app.FindButton("Import 3 sessions") is not null, Short, "three sessions");
-            Assert.IsTrue(app.IsShown("ImportPassphraseField"), "the file has passwords");
-            LayoutTests.AssertPasswordsLabel(app, "ImportSheet", "ImportPasswordsCheck", "import");
-            Assert.AreEqual(string.Empty, app.Value("ImportFolderField"), "the sessions bring their folders");
-
-            // A wrong passphrase writes nothing and asks again.
-            app.SetValue("ImportPassphraseField", "wrong horse");
-            app.Invoke("ImportSessionsButton");
+            await OpenShhFileAsync(app, file);
+            await AppDriver.WaitAsync(() => app.IsShown("ImportDecryptRow"), Short, "the sealed file");
+            app.SetValue("ImportFilePassphraseField", "wrong horse");
+            app.Invoke("ImportDecryptButton");
             await AppDriver.WaitAsync(() => app.Text("ImportMessage").StartsWith("wrong passphrase", StringComparison.Ordinal), Short, "the wrong passphrase");
-            await app.WaitFocusAsync("ImportPassphraseField", "the passphrase box asks again");
+            await app.WaitFocusAsync("ImportFilePassphraseField", "the passphrase box asks again");
             Assert.IsFalse(File.Exists(app.SessionsPath), "nothing was imported");
 
-            app.SetValue("ImportPassphraseField", "correct horse");
+            app.SetValue("ImportFilePassphraseField", "correct horse");
+            app.Invoke("ImportDecryptButton");
+            await AppDriver.WaitAsync(() => app.FindButton("Import 3 sessions") is not null, Short, "three sessions");
+            Assert.AreEqual(string.Empty, app.Value("ImportFolderField"), "the sessions bring their folders");
             app.Invoke("ImportSessionsButton");
             await app.WaitSavedAsync("web");
             await AppDriver.WaitAsync(() => app.DrawerFolderRow("work") is not null && app.DrawerFolderRow("home") is not null, Short, "the folders");
@@ -14533,10 +14536,46 @@ public sealed partial class AcceptanceTests
             }
 
             // The same file again: everything is already saved.
-            await app.OpenImportAsync();
+            await OpenShhFileAsync(app, file);
+            await DecryptAsync(app);
             await AppDriver.WaitAsync(() => app.FindButton("Import 0 sessions") is not null, Short, "nothing new");
             Assert.IsFalse(app.Get("ImportSessionsButton").Current.IsEnabled);
             app.Invoke("ImportCancelButton");
+        }
+
+        // Earlier builds' files still import: version 2 with encrypted
+        // passwords, and plain version 2 with none.
+        string oldFile = Path.Combine(_directory, "old.json");
+        File.WriteAllText(oldFile, SessionExchange.Write(
+            [new SavedSession { Name = "old", Folder = "legacy", Host = "old.lan", User = "bmr", Auth = SavedSessionAuth.Password }],
+            new Dictionary<string, string> { ["bmr@old.lan"] = "old-secret-1" },
+            "correct horse",
+            DateTimeOffset.Now));
+        string plainFile = Path.Combine(_directory, "plain.json");
+        File.WriteAllText(plainFile, SessionExchange.Write(
+            [new SavedSession { Name = "plain", Host = "plain.lan", User = "bmr", Auth = SavedSessionAuth.Key }],
+            null,
+            null,
+            DateTimeOffset.Now));
+        await using (AppDriver app = await AppDriver.StartAsync(Exe, other))
+        {
+            await OpenShhFileAsync(app, oldFile);
+            await AppDriver.WaitAsync(() => app.IsShown("ImportPassphraseField"), Short, "the old file's passphrase asks");
+            Assert.IsFalse(app.IsShown("ImportDecryptRow"), "a version 2 file is not sealed");
+            LayoutTests.AssertPasswordsLabel(app, "ImportSheet", "ImportPasswordsCheck", "import");
+            Assert.IsNotNull(app.FindButton("Import 1 session"));
+            app.SetValue("ImportPassphraseField", "correct horse");
+            app.Invoke("ImportSessionsButton");
+            await app.WaitSavedAsync("old");
+            Assert.AreEqual("old-secret-1", app.SavedPassword("bmr@old.lan"));
+
+            await OpenShhFileAsync(app, plainFile);
+            await AppDriver.WaitAsync(() => app.FindButton("Import 1 session") is not null, Short, "plain rows");
+            Assert.IsFalse(app.IsShown("ImportPassphraseField"), "a plain file asks no passphrase");
+            Assert.IsFalse(app.IsShown("ImportDecryptRow"), "a plain file is not sealed");
+            Assert.IsTrue(app.Get("ImportSessionsButton").Current.IsEnabled);
+            app.Invoke("ImportSessionsButton");
+            await app.WaitSavedAsync("plain");
         }
     }
 
@@ -14693,6 +14732,106 @@ public sealed partial class AcceptanceTests
         app.Invoke("ImportDecryptButton");
         await AppDriver.WaitAsync(() => app.IsShown("ImportPartsRow"), Short, "the file's parts");
     }
+
+    [TestMethod]
+    public async Task Export_a_whole_profile()
+    {
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 5, folders = new List<string> { "work", "home" },
+            folderColours = new Dictionary<string, string> { ["work"] = "blue" },
+            sessions = new object[]
+            {
+                new { name = "web", folder = "work", host = "web.lan", port = 22, user = "bmr", auth = "key", keyPath = "", terminal = "xterm-256color" },
+                new { name = "nas", folder = "home", host = "nas.lan", port = 22, user = "bmr", auth = "password", keyPath = "", terminal = "xterm-256color" },
+            },
+        }));
+        File.WriteAllText(Path.Combine(_directory, "settings.json"), JsonSerializer.Serialize(new
+        {
+            terminalFontSize = 14, colorScheme = "campbell", keys = new { closeTab = "Ctrl+Shift+Q" },
+            commands = "up = uptime", localProgram = "cmd.exe /k echo from-a", editor = @"C:\tools\a-editor.exe",
+        }));
+        File.WriteAllText(Path.Combine(_directory, "layouts.json"), """{"version":1,"layouts":[{"name":"work","tabs":[{"session":"web"}],"keyboard":0}]}""");
+        AppDriver.SavePasswordFor(_directory, "bmr@nas.lan", "nas-secret-1");
+        string everything = Path.Combine(_directory, "everything.json");
+        string subset = Path.Combine(_directory, "subset.json");
+
+        await using (AppDriver app = await StartAsync())
+        {
+            await app.OpenExportAsync();
+            await AppDriver.WaitAsync(() => app.IsShown("ExportPartsRow"), Short, "the include row");
+            await app.WaitFocusAsync("ExportPassphraseField", "every export starts at its passphrase");
+            Assert.AreEqual(ToggleState.On, ToggleOf(app, "ExportEverythingCheck"), "everything starts ticked");
+            foreach (string part in ExportParts)
+            {
+                Assert.AreEqual(ToggleState.On, ToggleOf(app, part), $"{part} is ticked under everything");
+                Assert.IsFalse(app.Get(part).Current.IsEnabled, $"{part} is greyed under everything");
+            }
+
+            Assert.IsNotNull(app.FindButton("Export Profile…"), "a profile export");
+            Assert.IsTrue(app.IsShown("ExportLeftOutNote"), "what a profile never holds");
+            Assert.IsFalse(app.Get("ExportSessionsButton").Current.IsEnabled, "the passphrase first");
+            AssertAllControlsNamed(app.Get("ExportSheet"));
+
+            // The parts are free, sessions off takes the passwords and the table, everything ticks all again.
+            Toggle(app, "ExportEverythingCheck");
+            await AppDriver.WaitAsync(() => app.Get("ExportSessionsPart").Current.IsEnabled, Short, "the parts are free");
+            Toggle(app, "ExportSessionsPart");
+            await AppDriver.WaitAsync(() => !app.Get("ExportPasswordsCheck").Current.IsEnabled, Short, "no sessions, no passwords");
+            Assert.AreEqual(ToggleState.Off, ToggleOf(app, "ExportPasswordsCheck"));
+            Assert.IsFalse(app.Get("ExportList").Current.IsEnabled, "no sessions, no table");
+            Toggle(app, "ExportEverythingCheck");
+            await AppDriver.WaitAsync(() => ToggleOf(app, "ExportSessionsPart") == ToggleState.On, Short, "everything ticks the sessions again");
+            Assert.AreEqual(ToggleState.On, ToggleOf(app, "ExportPasswordsCheck"), "and the passwords");
+
+            app.SetValue("ExportPassphraseField", "correct horse");
+            app.SetValue("ExportPassphraseAgainField", "correct horse");
+            await app.SaveAsAsync(everything, "ExportSessionsButton");
+            await AppDriver.WaitAsync(() => app.IsShown("SessionDrawer"), Short, "the drawer after the export");
+            Assert.AreEqual("exported the profile to everything.json: 2 session(s), 1 saved password(s), settings, keys, commands, 1 layout(s)", app.Text("DrawerMessage"));
+
+            // A subset: settings and keys only, and still a passphrase.
+            await app.OpenExportAsync();
+            await AppDriver.WaitAsync(() => app.IsShown("ExportPartsRow"), Short, "the include row again");
+            Toggle(app, "ExportEverythingCheck");
+            await AppDriver.WaitAsync(() => app.Get("ExportSessionsPart").Current.IsEnabled, Short, "the parts are free");
+            foreach (string part in new[] { "ExportSessionsPart", "ExportCommandsPart", "ExportLayoutsPart" })
+            {
+                Toggle(app, part);
+            }
+
+            Assert.IsFalse(app.Get("ExportSessionsButton").Current.IsEnabled, "every export needs the passphrase");
+            app.SetValue("ExportPassphraseField", "correct horse");
+            app.SetValue("ExportPassphraseAgainField", "correct horse");
+            await app.SaveAsAsync(subset, "ExportSessionsButton");
+            await AppDriver.WaitAsync(() => app.IsShown("SessionDrawer"), Short, "the drawer after the subset");
+        }
+
+        foreach (string file in new[] { everything, subset })
+        {
+            string text = File.ReadAllText(file);
+            foreach (string clear in new[] { "web.lan", "nas-secret-1", "uptime", "Ctrl+Shift+Q", "campbell" })
+            {
+                Assert.IsFalse(text.Contains(clear, StringComparison.Ordinal), $"{Path.GetFileName(file)}: {clear} is not in the clear");
+            }
+        }
+
+        SessionExchangeFile full = SessionExchange.Open(SessionExchange.ReadFile(everything), "correct horse");
+        Assert.AreEqual(6, full.Parts.Count, "everything");
+        Assert.AreEqual("nas-secret-1", full.Passwords!["bmr@nas.lan"]);
+        Assert.AreEqual("blue", full.FolderColours["work"]);
+        Assert.IsNull(full.Settings!["localProgram"], "this PC's program stays here");
+        Assert.IsNull(full.Settings["editor"], "and its editor");
+        Assert.AreEqual("work", full.Layouts.Single().Name);
+        SessionExchangeFile subsetFile = SessionExchange.Open(SessionExchange.ReadFile(subset), "correct horse");
+        Assert.AreEqual("Settings,Keys", string.Join(',', subsetFile.Parts.Order()), "the subset holds only its parts");
+        Assert.AreEqual(0, subsetFile.Candidates.Count);
+        Assert.AreEqual(0, subsetFile.Layouts.Count);
+        Assert.IsNull(subsetFile.Settings!["commands"]);
+    }
+
+    private static readonly string[] ExportParts =
+        ["ExportSessionsPart", "ExportPasswordsCheck", "ExportSettingsPart", "ExportKeysPart", "ExportCommandsPart", "ExportLayoutsPart"];
 
     [TestMethod]
     public async Task Import_from_putty()

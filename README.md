@@ -118,9 +118,11 @@ An `sftp`-style command line sits underneath.
 like every other, is yours to change on Settings → Keyboard). Folders,
 drag to reorder, a filter that matches name, host and user. Passwords live in
 Windows Credential Manager, never in a file. Import from `~/.ssh/config`,
-PuTTY or SecureCRT; export to share with a colleague, passwords encrypted if
-you want them along. **New key…** makes an ed25519 key, and **Install Public
-Key…** puts it on the server you're logged in to.
+PuTTY or SecureCRT; export sessions to share with a colleague, or your whole
+profile — settings, keys, commands and layouts too — to move to another PC;
+tick what goes in; every export is encrypted under a passphrase. **New key…**
+makes an ed25519 key, and **Install Public Key…** puts it on the server you're
+logged in to.
 
 </td>
 </tr>

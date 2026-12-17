@@ -881,18 +881,40 @@ Catalogue: `11-export.png`.
 │ │ ☑  name    folder  host        port  user  auth  notes      │ │
 │ │ ☑  nas     home    nas.lan     22    bmr   password  …      │ │
 │ └─────────────────────────────────────────────────────────────┘ │
-│ passwords  [ ] include saved passwords                          │
+│ include    [x] everything [x] sessions [x] passwords [x] settings … │
 │ passphrase [••••••••]  again [••••••••]                         │
-│ the file has no passwords: password sessions ask for theirs …   │
+│ the file is encrypted with the passphrase · tell it to whoever … │
+│ never in a profile: known_hosts, rdp_known_hosts, key files, …  │
 ╰─────────────────────────────────────────────────────────────────╯
-message                                 [Cancel] [Export 2 sessions…]
+message                                 [Cancel] [Export Profile…]
 ```
 
 - The same sheet frame, one section card (`export`) and framed table.
-- The `passwords` row is a `FormRow`: the `passwords` label, the `FormCheck`
-  `include saved passwords` at the value edge. Ticking it reveals the
-  `passphrase` row (two choice password boxes, the inline `again` 12 after).
-- `ExportNote` is a `FieldNote` at the value edge, the card's last line; the
+- `ExportPartsRow` is a `FormRow` with the `include` label and a
+  `WrapPanel` of `FormCheck`s: `everything`, `sessions`, `passwords`,
+  `settings`, `keys`, `commands`, `layouts`. `everything` starts ticked,
+  ticks every available part and greys every box; unticking it frees the
+  available parts and keeps their ticks; ticking a part by hand never ticks
+  `everything`. A part is unavailable (unticked and greyed) when: `sessions`
+  or `passwords` has no saved session, `passwords` has `sessions` unticked,
+  `settings`/`keys`/`commands` when `AppSettings.LoadNotice` is not null, or
+  `layouts` when `SavedLayouts.TryRead()` is null. `sessions` unticked or
+  unavailable disables the table.
+- The `passphrase` row is always shown: two choice password boxes with the
+  inline `again` 12 after the first. Every export requires 8 or more
+  characters typed twice; the action stays off until the rule holds.
+- `ExportNote` is a `FieldNote` at the value edge: the file-is-encrypted line
+  always, then `no saved passwords in it …` while `sessions` is ticked and
+  `passwords` is not, and the settings/layouts left-out notes when those files
+  could not be read.
+- `ExportLeftOutNote` is a `FieldNote` at the value edge, shown while a profile
+  part (`settings`, `keys`, `commands` or `layouts`) is ticked: `never in a
+  profile: known_hosts, rdp_known_hosts, key files, agent keys, localProgram,
+  editor, viewer, wakeProgram, logFolder, the save offer's never list, window,
+  tabs, recent lists and update downloads`.
+- The action reads `Export Profile…` while a profile part is ticked, else
+  `Export N sessions…` / `Export 1 session…`; the Save dialog names a profile
+  `shh-profile-YYYY-MM-DD.json`, else `shh-sessions-YYYY-MM-DD.json`. The
   message and the two buttons are under the card.
 
 ### 7.9 The status line
