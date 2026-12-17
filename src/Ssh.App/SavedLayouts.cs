@@ -1,4 +1,5 @@
 using System.IO;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -9,6 +10,9 @@ namespace Ssh.App;
 /// restore reads, as <c>layouts.json</c> keeps it.
 /// </summary>
 public sealed record SavedLayout(string Name, LastTabsFile Tabs);
+
+/// <summary>What a profile import adds, replaces and skips, and whether the file would be too large.</summary>
+public sealed record LayoutImportPlan(IReadOnlyList<string> Added, IReadOnlyList<string> Replaced, IReadOnlyList<string> Skipped, bool TooLarge);
 
 /// <summary>
 /// The named layouts, in <c>layouts.json</c> beside settings.json (design
@@ -168,6 +172,118 @@ public sealed class SavedLayouts
 
     private static bool Same(string one, string other) => string.Equals(one.Trim(), other.Trim(), StringComparison.OrdinalIgnoreCase);
 
+    internal static string ToText(IReadOnlyList<SavedLayout> layouts)
+    {
+        ArgumentNullException.ThrowIfNull(layouts);
+        var file = new LayoutFile
+        {
+            Layouts =
+            [
+                .. layouts.Select(layout => new LayoutEntry
+                {
+                    Name = layout.Name,
+                    Tabs = LastTabs.ToEntries(layout.Tabs.Tabs),
+                    Layout = layout.Tabs.Layout,
+                    Keyboard = layout.Tabs.Keyboard,
+                }),
+            ],
+        };
+        return JsonSerializer.Serialize(file, Options);
+    }
+
+    internal static List<SavedLayout>? Parse(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        try
+        {
+            if (JsonSerializer.Deserialize<LayoutFile>(text, Options) is not { } file)
+            {
+                return [];
+            }
+
+            List<SavedLayout> layouts = [];
+            foreach (LayoutEntry? entry in file.Layouts ?? [])
+            {
+                string name = entry?.Name?.Trim() ?? string.Empty;
+                if (entry is null || name.Length == 0)
+                {
+                    continue;
+                }
+
+                layouts.Add(new SavedLayout(name, LastTabs.FromEntries(entry.Tabs, entry.Layout, entry.Keyboard)));
+            }
+
+            return layouts;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return null;
+        }
+    }
+
+    internal IReadOnlyList<SavedLayout>? TryRead() => ReadOrNull();
+
+    public LayoutImportPlan PlanImport(IReadOnlyList<SavedLayout> incoming)
+    {
+        ArgumentNullException.ThrowIfNull(incoming);
+        return Plan(incoming, ReadOrNull() ?? [], out _);
+    }
+
+    public LayoutImportPlan Import(IReadOnlyList<SavedLayout> incoming)
+    {
+        ArgumentNullException.ThrowIfNull(incoming);
+        List<SavedLayout>? existing = ReadOrNull();
+        bool unreadable = existing is null;
+        LayoutImportPlan plan = Plan(incoming, existing ?? [], out List<SavedLayout> merged);
+        if (plan.TooLarge)
+        {
+            throw new InvalidOperationException("the layouts would be larger than layouts.json can be");
+        }
+
+        if (unreadable)
+        {
+            _ = KeepBadFileAside();
+        }
+
+        Write(merged);
+        return plan;
+    }
+
+    private static LayoutImportPlan Plan(IReadOnlyList<SavedLayout> incoming, List<SavedLayout> existing, out List<SavedLayout> merged)
+    {
+        List<SavedLayout> layouts = [.. existing];
+        List<string> added = [];
+        List<string> replaced = [];
+        List<string> skipped = [];
+        foreach (SavedLayout layout in incoming)
+        {
+            SavedLayout candidate = layout with { Name = layout.Name.Trim() };
+            string name = candidate.Name;
+            int found = layouts.FindIndex(saved => Same(saved.Name, name));
+            if (found >= 0)
+            {
+                if (!string.Equals(ToText([candidate]), ToText([layouts[found]]), StringComparison.Ordinal))
+                {
+                    layouts[found] = candidate;
+                    replaced.Add(name);
+                }
+            }
+            else if (layouts.Count < MaxLayouts)
+            {
+                layouts.Add(candidate);
+                added.Add(name);
+            }
+            else
+            {
+                skipped.Add(name);
+            }
+        }
+
+        bool tooLarge = Encoding.UTF8.GetByteCount(ToText(layouts)) > MaxBytes;
+        merged = layouts;
+        return new LayoutImportPlan(added, replaced, skipped, tooLarge);
+    }
+
     /// <summary>The layouts, in name order; null when the file is too big or does not parse.</summary>
     private List<SavedLayout>? ReadOrNull()
     {
@@ -183,21 +299,10 @@ public sealed class SavedLayouts
                 return null;
             }
 
-            if (JsonSerializer.Deserialize<LayoutFile>(File.ReadAllText(_path), Options) is not { } file)
+            List<SavedLayout>? layouts = Parse(File.ReadAllText(_path));
+            if (layouts is null)
             {
-                return [];
-            }
-
-            List<SavedLayout> layouts = [];
-            foreach (LayoutEntry? entry in file.Layouts ?? [])
-            {
-                string name = entry?.Name?.Trim() ?? string.Empty;
-                if (entry is null || name.Length == 0)
-                {
-                    continue;
-                }
-
-                layouts.Add(new SavedLayout(name, LastTabs.FromEntries(entry.Tabs, entry.Layout, entry.Keyboard)));
+                return null;
             }
 
             layouts.Sort((one, other) => StringComparer.OrdinalIgnoreCase.Compare(one.Name, other.Name));
@@ -234,20 +339,7 @@ public sealed class SavedLayouts
     /// </summary>
     private void Write(List<SavedLayout> layouts)
     {
-        var file = new LayoutFile
-        {
-            Layouts =
-            [
-                .. layouts.Select(layout => new LayoutEntry
-                {
-                    Name = layout.Name,
-                    Tabs = LastTabs.ToEntries(layout.Tabs.Tabs),
-                    Layout = layout.Tabs.Layout,
-                    Keyboard = layout.Tabs.Keyboard,
-                }),
-            ],
-        };
-        SafeFile.WriteAllText(_path, JsonSerializer.Serialize(file, Options));
+        SafeFile.WriteAllText(_path, ToText(layouts));
     }
 
     private sealed class LayoutFile

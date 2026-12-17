@@ -17,7 +17,7 @@ type while they run.
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
 .\build.ps1 -Acceptance               # build, publish, then the 53 release acceptance tests
-.\build.ps1 -Acceptance -Full         # all 252, as the nightly's gate runs them
+.\build.ps1 -Acceptance -Full         # all 254, as the nightly's gate runs them
 
 # Against the fixture container:
 $env:SSH_FIXTURE_REMOTE = 'root@<container>'
@@ -32,8 +32,8 @@ that still never starts (a locked desktop, where posted mouse input does not
 reach the app) is skipped (Inconclusive, with the reason). Once a drag starts,
 it is checked in full. The drags are on the "By hand" list either way.
 
-The whole suite is 1,212 tests (943 unit and live, 252 acceptance, 17 Windows
-RDP); `-Full` runs the 252 acceptance ones.
+The whole suite is 1,241 tests (970 unit and live, 254 acceptance, 17 Windows
+RDP); `-Full` runs the 254 acceptance ones.
 
 Without `SSH_ACCEPTANCE=1` they are skipped, so a plain `dotnet test` never
 opens a window. Each test gets its own `known_hosts`, `sessions.json`,
@@ -43,7 +43,7 @@ clipboard is snapshotted and put back in full around the copy and paste tests.
 Two tests stop and restart the fixture (`down.sh` / `up.sh`). The label in
 the code says which tests a release runs: `[TestCategory("Release")]` marks
 the release set (53), and every other acceptance test is nightly-only (the
-nightly runs all 252). The release set is listed by
+nightly runs all 254). The release set is listed by
 `dotnet test tests\Ssh.Tests\Ssh.Tests.csproj --list-tests --filter "TestCategory=Acceptance&TestCategory=Release"`,
 and everything else by the same command with `TestCategory!=Release`.
 A new test is nightly-only unless the plan says otherwise; see
@@ -398,11 +398,13 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | `~/.ssh/config` is parsed like OpenSSH (agrees with `ssh -G`); `Match exec` never runs | `SshConfigTests` |
 | The import preview: notes, refusals, duplicates, one write, the config untouched | `Import_from_ssh_config` |
 | An import clash: same connection is `already saved` (also as its `name (2)` copy), another is renamed `name (2)`, jump hosts follow; a jump host outside the import is noted, an RDP one refused | `SessionImportTests`, `SessionImportTests.A_jump_host_outside_the_import_is_noted`, `Import_from_ssh_config` |
-| The export file: every field round-trips (protocol and RDP settings too); version 1 files are read; passwords only encrypted, under a passphrase; an RDP password travels under its `rdp:` target; a wrong passphrase, tampering or another format is refused | `SessionExchangeTests`, `Export_and_import_a_file_with_its_passwords` |
+| Import a profile: a sealed file asks for its passphrase first and a wrong one writes nothing; the parts listed with ticks, a part the file lacks unticked and greyed; only ticked parts change (sessions, commands and layouts each left out once); this PC's programs stay; a saved password and a folder colour here win; the running app takes the settings; the result is a message, closed with OK | `Import_a_whole_profile` |
+| Export a profile: everything starts ticked and greyed, sessions off takes the passwords and the table, everything ticks them again; every export needs the passphrase and nothing of it is in the clear; a subset holds only its parts; this PC's programs stay here; the result is a message with the file's name, its parts and OK | `Export_a_whole_profile` |
+| The export file: every export is sealed under a passphrase (version 3) and nothing of it reads without it; every field and part round-trips; a subset holds only its parts; left-out settings never travel; version 1 and 2 files (plain or with passwords) still read; a wrong passphrase, tampering, a newer version, parts that do not match or over-size parts are refused | `SessionExchangeTests`, `AppSettingsTests`, `Export_and_import_a_file_with_its_passwords` |
 | An encrypted key the agent holds signs through the agent, without its passphrase, as ssh(1); only that key, and no agent costs no wait | `AgentKeyMatchTests`, `An_encrypted_key_in_the_agent_connects_without_its_passphrase` |
 | PuTTY sessions: every setting mapped, defaults, `user@host`, other protocols refused, notes, escaped names and lists, the registry read | `PuttyImportTests`, `Import_from_putty` |
 | SecureCRT sessions: every setting, folders, the global key, `.pub` and `${…}` paths, a missing key's fallback, auth order, session firewall as jump host, RDP sessions with their settings/port/notes, refusals and notes | `SecureCrtImportTests`, `Import_from_securecrt` |
-| Export and import through the dialogs: jump note, passphrase rules, a wrong passphrase writes nothing, passwords land in Credential Manager, a second import is all `already saved`; the import `passwords` label sits in the label column; a Save As or Browse dialog opened from a sheet is above it | `Export_and_import_a_file_with_its_passwords` |
+| Export and import through the dialogs: jump note, passphrase rules (always asked), a wrong passphrase writes nothing, passwords land in Credential Manager, a second import is all `already saved`; version 1/2 files, with passwords or plain, still import; the import passwords label sits in the label column; a Save As or Browse dialog opened from a sheet is above it | `Export_and_import_a_file_with_its_passwords` |
 | The import's 2,000 limit (the method keeps its old name) | `Import_limit_refuses_over_100` |
 | `settings.json` round-trips; a bad value is its default and the rest of the file is kept, a file that is not JSON means the defaults, and either way `LoadNotice` names what was not read and the file is copied to `settings.json.bad`; font, size and keepalive limits; only monospace families; the tab title, tab font and width default, round-trip as words, and an unknown one means the defaults; `keys` round-trips and a clashing `keys` loads the rest of the file with the default keys; `localProgram` defaults to empty, round-trips, and refuses control characters | `AppSettingsTests` |
 | Every command's default key (43 commands, unique names; the eight tab-menu commands have none); `keys` read with unknown names and unreadable keys dropped and a clash dropping every change; each rule's message (never, typing, a clash, another place's, a swap allowed, go to tab's modifiers, Backspace alone never); `Plus` and `Backspace` written and read; `none` read in any case and written, allowed for every command and clashing with nothing, never matching (Shift+Tab is no longer everywhere, a digit never goes to a tab) and shown as nothing | `KeyMapTests` |

@@ -31,13 +31,6 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
   every start. Worth another look when the WPF bug is fixed and the plain
   in-memory single file works.
 
-- **Export the whole profile, not just sessions** (15 December code read,
-  kept 2026-12-17). `Export…` writes only sessions and their passwords.
-  A full export would add the settings, layouts and key bindings under the
-  same passphrase, say what it leaves out (`known_hosts`, private keys, local
-  paths, `localProgram`, `editor`, `logFolder`, update state), and on import
-  show what will be overwritten. The sessions-only export stays as it is.
-
 - **From SecureCRT's menus** (`docs/ideas/securecrt-menus/`, gone through
   2026-12-14), in this order:
   1. **Make a key and put it on the server** (its Create Public Key and

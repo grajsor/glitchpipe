@@ -826,6 +826,9 @@ Catalogue: `10-import.png`.
 │ │ ☑  nas     home    nas.lan     22    bmr   key        …     │ │
 │ └─────────────────────────────────────────────────────────────┘ │
 │ notes at the value edge                                         │
+│ passphrase [••••••••]  [Decrypt]                                │
+│ include    [x] everything [x] sessions [x] passwords [x] settings … │
+│ settings: terminalFontSize, colorScheme change · keys change · … │
 │ passwords  [x] import saved passwords  passphrase [••••••••]    │
 │ folder     [ home ]                                             │
 ╰─────────────────────────────────────────────────────────────────╯
@@ -843,12 +846,30 @@ message                                   [Cancel] [Import 3 sessions]
   user/auth/key and a flexible notes column (`Warn` for what is left behind,
   `Bad` for refusals).
 - `ImportGlobalNotes` is a `FieldNote` at the value edge.
+- `ImportDecryptRow` is a `FormRow` shown only for a sealed version 3 file,
+  until it is decrypted: the `passphrase` label, the choice `ImportFilePassphraseField`
+  (`File passphrase`) and the `Decrypt` button 8 after it; Enter in the field
+  decrypts. A wrong passphrase says `wrong passphrase (or the file is damaged) ·
+  nothing was imported` and selects the field again.
+- `ImportPartsRow` is the export sheet's include row for a decrypted version 3
+  file: `FormRow` with the `include` label and a `WrapPanel` of `FormCheck`s —
+  `everything`, `sessions`, `passwords`, `settings`, `keys`, `commands`,
+  `layouts`. `everything` starts ticked, ticks every held part and greys every
+  box; unticking it keeps the ticks and frees the held parts; a part the file
+  does not hold is unticked and greyed whatever `everything` says; `passwords`
+  is unavailable while `sessions` is unticked.
+- `ImportProfileNotes` is a `FieldNote` at the value edge, shown while the
+  file holds a profile part: one joined line per ticked part (`settings: …`,
+  `keys …`, `commands …`, `layouts: adds … · replaces …`).
 - The `passwords` row is a `FormRow` with the `passwords` label, the
   `FormCheck` at the value edge, then the inline `passphrase` label and the
-  choice password box. It shows only for an export file that has passwords.
+  choice password box. It shows only for a version 1 or 2 export file that has
+  passwords; version 3 files use `ImportDecryptRow` and `ImportPartsRow`.
 - `folder` is the card's last `FormRow`: the choice field at the value edge.
+  It is disabled while the sessions part is unticked.
 - Under the card, 8 px down: the message, then `Cancel` and
-  `Import N sessions` at the right.
+  `Import N sessions` (or `Import Profile` while a profile part is ticked) at
+  the right.
 
 ### 7.8 Export
 
@@ -860,18 +881,40 @@ Catalogue: `11-export.png`.
 │ │ ☑  name    folder  host        port  user  auth  notes      │ │
 │ │ ☑  nas     home    nas.lan     22    bmr   password  …      │ │
 │ └─────────────────────────────────────────────────────────────┘ │
-│ passwords  [ ] include saved passwords                          │
+│ include    [x] everything [x] sessions [x] passwords [x] settings … │
 │ passphrase [••••••••]  again [••••••••]                         │
-│ the file has no passwords: password sessions ask for theirs …   │
+│ the file is encrypted with the passphrase · tell it to whoever … │
+│ never in a profile: known_hosts, rdp_known_hosts, key files, …  │
 ╰─────────────────────────────────────────────────────────────────╯
-message                                 [Cancel] [Export 2 sessions…]
+message                                 [Cancel] [Export Profile…]
 ```
 
 - The same sheet frame, one section card (`export`) and framed table.
-- The `passwords` row is a `FormRow`: the `passwords` label, the `FormCheck`
-  `include saved passwords` at the value edge. Ticking it reveals the
-  `passphrase` row (two choice password boxes, the inline `again` 12 after).
-- `ExportNote` is a `FieldNote` at the value edge, the card's last line; the
+- `ExportPartsRow` is a `FormRow` with the `include` label and a
+  `WrapPanel` of `FormCheck`s: `everything`, `sessions`, `passwords`,
+  `settings`, `keys`, `commands`, `layouts`. `everything` starts ticked,
+  ticks every available part and greys every box; unticking it frees the
+  available parts and keeps their ticks; ticking a part by hand never ticks
+  `everything`. A part is unavailable (unticked and greyed) when: `sessions`
+  or `passwords` has no saved session, `passwords` has `sessions` unticked,
+  `settings`/`keys`/`commands` when `AppSettings.LoadNotice` is not null, or
+  `layouts` when `SavedLayouts.TryRead()` is null. `sessions` unticked or
+  unavailable disables the table.
+- The `passphrase` row is always shown: two choice password boxes with the
+  inline `again` 12 after the first. Every export requires 8 or more
+  characters typed twice; the action stays off until the rule holds.
+- `ExportNote` is a `FieldNote` at the value edge: the file-is-encrypted line
+  always, then `no saved passwords in it …` while `sessions` is ticked and
+  `passwords` is not, and the settings/layouts left-out notes when those files
+  could not be read.
+- `ExportLeftOutNote` is a `FieldNote` at the value edge, shown while a profile
+  part (`settings`, `keys`, `commands` or `layouts`) is ticked: `never in a
+  profile: known_hosts, rdp_known_hosts, key files, agent keys, localProgram,
+  editor, viewer, wakeProgram, logFolder, the save offer's never list, window,
+  tabs, recent lists and update downloads`.
+- The action reads `Export Profile…` while a profile part is ticked, else
+  `Export N sessions…` / `Export 1 session…`; the Save dialog names a profile
+  `shh-profile-YYYY-MM-DD.json`, else `shh-sessions-YYYY-MM-DD.json`. The
   message and the two buttons are under the card.
 
 ### 7.9 The status line
@@ -921,7 +964,15 @@ Its other states share the row:
   value column when the session can keep one, and `Connect`/`Cancel` at the
   bottom right. It centres over the window; Cancel, Escape and × all end
   the tab the same way. Catalogue: `18-rdp-login.png`.
-- **RDP host-key page:** the same frame, title `rdp host key`, for a jump host
+- **Message:** the same frame, 480 wide, with the message page (DESIGNGUIDE.md
+  4): the information icon, a heading and one fact a line, buttons at the
+  bottom right. Import's result: title `import`, `imported N session(s)` and
+  what else changed, `OK`. Export's result: title `export`, `exported the
+  profile` (or `exported N session(s) with M saved password(s)`), the file's
+  name and its parts, `Open Folder` and `OK`. OK, Escape and × close it and
+  the drawer opens.
+- **RDP host-key page:** the same frame and the message page with no icon,
+  title `rdp host key`, for a jump host
   whose key is unknown: the SSH terminal's own words in `Fg` 12 px, wrapping
   at the form width (`The authenticity of host '[host]:port' can't be
   established.` and `ED25519 key fingerprint is SHA256:…`, or the

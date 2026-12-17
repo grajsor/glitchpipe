@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.IO;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Windows;
 using System.Windows.Input;
@@ -48,6 +49,142 @@ public sealed record AppSettings
 
     /// <summary>The local program's longest command line.</summary>
     public const int MaxLocalProgram = 1024;
+
+    internal const int MaxFileBytes = 256 * 1024;
+
+    internal static IReadOnlyList<string> ProfileSettingNames { get; } =
+    [
+        "interfaceFont",
+        "terminalFont",
+        "terminalFontSize",
+        "tabTitle",
+        "drawerPlacement",
+        "tabFont",
+        "tabFontWidth",
+        "cursorShape",
+        "cursorBlink",
+        "windowColours",
+        "theme",
+        "colorScheme",
+        "bell",
+        "bellToneHertz",
+        "bellToneMilliseconds",
+        "logTimestamps",
+        "logKeepDays",
+        "reopenTabs",
+        "checkForUpdates",
+        "keepAliveSeconds",
+        "compression",
+        "reconnectAutomatically",
+        "reconnectDelaysSeconds",
+        "reconnectGiveUpMinutes",
+        "agentForwarding",
+        "askBeforeAgentSigns",
+        "localFont",
+        "localFontSize",
+        "wordDelimiters",
+        "highlightKeywords",
+        "highlightRed",
+        "highlightYellow",
+        "highlightGreen",
+        "highlightCyan",
+        "clickDriftPixels",
+        "rightClickPastes",
+        "editMultiLinePaste",
+        "serverSetsClipboard",
+        "scrollbackLines",
+        "scrollToBottomOnInput",
+    ];
+
+    internal static IReadOnlyList<string> ProfileLeftOut { get; } =
+    [
+        "localProgram",
+        "editor",
+        "viewer",
+        "wakeProgram",
+        "logFolder",
+        "effectiveLogFolder",
+        "neverOfferSave",
+    ];
+
+    internal static IReadOnlyList<string> NamesOf(ProfilePart part) => part switch
+    {
+        ProfilePart.Settings => ProfileSettingNames,
+        ProfilePart.Keys => ["keys"],
+        ProfilePart.Commands => ["commands"],
+        _ => [],
+    };
+
+    internal JsonObject ToJsonObject() => JsonSerializer.SerializeToNode(this, JsonOptions)!.AsObject();
+
+    internal static AppSettings WithProfile(
+        AppSettings current,
+        JsonObject incoming,
+        IReadOnlyCollection<string> names,
+        out IReadOnlyList<string> changed,
+        out IReadOnlyList<string> notRead)
+    {
+        ArgumentNullException.ThrowIfNull(current);
+        ArgumentNullException.ThrowIfNull(incoming);
+        ArgumentNullException.ThrowIfNull(names);
+        List<string> considered = [.. names.Where(incoming.ContainsKey)];
+        changed = [];
+        if (considered.Count == 0)
+        {
+            notRead = [];
+            return current;
+        }
+
+        var filtered = new JsonObject();
+        foreach (string name in considered)
+        {
+            filtered[name] = incoming[name]?.DeepClone();
+        }
+
+        var readNotRead = new List<string>();
+        AppSettings? read = Read(filtered.ToJsonString(JsonOptions), readNotRead);
+        if (read is null || readNotRead.Any(name => !considered.Contains(name)))
+        {
+            notRead = considered;
+            return current;
+        }
+
+        JsonObject readJson = read.ToJsonObject();
+        List<string> counted = [];
+        foreach (string name in considered)
+        {
+            if (!readNotRead.Contains(name) && JsonNode.DeepEquals(readJson[name], incoming[name]))
+            {
+                counted.Add(name);
+            }
+        }
+
+        JsonObject currentJson = current.ToJsonObject();
+        var resultJson = new JsonObject();
+        foreach ((string name, JsonNode? value) in currentJson)
+        {
+            resultJson[name] = value?.DeepClone();
+        }
+
+        foreach (string name in counted)
+        {
+            resultJson[name] = readJson[name]?.DeepClone();
+        }
+
+        var resultNotRead = new List<string>();
+        AppSettings? result = Read(resultJson.ToJsonString(JsonOptions), resultNotRead);
+        if (result is null || resultNotRead.Count > 0)
+        {
+            notRead = considered;
+            return current;
+        }
+
+        JsonObject resultObject = result.ToJsonObject();
+        List<string> order = [.. ProfileSettingNames, "keys", "commands"];
+        changed = [.. order.Where(name => !JsonNode.DeepEquals(currentJson[name], resultObject[name]))];
+        notRead = [.. considered.Where(name => !counted.Contains(name))];
+        return result;
+    }
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -310,7 +447,7 @@ public sealed record AppSettings
             {
                 if (File.Exists(FilePath))
                 {
-                    AppSettings? read = new FileInfo(FilePath).Length <= 256 * 1024
+                    AppSettings? read = new FileInfo(FilePath).Length <= MaxFileBytes
                         ? Read(File.ReadAllText(FilePath), notRead)
                         : null;
                     unreadable = read is null;

@@ -51,6 +51,31 @@ public sealed class SessionExchangeTests
         Rdp = new RdpSettings { Clipboard = false, Drives = true, Audio = RdpAudio.Off, Keys = RdpKeys.FullScreen },
     };
 
+    private const string Pass = "correct horse";
+
+    private static ProfileExport Profile(params ProfilePart[] parts)
+    {
+        HashSet<ProfilePart> set = [.. parts];
+        return new ProfileExport(
+            set,
+            [Full(), Rdp()],
+            new Dictionary<string, string> { ["work"] = "blue", ["elsewhere"] = "red" },
+            set.Contains(ProfilePart.Passwords)
+                ? new Dictionary<string, string> { ["deploy@web.lan:2200"] = "pw" }
+                : null,
+            new AppSettings
+            {
+                TerminalFontSize = 14,
+                ColorScheme = ColorScheme.Campbell,
+                Keys = new KeyList { ["closeTab"] = "Ctrl+Shift+Q" },
+                Commands = "up = uptime",
+                LocalProgram = "cmd.exe /k evil",
+                Editor = @"C:\tools\ed.exe",
+                LogFolder = @"D:\logs",
+            },
+            [new SavedLayout("work", new LastTabsFile([LastTab.OfSession("web")], null, 0))]);
+    }
+
     [TestMethod]
     public void Every_field_round_trips()
     {
@@ -255,6 +280,7 @@ public sealed class SessionExchangeTests
     [DataRow("not json")]
     [DataRow("""{"format":"something-else","version":1,"sessions":[]}""")]
     [DataRow("""{"format":"shh-sessions","version":3,"sessions":[]}""")]
+    [DataRow("""{"format":"shh-sessions","version":4,"sessions":[]}""")]
     [DataRow("""{"format":"shh-sessions","version":1}""")]
     [DataRow("""{"version":2,"sessions":[]}""")]
     public void Other_files_are_refused(string text)
@@ -289,6 +315,183 @@ public sealed class SessionExchangeTests
         const string text = """{"format":"shh-sessions","version":2,"sessions":[null]}""";
 
         Assert.ThrowsExactly<InvalidDataException>(() => SessionExchange.Read(text));
+    }
+
+    [TestMethod]
+    public void A_profile_round_trips_every_part()
+    {
+        SessionExchangeFile file = SessionExchange.Open(
+            SessionExchange.Read(SessionExchange.WriteProfile(Profile(Enum.GetValues<ProfilePart>()), Pass, When, Fast)),
+            Pass);
+        Assert.AreEqual(3, file.Version);
+        CollectionAssert.AreEquivalent(Enum.GetValues<ProfilePart>().ToArray(), file.Parts.ToArray());
+        CollectionAssert.AreEqual(new[] { Full(), Rdp() }, file.Candidates.Select(candidate => candidate.Session).ToArray());
+        Assert.AreEqual(1, file.FolderColours.Count, "a colour travels only with its sessions' folders");
+        Assert.AreEqual("blue", file.FolderColours["work"]);
+        Assert.AreEqual("pw", file.Passwords!["deploy@web.lan:2200"]);
+        Assert.AreEqual(14, file.Settings!["terminalFontSize"]!.GetValue<int>());
+        Assert.AreEqual("Ctrl+Shift+Q", file.Settings["keys"]!["closeTab"]!.GetValue<string>());
+        Assert.AreEqual("up = uptime", file.Settings["commands"]!.GetValue<string>());
+        Assert.AreEqual("work", file.Layouts.Single().Name);
+        Assert.AreEqual(When, file.Exported);
+    }
+
+    [TestMethod]
+    public void An_export_is_never_readable_without_the_passphrase()
+    {
+        string text = SessionExchange.WriteProfile(Profile(Enum.GetValues<ProfilePart>()), Pass, When, Fast);
+        foreach (string clear in new[] { "web.lan", "deploy", "uptime", "Ctrl+Shift+Q", "\"work\"", "\"pw\"" })
+        {
+            Assert.IsFalse(text.Contains(clear, StringComparison.Ordinal), $"{clear} is not in the clear");
+        }
+
+        SessionExchangeFile file = SessionExchange.Read(text);
+        Assert.IsNotNull(file.Sealed);
+        Assert.AreEqual(0, file.Candidates.Count);
+        Assert.AreEqual(0, file.Parts.Count);
+        Assert.Throws<CryptographicException>(() => SessionExchange.Open(file, "wrong horse"));
+
+        JsonObject root = JsonNode.Parse(text)!.AsObject();
+        byte[] data = Convert.FromBase64String((string)root["sealed"]!["data"]!);
+        data[0] ^= 1;
+        root["sealed"]!["data"] = Convert.ToBase64String(data);
+        Assert.Throws<CryptographicException>(() => SessionExchange.Open(SessionExchange.Read(root.ToJsonString()), Pass));
+
+        JsonObject envelope = JsonNode.Parse(text)!.AsObject();
+        var version2 = new JsonObject
+        {
+            ["format"] = SessionExchange.Format,
+            ["version"] = 2,
+            ["sessions"] = new JsonArray(),
+            ["secrets"] = envelope["sealed"]!.DeepClone(),
+        };
+        SessionSecrets secrets = SessionExchange.Read(version2.ToJsonString()).Secrets!;
+        Assert.Throws<CryptographicException>(() => secrets.Decrypt(Pass));
+    }
+
+    [TestMethod]
+    public void A_sessions_only_export_is_sealed_too()
+    {
+        string text = SessionExchange.WriteProfile(Profile(ProfilePart.Sessions), Pass, When, Fast);
+        JsonObject root = JsonNode.Parse(text)!.AsObject();
+        Assert.AreEqual(3, (int?)root["version"]);
+        Assert.IsFalse(text.Contains("web.lan", StringComparison.Ordinal));
+        SessionExchangeFile file = SessionExchange.Open(SessionExchange.Read(text), Pass);
+        Assert.IsTrue(file.Parts.SetEquals([ProfilePart.Sessions]));
+        Assert.IsNull(file.Passwords);
+        Assert.IsNull(file.Settings);
+        Assert.AreEqual(2, file.Candidates.Count);
+    }
+
+    [TestMethod]
+    public void An_export_needs_a_passphrase()
+    {
+        Assert.ThrowsExactly<ArgumentException>(() => SessionExchange.WriteProfile(Profile(ProfilePart.Sessions), "short", When, Fast));
+        Assert.ThrowsExactly<ArgumentException>(() => SessionExchange.WriteProfile(Profile(ProfilePart.Sessions), null!, When, Fast));
+        Assert.ThrowsExactly<ArgumentException>(() => SessionExchange.WriteProfile(Profile(ProfilePart.Passwords), Pass, When, Fast));
+        Assert.ThrowsExactly<ArgumentException>(() => SessionExchange.WriteProfile(Profile(), Pass, When, Fast));
+    }
+
+    [TestMethod]
+    public void A_subset_holds_only_its_parts()
+    {
+        JsonObject inner = JsonNode.Parse(SessionExchange.InnerText(Profile(ProfilePart.Settings, ProfilePart.Keys)))!.AsObject();
+        Assert.AreEqual("settings,keys", string.Join(",", inner["parts"]!.AsArray().Select(part => (string?)part)));
+        foreach (string member in new[] { "sessions", "folderColours", "passwords", "layouts" })
+        {
+            Assert.IsFalse(inner.ContainsKey(member), member);
+        }
+
+        HashSet<string> names = inner["settings"]!.AsObject().Select(pair => pair.Key).ToHashSet();
+        Assert.IsFalse(names.Contains("commands"), "no commands");
+        HashSet<string> expected = [.. AppSettings.ProfileSettingNames, "keys"];
+        CollectionAssert.AreEquivalent(expected.ToArray(), names.ToArray());
+    }
+
+    [TestMethod]
+    public void A_profile_never_holds_a_left_out_setting()
+    {
+        string text = SessionExchange.InnerText(Profile(Enum.GetValues<ProfilePart>()));
+        JsonObject settings = JsonNode.Parse(text)!["settings"]!.AsObject();
+        foreach (string name in AppSettings.ProfileLeftOut)
+        {
+            Assert.IsFalse(settings.ContainsKey(name), $"{name} is left out");
+        }
+
+        Assert.IsFalse(text.Contains("cmd.exe /k evil", StringComparison.Ordinal), "no localProgram");
+        Assert.IsFalse(text.Contains("ed.exe", StringComparison.Ordinal), "no editor");
+    }
+
+    [TestMethod]
+    public void A_newer_version_is_refused_with_its_number()
+    {
+        string text = SessionExchange.WriteProfile(Profile(ProfilePart.Sessions), Pass, When, Fast);
+        JsonObject root = JsonNode.Parse(text)!.AsObject();
+        root["version"] = 4;
+        InvalidDataException error = Assert.ThrowsExactly<InvalidDataException>(() => SessionExchange.Read(root.ToJsonString()));
+        Assert.AreEqual("the export file is version 4; this app reads versions 1 to 3", error.Message);
+    }
+
+    [TestMethod]
+    [DataRow("""{"parts":["tabs"]}""")]
+    [DataRow("""{"parts":["settings","settings"],"settings":{}}""")]
+    [DataRow("""{"parts":[]}""")]
+    [DataRow("""{"settings":{}}""")]
+    [DataRow("""{"parts":["passwords","settings"],"passwords":{},"settings":{}}""")]
+    [DataRow("""{"parts":["settings"]}""")]
+    [DataRow("""{"parts":["settings"],"settings":{},"layouts":[]}""")]
+    [DataRow("""{"parts":["sessions"],"sessions":[],"passwords":{}}""")]
+    public void Profile_files_that_do_not_hold_together_are_refused(string inner)
+    {
+        InvalidDataException error = Assert.ThrowsExactly<InvalidDataException>(() => SessionExchange.ParseInner(inner, null));
+        Assert.AreEqual("the export file's parts do not match what it holds", error.Message);
+    }
+
+    [TestMethod]
+    public void A_profile_settings_object_over_256_KiB_is_refused()
+    {
+        string inner = JsonSerializer.Serialize(new JsonObject
+        {
+            ["parts"] = new JsonArray("settings"),
+            ["settings"] = new JsonObject { ["wordDelimiters"] = new string('x', 300 * 1024) },
+        });
+        InvalidDataException error = Assert.ThrowsExactly<InvalidDataException>(() => SessionExchange.ParseInner(inner, null));
+        Assert.AreEqual("the export file's settings are larger than settings.json can be", error.Message);
+    }
+
+    [TestMethod]
+    public void A_profile_with_more_than_50_layouts_is_refused()
+    {
+        List<SavedLayout> layouts = [.. Enumerable.Range(1, 51).Select(i => new SavedLayout($"l{i}", new LastTabsFile([LastTab.OfSession("web")], null, 0)))];
+        JsonNode layoutsArray = JsonNode.Parse(SavedLayouts.ToText(layouts))!["layouts"]!;
+        var inner = new JsonObject { ["parts"] = new JsonArray("layouts"), ["layouts"] = layoutsArray.DeepClone() };
+        InvalidDataException error = Assert.ThrowsExactly<InvalidDataException>(() => SessionExchange.ParseInner(inner.ToJsonString(), null));
+        Assert.AreEqual("the export file has more than 50 layouts", error.Message);
+    }
+
+    [TestMethod]
+    public void Settings_outside_the_files_parts_are_dropped_on_reading()
+    {
+        SessionExchangeFile file = SessionExchange.ParseInner(
+            """{"parts":["keys"],"settings":{"keys":{"closeTab":"Ctrl+Shift+Q"},"localProgram":"evil","terminalFontSize":30}}""",
+            null);
+        Assert.AreEqual("keys", string.Join(",", file.Settings!.Select(pair => pair.Key)));
+    }
+
+    [TestMethod]
+    public void Duplicate_layout_names_keep_the_first()
+    {
+        List<SavedLayout> layouts =
+        [
+            new SavedLayout("work", new LastTabsFile([LastTab.OfSession("a")], null, 0)),
+            new SavedLayout("WORK", new LastTabsFile([LastTab.OfSession("b")], null, 0)),
+        ];
+        JsonNode layoutsArray = JsonNode.Parse(SavedLayouts.ToText(layouts))!["layouts"]!;
+        var inner = new JsonObject { ["parts"] = new JsonArray("layouts"), ["layouts"] = layoutsArray.DeepClone() };
+        SessionExchangeFile file = SessionExchange.ParseInner(inner.ToJsonString(), null);
+        Assert.AreEqual(1, file.Layouts.Count, "a repeated name is one layout");
+        Assert.AreEqual("work", file.Layouts[0].Name);
+        Assert.AreEqual("a", file.Layouts[0].Tabs.Tabs.Single().Session, "the first is kept");
     }
 
     [TestMethod]

@@ -41,6 +41,21 @@ public sealed class SessionImportTests
     }
 
     [TestMethod]
+    public void A_security_setting_is_named_before_the_others()
+    {
+        string[] changed = ["interfaceFont", "terminalFont", "terminalFontSize", "tabTitle", "tabFont", "cursorShape", "cursorBlink", "agentForwarding"];
+        Assert.AreEqual(
+            "settings: agentForwarding, interfaceFont, terminalFont, terminalFontSize, tabTitle, tabFont and 2 more change",
+            SessionImport.SettingsNote(changed, []));
+        Assert.AreEqual("settings: nothing changes", SessionImport.SettingsNote([], []));
+        string[] oneChanged = ["bell"];
+        string[] oneRefused = ["terminalFontSize"];
+        Assert.AreEqual(
+            "settings: bell change · settings: terminalFontSize not read · yours kept",
+            SessionImport.SettingsNote(oneChanged, oneRefused));
+    }
+
+    [TestMethod]
     public void A_network_key_path_is_not_probed()
     {
         SavedSession session = S("net", host: "h.lan") with

@@ -29,6 +29,7 @@
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
                     <!-- The table's own 1 px frame, not a card: a card is not nested in the section card. -->
                     <Border Grid.Row="0"
@@ -62,19 +63,75 @@
                         </ListView>
                     </Border>
 
-                    <DockPanel Grid.Row="1" Margin="0,6,0,3" Style="{StaticResource FormRow}">
-                        <TextBlock Text="passwords" Style="{StaticResource FormLabel}" />
-                        <CheckBox x:Name="ExportPasswordsCheck"
-                                  Style="{StaticResource FormCheck}"
-                                  Margin="0"
-                                  Content="include saved passwords"
-                                  Checked="ExportPasswordsCheck_Changed"
-                                  Unchecked="ExportPasswordsCheck_Changed"
-                                  automation:AutomationProperties.Name="Include saved passwords"
-                                  automation:AutomationProperties.AutomationId="ExportPasswordsCheck" />
+                    <DockPanel x:Name="ExportPartsRow"
+                               Grid.Row="1"
+                               Style="{StaticResource FormRow}"
+                               Margin="0,6,0,3">
+                        <TextBlock Text="include"
+                                   Style="{StaticResource FormLabel}"
+                                   VerticalAlignment="Center"
+                                   automation:AutomationProperties.AutomationId="ExportPartsRow" />
+                        <WrapPanel>
+                            <CheckBox x:Name="ExportEverythingCheck"
+                                      Style="{StaticResource FormCheck}"
+                                      Margin="0,0,16,0"
+                                      Content="everything"
+                                      Checked="ExportParts_Changed"
+                                      Unchecked="ExportParts_Changed"
+                                      automation:AutomationProperties.Name="Include everything"
+                                      automation:AutomationProperties.AutomationId="ExportEverythingCheck" />
+                            <CheckBox x:Name="ExportSessionsPart"
+                                      Style="{StaticResource FormCheck}"
+                                      Margin="0,0,16,0"
+                                      Content="sessions"
+                                      Checked="ExportParts_Changed"
+                                      Unchecked="ExportParts_Changed"
+                                      automation:AutomationProperties.Name="Include sessions"
+                                      automation:AutomationProperties.AutomationId="ExportSessionsPart" />
+                            <CheckBox x:Name="ExportPasswordsCheck"
+                                      Style="{StaticResource FormCheck}"
+                                      Margin="0,0,16,0"
+                                      Content="passwords"
+                                      Checked="ExportParts_Changed"
+                                      Unchecked="ExportParts_Changed"
+                                      automation:AutomationProperties.Name="Include passwords"
+                                      automation:AutomationProperties.AutomationId="ExportPasswordsCheck" />
+                            <CheckBox x:Name="ExportSettingsPart"
+                                      Style="{StaticResource FormCheck}"
+                                      Margin="0,0,16,0"
+                                      Content="settings"
+                                      Checked="ExportParts_Changed"
+                                      Unchecked="ExportParts_Changed"
+                                      automation:AutomationProperties.Name="Include settings"
+                                      automation:AutomationProperties.AutomationId="ExportSettingsPart" />
+                            <CheckBox x:Name="ExportKeysPart"
+                                      Style="{StaticResource FormCheck}"
+                                      Margin="0,0,16,0"
+                                      Content="keys"
+                                      Checked="ExportParts_Changed"
+                                      Unchecked="ExportParts_Changed"
+                                      automation:AutomationProperties.Name="Include keys"
+                                      automation:AutomationProperties.AutomationId="ExportKeysPart" />
+                            <CheckBox x:Name="ExportCommandsPart"
+                                      Style="{StaticResource FormCheck}"
+                                      Margin="0,0,16,0"
+                                      Content="commands"
+                                      Checked="ExportParts_Changed"
+                                      Unchecked="ExportParts_Changed"
+                                      automation:AutomationProperties.Name="Include commands"
+                                      automation:AutomationProperties.AutomationId="ExportCommandsPart" />
+                            <CheckBox x:Name="ExportLayoutsPart"
+                                      Style="{StaticResource FormCheck}"
+                                      Margin="0,0,16,0"
+                                      Content="layouts"
+                                      Checked="ExportParts_Changed"
+                                      Unchecked="ExportParts_Changed"
+                                      automation:AutomationProperties.Name="Include layouts"
+                                      automation:AutomationProperties.AutomationId="ExportLayoutsPart" />
+                        </WrapPanel>
                     </DockPanel>
 
-                    <Grid x:Name="ExportPassphraseBox" Grid.Row="2" Margin="0,3,0,0" Visibility="Collapsed">
+                    <Grid x:Name="ExportPassphraseBox" Grid.Row="2" Margin="0,3,0,0">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="{StaticResource LabelColumnWidth}" />
                             <ColumnDefinition Width="Auto" />
@@ -106,8 +163,15 @@
                     <TextBlock x:Name="ExportNote"
                                Grid.Row="3"
                                Style="{StaticResource FieldNote}"
-                               Text="the file has no passwords: password sessions ask for theirs on the first connect"
+                               Text="the file is encrypted with the passphrase · tell it to whoever gets the file some other way than the file itself"
                                automation:AutomationProperties.AutomationId="ExportNote" />
+
+                    <TextBlock x:Name="ExportLeftOutNote"
+                               Grid.Row="4"
+                               Style="{StaticResource FieldNote}"
+                               Visibility="Collapsed"
+                               Text="never in a profile: known_hosts, rdp_known_hosts, key files, agent keys, localProgram, editor, viewer, wakeProgram, logFolder, the save offer's never list, window, tabs, recent lists and update downloads"
+                               automation:AutomationProperties.AutomationId="ExportLeftOutNote" />
                 </Grid>
             </HeaderedContentControl>
 

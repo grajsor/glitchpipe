@@ -17,7 +17,10 @@ public partial class ExportSheet : UserControl
 {
     private readonly System.Collections.ObjectModel.ObservableCollection<ExportRow> _exportRows = [];
     private IReadOnlyList<SavedSession> _sessions = [];
+    private IReadOnlyDictionary<string, string> _folderColours = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
     private bool _readOnly;
+    private bool _layoutsAvailable;
+    private bool _updatingParts;
 
     public ExportSheet()
     {
@@ -29,7 +32,7 @@ public partial class ExportSheet : UserControl
     public event Action? Done;
 
     /// <summary>What the sheet did, for the drawer's message line; null when it was cancelled.</summary>
-    public string? Result { get; private set; }
+    public SheetResult? Result { get; private set; }
 
     /// <summary>The drawer opened the sheet: every saved session, all ticked.</summary>
     public void Start()
@@ -43,43 +46,53 @@ public partial class ExportSheet : UserControl
         ExportCancelButton.IsEnabled = true;
         SavedSessionLoadResult loaded = SavedSessionStore.Shared.Read();
         _sessions = loaded.Sessions;
+        _folderColours = loaded.FolderColours;
         _readOnly = loaded.Error is not null;
+        _layoutsAvailable = new SavedLayouts().TryRead() is not null;
+        _exportRows.Clear();
+        if (!_readOnly)
+        {
+            foreach (SavedSession session in Sorted(_sessions))
+            {
+                var row = new ExportRow(session);
+                row.PropertyChanged += (_, args) =>
+                {
+                    if (args.PropertyName == nameof(ExportRow.Selected))
+                    {
+                        UpdateExportState();
+                    }
+                };
+                _exportRows.Add(row);
+            }
+        }
+
+        ClearExportPassphrase();
+        _updatingParts = true;
+        ExportEverythingCheck.IsChecked = true;
+        ExportSessionsPart.IsChecked = false;
+        ExportPasswordsCheck.IsChecked = false;
+        ExportSettingsPart.IsChecked = false;
+        ExportKeysPart.IsChecked = false;
+        ExportCommandsPart.IsChecked = false;
+        ExportLayoutsPart.IsChecked = false;
+        _updatingParts = false;
+        UpdateExportState();
         if (_readOnly)
         {
-            _exportRows.Clear();
-            ExportMessage.Text = "saved sessions could not be read · fix sessions.json first";
             Live.Announce(ExportMessage);
-            ExportSessionsButton.IsEnabled = false;
-            _ = Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input, () => ExportSessionsButton.Focus());
-            return;
         }
 
-        if (_sessions.Count == 0)
+        _ = Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input, () =>
         {
-            Result = "no saved sessions to export";
-            Done?.Invoke();
-            return;
-        }
-
-        _exportRows.Clear();
-        foreach (SavedSession session in Sorted(_sessions))
-        {
-            var row = new ExportRow(session);
-            row.PropertyChanged += (_, args) =>
+            if (_readOnly)
             {
-                if (args.PropertyName == nameof(ExportRow.Selected))
-                {
-                    UpdateExportState();
-                }
-            };
-            _exportRows.Add(row);
-        }
-
-        ExportPasswordsCheck.IsChecked = false;
-        ClearExportPassphrase();
-        ExportMessage.Text = string.Empty;
-        UpdateExportState();
-        _ = Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input, () => ExportSessionsButton.Focus());
+                ExportSessionsButton.Focus();
+            }
+            else
+            {
+                _ = ExportPassphraseField.Focus();
+            }
+        });
     }
 
     private static IEnumerable<SavedSession> Sorted(IEnumerable<SavedSession> sessions) => sessions
@@ -122,21 +135,64 @@ public partial class ExportSheet : UserControl
         Done?.Invoke();
     }
 
-    private void ExportPasswordsCheck_Changed(object sender, RoutedEventArgs e)
+    private void ExportParts_Changed(object sender, RoutedEventArgs e)
     {
-        if (ExportPassphraseBox is null)
+        if (_updatingParts)
         {
             return;
         }
 
-        bool include = ExportPasswordsCheck.IsChecked == true;
-        ExportPassphraseBox.Visibility = include ? Visibility.Visible : Visibility.Collapsed;
-        if (include)
+        UpdateExportState();
+    }
+
+    private static void SetPart(CheckBox box, bool isChecked, bool isEnabled)
+    {
+        if (box.IsChecked != isChecked)
         {
-            _ = Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input, () => ExportPassphraseField.Focus());
+            box.IsChecked = isChecked;
         }
 
-        UpdateExportState();
+        box.IsEnabled = isEnabled;
+    }
+
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Performance",
+        "CA1859:Use concrete types when possible for improved performance",
+        Justification = "The plan's interface names IReadOnlySet<ProfilePart>.")]
+    private IReadOnlySet<ProfilePart> TickedParts()
+    {
+        HashSet<ProfilePart> parts = [];
+        if (ExportSessionsPart.IsChecked == true)
+        {
+            parts.Add(ProfilePart.Sessions);
+        }
+
+        if (ExportPasswordsCheck.IsChecked == true)
+        {
+            parts.Add(ProfilePart.Passwords);
+        }
+
+        if (ExportSettingsPart.IsChecked == true)
+        {
+            parts.Add(ProfilePart.Settings);
+        }
+
+        if (ExportKeysPart.IsChecked == true)
+        {
+            parts.Add(ProfilePart.Keys);
+        }
+
+        if (ExportCommandsPart.IsChecked == true)
+        {
+            parts.Add(ProfilePart.Commands);
+        }
+
+        if (ExportLayoutsPart.IsChecked == true)
+        {
+            parts.Add(ProfilePart.Layouts);
+        }
+
+        return parts;
     }
 
     private void ExportPassphrase_Changed(object sender, RoutedEventArgs e) => UpdateExportState();
@@ -162,11 +218,56 @@ public partial class ExportSheet : UserControl
 
         if (_readOnly)
         {
+            ExportSessionsButton.Content = "Export 0 sessions…";
+            AutomationProperties.SetName(ExportSessionsButton, ExportSessionsButton.Content.ToString()!);
             ExportSessionsButton.IsEnabled = false;
             ExportMessage.Text = "saved sessions could not be read · fix sessions.json first";
-            Live.Announce(ExportMessage);
+            ExportList.IsEnabled = false;
+            ExportPartsRow.IsEnabled = false;
+            ExportLeftOutNote.Visibility = Visibility.Collapsed;
             return;
         }
+
+        bool sessionsAvailable = _sessions.Count > 0;
+        bool settingsAvailable = AppSettings.LoadNotice is null;
+        bool layoutsAvailable = _layoutsAvailable;
+        bool everything = ExportEverythingCheck.IsChecked == true;
+        _updatingParts = true;
+        try
+        {
+            if (everything)
+            {
+                SetPart(ExportSessionsPart, sessionsAvailable, false);
+                SetPart(ExportPasswordsCheck, sessionsAvailable, false);
+                SetPart(ExportSettingsPart, settingsAvailable, false);
+                SetPart(ExportKeysPart, settingsAvailable, false);
+                SetPart(ExportCommandsPart, settingsAvailable, false);
+                SetPart(ExportLayoutsPart, layoutsAvailable, false);
+            }
+            else
+            {
+                bool sessionsNow = sessionsAvailable && ExportSessionsPart.IsChecked == true;
+                SetPart(ExportSessionsPart, sessionsNow, sessionsAvailable);
+                bool passwordsAvailable = sessionsNow;
+                SetPart(ExportPasswordsCheck, passwordsAvailable && ExportPasswordsCheck.IsChecked == true, passwordsAvailable);
+                SetPart(ExportSettingsPart, settingsAvailable && ExportSettingsPart.IsChecked == true, settingsAvailable);
+                SetPart(ExportKeysPart, settingsAvailable && ExportKeysPart.IsChecked == true, settingsAvailable);
+                SetPart(ExportCommandsPart, settingsAvailable && ExportCommandsPart.IsChecked == true, settingsAvailable);
+                SetPart(ExportLayoutsPart, layoutsAvailable && ExportLayoutsPart.IsChecked == true, layoutsAvailable);
+            }
+        }
+        finally
+        {
+            _updatingParts = false;
+        }
+
+        bool sessionsTicked = sessionsAvailable && ExportSessionsPart.IsChecked == true;
+        bool profileTicked = ExportSettingsPart.IsChecked == true ||
+            ExportKeysPart.IsChecked == true ||
+            ExportCommandsPart.IsChecked == true ||
+            ExportLayoutsPart.IsChecked == true;
+        ExportLeftOutNote.Visibility = profileTicked ? Visibility.Visible : Visibility.Collapsed;
+        ExportList.IsEnabled = sessionsTicked;
 
         var selectedNames = new HashSet<string>(
             _exportRows.Where(row => row.Selected).Select(row => row.Name), StringComparer.OrdinalIgnoreCase);
@@ -187,39 +288,59 @@ public partial class ExportSheet : UserControl
         }
 
         int selected = selectedNames.Count;
-        string label = selected == 1 ? "Export 1 session…" : $"Export {selected} sessions…";
+        string label = profileTicked
+            ? "Export Profile…"
+            : selected == 1 ? "Export 1 session…" : $"Export {selected} sessions…";
         ExportSessionsButton.Content = label;
         AutomationProperties.SetName(ExportSessionsButton, label);
 
-        bool include = ExportPasswordsCheck.IsChecked == true;
         string problem = string.Empty;
-        if (include && ExportPassphraseField.Password.Length < SessionExchange.MinPassphrase)
+        if (ExportPassphraseField.Password.Length < SessionExchange.MinPassphrase)
         {
             problem = $"the passphrase must be at least {SessionExchange.MinPassphrase} characters";
         }
-        else if (include && !string.Equals(ExportPassphraseField.Password, ExportPassphraseAgainField.Password, StringComparison.Ordinal))
+        else if (!string.Equals(ExportPassphraseField.Password, ExportPassphraseAgainField.Password, StringComparison.Ordinal))
         {
             problem = "the two passphrases differ";
         }
 
         ExportMessage.Text = problem;
-        ExportSessionsButton.IsEnabled = selected > 0 && problem.Length == 0;
-        ExportNote.Text = include
-            ? "the passwords are encrypted with the passphrase · tell it to whoever gets the file some other way than the file itself"
-            : "the file has no passwords: password sessions ask for theirs on the first connect";
+        bool anyPart = profileTicked || (sessionsTicked && selected > 0);
+        ExportSessionsButton.IsEnabled = anyPart && problem.Length == 0;
+
+        string note = "the file is encrypted with the passphrase · tell it to whoever gets the file some other way than the file itself";
+        if (sessionsTicked && ExportPasswordsCheck.IsChecked != true)
+        {
+            note += " · no saved passwords in it: password sessions ask for theirs on the first connect";
+        }
+
+        if (AppSettings.LoadNotice is not null)
+        {
+            note += " · settings.json was not read whole: settings, keys and commands are left out";
+        }
+
+        if (!_layoutsAvailable)
+        {
+            note += " · layouts.json could not be read: layouts are left out";
+        }
+
+        ExportNote.Text = note;
     }
 
     private async void ExportSessions_Click(object sender, RoutedEventArgs e)
     {
-        List<SavedSession> sessions = _exportRows.Where(row => row.Selected).Select(row => row.Session).ToList();
-        if (sessions.Count == 0 || _busy)
+        IReadOnlySet<ProfilePart> parts = TickedParts();
+        bool sessionsTicked = parts.Contains(ProfilePart.Sessions);
+        List<SavedSession> sessions = sessionsTicked
+            ? _exportRows.Where(row => row.Selected).Select(row => row.Session).ToList()
+            : [];
+        if (_busy || parts.Count == 0 || (sessionsTicked && sessions.Count == 0 && !SessionExchange.IsProfile(parts)))
         {
             return;
         }
 
-        bool include = ExportPasswordsCheck.IsChecked == true;
         Dictionary<string, string>? passwords = null;
-        if (include)
+        if (parts.Contains(ProfilePart.Passwords))
         {
             passwords = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             try
@@ -242,14 +363,17 @@ public partial class ExportSheet : UserControl
             catch (System.ComponentModel.Win32Exception ex)
             {
                 ExportMessage.Text = ex.Message;
-            Live.Announce(ExportMessage);
+                Live.Announce(ExportMessage);
                 return;
             }
         }
 
+        bool isProfile = SessionExchange.IsProfile(parts);
         var dialog = new SaveFileDialog
         {
-            FileName = $"shh-sessions-{DateTime.Now:yyyy-MM-dd}.json",
+            FileName = isProfile
+                ? $"shh-profile-{DateTime.Now:yyyy-MM-dd}.json"
+                : $"shh-sessions-{DateTime.Now:yyyy-MM-dd}.json",
             DefaultExt = ".json",
             AddExtension = true,
             Filter = SessionImport.BrowseFilter(ImportSource.ShhFile),
@@ -261,6 +385,12 @@ public partial class ExportSheet : UserControl
             return;
         }
 
+        IReadOnlyList<SavedLayout> layouts = [];
+        if (parts.Contains(ProfilePart.Layouts))
+        {
+            layouts = new SavedLayouts().TryRead() ?? [];
+        }
+
         // Encryption runs off the window (PBKDF2): while it does, Export and
         // Cancel are disabled, and a Cancel or a new sheet drops its result
         // (vetting H-4).
@@ -268,12 +398,19 @@ public partial class ExportSheet : UserControl
         _busy = true;
         ExportSessionsButton.IsEnabled = false;
         ExportCancelButton.IsEnabled = false;
+        ExportPartsRow.IsEnabled = false;
         ExportMessage.Text = "encrypting…";
         Live.Announce(ExportMessage);
         try
         {
-            string passphrase = include ? ExportPassphraseField.Password : null!;
-            string text = await Task.Run(() => SessionExchange.Write(sessions, passwords, include ? passphrase : null, DateTimeOffset.Now));
+            string passphrase = ExportPassphraseField.Password;
+            DateTimeOffset exportedAt = DateTimeOffset.Now;
+            IReadOnlyDictionary<string, string> folderColours = _folderColours;
+            AppSettings settings = AppSettings.Current;
+            string text = await Task.Run(() => SessionExchange.WriteProfile(
+                new ProfileExport(parts, sessions, folderColours, passwords, settings, layouts),
+                passphrase,
+                exportedAt));
             if (generation != _exportGeneration)
             {
                 return;
@@ -287,6 +424,7 @@ public partial class ExportSheet : UserControl
             {
                 _busy = false;
                 ExportCancelButton.IsEnabled = true;
+                ExportPartsRow.IsEnabled = true;
                 UpdateExportState();
                 ExportMessage.Text = ex.Message;
                 Live.Announce(ExportMessage);
@@ -303,6 +441,11 @@ public partial class ExportSheet : UserControl
                 {
                     ExportCancelButton.IsEnabled = true;
                 }
+
+                if (ExportPartsRow is not null)
+                {
+                    ExportPartsRow.IsEnabled = true;
+                }
             }
         }
 
@@ -314,8 +457,48 @@ public partial class ExportSheet : UserControl
         UpdateExportState();
 
         ClearExportPassphrase();
-        string withPasswords = passwords is null ? string.Empty : $" with {passwords.Count} saved password(s)";
-        Result = $"exported {sessions.Count} session(s){withPasswords} to {Path.GetFileName(dialog.FileName)}";
+        string fileName = Path.GetFileName(dialog.FileName);
+        if (isProfile)
+        {
+            List<string> pieces = [];
+            if (parts.Contains(ProfilePart.Sessions))
+            {
+                pieces.Add($"{sessions.Count} session(s)");
+            }
+
+            if (parts.Contains(ProfilePart.Passwords))
+            {
+                pieces.Add($"{passwords?.Count ?? 0} saved password(s)");
+            }
+
+            if (parts.Contains(ProfilePart.Settings))
+            {
+                pieces.Add("settings");
+            }
+
+            if (parts.Contains(ProfilePart.Keys))
+            {
+                pieces.Add("keys");
+            }
+
+            if (parts.Contains(ProfilePart.Commands))
+            {
+                pieces.Add("commands");
+            }
+
+            if (parts.Contains(ProfilePart.Layouts))
+            {
+                pieces.Add($"{layouts.Count} layout(s)");
+            }
+
+            Result = new SheetResult("export", "exported the profile", $"{fileName}\n{string.Join(" · ", pieces)}", dialog.FileName);
+        }
+        else
+        {
+            string withPasswords = passwords is null ? string.Empty : $" with {passwords.Count} saved password(s)";
+            Result = new SheetResult("export", $"exported {sessions.Count} session(s){withPasswords}", fileName, dialog.FileName);
+        }
+
         Done?.Invoke();
     }
 

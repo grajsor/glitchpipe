@@ -30,6 +30,9 @@
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
                     <DockPanel Style="{StaticResource FormRow}" LastChildFill="True">
                         <TextBlock Text="from" Style="{StaticResource FormLabel}" VerticalAlignment="Center" />
@@ -94,9 +97,107 @@
                                Style="{StaticResource FieldNote}"
                                automation:AutomationProperties.AutomationId="ImportGlobalNotes" />
 
+                    <DockPanel x:Name="ImportDecryptRow"
+                               Grid.Row="3"
+                               Style="{StaticResource FormRow}"
+                               Visibility="Collapsed">
+                        <TextBlock Text="passphrase"
+                                   Style="{StaticResource FormLabel}"
+                                   VerticalAlignment="Center"
+                                   automation:AutomationProperties.AutomationId="ImportDecryptRow" />
+                        <PasswordBox x:Name="ImportFilePassphraseField"
+                                     Width="{StaticResource ChoiceWidth}"
+                                     VerticalAlignment="Center"
+                                     KeyDown="ImportFilePassphraseField_KeyDown"
+                                     automation:AutomationProperties.Name="File passphrase"
+                                     automation:AutomationProperties.AutomationId="ImportFilePassphraseField" />
+                        <Button x:Name="ImportDecryptButton"
+                                Content="Decrypt"
+                                Margin="8,0,0,0"
+                                VerticalAlignment="Center"
+                                Click="ImportDecrypt_Click"
+                                automation:AutomationProperties.Name="Decrypt"
+                                automation:AutomationProperties.AutomationId="ImportDecryptButton" />
+                    </DockPanel>
+
+                    <DockPanel x:Name="ImportPartsRow"
+                               Grid.Row="4"
+                               Style="{StaticResource FormRow}"
+                               Margin="0,6,0,3"
+                               Visibility="Collapsed">
+                        <TextBlock Text="include"
+                                   Style="{StaticResource FormLabel}"
+                                   VerticalAlignment="Center"
+                                   automation:AutomationProperties.AutomationId="ImportPartsRow" />
+                        <WrapPanel>
+                            <CheckBox x:Name="ImportEverythingCheck"
+                                      Style="{StaticResource FormCheck}"
+                                      Margin="0,0,16,0"
+                                      Content="everything"
+                                      Checked="ImportParts_Changed"
+                                      Unchecked="ImportParts_Changed"
+                                      automation:AutomationProperties.Name="Include everything"
+                                      automation:AutomationProperties.AutomationId="ImportEverythingCheck" />
+                            <CheckBox x:Name="ImportSessionsPart"
+                                      Style="{StaticResource FormCheck}"
+                                      Margin="0,0,16,0"
+                                      Content="sessions"
+                                      Checked="ImportParts_Changed"
+                                      Unchecked="ImportParts_Changed"
+                                      automation:AutomationProperties.Name="Include sessions"
+                                      automation:AutomationProperties.AutomationId="ImportSessionsPart" />
+                            <CheckBox x:Name="ImportPasswordsPart"
+                                      Style="{StaticResource FormCheck}"
+                                      Margin="0,0,16,0"
+                                      Content="passwords"
+                                      Checked="ImportParts_Changed"
+                                      Unchecked="ImportParts_Changed"
+                                      automation:AutomationProperties.Name="Include passwords"
+                                      automation:AutomationProperties.AutomationId="ImportPasswordsPart" />
+                            <CheckBox x:Name="ImportSettingsPart"
+                                      Style="{StaticResource FormCheck}"
+                                      Margin="0,0,16,0"
+                                      Content="settings"
+                                      Checked="ImportParts_Changed"
+                                      Unchecked="ImportParts_Changed"
+                                      automation:AutomationProperties.Name="Include settings"
+                                      automation:AutomationProperties.AutomationId="ImportSettingsPart" />
+                            <CheckBox x:Name="ImportKeysPart"
+                                      Style="{StaticResource FormCheck}"
+                                      Margin="0,0,16,0"
+                                      Content="keys"
+                                      Checked="ImportParts_Changed"
+                                      Unchecked="ImportParts_Changed"
+                                      automation:AutomationProperties.Name="Include keys"
+                                      automation:AutomationProperties.AutomationId="ImportKeysPart" />
+                            <CheckBox x:Name="ImportCommandsPart"
+                                      Style="{StaticResource FormCheck}"
+                                      Margin="0,0,16,0"
+                                      Content="commands"
+                                      Checked="ImportParts_Changed"
+                                      Unchecked="ImportParts_Changed"
+                                      automation:AutomationProperties.Name="Include commands"
+                                      automation:AutomationProperties.AutomationId="ImportCommandsPart" />
+                            <CheckBox x:Name="ImportLayoutsPart"
+                                      Style="{StaticResource FormCheck}"
+                                      Margin="0,0,16,0"
+                                      Content="layouts"
+                                      Checked="ImportParts_Changed"
+                                      Unchecked="ImportParts_Changed"
+                                      automation:AutomationProperties.Name="Include layouts"
+                                      automation:AutomationProperties.AutomationId="ImportLayoutsPart" />
+                        </WrapPanel>
+                    </DockPanel>
+
+                    <TextBlock x:Name="ImportProfileNotes"
+                               Grid.Row="5"
+                               Style="{StaticResource FieldNote}"
+                               Visibility="Collapsed"
+                               automation:AutomationProperties.AutomationId="ImportProfileNotes" />
+
                     <!-- An export file with passwords: they come in only with its passphrase. -->
                     <DockPanel x:Name="ImportPasswordsRow"
-                               Grid.Row="3"
+                               Grid.Row="6"
                                Style="{StaticResource FormRow}"
                                Visibility="Collapsed">
                         <TextBlock Text="passwords" Style="{StaticResource FormLabel}" />
@@ -120,7 +221,7 @@
                                      automation:AutomationProperties.AutomationId="ImportPassphraseField" />
                     </DockPanel>
 
-                    <DockPanel Grid.Row="4" Style="{StaticResource FormRow}">
+                    <DockPanel Grid.Row="7" Style="{StaticResource FormRow}">
                         <TextBlock Text="folder" Style="{StaticResource FormLabel}" VerticalAlignment="Center" />
                         <TextBox x:Name="ImportFolderField"
                                  Width="{StaticResource ChoiceWidth}"

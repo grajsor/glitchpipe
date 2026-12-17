@@ -39,7 +39,8 @@ public sealed class Overlay
     private readonly FrameworkElement _area;
     private readonly FrameworkElement _content;
     private readonly OverlayKind _kind;
-    private readonly Popup _popup;
+    private readonly Popup? _popup;
+    private readonly Window? _sheetWindow;
     private IntPtr _popupHandle;
 
     /// <summary>The popup window <see cref="StayAboveMain"/> has run for in this opening (vetting C-5, R126-5).</summary>
@@ -63,16 +64,37 @@ public sealed class Overlay
         _area = area;
         _content = content;
         _kind = kind;
-        _popup = new Popup
+        if (kind == OverlayKind.Sheet)
         {
-            Child = content,
-            PlacementTarget = area,
-            Placement = PlacementMode.Relative,
-            AllowsTransparency = true,
-            // Closing is ours (below): a drawer or card closes on a press
-            // outside it, keeping the click itself.
-            StaysOpen = true,
-        };
+            _sheetWindow = new Window
+            {
+                Owner = window,
+                WindowStyle = WindowStyle.None,
+                AllowsTransparency = true,
+                Background = Brushes.Transparent,
+                ShowInTaskbar = false,
+                ShowActivated = false,
+                ResizeMode = ResizeMode.NoResize,
+                WindowStartupLocation = WindowStartupLocation.Manual,
+                Focusable = false,
+                IsTabStop = false,
+                Content = content,
+            };
+        }
+        else
+        {
+            _popup = new Popup
+            {
+                PlacementTarget = area,
+                Placement = PlacementMode.Relative,
+                AllowsTransparency = true,
+                // Closing is ours (below): a drawer or card closes on a press
+                // outside it, keeping the click itself.
+                StaysOpen = true,
+                Child = content,
+            };
+        }
+
         content.PreviewKeyDown += OnContentPreviewKeyDown;
         content.KeyDown += OnContentKeyDown;
         _mouseHookProc = OnMouseHook;
@@ -158,7 +180,7 @@ public sealed class Overlay
         _open = true;
         _content.IsHitTestVisible = true;
         _generation++; // a slide-out still running hides nothing now
-        if (_popup.IsOpen)
+        if (_popup is { IsOpen: true })
         {
             // Reopened while it still slides out: drop that slide and start
             // from the edge, so the slide-in never begins from a half-gone
@@ -170,7 +192,15 @@ public sealed class Overlay
         _content.LayoutUpdated += OnPopupLayout;
         _fixedUpHandle = IntPtr.Zero;
         Place();
-        _popup.IsOpen = true;
+        if (_sheetWindow is { } sheet)
+        {
+            sheet.Show();
+            Place();
+        }
+        else
+        {
+            _popup!.IsOpen = true;
+        }
         _window.LocationChanged += OnWindowMoved;
         _window.SizeChanged += OnWindowResized;
         _window.StateChanged += OnWindowStateChanged;
@@ -261,7 +291,7 @@ public sealed class Overlay
         _popupHandle = IntPtr.Zero;
         _fixedUpHandle = IntPtr.Zero;
         int generation = ++_generation;
-        if (slide && _kind == OverlayKind.Drawer && _drawerSlides && SystemParameters.ClientAreaAnimation && _popup.IsOpen)
+        if (slide && _kind == OverlayKind.Drawer && _drawerSlides && SystemParameters.ClientAreaAnimation && _popup?.IsOpen == true)
         {
             var slideOut = new TranslateTransform(0, 0);
             _content.RenderTransform = slideOut;
@@ -273,7 +303,7 @@ public sealed class Overlay
             {
                 if (generation == _generation)
                 {
-                    _popup.IsOpen = false;
+                    _popup!.IsOpen = false;
                     _content.RenderTransform = Transform.Identity;
                 }
             };
@@ -281,7 +311,15 @@ public sealed class Overlay
         }
         else
         {
-            _popup.IsOpen = false;
+            if (_sheetWindow is { } sheet)
+            {
+                sheet.Hide();
+            }
+            else if (_popup is not null)
+            {
+                _popup.IsOpen = false;
+            }
+
             _content.RenderTransform = Transform.Identity;
         }
 
@@ -334,8 +372,19 @@ public sealed class Overlay
 
                 break;
             case OverlayKind.Sheet:
-                _content.Width = Math.Max(0, _area.ActualWidth);
-                _content.Height = Math.Max(0, _area.ActualHeight);
+                double sheetWidth = Math.Max(0, _area.ActualWidth);
+                double sheetHeight = Math.Max(0, _area.ActualHeight);
+                _content.Width = sheetWidth;
+                _content.Height = sheetHeight;
+                if (_sheetWindow is { } sheet)
+                {
+                    sheet.Width = sheetWidth;
+                    sheet.Height = sheetHeight;
+                    Point topLeft = AreaTopLeft();
+                    sheet.Left = topLeft.X;
+                    sheet.Top = topLeft.Y;
+                }
+
                 break;
             default:
                 _content.MaxHeight = Math.Max(0, _area.ActualHeight);
@@ -345,9 +394,29 @@ public sealed class Overlay
         Reposition();
     }
 
+    private Point AreaTopLeft()
+    {
+        Point physical = _area.PointToScreen(new Point(0, 0));
+        return PresentationSource.FromVisual(_window)?.CompositionTarget is { } target
+            ? target.TransformFromDevice.Transform(physical)
+            : physical;
+    }
+
     /// <summary>Makes the popup place itself again after the window or the area moved.</summary>
     private void Reposition()
     {
+        if (_kind == OverlayKind.Sheet)
+        {
+            if (_sheetWindow is { } sheet)
+            {
+                Point topLeft = AreaTopLeft();
+                sheet.Left = topLeft.X;
+                sheet.Top = topLeft.Y;
+            }
+
+            return;
+        }
+
         _nudge = _nudge == 0 ? 0.1 : 0;
         double left = 0;
         double top = 0;
@@ -361,7 +430,7 @@ public sealed class Overlay
             top = drawerBounds.Top;
         }
 
-        _popup.HorizontalOffset = left + _nudge;
+        _popup!.HorizontalOffset = left + _nudge;
         _popup.VerticalOffset = top + _nudge;
     }
 
@@ -373,7 +442,12 @@ public sealed class Overlay
         }
 
         IntPtr handle = PresentationSource.FromVisual(_content) is HwndSource source ? source.Handle : IntPtr.Zero;
-        if (handle == IntPtr.Zero || handle == _fixedUpHandle)
+        if (handle == IntPtr.Zero || _kind == OverlayKind.Sheet)
+        {
+            return;
+        }
+
+        if (handle == _fixedUpHandle)
         {
             // The handle did not change: the popup is above the main window
             // already, so every layout pass does not need the Win32 calls
@@ -716,7 +790,15 @@ public sealed class Overlay
             {
                 _hiddenWhileMinimized = false;
                 Place();
-                _popup.IsOpen = true;
+                if (_sheetWindow is { } sheet)
+                {
+                    sheet.Show();
+                    Place();
+                }
+                else
+                {
+                    _popup!.IsOpen = true;
+                }
             }
 
             return;
@@ -724,15 +806,16 @@ public sealed class Overlay
 
         if (_kind == OverlayKind.Sheet)
         {
-            // The restored popup is a new window: it is fixed up again.
             _hiddenWhileMinimized = true;
-            _popup.IsOpen = false;
-            _fixedUpHandle = IntPtr.Zero;
-            _popupHandle = IntPtr.Zero;
+            _sheetWindow!.Hide();
             return;
         }
 
-        CloseNow("minimized");
+        _hiddenWhileMinimized = true;
+        _popup!.IsOpen = false;
+        _fixedUpHandle = IntPtr.Zero;
+        _popupHandle = IntPtr.Zero;
+        return;
     }
 
     private void OnWindowDeactivated(object? sender, EventArgs e)

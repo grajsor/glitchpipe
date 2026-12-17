@@ -17,8 +17,12 @@ public enum ImportSource
 /// </summary>
 public sealed record ImportCandidate(SavedSession Session, IReadOnlyList<string> Notes, string? Refusal = null);
 
-/// <summary>What a source offers, notes about the source as a whole, and (an export file only) its encrypted passwords.</summary>
-public sealed record ImportResult(IReadOnlyList<ImportCandidate> Candidates, IReadOnlyList<string> Notes, SessionSecrets? Secrets = null);
+/// <summary>What a source offers, notes about the source as a whole, and (an export file only) its encrypted passwords or read file.</summary>
+public sealed record ImportResult(
+    IReadOnlyList<ImportCandidate> Candidates,
+    IReadOnlyList<string> Notes,
+    SessionSecrets? Secrets = null,
+    SessionExchangeFile? Exchange = null);
 
 /// <summary>
 /// A candidate as it would be imported next to the saved sessions: its final
@@ -32,6 +36,35 @@ public sealed record ImportOffer(ImportSource Source, int Count);
 
 public static class SessionImport
 {
+    internal static string SettingsNote(IReadOnlyList<string> changed, IReadOnlyList<string> notRead)
+    {
+        ArgumentNullException.ThrowIfNull(changed);
+        ArgumentNullException.ThrowIfNull(notRead);
+        string[] security = ["agentForwarding", "askBeforeAgentSigns", "serverSetsClipboard"];
+        HashSet<string> changedSet = [.. changed];
+        List<string> ordered = [.. security.Where(changedSet.Contains)];
+        ordered.AddRange(AppSettings.ProfileSettingNames.Where(name => !security.Contains(name) && changedSet.Contains(name)));
+        string text;
+        if (ordered.Count == 0)
+        {
+            text = "settings: nothing changes";
+        }
+        else
+        {
+            int show = Math.Min(ordered.Count, Math.Max(6, security.Count(changedSet.Contains)));
+            string names = string.Join(", ", ordered.Take(show));
+            int rest = ordered.Count - show;
+            text = rest > 0 ? $"settings: {names} and {rest} more change" : $"settings: {names} change";
+        }
+
+        if (notRead.Count > 0)
+        {
+            text += $" · settings: {string.Join(", ", notRead)} not read · yours kept";
+        }
+
+        return text;
+    }
+
     /// <summary>In the order the source picker lists them; <see cref="ImportSource.SshConfig"/> is the default.</summary>
     public static IReadOnlyList<ImportSource> Sources { get; } = [ImportSource.SshConfig, ImportSource.ShhFile, ImportSource.PuTTY, ImportSource.SecureCrt];
 
@@ -108,8 +141,17 @@ public static class SessionImport
                 ArgumentNullException.ThrowIfNull(path);
                 SessionExchangeFile file = SessionExchange.ReadFile(path);
                 string exported = file.Exported is { } when ? $"exported {when.ToLocalTime():yyyy-MM-dd HH:mm}" : string.Empty;
+                if (file.Sealed is not null)
+                {
+                    return new ImportResult(
+                        [],
+                        [.. new[] { exported, "the file is encrypted · enter its passphrase" }.Where(note => note.Length > 0)],
+                        null,
+                        file);
+                }
+
                 string secrets = file.Secrets is null ? "no saved passwords in the file" : "the file has saved passwords, encrypted";
-                return new ImportResult(file.Candidates, [.. new[] { exported, secrets }.Where(note => note.Length > 0)], file.Secrets);
+                return new ImportResult(file.Candidates, [.. new[] { exported, secrets }.Where(note => note.Length > 0)], file.Secrets, file);
             case ImportSource.PuTTY:
                 return PuttyImport.Load();
             case ImportSource.SecureCrt:
