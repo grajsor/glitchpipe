@@ -15,7 +15,7 @@ current figures are here; superseded runs are in this file's git history.
 
 ## The machines
 
-- **The WSL machine** (all terminal figures): AMD Ryzen 7 9800X3D (AES
+- **The workstation** (all terminal figures): AMD Ryzen 7 9800X3D (AES
   instructions), Windows 11 Enterprise 26300, 125 % DPI. The server is the WSL
   sshd fixture on the same PC (`tests/sshd`, port 2222), so client and server
   share the CPU.
@@ -23,7 +23,7 @@ current figures are here; superseded runs are in this file's git history.
   fixture container on the same cluster, no network between them. Its colour
   figure is low for every build (about 24 MB/s): the VM has no GPU, so the
   terminal draws in software.
-- **The WSL box** (one before-and-after, under Decisions): the fixture
+- **The build laptop** (one before-and-after, under Decisions): the fixture
   container `FIXTURE_HOST` over Wi-Fi, a far slower link than the build VM's
   (`sftp.exe` downloads 78.5 small files/s there against 722.6), so its file
   figures are compared only with each other.
@@ -188,7 +188,7 @@ Each line is a choice in the code and the figure that made it.
 - **One stat a small download** (2026-12-17). A listed small download is an
   open and one stat instead of three requests
   (`LiveTests.A_small_download_takes_its_start_from_the_listing`). Measured
-  before and after on the WSL box the same day, the 10,000 × 4 KiB download
+  before and after on the build laptop the same day, the 10,000 × 4 KiB download
   went from 197.7 to 208.7 files/s direct (+5.6 %) and 179.9 to 188.8 through
   the jump host (+4.9 %), inside that run's spread (−4.3 % to +45.8 % on the
   rows the change does not touch); kept for the request it saves.

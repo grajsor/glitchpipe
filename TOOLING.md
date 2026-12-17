@@ -10,15 +10,13 @@ and [README.md](README.md) is for people using the app.
 
 ## Machines
 
-- **The WSL machine** carries out the rounds' plans: it implements and runs
-  the tests a plan names against the fixture, and writes its results to a
-  `*-RESULT.md` scratch file in the repository root. That file is replaced on
-  every run; nothing lasting goes there. The full gate and the nightly run on
-  the build VM (see [CI](#ci)). It also has LAN access to the Windows
-  11 VM and the Raspberry Pi below, so every kind of test — unit, live,
-  acceptance, Windows host and benchmarks — can run there.
-  **Its desktop is a remote (terminal-server) session that is usually
-  locked, and the user cannot unlock it from there.** Posted mouse input does
+- **The workstation** ("the WSL machine" or "the WSL box" in older notes and
+  plans) is where the user works and where plans are written and vetted. It
+  has WSL and the fixture too, for quick live checks, and LAN access to the
+  Windows 11 VM and the Raspberry Pi below; UI acceptance runs take its focus,
+  so rounds no longer run there (2026-12-17: they moved to the build laptop).
+  **While the user is away its desktop is a remote (terminal-server) session
+  that is usually locked, and the user cannot unlock it from there.** Posted mouse input does
   not reach a locked desktop, so a plan written for this machine never
   depends on posted mouse gestures (drags, posted clicks, the wheel) or
   anything else that needs an unlocked desktop. Give such behaviour a
@@ -48,7 +46,12 @@ and [README.md](README.md) is for people using the app.
   [CI](#ci)); it never touches `/srv/shh`.
 - **The build laptop** (since 2026-12-15; `BUILD_VM_HOST`, `BUILD_VM_USER`
   and `BUILD_VM_HOME` in infra.env, the `DEVBOX_WIN_*` machine; 24 threads,
-  64 GB) is the CI's build machine in place of the VM below. It has the same
+  64 GB) is the CI's build machine in place of the VM below, and since
+  2026-12-17 it also carries out the rounds' plans: it implements and runs the
+  tests a plan names against its own WSL fixture, and writes its results to a
+  `*-RESULT.md` scratch file in the repository root, replaced every round.
+  A round and a CI run on it at the same time get in each other's way, so
+  nothing is queued there while a round runs. It has the same
   three Interactive tasks, the real-input marker and the `SSH_WINRDP_*` user
   variables, under its own user and home folder; the runner on the CI box
   reaches it over the LAN. Its desktop logs on automatically. Needed there:
