@@ -17,6 +17,9 @@ internal static class AppWindows
     private static readonly Dictionary<IntPtr, MainWindow> ByHandle = [];
     private static int _next;
 
+    /// <summary>Exit, logoff or Restart Now is closing every window: record and save once (PLAN.md 7.2).</summary>
+    public static bool Quitting { get; set; }
+
     /// <summary>The registered windows in open order.</summary>
     public static IReadOnlyList<MainWindow> All => Windows;
 

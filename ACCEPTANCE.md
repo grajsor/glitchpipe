@@ -467,6 +467,8 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | Settings is one dialog for every window: opening it in a second window brings the one dialog there (the first window takes input again, the second is under it), Apply saves, Escape closes, and the Save reaches both windows' tab titles | `Settings_is_one_dialog_for_every_window` |
 | A second start (a saved name, and `--new`) goes to the window activated last, opens no new window, and the dialog is owned by that window | `A_second_start_goes_to_the_window_used_last` |
 | The update pill shows in every window, including a window opened after the update was found | `A_signed_update_is_offered_and_restarts_into_it` |
+| Closing a window that still has tabs asks about that window's own tabs, closes them with it and leaves the other window open; a window whose last tab closes or moves away closes while another is open; `Exit` is the tab menu's last item, asks once counting every window's tabs, and closes every window and the app | `Closing_a_window_closes_its_tabs_and_exit_asks_once`, `A_live_terminal_tab_moves_to_a_second_window`, `A_live_rdp_tab_moves_to_a_second_window` |
+| Closing the only window saves its place in `window.json` and its tabs in `tabs.json`, leaves no crash report and exits | `Closing_the_only_window_saves_its_place_and_tabs` |
 
 ### Saved layouts (PLAN.md 4.5)
 

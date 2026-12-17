@@ -307,13 +307,14 @@ The tab menu is one `ContextMenu` (`TabMenu`, `x:Shared="False"`) opened by
 (`Ctrl+Shift+F`), `Forwards…`, `Files (SFTP)`, `Log to File`, a separator,
 `Reset Screen and Scrollback`, a separator, `Duplicate Tab` (`Ctrl+Shift+D`),
 `Edit Session…`, `Send Input to All Tabs`, `Leave This Tab Out`, `Close Tab`
-(`Ctrl+Shift+W`), then a separator, `New Window` (`Ctrl+Shift+N`), `Settings`
-and `About` (PLAN.md 7). With no tab the menu reads `New Window`, `Settings`,
-`About`, without a separator. `New Window` is on `≡` only, never a pill's
-menu. An SSH
+(`Ctrl+Shift+W`), then a separator, `New Window` (`Ctrl+Shift+N`), `Settings`,
+`About`, then a separator and `Exit` (PLAN.md 7). With no tab the menu reads
+`New Window`, `Settings`, `About`, `Exit`, without a separator before
+`Settings`. `New Window` is on `≡` only, never a pill's menu. An SSH
 tab's menu always lists the same items; one that can't be used now is shown
-greyed, and only items that never apply to the tab's kind are hidden. About is
-on `≡` only, not a pill's menu, and is alone when there is no tab. Escape
+greyed, and only items that never apply to the tab's kind are hidden. About
+and Exit are on `≡` only, not a pill's menu; with no tab that part of the
+menu is `New Window`, `Settings`, `About` and `Exit`. Escape
 closes it and returns the keyboard to the terminal.
 
 The drawer's row menus are the same kind; their items are PLAN.md 4.2's (a

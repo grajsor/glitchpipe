@@ -122,7 +122,7 @@ public partial class MainWindow
         to.TabHostsGrid.Children.Add(tab.Element);
         to.Attach(tab, hooks);
 
-        from.AfterTabLeft(place);
+        from.AfterTabLeft(place, closesEmptyWindow: true);
         from.UpdateRdpKeyHook();
 
         to.BringForward();

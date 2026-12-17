@@ -77,7 +77,7 @@ public partial class MainWindow : Window, ITabDragSink
     private IInputElement? _focusBeforeAsk;
     private long _confirmShownAt;
     private IntPtr _hwnd;
-    private string _crashNoticed = string.Empty;
+    private static string _crashNoticed = string.Empty;
 
     private sealed record TabHooks(bool AddTab, bool Form);
 
@@ -97,7 +97,7 @@ public partial class MainWindow : Window, ITabDragSink
 
     /// <summary>The window's Save and Close or the layout's Save and Open is running: a second one does nothing (F6-5).</summary>
     private bool _savingForWindow;
-    private bool _rdpClipboardNoticed;
+    private static bool _rdpClipboardNoticed;
     private readonly IReadOnlyList<CommandTarget> _commandTargets;
 
     /// <summary>The parsed command line at startup: the drawer or the new dialog (PLAN.md 7).</summary>
@@ -1758,7 +1758,28 @@ public partial class MainWindow : Window, ITabDragSink
     }
 
     /// <summary>Writes the window's tabs, left to right, for the next start (PLAN.md 3.6).</summary>
-    private void RecordTabs()
+    private void RecordTabs() => RecordAll();
+
+    /// <summary>
+    /// The app's tabs.json write (PLAN.md 7.2): one owner, the first registered
+    /// window that is not <paramref name="closing"/>. Until Task 7 the record
+    /// still holds one window only.
+    /// </summary>
+    internal static void RecordAll(bool force = false, MainWindow? closing = null)
+    {
+        if (AppWindows.Quitting && !force)
+        {
+            return;
+        }
+
+        if (AppWindows.All.FirstOrDefault(window => !ReferenceEquals(window, closing)) is { } first)
+        {
+            first.WriteOwnRecord();
+        }
+    }
+
+    /// <summary>The tabs.json write itself: only once the window's start has turned recording on.</summary>
+    private void WriteOwnRecord()
     {
         if (!_tabsRecordable)
         {
@@ -2484,7 +2505,7 @@ public partial class MainWindow : Window, ITabDragSink
         else
         {
             // No save to await: a synchronous close, as before (T67-22).
-            RemoveTab(view);
+            RemoveTab(view, closesEmptyWindow: true);
         }
     }
 
@@ -2514,7 +2535,7 @@ public partial class MainWindow : Window, ITabDragSink
 
             if (Tabs.Contains(view))
             {
-                RemoveTab(view);
+                RemoveTab(view, closesEmptyWindow: true);
             }
 
             if (saveEdits)
@@ -2550,7 +2571,7 @@ public partial class MainWindow : Window, ITabDragSink
             UnsentEditStore.Add(files.UnsentEdits);
         }
 
-        RemoveTab(view);
+        RemoveTab(view, closesEmptyWindow: true);
     }
 
     /// <summary>The key trace's <c>save-and-close</c> line: how a tab's Save and Close ended, for the tests (F6-2).</summary>
@@ -2562,7 +2583,7 @@ public partial class MainWindow : Window, ITabDragSink
         }
     }
 
-    private void RemoveTab(IAppTab view)
+    private void RemoveTab(IAppTab view, bool closesEmptyWindow = false)
     {
         foreach (Question removed in _questions.RemoveTab(view))
         {
@@ -2589,7 +2610,7 @@ public partial class MainWindow : Window, ITabDragSink
             }
         }
 
-        AfterTabLeft(place);
+        AfterTabLeft(place, closesEmptyWindow);
     }
 
     /// <summary>
@@ -2641,7 +2662,7 @@ public partial class MainWindow : Window, ITabDragSink
     }
 
     /// <summary>Strip layout, record, input marks, the empty state and the keyboard after a tab left.</summary>
-    private void AfterTabLeft(TabPlace place)
+    private void AfterTabLeft(TabPlace place, bool closesEmptyWindow = false)
     {
         RequestStripLayout();
         RecordTabs();
@@ -2649,6 +2670,13 @@ public partial class MainWindow : Window, ITabDragSink
 
         if (Tabs.Count == 0)
         {
+            if (closesEmptyWindow && AppWindows.All.Count > 1)
+            {
+                _closeConfirmed = true;
+                _ = Dispatcher.BeginInvoke(() => Close());
+                return;
+            }
+
             ShowEmptyState();
             return;
         }
@@ -4737,8 +4765,7 @@ public partial class MainWindow : Window, ITabDragSink
             UpdateRestartButton.IsEnabled = true;
         }
 
-        _closeConfirmed = true;
-        Close();
+        QuitAll(false);
     }
 
     private void UpdateLater_Click(object sender, RoutedEventArgs e)
@@ -4978,6 +5005,8 @@ public partial class MainWindow : Window, ITabDragSink
             ShowTabItem(menu, "TabMenuNewWindow", menuButton);
             ShowTabItem(menu, "TabMenuSettings", menuButton);
             ShowTabItem(menu, "TabMenuAbout", menuButton);
+            ShowTabItem(menu, "TabMenuSeparator4", menuButton);
+            ShowTabItem(menu, "TabMenuExit", menuButton);
             return;
         }
 
@@ -5028,6 +5057,8 @@ public partial class MainWindow : Window, ITabDragSink
         ShowTabItem(menu, "TabMenuNewWindow", menuButton);
         ShowTabItem(menu, "TabMenuSettings", menuButton);
         ShowTabItem(menu, "TabMenuAbout", menuButton);
+        ShowTabItem(menu, "TabMenuSeparator4", menuButton);
+        ShowTabItem(menu, "TabMenuExit", menuButton);
     }
 
     /// <summary>Shows or hides one item of the shared menu by the AutomationId its XAML carries.</summary>
@@ -5762,16 +5793,147 @@ public partial class MainWindow : Window, ITabDragSink
         CloseConfirmed();
     }
 
-    /// <summary>
-    /// Windows is ending the session: close as a confirmed close does, so the
-    /// close question asks nothing and the whole close runs (B-1). No question
-    /// is possible, so unsent edits are left and listed for the next start (T67-7).
-    /// </summary>
-    public void CloseForSessionEnd()
+    private void SaveUnsentEdits() => UnsentEditStore.Add(OpenFileViews().SelectMany(view => view.UnsentEdits));
+
+    private void ExitMenu_Click(object sender, RoutedEventArgs e)
     {
-        UnsentEditStore.Add(OpenFileViews().SelectMany(view => view.UnsentEdits));
-        _closeConfirmed = true;
-        Close();
+        if (AppWindows.All.Count == 1)
+        {
+            Close();
+            return;
+        }
+
+        int connected = AppWindows.All.Sum(window => window.Tabs.OfType<SessionView>().Count(tab => tab.CloseQuestion is not null));
+        int copies = AppWindows.All.Sum(window => window.OpenFileViews().Count(view => view.IsCopying));
+        int edits = AppWindows.All.Sum(window => window.OpenFileViews().Sum(view => view.UnsentEditCount));
+        if (CloseQuestions.ForWindow(connected, copies, edits) is { } question)
+        {
+            Ask(new Question
+            {
+                Text = question.Text,
+                Action = question.Action,
+                OnYes = edits > 0 ? () => _ = ConfirmExitWithSaveAsync() : () => QuitAll(false),
+                Source = QuestionSource.User,
+                More = edits > 0 && AppWindows.All.Any(window => window.OpenFileViews().Any(view => view.OffersCloseWithoutSaving))
+                    ? [new QuestionChoice("Close Without Saving", CloseExitWithoutSaving)]
+                    : [],
+            });
+            return;
+        }
+
+        QuitAll(false);
+    }
+
+    /// <summary>Exit's Save and Close: every window's file edits first; a failure keeps the app (PLAN.md 7.2).</summary>
+    private async Task ConfirmExitWithSaveAsync()
+    {
+        if (_savingForWindow)
+        {
+            return;
+        }
+
+        _savingForWindow = true;
+        try
+        {
+            foreach (MainWindow window in AppWindows.All)
+            {
+                if (!await window.SaveFileEditsAsync())
+                {
+                    return;
+                }
+            }
+
+            QuitAll(false);
+        }
+        catch (Exception ex)
+        {
+            CrashOnDispatcher(ex);
+        }
+        finally
+        {
+            _savingForWindow = false;
+        }
+    }
+
+    private void CloseExitWithoutSaving()
+    {
+        if (_savingForWindow)
+        {
+            return;
+        }
+
+        foreach (MainWindow window in AppWindows.All)
+        {
+            window.SaveUnsentEdits();
+        }
+
+        QuitAll(false);
+    }
+
+    /// <summary>
+    /// Exit, logoff and Restart Now: record and save the app once, then close
+    /// every window without a question (PLAN.md 7.2). Only the first call does it.
+    /// </summary>
+    internal static void QuitAll(bool sessionEnd)
+    {
+        if (AppWindows.Quitting)
+        {
+            return;
+        }
+
+        AppWindows.Quitting = true;
+        if (sessionEnd)
+        {
+            foreach (MainWindow window in AppWindows.All)
+            {
+                window.SaveUnsentEdits();
+            }
+        }
+
+        RecordAll(force: true);
+        LastTabs.Flush();
+        JumpListBuilder.FlushPending();
+        if (AppWindows.All.Count > 0)
+        {
+            SaveWindowFile(AppWindows.All[0]);
+        }
+
+        foreach (MainWindow window in AppWindows.All.ToList())
+        {
+            window._closeConfirmed = true;
+            window.Close();
+        }
+    }
+
+    /// <summary>The app's window.json write: the first window's placement and the app-wide flags (PLAN.md 7.2).</summary>
+    private static void SaveWindowFile(MainWindow first)
+    {
+        try
+        {
+            WindowPlacement current = WindowPlacement.Load() ?? WindowPlacement.FromWindow(first);
+            WindowPlacement.Save(WindowPlacement.FromWindow(first) with
+            {
+                CrashNoticed = _crashNoticed,
+                // Another build's window may have shown it meanwhile.
+                RdpClipboardNoticed = _rdpClipboardNoticed || current.RdpClipboardNoticed,
+                ForgetAtStart = current.ForgetAtStart,
+                RdpStripPinned = current.RdpStripPinned,
+                ImportOffered = current.ImportOffered,
+            });
+            if (FocusTracePath is not null)
+            {
+                AppendKeyTrace(FocusTracePath, string.Create(CultureInfo.InvariantCulture, $"{DateTime.Now:O} window-saved {WindowPlacement.FilePath}"));
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // A window position is a convenience; closing must not fail on it.
+            // The key trace says why, for a test that missed the save (nightly 703).
+            if (FocusTracePath is not null)
+            {
+                AppendKeyTrace(FocusTracePath, string.Create(CultureInfo.InvariantCulture, $"{DateTime.Now:O} window-save-failed {ex.GetType().Name}: {ex.Message}"));
+            }
+        }
     }
 
     private void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
@@ -5781,6 +5943,9 @@ public partial class MainWindow : Window, ITabDragSink
             e.Cancel = true;
             return;
         }
+
+        bool quitting = AppWindows.Quitting;
+        bool last = AppWindows.All.Count == 1;
 
         CloseDrawer();
         if (_settingsDialog is { } settings)
@@ -5834,42 +5999,22 @@ public partial class MainWindow : Window, ITabDragSink
         LeaveFullScreen();
         _rdpKeyHook?.Close();
         _rdpKeyHook = null;
-        RecordTabs();
-        LastTabs.Flush();
-        JumpListBuilder.FlushPending();
-        if (!_secondary)
+        if (!quitting && last)
         {
-            try
-            {
-                WindowPlacement current = WindowPlacement.Load() ?? WindowPlacement.FromWindow(this);
-                WindowPlacement.Save(WindowPlacement.FromWindow(this) with
-                {
-                    CrashNoticed = _crashNoticed,
-                    // Another build's window may have shown it meanwhile.
-                    RdpClipboardNoticed = _rdpClipboardNoticed || current.RdpClipboardNoticed,
-                    ForgetAtStart = current.ForgetAtStart,
-                    RdpStripPinned = current.RdpStripPinned,
-                    ImportOffered = current.ImportOffered,
-                });
-                if (FocusTracePath is not null)
-                {
-                    AppendKeyTrace(FocusTracePath, string.Create(CultureInfo.InvariantCulture, $"{DateTime.Now:O} window-saved {WindowPlacement.FilePath}"));
-                }
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                // A window position is a convenience; closing must not fail on it.
-                // The key trace says why, for a test that missed the save (nightly 703).
-                if (FocusTracePath is not null)
-                {
-                    AppendKeyTrace(FocusTracePath, string.Create(CultureInfo.InvariantCulture, $"{DateTime.Now:O} window-save-failed {ex.GetType().Name}: {ex.Message}"));
-                }
-            }
+            RecordAll(force: true);
+            LastTabs.Flush();
+            JumpListBuilder.FlushPending();
+            SaveWindowFile(this);
         }
 
         foreach (IAppTab tab in Tabs.ToArray())
         {
             tab.DisposeSession();
+        }
+
+        if (!quitting && !last)
+        {
+            RecordAll(closing: this);
         }
 
         AppWindows.Unregister(this, _hwnd);

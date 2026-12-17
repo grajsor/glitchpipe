@@ -2941,6 +2941,21 @@ areas and never maximised. It opens its launcher exactly as the app does with
 no tabs. A window whose last tab leaves (moved away or closed) closes itself,
 except the last window, which stays with its launcher as today.
 
+**Closing a window and the app.** Closing a window that still has tabs closes
+them, with the same close question the app asks today (`CloseQuestions.ForWindow`)
+when any is connected or has unsent edits; the question counts that window's
+tabs only. Closing the last window quits the app, as today. `Exit` in the tab
+menu `≡` (`TabMenuExit`, after a separator below `About`, on `≡` only, no key)
+quits the app: with one window it is that window's close; with more it asks
+once over every window's connected tabs, copies and edits, then saves every
+window's file edits (a failure keeps the app) or keeps their unsent edits as
+copies, records and closes every window. `Close Without Saving` lists every
+window's unsent edits and quits. Quitting by `Exit`, logoff or `Restart Now`
+sets an app-wide quitting flag, records and saves the app's state once, then
+closes every window without a question; a window closing during quit does not
+record. Logoff also lists every window's unsent edits for the next start.
+`Restart Now` records every window once and closes them all.
+
 **Moving a tab between windows.** A pill dragged out of its strip behaves as
 it does between groups: over another app window, that window's own strips and
 groups are the targets and it draws the same strip bar, group box and split
@@ -3030,8 +3045,8 @@ hashing exactly the bytes it writes, and checks that hash against the
 release's signature again. A copy that does not verify is deleted, and the
 card shows `the update's signature does not verify` in `Bad`. Only then does
 it delete an older `<exe>.old`, rename the running exe to `<exe>.old` and
-`<exe>.new` to `<exe>`, start it with `--after-update`, and close the window
-without the close question. Until the renames, `<exe>` is never touched. A
+`<exe>.new` to `<exe>`, start it with `--after-update`, and record and close
+every window without the close question. Until the renames, `<exe>` is never touched. A
 failed step puts the old exe back, and the card shows the error in `Bad`.
 The new instance deletes `<exe>.old` (retrying for up to
 5 s while the old process ends) and reopens the recorded tabs as a crash
@@ -3154,9 +3169,10 @@ seam that fails on purpose one second after the window appears. Crash reports
 older than 30 days are moved to the Recycle Bin at start, after the crash
 notice has read them (2026-12-11).
 
-A Windows logoff or restart closes the app as a confirmed close does: no close
-question, tabs are recorded, `window.json` is saved, and every tab is disposed,
-so a running log gets its stop line. The session end is not cancelled.
+A Windows logoff or restart closes every window as a confirmed close does: no
+close question, every window's unsent edits are listed for the next start,
+tabs are recorded, `window.json` is saved, and every tab is disposed, so a
+running log gets its stop line. The session end is not cancelled.
 
 The `SSH_*` test variables (`SSH_KNOWN_HOSTS`, `SSH_SESSIONS`, `SSH_SETTINGS`,
 `SSH_RECENT`, `SSH_CONFIG`, `SSH_KEY_DIR`, `SSH_WINDOW`, `SSH_CRASH_DIR`,

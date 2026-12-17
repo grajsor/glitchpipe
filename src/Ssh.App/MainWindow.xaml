@@ -117,6 +117,10 @@
             <MenuItem Header="About"
                       Click="AboutMenu_Click"
                       automation:AutomationProperties.AutomationId="TabMenuAbout" />
+            <Separator automation:AutomationProperties.AutomationId="TabMenuSeparator4" />
+            <MenuItem Header="Exit"
+                      Click="ExitMenu_Click"
+                      automation:AutomationProperties.AutomationId="TabMenuExit" />
         </ContextMenu>
         <!-- Every strip shares the pill: group 1's in the title bar and each
              other group's strip in its own rectangle (PLAN.md 7). -->

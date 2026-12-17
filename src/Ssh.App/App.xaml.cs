@@ -47,10 +47,7 @@ public partial class App : Application, IDisposable
     protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
     {
         base.OnSessionEnding(e);
-        if (MainWindow is Ssh.App.MainWindow window)
-        {
-            window.CloseForSessionEnd();
-        }
+        Ssh.App.MainWindow.QuitAll(sessionEnd: true);
     }
 
     /// <summary>The thread pool's minimum worker threads (PLAN.md 3.6).</summary>

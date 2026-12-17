@@ -1812,6 +1812,91 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task Closing_a_window_closes_its_tabs_and_exit_asks_once()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 4,
+            folders = Array.Empty<string>(),
+            sessions = new object[]
+            {
+                new { name = "a", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+                new { name = "b", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+                new { name = "c", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+            },
+        }));
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("a");  // wait connected
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "a connects");
+        IntPtr[] before = app.AppWindowHandles();
+        await app.ChordAsync(0x4E, ctrl: true, shift: true);
+        AppDriver second = await app.WaitNewAppWindowAsync(before, "a second window");
+        await second.OpenSavedAsync("b"); await second.OpenSavedInNewTabAsync("c");  // wait 2 pills, both connected
+        await AppDriver.WaitAsync(
+            () => second.PillNames() is ["b tab", "c tab"] && second.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+            Short, "b and c connect in the second window");
+        await AppDriver.WaitAsync(() => app.LocalPortsTo(2222).Length == 3, Short, "three connections");
+        second.PostClose();
+        Assert.AreEqual("2 sessions open · close all?", await second.WaitConfirmAsync(step: "closing the second window"), "closing a window asks about its own tabs");
+        Assert.IsFalse(app.IsShown("ConfirmText"), "the first window asks nothing");
+        second.ConfirmYes();
+        await AppDriver.WaitAsync(() => app.AppWindowHandles().Length == 1, Short, "the closed window goes");
+        await AppDriver.WaitAsync(() => app.LocalPortsTo(2222).Length == 1, Short, "its tabs close with it");
+        Assert.IsFalse(app.HasExited, "the app stays with its other window");
+        Assert.AreEqual("a tab", string.Join('|', app.PillNames()), "the first window keeps its tab");
+
+        before = app.AppWindowHandles();
+        await app.ChordAsync(0x4E, ctrl: true, shift: true);
+        AppDriver third = await app.WaitNewAppWindowAsync(before, "a third window");
+        await third.OpenSavedAsync("b");  // wait connected
+        await AppDriver.WaitAsync(() => third.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "b connects in the third window");
+        string title = third.PillTitle(0);
+        await third.ClosePillAsync(0);
+        Assert.AreEqual($"close {title}?", await third.WaitConfirmAsync());
+        third.ConfirmYes();
+        await AppDriver.WaitAsync(() => app.AppWindowHandles().Length == 1, Short, "a window whose last tab closes goes, while another is open");
+
+        before = app.AppWindowHandles();
+        await app.ChordAsync(0x4E, ctrl: true, shift: true);
+        AppDriver fourth = await app.WaitNewAppWindowAsync(before, "a fourth window");
+        await fourth.OpenSavedAsync("c");  // wait connected
+        await AppDriver.WaitAsync(() => fourth.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "c connects in the fourth window");
+        (_, _, string[] items) = await TabMenuAsync(app);
+        Assert.AreEqual("Exit", items[^1], "Exit is the tab menu's last item");
+        AppDriver.Click(await app.WaitMenuItemAsync("Exit", Short));
+        Assert.AreEqual("2 sessions open · close all?", await app.WaitConfirmAsync(step: "Exit"), "Exit asks once, counting every window's tabs");
+        Assert.IsFalse(fourth.IsShown("ConfirmText"), "the other window asks nothing");
+        app.ConfirmYes();
+        await AppDriver.WaitAsync(() => app.HasExited, Short, "Exit closes every window and the app");
+    }
+
+    [TestMethod]
+    public async Task Closing_the_only_window_saves_its_place_and_tabs()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), TwoSessions("a", "b"));
+        WindowPlacement.Save(new WindowPlacement(100, 100, 1000, 600, false), Path.Combine(_directory, "window.json"));
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("a"); await app.OpenSavedInNewTabAsync("b");  // wait 2 pills, both connected
+        await AppDriver.WaitAsync(
+            () => app.PillNames() is ["a tab", "b tab"] && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+            Short, "a and b connect");
+        double scale = app.Scale();
+        Rect work = app.WorkArea();
+        app.Place(new Rect(work.Left + (140 * scale), work.Top + (120 * scale), 1000 * scale, 600 * scale));
+        app.PostClose();
+        _ = await app.WaitConfirmAsync(step: "closing the only window");
+        app.ConfirmYes();
+        await AppDriver.WaitAsync(() => app.HasExited, Short, "the app exits with its only window");
+        Assert.IsFalse(Directory.Exists(Path.Combine(_directory, "crash")) && Directory.EnumerateFiles(Path.Combine(_directory, "crash")).Any(), "the close leaves no crash report");
+        WindowPlacement saved = WindowPlacement.Load(Path.Combine(_directory, "window.json"))!;
+        Assert.AreEqual((work.Left / scale) + 140, saved.Left, 2, "the only window's place is saved");
+        Assert.AreEqual((work.Top / scale) + 120, saved.Top, 2, "the only window's place is saved (top)");
+        Assert.AreEqual("a|b", RecordedSessions(Path.Combine(_directory, "tabs.json")), "the only window's tabs are recorded");
+    }
+
+    [TestMethod]
     public async Task Settings_is_one_dialog_for_every_window()
     {
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
@@ -1954,6 +2039,11 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Pills()[0].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal), Short, "the Duplicate has the keyboard");
         await copy.RunAsync("echo copy-$((5*5))");
         await copy.WaitForAsync("copy-25");  // the Duplicate left behind still works on the shared connection
+        await DragPillToAsync(second, "a tab", AfterLastPill(app), () => app.PillCount() == 3, "a's pill back onto the first window", dragTrace);
+        await AppDriver.WaitAsync(() => app.AppWindowHandles().Length == 1, Short, "the window whose last tab moved away closes");
+        Assert.AreEqual("a tab|b tab|a tab", string.Join('|', app.PillNames()), "a lands after b, where it was dropped");
+        await a.RunAsync("echo back-$((9*9))");
+        await a.WaitForAsync("back-81");
     }
 
     [TestMethod]
@@ -2055,7 +2145,7 @@ public sealed partial class AcceptanceTests
         await second.ClosePillAsync(0);
         Assert.AreEqual($"close {title}?", await second.WaitConfirmAsync());
         second.ConfirmYes();
-        await AppDriver.WaitAsync(() => second.PillCount() == 0, Short, "the moved rdp tab closes within the close wait");  // Task 4 rewrites this line
+        await AppDriver.WaitAsync(() => app.AppWindowHandles().Length == 1, Short, "the moved rdp tab closes within the close wait, and its window with it");
         Assert.IsTrue(await app.PostedMessagesTakenAsync(TimeSpan.FromSeconds(5)), "the app answers after the close");
         Assert.IsFalse(app.HasExited, "the app is still up");
     }
@@ -5632,7 +5722,7 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
 
         (IntPtr menu, AutomationElement root, string[] items) = await TabMenuAsync(app);
-        Assert.AreEqual("Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Install Public Key…|Log to File|Reset Screen and Scrollback|Send Command|Duplicate Tab|Edit Session…|Send Input to All Tabs|Leave This Tab Out|Join All Tabs|Reconnect All|Arrange Tabs…|Save Layout…|Close Tab|New Window|Settings|About", string.Join('|', items), "an SSH tab's items are the same in the same places");
+        Assert.AreEqual("Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Install Public Key…|Log to File|Reset Screen and Scrollback|Send Command|Duplicate Tab|Edit Session…|Send Input to All Tabs|Leave This Tab Out|Join All Tabs|Reconnect All|Arrange Tabs…|Save Layout…|Close Tab|New Window|Settings|About|Exit", string.Join('|', items), "an SSH tab's items are the same in the same places");
         Assert.IsFalse((await app.WaitMenuItemAsync("Copy", Short)).Current.IsEnabled, "Copy is greyed without a selection");
         Assert.IsFalse((await app.WaitMenuItemAsync("Leave This Tab Out", Short)).Current.IsEnabled, "leave-out is greyed while sending is off");
         string[] greyedBeforeSelection = ["Copy", "Leave This Tab Out", "Join All Tabs", "Reconnect All"];
@@ -5641,7 +5731,7 @@ public sealed partial class AcceptanceTests
             Assert.IsTrue((await app.WaitMenuItemAsync(name, Short)).Current.IsEnabled, $"{name} is enabled");
         }
         int separators = root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Separator)).Count;
-        Assert.AreEqual(3, separators, "separators around Reset and before Settings");
+        Assert.AreEqual(4, separators, "separators around Reset, before New Window and before Exit");
         await CloseTabMenuAsync(app, menu);
 
         // A right-click on the title bar's free space opens the same menu as the
@@ -5675,7 +5765,7 @@ public sealed partial class AcceptanceTests
         (double x, double y) = page.CellCenter("MenuCopyWord", 3);
         await page.DoubleClickAsync(x, y);
         (menu, _, items) = await TabMenuAsync(app);
-        Assert.AreEqual("Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Install Public Key…|Log to File|Reset Screen and Scrollback|Send Command|Duplicate Tab|Edit Session…|Send Input to All Tabs|Leave This Tab Out|Join All Tabs|Reconnect All|Arrange Tabs…|Save Layout…|Close Tab|New Window|Settings|About", string.Join('|', items), "a selection adds Copy");
+        Assert.AreEqual("Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Install Public Key…|Log to File|Reset Screen and Scrollback|Send Command|Duplicate Tab|Edit Session…|Send Input to All Tabs|Leave This Tab Out|Join All Tabs|Reconnect All|Arrange Tabs…|Save Layout…|Close Tab|New Window|Settings|About|Exit", string.Join('|', items), "a selection adds Copy");
         Assert.IsTrue((await app.WaitMenuItemAsync("Copy", Short)).Current.IsEnabled, "a selection enables Copy");
         await CloseTabMenuAsync(app, menu);
 
@@ -5688,7 +5778,7 @@ public sealed partial class AcceptanceTests
         app.ConfirmYes();
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last tab closed");
         (menu, _, items) = await TabMenuAsync(app);
-        Assert.AreEqual("New Window|Settings|About", string.Join('|', items), "no tab: New Window, Settings and About");
+        Assert.AreEqual("New Window|Settings|About|Exit", string.Join('|', items), "no tab: New Window, Settings and About");
         AppDriver.Click(await app.WaitMenuItemAsync("Settings", Short));
         await AppDriver.WaitAsync(() => app.Find("SettingsDialog") is not null, Short, "Settings opens from the tab menu");
         await app.EscapeAsync();
@@ -5718,7 +5808,7 @@ public sealed partial class AcceptanceTests
             "the RDP tab connects");
         string rdpTitle = app.PillTitle(0);
         (menu, _, items) = await TabMenuAsync(app);
-        Assert.AreEqual("Duplicate Tab|Edit Session…|Full Screen|Join All Tabs|Reconnect All|Arrange Tabs…|Save Layout…|Close Tab|New Window|Settings|About", string.Join('|', items), "an RDP tab has only the tab items");
+        Assert.AreEqual("Duplicate Tab|Edit Session…|Full Screen|Join All Tabs|Reconnect All|Arrange Tabs…|Save Layout…|Close Tab|New Window|Settings|About|Exit", string.Join('|', items), "an RDP tab has only the tab items");
         await CloseTabMenuAsync(app, menu);
 
         // Edit Session on the connected RDP tab: Reconnect uses the form, so
@@ -8964,8 +9054,6 @@ public sealed partial class AcceptanceTests
                 await app.ChordAsync(0x4E, ctrl: true, shift: true);
                 AppDriver second = await app.WaitNewAppWindowAsync(windows, "a second window");
                 await AppDriver.WaitAsync(() => second.IsShown("UpdatePill"), Short, "the update pill shows in every window");
-                second.PostClose();  // Task 4 removes this and the next line: Restart Now then closes both windows
-                await AppDriver.WaitAsync(() => app.AppWindowHandles().Length == 1, Short, "the empty second window closes");
                 await AppDriver.WaitAsync(
                     () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
                     Short,
@@ -9407,16 +9495,6 @@ public sealed partial class AcceptanceTests
                 TimeSpan.FromSeconds(15),
                 "the duplicate shares a's connection while pw still asks");
             Assert.IsTrue(app.Pills()[0].Current.ItemStatus.Contains("asks", StringComparison.Ordinal), "pw is still asking");
-        }
-
-        static string RecordedSessions(string path)
-        {
-            using JsonDocument document = JsonDocument.Parse(File.ReadAllText(path));
-            return string.Join('|', document.RootElement.GetProperty("tabs").EnumerateArray().Select(entry =>
-            {
-                string name = entry.TryGetProperty("session", out JsonElement session) ? session.GetString()! : entry.GetProperty("target").GetString()!;
-                return entry.TryGetProperty("duplicate", out JsonElement duplicate) && duplicate.GetBoolean() ? name + "*" : name;
-            }));
         }
 
         /// <summary>True once tabs.json's layout has a split: the two groups the chord made (vetting L-5).</summary>
@@ -15804,6 +15882,17 @@ public sealed partial class AcceptanceTests
         return Fixture("rdp_size.sh").Trim();
     }
 
+    /// <summary>The top-level tabs' session names joined by '|', a Duplicate marked '*'.</summary>
+    private static string RecordedSessions(string path)
+    {
+        using JsonDocument document = JsonDocument.Parse(File.ReadAllText(path));
+        return string.Join('|', document.RootElement.GetProperty("tabs").EnumerateArray().Select(entry =>
+        {
+            string name = entry.TryGetProperty("session", out JsonElement session) ? session.GetString()! : entry.GetProperty("target").GetString()!;
+            return entry.TryGetProperty("duplicate", out JsonElement duplicate) && duplicate.GetBoolean() ? name + "*" : name;
+        }));
+    }
+
     /// <summary>The remote X display's root pointer, from rdp_x.sh's one "X Y" line.</summary>
     private static (int X, int Y) RemotePointer()
     {
@@ -16878,7 +16967,7 @@ public sealed partial class AcceptanceTests
         await app.ChordAsync(0x43, ctrl: true, keyUpAfterChar: true, until: () => term.Text().Contains("Control-C", StringComparison.Ordinal)); // a real Ctrl+C key, its ^C before its key-up: win32-input-mode carries the Ctrl state
         await term.WaitForAsync("Control-C");                                  // Ctrl+C reaches the program
         (IntPtr menu, _, string[] items) = await TabMenuAsync(app);           // the class's own helpers, as The_tab_menu_shows_only_what_applies uses them
-        Assert.AreEqual("Copy|Paste|Select All|Find…|Log to File|Reset Screen and Scrollback|Send Command|Duplicate Tab|Edit Session…|Join All Tabs|Reconnect All|Arrange Tabs…|Save Layout…|Close Tab|New Window|Settings|About",
+        Assert.AreEqual("Copy|Paste|Select All|Find…|Log to File|Reset Screen and Scrollback|Send Command|Duplicate Tab|Edit Session…|Join All Tabs|Reconnect All|Arrange Tabs…|Save Layout…|Close Tab|New Window|Settings|About|Exit",
             string.Join('|', items), "a local tab's menu has no Forwards, Files, Send Input to All Tabs or Leave This Tab Out");
         await CloseTabMenuAsync(app, menu);
         await term.TypeAsync("exit 3"); await term.EnterAsync();
