@@ -5911,14 +5911,7 @@ public partial class MainWindow : Window, ITabDragSink
 
     private void Window_StateChanged(object? sender, EventArgs e)
     {
-        bool maximized = WindowState == WindowState.Maximized;
-        double border = System.Windows.Shell.WindowChrome.GetWindowChrome(this)?.ResizeBorderThickness.Left ?? 6;
-        Root.Margin = maximized ? new Thickness(border) : new Thickness(0);
-        ResizeGrip.Visibility = maximized ? Visibility.Collapsed : Visibility.Visible;
-        MaximizeGlyph.Data = Geometry.Parse(maximized ? RestoreGlyphData : MaximizeGlyphData);
-        string name = maximized ? "Restore" : "Maximize";
-        AutomationProperties.SetName(MaximizeButton, name);
-        MaximizeButton.ToolTip = name;
+        ApplyStateLook();
         if (WindowState == WindowState.Minimized)
         {
             QuestionPopup.IsOpen = false;
@@ -5928,6 +5921,23 @@ public partial class MainWindow : Window, ITabDragSink
         {
             ShowCurrentQuestion();
         }
+    }
+
+    /// <summary>
+    /// The maximised window's margin (its frame lies past the screen's edges), grip and
+    /// caption button. Also at the window's creation: a window that starts maximised
+    /// raises no StateChanged, and its edges were drawn off screen.
+    /// </summary>
+    private void ApplyStateLook()
+    {
+        bool maximized = WindowState == WindowState.Maximized;
+        double border = System.Windows.Shell.WindowChrome.GetWindowChrome(this)?.ResizeBorderThickness.Left ?? 6;
+        Root.Margin = maximized ? new Thickness(border) : new Thickness(0);
+        ResizeGrip.Visibility = maximized ? Visibility.Collapsed : Visibility.Visible;
+        MaximizeGlyph.Data = Geometry.Parse(maximized ? RestoreGlyphData : MaximizeGlyphData);
+        string name = maximized ? "Restore" : "Maximize";
+        AutomationProperties.SetName(MaximizeButton, name);
+        MaximizeButton.ToolTip = name;
     }
 
     /// <summary>The window's Save and Close: file edits first; one left keeps the window open (T67-7).</summary>
@@ -6241,6 +6251,7 @@ public partial class MainWindow : Window, ITabDragSink
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
+        ApplyStateLook();
         if (PresentationSource.FromVisual(this) is HwndSource source)
         {
             _hwnd = source.Handle;
