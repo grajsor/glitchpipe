@@ -1287,6 +1287,7 @@ public partial class SessionDrawer : UserControl
 
     private void DrawerFilter_TextChanged(object sender, TextChangedEventArgs e)
     {
+        DrawerFilterHint.Visibility = DrawerFilter.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         if (_loading)
         {
             return;
@@ -1310,6 +1311,17 @@ public partial class SessionDrawer : UserControl
     }
 
     private void DrawerNewSession_Click(object sender, RoutedEventArgs e) => NewSessionRequested?.Invoke(SelectedFolder);
+
+    /// <summary>The connection form with nothing filled in, as the jump list's Quick Connect.</summary>
+    private void DrawerQuickConnect_Click(object sender, RoutedEventArgs e) => NewSessionRequested?.Invoke(string.Empty);
+
+    /// <summary>⋯ opens the same menu a right-click on it does, under the button.</summary>
+    private void DrawerMore_Click(object sender, RoutedEventArgs e)
+    {
+        DrawerMoreMenu.PlacementTarget = DrawerMore;
+        DrawerMoreMenu.Placement = PlacementMode.Bottom;
+        DrawerMoreMenu.IsOpen = true;
+    }
 
     private void DrawerImport_Click(object sender, RoutedEventArgs e) => ImportRequested?.Invoke();
 

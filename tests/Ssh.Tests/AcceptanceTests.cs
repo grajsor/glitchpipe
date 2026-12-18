@@ -4703,7 +4703,7 @@ public sealed partial class AcceptanceTests
         app.Invoke("DrawerQuestionYes");
         await AppDriver.WaitAsync(() => app.Text("DrawerMessage") == "deleted box", Short, "box is deleted");
         Assert.IsTrue(app.IsShown("DrawerUndo"), "box's delete offers Undo");
-        app.Invoke("DrawerNewFolder");
+        await app.DrawerMoreAsync("DrawerNewFolder");
         await AppDriver.WaitAsync(() => app.IsShown("DrawerNewFolderField"), Short, "the new-folder field");
         app.SetValue("DrawerNewFolderField", "tmp");
         await app.TypeIntoFocusAsync(string.Empty, enter: true);
@@ -10708,7 +10708,7 @@ public sealed partial class AcceptanceTests
         app.Invoke("SaveSessionButton");
         await app.WaitSavedAsync("adv");
         await app.ShowDrawerAsync();
-        app.Invoke("DrawerNewFolder");
+        await app.DrawerMoreAsync("DrawerNewFolder");
         app.SetValue("DrawerNewFolderField", "lab");
         await app.TypeIntoFocusAsync(string.Empty, enter: true);
         await AppDriver.WaitAsync(() => app.DrawerFolderRow("lab") is not null, Short, "the lab folder");
@@ -12750,7 +12750,7 @@ public sealed partial class AcceptanceTests
 
             // An empty folder is created from the footer and persists.
             await app.ShowDrawerAsync();
-            app.Invoke("DrawerNewFolder");
+            await app.DrawerMoreAsync("DrawerNewFolder");
             await AppDriver.WaitAsync(() => app.IsShown("DrawerNewFolderField"), Short, "the new-folder field");
             app.SetValue("DrawerNewFolderField", "lab");
             await app.TypeIntoFocusAsync(string.Empty, enter: true);
@@ -12775,7 +12775,7 @@ public sealed partial class AcceptanceTests
 
             // A name that exists (ignoring case) creates nothing and selects it.
             int folders = FolderRows(app).Length;
-            app.Invoke("DrawerNewFolder");
+            await app.DrawerMoreAsync("DrawerNewFolder");
             app.SetValue("DrawerNewFolderField", "HOME");
             await app.TypeIntoFocusAsync(string.Empty, enter: true);
             await AppDriver.WaitAsync(() => !app.IsShown("DrawerNewFolderField"), Short, "the field to close");
@@ -12783,7 +12783,7 @@ public sealed partial class AcceptanceTests
             Assert.IsTrue(Selected(app.DrawerFolderRow("home")!), "the existing folder is selected");
 
             // A name that breaks the folder rule keeps the field and says why.
-            app.Invoke("DrawerNewFolder");
+            await app.DrawerMoreAsync("DrawerNewFolder");
             app.SetValue("DrawerNewFolderField", new string('f', 41));
             await app.TypeIntoFocusAsync(string.Empty, enter: true);
             // The posted Enter may still be queued: wait for the refusal
@@ -14063,9 +14063,10 @@ public sealed partial class AcceptanceTests
                 Short,
                 "the read error");
             Assert.IsFalse(app.IsShown("DrawerNewSession"), "nothing writes");
-            Assert.IsFalse(app.IsShown("DrawerNewFolder"));
 
             // Both sheets open and say why they cannot do anything.
+            await app.OpenDrawerMoreAsync();
+            Assert.IsFalse(app.IsShown("DrawerNewFolder"), "nothing writes: no New Folder");
             app.Invoke("DrawerImport");
             await AppDriver.WaitAsync(() => app.IsShown("ImportSheet"), Short, "the import sheet");
             Assert.AreEqual("saved sessions could not be read · fix sessions.json first", app.Text("ImportMessage"));
@@ -14073,7 +14074,7 @@ public sealed partial class AcceptanceTests
             app.Invoke("ImportCancelButton");
             await AppDriver.WaitAsync(() => app.IsShown("SessionDrawer"), Short, "the drawer back");
 
-            app.Invoke("DrawerExport");
+            await app.DrawerMoreAsync("DrawerExport");
             await AppDriver.WaitAsync(() => app.IsShown("ExportSheet"), Short, "the export sheet");
             Assert.AreEqual("saved sessions could not be read · fix sessions.json first", app.Text("ExportMessage"));
             Assert.IsFalse(app.Get("ExportSessionsButton").Current.IsEnabled, "nothing can be exported");
@@ -14105,14 +14106,14 @@ public sealed partial class AcceptanceTests
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), sessions);
         await using AppDriver app = await StartAsync();
 
-        // The drawer fits at 900 × 520, its footer on screen. A resize closes
+        // The drawer fits at 900 × 520, its actions on screen. A resize closes
         // the drawer, so it is opened after it.
         app.Resize(900, 520);
         await AppDriver.PauseAsync(ResizeDebounceMs + 100);
         await app.ShowDrawerAsync();
         await AppDriver.WaitAsync(() => app.DrawerSessionRow("n1") is not null, Short, "the drawer's rows");
-        Assert.IsFalse(app.Get("DrawerNewSession").Current.IsOffscreen, "the footer at 900 × 520");
-        Assert.IsFalse(app.Get("DrawerNewFolder").Current.IsOffscreen);
+        Assert.IsFalse(app.Get("DrawerNewSession").Current.IsOffscreen, "the actions at 900 × 520");
+        Assert.IsFalse(app.Get("DrawerMore").Current.IsOffscreen);
         AssertAllControlsNamed(app.Get("SessionDrawer"));
 
         // The card and both sheets name every control too.

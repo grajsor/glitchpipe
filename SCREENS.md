@@ -231,7 +231,7 @@ after the user field, 12, the label and 8 (about 196 at 13 px Cascadia Mono).
 
 ### Buttons
 
-**`Button.Small`** is used for `Edit forwards…`, the drawer's footer, the
+**`Button.Small`** is used for `Edit forwards…`, the drawer's actions, the
 dialog's `×`, and the question card's answers.
 
 **`Button.Bar`** is everything that shares the 20 px status line: `FindPrev`,
@@ -774,11 +774,13 @@ Catalogue: `07-drawer.png`.
   session in a folder sitting 16 px further in (26 vs 10); 4 px between a bar and
   a card; hover `RowHover`, selected `RowSel`; `⚡` marks a session that
   connects at startup.
-- The footer is two rows at the 14 px edges, every button `Button.Small` and
-  one height: `New Session` and `New Folder` on the first; `Import…` and
-  `Export…` on the second, with `⚙` (Settings) at its right end. The second row
-  is 6 px below the first.
-- The message line above the footer carries `Undo` and `Use Backup`
+- The actions are one row under the launch card, on its 6 px edges, 6 px
+  below it and 6 px above the filter: `Quick Connect` and `+ New Session`
+  sharing the width, then a 30 px `⋯`, every button `Button.Small`, 28 high
+  and 6 apart. `⋯` opens a menu under it: `New Folder`, `Import…`, `Export…`,
+  a line, `Settings`. The empty filter shows `filter, or user@host to
+  connect` in `Dim` 12 px. Nothing sits under the list but the message line.
+- The message line under the list carries `Undo` and `Use Backup`
   (`Button.Small`, 8 px apart, one at a time, never beside a question), right
   of its text.
 - Rename is in place (a field in the row); the row menus are section 6's.
