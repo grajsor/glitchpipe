@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
+using System.Diagnostics;
 using System.Globalization;
 using System.ComponentModel;
 using System.IO;
@@ -5474,6 +5475,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             _rdpConnectedStatus = _rdpVia.Length > 0 ? $"{status} · via {_rdpVia}" : status;
             _rdpConnectedBrush = _rdpVia.Length > 0 && !_rdpCertificatePinned ? WarnBrush : DimBrush;
             SetStatus(_rdpConnectedStatus, _rdpConnectedBrush);
+            if (_latencyTimer is not { IsEnabled: true })
+            {
+                StartLatencyTimer();
+            }
+
             if (_rdpClipboard && Window.GetWindow(this) is MainWindow window)
             {
                 window.NoticeRdpClipboard(TargetField.Text.Trim(), this);
@@ -5486,26 +5492,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         {
             SetBadge("reconnecting", AccBrush);
             SetStatus(text, WarnBrush);
-            SetLatency(string.Empty, string.Empty);
+            StopLatencyTimer();
             return;
         }
 
         SetStatus(text, WarnBrush);
     }
 
-    /// <summary>
-    /// The control's own measurement, the whole way to the remote computer,
-    /// jump host included. It reports when it likes, so the tooltip says when.
-    /// </summary>
-    private void OnRdpRoundTrip(int milliseconds)
-    {
-        if (!_disposed)
-        {
-            SetLatency(
-                $"latency · {LatencyFigure(TimeSpan.FromMilliseconds(milliseconds))}",
-                $"measured {DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture)}");
-        }
-    }
+    /// <summary>The control's own measurement, shown when nothing better answers.</summary>
+    private void OnRdpRoundTrip(int milliseconds) => _rdpReported = (milliseconds, DateTime.Now);
 
     /// <summary>
     /// Saves the RDP password the login page was told to keep; the reason when it
@@ -5721,7 +5716,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         view.StatusChanged -= OnRdpStatus;
         view.RoundTripMeasured -= OnRdpRoundTrip;
         view.Ended -= OnRdpEnded;
-        SetLatency(string.Empty, string.Empty);
+        StopLatencyTimer();
         RdpHost.Content = null;
         // Only this event-path deferral stays: disposing inline would re-enter
         // the RDP control from inside its own event.
@@ -8737,27 +8732,100 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
     }
 
+    private const int LatencyEverySeconds = 5;
+    private const int PingTimeoutMilliseconds = 4000;
+    private int _latencyTicks;
+    private long _pingSentAt;
+    private TimeSpan? _pingLast;
+    private TimeSpan _pingLowest;
+    private bool _pingLost;
+    private (int Milliseconds, DateTime At)? _rdpReported;
+
     /// <summary>
-    /// Reads the connected session's round trip every 5 s, and hides the figure
-    /// when Windows has none or there is no session. A tab behind keeps its
-    /// figure current, so it is right when the tab comes to the front.
+    /// Measures the connected tab's latency every 5 s and shows it every second,
+    /// so an answer that is late is seen growing. A tab behind goes on, so its
+    /// figure is right when it comes to the front.
     /// </summary>
     private void StartLatencyTimer()
     {
         if (_latencyTimer is null)
         {
-            _latencyTimer = new DispatcherTimer(DispatcherPriority.Normal, Dispatcher) { Interval = TimeSpan.FromSeconds(5) };
-            _latencyTimer.Tick += (_, _) => ShowLatency();
+            _latencyTimer = new DispatcherTimer(DispatcherPriority.Normal, Dispatcher) { Interval = TimeSpan.FromSeconds(1) };
+            _latencyTimer.Tick += (_, _) => TickLatency();
         }
 
-        ShowLatency();
+        _latencyTicks = 0;
+        TickLatency();
         _latencyTimer.Start();
     }
 
     private void StopLatencyTimer()
     {
         _latencyTimer?.Stop();
+        _pingSentAt = 0;
+        _pingLast = null;
+        _pingLost = false;
+        _rdpReported = null;
         SetLatency(string.Empty, string.Empty);
+    }
+
+    private void TickLatency()
+    {
+        if (_latencyTicks++ % LatencyEverySeconds == 0)
+        {
+            if ((_session ?? _rdpTunnel) is { } session)
+            {
+                session.MeasureRoundTrip();
+            }
+            else if (_rdpView is { } view && _rdpSession is { Proxy.Length: 0 } direct)
+            {
+                _ = PingRdpAsync(view, direct.Host);
+            }
+        }
+
+        ShowLatency();
+    }
+
+    /// <summary>
+    /// The RDP control reports a round trip only when it likes, so a direct
+    /// connection's host is pinged; one that never answers leaves the control's.
+    /// </summary>
+    private async Task PingRdpAsync(RdpView view, string host)
+    {
+        if (_pingSentAt != 0)
+        {
+            return;
+        }
+
+        long sentAt = Stopwatch.GetTimestamp();
+        _pingSentAt = sentAt;
+        TimeSpan? took = null;
+        try
+        {
+            using var ping = new System.Net.NetworkInformation.Ping();
+            System.Net.NetworkInformation.PingReply reply = await ping.SendPingAsync(host, PingTimeoutMilliseconds).ConfigureAwait(true);
+            if (reply.Status == System.Net.NetworkInformation.IPStatus.Success)
+            {
+                took = TimeSpan.FromMilliseconds(reply.RoundtripTime);
+            }
+        }
+        catch (Exception ex) when (ex is System.Net.NetworkInformation.PingException or ArgumentException or InvalidOperationException)
+        {
+            // An unknown name, or no way there: no answer.
+        }
+
+        if (_disposed || _pingSentAt != sentAt || !ReferenceEquals(_rdpView, view))
+        {
+            return; // the connection it was for has ended
+        }
+
+        _pingSentAt = 0;
+        _pingLost = took is null;
+        if (took is { } answered)
+        {
+            _pingLowest = _pingLast is null || answered < _pingLowest ? answered : _pingLowest;
+            _pingLast = answered;
+        }
     }
 
     /// <summary>Shows the figure, or hides it when there is none.</summary>
@@ -8771,17 +8839,30 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     private void ShowLatency()
     {
-        if (_session is not { } session || session.LowestRoundTrip is not { } lowest)
+        if ((_session ?? _rdpTunnel) is { RoundTrip: { } roundTrip, LowestRoundTrip: { } lowest } session)
+        {
+            string to = session.RoundTripTo;
+            SetLatency(
+                to.Length > 0 ? $"latency · {LatencyFigure(roundTrip)} to {to}" : $"latency · {LatencyFigure(roundTrip)}",
+                $"lowest {LatencyFigure(lowest)}");
+        }
+        else if (_pingLast is { } last)
+        {
+            TimeSpan waited = _pingSentAt == 0 ? TimeSpan.Zero : Stopwatch.GetElapsedTime(_pingSentAt);
+            SetLatency(
+                _pingLost ? "latency · no answer" : $"latency · {LatencyFigure(waited > last ? waited : last)}",
+                $"lowest {LatencyFigure(_pingLowest)}");
+        }
+        else if (_rdpReported is { } reported)
+        {
+            SetLatency(
+                $"latency · {LatencyFigure(TimeSpan.FromMilliseconds(reported.Milliseconds))}",
+                $"measured {reported.At.ToString("HH:mm:ss", CultureInfo.InvariantCulture)}");
+        }
+        else
         {
             SetLatency(string.Empty, string.Empty);
-            return;
         }
-
-        string figure = LatencyFigure(lowest);
-        string to = session.RoundTripTo;
-        SetLatency(
-            to.Length > 0 ? $"latency · {figure} to {to}" : $"latency · {figure}",
-            session.RoundTrip is { } roundTrip ? $"smoothed {LatencyFigure(roundTrip)}" : string.Empty);
     }
 
     private static string LatencyFigure(TimeSpan span) =>

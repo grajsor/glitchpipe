@@ -237,7 +237,8 @@ own: two arriving together no longer wait for each other, and none holds a
 thread-pool thread for its life; fkshh.20 makes its bcrypt (`BCrypt.Pbkdf`)
 public, so New key… can encrypt a key as OpenSSH does; fkshh.21 makes the
 password method say whether the server accepted the password (Accepted), for a
-second factor after it), as package `SSH.NET 2026.0.1-fkshh.21`, the only
+second factor after it; fkshh.22 times the server's reply to a keepalive
+request, for the latency figure), as package `SSH.NET 2026.0.1-fkshh.22`, the only
 source for SSH.NET (`nuget.config`). The patch is written to be offered
 upstream; what upstream takes leaves it.
 
@@ -2382,18 +2383,19 @@ the defaults; a bad one, as above.
   fingerprint, terminal type and grid size, then the refusal reasons; the
   visible line stays one row. While a log runs the visible line gains
   ` · logging` and the tooltip ` · logging to <path>`; a log that cannot be
-  written stops and the warning is ` · log not written: <reason>`. `· <n> ms` at
-  its right end for a connected SSH tab: the lowest network round trip Windows
-  has measured on the connection, which is close to what `ping` says. The
-  smoothed round trip, which also counts the time the server holds back its
-  acknowledgements, is in its tooltip (`smoothed <n> ms`). Every 5 s, for every
-  connected SSH tab, a shared Duplicate included; `to <jump>` through a jump
-  host, `to proxy` through a proxy; hidden when Windows has no figure. A
-  connected RDP tab shows the round trip its control reports
-  (`OnNetworkStatusChanged`), the whole way to the remote computer, jump host
-  included. The control decides when to report, so the tooltip says when the
-  figure came (`measured HH:mm:ss`); hidden while it reconnects and until it
-  has measured one.
+  written stops and the warning is ` · log not written: <reason>`. `latency · <n> ms` at
+  its right end for a connected tab. SSH: how long the server took to answer a
+  `keepalive@openssh.com` request on the tab's own connection, asked every 5 s,
+  so it covers the whole way (jump host and proxy included) and what a key
+  press waits for too: queues, lost packets, a busy server. An answer that is
+  late is seen growing. Hidden until a first answer, and nothing is asked with
+  keepalives off. (The network round trips Windows keeps, which this showed
+  until 2026-12-18, stayed low on a line that was felt to be slow.) RDP: a ping
+  to the host every 5 s, `no answer` when one that did answer stops; through a
+  jump host the SSH figure `to <jump>`; for a host that never answers, or
+  through a proxy, what the control last reported (`OnNetworkStatusChanged`),
+  with `measured HH:mm:ss` in the tooltip. Otherwise the tooltip has the lowest
+  figure (`lowest <n> ms`). Hidden while it reconnects.
 - **Scroll position:** `TerminalNative.ScrolledBack` reads the wrapper's own
   `ScrollBar` (`Maximum - Value`); `ScrollToBottom` calls
   `TerminalUserScroll(handle, int.MaxValue)` and then sets the bar to its
