@@ -99,6 +99,25 @@ public static class SecureCrtImport
             notes.Add("some SecureCRT files could not be read · skipped");
         }
 
+        // A jump host is named by its last path part only: when two folders
+        // hold that name it could be either, and the wrong one reaches another
+        // machine. It is not imported, and the preview says so (review F034).
+        var twice = candidates.GroupBy(candidate => candidate.Session.Name, StringComparer.OrdinalIgnoreCase)
+            .Where(group => group.Count() > 1)
+            .Select(group => group.Key)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < candidates.Count; i++)
+        {
+            ImportCandidate candidate = candidates[i];
+            string jump = candidate.Session.Jump;
+            if (jump.Length > 0 && twice.Contains(jump))
+            {
+                List<string> jumpNotes = [.. candidate.Notes.Where(note => note != $"goes through jump host {jump}")];
+                jumpNotes.Add($"jump host {jump} not imported: more than one SecureCRT session is named so");
+                candidates[i] = candidate with { Session = candidate.Session with { Jump = string.Empty }, Notes = jumpNotes };
+            }
+        }
+
         return new ImportResult(candidates, notes);
     }
 

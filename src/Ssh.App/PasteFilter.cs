@@ -67,5 +67,6 @@ public static class PasteFilter
         return (Encoding.UTF8.GetByteCount(text) / (1024.0 * 1024.0), LineCount(text));
     }
 
-    private static int LineCount(string text) => text.AsSpan().Count('\n') + 1;
+    // Filtered text has CR where the clipboard had LF (review F046): count whichever it holds.
+    private static int LineCount(string text) => Math.Max(text.AsSpan().Count('\n'), text.AsSpan().Count('\r')) + 1;
 }

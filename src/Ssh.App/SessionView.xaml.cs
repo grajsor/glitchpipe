@@ -1812,6 +1812,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         _firstOutput = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _bridge.HoldForLog(_logWanted);
         shell.DataReceived += _bridge.Output;
         shell.DataReceived += NoteShellFirstOutput;
         shell.Exited += code => OnLocalExited(shell, code);
@@ -2094,7 +2095,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     {
         if (_connecting)
         {
-            _connectCancel?.Cancel();
+            CancelConnect();
         }
 
         (SavedSession Form, SavedSession? Linked)? snapshot = _formSnapshot;
@@ -2109,7 +2110,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _passphraseMode = false;
         PasswordField.Clear();
         ProxyPasswordField.Clear();
-        if (!IsConnected && HasConnected && _terminal is not null)
+        if (!IsConnected && HasConnected && (_terminal is not null || IsRdp))
         {
             ShowStatusLinks(true);
         }
@@ -2249,13 +2250,16 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         ShowStatusLinks(false);
+
+        // Before the typed-secret path, which hands it to `r`: after Escape that
+        // handler does nothing unless the tab awaits a reconnect (review F041).
+        _awaitingReconnect = true;
         if (_typedSecret != TypedSecretKind.None)
         {
             OnInputWithoutSession("r");
             return;
         }
 
-        _awaitingReconnect = true;
         _lostAt = DateTime.UtcNow;
         _retryAttempt = 0;
         if (IsRdp)
@@ -3177,6 +3181,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         if (IsConnected)
         {
+            // As the message says (review F044).
+            _font = FormFont();
+            _fontSize = FormFontSize();
+            ApplyTerminalFont();
             message += " · the font changes now, the rest at the next connect";
         }
 
@@ -3721,7 +3729,20 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     {
         if (_connecting)
         {
-            _connectCancel?.Cancel();
+            CancelConnect();
+        }
+    }
+
+    /// <summary>
+    /// Cancel and Escape while connecting. An RDP control that is dialling
+    /// hears no token: the tab ends it itself, as any other end (review F039).
+    /// </summary>
+    private void CancelConnect()
+    {
+        _connectCancel?.Cancel();
+        if (IsRdp && _rdpView is not null)
+        {
+            OnRdpEnded(new RdpEnd("connect cancelled", Failed: false));
         }
     }
 
@@ -4395,6 +4416,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         session.AgentSignQuestion = question => AskAgentSign(session, question);
         session.AsksBeforeAgentSigns = () => AppSettings.Current.AskBeforeAgentSigns;
         _firstOutput = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _bridge.HoldForLog(LogCheck.IsChecked == true);
         session.DataReceived += _bridge.Output;
         session.DataReceived += NoteShellFirstOutput;
         session.Closed += OnSessionClosed;
@@ -4913,7 +4935,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _rdpCertificatePinned = false;
         _rdpSession = session;
         (string user, string domain) = RdpDisplay.SplitUser(session.User);
-        if (user.Length == 0)
+        if (user.Length == 0 && _connectFromForm)
         {
             // No save choice from a dialog is carried into a later connect under a
             // different user.
@@ -4933,6 +4955,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         if (password.Length == 0 && SavedRdpPasswordTarget(session.User, session.Host, session.Port) is { } credentialTarget)
         {
             password = SavedPasswords.Read(credentialTarget) ?? string.Empty;
+        }
+
+        // A saved session without a user asks in the login dialog, never fails
+        // (PLAN.md 3.13, review F043): no password means the dialog comes.
+        if (user.Length == 0)
+        {
+            password = string.Empty;
         }
 
         // The form's own password question comes before anything is opened.
@@ -5311,6 +5340,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         try
         {
             await view.ConnectAsync(connection);
+            if (!ReferenceEquals(view, _rdpView))
+            {
+                return false; // cancelled while it started: the end has run
+            }
         }
         catch (Exception ex) when (ex is InvalidOperationException or COMException or Win32Exception)
         {
@@ -7722,7 +7755,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _bridge.Show(
             (_bridge.Modes.AlternateScreen ? "\u001b[?1049l\u001b[?1047l\u001b[?47l" : string.Empty) +
             "\u001b[?1000l\u001b[?1002l\u001b[?1003l\u001b[?1005l\u001b[?1006l\u001b[?1015l\u001b[?1016l" +
-            "\u001b[?1004l\u001b[?2004l\u001b[?1l\u001b>\u001b[?25h\u001b7\u001b[r\u001b8\u001b(B\u001b[0m" + CursorStyleSequence);
+            "\u001b[?1004l\u001b[?2004l\u001b[?9001l\u001b[?1l\u001b>\u001b[?25h\u001b7\u001b[r\u001b8\u001b(B\u001b[0m" + CursorStyleSequence);
     }
 
     // ------------------------------------------------------------------- state
@@ -8997,7 +9030,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         if (_connecting && e.Key == Key.Escape && !_login.IsAsking)
         {
             e.Handled = true;
-            _connectCancel?.Cancel();
+            CancelConnect();
             TraceWpfKey(e, "handled-cancel", before, ScrolledBack());
             return;
         }

@@ -486,7 +486,10 @@ internal sealed class RdpKeyHook
         }
         else
         {
-            remote = RdpKeyRouting.Route(vk, down: false, altDown, ctrlDown, winDown) == RdpKeyRoute.Remote;
+            // A release the hook never saw pressed (Win+1 brought the app forward
+            // with Win still down) belongs to this PC: swallowed, Windows would
+            // keep Win held, and the next `l` locks the PC (review F038).
+            remote = false;
         }
 
         if (!remote)

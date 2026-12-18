@@ -827,7 +827,40 @@ public sealed class TerminalBridge : ITerminalConnection
     public SessionLog? Log
     {
         get => _log;
-        set => _log = value;
+        set
+        {
+            lock (_showGate)
+            {
+                // What came before the log opened goes first (review F048).
+                if (value is not null && _logPending is { Length: > 0 } held)
+                {
+                    value.Write(held.ToString());
+                }
+
+                _logPending = null;
+                _log = value;
+            }
+        }
+    }
+
+    /// <summary>The output that arrives before a wanted log is open; at most <see cref="LogPendingCap"/> characters.</summary>
+    private StringBuilder? _logPending;
+
+    private const int LogPendingCap = 256 * 1024;
+
+    /// <summary>
+    /// A log is wanted for the session about to start: its first output (the
+    /// banner, the message of the day, the first prompt) is kept until the log
+    /// opens, off the window's thread, a moment later (review F048).
+    /// </summary>
+    public void HoldForLog(bool wanted)
+    {
+        lock (_showGate)
+        {
+            // Every start says it: text an earlier, failed start held never
+            // reaches a log opened later.
+            _logPending = wanted && _log is null ? new StringBuilder() : null;
+        }
     }
 
     /// <summary>
@@ -902,7 +935,14 @@ public sealed class TerminalBridge : ITerminalConnection
             if (text.Length > 0)
             {
                 ShowCore(text);
-                Log?.Write(text);
+                if (_log is { } log)
+                {
+                    log.Write(text);
+                }
+                else if (_logPending is { } pending && pending.Length < LogPendingCap)
+                {
+                    _ = pending.Append(text, 0, Math.Min(text.Length, LogPendingCap - pending.Length));
+                }
             }
 
             if (Modes.CursorToDefault && SettingsCursor is { } cursor)

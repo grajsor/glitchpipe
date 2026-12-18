@@ -88,16 +88,49 @@ public sealed partial class RdpView : UserControl, IDisposable
     /// <summary>How the connection ended; at most once per view.</summary>
     public event Action<RdpEnd>? Ended;
 
-    public Task ConnectAsync(RdpConnection connection)
+    public async Task ConnectAsync(RdpConnection connection)
     {
         ArgumentNullException.ThrowIfNull(connection);
         UpdateLayout();
+        if (ActualWidth < 2 || ActualHeight < 2)
+        {
+            // A tab in a group not shown has no size yet: it connects once it
+            // is shown, never at 1×1 (review F040). Dispose ends the wait.
+            _sized = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            SizeChanged += OnFirstSize;
+            try
+            {
+                await _sized.Task.ConfigureAwait(true);
+            }
+            finally
+            {
+                SizeChanged -= OnFirstSize;
+                _sized = null;
+            }
+
+            if (_disposed)
+            {
+                return;
+            }
+
+            UpdateLayout();
+        }
+
         _currentFit = FitNow();
         _keys = connection.Settings.Keys;
         RdpTrace.Write($"connect {_currentFit.Width}x{_currentFit.Height} clipboard={(connection.Settings.Clipboard ? "on" : "off")}");
         _control.Apply(connection with { Size = _currentFit });
         _control.Connect();
-        return Task.CompletedTask;
+    }
+
+    private TaskCompletionSource? _sized;
+
+    private void OnFirstSize(object sender, SizeChangedEventArgs e)
+    {
+        if (e.NewSize.Width >= 2 && e.NewSize.Height >= 2)
+        {
+            _sized?.TrySetResult();
+        }
     }
 
     /// <summary>
@@ -230,6 +263,7 @@ public sealed partial class RdpView : UserControl, IDisposable
         }
 
         _disposed = true;
+        _sized?.TrySetResult();
         _life.Close();
         _resize?.Stop();
         _resize = null;
