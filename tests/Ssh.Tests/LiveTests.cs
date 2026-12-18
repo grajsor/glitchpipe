@@ -2735,6 +2735,146 @@ public sealed partial class LiveTests
     }
 
     [TestMethod]
+    public async Task A_key_then_a_code_logs_in_and_a_refused_key_asks_nothing()
+    {
+        int offset = FixtureHost.ReadLog("modern.log").Length;
+        byte[] secret = Totp.Base32(File.ReadAllText(Path.Combine(RepoRoot, "tests", "sshd", "totp_secret")).Trim());
+        var prompts = new List<string>();
+        var unexpected = new List<string>();
+        bool askPasswordCalled = false;
+        AuthRequest auth = KeyAuth("client_ed25519");
+        auth.AskKeyboardPrompt = prompt =>
+        {
+            prompts.Add(prompt);
+            if (prompt.Contains("Password", StringComparison.Ordinal))
+            {
+                return Password;
+            }
+
+            if (prompt.Contains("Verification code", StringComparison.Ordinal))
+            {
+                return Totp.Code(secret, DateTimeOffset.UtcNow);
+            }
+
+            unexpected.Add(prompt);
+            return null;
+        };
+        auth.AskPassword = _ =>
+        {
+            askPasswordCalled = true;
+            return null;
+        };
+        var session = new Session();
+        try
+        {
+            SshConnectException? error = null;
+            try
+            {
+                await session.ConnectAsync(
+                    $"sshtest2fa@{TestHost}:{ModernPort}", auth, 120, 40, NewKnownHostsPath(), _ => true);
+            }
+            catch (SshConnectException ex)
+            {
+                error = ex;
+            }
+
+            Assert.IsFalse(askPasswordCalled, "the password fallback is not asked after the key was accepted");
+            Assert.IsNull(error, error?.Message);
+            Assert.AreEqual(0, unexpected.Count, string.Join(" | ", unexpected));
+            Assert.IsTrue(
+                prompts.Any(prompt => prompt.Contains("Verification code", StringComparison.Ordinal)),
+                string.Join(" | ", prompts));
+            Assert.IsNotNull(session.AuthenticatedKeyBlob, "the accepted key stays the login's key");
+            string log = FixtureHost.ReadLog("modern.log")[offset..];
+            StringAssert.Contains(log, "Partial publickey for sshtest2fa");
+            StringAssert.Contains(log, "Accepted keyboard-interactive/pam for sshtest2fa");
+        }
+        finally
+        {
+            await session.DisposeAsync();
+        }
+
+        // A lone-algorithm key the server refuses signed its first request
+        // before the answer, so "signed" is not "accepted": the listed
+        // keyboard-interactive method must not ask (2223 never offers the fallback).
+        var refusedPrompts = new List<string>();
+        bool refusedAskPasswordCalled = false;
+        AuthRequest refusedAuth = KeyAuth("host_ed25519");
+        refusedAuth.AskKeyboardPrompt = prompt =>
+        {
+            refusedPrompts.Add(prompt);
+            return null;
+        };
+        refusedAuth.AskPassword = _ =>
+        {
+            refusedAskPasswordCalled = true;
+            return null;
+        };
+        var refusedSession = new Session();
+        try
+        {
+            SshConnectException? refusedError = null;
+            try
+            {
+                await refusedSession.ConnectAsync(
+                    $"sshtest@{TestHost}:{KeyboardPort}", refusedAuth, 120, 40, NewKnownHostsPath(), _ => true);
+            }
+            catch (SshConnectException ex)
+            {
+                refusedError = ex;
+            }
+
+            Assert.IsFalse(
+                refusedAskPasswordCalled || refusedPrompts.Count > 0,
+                "a refused key asks nothing");
+            Assert.IsNotNull(refusedError);
+            StringAssert.StartsWith(refusedError.Message, "authentication failed: the server refused the key");
+            Assert.IsTrue(refusedError.PasswordAllowed, "the server still offers password auth: the UI may ask for it");
+        }
+        finally
+        {
+            await refusedSession.DisposeAsync();
+        }
+    }
+
+    [TestMethod]
+    public async Task A_password_then_a_code_asks_the_code_in_the_terminal()
+    {
+        int offset = FixtureHost.ReadLog("modern.log").Length;
+        var prompts = new List<string>();
+        var unexpected = new List<string>();
+        AuthRequest auth = PasswordAuth();
+        auth.AskKeyboardPrompt = prompt =>
+        {
+            prompts.Add(prompt);
+            if (prompt.Contains("Password", StringComparison.Ordinal))
+            {
+                return Password;
+            }
+
+            unexpected.Add(prompt);
+            return null;
+        };
+        var session = new Session();
+        try
+        {
+            await session.ConnectAsync(
+                $"sshtest2step@{TestHost}:{ModernPort}", auth, 120, 40, NewKnownHostsPath(), _ => true);
+            Assert.AreEqual(0, unexpected.Count, string.Join(" | ", unexpected));
+            Assert.AreEqual(1, prompts.Count, "the second step is asked, not answered with the stored password: " + string.Join(" | ", prompts));
+            StringAssert.Contains(prompts[0], "Password");
+            Assert.IsTrue(session.PasswordUsed?.Reveal() == Password, "the password is kept for reuse, never the code");
+            string log = FixtureHost.ReadLog("modern.log")[offset..];
+            StringAssert.Contains(log, "Partial password for sshtest2step");
+            StringAssert.Contains(log, "Accepted keyboard-interactive/pam for sshtest2step");
+        }
+        finally
+        {
+            await session.DisposeAsync();
+        }
+    }
+
+    [TestMethod]
     public async Task The_server_text_and_the_code_prompt_reach_the_callbacks()
     {
         int offset = FixtureHost.ReadLog("kbd.log").Length;

@@ -174,7 +174,12 @@ The form's authentication `method` is one of:
   never obeyed. Cancel or Escape refuses the method
   (`authentication failed: keyboard-interactive was cancelled`); no answer
   within 120 s of printing it says `authentication failed: no answer within
-  120 s`. A connect from the connection dialog asks in the terminal too: the
+  120 s`. A server that asks for a second step after accepting the key or the
+  password (AuthenticationMethods publickey,keyboard-interactive or
+  password,keyboard-interactive) gets every prompt of that step asked in the
+  terminal the same way, before any password fallback; the accepted password
+  is never sent again unasked. A key the server refused asks nothing there. A
+  connect from the connection dialog asks in the terminal too: the
   dialog steps aside and comes back after the question. A proxy password is
   asked in the terminal before the login lines
   (`Password for proxy <user>@<proxy>: `, hidden), or stays in the form when
@@ -230,10 +235,11 @@ also ends that wait when the channel closed just before it began; fkshh.19
 serves each forwarded connection, local, dynamic or remote, on a thread of its
 own: two arriving together no longer wait for each other, and none holds a
 thread-pool thread for its life; fkshh.20 makes its bcrypt (`BCrypt.Pbkdf`)
-public, so New key… can encrypt a key as OpenSSH does), as package
-`SSH.NET 2026.0.1-fkshh.20`, the only source for SSH.NET
-(`nuget.config`). The patch is written to be offered upstream; what upstream
-takes leaves it.
+public, so New key… can encrypt a key as OpenSSH does; fkshh.21 makes the
+password method say whether the server accepted the password (Accepted), for a
+second factor after it), as package `SSH.NET 2026.0.1-fkshh.21`, the only
+source for SSH.NET (`nuget.config`). The patch is written to be offered
+upstream; what upstream takes leaves it.
 
 ### 2.4 Secrets
 
@@ -3309,6 +3315,9 @@ stay only for what only the window shows:
   everything in `tests/sshd/out/krb5`). Windows cannot reach that KDC without
   changing system settings, so Kerberos live tests make their tokens with MIT
   GSS-API in WSL (`tests/sshd/gss_client.sh`, `AuthRequest.KerberosContext`).
+  On 2222, `sshtest2fa` is asked for the key and then keyboard-interactive
+  (password and code), and `sshtest2step` for the password and then
+  keyboard-interactive (the password again).
 - **Acceptance,** the real exe driven through UI Automation and posted window
   messages, never OS input, never a changed system setting.
 - **Windows host,** opt-in: `WindowsRdpTests` drive the RDP side against a

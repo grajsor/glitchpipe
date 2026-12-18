@@ -1806,10 +1806,10 @@ index 0000000..79568ba
 +}
 diff --git a/src/Renci.SshNet/PromptedPasswordAuthenticationMethod.cs b/src/Renci.SshNet/PromptedPasswordAuthenticationMethod.cs
 new file mode 100644
-index 0000000..58286ac
+index 0000000..1988026
 --- /dev/null
 +++ b/src/Renci.SshNet/PromptedPasswordAuthenticationMethod.cs
-@@ -0,0 +1,162 @@
+@@ -0,0 +1,171 @@
 +#nullable enable
 +using System;
 +using System.Runtime.ExceptionServices;
@@ -1875,6 +1875,15 @@ index 0000000..58286ac
 +        public int Attempts
 +        {
 +            get { return _attempts; }
++        }
++
++        /// <summary>
++        /// Gets a value indicating whether the server accepted the last password sent:
++        /// success or partial success. False before any answer, after a failure, and after a cancel.
++        /// </summary>
++        public bool Accepted
++        {
++            get { return _authenticationResult is AuthenticationResult.Success or AuthenticationResult.PartialSuccess; }
 +        }
 +
 +        /// <summary>
@@ -1972,6 +1981,23 @@ index 0000000..58286ac
 +        }
 +    }
 +}
+diff --git a/src/Renci.SshNet/Security/Cryptography/Bcrypt.cs b/src/Renci.SshNet/Security/Cryptography/Bcrypt.cs
+index 3b0eada..2d26c38 100644
+--- a/src/Renci.SshNet/Security/Cryptography/Bcrypt.cs
++++ b/src/Renci.SshNet/Security/Cryptography/Bcrypt.cs
+@@ -26,7 +26,11 @@ namespace Renci.SshNet.Security.Cryptography
+     /// BCrypt Pbkdf implementation.
+     /// This was originally based on https://github.com/hierynomus/sshj/blob/master/src/main/java/com/hierynomus/sshj/userauth/keyprovider/bcrypt/BCrypt.java .
+     /// </summary>
+-    internal sealed class BCrypt
++    /// <remarks>
++    /// fkshh.20: public, so a client can encrypt a new key in OpenSSH's own
++    /// format (bcrypt_pbkdf) as ssh-keygen does.
++    /// </remarks>
++    public sealed class BCrypt
+     {
+         // Blowfish parameters
+         private const int BLOWFISH_NUM_ROUNDS = 16;
 diff --git a/src/Renci.SshNet/Session.cs b/src/Renci.SshNet/Session.cs
 index ac548b2..830a21f 100644
 --- a/src/Renci.SshNet/Session.cs
@@ -2941,31 +2967,14 @@ index 9985e16..e411505 100644
  
          private static readonly Dictionary<string, MessageMetadata> MessagesByName = CreateMessagesByNameMapping();
 diff --git a/version.json b/version.json
-index 47fd8a1..c9c8ae9 100644
+index 47fd8a1..14bbbe3 100644
 --- a/version.json
 +++ b/version.json
 @@ -1,6 +1,6 @@
  {
    "$schema": "https://raw.githubusercontent.com/dotnet/Nerdbank.GitVersioning/main/src/NerdBank.GitVersioning/version.schema.json",
 -  "version": "2026.0.1",
-+  "version": "2026.0.1-fkshh.20",
++  "version": "2026.0.1-fkshh.21",
    "assemblyVersion": {
      "precision": "revision"
    },
-diff --git a/src/Renci.SshNet/Security/Cryptography/Bcrypt.cs b/src/Renci.SshNet/Security/Cryptography/Bcrypt.cs
-index 3b0eada..2d26c38 100644
---- a/src/Renci.SshNet/Security/Cryptography/Bcrypt.cs
-+++ b/src/Renci.SshNet/Security/Cryptography/Bcrypt.cs
-@@ -26,7 +26,11 @@ namespace Renci.SshNet.Security.Cryptography
-     /// BCrypt Pbkdf implementation.
-     /// This was originally based on https://github.com/hierynomus/sshj/blob/master/src/main/java/com/hierynomus/sshj/userauth/keyprovider/bcrypt/BCrypt.java .
-     /// </summary>
--    internal sealed class BCrypt
-+    /// <remarks>
-+    /// fkshh.20: public, so a client can encrypt a new key in OpenSSH's own
-+    /// format (bcrypt_pbkdf) as ssh-keygen does.
-+    /// </remarks>
-+    public sealed class BCrypt
-     {
-         // Blowfish parameters
-         private const int BLOWFISH_NUM_ROUNDS = 16;
