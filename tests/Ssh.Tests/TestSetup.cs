@@ -15,6 +15,7 @@ public static class TestSetup
     public static void Initialize(TestContext context)
     {
         _ = SetProcessDpiAwarenessContext(new IntPtr(-4)); // PER_MONITOR_AWARE_V2
+        Leftovers.Sweep();
     }
 
     [DllImport("user32.dll")]

@@ -930,8 +930,12 @@ code can already read or replace those files.
 | `SSH_WAKE_BROADCAST=<host:port>` | where the wake packet goes (`255.255.255.255:9` otherwise) |
 | `SSH_DRAG_TRACE=<file>` | appends every posted drag's press, moves, begin and lost capture, with the mouse capture and `Mouse.LeftButton` state |
 
-A run that is killed skips that cleanup: remove the leftovers with
-`cmdkey /list`, deleting only the `ssh-test-` targets.
+A run that is killed skips that cleanup. The next test run on the machine,
+however it is started, removes what is left once nothing has written to it for a
+day (`tests/Ssh.Tests/Leftovers.cs`): the `ssh-test-` passwords, the tests' own
+folders in `%TEMP%` (`ssh-bench` with its copied files too), and the empty folder
+every `dotnet build` and `dotnet test` leaves there (SDK 11.0.101; `dotnet msbuild`
+does not).
 
 ### A Low integrity label
 

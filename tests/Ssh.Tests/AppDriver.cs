@@ -4042,7 +4042,8 @@ internal sealed class AppDriver : IAsyncDisposable
         }
     }
 
-    private static void DeleteCredentials(string prefix)
+    /// <summary>Deletes the saved passwords under a prefix: all of them, or those last written before a time.</summary>
+    internal static void DeleteCredentials(string prefix, DateTime? before = null)
     {
         if (!CredEnumerate(prefix + "*", 0, out int count, out IntPtr list))
         {
@@ -4055,7 +4056,12 @@ internal sealed class AppDriver : IAsyncDisposable
             for (int i = 0; i < count; i++)
             {
                 IntPtr credential = Marshal.ReadIntPtr(list, i * IntPtr.Size);
-                // CREDENTIALW: Flags, Type, then TargetName (pointer-aligned).
+                // CREDENTIALW: Flags, Type, TargetName (pointer-aligned), Comment, LastWritten.
+                if (before is { } limit && DateTime.FromFileTimeUtc(Marshal.ReadInt64(credential, 24)) >= limit)
+                {
+                    continue;
+                }
+
                 names.Add(Marshal.PtrToStringUni(Marshal.ReadIntPtr(credential, 8))!);
             }
 
