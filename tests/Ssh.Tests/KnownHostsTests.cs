@@ -34,6 +34,23 @@ public sealed class KnownHostsTests
         return path;
     }
 
+    [TestMethod]
+    public void Replace_on_a_non_ascii_host_drops_the_old_key_and_keeps_other_bytes()
+    {
+        byte[] old = [.. Enumerable.Range(0, 51).Select(i => (byte)i)];
+        byte[] fresh = [.. Enumerable.Range(1, 51).Select(i => (byte)i)];
+        byte[] comment = [(byte)'#', (byte)' ', (byte)'c', (byte)'a', (byte)'f', 0xE9, (byte)'\n'];
+        string path = Write(string.Empty);
+        File.WriteAllBytes(path, [.. comment, .. Encoding.UTF8.GetBytes($"bjärn.lan ssh-ed25519 {Convert.ToBase64String(old)}\n")]);
+
+        var hosts = new KnownHosts(path);
+        hosts.Replace("bjärn.lan", 22, "ssh-ed25519", fresh);
+
+        Assert.AreEqual(KnownHostsState.Known, hosts.Check("bjärn.lan", 22, "ssh-ed25519", fresh).State, "the new key");
+        Assert.AreNotEqual(KnownHostsState.Known, hosts.Check("bjärn.lan", 22, "ssh-ed25519", old).State, "the old key is no longer trusted");
+        CollectionAssert.AreEqual(comment, File.ReadAllBytes(path)[..comment.Length], "a line that is not UTF-8 stays byte for byte");
+    }
+
     private static byte[] Blob(params byte[] bytes) => bytes;
 
     [TestMethod]

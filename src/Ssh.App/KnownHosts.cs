@@ -394,7 +394,11 @@ public sealed class KnownHosts
                 content = content[Utf8BomAsLatin1.Length..];
             }
 
-            if (!TryRemoveFromLine(content, lookup, wantedType, out string? rewritten))
+            // Matched as UTF-8 text, as the checks read it: a host name that is
+            // not ASCII would never match its Latin-1 bytes, and Replace would
+            // leave the old key trusted.
+            string match = Encoding.UTF8.GetString(Encoding.Latin1.GetBytes(content));
+            if (!TryRemoveFromLine(match, lookup, wantedType, out string? rewritten))
             {
                 kept.Append(line);
             }
@@ -408,7 +412,7 @@ public sealed class KnownHosts
 
                 if (rewritten is not null)
                 {
-                    kept.Append(rewritten).Append(ending);
+                    kept.Append(Encoding.Latin1.GetString(Encoding.UTF8.GetBytes(rewritten))).Append(ending);
                 }
             }
 
