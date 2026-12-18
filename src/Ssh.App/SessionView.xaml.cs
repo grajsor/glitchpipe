@@ -1365,6 +1365,49 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <see cref="RefreshFocus"/> may be about to move focus to the target,
     /// and WPF cannot focus a control that is not shown.
     /// </summary>
+    /// <summary>
+    /// PLAN.md 2.3 for every key a connect opens, its jump hosts' too (review
+    /// F011): a device path is refused, a network share is opened only when the
+    /// user says so. False (with the message shown) when the connect must stop.
+    /// </summary>
+    private async Task<bool> KeyPathsAllowedAsync(AuthRequest? target, JumpHost? jump)
+    {
+        var paths = new List<string>();
+        if (target is { Kind: AuthKind.Key, KeyPath.Length: > 0 })
+        {
+            paths.Add(target.KeyPath);
+        }
+
+        for (JumpHost? hop = jump; hop is not null; hop = hop.Via)
+        {
+            if (hop.Auth is { Kind: AuthKind.Key, KeyPath.Length: > 0 })
+            {
+                paths.Add(hop.Auth.KeyPath);
+            }
+        }
+
+        foreach (string path in paths)
+        {
+            PathKind kind = PathKinds.Of(path);
+            if (kind == PathKind.Device)
+            {
+                ShowMessage($"key path not supported: {path}", "Bad");
+                return false;
+            }
+
+            // The question is part of the attempt: Connect is out of reach while
+            // it waits, and a cancelled answer leaves the tab connectable (V7).
+            SetConnecting(true);
+            if (kind == PathKind.Network && !await AskNetworkKeyAsync(path))
+            {
+                ShowMessage("connect cancelled", "Dim");
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     /// <summary>A network key is opened only when the user says so; Cancel is the default.</summary>
     private Task<bool> AskNetworkKeyAsync(string path)
     {
@@ -1755,7 +1798,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             // for the program's box (PLAN.md 3.15).
             SetConnecting(false);
             StopBusy();
-            _bridge.Show($"\r\n[{ex.Message} · press r to restart]\r\n");
+            ShowNotice($"\r\n[{ex.Message} · press r to restart]\r\n");
             ShowEnded(ex.Message, "failed", BadBrush);
             return false;
         }
@@ -1830,7 +1873,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         ResetTerminalModes();
         string name = shell.ProgramName;
         string text = LocalShell.ExitCodeText(code);
-        _bridge.Show($"\r\n[{name} exited with code {text} · press r to restart]\r\n");
+        ShowNotice($"\r\n[{name} exited with code {text} · press r to restart]\r\n");
         ShowEnded($"{name} exited with code {text}", "closed", code == 0 ? DimBrush : BadBrush);
     }
 
@@ -2747,7 +2790,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         SetStatus($"waking {host}…", DimBrush);
         if (!IsRdp)
         {
-            _bridge.Show($"waking {host}…\r\n");
+            ShowNotice($"waking {host}…\r\n");
         }
 
         string? sent = await Wake.SendAsync(session.WakeMac, host, port, cancellationToken);
@@ -3958,26 +4001,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             };
         }
 
-        if (auth.Kind == AuthKind.Key && auth.KeyPath.Length > 0)        {
-            PathKind kind = PathKinds.Of(auth.KeyPath);
-            if (kind == PathKind.Device)
-            {
-                ShowMessage($"key path not supported: {auth.KeyPath}", "Bad");
-                ShowConnectScreen();
-                KeyPathField.Focus();
-                return false;
-            }
-
-            // The question is part of the attempt: Connect is out of reach while
-            // it waits, and a cancelled answer leaves the tab connectable (V7).
-            SetConnecting(true);
-            if (kind == PathKind.Network && !await AskNetworkKeyAsync(auth.KeyPath))
-            {
-                SetConnecting(false);
-                ShowMessage("connect cancelled", "Dim");
-                ShowConnectScreen();
-                return false;
-            }
+        if (!await KeyPathsAllowedAsync(auth, jump))
+        {
+            SetConnecting(false);
+            ShowConnectScreen();
+            return false;
         }
 
         _connectCancel?.Cancel();
@@ -4942,6 +4970,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 return false;
             }
 
+            if (!await KeyPathsAllowedAsync(null, jump))
+            {
+                SetConnecting(false);
+                ShowConnectScreen();
+                DisposeRdpTunnel();
+                return false;
+            }
+
             // Every hop of a chain asks in this dialog, nearest first (D16).
             for (JumpHost? next = jump; next is not null; next = next.Via)
             {
@@ -5160,21 +5196,30 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 return false;
             }
 
+            (_, string jumpAddress, int jumpPort) = Session.ParseTarget(jump.Target);
+            var pins = new RdpPins(RdpPins.DefaultPath);
+            RdpServerCertificate? stored;
+            try
+            {
+                stored = pins.Find(session.Host, session.Port, jumpAddress, jumpPort);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                OnRdpEnded(new RdpEnd($"rdp_known_hosts could not be read: {ex.Message}", Failed: true));
+                return false;
+            }
+
+            if (read is null && stored is not null)
+            {
+                // A pinned server whose certificate could not be read is not
+                // treated as never pinned: breaking the probe must not skip the
+                // pin (PLAN.md 3.13, review F015).
+                OnRdpEnded(new RdpEnd($"the certificate of {session.Host}:{session.Port} could not be read · it is pinned · not connecting", Failed: true));
+                return false;
+            }
+
             if (read is { } certificate)
             {
-                (_, string jumpAddress, int jumpPort) = Session.ParseTarget(jump.Target);
-                var pins = new RdpPins(RdpPins.DefaultPath);
-                RdpServerCertificate? stored;
-                try
-                {
-                    stored = pins.Find(session.Host, session.Port, jumpAddress, jumpPort);
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                    OnRdpEnded(new RdpEnd($"rdp_known_hosts could not be read: {ex.Message}", Failed: true));
-                    return false;
-                }
-
                 bool first = stored is null;
                 if (first || !string.Equals(stored!.Fingerprint, certificate.Fingerprint, StringComparison.Ordinal))
                 {
@@ -5205,6 +5250,20 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 }
 
                 _rdpCertificatePinned = true;
+            }
+
+            // The probe and the question wait: the jump may have dropped
+            // meanwhile, and its loopback port gone to anything. The password
+            // never goes to it (review F014).
+            if (_disposed || !ReferenceEquals(tunnel, _rdpTunnel))
+            {
+                return false;
+            }
+
+            if (tunnel is not { TunnelConnected: true })
+            {
+                OnRdpEnded(new RdpEnd("the jump host's connection closed", Failed: true));
+                return false;
             }
         }
 
@@ -7839,7 +7898,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
             // An ending (exit, logout) is never retried on its own; the terminal
             // and the status line say how to come back (PLAN.md 3.7).
-            _bridge.Show($"\r\n[{reason} · press r to reconnect]\r\n");
+            ShowNotice($"\r\n[{reason} · press r to reconnect]\r\n");
             SetStatus($"disconnected · {reason} · press r to reconnect", brush);
             ShowMessage(string.Empty, "Dim");
         });
@@ -7877,14 +7936,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         if (_typedSecret != TypedSecretKind.None || !settings.ReconnectAutomatically)
         {
             SetBadge("closed", BadBrush);
-            _bridge.Show($"\r\n[connection lost: {reason} · press r to reconnect]\r\n");
+            ShowNotice($"\r\n[connection lost: {reason} · press r to reconnect]\r\n");
             SetStatus($"disconnected · {reason} · press r to reconnect", BadBrush);
             return;
         }
 
         TimeSpan first = RetryInterval ?? ReconnectSchedule.DelayFor(1, _retryDelays);
         SetBadge("retrying", AccBrush);
-        _bridge.Show($"\r\n[connection lost: {reason} · reconnecting in {Describe(first)} · r retries now]\r\n");
+        ShowNotice($"\r\n[connection lost: {reason} · reconnecting in {Describe(first)} · r retries now]\r\n");
         SetStatus($"disconnected · {reason} · reconnecting in {Describe(first)}", BadBrush);
         ScheduleRetry();
     }
@@ -7954,7 +8013,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         {
             // Refused (auth, host key): another try would only fail again.
             StopReconnect();
-            _bridge.Show($"[reconnect refused: {why}]\r\n");
+            ShowNotice($"[reconnect refused: {why}]\r\n");
             ShowEnded(why, "failed", BadBrush);
             if (refusedRetry.ChangedHostKey is { } changedKey)
             {
@@ -7967,7 +8026,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         if (ReconnectSchedule.GiveUpReached(DateTime.UtcNow - _lostAt, _retryGiveUp))
         {
-            _bridge.Show($"[could not reconnect for {Describe(_retryGiveUp)}: {why} · press r to retry]\r\n");
+            ShowNotice($"[could not reconnect for {Describe(_retryGiveUp)}: {why} · press r to retry]\r\n");
             ShowEnded(why, "closed", BadBrush);
             return; // waits for r
         }
@@ -8444,6 +8503,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     }
 
     /// <summary>The terminal's input buffer filled: some input did not reach the server (PLAN.md 3.7).</summary>
+    /// <summary>
+    /// A bracketed notice in the terminal: its reason may come from the server
+    /// (a disconnect description, before any host key is checked), so every
+    /// control character inside a line is shown as text, never acted on (review F010).
+    /// </summary>
+    private void ShowNotice(string text) =>
+        _bridge.Show(string.Join("\r\n", text.Split("\r\n").Select(FileWords.Visible)));
+
     private void OnBacklogFull() => _bridge.Show("\r\n[input backlog full · some input was not sent]\r\n");
 
     /// <summary>

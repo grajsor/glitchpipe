@@ -2152,6 +2152,11 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                 string.Create(CultureInfo.InvariantCulture, $"{DateTime.Now:O} ssh-connect {user}@{host}:{port}"));
         }
 
+        // The scoped forwarded agent lends only the key that logged in the
+        // target (PLAN.md 3.10): a jump host's key, signed on an earlier hop,
+        // is forgotten here, and the target connects last (review F012).
+        AuthenticatedKeyBlob = null;
+
         // The connection's auth methods keep this request and its questions,
         // which point at the tab: DisposeAsync forgets them (F12-2).
         lock (_logins)
@@ -2246,6 +2251,8 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             bool keyboardSecretUsed = false;
             keyboard.AuthenticationPrompt += (_, e) =>
             {
+                // Asked at all: a signed key did not complete the login (review F012).
+                AuthenticatedKeyBlob = null;
                 if (auth.ShowLoginText is { } showLoginText &&
                     !string.IsNullOrEmpty(e.Instruction))
                 {
@@ -2427,6 +2434,8 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
 
         string? AnswerPassword(int attempt)
         {
+            // Asked at all: a signed key did not complete the login (review F012).
+            AuthenticatedKeyBlob = null;
             passwordMethodRan = true;
             if (attempt == 0 && !string.IsNullOrEmpty(auth.Password))
             {
@@ -2898,7 +2907,8 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             text = text.Replace("  ", " ", StringComparison.Ordinal);
         }
 
-        return text.Length == 0 ? "connection failed" : text;
+        // A server's disconnect description is in here: never an escape (review F010).
+        return text.Length == 0 ? "connection failed" : FileWords.Visible(text);
     }
 
     [GeneratedRegex(@"^No matching (?<kind>[a-zA-Z ]+?) algorithm \(server offers (?<offers>[^)]*)\)$")]

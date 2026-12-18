@@ -22,6 +22,7 @@ public sealed class ClipboardGuard
         OscParam,
         Blocked,
         BlockedEscape,
+        DcsParam,
     }
 
     private const char Esc = '\u001b';
@@ -29,11 +30,17 @@ public sealed class ClipboardGuard
     private const char Sub = '\u001a';
     private const char Bel = '\a';
 
+    // C1 forms the control takes after DECAC1 (ESC SP 7): OSC, DCS and ST (review F019).
+    private const char C1Osc = '\u009d';
+    private const char C1Dcs = '\u0090';
+    private const char C1St = '\u009c';
+
     /// <summary>An OSC number stops growing here: past it, it is no number the guard cares about.</summary>
     private const int MaxParameter = 100_000;
 
     private State _state = State.Ground;
     private int _parameter;
+    private bool _star;
 
     /// <summary>
     /// The text to show: the same string instance when nothing was cut.
@@ -53,14 +60,14 @@ public sealed class ClipboardGuard
         {
             if (_state == State.Ground)
             {
-                // Only ESC leaves Ground: skip plain text with a vectorised search.
-                int escape = text.IndexOf(Esc, at);
+                // Only ESC and the C1 OSC and DCS leave Ground: skip plain text with a vectorised search.
+                int escape = text.IndexOfAny([Esc, C1Osc, C1Dcs], at);
                 if (escape < 0)
                 {
                     break;
                 }
 
-                _state = State.Escape;
+                Escape(text[escape] switch { C1Osc => ']', C1Dcs => 'P', _ => Esc });
                 at = escape + 1;
                 continue;
             }
@@ -93,7 +100,7 @@ public sealed class ClipboardGuard
                             _state = State.Ground;
                         }
                     }
-                    else if (c is Bel or Can or Sub)
+                    else if (c is Bel or Can or Sub or C1St)
                     {
                         _state = State.Ground;
                     }
@@ -105,9 +112,41 @@ public sealed class ClipboardGuard
                     // Anything else: the control ignores it there.
                     break;
 
+                case State.DcsParam:
+                    if (c == '*')
+                    {
+                        _star = true;
+                    }
+                    else if (c is >= '@' and <= '~')
+                    {
+                        if (_star && c == '{')
+                        {
+                            // DECDMAC: a macro could replay an OSC 52 inside the
+                            // control, behind this guard. CAN cancels it, its body is dropped.
+                            Cut(text, at, ref output, ref kept);
+                            _ = output!.Append(Can);
+                            _state = State.Blocked;
+                        }
+                        else
+                        {
+                            _state = State.Ground;
+                        }
+                    }
+                    else if (c is Can or Sub)
+                    {
+                        _state = State.Ground;
+                    }
+                    else if (c == Esc)
+                    {
+                        _state = State.Escape;
+                    }
+
+                    // Digits, ';' and other intermediates: still the DCS's head.
+                    break;
+
                 case State.Blocked:
                     Cut(text, at, ref output, ref kept);
-                    if (c is Bel or Can or Sub)
+                    if (c is Bel or Can or Sub or C1St)
                     {
                         _state = State.Ground;
                     }
@@ -163,6 +202,11 @@ public sealed class ClipboardGuard
         {
             _state = State.OscParam;
             _parameter = 0;
+        }
+        else if (c == 'P')
+        {
+            _state = State.DcsParam;
+            _star = false;
         }
         else if (c is Can or Sub)
         {

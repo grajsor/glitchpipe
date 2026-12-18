@@ -234,7 +234,7 @@ public static class UpdateCheck
             string part = target + ".part";
             if (File.Exists(target))
             {
-                if (UpdateSignature.Verify(target, signature, key))
+                if (UpdateSignature.Verify(target, signature, key) && IsTag(target, tag))
                 {
                     PruneUpdates(updatesDir, target);
                     return new UpdateResult.Ready(tag, target, offer.PageUrl, signature);
@@ -276,6 +276,12 @@ public static class UpdateCheck
                 {
                     TryDelete(part);
                     return new UpdateResult.NotOffered($"{tag} not offered: its signature does not verify", NotOfferedKind.BadSignature, tag);
+                }
+
+                if (!IsTag(part, tag))
+                {
+                    TryDelete(part);
+                    return new UpdateResult.NotOffered($"{tag} not offered: the signed file is another version", NotOfferedKind.BadSignature, tag);
                 }
 
                 File.Move(part, target, overwrite: true);
@@ -339,6 +345,16 @@ public static class UpdateCheck
             // No updates folder yet, or it cannot be listed: nothing to prune.
         }
     }
+
+    /// <summary>
+    /// The signature covers the exe, not the release's tag: an old signed
+    /// release served under a new tag says its own version inside the signed
+    /// bytes (review F017). A test key (<c>SSH_UPDATE_KEY</c>) signs dev builds,
+    /// which carry no release version; whoever sets it picks the key anyway.
+    /// </summary>
+    private static bool IsTag(string path, string tag) =>
+        Environment.GetEnvironmentVariable("SSH_UPDATE_KEY") is { Length: > 0 } ||
+        string.Equals(System.Diagnostics.FileVersionInfo.GetVersionInfo(path).ProductVersion, tag, StringComparison.Ordinal);
 
     /// <summary>The key releases are verified with: <c>SSH_UPDATE_KEY</c> (tests) when set, else the built-in one.</summary>
     internal static string PublicKey() =>

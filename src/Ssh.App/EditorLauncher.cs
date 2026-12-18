@@ -76,14 +76,26 @@ public static class EditorLauncher
         _ = Task.Run(() => StartViewer(program, path, failed));
     }
 
+    /// <summary>cmd.exe expands <c>%…%</c> even inside quotes: a batch program never gets such a name.</summary>
+    private static void RefuseForBatch(string program, string path)
+    {
+        string extension = Path.GetExtension(program.Trim().Trim('"'));
+        if ((extension.Equals(".cmd", StringComparison.OrdinalIgnoreCase) || extension.Equals(".bat", StringComparison.OrdinalIgnoreCase)) &&
+            path.Contains('%', StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException("a file name with % is not passed to a batch file");
+        }
+    }
+
     private static void StartViewer(string program, string path, Action<string>? failed)
     {
         string? failure = null;
         try
         {
-            var start = new ProcessStartInfo(program) { UseShellExecute = false };
-            start.ArgumentList.Add(path);
-            using Process? started = Process.Start(start);
+            // Quoted as the editor's is: a batch viewer runs through cmd.exe,
+            // where a server's `&` in a bare name was a command (review F013).
+            RefuseForBatch(program, path);
+            using Process? started = Process.Start(new ProcessStartInfo(program, $"\"{path}\"") { UseShellExecute = false });
         }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or FileNotFoundException or System.ComponentModel.Win32Exception)
         {
@@ -163,6 +175,7 @@ public static class EditorLauncher
         {
             if (editor.Length > 0)
             {
+                RefuseForBatch(editor, path);
                 using Process? started = Process.Start(new ProcessStartInfo(editor, $"\"{path}\"") { UseShellExecute = true });
             }
             else
