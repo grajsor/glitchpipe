@@ -1794,9 +1794,11 @@ internal sealed class AppDriver : IAsyncDisposable
     /// when the variable is unset or the capture fails. For a failure no trace
     /// explains: what was on screen where the test clicked.
     /// </summary>
-    public static string ScreenShot(string what)
+    /// <param name="what">Names the file.</param>
+    /// <param name="folder">Another folder: the trace folder goes into a run's zip, which anyone can download.</param>
+    public static string ScreenShot(string what, string? folder = null)
     {
-        if (Environment.GetEnvironmentVariable("SSH_KEY_TRACE_DIR") is not { Length: > 0 } traceDir)
+        if ((folder ?? Environment.GetEnvironmentVariable("SSH_KEY_TRACE_DIR")) is not { Length: > 0 } traceDir)
         {
             return "(no screenshot: SSH_KEY_TRACE_DIR is not set)";
         }

@@ -13175,14 +13175,16 @@ public sealed partial class AcceptanceTests
             Short,
             "closing picked the tab now at the same index (ping)");
 
-        // And back to the front: past the first pill, over the app's icon
-        // (2026-12-14: that dropped onto nothing and the tab stayed last).
-        Rect front = app.Pills()[0].Current.BoundingRectangle;
+        // And back to the front: past the first pill, onto the app's icon
+        // (2026-12-14: that dropped onto nothing and the tab stayed last). The
+        // icon itself, not a fixed 50 px: at 100 % that is outside the window,
+        // where a drop rightly opens a window of its own (run 797).
+        Rect icon = app.Get("DrawerButton").Current.BoundingRectangle;
         Rect moving = app.Pills()[1].Current.BoundingRectangle;
         await DragPillUntilAsync(
             app,
             1,
-            -(((moving.X + (moving.Width / 2)) - front.X) + 50),
+            (icon.X + (icon.Width / 2)) - (moving.X + (moving.Width / 2)),
             afterClosing,
             "the dragged pill to land first",
             inputReaches: true);
@@ -13595,7 +13597,8 @@ public sealed partial class AcceptanceTests
                 IntPtr under = GetAncestor(WindowFromPoint(middle), GaRoot);
                 var name = new char[256];
                 int length = GetClassName(under, name, name.Length);
-                throw new AssertFailedException($"{ex.Message}; {picked}; under its middle 0x{under:X} '{new string(name, 0, Math.Max(length, 0))}'", ex);
+                string shot = AppDriver.ScreenShot("jump-list", Path.GetTempPath());
+                throw new AssertFailedException($"{ex.Message}; {picked}; under its middle 0x{under:X} '{new string(name, 0, Math.Max(length, 0))}'; shell windows: {ShellWindows()}; screen: {Path.GetFileName(shot)}", ex);
             }
             // The list is rebuilt once the app is idle after a connection, so
             // wait for the connection's entries rather than read once.
@@ -13707,6 +13710,41 @@ public sealed partial class AcceptanceTests
         return (
             fresh.Select(button => button.Current.Name).Distinct().Count() == 1 ? fresh[0] : null,
             string.Join(", ", buttons.Select(button => $"'{button.Current.Name}'")));
+    }
+
+    /// <summary>
+    /// The visible windows a jump list could be, by class, and what the shown
+    /// CoreWindows hold: for a list the test cannot find. No window titles.
+    /// </summary>
+    private static string ShellWindows()
+    {
+        var seen = new List<string>();
+        for (IntPtr window = FindWindowEx(IntPtr.Zero, IntPtr.Zero, null, null); window != IntPtr.Zero; window = FindWindowEx(IntPtr.Zero, window, null, null))
+        {
+            var buffer = new char[256];
+            int length = GetClassName(window, buffer, buffer.Length);
+            string kind = new(buffer, 0, Math.Max(length, 0));
+            bool shown = DwmGetWindowAttribute(window, 14, out int hidden, sizeof(int)) != 0 || hidden == 0;
+            if (kind == "Windows.UI.Core.CoreWindow" || (shown && (kind.Contains("Xaml", StringComparison.Ordinal) || kind.Contains("Popup", StringComparison.Ordinal) || kind.Contains("JumpList", StringComparison.OrdinalIgnoreCase) || kind == "#32768")))
+            {
+                string items = string.Empty;
+                if (shown)
+                {
+                    try
+                    {
+                        items = string.Join("|", AutomationElement.FromHandle(window).FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem)).Cast<AutomationElement>().Take(20).Select(item => item.Current.Name));
+                    }
+                    catch (Exception ex) when (ex is ElementNotAvailableException or COMException or InvalidOperationException)
+                    {
+                        items = ex.GetType().Name;
+                    }
+                }
+
+                seen.Add($"{kind} {(shown ? "shown" : "hidden")} [{items}]");
+            }
+        }
+
+        return string.Join("; ", seen.GroupBy(text => text).Select(same => same.Count() == 1 ? same.Key : $"{same.Count()}x {same.Key}"));
     }
 
     /// <summary>
