@@ -381,13 +381,14 @@ public sealed class WindowsRdpTests
     public async Task Wrong_credentials_say_login_failed_with_no_prompt(string userSuffix, string passwordSuffix)
     {
         await using AppDriver app = await StartAsync(Host, RdpPort, User + userSuffix, Password + passwordSuffix);
-        bool ended = await WatchAsync(app, TimeSpan.FromSeconds(90), () =>
-            CredentialPromptOpen() || app.IsShown("StatusReconnect"));
+        // The app's own dialog asks again, a saved password too (review F061);
+        // while it is open the pill shows "!", not "failed".
+        bool asked = await WatchAsync(app, TimeSpan.FromSeconds(90), () =>
+            CredentialPromptOpen() ||
+            (app.IsShown("RdpLoginDialog") && app.Text("RdpLoginMessage").Contains("refused", StringComparison.Ordinal)));
         Assert.IsFalse(CredentialPromptOpen(), "Windows' credential prompt stays closed");
-        Assert.IsTrue(ended, $"a wrong password ends the attempt: {Status(app)}");
-        Assert.IsTrue(Pill(app).EndsWith("failed", StringComparison.Ordinal), Status(app));
+        Assert.IsTrue(asked, $"a refused login asks again in the app's dialog: {Status(app)}");
         Assert.AreEqual("disconnected · login failed", app.Text("StatusLine"), TraceText());
-        Assert.IsTrue(app.Get("StatusReconnect").Current.IsEnabled, "Reconnect is usable");
     }
 
     [TestMethod]
