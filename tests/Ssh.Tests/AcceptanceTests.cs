@@ -13597,8 +13597,8 @@ public sealed partial class AcceptanceTests
                 IntPtr under = GetAncestor(WindowFromPoint(middle), GaRoot);
                 var name = new char[256];
                 int length = GetClassName(under, name, name.Length);
-                string shot = AppDriver.ScreenShot("jump-list", Path.GetTempPath());
-                throw new AssertFailedException($"{ex.Message}; {picked}; under its middle 0x{under:X} '{new string(name, 0, Math.Max(length, 0))}'; shell windows: {ShellWindows()}; screen: {Path.GetFileName(shot)}", ex);
+                string shot = AppDriver.ScreenShot("jump-list");
+                throw new AssertFailedException($"{ex.Message}; {picked}; under its middle 0x{under:X} '{new string(name, 0, Math.Max(length, 0))}'; screen: {Path.GetFileName(shot)}", ex);
             }
             // The list is rebuilt once the app is idle after a connection, so
             // wait for the connection's entries rather than read once.
@@ -13713,41 +13713,6 @@ public sealed partial class AcceptanceTests
     }
 
     /// <summary>
-    /// The visible windows a jump list could be, by class, and what the shown
-    /// CoreWindows hold: for a list the test cannot find. No window titles.
-    /// </summary>
-    private static string ShellWindows()
-    {
-        var seen = new List<string>();
-        for (IntPtr window = FindWindowEx(IntPtr.Zero, IntPtr.Zero, null, null); window != IntPtr.Zero; window = FindWindowEx(IntPtr.Zero, window, null, null))
-        {
-            var buffer = new char[256];
-            int length = GetClassName(window, buffer, buffer.Length);
-            string kind = new(buffer, 0, Math.Max(length, 0));
-            bool shown = DwmGetWindowAttribute(window, 14, out int hidden, sizeof(int)) != 0 || hidden == 0;
-            if (kind == "Windows.UI.Core.CoreWindow" || (shown && (kind.Contains("Xaml", StringComparison.Ordinal) || kind.Contains("Popup", StringComparison.Ordinal) || kind.Contains("JumpList", StringComparison.OrdinalIgnoreCase) || kind == "#32768")))
-            {
-                string items = string.Empty;
-                if (shown)
-                {
-                    try
-                    {
-                        items = string.Join("|", AutomationElement.FromHandle(window).FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem)).Cast<AutomationElement>().Take(20).Select(item => item.Current.Name));
-                    }
-                    catch (Exception ex) when (ex is ElementNotAvailableException or COMException or InvalidOperationException)
-                    {
-                        items = ex.GetType().Name;
-                    }
-                }
-
-                seen.Add($"{kind} {(shown ? "shown" : "hidden")} [{items}]");
-            }
-        }
-
-        return string.Join("; ", seen.GroupBy(text => text).Select(same => same.Count() == 1 ? same.Key : $"{same.Count()}x {same.Key}"));
-    }
-
-    /// <summary>
     /// An item of the open jump list, by its name. The list is a window of the
     /// shell's that neither UI Automation's root nor EnumWindows shows;
     /// FindWindowEx does (2026-12-03).
@@ -13757,13 +13722,15 @@ public sealed partial class AcceptanceTests
         // A closed list stays as a hidden ("cloaked") window with its old items.
         // Its title is "Jump List for <name>" in Windows' display language, the
         // name being the exe's description or a pinned shortcut's: take the
-        // shown list, whatever its title (gate 678).
+        // shown list, whatever its title (gate 678). Only a visible window is
+        // asked: a hung program's hidden one (the laptop's XboxPcTray, run 801)
+        // holds UI Automation for 15 s, the whole wait.
         const int cloaked = 14;
         for (IntPtr list = FindWindowEx(IntPtr.Zero, IntPtr.Zero, "Windows.UI.Core.CoreWindow", null);
              list != IntPtr.Zero;
              list = FindWindowEx(IntPtr.Zero, list, "Windows.UI.Core.CoreWindow", null))
         {
-            if (DwmGetWindowAttribute(list, cloaked, out int hidden, sizeof(int)) == 0 && hidden == 0 &&
+            if (IsWindowVisible(list) && DwmGetWindowAttribute(list, cloaked, out int hidden, sizeof(int)) == 0 && hidden == 0 &&
                 AutomationElement.FromHandle(list).FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.NameProperty, name)) is { } item)
             {
                 return item;
