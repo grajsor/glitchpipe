@@ -42,7 +42,7 @@ and [README.md](README.md) is for people using the app.
   `out/krb5/krb5.conf` 644) because sshd reads the Kerberos config as
   `sshtest` when storing a delegated ticket; the files themselves stay private.
   The container is also the CI's SSH gateway: the Forgejo runner runs there
-  as the unprivileged user `runner` and only drives the build VM (see
+  as the unprivileged user `runner` and only drives the build machine (see
   [CI](#ci)); it never touches `/srv/shh`.
 - **The build laptop** (since 2026-12-15; `BUILD_VM_HOST`, `BUILD_VM_USER`
   and `BUILD_VM_HOME` in infra.env, the `DEVBOX_WIN_*` machine; 24 threads,
@@ -73,9 +73,10 @@ and [README.md](README.md) is for people using the app.
   and `focus.ps1` are its own installed copies: copy `ci\vm-bootstrap.ps1` and
   `ci\vm-focus.ps1` there again after changing them.
 - **The old build VM `build-vm`** (kept to switch back; Windows 11 Enterprise, local
-  user `test`, logged on automatically to an unlocked console) runs the full
-  gate for CI. A UI test needs that console session, so the gate runs from the
-  Interactive scheduled task `shh-gate` (`C:\Users\test\gate.ps1`, a copy of
+  user `test`, logged on automatically to an unlocked console) ran CI's gates
+  until the laptop took over (2026-12-15), and runs one now only when its
+  `machine` input says `vm`. A UI test needs the console session, so on either
+  machine the gate runs from the Interactive scheduled task `shh-gate` (`C:\Users\test\gate.ps1`, a copy of
   `ci\vm-bootstrap.ps1`), never from an SSH login. `shh-probe`
   (`C:\Users\test\probe.ps1`) is the same kind of task, for ad-hoc
   diagnostics in the session. The VM is about twice as slow as the WSL box
@@ -102,16 +103,17 @@ and [README.md](README.md) is for people using the app.
   `reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows Defender Security Center\Notifications" /v DisableEnhancedNotifications /t REG_DWORD /d 1 /f`
   (elevated). Defender's protection is unchanged.
 
-  **Real input is allowed on the build VM only.** The marker file
-  `C:\Users\test\real-input.enabled` says so (created 2026-12-03 through
-  `ci\vm.ps1`; delete it to turn real input off). The `test` console session
-  is logged on and unlocked, with no screensaver and no display timeout.
+  **Real input is allowed on the build machines only** (the laptop and this
+  VM). The marker file `%USERPROFILE%\real-input.enabled` says so (delete it to
+  turn real input off); their console session is logged on and unlocked.
+  Elsewhere `SSH_REAL_INPUT=1` allows it for one run, which then needs the
+  desktop to itself.
   `tests/Ssh.Tests/RealInput.cs` is the only place that sends real input:
   its `Available` is true only with the marker (or `SSH_REAL_INPUT=1`), an
   unlocked desktop and the active console session; every method checks it and
   the expected foreground window, and releases its buttons and keys in a
   `finally`. The tests carry `TestCategory=RealInput` and are Inconclusive
-  elsewhere with the reason. Run them on the build VM through the `focus`
+  elsewhere with the reason. Run them on the build machine through the `focus`
   workflow with the filter `TestCategory=RealInput`.
 - **The development machine** builds, runs the unit tests and drives LAN hosts,
   but cannot start the WSL fixture, so live and acceptance tests are skipped
@@ -125,9 +127,8 @@ and [README.md](README.md) is for people using the app.
   computer `wintest`, a local test account) for the
   [Windows host tests](#windows-host-tests), and a Raspberry Pi (user `bmr`,
   key login) that reaches the VM and serves as an SSH jump host or an ad-hoc
-  server. The Pi has a different address on each machine's network:
-  `192.168.0.8` from the development machine, `SIGNER_HOST` from the WSL
-  machine; its host key is the same. Never run `tests/sshd/up.sh` on the Pi:
+  server. The Pi has a different address on each machine's network
+  (`SIGNER_HOST` from the workstation); its host key is the same. Never run `tests/sshd/up.sh` on the Pi:
   it disables the system's sshd.
 
 ## Infra
@@ -139,8 +140,9 @@ on the build VM, and `/etc/glitchpipe/infra.env` on the CI box. The file is
 `NAME=value` lines, `#` comments and blank lines; a value runs to the end of
 the line, so spaces and backslashes stay. Its keys are `FIXTURE_HOST`,
 `FIXTURE_USER` (the fixture container and its root login), `BUILD_VM_HOST`,
-`BUILD_VM_USER` (the build VM), `BUILD_VM_HOSTKEY` (its `ssh-ed25519` host
-key), `RDP_VM_HOST`, `RDP_VM_USER`, `RDP_VM_PASSWORD`, `RDP_VM_DOMAIN_USER`
+`BUILD_VM_USER`, `BUILD_VM_HOME` (the build machine: the laptop since
+2026-12-15), `BUILD_VM_HOSTKEY` (its `ssh-ed25519` host key), the same four as
+`OLD_BUILD_VM_*` (the old build VM), `RDP_VM_HOST`, `RDP_VM_USER`, `RDP_VM_PASSWORD`, `RDP_VM_DOMAIN_USER`
 (the Windows host tests' VM), `SIGNER_HOST`, `SIGNER_TRIGGER_USER`,
 `SIGNER_HOSTKEY` (the signing Pi), and `TOKEN_FILE` (the release token file).
 Never put a value in a tracked file, a report or a log.
@@ -329,7 +331,7 @@ icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
   `Microsoft.Terminal.Control.dll`. The whole bundle is extracted to
   `%TEMP%\.net\Ssh.App\<hash>` on the first start of a build, about 176 MB each,
   and .NET never deletes old ones. Each start of the app deletes the copies no
-  one has started for a day (`UnpackedCopies`), and on the build VM each gate and
+  one has started for a day (`UnpackedCopies`), and on the build machine each gate and
   focus run clears the folder first (`ci\vm-gate.ps1`, `ci\vm-focus.ps1`). The SDK warns
   (`NETSDK1244`); that is expected. If the bug is fixed in a runtime pack
   update, drop the property and republish, keeping in mind that the cheap
@@ -544,7 +546,7 @@ $env:SSH_CATALOGUE_OUT = 'C:\path\to\shots'
 .\build.ps1 -Acceptance -Only "TestCategory=Catalogue"
 ```
 
-The PNGs are scratch: keep them out of git. On the build VM, run the `focus`
+The PNGs are scratch: keep them out of git. On the build machine, run the `focus`
 workflow with `catalogue` ticked.
 
 Every UI change in a future round ships its catalogue, and the vet looks at it.
@@ -987,8 +989,8 @@ or the `dotnet test` command above.
 **In the nightly.** `build.ps1 -Acceptance -Full -WindowsRdp` runs the set as
 its own phase, `windows rdp`, after the fixture tests, when `SSH_WINRDP_HOST`
 is set; the unit/live run always leaves the category out, so
-these windows never overlap the acceptance tests. The build VM has the values
-as user environment variables of `build-vm\test` (`SSH_WINRDP_HOST`,
+these windows never overlap the acceptance tests. The build machines have the values
+as user environment variables (`SSH_WINRDP_HOST`,
 `_USER`, `_PASSWORD`, `_DOMAIN_USER`), kept out of this public repository, and
 trusts the Windows VM's certificate for `RDP_VM_HOST` (its `CertHash` under
 `HKCU\Software\Microsoft\Terminal Server Client\Servers`). Its jump host is the
@@ -1169,13 +1171,19 @@ altogether, not just its dialog.
 
 ## CI
 
-Forgejo Actions runs the gate on the build VM: every acceptance test (`.\build.ps1
+**"The build VM" and "the VM" in this section**, in the scripts and in their
+messages mean the build machine: the build laptop, unless a run's `machine`
+input says `vm`, which is the old VM `build-vm` ([Machines](#machines)).
+`<home>` is that machine's home folder (`BUILD_VM_HOME` or
+`OLD_BUILD_VM_HOME`, else `C:\Users\test`).
+
+Forgejo Actions runs the gate there: every acceptance test (`.\build.ps1
 -Acceptance -Full`) on the nightly and on a by-hand run of `master`, and the
 release set (`.\build.ps1 -Acceptance`, 53 tests, about 4.5 minutes on the build
 laptop) on a release. Branches and fix rounds run focused tests by hand.
 
 **The release set.** A test that a release must run has
-`[TestCategory("Release")]` (53 of the 229 acceptance tests). Every other
+`[TestCategory("Release")]` (53 of the 254 acceptance tests). Every other
 acceptance test is nightly-only, so **a new test never makes a release slower
 unless someone decides it should**: write it without the label, and add the
 label only when the plan says so. The unit, live and terminal-native tests run
@@ -1243,14 +1251,14 @@ at a time) is on the container `FIXTURE_HOST`. Each step calls its installed
    already running (a gate or probe started by hand on the VM), it waits for it
    to finish, for at most 20 minutes. Runs started through Forgejo never meet
    each other there: the runner takes one job at a time and queues the rest,
-   from any machine. Then it writes `C:\Users\test\gate-request.json` and
+   from any machine. Then it writes `<home>\gate-request.json` and
    starts `shh-gate`.
 
    **No job hangs.** The longest a job can take is the 20-minute busy wait,
    1 minute to start, the 80-minute gate wait (up to 20 minutes of it waiting
    for the fixture lock), and collecting. The workflow's
-   `timeout-minutes: 90` ends anything longer, and the runner's own limit
-   (95 minutes, `ci/runner/config.yml`) sits above it. A run still queued
+   `timeout-minutes: 110` ends anything longer, and the runner's own limit
+   (115 minutes, `ci/runner/config.yml`) sits above it. A run still queued
    because the runner is offline is Forgejo's to time out (its abandoned-job
    timeout, 24 hours by default).
 3. On the VM, `gate.ps1` (`ci\vm-bootstrap.ps1`):
@@ -1274,8 +1282,8 @@ at a time) is on the container `FIXTURE_HOST`. Each step calls its installed
    - So Forgejo shows each phase as a step with its own time, and a red step
      where it broke.
    - `wait` (Finish) prints the rest until the verdict.
-   - The whole run has at most 80 minutes (a nightly takes about 37, and
-     `build.ps1` may first wait up to 20 for the fixture lock), counted from
+   - The whole run has at most 80 minutes (a nightly took about 37 on the old VM and 26 on
+     the laptop, nightly 789; `build.ps1` may first wait up to 20 for the fixture lock), counted from
      the first step that follows it; then the task is stopped.
    - A ref whose `build.ps1` writes no phase lines prints its whole log in the
      first step.
@@ -1283,7 +1291,7 @@ at a time) is on the container `FIXTURE_HOST`. Each step calls its installed
    - **A cancelled job stops its run on the VM.** Forgejo's cancel stops only
      the runner's step, never the VM task. So once `start` has started the
      run, every call the job makes to the VM (`vmps`) also writes
-     `C:\Users\test\<gate|focus>-heartbeat.txt` (not while it only waits for
+     `<home>\<gate|focus>-heartbeat.txt` (not while it only waits for
      the VM to be free), and a run the runner started (its request says
      `heartbeat`) has a watchdog. After 30 seconds without a heartbeat, it
      writes `… done … failed: cancelled`, stops `testhost`, `Ssh.App` and
@@ -1293,7 +1301,7 @@ at a time) is on the container `FIXTURE_HOST`. Each step calls its installed
    - results per suite;
    - each failed test with its message (not folded);
    - the phases beside the last green full gate's (kept on the VM in
-     `C:\Users\test\gate-last-green.json`, written only by a green full gate);
+     `<home>\gate-last-green.json`, written only by a green full gate);
    - the 25 slowest tests and the time per test class.
 
    It fails the run unless the verdict is `green`. The zip (log, summary,
@@ -1310,7 +1318,7 @@ at a time) is on the container `FIXTURE_HOST`. Each step calls its installed
   `scp -r ci/runner …:/root/shh-ci` lands in `/root/shh-ci/runner/` once the
   folder exists, and install.sh then installs the old copy. The runner uses only the installed
   copy, so a branch's workflow file can't change what the gateway does.
-- `ci/vm-bootstrap.ps1` → copy it to `C:\Users\test\gate.ps1` on the VM.
+- `ci/vm-bootstrap.ps1` → copy it to `<home>\gate.ps1` on the VM.
 - `ci/vm-gate.ps1`, `ci/run-summary.ps1` and `build.ps1` are read from the
   ref being gated; nothing to install.
 - The workflow file a run uses is its ref's (a dispatch) or `master`'s (the
@@ -1323,18 +1331,19 @@ at a time) is on the container `FIXTURE_HOST`. Each step calls its installed
   To replace it, create a new runner in the repo's Settings → Actions →
   Runners, put its UUID and token there, rerun `install.sh`, and delete the
   old runner.
-- The runner logs in to the VM as `test` with its own key,
+- The runner logs in to the VM as `BUILD_VM_USER` with its own key,
   `/var/lib/forgejo-runner/.ssh/id_ed25519` (comment `shh-ci-runner`), listed
   in the VM's `C:\ProgramData\ssh\administrators_authorized_keys`. The VM's
-  host key is pinned in `ci/runner/vm_known_hosts`; if the VM is rebuilt,
-  update that file and rerun `install.sh`.
+  host key is pinned: `install.sh` writes it to the runner's `known_hosts`
+  from `BUILD_VM_HOSTKEY`. If the machine is replaced or reinstalled, change
+  that value on the CI box and rerun `install.sh`.
 - `RELEASE_TOKEN` is a Forgejo access token that may write this repository's
   releases. To rotate it, make a new token and replace the secret under
   Settings → Actions → Secrets.
 
 **Focused tests on the VM** (the lean check for a branch, between full
-gates): `ci/vm-probe.ps1`, installed as `C:\Users\test\probe.ps1` and run by
-the Interactive task `shh-probe`. Write `C:\Users\test\probe-request.json`,
+gates): `ci/vm-probe.ps1`, installed as `<home>\probe.ps1` and run by
+the Interactive task `shh-probe`. Write `<home>\probe-request.json`,
 `{ "runs": [ { "ref": "<branch>", "filter": "<dotnet test --filter>" } ] }`
 (several runs in turn, such as a sabotage branch and then the fix), then
 `Start-ScheduledTask shh-probe`. Read `artifacts\probe.log` until it says
@@ -1387,7 +1396,7 @@ and built as before, except that the SSH.NET package
 (`external/sshnet/packages`) survives the wipe, about 20 s: its own
 `build.ps1` checks it against the patch. A release (a version tag) never
 reuses anything. To force a clean build of the same commit, delete
-`C:\Users\test\repos\shh\artifacts\built.txt` on the VM.
+`<home>\repos\shh\artifacts\built.txt` on the VM.
 
 `ci\focus.ps1` directly is the quicker way and the usual one for a small fix;
 check first that no Forgejo run is using the VM.
@@ -1419,12 +1428,13 @@ the run, its log and its timings stay in Forgejo's run list, with the zip
 
 - **What it runs.** `ci\focus.ps1` (development machine) reaches the VM the
   way the runner does, through `ci\vm.ps1`: root on the container with
-  `.fixture-host`'s key, then the runner user's key to `build-vm`.
+  `.fixture-host`'s key, then the runner user's key to `BUILD_VM_HOST`. It has
+  no `machine` choice: always the laptop.
 - **Refuses while busy.** It refuses to start while `shh-gate` or
   `shh-focus` runs.
-- **Starting the run.** It writes `C:\Users\test\focus-request.json` and
+- **Starting the run.** It writes `<home>\focus-request.json` and
   starts the Interactive scheduled task `shh-focus`. That task is set up like
-  `shh-gate` (user `test`, one hour limit) and runs `C:\Users\test\focus.ps1`,
+  `shh-gate` (90 minutes at most) and runs `<home>\focus.ps1`,
   a copy of `ci\vm-focus.ps1`.
 - **On the VM.** The task checks the pushed ref out and runs
   `.\build.ps1 -Acceptance -Only <filter>`: build, publish, the fixture
@@ -1534,7 +1544,7 @@ set -as terminal-features 'xterm*:RGB'
 
 1. `dotnet build ssh.slnx -c Release`: 0 warnings, 0 errors.
 2. `dotnet test ssh.slnx -c Release`: no failures.
-3. A green gate on the build VM for the `YYMMDD.N` tag: push the tag, and its
+3. A green gate on the build machine for the `YYMMDD.N` tag: push the tag, and its
    CI run is that gate — the release set ([CI](#ci)). The nightly runs the
    rest.
 4. When the RDP code changed: the Windows host tests against a real host.
