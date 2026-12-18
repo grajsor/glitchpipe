@@ -4,22 +4,18 @@ GlitchPipe's screens and the design facts only this app has: its window and
 chrome, its own components, the words it uses, and every screen. The design
 system they are built from (the rules, colour, type, metrics, grid and
 components any app can use) is [DESIGNGUIDE.md](DESIGNGUIDE.md); what the app
-does is [PLAN.md](PLAN.md). It describes what is built and approved, not an
-idea of what might be. The sections are numbered after the guide's, so
-section 3 here is this app's side of the guide's section 3; section 7 is the
-screens.
+does is [PLAN.md](PLAN.md). It describes what is built and approved. Sections
+are numbered after the guide's (section 3 here is this app's side of the
+guide's section 3); section 7 is the screens.
 
 **Sources.** [`src/Ssh.App/Theme.xaml`](src/Ssh.App/Theme.xaml) (every colour,
 font, metric and control template), the views' XAML, and the geometry tests in
 [`tests/Ssh.Tests/LayoutTests.cs`](tests/Ssh.Tests/LayoutTests.cs). Every number
 here and in the guide (a width, a height, a margin, a hex) is copied from one of
-those; the code wins, and a disagreement is fixed here.
-
-**Where the numbers come from:** the palette, type and control states are
-`Theme.xaml`'s resource values; the window, bar and content numbers are
-`MainWindow.xaml`, `SessionView.xaml`, `ModalDialog.xaml` and
-`WindowPlacement.cs`; the grid is `FormMetrics.cs` and the `Form*` styles. The
-screens are checked by the geometry tests and the screen catalogue
+those; the code wins, and a disagreement is fixed here. The window, bar and
+content numbers are `MainWindow.xaml`, `SessionView.xaml`, `ModalDialog.xaml`
+and `WindowPlacement.cs`; the grid is `FormMetrics.cs` and the `Form*` styles.
+The screens are checked by the geometry tests and the screen catalogue
 ([TOOLING.md](TOOLING.md), The screen catalogue and the layout tests).
 
 ---
@@ -27,10 +23,10 @@ screens are checked by the geometry tests and the screen catalogue
 ## 1. The look here
 
 A dense, monospaced terminal client, dark by default (light and high contrast:
-DESIGNGUIDE 2). The terminal is the product: a tab
-is its terminal. The header, the status line and the drawer are chrome: they
-must not take space from the terminal, and nothing is drawn over the native
-terminal window (WPF cannot, so a card is a popup of its own).
+DESIGNGUIDE 2). The terminal is the product: a tab is its terminal. The header,
+the status line and the drawer are chrome: they must not take space from the
+terminal, and nothing is drawn over the native terminal window (WPF cannot, so
+a card is a popup of its own).
 
 ---
 
@@ -42,32 +38,25 @@ terminal window (WPF cannot, so a card is a popup of its own).
 |---|---|
 | `Bg` | the window behind everything, the active pill's fill, the modal dialog's background, a card of sessions in the drawer, Settings' category card and section cards |
 | `Panel` | the header, cards, the drawer, the sheets, menus, tooltips, the dialog frame, popups |
-| `Line` | every 1 px border and divider: the header's bottom, cards, rows, the drawer's edge, the table header |
+| `Line` | every 1 px border and divider: cards, rows, the drawer's edge, the table header |
 | `Fg` | body text, field text, forward sentences, table rows |
 | `Dim` | labels, notes, hints, status text, table headers, inactive pills, metadata |
 | `Bright` | form and dialog titles, the brand, an active pill's text, button text |
 | `Acc` | focus borders, the border of the file pane in use, the checked checkbox, the selection brush, the busy line, the activity mark, the drop marks (the drawer's line, a strip's bar, the group and tear-off highlights), a folder's name in a file pane, `New key…` in the key list, the update pill's text and border, the version row's `(up to date)` |
-| `AccCore` | the busy line's middle |
-| `OnFill` | a glyph on a strong fill: a checked checkbox's check, the close caption's × under the pointer |
 | `Input` | text, password and combo fields; the checkbox well; the “no folder” bar |
 | `BtnBg` | a button's fill, a hovered caption button, the brand button while the drawer is open |
 | `BtnHover` | a hovered button or pill close, a folder toggle under the pointer |
 | `BtnDown` | a pressed button, a pressed pill close, the find bar's case toggle while on |
 | `BtnLine` | button borders, popup and tooltip borders, the drag ghost, the no-folder bar |
-| `FieldLine` | an unfocused input, combo or checkbox border |
 | `RowHover` | a hovered table or drawer row, a hovered pill, the brand under the pointer |
 | `RowSel` | a selected row or combo item, the drag ghost, the drop target, the update pill's fill |
-| `HotBg` | a highlighted menu, combo or key-list item |
-| `SelFg` | text on a selected row, a highlighted menu, combo or key-list item |
-| `TextSel` | the file viewer's selection |
 | `Bar` | a folder's header in the drawer, a section card's head in Settings |
-| `Thumb` | a scrollbar thumb |
-| `ThumbHover` | a hovered or dragged scrollbar thumb |
 | `Ok` | success text, the quiet activity checkmark, the version row's `click to update` link |
 | `Warn` | warnings, the question card's questions and the border of the pill one is about, a forward target that refused, the version row's `(update <tag> refused: bad signature)` |
 | `Bad` | errors, a failed pill, a failed forward, a refused saved password |
-| `CloseHover` | the close caption button under the pointer |
-| `CloseDown` | the close caption button pressed |
+
+`AccCore`, `OnFill`, `FieldLine`, `HotBg`, `SelFg`, `TextSel`, `Thumb`,
+`ThumbHover`, `CloseHover` and `CloseDown` paint what DESIGNGUIDE 2 lists.
 
 The saved sessions' colours (7.15) add `Violet` (`#B58CFF`).
 
@@ -75,11 +64,10 @@ The saved sessions' colours (7.15) add `Violet` (`#B58CFF`).
 
 The terminal is the Windows Terminal control: its own surface, painted black,
 never a design token: it keeps its colour scheme in the dark, light and
-high-contrast themes alike. Its colours are the
-ANSI palette of the colour scheme setting, xterm by default
-(`SessionView.MakeTheme`); 256-colour and 24-bit escapes pass
-through exactly. Messages the app writes into it (`[connection lost: …]`) are
-plain bracketed text, not styled.
+high-contrast themes alike. Its colours are the ANSI palette of the colour
+scheme setting, xterm by default (`SessionView.MakeTheme`); 256-colour and
+24-bit escapes pass through exactly. Messages the app writes into it
+(`[connection lost: …]`) are plain bracketed text, not styled.
 
 ---
 
@@ -108,11 +96,10 @@ The sizes outside the guide's 11, 12 and 13 px, all deliberate:
 
 ### Where the scale's roles are used
 
-| Role | Here |
-|---|---|
-| 12 px | the tooltip, the busy line's title, the paste box's title |
-| 11 px | labels, notes, hints, the status line, badges, the table header, the version |
-| Tab title, 12 px in the tab font | `Dim` / `Fg` / `Bright` |
+Beyond the guide's scale: 12 px is the tooltip, the busy line's title and the
+paste box's title; 11 px is labels, notes, hints, the status line, badges, the
+table header and the version; a tab title is 12 px in the tab font, `Dim` /
+`Fg` / `Bright`.
 
 ### The words
 
@@ -167,29 +154,27 @@ The sizes outside the guide's 11, 12 and 13 px, all deliberate:
 
 | Situation | Value |
 |---|---|
-| Window content margin | 2 |
 | Header padding | `4, 0, 8, 0` |
 | Header brand gaps | 2 (icon to the strip) |
 | Between tab pills | 2 |
 | Drawer edges | 14 |
-| Status line | 20 row, `0, 3, 14, 0` |
 
 ### The busy line
 
 **2 px** `Acc` at the top of the terminal card, swept like a Cylon eye: a
 160 px glow (a light core in dark, none in light, fading to nothing on both
-sides) runs from the left
-edge to the right and back, easing at each end, about 0.9 s per 600 DIP each
-way. It runs the whole time the tab connects, including while a login question
-waits for an answer. No spinner.
+sides) runs from the left edge to the right and back, easing at each end, about
+0.9 s per 600 DIP each way. It runs the whole time the tab connects, including
+while a login question waits for an answer.
 
 ### The modal dialog and the sheets
 
 The connection form and Settings share one modal window (`ModalDialog`), the
 guide's modal dialog (DESIGNGUIDE 4).
 
-Import and Export are not dialogs: they are popups over the content area, a
-1 px `Line` frame with 16 px padding, that follow the window (7.7, 7.8).
+Import and Export are not dialogs: they are `Overlay` popups over the content
+area, a 1 px `Line` frame with 16 px padding, that follow the window (7.7,
+7.8).
 
 ---
 
@@ -258,8 +243,7 @@ header (the user: no box around what is clicked in the bar).
 line up with the tab titles and the menu opens below the header. The visible
 box is 26 high (inset 3 top and bottom), radius 5, a subtle 1 px `Line` border,
 `Dim` 13 px glyph; hover `RowHover` + `Fg`; no focus border;
-disabled opacity 0.45. 2 px apart; 4 px after the last tab. The app's icon is
-32 high and centred in the header.
+disabled opacity 0.45. 2 px apart; 4 px after the last tab.
 
 A connected SSH tab's 10 px activity mark
 sits at the pill's 10 px padding and 4 px before the title: an `Ok` checkmark while
@@ -298,7 +282,7 @@ the exe; it has no `updates` row. On the version row, 8 px after
 |---|---|---|---|
 | checking | `(checking…)` | `Dim` | none |
 | up to date | `(up to date)` | `Acc` | none |
-| a newer signed release is ready | `click to update` (the link, as today) | `Ok` | none |
+| a newer signed release is ready | `click to update` (the link) | `Ok` | none |
 | the check failed (network, disk) | `(couldn't check for updates)` | `Dim` | the failure's message |
 | the newest release has no `.sig` yet | `(update <tag> not signed yet)` | `Dim` | none |
 | the `.sig` does not verify | `(update <tag> refused: bad signature)` | `Warn` | `<tag> not offered: its signature does not verify` |
@@ -307,10 +291,8 @@ the exe; it has no `updates` row. On the version row, 8 px after
 The note's tooltip is also its automation `HelpText`; a long note wraps before
 the dialog's edge. The link is a `Hyperlink` (`AboutUpdateLink`), underlined on
 hover only, Enter and Space work, and clicking closes About and opens the
-update card. Its automation id is the caller's (`ConnectDialog`,
-`SettingsDialog`, `AboutDialog`), and so are its title and close ids. Escape,
-`Cancel` and `×` close it; the main window takes no input while it shows.
-Import and Export are `Overlay` sheets, not dialogs (7.7, 7.8).
+update card. The dialogs' automation ids are `ConnectDialog`, `SettingsDialog`
+and `AboutDialog`; their title and close ids are the caller's.
 
 ### Menus
 
@@ -328,12 +310,9 @@ separator, the saved layouts or a greyed `no saved layouts`), `Sessions ▸`
 (`Import…`, `Export…`); a separator; `New Window` (`Ctrl+Shift+N`),
 `Settings`, `About`; a separator; `Exit`. With no tab the menu reads
 `Layouts ▸`, `Sessions ▸`, `New Window`, `Settings`, `About`, `Exit`.
-`Sessions ▸`, `New Window`, `Settings`, `About` and `Exit` are on `≡` only, never
-a pill's menu. A
-separator shows only between two shown items. An SSH
-tab's menu always lists the same items; one that can't be used now is shown
-greyed, and only items that never apply to the tab's kind are hidden. Escape
-closes it and returns the keyboard to the terminal.
+`Sessions ▸`, `New Window`, `Settings`, `About` and `Exit` are on `≡` only,
+never a pill's menu. A separator shows only between two shown items. Greyed and
+hidden items follow DESIGNGUIDE 6, Menus.
 
 The drawer's row menus are the same kind; their items are PLAN.md 4.2's (a
 session's and a folder's menus, `Move to`'s submenu of `no folder` and the
@@ -350,8 +329,7 @@ folders, and `Colour`).
 
 ### Empty state
 
-`no connections` in `Dim`, centred in the content area, with two neutral
-buttons under it (`New Connection`, `Saved Sessions`).
+See 7.2.
 
 ---
 
@@ -377,19 +355,18 @@ Catalogue: `08-tab-menu.png`, `09-pill-menu.png`, `14-ended-tab.png`.
 
 - A **40 px** row, `Panel`, no bottom line, padding `4,0,8,0`; the app's icon is
   centred, and the tabs and the buttons are 32 high on its bottom edge.
-- Left: the brand button (`AppMark` 24 × 24, no text, 32 high and centred), then
-  the tabs right beside it, then `‹` `›` (only while the tabs overflow) and `+`
-  right after the last tab; fixed at the bar's right end, `⊟` (join all tabs,
-  only while there are groups) and then the `≡` tab menu, which never moves. The buttons never scroll
-  away. In a split window each strip has its own `+` after its tabs.
-- **Tab groups (7.12):** the title bar holds one strip segment per group in the
+- Left: the brand button, then the tabs right beside it, then `‹` `›` (only
+  while the tabs overflow) and `+` right after the last tab; fixed at the bar's
+  right end, `⊟` (join all tabs, only while there are groups) and then the `≡`
+  tab menu, which never moves. The buttons never scroll away. In a split window
+  each strip has its own `+` after its tabs.
+- **Tab groups (PLAN.md 7):** the title bar holds one strip segment per group in the
   top row — each over its group's columns, 4 px short of its right edge, the
   right-most one ending before the fixed buttons — and each segment scrolls its
   own pills with its own `‹` `›`. A group lower down has a 32 px strip of its
-  own at the top of its rectangle (the same look). A group's front tab that
-  does not have the keyboard is the active pill's shape in `Fg` instead of
-  `Bright`; the group with the keyboard is `Bright`. With one group the title
-  bar is exactly as it was.
+  own at the top of its rectangle. A group's front tab that does not have the
+  keyboard is the active pill's shape in `Fg` instead of `Bright`; the group
+  with the keyboard is `Bright`.
 - Pills: a title (at most 120 px, shrinking to 40 with the strip), an optional
   activity mark (a `Warn` `!` in its place while the tab asks), a badge, and
   on the active pill only a `×`; active `Bg`/`Bright` (joined to the
@@ -446,9 +423,9 @@ it hides when the window is not active.
 
 Catalogue: `13-empty-state.png`.
 
-With no tabs (and no startup sessions), the window shows the content area's
-quiet empty state: `no connections` in `Dim`, centred, with `New Connection`
-and `Saved Sessions` under it. It is not a form and not an illustration.
+With no tabs (and no startup sessions), the content area shows `no connections`
+in `Dim`, centred, with two neutral buttons under it (`New Connection`,
+`Saved Sessions`).
 
 ### 7.3 The connection dialog and form
 
@@ -623,12 +600,9 @@ radius 6, a 1 px `Line` between its 28 px rows, the name 10 px in; hover
 card. The column has the drawer's edge, a 1 px `Line` down its right side, 12
 px after the card; then a 12 px gap. So the dialog is 164 px wider than the
 connection form, and the page keeps the form's 144 + 500 grid and its styles.
-Every section is a **section card** (DESIGNGUIDE, Cards): `Bg`, 1 px `Line`,
-radius 6, a 28 px `Bar` head with the section's name (13 px `Fg`, lowercase,
-10 px in) and a 1 px `Line` under it; the form's rows inside with no line
-between them, 4 px under the head and above the bottom; 10 px between cards;
-the value column 478 (section 5). A page without sections is one card with
-no head. Only the chosen page shows: Appearance (one card: the rows above;
+Every section is a **section card** (DESIGNGUIDE 6, Cards) on `Bg`; the value
+column is 478 (section 5). A page without sections is one card with no head.
+Only the chosen page shows: Appearance (one card: the rows above;
 `sessions drawer` is a `ChoiceWidth` combo after `tab title` with `in the tab group`,
 `under the +`, `full height, marked`;
 `theme` is a `ChoiceWidth` combo after `sessions drawer`: `dark`, `light`,
@@ -720,8 +694,6 @@ find            [ Ctrl+Shift+F               press the new key     ]
 …
                 [Put back every key]
 ```
-Notes are `FieldNote`s at the value edge; checkboxes are `FormCheck`s; paired
-fields end at the value edge.
 `Apply` saves and stays, `OK` saves and closes, `Cancel`/Escape/`×` close
 without saving, `Defaults` fills the built-in values without writing them.
 
@@ -750,8 +722,8 @@ Catalogue: `07-drawer.png`.
 ```
 
 - A popup **300 px** wide, `Panel`. The drawer button (and every opening but
-  a new tab's) puts it at the content area's left edge over its full height,
-  as before. A new tab's launcher (`+`, `Ctrl+Shift+T`) opens at the keyboard
+  a new tab's) puts it at the content area's left edge over its full height.
+  A new tab's launcher (`+`, `Ctrl+Shift+T`) opens at the keyboard
   tab group (PLAN.md 7, `drawerPlacement`): by default `group` (`in the tab group`) fills the
   group's content rectangle — under its strip, to its bottom edge, at its left
   edge — sliding in from the group's left edge; `plus` (`under the +`) hangs
@@ -760,14 +732,14 @@ Catalogue: `07-drawer.png`.
   (over the groups below it) with the
   list scrolling inside (the launch card, filter and buttons stay in view),
   no slide, a 1 px `Line` border all round; `window` (`full height, marked`)
-  is the content area's left edge over its full height as before, and
+  is the content area's left edge over its full height, and
   while it is open the keyboard group's content rectangle is marked with the
   drop-landing look. In every mode the drawer is never past the content area's
   right edge (its left moves left to keep 300 on screen); it has a 1 px `Line`
   on its right edge (outside `plus`), slides in over 150 ms (at once with
   animations off) and puts the keyboard in its filter. With one group `group`
-  and `window` look as before and draw no mark.
-- No heading (2026-12-13: `saved sessions` was removed): the filter is a
+  and `window` draw no mark.
+- No heading: the filter is a
   full-width text box at `6,4,6,8`, its sides on the launch card's and 10 px
   from the card above and from the tree's first row below; a folder header is a 28 px `Bar` strip,
   radius 6, with a chevron, its name and a count; the sessions shown under it
@@ -787,8 +759,7 @@ Catalogue: `07-drawer.png`.
 - Rename is in place (a field in the row); the row menus are section 6's.
 - **The launch card (PLAN.md 3.15):** at the very top, 6 px from the drawer's
   top and sides, above the filter: a card as the session rows' (`Bg`, a
-  1 px `Line`, radius 6), 30 px tall, with no rule under it (2026-12-13: a
-  1 px `Line` across the drawer was removed). Its left part is a 6 × 8 `Acc` ▶, 8 px, then
+  1 px `Line`, radius 6), 30 px tall, with no rule under it. Its left part is a 6 × 8 `Acc` ▶, 8 px, then
   `Launch <title>` in 13 px `Bright`, cut with … (`Launch PowerShell
   (pwsh.exe)`, `Launch Windows PowerShell (powershell.exe)`, `Launch Command
   Prompt (cmd.exe)`, or `Launch <name>` for another program); a 1 px `Line`
@@ -838,9 +809,8 @@ Catalogue: `10-import.png`.
 message                                   [Cancel] [Import 3 sessions]
 ```
 
-- A sheet over the whole content area: `Panel`, a 1 px `Line`, 16 px padding;
-  not light-dismissed; it follows the window. Its rows are in one section
-  card, `import`, which fills the sheet down to the action row (DESIGNGUIDE,
+- A sheet (section 4) over the whole content area, not light-dismissed. Its
+  rows are in one section card, `import`, which fills the sheet down to the action row (DESIGNGUIDE,
   Cards); the message and the two buttons are under the card.
 - `from` is a `FormRow`: the 336 name combo, `Browse…` 8 after it (for a file
   source), the path 8 after that.
@@ -940,11 +910,9 @@ fingerprint, the terminal type, the grid and ` · logging to <path>`:
 `connected · 192.0.2.12 · mlkem768x25519-sha256 · … · ssh-ed25519
 SHA256:… · xterm-256color · 120×40`.
 
-A **20 px** row with a 3 px top margin and a 14 px right margin (the resize
-grip's corner) at the bottom of every tab, 11 px `Dim`.
-A normal close is `Dim`; a failure is `Bad`; a warning is `Warn`. The line
-stays one row with `…` on screen; its full text is the tooltip and the UI
-Automation `HelpText`.
+A **20 px** row (section 4) at the bottom of every tab, 11 px `Dim`. A normal
+close is `Dim`; a failure is `Bad`; a warning is `Warn`. The line stays one row
+with `…` on screen; its full text is the tooltip and `HelpText`.
 
 A **local program** (PLAN.md 3.15) leads with `running · <program>` (the
 program's file name) and its tooltip and `HelpText` add the command line, the
@@ -970,7 +938,7 @@ Its other states share the row:
   bottom right. It centres over the window; Cancel, Escape and × all end
   the tab the same way. Catalogue: `18-rdp-login.png`.
 - **Message:** the same frame, 480 wide, with the message page (DESIGNGUIDE.md
-  4): the information icon, a heading and one fact a line, buttons at the
+  6, The message page): the information icon, a heading and one fact a line, buttons at the
   bottom right. Import's result: title `import`, `imported N session(s)` and
   what else changed, `OK`. Export's result: title `export`, `exported the
   profile` (or `exported N session(s) with M saved password(s)`), the file's
@@ -1004,7 +972,7 @@ question in `Warn`, the action (`Close`, `Close All`, `Paste`, `OK`) and
 choices (`Question.More`) the action, the extra buttons and `Cancel` share one
 row 8 px under the text, left-aligned and 8 px apart, in that order
 (`ConfirmMore1`…`ConfirmMore3`); without them the action and `Cancel` stand
-beside the text as before. The card
+beside the text. The card
 is the `Card` border (padded 10 px), its text wrapping at 560 px. A tab's
 question hangs under that tab's pill, its left edge at the pill's left edge
 (clamped inside the window), and names the tab: `close db-2?`, `paste 1.2 MiB
@@ -1126,6 +1094,4 @@ the app's `commands` box; the form's Advanced area has the session's own
   state word.
 - The `Polite` message lines: the connection line, the drawer, Settings, both
   sheets, the status line and the form's message.
-- Targets: buttons at least 20 px high on the status line and 24 px elsewhere
-  (`Button.Small`), caption buttons 46 × 40, table rows 28 px.
-- The session table keeps its header and row roles.
+- Targets and the table's header and row roles: DESIGNGUIDE 8.

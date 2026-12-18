@@ -18,11 +18,10 @@ toolkit.
 their light counterparts), thin 1 px lines, compact rows, one blue accent, and
 colour used only to say what state something is in.**
 
-It should feel quiet, fast and precise — a tool you keep open all day, not a
-marketing page. There are no gradients (a busy line's sweep and the app's own
-mark aside), shadows, glass panels, oversized headings or decorative
-illustrations. The content is the product; everything
-else is a thin frame around it.
+It should feel quiet, fast and precise: a tool kept open all day, not a
+marketing page. No gradients (a busy line's sweep and the app's own mark
+aside), shadows, glass panels, oversized headings or decorative illustrations.
+The content is the product; everything else is a thin frame around it.
 
 ### The rules
 
@@ -48,9 +47,10 @@ else is a thin frame around it.
    `Courier New`. It is what makes columns, ports, versions and messages line
    up. An app may make one deliberate exception, named with its reason in its
    screens file.
-7. **Compact but not cramped.** A header is a 40 px row, a status line 20;
-   a form row is about 27 px with 6 px between rows, a checkbox row 26 px
-   apart, a table row 28 px, and the content area's margin is `2` (6 px of it is the window's resize edge).
+7. **Compact but not cramped.** A header is a 40 px row, a status line 20, a
+   table row 28, a form row about 27 px with 6 px between rows, a checkbox row
+   26 px apart; the content area's margin is `2` (6 px of it is the window's
+   resize edge).
 8. **Quiet motion.** Almost none: a thin busy line, a short slide or reorder
    (150 ms), a hover delay before truncated text moves. No fades, bounces or
    page transitions.
@@ -184,13 +184,13 @@ Light also: `Ok` 5.13, `Warn` 4.99, `Bad` 4.81, `Violet` 4.68 on `Panel`;
 `Bad`, `Violet` on `RowSel` (4.39, 4.22, 4.11) — no state text is drawn on a
 selected row, and the session colour stripes are non-text (3:1 needed).
 Non-text below 3:1 in both themes: `Line` and `BtnLine` (structure lines, quiet
-by design: light 1.45 and 1.88, dark 1.35 and 1.80), dark's `Thumb` (1.81,
-unchanged) and dark's check (2.42, unchanged); light's `Thumb` meets 3:1.
+by design: light 1.45 and 1.88, dark 1.35 and 1.80), dark's `Thumb` (1.81) and
+dark's check (2.42); light's `Thumb` meets 3:1.
 
 Every body pair passes AA in all three shades; the lowest on `Bg` or `Panel` is
 `Dim` on the lightest shade's `Panel`, 5.39:1. The one that does not pass is
-`Dim` on a selected row (4.28:1); a selected row's labels are still readable, and no body copy uses it.
-Re-check any new pair before shipping.
+`Dim` on a selected row (4.28:1): its labels are readable and no body copy uses
+it. Re-check any new pair before shipping.
 
 ### High contrast
 
@@ -234,9 +234,9 @@ focused or pressed part may not read.
 Cascadia Mono, Consolas, Courier New
 ```
 
-Always monospace, for the same reason as a terminal: names, ports, numbers and
-columns align. An app may let the user pick another installed monospace
-family; the stack above stays behind it.
+Always monospace (rule 6): names, ports, numbers and columns align. An app
+may let the user pick another installed monospace family; the stack above
+stays behind it.
 
 ### Scale
 
@@ -251,9 +251,8 @@ family; the stack above stays behind it.
 | Tab title | 12 px | normal | `Dim` / `Fg` / `Bright` |
 
 There are no heading sizes; an app names any larger title in its screens file
-(rule 5). If something needs emphasis, use
-`Bright`, bold or spacing — not scale. Line height is WPF's normal line box at
-13 px (about 1.35).
+(rule 5). Emphasis comes from `Bright`, bold or spacing, not scale. Line
+height is WPF's normal line box at 13 px (about 1.35).
 
 ### Case and voice
 
@@ -397,11 +396,9 @@ cases in its screens file.
 
 ### Row rhythm
 
-- A field row is one control height (about 27 px) with 6 px between rows
-  (`FormRow` margin `0,3`).
-- A checkbox-only row is the same height, and a group of checkboxes is 26 px
-  apart (`FormCheck`), tighter than a field row so the group reads as one.
-- Section cards are 10 px apart.
+- Field rows, checkbox rows and section cards: the spacing table (section 4;
+  `FormRow` margin `0,3`; `FormCheck` is tighter than a field row so a group
+  reads as one).
 - A note under a field is 11 px, starts at the value edge and wraps at the
   value column (`FieldNote` margin `144,2,0,4`, `MaxWidth` 500).
 - A hint to the right of a short field is 11 px `Dim`, 8 px after it, worded
@@ -483,12 +480,12 @@ takes `BtnDown` as its fill and an `Acc` border.
 
 ### Cards
 
-`Panel` fill, 1 px `Line` border, radius 6, no shadow. A card on a `Panel`
-surface (a group of rows in a side panel) takes `Bg` as its fill. Do not nest
-cards; use dividers inside one. The one exception is a
-section card on a `Panel` card or popup (an editor's part, the drawer's
-groups), which takes `Bg`. A card shown inside a dialog drops its own frame
-and takes the dialog's value edge.
+`Panel` fill, 1 px `Line` border, radius 6, no shadow. Do not nest cards; use
+dividers inside one. The one exception is a section card on a `Panel` card or
+popup (an editor's part, the drawer's groups). A card on a `Panel` surface (a
+group of rows in a side panel, or that section card) takes `Bg` as its fill. A
+card shown inside a dialog drops its own frame and takes the dialog's value
+edge.
 
 **A section card** groups a form's rows under a name: a card as above, with a
 28 px `Bar` head across its top (its corners follow the card's, radius 5
@@ -503,9 +500,8 @@ are no headings between its rows.
 ### The modal dialog
 
 One window for every dialog; its content is the page it shows. Its automation
-id is the caller's, and so are its title and close ids. Escape, `Cancel` and
-`×` close it; the main window takes no input while it shows. A sheet is not a
-dialog (section 4, Sheets).
+id, title and close ids are the caller's. Escape, `Cancel` and `×` close it. A
+sheet is not a dialog (section 4, Sheets).
 
 ### The message page
 
@@ -529,14 +525,14 @@ use it, and so does the RDP host-key question.
 
 ### Menus
 
-A menu that a `≡` or `▾` button opens and that a right-click or the menu key opens on
-the thing it acts on is one menu, the same in both places. A menu always lists
-the same items for the same kind of thing; one that can't be used now is shown
-greyed, and only items that never apply to that kind are hidden. A checked
-item shows a 14 px `Acc` checkmark (the checkbox's glyph) right of its text,
-16 px after it; unchecked items reserve no space. An item that turns something
-on or off is checkable and keeps its name; no item changes its name to show
-its state. Escape closes a menu and returns the keyboard to where it was.
+A menu that a `≡` or `▾` button opens and that a right-click or the menu key
+opens on the thing it acts on is one menu, the same in both places. A menu
+always lists the same items for the same kind of thing; one that can't be used
+now is shown greyed, and only items that never apply to that kind are hidden. A
+checked item shows a checkmark (below); unchecked items reserve no space. An
+item that turns something on or off is checkable and keeps its name; no item
+changes its name to show its state. Escape closes a menu and returns the
+keyboard to where it was.
 
 The theme templates every menu (`ContextMenu`, `MenuItem`, `Separator`):
 
@@ -638,9 +634,8 @@ in the app, never in a system dialog, with Cancel the default.
 ### Accessibility
 
 - **Contrast:** every body pair on `Bg` and `Panel` passes AA in dark and light
-  (section 2); the one below is `Dim` on `RowSel` at 4.28:1 in dark, 5.22:1 in
-  light, a selected row's labels only.
-  Re-check a new pair before shipping.
+  (section 2); the exception is `Dim` on `RowSel` (4.28:1 dark, 5.22:1 light),
+  a selected row's labels only.
 - **High contrast:** Windows' high contrast replaces every token with a system
   colour (section 2) and is followed live.
 - **Focus:** every keyboard-focusable control has a visible 1 px `Acc` focus
@@ -653,10 +648,8 @@ in the app, never in a system dialog, with Cancel the default.
   accessible name says it is a tab; its state word is its item status.
 - **Status:** every colour-coded state also has text (`failed`, `closed`).
   Do not rely on hue alone.
-- **Live regions:** every message line is `Polite`. A changed, non-empty
-  message is announced once, except a routine `Dim` one; a clear or a routine
-  message lets the same message be announced again; streamed content is never
-  announced.
+- **Live regions:** every message line is `Polite` (section 6, Status text,
+  messages and badges).
 - **Targets:** buttons at least 20 px high on a status line and 24 px
   elsewhere (`Button.Small`), caption buttons 46 × 40, table rows 28 px (24 in
   a file list),
@@ -675,16 +668,10 @@ in the app, never in a system dialog, with Cancel the default.
 
 ### Do
 
-- Use `Bg` for the window and `Panel` for headers, cards and popups.
-- Use 1 px `Line` borders to define structure.
-- Use one accent, and only for focus, active, running, new, selected or
-  progress.
-- Use monospace throughout: 13 px body, 11/12 px labels, notes and status.
 - Put every form value at the 144 + 500 grid's value edge, and size fields by
   the 72 / 200 / 336 / 500 classes.
 - Keep rows compact: 27 px field rows 6 apart, 26 px checkbox rows, 28 px table
   rows, 26 px table headers.
-- Use text + colour for every state.
 - Keep buttons neutral; make the action obvious by position and label.
 - Hide what never applies; grey a menu item that can't act now (rule 11).
 - Ask questions in the app, near what they are about, with Cancel the default.
@@ -693,15 +680,14 @@ in the app, never in a system dialog, with Cancel the default.
 ### Don't
 
 - Don't fill buttons with accent blue, or use a second accent.
-- Don't use gradients (beyond a busy line's sweep and the app's mark), glass, blur, glows or drop shadows.
-- Don't use 12–16 px card radii.
-- Don't use 18–32 px headings (beyond the exceptions an app names, rule 5).
+- Don't use gradients (beyond a busy line's sweep and the app's mark), glass,
+  blur, glows or drop shadows.
+- Don't use 12–16 px card radii, or 18–32 px headings (beyond the exceptions an
+  app names, rule 5).
 - Don't use a second font family (beyond the one exception an app names, rule
   6).
-- Don't use zebra stripes or vertical grid lines.
 - Don't use colour alone to distinguish a state.
 - Don't put a literal width or left margin in a view where a class gives it.
-- Don't draw over a native child window; anything over it is its own popup.
 - Don't open a system dialog at all: every question is in the app.
 - Don't show a password or passphrase in a list, a table or a message.
 - Don't use a content surface's own palette (a terminal's black and ANSI
