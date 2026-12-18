@@ -1,5 +1,5 @@
 diff --git a/src/Renci.SshNet/BaseClient.cs b/src/Renci.SshNet/BaseClient.cs
-index 243d83d..f6ab901 100644
+index 243d83d..f8a2ce3 100644
 --- a/src/Renci.SshNet/BaseClient.cs
 +++ b/src/Renci.SshNet/BaseClient.cs
 @@ -1,4 +1,4 @@
@@ -22,76 +22,52 @@ index 243d83d..f6ab901 100644
          private readonly ILogger _logger;
          private readonly IServiceFactory _serviceFactory;
          private readonly object _keepAliveLock = new object();
-@@ -37,6 +44,68 @@ public abstract class BaseClient : IBaseClient
+@@ -37,6 +44,44 @@ public abstract class BaseClient : IBaseClient
          /// </value>
          internal ISession? Session { get; private set; }
  
 +        /// <summary>
-+        /// Gets the network round trip Windows measures on this client's
-+        /// connection (<c>SIO_TCP_INFO</c>), or <see langword="null"/> when it
-+        /// is not connected or Windows has no figure (fkshh).
++        /// Gets how long the server took to answer the last round-trip request,
++        /// or how long the one on its way has waited when that is longer;
++        /// <see langword="null"/> when it is not connected or has never
++        /// answered one (fkshh.22).
 +        /// </summary>
 +        public TimeSpan? RoundTrip
 +        {
 +            get
 +            {
-+                return ReadTcpInfo(20);
++                return Session is Session { IsConnected: true } connected ? connected.RoundTrip : null;
 +            }
 +        }
 +
 +        /// <summary>
-+        /// Gets the lowest network round trip Windows has measured on this
-+        /// client's connection (<c>MinRttUs</c>), close to what ping says, or
-+        /// <see langword="null"/> when it is not connected, Windows has no
-+        /// figure, or it has no sample (fkshh).
++        /// Gets the fastest answer on this connection, or <see langword="null"/>
++        /// like <see cref="RoundTrip"/> (fkshh.22).
 +        /// </summary>
 +        public TimeSpan? LowestRoundTrip
 +        {
 +            get
 +            {
-+                if (ReadTcpInfo(24) is not { } lowest ||
-+                    lowest == TimeSpan.Zero ||
-+                    lowest == TimeSpan.FromMicroseconds(uint.MaxValue))
-+                {
-+                    return null;
-+                }
-+
-+                return lowest;
++                return Session is Session { IsConnected: true } connected ? connected.LowestRoundTrip : null;
 +            }
 +        }
 +
-+        private TimeSpan? ReadTcpInfo(int offset)
++        /// <summary>
++        /// Asks the server for a reply, for <see cref="RoundTrip"/>; returns at
++        /// once, and does nothing while an earlier request waits (fkshh.22).
++        /// </summary>
++        public void MeasureRoundTrip()
 +        {
-+            if (Session is not Session { IsConnected: true } connected || connected.Socket is not { } socket)
++            if (Session is Session { IsConnected: true } connected)
 +            {
-+                return null;
++                connected.MeasureRoundTrip();
 +            }
-+
-+            var info = new byte[128];
-+            try
-+            {
-+                _ = socket.IOControl(unchecked((int)0xD8000027), BitConverter.GetBytes(0), info);
-+            }
-+            catch (SocketException)
-+            {
-+                return null;
-+            }
-+            catch (ObjectDisposedException)
-+            {
-+                return null;
-+            }
-+            catch (PlatformNotSupportedException)
-+            {
-+                return null;
-+            }
-+
-+            return TimeSpan.FromMicroseconds(BitConverter.ToUInt32(info, offset));
 +        }
 +
          /// <summary>
          /// Gets the factory for creating new services.
          /// </summary>
-@@ -196,6 +265,26 @@ private protected BaseClient(ConnectionInfo connectionInfo, bool ownsConnectionI
+@@ -196,6 +241,26 @@ private protected BaseClient(ConnectionInfo connectionInfo, bool ownsConnectionI
              _keepAliveInterval = Timeout.InfiniteTimeSpan;
          }
  
@@ -118,7 +94,7 @@ index 243d83d..f6ab901 100644
          /// <summary>
          /// Connects client to the server.
          /// </summary>
-@@ -236,6 +325,11 @@ public void Connect()
+@@ -236,6 +301,11 @@ public void Connect()
              var session = Session;
              if (session is null || !session.IsConnected)
              {
@@ -130,7 +106,7 @@ index 243d83d..f6ab901 100644
                  if (session is not null)
                  {
                      DisposeSession(session);
-@@ -253,8 +347,12 @@ public void Connect()
+@@ -253,8 +323,12 @@ public void Connect()
              catch
              {
                  // Only dispose the session as Disconnect() would have side-effects (such as remove forwarded
@@ -145,7 +121,7 @@ index 243d83d..f6ab901 100644
                  throw;
              }
  
-@@ -305,6 +403,11 @@ public async Task ConnectAsync(CancellationToken cancellationToken)
+@@ -305,6 +379,11 @@ public async Task ConnectAsync(CancellationToken cancellationToken)
              var session = Session;
              if (session is null || !session.IsConnected)
              {
@@ -157,7 +133,7 @@ index 243d83d..f6ab901 100644
                  if (session is not null)
                  {
                      DisposeSession(session);
-@@ -332,8 +435,12 @@ public async Task ConnectAsync(CancellationToken cancellationToken)
+@@ -332,8 +411,12 @@ public async Task ConnectAsync(CancellationToken cancellationToken)
              catch
              {
                  // Only dispose the session as Disconnect() would have side-effects (such as remove forwarded
@@ -172,7 +148,7 @@ index 243d83d..f6ab901 100644
                  throw;
              }
  
-@@ -398,7 +505,10 @@ protected virtual void OnConnected()
+@@ -398,7 +481,10 @@ protected virtual void OnConnected()
          /// </summary>
          protected virtual void OnDisconnecting()
          {
@@ -184,7 +160,7 @@ index 243d83d..f6ab901 100644
          }
  
          /// <summary>
-@@ -608,7 +718,10 @@ private void DisposeSession()
+@@ -608,7 +694,10 @@ private void DisposeSession()
              if (session != null)
              {
                  Session = null;
@@ -1999,29 +1975,10 @@ index 3b0eada..2d26c38 100644
          // Blowfish parameters
          private const int BLOWFISH_NUM_ROUNDS = 16;
 diff --git a/src/Renci.SshNet/Session.cs b/src/Renci.SshNet/Session.cs
-index ac548b2..830a21f 100644
+index ac548b2..1b51eee 100644
 --- a/src/Renci.SshNet/Session.cs
 +++ b/src/Renci.SshNet/Session.cs
-@@ -211,6 +211,18 @@ private uint InboundPacketSequence
-         /// </summary>
-         private Socket _socket;
- 
-+        /// <summary>
-+        /// Gets the connection socket, for the round-trip reader (fkshh); null
-+        /// before the first connect and after a disconnect.
-+        /// </summary>
-+        internal Socket Socket
-+        {
-+            get
-+            {
-+                return _socket;
-+            }
-+        }
-+
-         private ArrayBuffer _receiveBuffer = new(4 * 1024);
-         private byte[] _sendBuffer = new byte[4 * 1024];
- 
-@@ -402,6 +414,11 @@ public string ClientVersion
+@@ -402,6 +402,11 @@ public string ClientVersion
          /// </summary>
          internal event EventHandler<MessageEventArgs<PublicKeyMessage>> UserAuthenticationPublicKeyReceived;
  
@@ -2033,7 +1990,7 @@ index ac548b2..830a21f 100644
          /// <summary>
          /// Occurs when <see cref="KeyExchangeDhGroupExchangeGroup"/> message is received from the server.
          /// </summary>
-@@ -610,7 +627,7 @@ public void Connect()
+@@ -610,7 +615,7 @@ public void Connect()
                  _ = ThreadAbstraction.ExecuteThreadLongRunning(MessageListener);
  
                  // Wait for key exchange to be completed
@@ -2042,7 +1999,7 @@ index ac548b2..830a21f 100644
  
                  // If sessionId is not set then its not connected
                  if (SessionId is null)
-@@ -735,7 +752,7 @@ public async Task ConnectAsync(CancellationToken cancellationToken)
+@@ -735,7 +740,7 @@ public async Task ConnectAsync(CancellationToken cancellationToken)
                  _ = ThreadAbstraction.ExecuteThreadLongRunning(MessageListener);
  
                  // Wait for key exchange to be completed
@@ -2051,7 +2008,130 @@ index ac548b2..830a21f 100644
  
                  // If sessionId is not set then its not connected
                  if (SessionId is null)
-@@ -1665,6 +1682,11 @@ internal void OnUserAuthenticationPublicKeyReceived(PublicKeyMessage message)
+@@ -1009,6 +1014,122 @@ internal void WaitOnHandle(WaitHandle waitHandle, TimeSpan timeout)
+         /// <exception cref="SshOperationTimeoutException">The operation timed out.</exception>
+         /// <exception cref="InvalidOperationException">The size of the packet exceeds the maximum size defined by the protocol.</exception>
+         internal void SendMessage(Message message)
++        {
++            if (message is GlobalRequestMessage { WantReply: true } request)
++            {
++                SendGlobalRequest(request);
++                return;
++            }
++
++            SendPacket(message);
++        }
++
++        // fkshh.22: replies to global requests carry no name and come in the
++        // order the requests were sent (RFC 4254, section 4), so every request
++        // is noted in that order: a round-trip request by when it was sent, any
++        // other (a remote forward's) as 0.
++        private readonly System.Collections.Concurrent.ConcurrentQueue<long> _globalRequests = new();
++        private readonly Lock _globalRequestLock = new();
++        private volatile bool _globalRequestsUnknown;
++        private long _roundTripSentAt;
++        private long _roundTrip;
++        private long _lowestRoundTrip;
++
++        internal TimeSpan? RoundTrip
++        {
++            get
++            {
++                var answered = Interlocked.Read(ref _roundTrip);
++                if (answered == 0)
++                {
++                    return null;
++                }
++
++                var sentAt = Interlocked.Read(ref _roundTripSentAt);
++                var waited = sentAt == 0 ? 0 : Stopwatch.GetTimestamp() - sentAt;
++                return Stopwatch.GetElapsedTime(0, Math.Max(answered, waited));
++            }
++        }
++
++        internal TimeSpan? LowestRoundTrip
++        {
++            get
++            {
++                var lowest = Interlocked.Read(ref _lowestRoundTrip);
++                return lowest == 0 ? null : Stopwatch.GetElapsedTime(0, lowest);
++            }
++        }
++
++        internal void MeasureRoundTrip()
++        {
++            if (_globalRequestsUnknown ||
++                Interlocked.CompareExchange(ref _roundTripSentAt, Stopwatch.GetTimestamp(), 0) != 0)
++            {
++                return;
++            }
++
++            // Off the caller's thread: a send waits while the socket is full or
++            // the keys are exchanged again, and that wait is part of the figure.
++            _ = ThreadPool.QueueUserWorkItem(_ =>
++            {
++                try
++                {
++                    _ = TrySendMessage(new RoundTripRequestMessage());
++                }
++                catch (ObjectDisposedException)
++                {
++                    // The connection is gone.
++                }
++            });
++        }
++
++        private void SendGlobalRequest(GlobalRequestMessage request)
++        {
++            lock (_globalRequestLock)
++            {
++                _globalRequests.Enqueue(request is RoundTripRequestMessage ? Interlocked.Read(ref _roundTripSentAt) : 0);
++                try
++                {
++                    SendPacket(request);
++                }
++                catch
++                {
++                    // Noted but perhaps never sent: the order is not known any more.
++                    _globalRequestsUnknown = true;
++                    throw;
++                }
++            }
++        }
++
++        /// <summary>Takes the reply when it answers a round-trip request.</summary>
++        private bool IsRoundTripReply()
++        {
++            if (_globalRequestsUnknown || !_globalRequests.TryDequeue(out var sentAt) || sentAt == 0)
++            {
++                return false;
++            }
++
++            var took = Math.Max(1, Stopwatch.GetTimestamp() - sentAt);
++            var lowest = Interlocked.Read(ref _lowestRoundTrip);
++            _ = Interlocked.Exchange(ref _lowestRoundTrip, lowest == 0 ? took : Math.Min(lowest, took));
++            _ = Interlocked.Exchange(ref _roundTrip, took);
++            _ = Interlocked.Exchange(ref _roundTripSentAt, 0);
++            return true;
++        }
++
++        /// <summary>
++        /// OpenSSH's own keepalive request (its client's ServerAliveInterval):
++        /// a server that does not know it must still reply, with a failure.
++        /// </summary>
++        private sealed class RoundTripRequestMessage : GlobalRequestMessage
++        {
++            public RoundTripRequestMessage()
++                : base("keepalive@openssh.com"u8.ToArray(), wantReply: true)
++            {
++            }
++        }
++
++        private void SendPacket(Message message)
+         {
+             if (!_socket.IsConnected())
+             {
+@@ -1665,6 +1786,11 @@ internal void OnUserAuthenticationPublicKeyReceived(PublicKeyMessage message)
              UserAuthenticationPublicKeyReceived?.Invoke(this, new MessageEventArgs<PublicKeyMessage>(message));
          }
  
@@ -2063,7 +2143,31 @@ index ac548b2..830a21f 100644
          /// <summary>
          /// Called when <see cref="GlobalRequestMessage"/> message received.
          /// </summary>
-@@ -1796,7 +1818,49 @@ internal void OnChannelFailureReceived(ChannelFailureMessage message)
+@@ -1683,6 +1809,11 @@ internal void OnGlobalRequestReceived(GlobalRequestMessage message)
+         /// <param name="message"><see cref="RequestSuccessMessage"/> message.</param>
+         internal void OnRequestSuccessReceived(RequestSuccessMessage message)
+         {
++            if (IsRoundTripReply())
++            {
++                return;
++            }
++
+             RequestSuccessReceived?.Invoke(this, new MessageEventArgs<RequestSuccessMessage>(message));
+         }
+ 
+@@ -1692,6 +1823,11 @@ internal void OnRequestSuccessReceived(RequestSuccessMessage message)
+         /// <param name="message"><see cref="RequestFailureMessage"/> message.</param>
+         internal void OnRequestFailureReceived(RequestFailureMessage message)
+         {
++            if (IsRoundTripReply())
++            {
++                return;
++            }
++
+             RequestFailureReceived?.Invoke(this, new MessageEventArgs<RequestFailureMessage>(message));
+         }
+ 
+@@ -1796,7 +1932,49 @@ internal void OnChannelFailureReceived(ChannelFailureMessage message)
  
          private void KeyExchange_HostKeyReceived(object sender, HostKeyEventArgs e)
          {
@@ -2114,7 +2218,7 @@ index ac548b2..830a21f 100644
          }
  
          /// <summary>
-@@ -2184,6 +2248,29 @@ IChannelDirectTcpip ISession.CreateChannelDirectTcpip()
+@@ -2184,6 +2362,29 @@ IChannelDirectTcpip ISession.CreateChannelDirectTcpip()
              return new ChannelDirectTcpip(this, NextChannelNumber, InitialLocalWindowSize, LocalChannelDataPacketSize);
          }
  
@@ -2967,14 +3071,14 @@ index 9985e16..e411505 100644
  
          private static readonly Dictionary<string, MessageMetadata> MessagesByName = CreateMessagesByNameMapping();
 diff --git a/version.json b/version.json
-index 47fd8a1..14bbbe3 100644
+index 47fd8a1..cf41a4a 100644
 --- a/version.json
 +++ b/version.json
 @@ -1,6 +1,6 @@
  {
    "$schema": "https://raw.githubusercontent.com/dotnet/Nerdbank.GitVersioning/main/src/NerdBank.GitVersioning/version.schema.json",
 -  "version": "2026.0.1",
-+  "version": "2026.0.1-fkshh.21",
++  "version": "2026.0.1-fkshh.22",
    "assemblyVersion": {
      "precision": "revision"
    },

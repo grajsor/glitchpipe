@@ -195,10 +195,9 @@ public sealed partial class LiveTests
                 string secondPort = await EchoedNumberAsync(secondOut, "port");
                 Assert.AreNotEqual(firstPid, secondPid, "two shells");
                 Assert.AreEqual(firstPort, secondPort, "the shared shell runs on the first shell's connection");
-                Assert.IsNotNull(first.RoundTrip, "Windows measures the connection's round trip");
+                await AnsweredRoundTripAsync(first);
                 Assert.AreEqual(string.Empty, first.RoundTripTo);
-                Assert.IsNotNull(first.LowestRoundTrip, "Windows keeps the connection's lowest round trip");
-                Assert.IsTrue(first.LowestRoundTrip <= first.RoundTrip, $"the lowest is not above the smoothed: {first.LowestRoundTrip} and {first.RoundTrip}");
+                Assert.IsTrue(first.LowestRoundTrip <= first.RoundTrip, $"the lowest is not above the last: {first.LowestRoundTrip} and {first.RoundTrip}");
                 Assert.IsTrue(second.IsShared);
                 Assert.AreEqual(2, second.SharedCount);
             }
@@ -1443,6 +1442,18 @@ public sealed partial class LiveTests
         }
     }
 
+    /// <summary>Asks the server for a reply and waits for it.</summary>
+    private static async Task AnsweredRoundTripAsync(Session session)
+    {
+        session.MeasureRoundTrip();
+        for (int i = 0; i < 100 && session.RoundTrip is null; i++)
+        {
+            await Task.Delay(50);
+        }
+
+        Assert.IsNotNull(session.RoundTrip, "the server answers the round-trip request");
+    }
+
     [TestMethod]
     public async Task A_jump_host_carries_the_connection_and_both_host_keys_are_checked()
     {
@@ -1459,9 +1470,8 @@ public sealed partial class LiveTests
                 options: new ConnectOptions { Jump = new JumpHost("jump", $"{PasswordUser}@{TestHost}:{ModernPort}", KeyAuth("client_ed25519")) });
 
             Assert.AreEqual("jump", session.JumpDisplay);
-            Assert.IsNotNull(session.RoundTrip, "the jump host's connection has a round trip");
-            Assert.AreEqual("jump", session.RoundTripTo);
-            Assert.IsNotNull(session.LowestRoundTrip, "the jump host's connection has a lowest round trip");
+            await AnsweredRoundTripAsync(session);
+            Assert.AreEqual(string.Empty, session.RoundTripTo, "measured the whole way, not to the jump host");
             CollectionAssert.AreEqual(
                 new[] { $"[{TestHost}]:{ModernPort}", $"[{TestHost}]:{KeyboardPort}" }, asked,
                 "the jump host's key first, then the target's under its own name");

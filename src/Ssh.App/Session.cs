@@ -551,25 +551,33 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     public string JumpDisplay { get; private set; } = string.Empty;
 
     /// <summary>
-    /// Windows' round trip on the connection: the jump host's when there is one
-    /// (the figure covers only the first hop), else the target's; null when it
-    /// is not connected or Windows has no figure. No probe is sent.
+    /// How long the server took to answer the last <see cref="MeasureRoundTrip"/>,
+    /// or how long the one on its way has waited when that is longer: the whole
+    /// way, jump host and proxy included, and what a key press waits for too
+    /// (queues, lost packets, a busy server). Null until a first answer.
     /// </summary>
-    public TimeSpan? RoundTrip => (_jumpClient ?? _client)?.RoundTrip;
+    public TimeSpan? RoundTrip => (_client ?? _jumpClient)?.RoundTrip;
+
+    /// <summary>The fastest answer on this connection, or null like <see cref="RoundTrip"/>.</summary>
+    public TimeSpan? LowestRoundTrip => (_client ?? _jumpClient)?.LowestRoundTrip;
 
     /// <summary>
-    /// The lowest round trip Windows has measured on the connection (the same
-    /// hop as <see cref="RoundTrip"/>), close to what ping says; null when it
-    /// is not connected, Windows has no figure, or it has no sample.
+    /// Where <see cref="RoundTrip"/> is measured to when that is not the tab's
+    /// own host: the jump host's name for an RDP tunnel, else empty.
     /// </summary>
-    public TimeSpan? LowestRoundTrip => (_jumpClient ?? _client)?.LowestRoundTrip;
+    public string RoundTripTo => _client is null && _jumpClient is not null ? JumpDisplay : string.Empty;
 
     /// <summary>
-    /// Where <see cref="RoundTrip"/> is measured to: the jump host's name, or
-    /// <c>proxy</c> through a proxy; empty for a direct connection.
+    /// Asks the server for a reply, for <see cref="RoundTrip"/>; returns at once.
+    /// Nothing is sent with keepalives off: such a connection is left to idle.
     /// </summary>
-    public string RoundTripTo =>
-        _jumpClient is not null ? JumpDisplay : _options.Proxy is not null ? "proxy" : string.Empty;
+    public void MeasureRoundTrip()
+    {
+        if (_options.KeepAlive > TimeSpan.Zero)
+        {
+            (_client ?? _jumpClient)?.MeasureRoundTrip();
+        }
+    }
 
     /// <summary>
     /// True while a tunnel opened by <see cref="OpenTunnelAsync"/> still has its
