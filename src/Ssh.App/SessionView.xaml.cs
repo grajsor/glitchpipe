@@ -7619,8 +7619,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     {
         // Alternate screens (1049/1047/47), mouse reporting and encodings
         // (1000/1002/1003/1005/1006/1015/1016), focus reporting (1004),
-        // bracketed paste (2004), application cursor keys (1), cursor shown
-        // (25), full scroll region, ASCII charset, default colours. Resetting
+        // bracketed paste (2004), application cursor keys (1), the normal
+        // keypad (DECKPNM: numpad Enter is Enter again, not ESC O M), cursor
+        // shown (25), full scroll region, ASCII charset, default colours. Resetting
         // the scroll region homes the cursor, so it is saved and restored
         // around it: a reconnect's output then goes below the old.
         // Leaving the alternate screen restores the cursor saved on entering
@@ -7628,7 +7629,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _bridge.Show(
             (_bridge.Modes.AlternateScreen ? "\u001b[?1049l\u001b[?1047l\u001b[?47l" : string.Empty) +
             "\u001b[?1000l\u001b[?1002l\u001b[?1003l\u001b[?1005l\u001b[?1006l\u001b[?1015l\u001b[?1016l" +
-            "\u001b[?1004l\u001b[?2004l\u001b[?1l\u001b[?25h\u001b7\u001b[r\u001b8\u001b(B\u001b[0m" + CursorStyleSequence);
+            "\u001b[?1004l\u001b[?2004l\u001b[?1l\u001b>\u001b[?25h\u001b7\u001b[r\u001b8\u001b(B\u001b[0m" + CursorStyleSequence);
     }
 
     // ------------------------------------------------------------------- state
