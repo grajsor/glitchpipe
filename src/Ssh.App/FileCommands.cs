@@ -63,6 +63,18 @@ public sealed class FileCommands(IFileDesk desk)
         "ln", "lpwd", "ls", "mkdir", "mget", "mput", "pwd", "put", "rename", "rm", "rmdir",
     ];
 
+    /// <summary>
+    /// The panes' folders as the running command started with them: a command
+    /// with several names never follows the pane to another folder while it
+    /// runs (review F020). Live between commands, for Tab and the prompt.
+    /// </summary>
+    private string? _serverFolder;
+    private string? _hereFolder;
+
+    private string ServerFolder => _serverFolder ?? desk.ServerFolder;
+
+    private string HereFolder => _hereFolder ?? desk.HereFolder;
+
     public async Task RunAsync(string line, int columns, CancellationToken stop)
     {
         IReadOnlyList<FileWord> words = FileWords.Split(line);
@@ -70,6 +82,9 @@ public sealed class FileCommands(IFileDesk desk)
         {
             return;
         }
+
+        _serverFolder = desk.ServerFolder;
+        _hereFolder = desk.HereFolder;
 
         string command = words[0].Text;
         FileWord[] args = [.. words.Skip(1)];
@@ -92,10 +107,10 @@ public sealed class FileCommands(IFileDesk desk)
                     await ChangeFolderAsync(server: false, args).ConfigureAwait(false);
                     break;
                 case "pwd":
-                    desk.Print(FileWords.Visible(desk.ServerFolder));
+                    desk.Print(FileWords.Visible(ServerFolder));
                     break;
                 case "lpwd":
-                    desk.Print(FileWords.Visible(desk.HereFolder));
+                    desk.Print(FileWords.Visible(HereFolder));
                     break;
                 case "get":
                     await GetAsync(args, stop).ConfigureAwait(false);
@@ -177,6 +192,8 @@ public sealed class FileCommands(IFileDesk desk)
         }
         finally
         {
+            _serverFolder = null;
+            _hereFolder = null;
             bool? changed = command switch
             {
                 "rm" or "rmdir" or "mkdir" or "rename" or "chmod" or "chown" or "chgrp" or "ln" => true,
@@ -355,7 +372,7 @@ public sealed class FileCommands(IFileDesk desk)
         {
             folder = server
                 ? LiteralPath(PathFolder(prefix, server: true))
-                : await desk.Here.ResolveAsync(PathFolder(prefix, server: false), desk.HereFolder).ConfigureAwait(false);
+                : await desk.Here.ResolveAsync(PathFolder(prefix, server: false), HereFolder).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is SshException or IOException or InvalidOperationException or ArgumentException)
         {
@@ -444,7 +461,7 @@ public sealed class FileCommands(IFileDesk desk)
 
         if (paths.Length == 0)
         {
-            await ListFolderAsync(server, server ? desk.ServerFolder : desk.HereFolder, longFormat, all, columns, stop).ConfigureAwait(false);
+            await ListFolderAsync(server, server ? ServerFolder : HereFolder, longFormat, all, columns, stop).ConfigureAwait(false);
             return;
         }
 
@@ -614,7 +631,7 @@ public sealed class FileCommands(IFileDesk desk)
         string typed = args.Length == 0 ? string.Empty : args[0].Text;
         string folder = server
             ? LiteralPath(typed)
-            : await desk.Here.ResolveAsync(typed, desk.HereFolder).ConfigureAwait(false);
+            : await desk.Here.ResolveAsync(typed, HereFolder).ConfigureAwait(false);
         string? refusal = server ? await desk.GoServerAsync(folder).ConfigureAwait(false) : await desk.GoHereAsync(folder).ConfigureAwait(false);
         if (refusal is not null)
         {
@@ -636,7 +653,7 @@ public sealed class FileCommands(IFileDesk desk)
             return;
         }
 
-        if (desk.HereFolder.Length == 0)
+        if (HereFolder.Length == 0)
         {
             desk.Print("the drives cannot take a copy");
             return;
@@ -699,7 +716,7 @@ public sealed class FileCommands(IFileDesk desk)
 
         FileWord source = words[0];
         string? target = words.Length > 1 ? words[1].Text : null;
-        if (desk.HereFolder.Length == 0 && !Path.IsPathRooted(source.Text) && !source.Text.StartsWith('~'))
+        if (HereFolder.Length == 0 && !Path.IsPathRooted(source.Text) && !source.Text.StartsWith('~'))
         {
             desk.Print("put: a full path is needed");
             return;
@@ -735,7 +752,7 @@ public sealed class FileCommands(IFileDesk desk)
                 continue;
             }
 
-            copies.Add(new CopyItem(CopyDirection.ToServer, Path.GetDirectoryName(item.Path) ?? desk.HereFolder, item.Entry, toFolder, items.Count == 1 ? toName : null, Overwrite: true));
+            copies.Add(new CopyItem(CopyDirection.ToServer, Path.GetDirectoryName(item.Path) ?? HereFolder, item.Entry, toFolder, items.Count == 1 ? toName : null, Overwrite: true));
         }
 
         if (copies.Count > 0)
@@ -758,7 +775,7 @@ public sealed class FileCommands(IFileDesk desk)
             return;
         }
 
-        if (server && desk.HereFolder.Length == 0)
+        if (server && HereFolder.Length == 0)
         {
             desk.Print("the drives cannot take a copy");
             return;
@@ -780,7 +797,7 @@ public sealed class FileCommands(IFileDesk desk)
                         continue;
                     }
 
-                    items.Add(new CopyItem(CopyDirection.ToHere, ParentRemote(item.Path), EntryFor(item), desk.HereFolder, null, Overwrite: true));
+                    items.Add(new CopyItem(CopyDirection.ToHere, ParentRemote(item.Path), EntryFor(item), HereFolder, null, Overwrite: true));
                 }
             }
             else
@@ -794,7 +811,7 @@ public sealed class FileCommands(IFileDesk desk)
                         continue;
                     }
 
-                    items.Add(new CopyItem(CopyDirection.ToServer, Path.GetDirectoryName(item.Path) ?? desk.HereFolder, item.Entry, desk.ServerFolder, null, Overwrite: true));
+                    items.Add(new CopyItem(CopyDirection.ToServer, Path.GetDirectoryName(item.Path) ?? HereFolder, item.Entry, ServerFolder, null, Overwrite: true));
                 }
             }
 
@@ -864,12 +881,12 @@ public sealed class FileCommands(IFileDesk desk)
                 // The pane's folder is resolved once for the whole command, and
                 // only a folder needs a realpath: a plain file can never hold it
                 // (vetting F-6).
-                bool inside = IsInOrAbove(item.Path, desk.ServerFolder);
+                bool inside = IsInOrAbove(item.Path, ServerFolder);
                 if (!inside && item.IsFolder && !item.IsLink)
                 {
                     try
                     {
-                        paneRealPath ??= await desk.Server.ResolveAsync(desk.ServerFolder, string.Empty).ConfigureAwait(false);
+                        paneRealPath ??= await desk.Server.ResolveAsync(ServerFolder, string.Empty).ConfigureAwait(false);
                         string real = await desk.Server.ResolveAsync(item.Path, string.Empty).ConfigureAwait(false);
                         inside = IsInOrAbove(real, paneRealPath);
                     }
@@ -1005,13 +1022,13 @@ public sealed class FileCommands(IFileDesk desk)
                 }
                 else
                 {
-                    if (desk.HereFolder.Length == 0)
+                    if (HereFolder.Length == 0)
                     {
                         desk.Print("the drives cannot take a copy");
                         continue;
                     }
 
-                    string folder = await desk.Here.ResolveAsync(word.Text, desk.HereFolder).ConfigureAwait(false);
+                    string folder = await desk.Here.ResolveAsync(word.Text, HereFolder).ConfigureAwait(false);
                     if (Directory.Exists(folder) || File.Exists(folder))
                     {
                         Say(word.Text, "already there");
@@ -1253,7 +1270,7 @@ public sealed class FileCommands(IFileDesk desk)
         string parent;
         try
         {
-            parent = await desk.Here.ResolveAsync(folder.Length == 0 ? "." : folder, desk.HereFolder).ConfigureAwait(false);
+            parent = await desk.Here.ResolveAsync(folder.Length == 0 ? "." : folder, HereFolder).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException)
         {
@@ -1289,26 +1306,26 @@ public sealed class FileCommands(IFileDesk desk)
     {
         if (target is null)
         {
-            return (desk.HereFolder, null, null);
+            return (HereFolder, null, null);
         }
 
         bool slash = target.EndsWith('/') || target.EndsWith('\\');
-        string resolved = await desk.Here.ResolveAsync(target, desk.HereFolder).ConfigureAwait(false);
+        string resolved = await desk.Here.ResolveAsync(target, HereFolder).ConfigureAwait(false);
         if (Directory.Exists(resolved))
         {
             return (resolved, null, null);
         }
 
         return slash
-            ? (desk.HereFolder, null, $"{target}: no such folder")
-            : (Path.GetDirectoryName(resolved) ?? desk.HereFolder, Path.GetFileName(resolved), null);
+            ? (HereFolder, null, $"{target}: no such folder")
+            : (Path.GetDirectoryName(resolved) ?? HereFolder, Path.GetFileName(resolved), null);
     }
 
     private async Task<(string Folder, string? Name, string? Refusal)> ServerTargetAsync(string? target, SftpClient channel, CancellationToken stop)
     {
         if (target is null)
         {
-            return (desk.ServerFolder, null, null);
+            return (ServerFolder, null, null);
         }
 
         bool slash = target.EndsWith('/');
@@ -1319,7 +1336,7 @@ public sealed class FileCommands(IFileDesk desk)
         }
 
         return slash
-            ? (desk.ServerFolder, null, $"{target}: no such folder")
+            ? (ServerFolder, null, $"{target}: no such folder")
             : (ParentRemote(resolved), NameRemote(resolved), null);
     }
 
@@ -1470,7 +1487,7 @@ public sealed class FileCommands(IFileDesk desk)
         }
         else if (!path.StartsWith('/'))
         {
-            path = JoinRemote(desk.ServerFolder, path);
+            path = JoinRemote(ServerFolder, path);
         }
 
         return Normalize(path);
@@ -1600,7 +1617,7 @@ public sealed class FileCommands(IFileDesk desk)
 
     private async Task<bool> IsInOrAboveServerFolderAsync(string path)
     {
-        if (IsInOrAbove(path, desk.ServerFolder))
+        if (IsInOrAbove(path, ServerFolder))
         {
             return true;
         }
@@ -1608,7 +1625,7 @@ public sealed class FileCommands(IFileDesk desk)
         try
         {
             string item = await desk.Server.ResolveAsync(path, string.Empty).ConfigureAwait(false);
-            string folder = await desk.Server.ResolveAsync(desk.ServerFolder, string.Empty).ConfigureAwait(false);
+            string folder = await desk.Server.ResolveAsync(ServerFolder, string.Empty).ConfigureAwait(false);
             return IsInOrAbove(item, folder);
         }
         catch (SftpPathNotFoundException)

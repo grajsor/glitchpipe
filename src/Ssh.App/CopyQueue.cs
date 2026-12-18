@@ -38,7 +38,8 @@ public sealed record ExistingFile(string Name, string Folder, long SizeThere, Da
 /// <param name="Overwrite">Replace what is there instead of skipping it (typed copies).</param>
 /// <param name="Ask">Ask before replacing a file that is there (F5, F6 and drags).</param>
 public sealed record CopyItem(CopyDirection Direction, string FromFolder, FileEntry Entry, string ToFolder,
-    string? ToName = null, bool Overwrite = false, FileWork Work = FileWork.Copy, bool Ask = false);
+    string? ToName = null, bool Overwrite = false, FileWork Work = FileWork.Copy, bool Ask = false,
+    (long Size, DateTime Changed)? Expected = null);
 
 public sealed record CopyProgress(
     string Name,
@@ -1015,7 +1016,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
             }
         }
 
-        await CopyLocalAsync(localPath, entry, item.ToFolder, item.ToName, item.Overwrite, work, ask, batch, askToken).ConfigureAwait(false);
+        await CopyLocalAsync(localPath, entry, item.ToFolder, item.ToName, item.Overwrite, work, ask, batch, askToken, item.Expected).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -1159,7 +1160,10 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
             return;
         }
 
-        if (batch.Written.Contains(destination))
+        // Makefile and makefile are one file here: the first to start owns the
+        // destination and its part file, the other is already there (review F032).
+        // The same item asked again in order keeps its claim.
+        if (batch.Written.Contains(destination) || !batch.Claims.TryClaim(destination, remotePath))
         {
             batch.Skipped.Add(new CopyProblem(entry.Name, "already there"));
             return;
@@ -1459,7 +1463,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
         }
     }
 
-    private async Task CopyLocalAsync(string localPath, FileEntry entry, string toFolder, string? toName, bool overwrite, FileWork work, bool ask, Batch batch, CancellationToken askToken)
+    private async Task CopyLocalAsync(string localPath, FileEntry entry, string toFolder, string? toName, bool overwrite, FileWork work, bool ask, Batch batch, CancellationToken askToken, (long Size, DateTime Changed)? expected = null)
     {
         if (entry.Kind == FileKind.Folder)
         {
@@ -1520,9 +1524,24 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
         }
 
         SftpFileAttributes? found = await RemoteAttributesAsync(destination).ConfigureAwait(false);
+
+        // An edit's upload was checked against the server file before it waited
+        // in the queue: changed since, it is not overwritten (review F030).
+        if (expected is { } want &&
+            (found is null || (found.IsRegularFile ? (long)found.Size : 0) != want.Size || found.LastWriteTimeUtc != want.Changed))
+        {
+            batch.Failed.Add(new CopyProblem(entry.Name, "it changed on the server while the save waited"));
+            return;
+        }
+
         if (found is not null)
         {
-            if (found.IsDirectory)
+            // A link is written through (ReplaceExistingAsync): the folder check,
+            // Overwrite Older and the question look at the file behind it (review F029).
+            SftpFileAttributes there = found.IsSymbolicLink
+                ? await LinkTargetAttributesAsync(destination).ConfigureAwait(false) ?? found
+                : found;
+            if (there.IsDirectory)
             {
                 batch.Skipped.Add(new CopyProblem(entry.Name, "already there"));
                 return;
@@ -1543,7 +1562,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
                 }
                 else if (batch.OverwriteOlder)
                 {
-                    if (!IsNewer(entry.Changed, found.LastWriteTimeUtc))
+                    if (!IsNewer(entry.Changed, there.LastWriteTimeUtc))
                     {
                         batch.Skipped.Add(new CopyProblem(entry.Name, "not newer"));
                         return;
@@ -1558,7 +1577,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
                         throw new AskInOrderException();
                     }
 
-                    var existing = new ExistingFile(entry.Name, toFolder, (long)found.Size, found.LastWriteTimeUtc, entry.Size, entry.Changed);
+                    var existing = new ExistingFile(entry.Name, toFolder, (long)there.Size, there.LastWriteTimeUtc, entry.Size, entry.Changed);
                     ExistingAnswer answer = await AskAsync(existing, batch, askToken).ConfigureAwait(false);
                     switch (answer)
                     {
@@ -1571,7 +1590,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
                             break;
                         case ExistingAnswer.OverwriteOlder:
                             batch.OverwriteOlder = true;
-                            if (!IsNewer(entry.Changed, found.LastWriteTimeUtc))
+                            if (!IsNewer(entry.Changed, there.LastWriteTimeUtc))
                             {
                                 batch.Skipped.Add(new CopyProblem(entry.Name, "not newer"));
                                 return;
@@ -1931,7 +1950,15 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
             throw new IncompleteCopyException(new OperationCanceledException("the copy was stopped"));
         }
 
-        Channel().SetLastWriteTimeUtc(destination, entry.Changed);
+        try
+        {
+            Channel().SetLastWriteTimeUtc(destination, entry.Changed);
+        }
+        catch (SftpPermissionDeniedException)
+        {
+            // Written in place because it is someone else's file: only its owner may
+            // set the time. The bytes are there; the copy succeeded (review F031).
+        }
     }
 
     private async Task UploadAsync(string localPath, string destination, bool canOverride, IProgress<UploadFileProgressReport> progress)
@@ -2155,6 +2182,20 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
     /// One name's attributes, or null when it is not there. It asks for the one
     /// name: listing the whole folder for every file was round 1's cost.
     /// </summary>
+    /// <summary>The attributes of what a link points at; null when it points nowhere readable.</summary>
+    private async Task<SftpFileAttributes?> LinkTargetAttributesAsync(string path)
+    {
+        try
+        {
+            string target = await Channel().ResolvePathAsync(path, CancellationToken.None).ConfigureAwait(false);
+            return await RemoteAttributesAsync(target).ConfigureAwait(false);
+        }
+        catch (SshException)
+        {
+            return null;
+        }
+    }
+
     private async Task<SftpFileAttributes?> RemoteAttributesAsync(string path)
     {
         try
@@ -2590,6 +2631,8 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
 
         public Names Written { get; } = new();
 
+        public Claims Claims { get; } = new();
+
         public CopyReport Report() => new(Copied, Skipped.ToList(), Failed.ToList(), Stopped) { Moved = Moved, Deleted = Deleted };
     }
 
@@ -2635,6 +2678,20 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
             lock (_items)
             {
                 return _items.Contains(path);
+            }
+        }
+    }
+
+    /// <summary>Local destinations by the server path copying to them; this PC's names ignore case.</summary>
+    private sealed class Claims
+    {
+        private readonly Dictionary<string, string> _owners = new(StringComparer.OrdinalIgnoreCase);
+
+        public bool TryClaim(string destination, string owner)
+        {
+            lock (_owners)
+            {
+                return _owners.TryAdd(destination, owner) || string.Equals(_owners[destination], owner, StringComparison.Ordinal);
             }
         }
     }

@@ -3040,7 +3040,12 @@ is written: `<word>: you are in it`; a link is deleted, never followed, at any
 depth. `chmod`, `chown` and `chgrp` resolve a link and change its target;
 `rename` and `ln -s` act on the link itself. Tab completes a command or a name
 on the side the command uses for that word, quoting it and keeping a folder's
-quote open; several names give their common beginning or a list. Ctrl+Up goes
+quote open; several names give their common beginning or a list. A word runs to
+the next blank, as in a shell (`"my dir"/*` is one name), and any quoted part
+makes it literal: no wildcard, and a quoted `~` alone is a name, never home.
+Completion quotes a name holding `*`, `?` or a blank, starting with `-`, or
+that is `~`. A command keeps the folders it started in, however the panes move
+while it runs. Ctrl+Up goes
 to the pane last used, Ctrl+Down to the command line; the F-keys work from either;
 Ctrl+C stops a running command at once, else drops the line, else stops the copies; Ctrl+Shift+V and
 Shift+Insert paste (Ctrl+V does nothing, as in a terminal tab), and a paste never runs. Right-click copies a selection or

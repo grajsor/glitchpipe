@@ -877,6 +877,13 @@ public sealed record AppSettings
             return false;
         }
 
+        // What Repaired would reset at the next start is refused now, not saved (review F028).
+        if (settings.Commands is { } commands && !SavedCommands.TryParse(commands, out _, out string commandsError))
+        {
+            error = commandsError.StartsWith("commands", StringComparison.Ordinal) ? commandsError : "commands: " + commandsError;
+            return false;
+        }
+
         error = string.Empty;
         return true;
     }

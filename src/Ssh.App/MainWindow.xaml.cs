@@ -1090,6 +1090,10 @@ public partial class MainWindow : Window, ITabDragSink
         {
             StartupTrace.Mark("restore-built");
             go.TrySetResult();
+
+            // Every restored tab exists now: recording starts here, not after
+            // every connect and its questions, which may wait for good (review F026).
+            s_tabsRecordable = true;
         }
 
         await Task.WhenAll(openings);
@@ -5113,6 +5117,13 @@ public partial class MainWindow : Window, ITabDragSink
             UpdateRestartButton.IsEnabled = true;
         }
 
+        // Restart Now asks nothing: an edit not yet on the server is listed for
+        // the next start, as logoff lists it (review F024).
+        foreach (MainWindow window in AppWindows.All)
+        {
+            window.SaveUnsentEdits();
+        }
+
         QuitAll(false);
     }
 
@@ -6342,8 +6353,15 @@ public partial class MainWindow : Window, ITabDragSink
         _savingForWindow = true;
         try
         {
-            foreach (MainWindow window in AppWindows.All)
+            // A copy: a window opened or closed while an upload or its question
+            // waits must not end the loop, or the app (review F025).
+            foreach (MainWindow window in AppWindows.All.ToList())
             {
+                if (!AppWindows.All.Contains(window))
+                {
+                    continue;
+                }
+
                 if (!await window.SaveFileEditsAsync())
                 {
                     return;

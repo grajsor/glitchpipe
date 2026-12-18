@@ -108,7 +108,7 @@ public sealed class SavedLayouts
             throw new ArgumentException(error);
         }
 
-        List<SavedLayout> layouts = ReadOrNull() ?? KeepBadFileAside();
+        List<SavedLayout> layouts = ReadOrNull(forWrite: true) ?? KeepBadFileAside();
         string name = layout.Name.Trim();
         int existing = layouts.FindIndex(saved => Same(saved.Name, name));
         if (existing >= 0)
@@ -141,7 +141,7 @@ public sealed class SavedLayouts
             throw new ArgumentException(error);
         }
 
-        List<SavedLayout> layouts = ReadOrNull() ?? KeepBadFileAside();
+        List<SavedLayout> layouts = ReadOrNull(forWrite: true) ?? KeepBadFileAside();
         int existing = layouts.FindIndex(saved => Same(saved.Name, from));
         if (existing < 0)
         {
@@ -162,7 +162,7 @@ public sealed class SavedLayouts
     public void Delete(string name)
     {
         ArgumentNullException.ThrowIfNull(name);
-        List<SavedLayout> layouts = ReadOrNull() ?? [];
+        List<SavedLayout> layouts = ReadOrNull(forWrite: true) ?? [];
         int count = layouts.RemoveAll(saved => Same(saved.Name, name));
         if (count > 0)
         {
@@ -232,7 +232,7 @@ public sealed class SavedLayouts
     public LayoutImportPlan Import(IReadOnlyList<SavedLayout> incoming)
     {
         ArgumentNullException.ThrowIfNull(incoming);
-        List<SavedLayout>? existing = ReadOrNull();
+        List<SavedLayout>? existing = ReadOrNull(forWrite: true);
         bool unreadable = existing is null;
         LayoutImportPlan plan = Plan(incoming, existing ?? [], out List<SavedLayout> merged);
         if (plan.TooLarge)
@@ -285,7 +285,37 @@ public sealed class SavedLayouts
     }
 
     /// <summary>The layouts, in name order; null when the file is too big or does not parse.</summary>
-    private List<SavedLayout>? ReadOrNull()
+    /// <summary>
+    /// The saved layouts, or null when the file is too big or not layouts.
+    /// <paramref name="forWrite"/>: a read the next write builds on retries a
+    /// locked file for about a second and then throws, so a backup tool's moment
+    /// never counts as "unreadable" and replaces every layout (review F027).
+    /// </summary>
+    private List<SavedLayout>? ReadOrNull(bool forWrite = false)
+    {
+        for (int attempt = 0; ; attempt++)
+        {
+            try
+            {
+                return ReadOnce();
+            }
+            catch (Exception ex) when (forWrite && ex is IOException or UnauthorizedAccessException)
+            {
+                if (attempt == 9)
+                {
+                    throw;
+                }
+
+                Thread.Sleep(100);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return null;
+            }
+        }
+    }
+
+    private List<SavedLayout>? ReadOnce()
     {
         try
         {
@@ -308,7 +338,7 @@ public sealed class SavedLayouts
             layouts.Sort((one, other) => StringComparer.OrdinalIgnoreCase.Compare(one.Name, other.Name));
             return layouts;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        catch (JsonException)
         {
             return null;
         }
