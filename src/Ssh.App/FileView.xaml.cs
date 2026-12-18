@@ -1627,13 +1627,10 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         {
             long size = FileEntry.TotalSize(selected);
             status += $" · {selected.Count} selected, {FileText.Size(size)}";
-            if (selected.Count == 1 && selected[0].Kind == FileKind.Link && _activePane.Side is LocalFiles)
+            // From the listing: a lookup here froze the window on a slow share (vetting G-7).
+            if (selected.Count == 1 && selected[0].LinkTarget is { } target)
             {
-                string path = Path.Combine(_activePane.Folder, selected[0].Name);
-                if (LocalFiles.LinkTarget(path) is { } target)
-                {
-                    status += $" → {target}";
-                }
+                status += $" → {target}";
             }
         }
 

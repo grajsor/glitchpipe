@@ -80,30 +80,13 @@ public sealed class LocalFiles : IFileSide
     private static FileEntry Entry(FileSystemInfo info)
     {
         FileAttributes attributes = info.Attributes;
-        bool reparse = (attributes & FileAttributes.ReparsePoint) != 0;
-        FileKind kind = reparse && info.LinkTarget is not null
+        string? target = (attributes & FileAttributes.ReparsePoint) != 0 ? info.LinkTarget : null;
+        FileKind kind = target is not null
             ? FileKind.Link
             : (attributes & FileAttributes.Directory) != 0 ? FileKind.Folder : FileKind.File;
         long size = kind == FileKind.File && info is FileInfo file ? file.Length : 0;
         bool hidden = info.Name.StartsWith('.') || (attributes & FileAttributes.Hidden) != 0;
-        return new FileEntry(info.Name, kind, size, info.LastWriteTimeUtc, hidden);
-    }
-
-    /// <summary>
-    /// The target of a link, or null when the path is not a link, is gone, or
-    /// cannot be read. A link deleted under the selection must not throw
-    /// (vetting G-7).
-    /// </summary>
-    public static string? LinkTarget(string path)
-    {
-        try
-        {
-            return new FileInfo(path).LinkTarget;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return null;
-        }
+        return new FileEntry(info.Name, kind, size, info.LastWriteTimeUtc, hidden) { LinkTarget = target };
     }
 
     public Task RenameAsync(string folder, string name, string newName) => Task.Run(() =>
