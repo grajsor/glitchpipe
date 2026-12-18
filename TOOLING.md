@@ -1352,6 +1352,17 @@ After changing the script, copy it to the VM again.
 - Without a browser: `GET /api/v1/repos/bmr/shh/actions/runs/<n>/artifacts`, then the artifact's `archive_download_url`, with the release token. Forgejo's own e-mail on a failed scheduled run is not
 verified yet: check the run list after a red nightly until it is.
 
+**What is in front.** The UI test phase starts with one line naming the
+process whose window is in front (`foreground before the UI tests: …`, with
+`pinned on top` when it is), never the window's title. Another program's
+window there keeps the app's windows from the front and fails every focus
+test: nightly 786 lost ten tests to a Windows Terminal left open on the
+laptop. The nightly (`vm-gate.ps1` in mode `nightly`, so also a nightly started
+by hand) passes `build.ps1 -ClearForeground`, which minimizes that window,
+never closes it, and leaves explorer alone. Every other run only logs it,
+because a person may be at that desktop: the one exception to "a run never
+changes the desktop", and only where nobody is.
+
 ### Focused runs on the build VM
 
 A focused run is a few named tests (and, if asked, the screen catalogue) on
