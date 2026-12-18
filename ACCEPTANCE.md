@@ -519,7 +519,7 @@ Enterprise (`wintest`), through a Raspberry Pi as the jump host.
 | A short drop shows the tab's own `reconnecting · attempt N of 3` line with a cancel (not Windows' box), the control reconnects (`auto-reconnected`), and resizing works again | `A_short_drop_reconnects_and_resizes_again` |
 | A long drop: the control retries at most 3 times, never disconnects between attempts, and the tab ends `failed` with its message on the status line and `Reconnect` | `A_long_drop_ends_the_tab_failed` |
 | Cancel on the reconnecting line ends the tab `closed` with `you stopped reconnecting` on the status line and `Reconnect` | `Cancelling_a_reconnect_closes_the_tab` |
-| A wrong password or an unknown user ends `failed` with `login failed` on the status line and `Reconnect`, and Windows' credential prompt stays closed | `Wrong_credentials_say_login_failed_with_no_prompt` |
+| A wrong password or an unknown user, saved or typed, puts `login failed` on the status line and asks again in the app's dialog, and Windows' credential prompt stays closed | `Wrong_credentials_say_login_failed_with_no_prompt` |
 | A refused target password asks for that password again in the dialog, never for the jump host's, and the confirmed logon completes through the kept tunnel | `A_refused_password_does_not_ask_the_jump_host_again` |
 | Switching to a connected RDP tab gives the remote desktop the keyboard (its input window has the focus), twice in a row, the second tab being a saved session's | `Switching_to_an_rdp_tab_gives_the_remote_desktop_the_keyboard` |
 | A `DOMAIN\user` session finds its saved password | `A_domain_user_finds_its_saved_password` |
