@@ -13548,6 +13548,9 @@ public sealed partial class AcceptanceTests
         // A window smaller than the desktop: one that covers a whole small monitor
         // counts as full screen and the taskbar drops behind it (gate 685).
         WindowPlacement.Save(new WindowPlacement(40, 40, 1000, 600, false), Path.Combine(_directory, "window.json"));
+        // The taskbar as it was before the app: the test's button is the one
+        // that shows a running window afterwards (see TaskbarButton).
+        HashSet<string> taskbarBefore = [.. TaskbarButtons().Select(button => button.Current.Name)];
         await using AppDriver app = await StartAsync(env: env);
         try
         {
@@ -13566,13 +13569,13 @@ public sealed partial class AcceptanceTests
             app.BringToFront();
             RealInput.BringToForeground(app.MainWindowHandle);
 
-            // Only the button named as the test's window or its exe: never another
-            // by a likeness of name (the user's pinned "Ssh (2)" was right-clicked,
-            // 2026-12-18). None means nothing is clicked.
-            (AutomationElement? found, string seen) = TaskbarButton(app);
+            // Only the test's own button: never another by a likeness of name
+            // (a user's pinned "Ssh (2)", another program, was right-clicked,
+            // 2026-12-18). None, or more than one, means nothing is clicked.
+            (AutomationElement? found, string seen) = TaskbarButton(taskbarBefore);
             if (found is not { } taskbar)
             {
-                Assert.Inconclusive($"no taskbar button named as the test's window '{app.Window.Current.Name}' or its exe (buttons: {seen}); nothing was clicked");
+                Assert.Inconclusive($"no one taskbar button newly shows the test's window (buttons: {seen}); nothing was clicked");
                 return;
             }
 
@@ -13669,9 +13672,8 @@ public sealed partial class AcceptanceTests
     /// lands on whatever covers it (gate 678: the app's own terminal, with two
     /// explorer processes running).
     /// </summary>
-    private static (AutomationElement? Button, string Seen) TaskbarButton(AppDriver app)
+    private static List<AutomationElement> TaskbarButtons()
     {
-        string title = app.Window.Current.Name;
         var buttons = new List<AutomationElement>();
         foreach (string bar in new[] { "Shell_TrayWnd", "Shell_SecondaryTrayWnd" })
         {
@@ -13683,19 +13685,27 @@ public sealed partial class AcceptanceTests
             }
         }
 
-        // A running app's own button is named after its exe's description
-        // ("Ssh.App - 1 running window"), a pinned one after its shortcut ("Ssh (2)").
-        string? program;
-        using (Process own = Process.GetProcessById(app.ProcessId))
-        {
-            program = own.MainModule?.FileVersionInfo.FileDescription;
-        }
+        return buttons;
+    }
 
-        bool Ours(string name) =>
-            name == title || name.StartsWith(title + " - ", StringComparison.Ordinal) ||
-            (!string.IsNullOrEmpty(program) && name.StartsWith(program + " - ", StringComparison.Ordinal));
+    /// <summary>
+    /// The test app's taskbar button: the one that shows a running window it
+    /// did not before the app started. Its name is no guide: a running exe's
+    /// button is named after the exe ("Ssh.App - 1 running window"), a pinned
+    /// shortcut's after the shortcut ("Ssh - 1 running window pinned" on the
+    /// build laptop), and a user's own copy may be pinned as "Ssh (2)".
+    /// </summary>
+    private static (AutomationElement? Button, string Seen) TaskbarButton(HashSet<string> before)
+    {
+        List<AutomationElement> buttons = TaskbarButtons();
+        AutomationElement[] fresh =
+        [
+            .. buttons.Where(button => !before.Contains(button.Current.Name) &&
+                                       button.Current.Name.Contains(" running window", StringComparison.Ordinal)),
+        ];
+        // Each monitor's taskbar shows the app: one name, the main taskbar's first.
         return (
-            buttons.FirstOrDefault(button => Ours(button.Current.Name)),
+            fresh.Select(button => button.Current.Name).Distinct().Count() == 1 ? fresh[0] : null,
             string.Join(", ", buttons.Select(button => $"'{button.Current.Name}'")));
     }
 
