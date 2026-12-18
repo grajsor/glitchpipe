@@ -1037,16 +1037,45 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         string certificate = path + "-cert.pub";
         if (!File.Exists(certificate))
         {
-            return new PrivateKeyFile(path, passphrase);
+            return ReadKey(path, passphrase);
         }
 
         try
         {
-            return new PrivateKeyFile(path, passphrase, certificate);
+            return ReadKey(path, passphrase, certificate);
         }
         catch (ArgumentException ex)
         {
             throw new SshConnectException($"{DisplayKey(certificate)} does not certify {DisplayKey(path)}", ex);
+        }
+    }
+
+    /// <summary>
+    /// A key file, with what SSH.NET throws made into the three cases every
+    /// caller handles: an encrypted PKCS#8 key without a passphrase is
+    /// <see cref="SshPassPhraseNullOrEmptyException"/>, with a wrong one a
+    /// <see cref="CryptographicException"/>, and a file it cannot read
+    /// (DSA, damaged base64, …) an <see cref="SshConnectException"/>; nothing
+    /// else reaches an async void caller and ends the app.
+    /// </summary>
+    internal static PrivateKeyFile ReadKey(string path, string? passphrase, string? certificate = null)
+    {
+        try
+        {
+            return certificate is null ? new PrivateKeyFile(path, passphrase) : new PrivateKeyFile(path, passphrase, certificate);
+        }
+        catch (Org.BouncyCastle.Crypto.InvalidCipherTextException ex)
+        {
+            if (string.IsNullOrEmpty(passphrase))
+            {
+                throw new SshPassPhraseNullOrEmptyException("the key is encrypted");
+            }
+
+            throw new CryptographicException("wrong passphrase", ex);
+        }
+        catch (Exception ex) when (ex is not (SshException or CryptographicException or IOException or UnauthorizedAccessException or ArgumentException))
+        {
+            throw new SshConnectException($"cannot read the key {DisplayKey(path)}: {OneLine(ex.Message)}", ex);
         }
     }
 

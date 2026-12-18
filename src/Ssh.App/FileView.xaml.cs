@@ -1207,8 +1207,15 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
                 await old.DisposeAsync().ConfigureAwait(false);
             });
-            RemotePane.Init(files, local: false, "Remote");
-            await RemotePane.GoAsync(folder).ConfigureAwait(true);
+            RemotePane.Reattach(files);
+            if (await RemotePane.GoAsync(folder, quiet: true).ConfigureAwait(true) is { } gone)
+            {
+                // The folder did not come back: really go home, rows and prompt with it.
+                await RemotePane.GoAsync(files.Home).ConfigureAwait(true);
+                ShowStatus($"{folder}: {gone} · showing the home folder", "Warn");
+                return;
+            }
+
             UpdateStatus();
         }
         finally
@@ -1619,7 +1626,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         IReadOnlyList<FileEntry> selected = _activePane.Selected;
         if (selected.Count > 0)
         {
-            long size = selected.Sum(entry => entry.Size);
+            long size = FileEntry.TotalSize(selected);
             status += $" · {selected.Count} selected, {FileText.Size(size)}";
             if (selected.Count == 1 && selected[0].Kind == FileKind.Link && _activePane.Side is LocalFiles)
             {

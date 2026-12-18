@@ -23,6 +23,23 @@ public enum FileSort
 /// <summary>One row in a file pane, on either side.</summary>
 public sealed record FileEntry(string Name, FileKind Kind, long Size, DateTime Changed, bool Hidden)
 {
+    /// <summary>
+    /// The sizes added up, stopping at <see cref="long.MaxValue"/>: they are the
+    /// server's own 64-bit values, and LINQ's checked Sum threw on two 7 EiB files.
+    /// </summary>
+    public static long TotalSize(IEnumerable<FileEntry> entries)
+    {
+        ArgumentNullException.ThrowIfNull(entries);
+        long total = 0;
+        foreach (FileEntry entry in entries)
+        {
+            long size = Math.Max(entry.Size, 0);
+            total = size > long.MaxValue - total ? long.MaxValue : total + size;
+        }
+
+        return total;
+    }
+
     /// <summary>The server's <c>rwxr-xr-x 1000 1000</c>; empty here.</summary>
     public string Details { get; init; } = string.Empty;
 

@@ -3,8 +3,8 @@ using System.Text;
 
 namespace Ssh.App;
 
-/// <summary>One word of the command line: its text, whether it was quoted, and where it starts.</summary>
-public sealed record FileWord(string Text, bool Quoted, int Start);
+/// <summary>One word of the command line: its text, whether any of it was quoted, where it starts and ends.</summary>
+public sealed record FileWord(string Text, bool Quoted, int Start, int End = 0);
 
 /// <summary>
 /// The command line's words, wildcards, quoting and the safe text it prints
@@ -30,34 +30,34 @@ public static class FileWords
                 break;
             }
 
+            // A word runs to the next blank, as in a shell: `"my dir"/*` is one word,
+            // never `my dir` and `/*`. Any quoted part makes the whole word literal.
             int start = i;
-            if (line[i] is '"' or '\'')
-            {
-                char quote = line[i];
-                i++;
-                var text = new StringBuilder();
-                while (i < line.Length && line[i] != quote)
-                {
-                    text.Append(line[i]);
-                    i++;
-                }
-
-                if (i < line.Length)
-                {
-                    i++;
-                }
-
-                words.Add(new FileWord(text.ToString(), true, start));
-                continue;
-            }
-
-            int wordStart = i;
+            var text = new StringBuilder();
+            bool quoted = false;
             while (i < line.Length && line[i] != ' ' && line[i] != '\t')
             {
-                i++;
+                if (line[i] is '"' or '\'')
+                {
+                    char quote = line[i++];
+                    quoted = true;
+                    while (i < line.Length && line[i] != quote)
+                    {
+                        text.Append(line[i++]);
+                    }
+
+                    if (i < line.Length)
+                    {
+                        i++;
+                    }
+
+                    continue;
+                }
+
+                text.Append(line[i++]);
             }
 
-            words.Add(new FileWord(line[wordStart..i], false, start));
+            words.Add(new FileWord(text.ToString(), quoted, start, i));
         }
 
         return words;

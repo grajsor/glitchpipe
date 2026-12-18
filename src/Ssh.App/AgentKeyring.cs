@@ -86,7 +86,7 @@ public static class AgentKeyring
     public static void Add(string keyPath, string? passphrase)
     {
         ArgumentNullException.ThrowIfNull(keyPath);
-        using var file = string.IsNullOrEmpty(passphrase) ? new PrivateKeyFile(keyPath) : new PrivateKeyFile(keyPath, passphrase);
+        using var file = Session.ReadKey(keyPath, string.IsNullOrEmpty(passphrase) ? null : passphrase);
         byte[] answer = Exchange(AddMessage(file.Key, CommentFor(keyPath)));
         if (answer.Length != 1 || answer[0] != Success)
         {

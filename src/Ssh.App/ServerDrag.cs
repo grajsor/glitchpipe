@@ -332,6 +332,13 @@ public sealed class ServerDrag : StandardOleMarshalObject, IDataObject, IDataObj
         var items = new List<DragItem>(_entries.Count);
         foreach (FileEntry entry in _entries)
         {
+            // The server picks the name: one Windows could not hold is not offered
+            // (the expansion after the drop says why), and none overruns cFileName.
+            if (entry.Name.Length > MaxName || FileNames.WindowsProblem(entry.Name) is not null)
+            {
+                continue;
+            }
+
             items.Add(new DragItem(entry.Name, entry.Kind == FileKind.Folder, entry.Size, entry.Changed, _files.Join(_folder, entry.Name)));
         }
 
@@ -484,6 +491,8 @@ public sealed class ServerDrag : StandardOleMarshalObject, IDataObject, IDataObj
         }
     }
 
+    private const int MaxName = 259;
+
     private static IntPtr Descriptor(List<DragItem> items)
     {
         int size = 4 + (EntrySize * items.Count);
@@ -502,7 +511,8 @@ public sealed class ServerDrag : StandardOleMarshalObject, IDataObject, IDataObj
             Marshal.WriteInt64(entry, 56, item.Changed.ToFileTimeUtc());
             Marshal.WriteInt32(entry, 64, (int)(item.Size >> 32));
             Marshal.WriteInt32(entry, 68, (int)(item.Size & 0xFFFFFFFF));
-            for (int c = 0; c < item.Name.Length; c++)
+            // cFileName is WCHAR[260]: at most 259 and the zero the clear left.
+            for (int c = 0; c < Math.Min(item.Name.Length, MaxName); c++)
             {
                 Marshal.WriteInt16(entry, 72 + (c * 2), item.Name[c]);
             }
