@@ -252,7 +252,9 @@ first run a plain `dotnet build ssh.slnx -c Release` works too.
   makes its bcrypt (`BCrypt.Pbkdf`) public for New key…; fkshh.19
   serves each local, dynamic and remote forward connection on a thread of its
   own, so two arriving together no longer wait for each other and none holds a
-  thread-pool thread for its life). Changing the patch
+  thread-pool thread for its life; fkshh.21 makes the password method say
+  whether the server accepted the password (Accepted), for a second factor
+  after it). Changing the patch
   means a new package version in three places (the
   script's `$Version`, `version.json` in the patch, `Ssh.App.csproj`), because
   NuGet caches by id and version. When the script packs, it also writes
@@ -1493,7 +1495,7 @@ connected tabs running `top` use about 264 MB, all in one process.
 **SSH.NET with a patch.** SSH.NET has neither GSS-API nor agent or X11
 forwarding, and keeps what they would need internal.
 `external/sshnet/build.ps1` fetches upstream's 2026.0.1 tag by commit, applies
-`external/sshnet/fkshh.patch` and packs `SSH.NET 2026.0.1-fkshh.20` into
+`external/sshnet/fkshh.patch` and packs `SSH.NET 2026.0.1-fkshh.21` into
 `external/sshnet/packages` (gitignored), which `nuget.config` makes the only
 source for SSH.NET. The patch's parts are listed under [Build](#build). A
 change to the patch needs a new version there and in `Ssh.App.csproj`, because

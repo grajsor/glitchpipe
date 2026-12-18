@@ -230,10 +230,11 @@ also ends that wait when the channel closed just before it began; fkshh.19
 serves each forwarded connection, local, dynamic or remote, on a thread of its
 own: two arriving together no longer wait for each other, and none holds a
 thread-pool thread for its life; fkshh.20 makes its bcrypt (`BCrypt.Pbkdf`)
-public, so New key… can encrypt a key as OpenSSH does), as package
-`SSH.NET 2026.0.1-fkshh.20`, the only source for SSH.NET
-(`nuget.config`). The patch is written to be offered upstream; what upstream
-takes leaves it.
+public, so New key… can encrypt a key as OpenSSH does; fkshh.21 makes the
+password method say whether the server accepted the password (Accepted), for a
+second factor after it), as package `SSH.NET 2026.0.1-fkshh.21`, the only
+source for SSH.NET (`nuget.config`). The patch is written to be offered
+upstream; what upstream takes leaves it.
 
 ### 2.4 Secrets
 
