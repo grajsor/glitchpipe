@@ -13175,14 +13175,16 @@ public sealed partial class AcceptanceTests
             Short,
             "closing picked the tab now at the same index (ping)");
 
-        // And back to the front: past the first pill, over the app's icon
-        // (2026-12-14: that dropped onto nothing and the tab stayed last).
-        Rect front = app.Pills()[0].Current.BoundingRectangle;
+        // And back to the front: past the first pill, onto the app's icon
+        // (2026-12-14: that dropped onto nothing and the tab stayed last). The
+        // icon itself, not a fixed 50 px: at 100 % that is outside the window,
+        // where a drop rightly opens a window of its own (run 797).
+        Rect icon = app.Get("DrawerButton").Current.BoundingRectangle;
         Rect moving = app.Pills()[1].Current.BoundingRectangle;
         await DragPillUntilAsync(
             app,
             1,
-            -(((moving.X + (moving.Width / 2)) - front.X) + 50),
+            (icon.X + (icon.Width / 2)) - (moving.X + (moving.Width / 2)),
             afterClosing,
             "the dragged pill to land first",
             inputReaches: true);
@@ -13595,7 +13597,8 @@ public sealed partial class AcceptanceTests
                 IntPtr under = GetAncestor(WindowFromPoint(middle), GaRoot);
                 var name = new char[256];
                 int length = GetClassName(under, name, name.Length);
-                throw new AssertFailedException($"{ex.Message}; {picked}; under its middle 0x{under:X} '{new string(name, 0, Math.Max(length, 0))}'", ex);
+                string shot = AppDriver.ScreenShot("jump-list");
+                throw new AssertFailedException($"{ex.Message}; {picked}; under its middle 0x{under:X} '{new string(name, 0, Math.Max(length, 0))}'; screen: {Path.GetFileName(shot)}", ex);
             }
             // The list is rebuilt once the app is idle after a connection, so
             // wait for the connection's entries rather than read once.
@@ -13719,13 +13722,15 @@ public sealed partial class AcceptanceTests
         // A closed list stays as a hidden ("cloaked") window with its old items.
         // Its title is "Jump List for <name>" in Windows' display language, the
         // name being the exe's description or a pinned shortcut's: take the
-        // shown list, whatever its title (gate 678).
+        // shown list, whatever its title (gate 678). Only a visible window is
+        // asked: a hung program's hidden one (the laptop's XboxPcTray, run 801)
+        // holds UI Automation for 15 s, the whole wait.
         const int cloaked = 14;
         for (IntPtr list = FindWindowEx(IntPtr.Zero, IntPtr.Zero, "Windows.UI.Core.CoreWindow", null);
              list != IntPtr.Zero;
              list = FindWindowEx(IntPtr.Zero, list, "Windows.UI.Core.CoreWindow", null))
         {
-            if (DwmGetWindowAttribute(list, cloaked, out int hidden, sizeof(int)) == 0 && hidden == 0 &&
+            if (IsWindowVisible(list) && DwmGetWindowAttribute(list, cloaked, out int hidden, sizeof(int)) == 0 && hidden == 0 &&
                 AutomationElement.FromHandle(list).FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.NameProperty, name)) is { } item)
             {
                 return item;

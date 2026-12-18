@@ -1789,22 +1789,17 @@ internal sealed class AppDriver : IAsyncDisposable
     }
 
     /// <summary>
-    /// The whole primary screen as a PNG in <c>SSH_KEY_TRACE_DIR</c>, named
-    /// after the test and <paramref name="what"/>; returns the path, or a note
-    /// when the variable is unset or the capture fails. For a failure no trace
-    /// explains: what was on screen where the test clicked.
+    /// The whole primary screen as a PNG in the temp folder, named after
+    /// <paramref name="what"/>; returns the path, or a note when the capture
+    /// fails. For a failure no trace explains: what was on screen where the test
+    /// clicked. Never in <c>SSH_KEY_TRACE_DIR</c>: that goes into the run's zip,
+    /// which anyone can download, and this is somebody's desktop.
     /// </summary>
     public static string ScreenShot(string what)
     {
-        if (Environment.GetEnvironmentVariable("SSH_KEY_TRACE_DIR") is not { Length: > 0 } traceDir)
-        {
-            return "(no screenshot: SSH_KEY_TRACE_DIR is not set)";
-        }
-
         try
         {
-            Directory.CreateDirectory(traceDir);
-            string path = Path.Combine(traceDir, $"screen-{what}-{DateTime.Now:HHmmss.fff}.png");
+            string path = Path.Combine(Path.GetTempPath(), $"screen-{what}-{DateTime.Now:HHmmss.fff}.png");
             System.Drawing.Rectangle bounds = System.Windows.Forms.Screen.PrimaryScreen!.Bounds;
             using var bitmap = new System.Drawing.Bitmap(bounds.Width, bounds.Height);
             using (var graphics = System.Drawing.Graphics.FromImage(bitmap))
