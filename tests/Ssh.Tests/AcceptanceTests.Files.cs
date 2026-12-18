@@ -93,7 +93,7 @@ public sealed partial class AcceptanceTests
             // findings, B). A cleanup that fails must not hide the test's failure.
             try
             {
-                _ = await FixtureHost.RunBashAsync($"rm -rf '{folder}'");
+                _ = await FixtureHost.RunBashAsync($"sudo -n rm -rf '{folder}' 2>/dev/null || rm -rf '{folder}'");
             }
             catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
             {
@@ -170,7 +170,7 @@ public sealed partial class AcceptanceTests
         {
             try
             {
-                _ = await FixtureHost.RunBashAsync($"rm -rf '{folder}'");
+                _ = await FixtureHost.RunBashAsync($"sudo -n rm -rf '{folder}' 2>/dev/null || rm -rf '{folder}'");
             }
             catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
             {
@@ -790,8 +790,11 @@ public sealed partial class AcceptanceTests
         Assert.IsTrue(console.Height >= 108 * scale, $"the command line is at least 108 high: {console}");
         Assert.IsTrue(console.Top >= copy.Bottom - 1, $"the command line is below the keys: {console} in {copy}");
         Assert.IsTrue(console.Bottom <= statusLine.Current.BoundingRectangle.Top + 1, "the command line is above the status");
-        Assert.AreEqual(local.Left - (6 * scale), console.Left, 1, "the command line starts 6 left of the panes");
-        Assert.AreEqual(remote.Right + (6 * scale), console.Right, 1, "the command line ends 6 right of the panes");
+        // Each edge is rounded to whole pixels: at 125 % the 6 is 7.5 and lands
+        // up to 1.5 px off, so the tolerance is a pixel and a half there.
+        double edge = scale % 1 == 0 ? 1 : 1.5;
+        Assert.AreEqual(local.Left - (6 * scale), console.Left, edge, "the command line starts 6 left of the panes");
+        Assert.AreEqual(remote.Right + (6 * scale), console.Right, edge, "the command line ends 6 right of the panes");
 
         string Headings(string id) => string.Join(",", app.Get(id)
             .FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.HeaderItem))
@@ -1370,7 +1373,9 @@ public sealed partial class AcceptanceTests
             // slow-test findings, B). The finally removes the folder.
             string saved = string.Empty;
             var savedWatch = Stopwatch.StartNew();
-            while ((saved = (await FixtureHost.RunBashAsync($"cat '{remote}/keep.txt'")).Trim()) != "window" && savedWatch.Elapsed < TimeSpan.FromSeconds(10))
+            // The folder is sshtest's, 770: the fixture host's own user reads it
+            // through sudo where it has it (WSL), as before where it is in the group.
+            while ((saved = (await FixtureHost.RunBashAsync($"sudo -n cat '{remote}/keep.txt' 2>/dev/null || cat '{remote}/keep.txt'")).Trim()) != "window" && savedWatch.Elapsed < TimeSpan.FromSeconds(10))
             {
                 await AppDriver.PauseAsync(250);
             }
@@ -1383,7 +1388,7 @@ public sealed partial class AcceptanceTests
             // (F6-10); a cleanup that fails must not hide the test's failure.
             try
             {
-                _ = await FixtureHost.RunBashAsync($"rm -rf '{remote}'");
+                _ = await FixtureHost.RunBashAsync($"sudo -n rm -rf '{remote}' 2>/dev/null || rm -rf '{remote}'");
             }
             catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
             {
@@ -1546,14 +1551,21 @@ public sealed partial class AcceptanceTests
             // files; the local rows are a FileDrop. It always copies.
             string dragged = Path.Combine(_directory, "dragged");
             Directory.CreateDirectory(dragged);
+
+            // Only a window this test opens: one titled "dragged" may be left from
+            // a run that was stopped, showing an older folder, and a drop there
+            // asks Windows' own merge question no test can answer (2026-12-18).
+            static AutomationElement[] ExplorerWindows() => [.. AutomationElement.RootElement
+                .FindAll(TreeScope.Children, new PropertyCondition(AutomationElement.ClassNameProperty, "CabinetWClass"))
+                .Cast<AutomationElement>()];
+            HashSet<int> earlier = [.. ExplorerWindows().Select(w => w.Current.NativeWindowHandle)];
             _ = Process.Start("explorer.exe", $"\"{dragged}\"");
             for (int i = 0; i < 100 && explorer is null; i++)
             {
                 await AppDriver.PauseAsync(200);
-                explorer = AutomationElement.RootElement
-                    .FindAll(TreeScope.Children, new PropertyCondition(AutomationElement.ClassNameProperty, "CabinetWClass"))
-                    .Cast<AutomationElement>()
-                    .FirstOrDefault(w => w.Current.Name.Contains(Path.GetFileName(dragged), StringComparison.OrdinalIgnoreCase));
+                explorer = ExplorerWindows()
+                    .FirstOrDefault(w => !earlier.Contains(w.Current.NativeWindowHandle) &&
+                        w.Current.Name.Contains(Path.GetFileName(dragged), StringComparison.OrdinalIgnoreCase));
             }
 
             Assert.IsNotNull(explorer, "the Explorer window");
@@ -1563,9 +1575,21 @@ public sealed partial class AcceptanceTests
             // Explorer's bars scale with the display: at 150% a 400 px window's middle
             // was its command bar, not its file list (gate 684). Sizes are 100% ones.
             double explorerScale = GetDpiForWindow(new IntPtr(app.Window.Current.NativeWindowHandle)) / 96.0;
-            Point toExplorerOverLocal = new(localPane.Left + (250 * explorerScale), localPane.Top + (200 * explorerScale));
-            Point toExplorerOverRemote = new(remotePane.Left + (250 * explorerScale), remotePane.Top + (200 * explorerScale));
             _ = SetWindowPos(explorerHandle, HwndTopmost, (int)localPane.Left, (int)localPane.Top, (int)Math.Round(500 * explorerScale), (int)Math.Round(400 * explorerScale), SwpNoActivate);
+
+            // Drop on Explorer's file list, found by its class: a fixed offset
+            // landed on the folder tree ("This PC") where that tree is wide (2026-12-18).
+            AutomationElement? items = null;
+            await AppDriver.WaitAsync(
+                () => (items = explorer.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.ClassNameProperty, "UIItemsView"))) is { } found &&
+                      !found.Current.BoundingRectangle.IsEmpty,
+                Short,
+                "Explorer's file list");
+            Rect list = items!.Current.BoundingRectangle;
+            Rect frame = explorer.Current.BoundingRectangle;
+            Vector intoList = new(list.Left + (list.Width / 2) - frame.Left, list.Top + (list.Height / 2) - frame.Top);
+            Point toExplorerOverLocal = new Point(localPane.Left, localPane.Top) + intoList;
+            Point toExplorerOverRemote = new Point(remotePane.Left, remotePane.Top) + intoList;
 
             // pack first: Explorer lists what arrives in this order, and a later drop
             // lands on the second row, which must not be the folder.
@@ -1669,7 +1693,16 @@ public sealed partial class AcceptanceTests
                 }
             }
 
-            await page.RunAsync($"rm -rf '{remote}' '{pick}'");
+            // On the fixture's host, through sudo where it has it: the folders are
+            // sshtest's, 770, and a command typed into the tab is lost once it fails.
+            try
+            {
+                _ = await FixtureHost.RunBashAsync($"sudo -n rm -rf '{remote}' '{pick}' 2>/dev/null || rm -rf '{remote}' '{pick}'");
+            }
+            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
+            {
+                Note($"cleanup failed: {ex.Message}");
+            }
         }
     }
 

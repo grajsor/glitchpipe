@@ -120,6 +120,7 @@ internal static class AppWindows
 
         _ = Windows.Remove(window);
         _ = ActivationOrder.Remove(window);
+        _ = Numbers.Remove(window); // a closed window is not kept to the end (review F082)
         if (Application.Current is { } app)
         {
             app.MainWindow = Windows.FirstOrDefault();

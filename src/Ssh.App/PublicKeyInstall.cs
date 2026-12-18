@@ -90,7 +90,7 @@ public static partial class PublicKeyInstall
         var script = new StringBuilder();
         script.Append("umask 077; d=\"$HOME/.ssh\"; f=\"$d/authorized_keys\"; ");
         script.Append("mkdir -p \"$d\" && touch \"$f\" || exit 1; ");
-        script.Append(CultureInfo.InvariantCulture, $"if grep -qF \"{key}\" \"$f\"; then echo {Already}; exit 0; fi; ");
+        script.Append(CultureInfo.InvariantCulture, $"if grep -v \"^[[:space:]]*#\" \"$f\" | grep -qF \"{key}\"; then echo {Already}; exit 0; fi; ");
         script.Append("if [ -s \"$f\" ] && [ -n \"$(tail -c1 \"$f\")\" ]; then echo >> \"$f\"; fi; ");
         script.Append(CultureInfo.InvariantCulture, $"echo \"{line}\" >> \"$f\" && echo {Added}");
         return $"sh -c '{script}'";

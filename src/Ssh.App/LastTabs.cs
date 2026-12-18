@@ -188,8 +188,14 @@ public static class LastTabs
             if (file.Version >= 3 && file.Windows is { Count: > 0 })
             {
                 List<LastWindow> windows = [];
-                foreach (WindowFile window in file.Windows)
+                foreach (WindowFile? window in file.Windows)
                 {
+                    // A null window is skipped, not a start that ends the app (review F075).
+                    if (window is null)
+                    {
+                        continue;
+                    }
+
                     LastTabsFile tabs = FromEntries(window.Tabs, window.Layout, window.Keyboard);
                     WindowPlacement? placement = window.Left is double left &&
                         window.Top is double top &&
@@ -200,6 +206,11 @@ public static class LastTabs
                         ? new WindowPlacement(left, top, width, height, window.Maximized ?? false)
                         : null;
                     windows.Add(new LastWindow(tabs, placement));
+                }
+
+                if (windows.Count == 0)
+                {
+                    return LastWindowsFile.Empty;
                 }
 
                 int active = file.Active >= 0 && file.Active < windows.Count ? file.Active : 0;

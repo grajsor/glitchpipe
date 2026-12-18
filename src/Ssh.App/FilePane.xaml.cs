@@ -142,11 +142,19 @@ public partial class FilePane : UserControl
             _reloadAfter = false;
             bool same = string.Equals(Folder, folder, StringComparison.Ordinal);
             Folder = folder;
-            PathField.Text = folder;
+
+            // A path being typed for this folder is not erased by a reload (review F096).
+            if (!same || !PathField.IsKeyboardFocusWithin)
+            {
+                PathField.Text = folder;
+            }
+
             if (same && _selectAfter is null && _builtSort == _sort && _builtDescending == _descending && SameEntries(entries))
             {
                 // Read again and found as it was (a watcher's spurious change, a
                 // tab shown again): the rows, selection and keyboard stay put.
+                // A watcher an error ended is made again (review F097).
+                Watch();
                 return null;
             }
 
@@ -255,7 +263,18 @@ public partial class FilePane : UserControl
             watcher.Deleted += (_, _) => Changed();
             watcher.Changed += (_, _) => Changed();
             watcher.Renamed += (_, _) => Changed();
-            watcher.Error += (_, _) => Changed(); // Too many changes at once: read it all again.
+            // Too many changes at once, or the folder went away: read it all
+            // again, with a new watcher, since this one has stopped (review F097).
+            watcher.Error += (_, _) => Dispatcher.InvokeAsync(() =>
+            {
+                if (ReferenceEquals(_watcher, watcher))
+                {
+                    _watcher = null;
+                    watcher.Dispose();
+                }
+
+                Changed();
+            });
             watcher.EnableRaisingEvents = true;
             _watcher = watcher;
         }
@@ -296,7 +315,8 @@ public partial class FilePane : UserControl
             return;
         }
 
-        if (Owner is { IsActive: false })
+        // Hidden only: a tab shown in another group follows its folder (review F094).
+        if (Owner is { IsActive: false, IsShown: false })
         {
             _changed.Stop();
             _changedWhileHidden = true;

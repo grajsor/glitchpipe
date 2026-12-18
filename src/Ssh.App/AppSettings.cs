@@ -290,9 +290,11 @@ public sealed record AppSettings
     public bool ServerSetsClipboard { get; init; } = true;
 
     /// <summary>What a tab pill says: the saved session's name by default (<see cref="TabTitles"/>).</summary>
+    [JsonConverter(typeof(TabTitleConverter))]
     public TabTitleMode TabTitle { get; init; } = TabTitleMode.Name;
 
     /// <summary>Where the session drawer opens: inside the keyboard tab group by default (PLAN.md 7).</summary>
+    [JsonConverter(typeof(DrawerPlacementConverter))]
     public DrawerPlacement DrawerPlacement { get; init; } = DrawerPlacement.Group;
 
     /// <summary>
@@ -302,6 +304,7 @@ public sealed record AppSettings
     public string TabFont { get; init; } = DefaultTabFont;
 
     /// <summary>The tab font's width, where the family has it (Bahnschrift does).</summary>
+    [JsonConverter(typeof(TabFontWidthConverter))]
     public TabFontWidth TabFontWidth { get; init; } = TabFontWidth.Normal;
 
     /// <summary>The terminal cursor's shape; a bad value reads as the default (PLAN.md 5).</summary>
@@ -605,6 +608,13 @@ public sealed record AppSettings
         read = Fix(read.LogFolder is null || !IsLogFolderUsable(read.LogFolder), "logFolder", s => s with { LogFolder = defaults.LogFolder });
         read = Fix(read.Commands is null || !SavedCommands.TryParse(read.Commands, out _, out _), "commands", s => s with { Commands = defaults.Commands });
         read = Fix(read.LogKeepDays is < 0 or > MaxLogKeepDays, "logKeepDays", s => s with { LogKeepDays = defaults.LogKeepDays });
+        // An unknown command or an unreadable key drops that one entry, not every
+        // changed key (review F083); a clash among the rest still resets them.
+        if (read.Keys is { } keys && ReadableKeys(keys) is { } readable && readable.Count != keys.Count)
+        {
+            read = Fix(true, "keys", s => s with { Keys = readable });
+        }
+
         read = Fix(read.Keys is null || KeyProblem(read.Keys) is not null, "keys", s => s with { Keys = new KeyList() });
         read = Fix(read.WakeProgram is null, "wakeProgram", s => s with { WakeProgram = defaults.WakeProgram });
         read = Fix(BadLocalProgram(read.LocalProgram), "localProgram", s => s with { LocalProgram = defaults.LocalProgram });
@@ -701,6 +711,22 @@ public sealed record AppSettings
     }
 
     /// <summary>What is wrong with <paramref name="keys"/>: a name or key that does not read, or a broken rule.</summary>
+    /// <summary>The entries that name a command and a key this build can read.</summary>
+    private static KeyList ReadableKeys(KeyList keys)
+    {
+        var readable = new KeyList();
+        foreach ((string name, string text) in keys)
+        {
+            if (KeyCommands.All.Any(info => string.Equals(info.Name, name, StringComparison.OrdinalIgnoreCase)) &&
+                KeyChord.TryParse(text, out _))
+            {
+                readable[name] = text;
+            }
+        }
+
+        return readable;
+    }
+
     private static string? KeyProblem(KeyList keys)
     {
         var changed = new Dictionary<KeyCommand, KeyChord>();
@@ -955,6 +981,43 @@ public sealed record AppSettings
 /// Reads any JSON value as the log folder string: a wrong type reads as the
 /// default and the rest of the file still loads.
 /// </summary>
+/// <summary>
+/// A choice setting read as the others are: an unknown word is the default,
+/// with no notice (PLAN.md 5, review F086). Written camelCase, as before.
+/// </summary>
+internal abstract class LenientEnumConverter<T>(T fallback) : JsonConverter<T>
+    where T : struct, Enum
+{
+    public override T Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType == JsonTokenType.String &&
+            Enum.TryParse(reader.GetString(), ignoreCase: true, out T parsed) && Enum.IsDefined(parsed) &&
+            !char.IsAsciiDigit(reader.GetString()![0]))
+        {
+            return parsed;
+        }
+
+        if (reader.TokenType is JsonTokenType.StartObject or JsonTokenType.StartArray)
+        {
+            reader.Skip();
+        }
+
+        return fallback;
+    }
+
+    public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        writer.WriteStringValue(JsonNamingPolicy.CamelCase.ConvertName(value.ToString()));
+    }
+}
+
+internal sealed class TabTitleConverter() : LenientEnumConverter<TabTitleMode>(TabTitleMode.Name);
+
+internal sealed class DrawerPlacementConverter() : LenientEnumConverter<DrawerPlacement>(DrawerPlacement.Group);
+
+internal sealed class TabFontWidthConverter() : LenientEnumConverter<TabFontWidth>(TabFontWidth.Normal);
+
 internal sealed class LogFolderConverter : JsonConverter<string>
 {
     public override bool HandleNull => true;

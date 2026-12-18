@@ -1296,7 +1296,7 @@ public partial class SessionDrawer : UserControl
         }
 
         EndUndo();
-        CancelQuestion();
+        CancelQuestion(focusTree: false); // typing goes on in the filter (review F089)
         _filterTimer.Stop();
         _filterTimer.Start();
     }
@@ -1685,7 +1685,8 @@ public partial class SessionDrawer : UserControl
                 continue;
             }
 
-            List<LastTab> tabs = [.. layout.Tabs.Tabs.Where(tab => tab.Session.Length > 0 || tab.Target.Length > 0)];
+            // A local tab counts too; only a missing one does not (review F079).
+            List<LastTab> tabs = [.. layout.Tabs.Tabs.Where(tab => tab.Session.Length > 0 || tab.Target.Length > 0 || tab.Protocol == "local")];
             rows.Add(new LayoutRow(layout, tabs.Count.ToString(CultureInfo.InvariantCulture), LayoutTip(tabs)));
         }
 
@@ -1767,7 +1768,7 @@ public partial class SessionDrawer : UserControl
     /// <summary>The row's tooltip: its tabs in reading order, a Duplicate marked as such.</summary>
     private static string LayoutTip(IReadOnlyList<LastTab> tabs) => string.Join(", ", tabs.Select(tab =>
     {
-        string name = tab.Session.Length > 0 ? tab.Session : tab.Target;
+        string name = tab.Session.Length > 0 ? tab.Session : tab.Target.Length > 0 ? tab.Target : "local";
         return tab.Duplicate ? $"{name} (duplicate)" : name;
     }));
 
@@ -1893,7 +1894,7 @@ public partial class SessionDrawer : UserControl
         {
             _layouts.Rename(from, to);
         }
-        catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or InvalidOperationException)
         {
             SayLayout(LayoutError(ex), "Bad");
             return; // the field keeps the name
@@ -2074,7 +2075,7 @@ public partial class SessionDrawer : UserControl
 
     private void DrawerQuestionCancel_Click(object sender, RoutedEventArgs e) => CancelQuestion();
 
-    private void CancelQuestion()
+    private void CancelQuestion(bool focusTree = true)
     {
         if (DrawerQuestion.Visibility != Visibility.Visible)
         {
@@ -2085,6 +2086,9 @@ public partial class SessionDrawer : UserControl
         DrawerQuestion.Visibility = Visibility.Collapsed;
         DrawerMessage.Text = string.Empty;
         DrawerMessage.Foreground = (Brush)FindResource("Dim");
-        FocusTree();
+        if (focusTree)
+        {
+            FocusTree();
+        }
     }
 }

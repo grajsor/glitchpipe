@@ -1851,8 +1851,8 @@ Settings` is skipped. PuTTY keeps no passwords there.
 
 - **Mapped:** `HostName` (a `user@` in it splits off), `PortNumber`,
   `UserName` (empty: ask, as PuTTY's `login as:`), `PublicKeyFile` (key auth
-  with that file; none: password auth), `TerminalType`, `PingIntervalSecs`
-  (0 is the app's default), `Compression`, `AgentFwd`, `X11Forward` and
+  with that file; none: password auth), `TerminalType`, `PingInterval`
+  (minutes) plus `PingIntervalSecs` (0 is the app's default), `Compression`, `AgentFwd`, `X11Forward` and
   `X11Display`, `Environment`, `PortForwardings` (`L`/`R`/`D`, a `4`/`6`
   prefix dropped), `ProxyMethod` 1–3 with `ProxyHost`, `ProxyPort`,
   `ProxyUsername`.

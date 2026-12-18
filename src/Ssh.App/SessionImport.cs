@@ -202,7 +202,8 @@ public static class SessionImport
     public static IReadOnlyList<PlannedImport> Plan(
         IReadOnlyList<SavedSession> existing,
         IReadOnlyList<ImportCandidate> candidates,
-        Func<string, bool>? keyExists = null)
+        Func<string, bool>? keyExists = null,
+        IDictionary<string, string>? names = null)
     {
         ArgumentNullException.ThrowIfNull(existing);
         ArgumentNullException.ThrowIfNull(candidates);
@@ -232,6 +233,7 @@ public static class SessionImport
                 {
                     savedNotes[0] = $"already saved as '{same.Name}'";
                     renamed.TryAdd(session.Name, same.Name);
+                    names?.TryAdd(session.Name, same.Name);
                 }
 
                 inImport.Add(same.Name);
@@ -251,6 +253,7 @@ public static class SessionImport
                 }
 
                 notes.Insert(0, $"imported as '{name}'");
+                names?.TryAdd(session.Name, name);
                 session = session with { Name = name };
             }
 

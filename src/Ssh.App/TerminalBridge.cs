@@ -128,6 +128,9 @@ public sealed class VtModes
     /// </summary>
     public bool CursorToDefault { get; private set; }
 
+    /// <summary>Between sequences: text the app adds here cannot split one.</summary>
+    public bool InGround => _state == State.Ground;
+
     /// <summary>Starts a new output chunk's cursor-reset check.</summary>
     public void ClearCursorToDefault() => CursorToDefault = false;
 
@@ -846,6 +849,9 @@ public sealed class TerminalBridge : ITerminalConnection
     /// <summary>The output that arrives before a wanted log is open; at most <see cref="LogPendingCap"/> characters.</summary>
     private StringBuilder? _logPending;
 
+    /// <summary>A cursor reset that came while a sequence was open; sent once it is closed.</summary>
+    private bool _cursorPending;
+
     private const int LogPendingCap = 256 * 1024;
 
     /// <summary>
@@ -945,9 +951,15 @@ public sealed class TerminalBridge : ITerminalConnection
                 }
             }
 
-            if (Modes.CursorToDefault && SettingsCursor is { } cursor)
+            // Only between sequences: a read that ends inside one waits for
+            // the read that ends it (review F104).
+            if ((Modes.CursorToDefault || _cursorPending) && SettingsCursor is { } cursor)
             {
-                ShowCore(cursor);
+                _cursorPending = !Modes.InGround;
+                if (!_cursorPending)
+                {
+                    ShowCore(cursor);
+                }
             }
 
             rang = Modes.Rang;

@@ -52,17 +52,43 @@ public static class PuttyImport
         return new ImportResult(candidates, candidates.Count == 0 ? ["no PuTTY sessions found"] : []);
     }
 
-    /// <summary>PuTTY writes session names with <c>%XX</c> escapes (a space is <c>%20</c>).</summary>
+    /// <summary>
+    /// PuTTY writes session names with <c>%XX</c> escapes (a space is <c>%20</c>)
+    /// of the name's bytes in Windows' ANSI code page: UTF-8 when they are
+    /// that, else the code page, never <c>%FC</c> left as text (review F090).
+    /// </summary>
     public static string DecodeName(string keyName)
     {
         ArgumentNullException.ThrowIfNull(keyName);
+        var bytes = new List<byte>(keyName.Length);
+        for (int i = 0; i < keyName.Length; i++)
+        {
+            if (keyName[i] == '%' && i + 2 < keyName.Length &&
+                byte.TryParse(keyName.AsSpan(i + 1, 2), System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out byte escaped))
+            {
+                bytes.Add(escaped);
+                i += 2;
+            }
+            else if (keyName[i] < 0x80)
+            {
+                bytes.Add((byte)keyName[i]);
+            }
+            else
+            {
+                return keyName; // not PuTTY's escaped ASCII: as it is
+            }
+        }
+
+        byte[] raw = [.. bytes];
         try
         {
-            return Uri.UnescapeDataString(keyName);
+            return new System.Text.UTF8Encoding(false, throwOnInvalidBytes: true).GetString(raw);
         }
-        catch (UriFormatException)
+        catch (System.Text.DecoderFallbackException)
         {
-            return keyName;
+            System.Text.Encoding ansi = System.Text.CodePagesEncodingProvider.Instance.GetEncoding(
+                System.Globalization.CultureInfo.CurrentCulture.TextInfo.ANSICodePage) ?? System.Text.Encoding.Latin1;
+            return ansi.GetString(raw);
         }
     }
 
@@ -96,7 +122,8 @@ public static class PuttyImport
             Auth = keyFile.Length > 0 ? SavedSessionAuth.Key : SavedSessionAuth.Password,
             KeyPath = keyFile,
             Terminal = Terminal(Text(values, "TerminalType", "xterm"), notes),
-            KeepAlive = Number(values, "PingIntervalSecs", 0) is > 0 and var seconds ? Math.Min(seconds, AppSettings.MaxKeepAlive) : null,
+            // PuTTY keeps whole minutes in PingInterval, the rest in PingIntervalSecs (review F088).
+            KeepAlive = (Number(values, "PingInterval", 0) * 60) + Number(values, "PingIntervalSecs", 0) is > 0 and var seconds ? Math.Min(seconds, AppSettings.MaxKeepAlive) : null,
             Compression = Number(values, "Compression", 0) != 0 ? true : null,
             ForwardAgent = Number(values, "AgentFwd", 0) != 0,
             Environment = Environment(Text(values, "Environment"), notes),

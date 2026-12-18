@@ -108,6 +108,8 @@ public sealed class SavedLayouts
             throw new ArgumentException(error);
         }
 
+        // Read and write as one step against another window's (review F078).
+        using IDisposable held = SafeFile.Lock(_path);
         List<SavedLayout> layouts = ReadOrNull(forWrite: true) ?? KeepBadFileAside();
         string name = layout.Name.Trim();
         int existing = layouts.FindIndex(saved => Same(saved.Name, name));
@@ -141,6 +143,7 @@ public sealed class SavedLayouts
             throw new ArgumentException(error);
         }
 
+        using IDisposable held = SafeFile.Lock(_path);
         List<SavedLayout> layouts = ReadOrNull(forWrite: true) ?? KeepBadFileAside();
         int existing = layouts.FindIndex(saved => Same(saved.Name, from));
         if (existing < 0)
@@ -162,6 +165,7 @@ public sealed class SavedLayouts
     public void Delete(string name)
     {
         ArgumentNullException.ThrowIfNull(name);
+        using IDisposable held = SafeFile.Lock(_path);
         List<SavedLayout> layouts = ReadOrNull(forWrite: true) ?? [];
         int count = layouts.RemoveAll(saved => Same(saved.Name, name));
         if (count > 0)
@@ -232,6 +236,7 @@ public sealed class SavedLayouts
     public LayoutImportPlan Import(IReadOnlyList<SavedLayout> incoming)
     {
         ArgumentNullException.ThrowIfNull(incoming);
+        using IDisposable held = SafeFile.Lock(_path);
         List<SavedLayout>? existing = ReadOrNull(forWrite: true);
         bool unreadable = existing is null;
         LayoutImportPlan plan = Plan(incoming, existing ?? [], out List<SavedLayout> merged);
@@ -369,7 +374,15 @@ public sealed class SavedLayouts
     /// </summary>
     private void Write(List<SavedLayout> layouts)
     {
-        SafeFile.WriteAllText(_path, ToText(layouts));
+        string text = ToText(layouts);
+
+        // Its own limit, for every save, not only an import (review F078).
+        if (Encoding.UTF8.GetByteCount(text) > MaxBytes)
+        {
+            throw new InvalidOperationException("the layouts would be larger than layouts.json can be");
+        }
+
+        SafeFile.WriteAllText(_path, text);
     }
 
     private sealed class LayoutFile

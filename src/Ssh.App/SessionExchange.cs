@@ -358,7 +358,10 @@ public static class SessionExchange
         JsonObject root;
         try
         {
-            root = JsonNode.Parse(inner) as JsonObject ?? throw new InvalidDataException(mismatch);
+            // A repeated name is refused here, not by the first read of it,
+            // which threw outside every catch (review F067).
+            root = JsonNode.Parse(inner, documentOptions: new JsonDocumentOptions { AllowDuplicateProperties = false }) as JsonObject
+                ?? throw new InvalidDataException(mismatch);
         }
         catch (Exception ex) when (ex is JsonException or ArgumentException)
         {
@@ -639,6 +642,14 @@ public static class SessionExchange
     public static void WriteFile(string path, string text)
     {
         ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(text);
+
+        // ReadFile's own limit: never a file Import then refuses (review F069).
+        if (Encoding.UTF8.GetByteCount(text) > MaxFileBytes)
+        {
+            throw new InvalidDataException("the export would be larger than an export file can be · leave some parts out");
+        }
+
         SafeFile.WriteAllText(path, text);
     }
 
