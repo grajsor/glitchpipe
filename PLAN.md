@@ -1637,7 +1637,7 @@ HelpText, where a test's timeout names it.
   gesture is the app's own (preview mouse events and mouse capture, as the tab
   strip's), not OLE drag and drop.
 - **The keyboard:** Up/Down move through rows and headers, Left/Right collapse
-  and expand a folder, F2 renames a folder, Tab reaches the footer's buttons.
+  and expand a folder, F2 renames a folder, Shift+Tab from the filter reaches the actions.
 - **Questions** are asked in the drawer's message line, never in the header bar
   (a click there would close the drawer). **Errors:** a `sessions.json` that
   cannot be read shows its one `Bad` sentence in the drawer and turns off
@@ -1645,9 +1645,13 @@ HelpText, where a test's timeout names it.
 - **New Session** opens the dialog with no session but the selected folder
   (no tab), closes the drawer and focuses the host field.
 
-- **The footer:** `New Session` on the left, `New Folder` beside it; on the
-  right `Import…`, `Export…` (off when there are no sessions) and `⚙` for the
-  settings. Each closes the drawer and opens its own popup.
+- **The actions:** one row under the launch card, nothing at the bottom:
+  `Quick Connect` (the connection form with nothing filled in, as the jump
+  list's), `+ New Session` (the form in the selected folder) and `⋯`, whose
+  menu (also a right-click on it) holds `New Folder`, `Import…`, `Export…`
+  (off when there are no sessions), a line and `Settings`. Each closes the
+  drawer and opens its own popup. The empty filter says `filter, or user@host
+  to connect`.
 - **An unreadable store:** `Import…` and `Export…` stay reachable, and each
   sheet opens with `saved sessions could not be read · fix sessions.json
   first` and its action off. Nothing is written and no session is offered.

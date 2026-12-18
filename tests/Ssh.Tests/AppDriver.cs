@@ -4281,11 +4281,25 @@ internal sealed class AppDriver : IAsyncDisposable
             .Select(element => element.Current.Name)
             .Where(name => name.Length > 0));
 
-    /// <summary>The drawer's ⚙: the settings card.</summary>
+    /// <summary>The drawer's ⋯ menu, then one of its items (New Folder, Import…, Export…, Settings).</summary>
+    public async Task DrawerMoreAsync(string item)
+    {
+        await OpenDrawerMoreAsync();
+        Invoke(item);
+    }
+
+    /// <summary>The drawer's ⋯ menu, open, its Settings item showing.</summary>
+    public async Task OpenDrawerMoreAsync()
+    {
+        Invoke("DrawerMore");
+        await WaitAsync(() => IsShown("DrawerSettings"), TimeSpan.FromSeconds(5), "the drawer's ⋯ menu");
+    }
+
+    /// <summary>The drawer's ⋯ → Settings: the settings card.</summary>
     public async Task OpenSettingsAsync()
     {
         await ShowDrawerAsync();
-        Invoke("DrawerSettings");
+        await DrawerMoreAsync("DrawerSettings");
         try
         {
             await WaitAsync(() => IsShown("SettingsCard"), TimeSpan.FromSeconds(10), "the settings card");
@@ -4300,7 +4314,7 @@ internal sealed class AppDriver : IAsyncDisposable
     public async Task OpenImportAsync()
     {
         await ShowDrawerAsync();
-        Invoke("DrawerImport");
+        await DrawerMoreAsync("DrawerImport");
         await WaitAsync(() => IsShown("ImportSheet"), TimeSpan.FromSeconds(10), "the import sheet");
     }
 
@@ -4308,7 +4322,7 @@ internal sealed class AppDriver : IAsyncDisposable
     public async Task OpenExportAsync()
     {
         await ShowDrawerAsync();
-        Invoke("DrawerExport");
+        await DrawerMoreAsync("DrawerExport");
         await WaitAsync(() => IsShown("ExportSheet"), TimeSpan.FromSeconds(10), "the export sheet");
     }
     /// <summary>The rename field inside a folder row, while that row is renamed.</summary>
