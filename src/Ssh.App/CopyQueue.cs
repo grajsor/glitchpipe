@@ -418,7 +418,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
             bool allFiles = batch.Items.All(item => item.Entry.Kind == FileKind.File);
             if (allFiles)
             {
-                batch.SetCount(batch.Items.Count, batch.Items.Sum(item => item.Entry.Size));
+                batch.SetCount(batch.Items.Count, FileEntry.TotalSize(batch.Items.Select(item => item.Entry)));
             }
             else if (batch.Items.Any(item => item.Work != FileWork.Delete))
             {

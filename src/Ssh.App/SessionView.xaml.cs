@@ -271,6 +271,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>The original's reconnect rule, handed to a Duplicate (T-1).</summary>
     internal TypedSecretKind TypedSecret => _typedSecret;
     private SshConnectException? _retryFailure;
+
+    /// <summary>The form and its linked session as Edit Session… opened them; Cancel puts them back (review F007).</summary>
+    private (SavedSession Form, SavedSession? Linked)? _formSnapshot;
     private string? _saveOfferTarget;
     private ProtectedSecret? _saveOfferPassword;
     private string _passwordStateTarget = string.Empty;
@@ -1998,6 +2001,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             parent.Children.Remove(ConnectScreen);
         }
 
+        // A tab that has connected reconnects from the form's fields: Cancel must
+        // leave them as they were, not as half typed.
+        _formSnapshot = HasConnected && TryReadForm(FormName.Text.Trim(), out SavedSession before, out _)
+            ? (before, _linkedSession)
+            : null;
         ConnectScreen.Visibility = Visibility.Visible;
         FormTitle.Visibility = Visibility.Collapsed;
         var dialog = new ModalDialog(owner, ConnectScreen, FormTitle.Text, "ConnectDialog");
@@ -2018,6 +2026,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     {
         ModalDialog? dialog = _dialog;
         _dialog = null;
+        _formSnapshot = null;
         if (dialog is not null)
         {
             if (_editorCard is { } card)
@@ -2045,7 +2054,18 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             _connectCancel?.Cancel();
         }
 
+        (SavedSession Form, SavedSession? Linked)? snapshot = _formSnapshot;
         HideForm();
+        if (snapshot is { } before)
+        {
+            ApplySavedSession(before.Form);
+            SetLinkedSession(before.Linked);
+        }
+
+        // Nothing typed before Cancel is sent later, and no passphrase question stays open.
+        _passphraseMode = false;
+        PasswordField.Clear();
+        ProxyPasswordField.Clear();
         if (!IsConnected && HasConnected && _terminal is not null)
         {
             ShowStatusLinks(true);
@@ -2594,6 +2614,20 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         string user = SavedSession.EffectiveUserOf(UserField.Text, UserModeCombo.SelectedIndex == 1);
         target = SavedSession.TargetOf(user, host, port);
+
+        // Every caller parses the target later, outside a catch: a URL or a
+        // name with a space or slash is refused here, not by ending the app.
+        try
+        {
+            _ = Session.ParseTarget("user" + target[target.LastIndexOf('@')..]);
+        }
+        catch (SshConnectException)
+        {
+            target = string.Empty;
+            error = "host is not a valid name or address";
+            return false;
+        }
+
         error = string.Empty;
         return true;
     }
@@ -7863,6 +7897,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _retryTimer.Tick += async (_, _) =>
         {
             _retryTimer?.Stop();
+            if (IsFormShown)
+            {
+                // Never a try with a half-edited form: the next tick looks again.
+                ScheduleRetry();
+                return;
+            }
+
             await RetryAsync();
         };
         _retryTimer.Start();
@@ -7884,11 +7925,27 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         _retryAttempt++;
         _retryFailure = null;
+        _connectCancel?.Dispose();
+        _connectCancel = null; // an earlier attempt's cancel is not this one's
         SetStatus($"reconnecting · attempt {_retryAttempt}", WarnBrush);
         if (await ConnectAsync(retrying: true))
         {
             _bridge.Show($"[reconnected after {_retryAttempt} {(_retryAttempt == 1 ? "attempt" : "attempts")}]\r\n");
             StopReconnect();
+            return;
+        }
+
+        if (_disposed)
+        {
+            return;
+        }
+
+        // Cancel or Escape while it connects ends the reconnect (PLAN.md 2.3, 3.7);
+        // r or Reconnect starts it again (review F009).
+        if (_retryFailure is { Cancelled: true } || _connectCancel?.IsCancellationRequested == true)
+        {
+            _bridge.Show("[reconnect cancelled · press r to retry]\r\n");
+            ShowEnded("connect cancelled", "failed", BadBrush);
             return;
         }
 

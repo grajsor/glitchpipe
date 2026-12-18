@@ -315,8 +315,7 @@ public sealed class FileCommands(IFileDesk desk)
         FileWord? word = null;
         foreach (FileWord candidate in words)
         {
-            int end = candidate.Start + (candidate.Quoted ? candidate.Text.Length + 2 : candidate.Text.Length);
-            if (candidate.Start <= cursor && cursor <= end)
+            if (candidate.Start <= cursor && cursor <= candidate.End)
             {
                 word = candidate;
                 break;
@@ -326,6 +325,12 @@ public sealed class FileCommands(IFileDesk desk)
             {
                 break;
             }
+        }
+
+        // Only a word quoted from its first character, or not at all, is completed.
+        if (word is not null && line.AsSpan(word.Start + 1, cursor - word.Start - 1).IndexOfAny('"', '\'') >= 0)
+        {
+            return null;
         }
 
         int index = word is null ? words.Count : words.IndexOf(word);

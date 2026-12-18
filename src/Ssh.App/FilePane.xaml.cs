@@ -110,6 +110,17 @@ public partial class FilePane : UserControl
         PathField.Text = Folder;
     }
 
+    /// <summary>
+    /// A new connection to the same server: the folder, rows and prompt stay
+    /// until <see cref="GoAsync"/> replaces them, so nothing acts in a folder
+    /// the pane does not show (review F004).
+    /// </summary>
+    public void Reattach(IFileSide side)
+    {
+        Side = side;
+        SideLabel.Text = side is RemoteFiles remote ? remote.Name : "server";
+    }
+
     public async Task<string?> GoAsync(string folder, bool quiet = false)
     {
         if (_stopped)

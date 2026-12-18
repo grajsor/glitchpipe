@@ -118,16 +118,28 @@ public static class EditorLauncher
     }
 
     /// <summary>
+    /// Scripts for an interpreter: Windows does not list them as dangerous, but
+    /// Git for Windows, python.org or a JRE make "open" run them (review F006).
+    /// </summary>
+    private static readonly string[] InterpreterScripts =
+    [
+        ".sh", ".bash", ".zsh", ".ksh", ".csh", ".py", ".pyw", ".pyz", ".pyzw", ".pl", ".pm", ".rb", ".rbw",
+        ".php", ".jar", ".jnlp", ".ps1", ".psm1", ".psd1", ".tcl", ".lua", ".awk", ".r", ".ahk", ".au3", ".scpt",
+    ];
+
+    /// <summary>
     /// Whether opening a file of this type runs it: a type in <c>PATHEXT</c>,
-    /// or one Windows itself lists as dangerous to open (programs, scripts,
-    /// shortcuts, installers).
+    /// one Windows itself lists as dangerous to open (programs, scripts,
+    /// shortcuts, installers), or a script for an interpreter.
     /// </summary>
     public static bool Runs(string extension)
     {
         ArgumentNullException.ThrowIfNull(extension);
         string[] pathExt = (Environment.GetEnvironmentVariable("PATHEXT") ?? string.Empty)
             .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        return pathExt.Contains(extension, StringComparer.OrdinalIgnoreCase) || AssocIsDangerous(extension);
+        return pathExt.Contains(extension, StringComparer.OrdinalIgnoreCase) ||
+            InterpreterScripts.Contains(extension, StringComparer.OrdinalIgnoreCase) ||
+            AssocIsDangerous(extension);
     }
 
     private static bool HasEditVerb(string path)
