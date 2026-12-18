@@ -238,7 +238,10 @@ public sealed class LogText
                 }
                 else if (c != '\u001b')
                 {
-                    _state = State.String;
+                    // ESC ends the string as the terminal ends it; the next
+                    // character starts an escape, as after an OSC (review F047).
+                    _state = State.Escape;
+                    Step(c, output);
                 }
 
                 break;

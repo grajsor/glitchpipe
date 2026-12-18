@@ -173,7 +173,24 @@ public static class UpdateCheck
     /// Checks the latest release, downloads a newer signed one into the
     /// settings folder's <c>updates\</c> and verifies it (PLAN.md Updates).
     /// </summary>
+    /// <summary>A check and its download end by then: a body read that stalls has no other limit (review F037).</summary>
+    private static readonly TimeSpan OverallLimit = TimeSpan.FromMinutes(30);
+
     public static async Task<UpdateResult> RunAsync(bool manual = false, CancellationToken cancellationToken = default)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        limit.CancelAfter(OverallLimit);
+        try
+        {
+            return await RunCoreAsync(manual, limit.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return new UpdateResult.Failed("could not check for updates: it took too long");
+        }
+    }
+
+    private static async Task<UpdateResult> RunCoreAsync(bool manual, CancellationToken cancellationToken)
     {
         if (!manual && !AppSettings.Current.CheckForUpdates)
         {

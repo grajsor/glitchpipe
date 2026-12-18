@@ -42,6 +42,7 @@ public partial class ExportSheet : UserControl
         // cannot leave it unable to export (T67-4).
         _busy = false;
         _exportGeneration++;
+        ExportPartsRow.IsEnabled = true; // an earlier unreadable sessions.json or Escape left it off (review F045)
         ExportSessionsButton.IsEnabled = true;
         ExportCancelButton.IsEnabled = true;
         SavedSessionLoadResult loaded = SavedSessionStore.Shared.Read();

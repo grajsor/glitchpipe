@@ -488,6 +488,15 @@ public sealed class FileCommands(IFileDesk desk)
             }
             else
             {
+                // `..`, `C:\`, `~` and a share are never in a parent's listing:
+                // a plain word that is a folder is listed as itself, a junction's
+                // content too (review F053).
+                if (!FileWords.HasWildcard(word) && await HereFolderOfAsync(word.Text).ConfigureAwait(false) is { } folder)
+                {
+                    await ListHereFolderAsync(folder, longFormat, all, columns).ConfigureAwait(false);
+                    continue;
+                }
+
                 var items = await ExpandLocalAsync(word, stop).ConfigureAwait(false);
                 if (items.Count == 0)
                 {
@@ -1091,6 +1100,7 @@ public sealed class FileCommands(IFileDesk desk)
 
             foreach (RemoteItem item in items)
             {
+                stop.ThrowIfCancellationRequested(); // Ctrl+C stops at once (review F050)
                 try
                 {
                     string target = await desk.Server.ResolveAsync(item.Path, string.Empty).ConfigureAwait(false);
@@ -1462,6 +1472,20 @@ public sealed class FileCommands(IFileDesk desk)
     {
         int slash = server ? typed.LastIndexOf('/') : typed.LastIndexOfAny('/', '\\');
         return slash < 0 ? typed : typed[(slash + 1)..];
+    }
+
+    /// <summary>The word as this PC's folder, or null when it is not one.</summary>
+    private async Task<string?> HereFolderOfAsync(string typed)
+    {
+        try
+        {
+            string resolved = await desk.Here.ResolveAsync(typed, HereFolder).ConfigureAwait(false);
+            return Directory.Exists(resolved) ? resolved : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return null;
+        }
     }
 
     private static string JoinRemote(string folder, string name) => folder == "/" ? "/" + name : folder + "/" + name;

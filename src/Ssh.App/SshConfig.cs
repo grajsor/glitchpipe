@@ -115,14 +115,42 @@ public static class SshConfig
         return parsed with { Hosts = hosts };
     }
 
+    /// <summary>Marks around an included file's lines; no config line holds a NUL.</summary>
+    private const string IncludeStart = "\0include-start";
+    private const string IncludeEnd = "\0include-end";
+
     private static SshConfigResult ParseLines(IReadOnlyList<string> lines, string home)
     {
         var blocks = new List<Block>();
         Block? current = null;
         bool matchBlocks = false;
         bool inMatch = false;
+        var including = new Stack<(Block? Current, bool InMatch)>();
         foreach (string raw in lines)
         {
+            if (raw == IncludeStart)
+            {
+                including.Push((current, inMatch));
+                continue;
+            }
+
+            if (raw == IncludeEnd)
+            {
+                if (including.TryPop(out (Block? Current, bool InMatch) outer))
+                {
+                    // The including block goes on, after the included ones:
+                    // ssh takes a value from the first line that sets it.
+                    inMatch = outer.InMatch;
+                    current = outer.Current is null ? null : new Block(outer.Current.Patterns);
+                    if (current is not null)
+                    {
+                        blocks.Add(current);
+                    }
+                }
+
+                continue;
+            }
+
             string? withoutComment = StripComment(raw);
             if (withoutComment is null)
             {
@@ -761,7 +789,12 @@ public static class SshConfig
             {
                 foreach (string include in IncludedFiles(value, baseDirectory, home, notes))
                 {
+                    // The included file starts in this file's block and, as in
+                    // ssh, leaves it as it was: its last Host or Match does not
+                    // take the lines after the Include (review F035).
+                    result.Add(IncludeStart);
                     result.AddRange(ExpandIncludes(include, baseDirectory, home, depth + 1, notes, budget, stack));
+                    result.Add(IncludeEnd);
                 }
 
                 continue;

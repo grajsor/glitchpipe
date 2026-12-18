@@ -20,7 +20,13 @@ public sealed class FileViewer : FrameworkElement, IDisposable
 
     private IViewSource? _source;
     private long _length;
-    private readonly byte[] _buffer = new byte[Piece];
+    private byte[] _buffer = new byte[Piece];
+
+    /// <summary>Reads land here and swap in only whole: a failed read keeps what is shown (review F052).</summary>
+    private byte[] _spare = new byte[Piece];
+
+    /// <summary>The last read failed: its reason stays on the line until a read succeeds.</summary>
+    private bool _failed;
     private int _count;
     private long _start;
     private long _top;
@@ -320,7 +326,11 @@ public sealed class FileViewer : FrameworkElement, IDisposable
             int headRead = 0;
             if (head > 0)
             {
-                headRead = await ReadAsync(0, head).ConfigureAwait(true);
+                (headRead, bool headFailed) = await ReadAsync(0, head).ConfigureAwait(true);
+                if (headFailed)
+                {
+                    headRead = 0;
+                }
             }
 
             // A newer file may be open by now: its count is not this read's (F6-8).
@@ -329,6 +339,7 @@ public sealed class FileViewer : FrameworkElement, IDisposable
                 return;
             }
 
+            (_buffer, _spare) = (_spare, _buffer);
             _count = headRead;
 
             _encoding = ViewerText.Detect(_buffer.AsSpan(0, Math.Min(_count, ViewerText.LookBack)), source.Name);
@@ -385,6 +396,7 @@ public sealed class FileViewer : FrameworkElement, IDisposable
 
         _length = 0;
         _count = 0;
+        _failed = false;
         _start = 0;
         _top = 0;
         _left = 0;
@@ -858,7 +870,11 @@ public sealed class FileViewer : FrameworkElement, IDisposable
             return;
         }
 
-        int skip = ViewerText.PartialLineLength(_buffer.AsSpan(0, _count), _start, _encoding);
+        // The line the window starts inside ends before the wanted row, or the
+        // rows start where the window does: a line longer than the window is
+        // shown from there, never skipped to its end (review F051).
+        int before = (int)Math.Clamp(_top - _start, 0, _count);
+        int skip = ViewerText.PartialLineLength(_buffer.AsSpan(0, before), _start, _encoding);
         long first = _start + skip;
 
         int wrap = _wrap ? Columns() : 0;
@@ -896,7 +912,10 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         _status = _source is null
             ? string.Empty
             : ViewerText.Status(_source.Name, _length, ShownEnd(), _encoding, _wrap);
-        StatusChanged?.Invoke();
+        if (!_failed)
+        {
+            StatusChanged?.Invoke();
+        }
     }
 
     private long ShownEnd()
@@ -952,25 +971,29 @@ public sealed class FileViewer : FrameworkElement, IDisposable
 
         (long start, int count) = ViewerText.Window(Math.Max(0, top), _length);
         long windowStart = Math.Clamp(start, 0, Math.Max(0, _length));
-        int read = await ReadAsync(windowStart, Math.Min(count, (int)Math.Min(Piece, Math.Max(0, _length - windowStart)))).ConfigureAwait(true);
-        if (generation != _generation)
+        (int read, bool failed) = await ReadAsync(windowStart, Math.Min(count, (int)Math.Min(Piece, Math.Max(0, _length - windowStart)))).ConfigureAwait(true);
+        if (generation != _generation || failed)
         {
             // A newer file is loading: this read belongs to the one that was
-            // closed and must not overwrite its window (G-2/T67-9).
+            // closed and must not overwrite its window (G-2/T67-9). A failed
+            // read keeps what was read, and the line keeps its reason (PLAN.md 7.1).
             return;
         }
 
+        (_buffer, _spare) = (_spare, _buffer);
+        _failed = false;
         _start = windowStart;
         _count = read;
     }
 
-    private async Task<int> ReadAsync(long offset, int wanted)
+    /// <summary>Reads into <see cref="_spare"/>; the caller swaps it in when the read was whole and still wanted.</summary>
+    private async Task<(int Read, bool Failed)> ReadAsync(long offset, int wanted)
     {
         IViewSource? source = _source;
         CancellationTokenSource? stop = _stop;
         if (source is null || stop is null || wanted <= 0)
         {
-            return 0;
+            return (0, false);
         }
 
         int total = 0;
@@ -980,7 +1003,7 @@ public sealed class FileViewer : FrameworkElement, IDisposable
             {
                 int read = await source.ReadAsync(
                     offset + total,
-                    _buffer.AsMemory(total, wanted - total),
+                    _spare.AsMemory(total, wanted - total),
                     stop.Token).ConfigureAwait(true);
                 if (read <= 0)
                 {
@@ -994,16 +1017,18 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         {
             // Esc closed the viewer, or the tab did: a cancelled read is not a
             // failed one (vetting G-2).
-            return total;
+            return (total, false);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ObjectDisposedException or Renci.SshNet.Common.SshException or InvalidOperationException)
         {
             // A dropped connection ends a server read with SSH.NET's own
             // exception; what is on screen stays and the line says why.
+            _failed = true;
             Failed?.Invoke($"{source.Name}: {ex.Message}");
+            return (total, true);
         }
 
-        return total;
+        return (total, false);
     }
 
     private (double CellWidth, double CellHeight, Typeface Typeface, double Dpi, double Size) Metrics()

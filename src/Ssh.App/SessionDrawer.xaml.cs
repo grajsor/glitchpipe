@@ -256,7 +256,7 @@ public partial class SessionDrawer : UserControl
     /// <summary>The file or a folder's colour changed: open tabs take it (PLAN.md 4.1).</summary>
     public event Action? SessionsChanged;
 
-    private void ShowRows(bool selectFirst)
+    private void ShowRows(bool selectFirst, bool folding = false)
     {
         _renamingFolder = string.Empty;
         _renameField = null;
@@ -300,7 +300,9 @@ public partial class SessionDrawer : UserControl
                     : $"no session matches “{filter.Trim()}”";
         }
 
-        if (_error is null)
+        // Folding a folder is no reason to end an Undo offer (PLAN.md 4.2, review F036);
+        // every other change to the rows still ends it.
+        if (_error is null && !(folding && _undoOffered && typed?.Error is null))
         {
             // A refused target (a password, a malformed host) says why while it is typed.
             SetMessage(typed?.Error is { } error ? DrawerRefusal(error) : string.Empty, typed?.Error is null ? "Dim" : "Bad");
@@ -1280,7 +1282,7 @@ public partial class SessionDrawer : UserControl
             _ = _collapsed.Remove(folder);
         }
 
-        ShowRows(selectFirst: false);
+        ShowRows(selectFirst: false, folding: true);
     }
 
     // -------------------------------------------------------------- actions
