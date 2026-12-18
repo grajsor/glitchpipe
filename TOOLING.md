@@ -8,6 +8,11 @@ behaviour lives in [PLAN.md](PLAN.md), every behaviour's test in
 (the design system) and [SCREENS.md](SCREENS.md) (the app's screens),
 and [README.md](README.md) is for people using the app.
 
+**Finished documents are removed** once their work is on `master`: plans,
+designs and review notes. `git show 72e91495:<path>` still reads the ones removed
+2026-12-18. A comment that says `vetting G-7` means finding G-7 in
+`docs/vetting/G.md` there.
+
 ## Machines
 
 - **The workstation** ("the WSL machine" or "the WSL box" in older notes and
