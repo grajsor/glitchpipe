@@ -2251,7 +2251,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         if (auth.Kind is AuthKind.Key or AuthKind.Agent)
         {
             AddKeyboardInteractive(new SecondFactorKeyboardInteractiveAuthenticationMethod(
-                user, () => keyMethod?.KeyAccepted == true));
+                user, FirstStepAccepted));
         }
 
         if (auth.Kind == AuthKind.Key && auth.AskPassword is not null)
@@ -2367,6 +2367,10 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
 
         return (client, connectionInfo, keyFiles, passphraseUsed, accepted);
 
+        // The password counts in a key login too: its fallback may be what the
+        // server accepted.
+        bool FirstStepAccepted() => keyMethod?.KeyAccepted == true || passwordMethod?.Accepted == true;
+
         void AddKeyboardInteractive(KeyboardInteractiveAuthenticationMethod keyboard)
         {
             // The first hidden prompt gets the password below; the policy only
@@ -2398,7 +2402,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                     string? answer;
                     try
                     {
-                        if (passwordMethod?.Accepted == true || keyMethod?.KeyAccepted == true)
+                        if (FirstStepAccepted())
                         {
                             // The server accepted the first step: every prompt
                             // of the second is the terminal's, never a stored
@@ -2463,6 +2467,13 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
 
         string? AnswerPassword(int attempt)
         {
+            if (refusedPrompt || promptTimedOut)
+            {
+                // The user cancelled the second step, or never answered it: a
+                // server that still lists "password" does not get to ask more.
+                return null;
+            }
+
             // Asked at all: a signed key did not complete the login (review F012).
             AuthenticatedKeyBlob = null;
             passwordMethodRan = true;
@@ -3232,22 +3243,22 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     }
 
     /// <summary>
-    /// Keyboard-interactive after a key login: only a key the server accepted
-    /// (partial success) may ask its prompts. A refused key asks nothing.
+    /// Keyboard-interactive in a key login: it asks only after the server
+    /// accepted the key or the password fallback. A refused key asks nothing.
     /// </summary>
     private sealed class SecondFactorKeyboardInteractiveAuthenticationMethod : KeyboardInteractiveAuthenticationMethod
     {
-        private readonly Func<bool> _keyAccepted;
+        private readonly Func<bool> _firstStepAccepted;
 
-        public SecondFactorKeyboardInteractiveAuthenticationMethod(string username, Func<bool> keyAccepted)
+        public SecondFactorKeyboardInteractiveAuthenticationMethod(string username, Func<bool> firstStepAccepted)
             : base(username)
         {
-            _keyAccepted = keyAccepted;
+            _firstStepAccepted = firstStepAccepted;
         }
 
         public override AuthenticationResult Authenticate(Renci.SshNet.Session session)
         {
-            if (!_keyAccepted())
+            if (!_firstStepAccepted())
             {
                 return AuthenticationResult.Failure;
             }
