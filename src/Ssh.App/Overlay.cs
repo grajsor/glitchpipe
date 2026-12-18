@@ -68,7 +68,6 @@ public sealed class Overlay
         {
             _sheetWindow = new Window
             {
-                Owner = window,
                 WindowStyle = WindowStyle.None,
                 AllowsTransparency = true,
                 Background = Brushes.Transparent,
@@ -194,7 +193,7 @@ public sealed class Overlay
         Place();
         if (_sheetWindow is { } sheet)
         {
-            sheet.Show();
+            ShowSheet(sheet);
             Place();
         }
         else
@@ -394,8 +393,28 @@ public sealed class Overlay
         Reposition();
     }
 
+    /// <summary>
+    /// Owned by the window once that has been shown: WPF refuses an owner that
+    /// never was (nightly 786), so the owner is set as the sheet shows.
+    /// </summary>
+    private void ShowSheet(Window sheet)
+    {
+        if (sheet.Owner is null && new WindowInteropHelper(_window).Handle != IntPtr.Zero)
+        {
+            sheet.Owner = _window;
+        }
+
+        sheet.Show();
+    }
+
     private Point AreaTopLeft()
     {
+        // An area not on screen (its window never shown) has no screen point.
+        if (PresentationSource.FromVisual(_area) is null)
+        {
+            return default;
+        }
+
         Point physical = _area.PointToScreen(new Point(0, 0));
         return PresentationSource.FromVisual(_window)?.CompositionTarget is { } target
             ? target.TransformFromDevice.Transform(physical)
@@ -792,7 +811,7 @@ public sealed class Overlay
                 Place();
                 if (_sheetWindow is { } sheet)
                 {
-                    sheet.Show();
+                    ShowSheet(sheet);
                     Place();
                 }
                 else
