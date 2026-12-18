@@ -9,8 +9,8 @@ behaviour lives in [PLAN.md](PLAN.md), every behaviour's test in
 and [README.md](README.md) is for people using the app.
 
 **Finished documents are removed** once their work is on `master`: plans,
-designs and review notes. `git show 72e91495:<path>` still reads the ones removed
-2026-12-18. A comment that says `vetting G-7` means finding G-7 in
+designs and review notes. `git show 72e91495:<path>` still reads the ones
+removed on 2026-12-18. A comment that says `vetting G-7` means finding G-7 in
 `docs/vetting/G.md` there.
 
 ## Machines
@@ -18,23 +18,22 @@ designs and review notes. `git show 72e91495:<path>` still reads the ones remove
 - **The workstation** ("the WSL machine" or "the WSL box" in older notes and
   plans) is where the user works and where plans are written and vetted. It
   has WSL and the fixture too, for quick live checks, and LAN access to the
-  Windows 11 VM and the Raspberry Pi below; UI acceptance runs take its focus,
-  so rounds no longer run there (2026-12-17: they moved to the build laptop).
+  Windows 11 VM and the Raspberry Pi below. UI acceptance runs take its focus,
+  so rounds do not run there (they run on the build laptop).
   **While the user is away its desktop is a remote (terminal-server) session
-  that is usually locked, and the user cannot unlock it from there.** Posted mouse input does
-  not reach a locked desktop, so a plan written for this machine never
-  depends on posted mouse gestures (drags, posted clicks, the wheel) or
-  anything else that needs an unlocked desktop. Give such behaviour a
-  menu, keyboard or UI Automation path the tests can drive, and put the
-  gesture itself in ACCEPTANCE.md's "By hand" list (found 2026-11-27, when
-  the session-drawer run retried its two drag tests over and over).
+  that is usually locked, and the user cannot unlock it from there.** Posted
+  mouse input does not reach a locked desktop, so a plan written for this
+  machine never depends on posted mouse gestures (drags, posted clicks, the
+  wheel) or anything else that needs an unlocked desktop. Give such behaviour
+  a menu, keyboard or UI Automation path the tests can drive, and put the
+  gesture itself in ACCEPTANCE.md's "By hand" list (a run once retried its two
+  drag tests over and over).
   The gate also needs the session to accept **window activation**. If every
   `HasKeyboardFocus` assertion and focus wait fails, `GetForegroundWindow`
   returns 0, and a freshly started app cannot activate either, the remote
   client has stopped delivering input: reconnect the RDP session (the
   unit/live suites still pass; `AttachThreadInput` plus
-  `SetForegroundWindow` did not restore it). Seen on 2026-11-27 after a long
-  run of gates.
+  `SetForegroundWindow` did not restore it).
 - **The fixture container** at `FIXTURE_HOST` is an unprivileged Ubuntu 26.04
   LXC dedicated to the tests. Its root key is `.fixture-host/id_ed25519`
   (gitignored), with `.fixture-host/known_hosts`; each machine makes its own
@@ -49,62 +48,60 @@ designs and review notes. `git show 72e91495:<path>` still reads the ones remove
   The container is also the CI's SSH gateway: the Forgejo runner runs there
   as the unprivileged user `runner` and only drives the build machine (see
   [CI](#ci)); it never touches `/srv/shh`.
-- **The build laptop** (since 2026-12-15; `BUILD_VM_HOST`, `BUILD_VM_USER`
-  and `BUILD_VM_HOME` in infra.env, the `DEVBOX_WIN_*` machine; 24 threads,
-  64 GB) is the CI's build machine in place of the VM below, and since
-  2026-12-17 it also carries out the rounds' plans: it implements and runs the
-  tests a plan names against its own WSL fixture, and writes its results to a
-  `*-RESULT.md` scratch file in the repository root, replaced every round.
-  A round and a CI run on it at the same time get in each other's way, so
-  nothing is queued there while a round runs. It has the same
-  three Interactive tasks, the real-input marker and the `SSH_WINRDP_*` user
-  variables, under its own user and home folder; the runner on the CI box
-  reaches it over the LAN. Its desktop logs on automatically. Needed there:
-  no screensaver, sleep on AC Never, and Windows' "sign in again after
-  you've been away" Never. Its screen may turn off when idle: a gate or focus
-  run wakes it and keeps it and the PC awake while it runs (the first block
-  of `ci\vm-bootstrap.ps1` and `ci\vm-focus.ps1`). Defender stays on, with the
+- **The build laptop** (`BUILD_VM_HOST`, `BUILD_VM_USER` and `BUILD_VM_HOME` in
+  infra.env, the `DEVBOX_WIN_*` machine; 24 threads, 64 GB) is the CI's build
+  machine in place of the VM below. It also carries out the rounds' plans: it
+  implements and runs the tests a plan names against its own WSL fixture, and
+  writes its results to a `*-RESULT.md` scratch file in the repository root,
+  replaced every round. A round and a CI run on it at the same time get in
+  each other's way, so nothing is queued there while a round runs. It has the
+  same three Interactive tasks, the real-input marker and the `SSH_WINRDP_*`
+  user variables, under its own user and home folder; the runner on the CI box
+  reaches it over the LAN. Its desktop logs on automatically. Needed there: no
+  screensaver, sleep on AC Never, and Windows' "sign in again after you've
+  been away" Never. Its screen may turn off when idle: a gate or focus run
+  wakes it and keeps it and the PC awake while it runs (the first block of
+  `ci\vm-bootstrap.ps1` and `ci\vm-focus.ps1`). Defender stays on, with the
   repo, NuGet and `.net` temp folders and `dotnet.exe`, `testhost.exe` and
-  `Ssh.App.exe` excluded. The display runs at 150%; tests that measure
-  pixels scale by the window's DPI. Clipboard watchers on it (clipboard
-  history, password managers, screenshot and remote-desktop tools) can hold
-  the clipboard open and fail a copy test now and then. The release tests
-  took 227 s there against 394 s on the VM (focus run 676). Every run uses
-  the laptop unless its `machine` input (gate and focus workflows) says `vm`:
-  then the runner drives the old VM below, through the ssh host `old-vm` that
+  `Ssh.App.exe` excluded. The display runs at 150%; tests that measure pixels
+  scale by the window's DPI. Clipboard watchers on it (clipboard history,
+  password managers, screenshot and remote-desktop tools) can hold the
+  clipboard open and fail a copy test now and then. The release tests took
+  227 s there against 394 s on the VM (focus run 676). Every run uses the
+  laptop unless its `machine` input (gate and focus workflows) says `vm`: then
+  the runner drives the old VM below, through the ssh host `old-vm` that
   `install.sh` writes from the `OLD_BUILD_VM_*` lines in infra.env (its home
   folder `OLD_BUILD_VM_HOME`, else `C:\Users\test`). The nightly and tag
   pushes have no inputs, so they always use the laptop. The VM's `gate.ps1`
   and `focus.ps1` are its own installed copies: copy `ci\vm-bootstrap.ps1` and
   `ci\vm-focus.ps1` there again after changing them.
-- **The old build VM `build-vm`** (kept to switch back; Windows 11 Enterprise, local
-  user `test`, logged on automatically to an unlocked console) ran CI's gates
-  until the laptop took over (2026-12-15), and runs one now only when its
+- **The old build VM `build-vm`** (kept to switch back; Windows 11 Enterprise,
+  local user `test`, logged on automatically to an unlocked console) ran CI's
+  gates until the laptop took over, and runs one now only when a run's
   `machine` input says `vm`. A UI test needs the console session, so on either
-  machine the gate runs from the Interactive scheduled task `shh-gate` (`C:\Users\test\gate.ps1`, a copy of
-  `ci\vm-bootstrap.ps1`), never from an SSH login. `shh-probe`
-  (`C:\Users\test\probe.ps1`) is the same kind of task, for ad-hoc
-  diagnostics in the session. The VM is about twice as slow as the WSL box
-  (see [Gate timings](#gate-timings)).
+  machine the gate runs from the Interactive scheduled task `shh-gate`
+  (`C:\Users\test\gate.ps1`, a copy of `ci\vm-bootstrap.ps1`), never from an
+  SSH login. `shh-probe` (`C:\Users\test\probe.ps1`) is the same kind of task,
+  for ad-hoc diagnostics in the session. The VM is about twice as slow as the
+  WSL box (see [Gate timings](#gate-timings)).
 
   **Virtualization-based security stays off on both Windows VMs** (this one
   and `wintest`). They are KVM guests; with VBS on, Windows runs as a guest
-  of its own hypervisor inside them. The 2026-12-01 update (build 26300)
-  turned it on, with memory integrity and Credential Guard, and every test got
-  about 3.5 times slower: nightly run 57 ran out of time at 126 of 184. Focus
-  run 58 against 59 shows the same tests before and after it was turned off
-  (`Connect_screen_saves_and_connects` 51 s → 11 s). The boot log shows each
-  boot's state: System log, `Microsoft-Windows-Kernel-Boot` event 153. A gate
-  or focus run on a VM fails at once while VBS runs (`ci\assert-no-vbs.ps1`, which
-  also has the three `reg add` commands that turn it off; reboot after).
+  of its own hypervisor inside them. Windows build 26300 turned it on, with
+  memory integrity and Credential Guard, and every test got about 3.5 times
+  slower: nightly run 57 ran out of time at 126 of 184, and
+  `Connect_screen_saves_and_connects` took 51 s against 11 s with it off (focus
+  runs 58 and 59). The boot log shows each boot's state: System log,
+  `Microsoft-Windows-Kernel-Boot` event 153. A gate or focus run on a VM fails
+  at once while VBS runs (`ci\assert-no-vbs.ps1`, which also has the three
+  `reg add` commands that turn it off; reboot after).
 
   **Windows Security's reminders stay off on the test desktop.** With memory
-  integrity off, Windows Security raises a warning on the console. During
-  focus run 62 (2026-12-02), with that warning up, four tests lost the
-  keyboard: a dialog's default button had no focus, and posted chords never
-  arrived. With the warning dismissed and the reminders off, the same four
-  passed (run 63). On both VMs: choose **Dismiss** in the warning (Windows
-  Security → Device security → Core isolation), and set
+  integrity off, Windows Security raises a warning on the console, and with it
+  up four tests lost the keyboard: a dialog's default button had no focus, and
+  posted chords never arrived (focus runs 62 and 63). On both VMs: choose
+  **Dismiss** in the warning (Windows Security → Device security → Core
+  isolation), and set
   `reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows Defender Security Center\Notifications" /v DisableEnhancedNotifications /t REG_DWORD /d 1 /f`
   (elevated). Defender's protection is unchanged.
 
@@ -133,8 +130,8 @@ designs and review notes. `git show 72e91495:<path>` still reads the ones remove
   [Windows host tests](#windows-host-tests), and a Raspberry Pi (user `bmr`,
   key login) that reaches the VM and serves as an SSH jump host or an ad-hoc
   server. The Pi has a different address on each machine's network
-  (`SIGNER_HOST` from the workstation); its host key is the same. Never run `tests/sshd/up.sh` on the Pi:
-  it disables the system's sshd.
+  (`SIGNER_HOST` from the workstation); its host key is the same. Never run
+  `tests/sshd/up.sh` on the Pi: it disables the system's sshd.
 
 ## Infra
 
@@ -145,12 +142,13 @@ on the build VM, and `/etc/glitchpipe/infra.env` on the CI box. The file is
 `NAME=value` lines, `#` comments and blank lines; a value runs to the end of
 the line, so spaces and backslashes stay. Its keys are `FIXTURE_HOST`,
 `FIXTURE_USER` (the fixture container and its root login), `BUILD_VM_HOST`,
-`BUILD_VM_USER`, `BUILD_VM_HOME` (the build machine: the laptop since
-2026-12-15), `BUILD_VM_HOSTKEY` (its `ssh-ed25519` host key), the same four as
-`OLD_BUILD_VM_*` (the old build VM), `RDP_VM_HOST`, `RDP_VM_USER`, `RDP_VM_PASSWORD`, `RDP_VM_DOMAIN_USER`
-(the Windows host tests' VM), `SIGNER_HOST`, `SIGNER_TRIGGER_USER`,
-`SIGNER_HOSTKEY` (the signing Pi), and `TOKEN_FILE` (the release token file).
-Never put a value in a tracked file, a report or a log.
+`BUILD_VM_USER`, `BUILD_VM_HOME` (the build machine: the laptop),
+`BUILD_VM_HOSTKEY` (its `ssh-ed25519` host key), the same four as
+`OLD_BUILD_VM_*` (the old build VM), `RDP_VM_HOST`, `RDP_VM_USER`,
+`RDP_VM_PASSWORD`, `RDP_VM_DOMAIN_USER` (the Windows host tests' VM),
+`SIGNER_HOST`, `SIGNER_TRIGGER_USER`, `SIGNER_HOSTKEY` (the signing Pi), and
+`TOKEN_FILE` (the release token file). Never put a value in a tracked file, a
+report or a log.
 
 The loaders are `ci/infra.ps1` (dot-sourced; `Get-Infra [-Path]` and
 `Get-InfraValue <name>`) and `ci/runner/infra.sh` (sourced by the runner
@@ -176,9 +174,9 @@ to the build VM's copy and the CI box's `/etc/glitchpipe/infra.env`.
 - **`ci/cleanup-worktrees.ps1`** removes the checkout's linked worktrees whose
   branch is merged into `origin/master` and whose tree is clean, together with
   their merged local branches. Run it from the main checkout at the **start of
-  a round, before creating or pulling that round's worktree** — merges happen
-  elsewhere, so a branch only looks merged after a fetch: run `git fetch` first,
-  the script does not. `-WhatIf` lists the plan first; dirty, unmerged,
+  a round, before creating or pulling that round's worktree**; merges happen
+  elsewhere, so a branch only looks merged after a fetch: run `git fetch`
+  first, the script does not. `-WhatIf` lists the plan first; dirty, unmerged,
   detached and locked worktrees are kept and the reason is printed. Exit 1
   means something could not be removed, including `partly removed … delete
   the folder by hand once that is closed` (a file in it was in use); a kept
@@ -217,17 +215,17 @@ tests never stop the fixture) in the background while the acceptance suite
 runs in the foreground. With `-Full`, the tests that stop and restart the
 fixture (the five-tab and lost connection tests, and the two
 reconnect-secret tests) then run in their own `dotnet test` process, so the
-live tests never see the fixture down. The
-dependency report runs in the background once the exe is published
-and is printed at the end. A table of phase wall times is printed last, also
-when a phase fails (`SSH_TRX` writes TRX files; see [Tests](#tests)). The file tab's command line has its own terminal: `AppDriver.FilesTerminalAsync()` finds it inside the `FilesConsole` element (the control's window is not a UI Automation child of the console, so it is found by its rectangle). Every
-`dotnet test` it runs has a 10-minute hang limit (`--blame-hang-timeout`): a
-test that runs that long (none does) is ended with a mini dump of its test host
-and children under `artifacts\test-results\<run>\`, and the run fails naming
-it, instead of hanging the gate. `SSH_FIXTURE_UP`, its word to the acceptance
-tests that the fixture is up, is cleared when it ends, and a test run trusts it
-only until one of its tests stops the fixture. After the
-first run a plain `dotnet build ssh.slnx -c Release` works too.
+live tests never see the fixture down. The dependency report runs in the
+background once the exe is published and is printed at the end. A table of
+phase wall times is printed last, also when a phase fails (`SSH_TRX` writes
+TRX files; see [Tests](#tests)). Every `dotnet test` it runs has a 10-minute
+hang limit (`--blame-hang-timeout`): a test that runs that long (none does)
+is ended with a mini dump of its test host and children under
+`artifacts\test-results\<run>\`, and the run fails naming it, instead of
+hanging the gate. `SSH_FIXTURE_UP`, its word to the acceptance tests that the
+fixture is up, is cleared when it ends, and a test run trusts it only until
+one of its tests stops the fixture. After the first run a plain `dotnet build
+ssh.slnx -c Release` works too.
 
 - **Settings that apply everywhere** are in `Directory.Build.props`: the target
   framework is named once (`SshTfm`, `net11.0-windows`), `TreatWarningsAsErrors`
@@ -236,44 +234,45 @@ first run a plain `dotnet build ssh.slnx -c Release` works too.
   version (`Version`, shown in About; a tagged build takes the tag).
 - **Packages:** `SSH.NET` comes only from `external/sshnet/packages`
   (`nuget.config` maps it there): upstream 2026.0.1, fetched by commit, with
-  `external/sshnet/fkshh.patch` (Kerberos, agent and X11 forwarding; fkshh.2
-  also gates a forwarded channel on the request's success reply, so a server
-  that refused forwarding cannot open one; fkshh.3 holds a dynamic forward's
-  first server bytes until the SOCKS reply is on the wire; fkshh.4 bounds
-  forwarded reads at 32 KiB, refuses a server channel with packet size 0, and
-  runs forwarded channels on their own threads; fkshh.5 raises the server's
-  open-failure reason for a direct-tcpip channel, so a refused forward target
-  is reported; fkshh.9 lets an SFTP client run on an open connection
-  (`OpenSftpClient`, `ResolvePathAsync`, `SftpFileStream.MaxReadAhead`) for the
-  file browser; fkshh.10 adds `SftpClient.LiteralPaths`, so an absolute path is
-  sent as it is instead of being resolved through a link first; fkshh.11 keeps
-  a listing's `ls -l` line (`SftpFileAttributes.LongName`), which SFTP v3
-  carries the owner's and group's names in; fkshh.14 paces a shell channel's
-  window by what the app has read; fkshh.15 lets a local forward refuse a
-  connection (`ForwardedPortLocal.AcceptFilter`); fkshh.16 gives back at once
-  the window a paced channel's extended data uses, and a window adjust from a
-  read never throws; fkshh.17 waits for a channel's window without a time
-  limit (a program that stops reading no longer ends the tab after 10 s) and
-  opens an SFTP client on a connection with a handshake time limit; fkshh.18
-  also ends that wait when the channel closed just before it began; fkshh.20
-  makes its bcrypt (`BCrypt.Pbkdf`) public for New key…; fkshh.19
-  serves each local, dynamic and remote forward connection on a thread of its
-  own, so two arriving together no longer wait for each other and none holds a
-  thread-pool thread for its life; fkshh.21 makes the password method say
-  whether the server accepted the password (Accepted), for a second factor
-  after it; fkshh.22 times the server's reply to a keepalive
-  request (`MeasureRoundTrip`, `RoundTrip`) for the latency figure). Changing the patch
-  means a new package version in three places (the
+  `external/sshnet/fkshh.patch` (Kerberos, agent and X11 forwarding). The
+  patch's versions: fkshh.2 also gates a forwarded channel on the request's
+  success reply, so a server that refused forwarding cannot open one; fkshh.3
+  holds a dynamic forward's first server bytes until the SOCKS reply is on the
+  wire; fkshh.4 bounds forwarded reads at 32 KiB, refuses a server channel
+  with packet size 0, and runs forwarded channels on their own threads;
+  fkshh.5 raises the server's open-failure reason for a direct-tcpip channel,
+  so a refused forward target is reported; fkshh.9 lets an SFTP client run on
+  an open connection (`OpenSftpClient`, `ResolvePathAsync`,
+  `SftpFileStream.MaxReadAhead`) for the file browser; fkshh.10 adds
+  `SftpClient.LiteralPaths`, so an absolute path is sent as it is instead of
+  being resolved through a link first; fkshh.11 keeps a listing's `ls -l` line
+  (`SftpFileAttributes.LongName`), which SFTP v3 carries the owner's and
+  group's names in; fkshh.14 paces a shell channel's window by what the app
+  has read; fkshh.15 lets a local forward refuse a connection
+  (`ForwardedPortLocal.AcceptFilter`); fkshh.16 gives back at once the window
+  a paced channel's extended data uses, and a window adjust from a read never
+  throws; fkshh.17 waits for a channel's window without a time limit (a
+  program that stops reading no longer ends the tab after 10 s) and opens an
+  SFTP client on a connection with a handshake time limit; fkshh.18 also ends
+  that wait when the channel closed just before it began; fkshh.19 serves each
+  local, dynamic and remote forward connection on a thread of its own, so two
+  arriving together no longer wait for each other and none holds a thread-pool
+  thread for its life; fkshh.20 makes its bcrypt (`BCrypt.Pbkdf`) public for
+  New key…; fkshh.21 makes the password method say whether the server
+  accepted the password (Accepted), for a second factor after it; fkshh.22
+  times the server's reply to a keepalive request (`MeasureRoundTrip`,
+  `RoundTrip`) for the latency figure.
+
+  Changing the patch means a new package version in three places (the
   script's `$Version`, `version.json` in the patch, `Ssh.App.csproj`), because
   NuGet caches by id and version. When the script packs, it also writes
   `SSH.NET.<version>.patch.sha256` beside the nupkg: the patch's SHA-256 with
   LF endings. A later run with the same nupkg and a different patch throws
   rather than rebuild under the old version (NuGet's cache would keep it); a
-  package without a stamp, built before this check, is deleted with its cache
-  copy and rebuilt once. The cache is purged only when the script packs: a
-  matching stamp returns before it asks NuGet where its cache is. Everything
-  else comes from nuget.org at an exact version (MSTest), except the terminal
-  control below.
+  package without a stamp is deleted with its cache copy and rebuilt once. The
+  cache is purged only when the script packs: a matching stamp returns before
+  it asks NuGet where its cache is. Everything else comes from nuget.org at an
+  exact version (MSTest), except the terminal control below.
 - **The terminal control** (`external/terminal`) is not a package. Both DLLs,
   the managed `Microsoft.Terminal.Wpf.dll` and the native
   `Microsoft.Terminal.Control.dll`, are built from microsoft/terminal at a
@@ -283,33 +282,33 @@ first run a plain `dotnet build ssh.slnx -c Release` works too.
   `conpty.dll` and `OpenConsole.exe` (the local tab's pseudo console; the patch
   does not change what they do: OpenConsole compiles the keyword hook in the
   shared renderer, unused there), committed and shipped the same way: they
-  unpack with the control, and `UnpackedCopies` cleans them with it. A normal build never builds
-  them. To move to a new release (`check-updates.ps1` reports one), set `$Tag`
-  and `$Commit` in `external/terminal/build.ps1`, run it, check that the patch
-  still applies, run the whole suite, and commit `bin/`. The control is linked
-  with Microsoft's PGO profile for the release branch (`$PgoDatabase`, passed to
-  that one link by the patch's `FkshhPgd` property in `TerminalControl.vcxproj`; pinned by
-  SHA-256; move it with `$Tag` to the newest `PGODatabase` for that branch), and
-  the script fails if the linker used it for under 90 % of the functions. The
-  script takes about
-  three minutes from scratch and needs Visual Studio 2026 with the C++ desktop
-  tools, **C++ Universal Windows Platform tools** — either the Visual Studio
-  component (`Microsoft.VisualStudio.ComponentGroup.UWP.VC`) or the Build Tools
-  one (`Microsoft.VisualStudio.ComponentGroup.UWP.BuildTools`) — and **Windows
+  unpack with the control, and `UnpackedCopies` cleans them with it. A normal
+  build never builds them. To move to a new release (`check-updates.ps1`
+  reports one), set `$Tag` and `$Commit` in `external/terminal/build.ps1`, run
+  it, check that the patch still applies, run the whole suite, and commit
+  `bin/`. The control is linked with Microsoft's PGO profile for the release
+  branch (`$PgoDatabase`, passed to that one link by the patch's `FkshhPgd`
+  property in `TerminalControl.vcxproj`; pinned by SHA-256; move it with `$Tag`
+  to the newest `PGODatabase` for that branch), and the script fails if the
+  linker used it for under 90 % of the functions. The script takes about three
+  minutes from scratch and needs Visual Studio 2026 with the C++ desktop
+  tools, **C++ Universal Windows Platform tools** (either the Visual Studio
+  component `Microsoft.VisualStudio.ComponentGroup.UWP.VC` or the Build Tools
+  one `Microsoft.VisualStudio.ComponentGroup.UWP.BuildTools`) and **Windows
   SDK 10.0.26100**, plus access to GitHub, Microsoft's package feed
   (`pkgs.dev.azure.com/shine-oss`) and nuget.org. What it works around: it
   restores with the terminal repo's own `NuGet.Config` only (this repository's
   `packageSourceMapping` would otherwise apply), adds nuget.org as a second
   source for the WPF wrapper's restore (the .NET 8 targeting packs are there,
-  not in the terminal feed), builds the proxy project first
-  (it generates `ITerminalHandoff.h`), and sets `_CL_=/WX-` because a newer
-  compiler than Microsoft's warns on a few upstream lines.
+  not in the terminal feed), builds the proxy project first (it generates
+  `ITerminalHandoff.h`), and sets `_CL_=/WX-` because a newer compiler than
+  Microsoft's warns on a few upstream lines.
 - **COM interop** with the Remote Desktop control is declared by hand (no
   `COMReference`, `tlbimp` or `aximp`); its values are read from the type
   library, see [Reading the RDP control's type library](#reading-the-rdp-controls-type-library).
-In Windows PowerShell 5 the type-library snippet needs
-`using TA = System.Runtime.InteropServices.ComTypes.TYPEATTR;` and the same for
-`FUNCDESC`, because both names are ambiguous there.
+  In Windows PowerShell 5 the type-library snippet needs
+  `using TA = System.Runtime.InteropServices.ComTypes.TYPEATTR;` and the same for
+  `FUNCDESC`, because both names are ambiguous there.
 
 ### Publish
 
@@ -325,41 +324,35 @@ icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
 
 - `BuildTime` is the publish's UTC time; the About box shows it as local time
   (`AppVersion.BuildTime`).
-- **Not precompiled (ReadyToRun), measured 2026-12-05:** rejected. On the build
-  VM's nightly gate a precompiled build reached `first-idle` 47–148 ms sooner a
-  launch (12–37 s a night), but its publish took about 130 s longer on every
-  gate, so the gate was slower, and the exe was 13.2 MiB bigger (91.7 against
-  78.6 MiB). Don't add it back without a VM nightly that shows a net gain.
+- **Not precompiled (ReadyToRun):** rejected. On the build VM's nightly gate a
+  precompiled build reached `first-idle` 47–148 ms sooner a launch (12–37 s a
+  night), but its publish took about 130 s longer on every gate, so the gate
+  was slower, and the exe was 13.2 MiB bigger (91.7 against 78.6 MiB). Don't
+  add it back without a VM nightly that shows a net gain.
 - `IncludeAllContentForSelfExtract` is required on .NET 11 WPF single-file: the
   C++/CLI `DirectWriteForwarder.dll` does not load from inside the bundle
   (upstream [dotnet/wpf#11842](https://github.com/dotnet/wpf/issues/11842), open,
-  Priority:1, not fixed as of 2026-11-25). It also carries the terminal's native
-  `Microsoft.Terminal.Control.dll`. The whole bundle is extracted to
-  `%TEMP%\.net\Ssh.App\<hash>` on the first start of a build, about 176 MB each,
-  and .NET never deletes old ones. Each start of the app deletes the copies no
-  one has started for a day (`UnpackedCopies`), and on the build machine each gate and
-  focus run clears the folder first (`ci\vm-gate.ps1`, `ci\vm-focus.ps1`). The SDK warns
-  (`NETSDK1244`); that is expected. If the bug is fixed in a runtime pack
-  update, drop the property and republish, keeping in mind that the cheap
-  manifest fix would leave two or three DLLs beside the exe.
+  Priority:1, not fixed as of 2026-11-25). It also carries the terminal's
+  native `Microsoft.Terminal.Control.dll`. The whole bundle is extracted to
+  `%TEMP%\.net\Ssh.App\<hash>` on the first start of a build, about 176 MB
+  each, and .NET never deletes old ones. Each start of the app deletes the
+  copies no one has started for a day (`UnpackedCopies`), and on the build
+  machine each gate and focus run clears the folder first (`ci\vm-gate.ps1`,
+  `ci\vm-focus.ps1`). The SDK warns (`NETSDK1244`); that is expected. If the
+  bug is fixed in a runtime pack update, drop the property and republish,
+  keeping in mind that the cheap manifest fix would leave two or three DLLs
+  beside the exe.
 - The folder then holds exactly one file, `Ssh.App.exe`: about 83.3 MB
   (79.5 MiB), measured 2026-12-18 with the bundled conpty.dll and
-  OpenConsole.exe, compressed (83,329,189 bytes in the build that was measured; a republish differs by a few hundred bytes, because the
+  OpenConsole.exe, compressed (83,329,189 bytes in the build that was
+  measured; a republish differs by a few hundred bytes, because the
   `BuildTime` stamp is inside the assembly); 178.4 MiB without compression.
-- **Single-file compression, measured 2026-11-29:** kept. On the 2026-11-29
-  build the exe is 82,202,195 bytes (78.4 MiB) (82,136,976 when measured)
-  against 187,035,010 bytes (178.4 MiB) plain, 56.1
-  % smaller; the current size is the one in the bullet above. That build's
-  bundle extracts 470 files (175,511,563 bytes); its
-  ten largest are System.Private.CoreLib.dll 17.4 MiB,
-  PresentationFramework.dll 15.2, System.Windows.Forms.dll 13.5,
-  PresentationCore.dll 7.9, System.Private.Xml.dll 7.3,
-  System.Windows.Forms.Design.dll 5.8, BouncyCastle.Cryptography.dll 4.9,
-  D3DCompiler_47_cor3.dll 4.5, System.Linq.Expressions.dll 3.7 and
-  System.Windows.Forms.Primitives.dll 3.6 (83.8 MiB together). Start to window
-  visible: first start median 1,040.7 ms compressed against 720.7 ms plain
-  (+320.0 ms, inside the 1.5 s allowance); warm start median 471.8 ms against
-  457.2 ms (+14.6 ms, 3.2 %, inside the 50 ms allowance).
+- **Single-file compression:** kept; it makes the exe 56.1 % smaller (measured
+  2026-11-29: 187,035,010 bytes plain). The bundle extracts 470 files
+  (175,511,563 bytes). Start to window visible: first start median 1,040.7 ms
+  compressed against 720.7 ms plain (+320.0 ms, inside the 1.5 s allowance);
+  warm start median 471.8 ms against 457.2 ms (+14.6 ms, 3.2 %, inside the
+  50 ms allowance).
 - **Medium integrity:** a checkout can carry a Low mandatory label (a
   sandboxed or downloaded workspace). A Low-integrity exe cannot create its
   single-file bundle folder in `%TEMP%` and exits before the window appears;
@@ -390,13 +383,12 @@ icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
   key to put in `src\Ssh.App\UpdateKey.cs` (it never overwrites an existing
   key); `tools\release-signing\sign-release.ps1 -Tag <YYMMDD.N>` downloads the
   published exe and its `.sha256` (refusing a mismatch), asks the passphrase
-  (never for a plain key, so it can run unattended),
-  signs the exe (ECDSA P-256 over its SHA-256) and uploads
-  `Ssh.App-<tag>.exe.sig` to the release (with `-NoUpload` it writes
-  `<exe>.sig` beside the file instead; a release that already has a `.sig` is
-  refused). The passphrase is asked and never stored, and the token is never
-  printed. A release without a `.sig` is never offered by the app (PLAN.md
-  Updates).
+  (never for a plain key, so it can run unattended), signs the exe (ECDSA
+  P-256 over its SHA-256) and uploads `Ssh.App-<tag>.exe.sig` to the release
+  (with `-NoUpload` it writes `<exe>.sig` beside the file instead; a release
+  that already has a `.sig` is refused). The passphrase is asked and never
+  stored, and the token is never printed. A release without a `.sig` is never
+  offered by the app (PLAN.md Updates).
 - **Unattended signing:** the Pi at SIGNER_HOST signs new releases itself:
   `tools\release-signing\pi-signer\` (installed with its `install.sh` as root)
   puts `glitchpipe-signer.py` in `/opt/glitchpipe-signer/`, run as the system
@@ -407,14 +399,14 @@ icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
   a `YYMMDD.N` tag, and `glitchpipe-signer.path` starts the signer on it. The
   file only says "look now"; the signer checks everything itself. The Pi's
   host key is pinned in the runner's `known_hosts` (from `SIGNER_HOSTKEY`
-  in `infra.env`). It signs each
-  `YYMMDD.N` release not older than `/var/lib/glitchpipe-signer/min-tag` that
-  has the exe and its `.sha256` but no `.sig`, after checking the exe against
-  the `.sha256`; it refuses a key whose public half is not `UpdateKey.cs`'s.
-  The key (`glitchpipe-update.key`, no passphrase) and a Forgejo token
-  (`token`) are in `/var/lib/glitchpipe-signer/` (0700, `glsigner` only), put
-  there by the user. `journalctl -u glitchpipe-signer` shows what it signed;
-  `--dry-run` says what it would sign.
+  in `infra.env`). It signs each `YYMMDD.N` release not older than
+  `/var/lib/glitchpipe-signer/min-tag` that has the exe and its `.sha256` but
+  no `.sig`, after checking the exe against the `.sha256`; it refuses a key
+  whose public half is not `UpdateKey.cs`'s. The key (`glitchpipe-update.key`,
+  no passphrase) and a Forgejo token (`token`) are in
+  `/var/lib/glitchpipe-signer/` (0700, `glsigner` only), put there by the
+  user. `journalctl -u glitchpipe-signer` shows what it signed; `--dry-run`
+  says what it would sign.
 
 ### Updates
 
@@ -426,17 +418,16 @@ microsoft/terminal release than the one `external/terminal/build.ps1` pins, a
 newer stable release of a package the app ships without naming it
 (`BouncyCastle.Cryptography`, which SSH.NET brings along at the lowest version
 it accepts), a newer Forgejo runner than `ci/runner/install.sh` pins (the
-newest by version: an older line still gets releases), and
-the state of dotnet/wpf#11842. The workflow actions' pinned majors are a note
-only: `@v3` follows its own fixes, and another major is a decision. It reads `SshTfm` and the installed SDK,
-restores into `obj/`, and changes nothing else. A vulnerable package is an
-`[update]` line naming its version, advisory severity and URL; a clean graph is
-`[ok] no vulnerable packages (transitive included)`. A failed query is
-`[unknown] could not check vulnerable packages` rather than a false clean
-line. SSH.NET is left out of the
-package list on purpose: the local
-`fkshh` build always sorts below upstream's plain `x.y.z`, so it would look
-outdated on every run.
+newest by version: an older line still gets releases), and the state of
+dotnet/wpf#11842. The workflow actions' pinned majors are a note only: `@v3`
+follows its own fixes, and another major is a decision. It reads `SshTfm` and
+the installed SDK, restores into `obj/`, and changes nothing else. A
+vulnerable package is an `[update]` line naming its version, advisory severity
+and URL; a clean graph is `[ok] no vulnerable packages (transitive included)`.
+A failed query is `[unknown] could not check vulnerable packages` rather than
+a false clean line. SSH.NET is left out of the package list on purpose: the
+local `fkshh` build always sorts below upstream's plain `x.y.z`, so it would
+look outdated on every run.
 
 An `[update]` is information, not a failure. `.\build.ps1` runs the report
 quietly at the end, printing the `[update]` lines or `dependencies: no
@@ -444,7 +435,6 @@ updates`; an offline build reports `not checked` after a five-second probe.
 Run the script directly for the full detail. A newer WindowsDesktop pack only
 reaches the app after a rebuild and republish, since the exe is
 self-contained.
-
 ## Tests
 
 | Kind | Command | Needs |
@@ -476,12 +466,13 @@ dotnet test tests\Ssh.Tests\Ssh.Tests.csproj -c Release --no-build --filter "Nam
 
 `AppDriver.WaitAsync` checks at once, then polls at 15, 25, 40, 60, 100, 150,
 then 250 ms against one `Stopwatch` deadline. `AppDriver.StartAsync` waits once
-for the process's window that holds a tab strip with a pill; it no longer waits
-for `MainWindowHandle` and then for the first tab separately. The window must be
+for the process's window that holds a tab strip with a pill. The window must be
 a real one (`ControlType.Window` with a window handle): early in startup UI
 Automation can list a pane inside it (the tab strip's scroller) as a top-level
-element, and on the build VM the driver took that pane for the window (39 of the
-40 failures in CI run #15).
+element, and the driver once took that pane for the window.
+`AppDriver.FilesTerminalAsync()` finds the file tab's command-line terminal
+inside the `FilesConsole` element by its rectangle (the control's window is
+not a UI Automation child of the console).
 `SSH_ACCEPTANCE_UIA=1` counts UI Automation queries, `GetText` calls and text
 characters; the run writes the totals to `SSH_ACCEPTANCE_UIA_FILE` at assembly
 cleanup. `SSH_ACCEPTANCE_TIME=1` counts where the suite spends its time (app
@@ -493,16 +484,16 @@ fifth poll (and for its failure tail).
 The UI tests drive the real exe through UI Automation and messages posted to
 its own windows, never the keyboard or mouse; but their windows take focus,
 so keep hands off while they run, and run them on a connected desktop that can
-activate windows. A locked one can be fine — the two posted-drag tests skip
-(ACCEPTANCE.md) — but if no window can take the foreground, the focus
+activate windows. A locked one can be fine (the two posted-drag tests skip,
+ACCEPTANCE.md), but if no window can take the foreground, the focus
 assertions fail; see [Machines](#machines). A disconnected one fails the
 native-dialog tests. The app gives `Ssh.Tests` its internals
 (`InternalsVisibleTo`), so a member only a test needs can stay `internal`.
 
 An `AutomationId` goes on a control or a `TextBlock`, never on a layout panel
 (`DockPanel`, `StackPanel`, `Grid`): a panel has no UI Automation peer, so the
-id is never found (profile-export round, 2026-12-17). A plan that names a new
-id puts it on an element that has one.
+id is never found. A plan that names a new id puts it on an element that has
+one.
 
 A posted hover only holds while the real pointer is off the app window: opening
 the tip's popup makes Windows post a `WM_MOUSEMOVE` at the real pointer, which
@@ -519,19 +510,18 @@ question themselves
 `A_new_key_type_for_a_known_host_is_announced_with_no_as_default`,
 `A_jump_host_is_another_saved_session`, `Five_tabs_and_a_server_going_away`).
 
-File dialogs: `SaveAsAsync` and `PickKeyAsync` type the name into the box — select
-all with `EM_SETSEL`, then one posted `WM_CHAR` per character to the box's edit
-window (the edit a combo box hosts, when the box is one), 10 ms apart, then a
-posted Delete that drops a completion the autocomplete appended (since the
-build VM's 2026-12-01 update, characters posted all at once were lost: the box
-held `C:\Users\` and the like) — and commit it with
-**Enter in the name box**, which the dialog's own message loop turns into its
-Save or Open button. Typing raises the edit notifications that update the
-dialog's own copy of the name; setting the value through UI Automation does not
-do that on the build VM's Windows 11 26300, which saved its own default name
-instead (2026-11-29). Clicking Open or Save through UI Automation takes the
-list's selected item instead of the typed name on build 26300 (measured
-2026-11-28: Open picked the highlighted `id_ed25519.pub`), and a posted
+File dialogs: `SaveAsAsync` and `PickKeyAsync` type the name into the box:
+select all with `EM_SETSEL`, then one posted `WM_CHAR` per character to the
+box's edit window (the edit a combo box hosts, when the box is one), 10 ms
+apart (characters posted all at once were lost on the build VM: the box held
+`C:\Users\` and the like), then a posted Delete that drops a completion the
+autocomplete appended. They commit with **Enter in the name box**, which the
+dialog's own message loop turns into its Save or Open button. Typing raises the
+edit notifications that update the dialog's own copy of the name; setting the
+value through UI Automation does not do that on the build VM's Windows 11
+26300, which saved its own default name instead. Clicking Open or Save through
+UI Automation takes the list's selected item instead of the typed name on build
+26300 (Open picked the highlighted `id_ed25519.pub`), and a posted
 `WM_COMMAND IDOK` is ignored by the build VM's 26300. Enter commits the box on
 both builds. `SaveAsAsync` waits for the file; when it does not appear, the
 timeout names any new or changed file in the target folder, the user's
@@ -545,7 +535,8 @@ They keep the screens of [SCREENS.md](SCREENS.md) fixed.
 
 `Catalogue` (`TestCategory=Catalogue`) renders every screen and state of the
 published exe to PNGs, each window captured by its handle so popups are in the
-picture. It runs only with `SSH_ACCEPTANCE=1` and `SSH_CATALOGUE_OUT` set:
+picture (made-up sessions; a form is shot at its top, `-a`, and scrolled to its
+bottom, `-b`). It runs only with `SSH_ACCEPTANCE=1` and `SSH_CATALOGUE_OUT` set:
 
 ```powershell
 $env:SSH_CATALOGUE_OUT = 'C:\path\to\shots'
@@ -567,29 +558,18 @@ The current set: `01-new-form`, `02-new-advanced-a/b`, `03-ssh-edit-a/b`,
 
 `tests/Ssh.Tests/LayoutTests.cs` checks, through UI Automation bounding
 rectangles, what a user could lose: a button out of reach, a dialog that is
-not one, a list that will not scroll. The grid itself (value edges, field
-widths, gaps, the header's sizes) is checked by eye at each look; no test
+not one, a list that will not scroll. What each checks is in ACCEPTANCE.md:
+`The_form_fits_the_smallest_window` (900 × 520),
+`The_form_is_a_dialog_over_the_window`,
+`A_new_tab_opens_the_drawer_as_a_launcher`, `The_form_lists_its_forwards`,
+`Agent_options_hide_with_the_switch_and_grey_under_forward_agent`,
+`Edit_forwards_opens_the_editor_in_the_dialog`,
+`The_forwards_editor_keeps_its_buttons_at_the_smallest_window`,
+`Settings_is_a_dialog_over_the_window`,
+`An_ended_tab_greys_its_menu_and_the_grip_resizes`,
+`Many_tabs_scroll_with_fixed_arrows` (16 tabs). The grid itself (value edges,
+field widths, gaps, the header's sizes) is checked by eye at each look; no test
 measures it (the user, 2026-12-10).
-
-- **`The_form_fits_the_smallest_window`** — at 900 × 520 the form does not
-  scroll sideways, `Connect` is in the dialog, the widest field ends inside
-  the form, and no field runs under the scroll bar.
-- **`The_form_is_a_dialog_over_the_window`**, **`A_new_tab_opens_the_drawer_as_a_launcher`**,
-  **`The_form_lists_its_forwards`** — the dialog is the form's only home and behaves as one.
-- **`Agent_options_hide_with_the_switch_and_grey_under_forward_agent`** — the
-  agent boxes are hidden while Settings forbids forwarding; `every key` sits one
-  box in under `forward agent`, greyed while it is off.
-- **`The_form_lists_its_forwards`**, **`Edit_forwards_opens_the_editor_in_the_dialog`**,
-  **`The_forwards_editor_keeps_its_buttons_at_the_smallest_window`** — the list,
-  the one editor and its edge at both sizes.
-- **`Settings_is_a_dialog_over_the_window`** — Settings is the same modal
-  dialog, its own id, centred, with the main window disabled.
-- **`An_ended_tab_greys_its_menu_and_the_grip_resizes`** — an ended tab's menu
-  keeps its items, greys what needs a connection and opens below the header; the
-  resize grip sizes from the corner and is gone while maximized.
-- **`Many_tabs_scroll_with_fixed_arrows`** — 16 tabs: `‹ › + ≡` in that order
-  left of the caption buttons, the arrows walk to either end (dimmed there, still enabled)
-  and none of the four moves.
 
 When a change moves a number, update the test with it in the same change; never
 widen a tolerance to make a failure pass, and never skip or mark a test
@@ -600,46 +580,29 @@ next look.
 
 ### Gate timings
 
-`.\build.ps1 -Acceptance -Full` with 189 acceptance and 647 unit/live tests,
-hands off. Add a row when a machine or the fixture changes, so the times
-compare like with like. The totals are `build.ps1`'s phase table. The overlap
-column is the `tests (overlap)` phase where it was recorded, otherwise the
-foreground acceptance run's own duration (the unit/live suite runs behind it
-and finishes first).
+`.\build.ps1 -Acceptance -Full` with 189 acceptance and 647 unit/live tests (the
+suite then), hands off. Add a row when a machine or the fixture changes, so the
+times compare like with like. The totals are `build.ps1`'s phase table. The
+overlap column is the `tests (overlap)` phase where it was recorded, otherwise
+the foreground acceptance run's own duration (the unit/live suite runs behind
+it and finishes first).
 
 | Machine | Fixture | Commit | Terminal native | Overlap | Fixture tests | Total |
 |---|---|---|---|---|---|---|
 | WSL box (locked) | WSL | `2e57a36` | 11.0 s | 360.4 s phase | 54.1 s | 428.5 s, 427.0 s |
-| WSL box (locked) | container `FIXTURE_HOST` | `d6ecb1d`–`b9ee783` | 10.9–11.0 s | acceptance 5 m 47–50 s; unit/live 55 s–1 m 02 s behind it | 49–50 s | 417.0, 415.9, 421.8, 421.6 s |
-| WSL box (locked) | container `FIXTURE_HOST` | `db10e6c` | 11.6 s | acceptance 6 m 21.6 s (381.6 s phase); unit/live 57 s behind it | 54.6 s | 455.8 s |
-| Build VM `build-vm` (unlocked) | container `FIXTURE_HOST` | `db10e6c` | 16.4 s | acceptance 12 m 44 s (768.6 s); unit/live 1 m 05 s behind it | not run (an earlier phase failed) | 819.3 s, one failure |
 | WSL box (locked) | container `FIXTURE_HOST` | `e714be3` | 11.7 s | acceptance 6 m 18 s (379.7 s phase); unit/live 57 s behind it | 54.9 s | 454.3 s |
-| Build VM `build-vm` (CI run #11) | container `FIXTURE_HOST` | `bf98df2` | 18.3 s | acceptance 14 m 59 s (902.4 s phase); unit/live 1 m 13 s behind it | 113.0 s | 1111.2 s |
-| Build VM `build-vm` (CI run #13) | container `FIXTURE_HOST` | `a0bff11` (test speed) | 16.5 s | acceptance 13 m 12 s (794.7 s phase); unit/live 1 m 09 s behind it | 99.8 s | 964.1 s |
 | WSL box (reconnected) | WSL | `4c32661` (test speed 2) | 16.4 s | acceptance 6 m 41 s (402.8 s phase); unit/live 1 m 03 s behind it | 53.3 s | 480.4 s |
 | Build VM `build-vm` (CI run #17) | container `FIXTURE_HOST` | `ebec7d9` (test speed 2) | 18.9 s | acceptance 12 m 21 s (743.8 s phase); unit/live 1 m 07 s behind it | 87.9 s | 883.2 s |
 
-The test-speed round (one UI Automation round trip per poll, backed-off waits,
-visible-text polling, one RDP-size probe per stable status) took 107.7 s off
-the VM's overlap phase and 147.1 s off its total (CI #11 against #13, 116
-acceptance tests in both).
-
-Test speed 2 (faster polls, one start wait, the fixture host trusted up front,
-cached lookups) measured on the build VM, CI #13 against #17: the overlap phase
-went from 794.7 to 743.8 s (−50.9 s) while the acceptance tests in it went from
-116 to 127, the fixture tests from 99.8 to 87.9 s, the total from 964.1 to
-883.2 s (−80.9 s, −8 %). The round's own WSL figures (480.4 s, a −12.3 %
-per-test sum) were measured across an input stall and against a baseline with
-five failing tests; they are not a prediction for the VM.
-
 The build VM's overlap phase is about twice the WSL box's, spread across the
-suite: the slowest acceptance test was 30.5 s, then 24.7, 24.5 and 22.8 s.
+suite: the slowest acceptance test was 30.5 s, then 24.7, 24.5 and 22.8 s. The
+`4c32661` WSL row was measured across an input stall; it is no prediction for
+the VM.
 
-The 32 px RDP-size difference in earlier container gates is fixed: an in-place
-resize accepted before the logon could be left unapplied while the view marked
-the unchanged fit as done; the logon now retries it when the control still
-reports the old desktop (`resize control-stale` in the trace).
-
+An in-place RDP resize accepted before the logon could be left unapplied while
+the view marked the unchanged fit as done (a 32 px size difference in container
+gates); the logon now retries it when the control still reports the old
+desktop (`resize control-stale` in the trace).
 `WaitForRdpSizeAsync` samples only the status line, waits for the same
 `connected · rdp · W×H @N%` twice at least 300 ms apart, then probes
 `rdp_size.sh` once; its callers assert the returned remote size instead of
@@ -660,7 +623,7 @@ ssh root@<container> 'bash /srv/shh/tests/sshd/up.sh'
 
 With `SSH_FIXTURE_REMOTE` set, `up.sh` runs over `ssh`, `out/` is copied back
 to `tests/sshd/out`, and `SSH_TEST_HOST` is set from the remote host. Without
-it, everything stays on WSL as before.
+it, everything stays on WSL.
 
 **One run at a time on the container.** Every test run against the container
 holds `/srv/shh/run.lock` (`ci/fixture-lock.ps1`):
@@ -701,9 +664,7 @@ started: a finished or deleted worktree's fixture no longer blocks the next
 one, nor holds files in that worktree. Any other process on a fixture port is
 still an error. `down.sh` stops a pid only when it is a daemon started from
 its own `out/`, since its pid files may be stale after a takeover; and
-`ci\cleanup-worktrees.ps1` runs a worktree's `down.sh` before removing it
-(2026-12-17: a laptop round lost time stopping an earlier worktree's KDC
-and sshd by hand).
+`ci\cleanup-worktrees.ps1` runs a worktree's `down.sh` before removing it.
 
 The fixture runs in WSL or the container: four sshd instances (2222–2225), an
 xrdp server (3390) and a Kerberos realm.
@@ -737,14 +698,15 @@ on).
 
 Each test gets its own folder, and the app is pointed at it, so nothing of
 yours is read or written: `SSH_KNOWN_HOSTS`, `SSH_SESSIONS`, `SSH_SETTINGS`,
-`SSH_RECENT`, `SSH_RECENT_SESSIONS`, `SSH_CONFIG`, `SSH_KEY_DIR`, `SSH_WINDOW`, `SSH_CRASH_DIR`,
-`SSH_CREDENTIAL_PREFIX` (Credential
-Manager entries are stored as `ssh-test-<folder>:` and deleted when the test's app
-is disposed), and `SSH_AUTH_SOCK` (its own `TestAgent` pipe, or none); `SSH_OPEN_URI` makes a link open append its URI to a file instead of launching a browser.
+`SSH_RECENT`, `SSH_RECENT_SESSIONS`, `SSH_CONFIG`, `SSH_KEY_DIR`, `SSH_WINDOW`,
+`SSH_CRASH_DIR`, `SSH_CREDENTIAL_PREFIX` (Credential Manager entries are
+stored as `ssh-test-<folder>:` and deleted when the test's app is disposed),
+and `SSH_AUTH_SOCK` (its own `TestAgent` pipe, or none); `SSH_OPEN_URI` makes a
+link open append its URI to a file instead of launching a browser.
 The clipboard is snapshotted around the tests that use it. A copy test first
 puts a sentinel on the clipboard and waits for text that is neither that
 sentinel nor empty (`WaitCopiedAsync`): the app never copies empty text, so an
-empty read is a write still in progress (build VM run 59), not the copy.
+empty read is a write still in progress, not the copy.
 
 Modifier chords (`Ctrl+Shift+T`, `Ctrl+Shift+V`, `Ctrl+Shift+PageUp/PageDown`)
 are pressed by `AppDriver.ChordAsync` without OS input: one dedicated thread
@@ -773,7 +735,7 @@ The app records why a drawer, card or sheet last closed (`explicit`, `Escape`,
 window moving, resizing, minimizing or being deactivated) on the `Saved
 sessions` button's HelpText; `AppDriver.LastOverlayCloseReason` reads it, and
 the drawer and settings-card waiters put it in their timeout message. A press
-the app posted itself — `PostPick`'s synthetic double-click pick — never closes
+the app posted itself (`PostPick`'s synthetic double-click pick) never closes
 an overlay; the app marks those and the overlay excludes them by origin, not by
 their arrival time. A card also closes on a press the window's thread filter
 sees but WPF's input provider ignores (a posted press while the real pointer is
@@ -791,76 +753,82 @@ A chord that does nothing says what it saw: `AppDriver.LastChordDiagnostics`,
 which every chord timeout in the acceptance tests appends, names the test and
 app threads, whether `AttachThreadInput` and `SetKeyboardState` succeeded, the
 key state read back on the attached thread, the target and focused window, the
-marker, and whether the key reached the app. `SSH_KEY_TRACE` logs every key-down
-and the chord marker; it also logs each terminal key/char message's decision
-(`handled-…`, `pass`, `other-window`) with the control's `ScrolledBack` before
-and after, each WPF key handler decision, and each paste's decision and payload
-length. It also carries the focus trace, which says whether the question card's
-focus step was reached at all: `focus queue` (the card opened, before the step
-is queued), `focus question-callback` (the queued Input-priority step starting,
-with `waited=<ms>` since `focus queue`), `focus still-queued after=<ms>` (written
-a second later from a one-shot `DispatcherTimer` at `Normal` priority — created
-whenever this trace is on, writing its line only while the queued step has
-still not run), each `focus question-open` line (the card
-taking the keyboard as it opens, before the step is queued; `skipped=…` when
-this app is not in front and the queued second try decides) and
-`focus question` line (the queued second try; the Win32
-focus, the message queue's input types, the active and foreground windows, the
-card's popup and the main window,
-whether `SetFocus` on the popup succeeded, and whether Cancel has the keyboard),
-its `focus question-idle` snapshot from the app's idle queue, and each
-`focus terminal` line (which caller is about to give the terminal the keyboard,
-whether that tab is active, and whether the question card is open). Every line
-also carries `input=0x…`, Win32 `GetQueueStatus(QS_INPUT)` (`0x1C07`: keys, mouse,
-raw input, touch and pointer): the high word is the
-input types waiting in the thread's queue now, the low word those that arrived
-since the last check. It also carries the stall trace: `stall priority=… waited=… from=…`,
-one line for each operation the app queued at `Input` priority or lower that
-waited 200 ms or more before it started, with the `Ssh.App` frame that posted
-it (`MainWindow.ShowCurrentQuestion`, or `(framework)` when none is), so a slow
-run can say how much of its time goes to stalled UI work and where. `priority=`
-is the one it was recorded at (for a timer's operation, the raised one) and
-`waited=` counts from when the operation could first run: its post, or — for a
-`DispatcherTimer`'s operation, posted at `Inactive` — the raise that makes it
-due, so a timer's tick on time is no stall. It also carries one
-`ssh-connect <user>@<host>:<port>` line per new SSH connection, written before
-the connect starts (so an attempt that fails counts too), with the target's own
-host and port even when a jump host dials it through a tunnel: the acceptance
-tests count their app's own connections from these lines
-(`AppDriver.SshConnects(port)`) instead of counting lines in the fixture's
-shared sshd log, which other tests write to at the same time. It also carries
-the launch's `startup` lines, each phase at most once per process: `startup phase=on-startup
-ms=…` (the first statement of `App.OnStartup`), `before-window` (just before the
-main window is made), `xaml-done` (right after the window's
-`InitializeComponent`), `window-built` (just after `new MainWindow`),
-`show-called` (just before `window.Show()`), `loaded` (the window's first
-`Loaded`), `show-returned` (right after `window.Show()`; `loaded` can precede it,
-because `Show()` raises `Loaded`), `window-shown` (the window's first
-`ContentRendered`; the start's own work begins only here, so the window is
-drawn before its first tab is built), `crash-notice-done` (right after
-`ShowCrashNotice()` in that `ContentRendered`), `questions-waited` (after
-`await WaitForQuestionsAsync()`), `restore-built` (a restore's windows are all
-built), `restore-connects` (its first saved session's connect starts),
-`startup-tabs-done` (after
-`await OpenStartupTabsAsync()`), `first-terminal` (the first terminal control's
-own window, in `SessionView`), `jumplist-done` (right after
-`JumpListBuilder.Refresh()`, at `ApplicationIdle` once the startup tabs have
-begun) and `first-idle` (right after it, in the same idle operation), where
-`ms` counts from the process's own start, so
-a test's first waits can be read against its app starting up. The ones after
-`window-shown` can come in another order, because the handler awaits; with
-`SSH_KEY_TRACE` unset not one is written and nothing is measured. It also carries `ui-load`, once a second while the
-trace is on: `ui-load uia-calls=<n> uia-ms=<ms> ui-ms=<ms> gen2=<n>` is the UI Automation
-calls answered on the UI thread in that second (how many and how long), the
-time spent in top-level dispatcher operations, and the process's gen 2
-collections so far (a running total, for the read-size benchmark); raw window messages (input,
-paint) are not counted, and a second with nothing to report writes no line. The
-two times overlap — a remembered call can itself be a top-level operation, and a
-nested call's time is already inside its parent's — so they are never added to
-each other. An operation that runs a nested message loop — a file dialog
-(`ShowDialog`), a drag (`DoDragDrop`) — counts as one top-level operation for its
-whole run, and its time is reported in the second that operation ends, so one
-line can show `ui-ms` above 1000.
+marker, and whether the key reached the app.
+
+`SSH_KEY_TRACE=<file>` is the app's main trace. It logs:
+- every key-down (`WM_KEYDOWN`/`WM_SYSKEYDOWN`, its key and window) and the
+  chord marker; each terminal key/char message's decision (`handled-…`,
+  `pass`, `other-window`) with the control's `ScrolledBack` before and after;
+  each WPF key handler decision; each paste's decision and payload length.
+- **The focus trace**, which says whether the question card's focus step was
+  reached at all: `focus queue` (the card opened, before the step is queued),
+  `focus question-callback` (the queued Input-priority step starting, with
+  `waited=<ms>` since `focus queue`), `focus still-queued after=<ms>` (written
+  a second later from a one-shot `DispatcherTimer` at `Normal` priority,
+  created whenever this trace is on, writing its line only while the queued
+  step has still not run), each `focus question-open` line (the card taking
+  the keyboard as it opens, before the step is queued; `skipped=…` when this
+  app is not in front and the queued second try decides) and `focus question`
+  line (the queued second try; the Win32 focus, the message queue's input
+  types, the active and foreground windows, the card's popup and the main
+  window, whether `SetFocus` on the popup succeeded, and whether Cancel has
+  the keyboard), its `focus question-idle` snapshot from the app's idle queue,
+  and each `focus terminal` line (which caller is about to give the terminal
+  the keyboard, whether that tab is active, and whether the question card is
+  open). Every key and focus line also carries `input=0x…`, Win32
+  `GetQueueStatus(QS_INPUT)` (`0x1C07`: keys, mouse, raw input, touch and
+  pointer): the high word is the input types waiting in the thread's queue
+  now, the low word those that arrived since the last check.
+- **The stall trace:** `stall priority=… waited=… from=…`, one line for each
+  operation the app queued at `Input` priority or lower that waited 200 ms or
+  more before it started, with the `Ssh.App` frame that posted it
+  (`MainWindow.ShowCurrentQuestion`, or `(framework)` when none is), so a slow
+  run can say how much of its time goes to stalled UI work and where.
+  `priority=` is the one it was recorded at (for a timer's operation, the
+  raised one) and `waited=` counts from when the operation could first run:
+  its post, or, for a `DispatcherTimer`'s operation, posted at `Inactive`, the
+  raise that makes it due, so a timer's tick on time is no stall.
+- One `ssh-connect <user>@<host>:<port>` line per new SSH connection, written
+  before the connect starts (so an attempt that fails counts too), with the
+  target's own host and port even when a jump host dials it through a tunnel:
+  the acceptance tests count their app's own connections from these lines
+  (`AppDriver.SshConnects(port)`) instead of counting lines in the fixture's
+  shared sshd log, which other tests write to at the same time.
+- **The launch's `startup` lines**, each phase at most once per process:
+  `startup phase=on-startup ms=…` (the first statement of `App.OnStartup`),
+  `before-window` (just before the main window is made), `xaml-done` (right
+  after the window's `InitializeComponent`), `window-built` (just after `new
+  MainWindow`), `show-called` (just before `window.Show()`), `loaded` (the
+  window's first `Loaded`), `show-returned` (right after `window.Show()`;
+  `loaded` can precede it, because `Show()` raises `Loaded`), `window-shown`
+  (the window's first `ContentRendered`; the start's own work begins only here,
+  so the window is drawn before its first tab is built), `crash-notice-done`
+  (right after `ShowCrashNotice()` in that `ContentRendered`),
+  `questions-waited` (after `await WaitForQuestionsAsync()`), `restore-built`
+  (a restore's windows are all built), `restore-connects` (its first saved
+  session's connect starts), `startup-tabs-done` (after `await
+  OpenStartupTabsAsync()`), `first-terminal` (the first terminal control's own
+  window, in `SessionView`), `jumplist-done` (right after
+  `JumpListBuilder.Refresh()`, at `ApplicationIdle` once the startup tabs have
+  begun) and `first-idle` (right after it, in the same idle operation).
+  `ms` counts from the process's own start, so a test's first waits can be
+  read against its app starting up. The ones after `window-shown` can come in
+  another order, because the handler awaits. With `SSH_KEY_TRACE` unset not one
+  is written and nothing is measured.
+- **`ui-load`**, once a second while the trace is on:
+  `ui-load uia-calls=<n> uia-ms=<ms> ui-ms=<ms> gen2=<n>` is the UI
+  Automation calls answered on the UI thread in that second (how many and how
+  long), the time spent in top-level dispatcher operations, and the process's
+  gen 2 collections so far (a running total, for the read-size benchmark); raw
+  window messages (input, paint) are not counted, and a second with nothing to
+  report writes no line. The two times overlap (a remembered call can itself
+  be a top-level operation, and a nested call's time is already inside its
+  parent's), so they are never added to each other. An operation that runs a
+  nested message loop (a file dialog, `ShowDialog`; a drag, `DoDragDrop`)
+  counts as one top-level operation for its whole run, and its time is
+  reported in the second that operation ends, so one line can show `ui-ms`
+  above 1000.
+
 `SSH_KEY_TRACE_DIR=<dir>` keeps each app's trace as `<test>-<n>.txt` there
 instead of the test folder, `n` the first number with no file of that name yet
 (every launch gets its own file), so a failed gate keeps it; the driver sets it
@@ -917,19 +885,25 @@ code can already read or replace those files.
 | `SSH_FIXTURE_DIRECT=1` | a test host that cannot start WSL: the fixture is started beforehand, and only the scripts that report state work, over the fixture's SSH port; `rdp_end.sh` and `ssh_kill.sh` need real `wsl.exe` |
 | `SSH_FIXTURE_UP=1` | build.ps1 sets it once it has checked the fixture, so the acceptance class does not run `up.sh` again |
 | `SSH_FIXTURE_PROXY=<port>` | sends every fixture script to a localhost proxy that runs it in WSL; a harness workaround for the same problem |
-| `SSH_PRESS_TRACE=<file>` | appends every mouse message the terminal filter sees (message, window class and parent chain, times, extra info, whether the app's own `PostPick` claimed it), every mouse-up decision, every completed copy, and each overlay's open and window-press decision |
-| `SSH_CLIPBOARD_TRACE=<file>` | appends every clipboard write's length and reason (never the text) |
-| `SSH_KEY_TRACE=<file>` | appends one `ssh-connect <user>@<host>:<port>` line per new SSH connection (before the connect, so failures count; the target's own host and port, not a jump tunnel's); appends every key-down the app's UI thread sees (`WM_KEYDOWN`/`WM_SYSKEYDOWN`, its key and window), the chord marker, each terminal/WPF key or char decision with `ScrolledBack` before and after, and the focus trace (`focus queue`, `focus question-callback`, `focus still-queued`, `focus question-open`, `focus question`, `focus question-idle`, `focus terminal`), and each operation queued at `Input` or lower that waited 200 ms or more (`stall priority=… waited=… from=…`); the key and focus lines also carry the queue's `input=0x…`; the launch's `startup phase=… ms=…` lines (`ms` since the process started; each phase once per process: `on-startup`, `before-window`, `xaml-done`, `window-built`, `show-called`, `loaded`, `show-returned`, `crash-notice-done`, `questions-waited`, `restore-built`, `restore-connects`, `startup-tabs-done`, `window-shown`, `first-terminal`, `first-idle`, `jumplist-done`); `ui-load uia-calls=… uia-ms=… ui-ms=…` once a second |
-| `SSH_KEY_TRACE_DIR=<dir>` | when the test process has it, every app's key trace is `<dir>\<test>-<n>.txt` instead of the test folder (`n` the first number with no file of that name yet, so each launch has its own), so it survives the test; the driver also appends its waits to `<dir>\driver-waits.txt` (`<time> <test> <kind> <ms> <what>`, `kind` = `start`/`wait`/`connect`/`terminal`/`chord`/`pause`/`dispose`, ` (timed out)` on a timeout) |
+| `SSH_PRESS_TRACE=<file>` | the terminal filter's mouse messages, mouse-up decisions, copies and overlay decisions (above) |
+| `SSH_CLIPBOARD_TRACE=<file>` | every clipboard write's length and reason, never the text |
+| `SSH_KEY_TRACE=<file>` | the key, chord, focus, stall, `ssh-connect`, `startup` and `ui-load` lines (above) |
+| `SSH_KEY_TRACE_DIR=<dir>` | each app's key trace as `<dir>\<test>-<n>.txt`, and the driver's `driver-waits.txt` (above) |
 | `SSH_BELL_TRACE=<file>` | appends one line per bell action (`bell <tab> · mark`, `· flash <ms> ms`, `· beep <hz> Hz <ms> ms`, `· taskbar`) and per Settings `Play` (`bell settings · play …`), and sounds nothing |
 | `SSH_CREDENTIAL_TRACE=<file>` | appends one line per Credential Manager call, naming only the target and the result, never a secret |
 | `SSH_EDIT_DIR=<dir>` | where F4's copies of server files go (`%LOCALAPPDATA%\ssh\edit` otherwise) |
+| `SSH_VIEW_DIR=<dir>` | where F3's copies of server files go for an outside viewer (`%LOCALAPPDATA%\ssh\view` otherwise) |
+| `SSH_TERMINAL_LOAD_DEADLINE_MS=<ms>` | how long a tab waits for its terminal to load (15 s otherwise) |
+| `SSH_UPDATE_URL=<url>` | the server the update check asks instead of Forgejo; a build without a release tag checks too |
+| `SSH_UPDATE_KEY=<key>` | the public key a release is verified with instead of the built-in one; the signed exe's own version is then not compared with the tag |
+| `SSH_UPDATE_VERSION=<tag>` | the version the update check and its card take as the running one |
+| `SSH_UPDATE_DELAY_MS=<ms>` | the wait before the first update check (30 s otherwise); only with `SSH_UPDATE_URL` |
 | `SSH_HOVER_TRACE=<file>` | appends one line per `WM_SETCURSOR` decision over the terminal (the link hover tests) |
 | `SSH_OPEN_EDITOR=<file>` | F4 writes the editor and the path to the file instead of starting an editor; with no editor set the first word is `(default)`, or `(edit)` / `(notepad)` for a type Windows would run |
 | `SSH_OPEN_FOLDER=<file>` | `Open Folder` appends the path to the file instead of opening Explorer |
 | `SSH_RDP_KNOWN_HOSTS=<file>` | the pinned RDP certificates' file (`rdp_known_hosts` beside `sessions.json` otherwise) |
 | `SSH_WAKE_BROADCAST=<host:port>` | where the wake packet goes (otherwise each connected network's broadcast address, or `255.255.255.255:9` when there is none); not used with a wake program set |
-| `SSH_DRAG_TRACE=<file>` | appends every posted drag's press, moves, begin and lost capture, with the mouse capture and `Mouse.LeftButton` state |
+| `SSH_DRAG_TRACE=<file>` | every posted drag's press, moves, begin and lost capture, with the mouse capture and `Mouse.LeftButton` state |
 
 A run that is killed skips that cleanup. The next test run on the machine,
 however it is started, removes what is left once nothing has written to it for a
@@ -945,7 +919,7 @@ or `%APPDATA%`, or fail on native dialogs' default buttons, check the
 checkout's integrity label. A workspace once used by a sandbox can carry a
 Low mandatory label, which `testhost.exe` and every build output inherit, so
 they run at Low integrity. Reset it, and the plain commands work with no
-workaround (2026-11-26):
+workaround:
 
 ```powershell
 icacls <checkout> /setintegritylevel "(OI)(CI)Medium" /T /C
@@ -974,8 +948,8 @@ $env:SSH_WINRDP_OUT = '<folder>'                                   # optional: l
 dotnet test tests\Ssh.Tests\Ssh.Tests.csproj -c Release --no-build --filter TestCategory=WindowsRdp
 ```
 
-The whole set takes about 5 minutes (4 m 35 s in the 2026-12-01 round,
-14 tests); the long direct drop takes most of it (1 m 23 s), and the
+The whole set takes about 5 minutes (4 m 35 s with the 14 tests of 2026-12-01;
+there are 17 now); the long direct drop takes most of it (1 m 23 s), and the
 jump-host drop ends within 15 s. A session closed before its logon is
 aborted on the host, which then signs that account out for about a minute;
 a connection made in that window is accepted and signed out before its
@@ -985,31 +959,31 @@ Run only the tests a change touches while working, the whole set before
 a release. Each test writes `test.log` (every status change) and
 `rdp-trace.txt` under `SSH_WINRDP_OUT`.
 
-**Nightly only (since 2026-12-01, late).** The user's ruling: these tests are
-slow, and the fixture's xrdp tests on `FIXTURE_HOST` already cover RDP fast,
-so only the nightly runs them, or a run told to explicitly: `build.ps1
--WindowsRdp`, or the focus workflow's `windows_rdp` input. Without that,
-`build.ps1` forgets `SSH_WINRDP_HOST` for its run, so no filter (however
-broad) reaches them; they skip. The scheduled gate resolves to mode `nightly`
-(`ci/runner/gate.sh`), which `ci/vm-gate.ps1` turns into `build.ps1
--Acceptance -Full -WindowsRdp`; a gate run by hand with mode `nightly` does
-the same. A tag gate or a by-hand gate with mode `full` leaves them out. To run them on purpose elsewhere: `-WindowsRdp` with the host named,
-or the `dotnet test` command above.
+**Nightly only.** These tests are slow, and the fixture's xrdp tests on
+`FIXTURE_HOST` already cover RDP fast (the user), so only the nightly runs
+them, or a run told to explicitly: `build.ps1 -WindowsRdp`, or the focus
+workflow's `windows_rdp` input. Without that, `build.ps1` forgets
+`SSH_WINRDP_HOST` for its run, so no filter (however broad) reaches them; they
+skip. The scheduled gate resolves to mode `nightly` (`ci/runner/gate.sh`),
+which `ci/vm-gate.ps1` turns into `build.ps1 -Acceptance -Full -WindowsRdp`; a
+gate run by hand with mode `nightly` does the same. A tag gate or a by-hand
+gate with mode `full` leaves them out. To run them on purpose elsewhere:
+`-WindowsRdp` with the host named, or the `dotnet test` command above.
 
 **In the nightly.** `build.ps1 -Acceptance -Full -WindowsRdp` runs the set as
 its own phase, `windows rdp`, after the fixture tests, when `SSH_WINRDP_HOST`
 is set; the unit/live run always leaves the category out, so
-these windows never overlap the acceptance tests. The build machines have the values
-as user environment variables (`SSH_WINRDP_HOST`,
+these windows never overlap the acceptance tests. The build machines have the
+values as user environment variables (`SSH_WINRDP_HOST`,
 `_USER`, `_PASSWORD`, `_DOMAIN_USER`), kept out of this public repository, and
-trusts the Windows VM's certificate for `RDP_VM_HOST` (its `CertHash` under
-`HKCU\Software\Microsoft\Terminal Server Client\Servers`). Its jump host is the
-fixture container (`SSH_WINRDP_JUMP=root@FIXTURE_HOST`, `_JUMP_HOSTKEY` its
+trust the Windows VM's certificate for `RDP_VM_HOST` (its `CertHash` under
+`HKCU\Software\Microsoft\Terminal Server Client\Servers`). Their jump host is
+the fixture container (`SSH_WINRDP_JUMP=root@FIXTURE_HOST`, `_JUMP_HOSTKEY` its
 ed25519 host key, `_JUMP_KEY` the fixture key the VM already holds in the
-checkout's `.fixture-host`), set the same way since 2026-12-10, so all 17 run
-there; if the container's host key is regenerated, `_JUMP_HOSTKEY` must be
-set again or the jump-host test fails at the host-key check. The gate's step is "Windows host tests";
-where the host isn't named, it says the phase did not run.
+checkout's `.fixture-host`), so all 17 run there; if the container's host key
+is regenerated, `_JUMP_HOSTKEY` must be set again or the jump-host test fails
+at the host-key check. The gate's step is "Windows host tests"; where the host
+isn't named, it says the phase did not run.
 
 **Where the RDP host is, through a jump.** The RDP host is always
 `SSH_WINRDP_HOST`: on this LAN the Windows 11 VM, `RDP_VM_HOST:3389`. The
@@ -1074,15 +1048,13 @@ from the numbers in BENCHMARKS.md; redraw it when they change.
 | `SSH_BENCH_READ_AB=1` | with `SSH_BENCH=1`, `Benchmarks.Terminal_this_app` starts the exe twice (64 and 32 KiB reads) and alternates four runs of each file; it prints medians, every run's CPU and peak memory, and gen 2 collections. This one benchmark also runs against the fixture container (`SSH_FIXTURE_REMOTE`) |
 | `SSH_TRACE_BINDINGS=<file>` | WPF data-binding warnings |
 | `Ssh.App.exe --screenshot <png> [--size WxH]` | renders the window to a PNG and exits |
-| `SSH_CATALOGUE_OUT=<folder>` with `SSH_ACCEPTANCE=1` | `dotnet test --filter TestCategory=Catalogue` renders every screen and state of `SSH_ACCEPTANCE_EXE` (made-up sessions, each window and popup captured by its handle) to `<n>-<state>.png`; a form is shot at its top (`-a`) and scrolled to its bottom (`-b`). Every UI change is looked at through it |
+| `SSH_CATALOGUE_OUT=<folder>` with `SSH_ACCEPTANCE=1` | renders the screen catalogue to `<n>-<state>.png` (see [The screen catalogue](#the-screen-catalogue-and-the-layout-tests)); every UI change is looked at through it |
 
 ### Profiling the app
 
 Where the UI thread spends its time, per action, on the build VM. Kept for a
-screen that feels slow, a gate that grows, or a heavy screen before it merges
-(first used 2026-12-10, run 451: it found Settings rebuilding its window on
-every open). Numbers compare only with another run made the same way on the
-VM.
+screen that feels slow, a gate that grows, or a heavy screen before it merges.
+Numbers compare only with another run made the same way on the VM.
 
 1. On a throwaway branch, copy `tools/profile/AcceptanceTests.ProfileProbe.cs`
    into `tests/Ssh.Tests/`; add or change the actions it traces (each
@@ -1203,11 +1175,9 @@ The release set is a quick check that a release is stable, not the full gate:
 one test or two per main path (each kind of login, the drawer and the form,
 copy and paste, the file tab, forwards, startup and the command line, RDP, the
 updater, split view, local tabs, Send to All, crash recovery, import). Its
-tests take about 4.5 minutes and must stay under 5 (the user, 2026-12-16), so
-a test added to it takes another's time out. The 2026-12-16 swap put in the
-updater, host keys, Send to All, tab groups, the crash report, `ssh_config`
-import and the local tab, and left to the nightly the file keys, the drawer's
-edit, row menu and filter, the in-place passphrase, the session drag,
+tests take about 4.5 minutes and must stay under 5 (the user), so a test added
+to it takes another's time out. Left to the nightly: the file keys, the
+drawer's edit, row menu and filter, the in-place passphrase, the session drag,
 `Ctrl+Shift+PageUp/Down` and the smallest-window form.
 
 **Triggers** (`.forgejo/workflows/gate.yml`):
@@ -1223,10 +1193,9 @@ repository is public, and the runner reaches the VM and the fixture.
 
 **To publish a release:** push the tag (`git tag 261201.2 && git push origin
 261201.2`). That one run gates the tag and, if green, creates the release with
-`Ssh.App-<tag>.exe` attached (since 2026-12-01; before, the push only gated and
-a second run published). To retry a release whose run failed (a flaky test),
-Run workflow with the tag as `ref` and **publish** ticked: it gates the tag
-again and publishes if green. An existing release is never overwritten. The
+`Ssh.App-<tag>.exe` attached. To retry a release whose run failed (a flaky
+test), Run workflow with the tag as `ref` and **publish** ticked: it gates the
+tag again and publishes if green. An existing release is never overwritten. The
 nightly and a by-hand run without **publish** never publish.
 
 **An untested release** (your call, when the code was already seen green
@@ -1288,14 +1257,15 @@ at a time) is on the container `FIXTURE_HOST`. Each step calls its installed
    cleanup.
 4. **One step per phase:** `stage <phase>` (Build and publish, Fixture,
    Terminal-native tests, Acceptance and unit/live tests, Fixture-restart
-   tests, Windows host tests) prints the VM's `gate.log` every 10 s as it grows, ends when its
-   phase's line comes, and fails when the phase fails.
+   tests, Windows host tests) prints the VM's `gate.log` every 10 s as it grows,
+   ends when its phase's line comes, and fails when the phase fails.
    - So Forgejo shows each phase as a step with its own time, and a red step
      where it broke.
    - `wait` (Finish) prints the rest until the verdict.
-   - The whole run has at most 80 minutes (a nightly took about 37 on the old VM and 26 on
-     the laptop, nightly 789; `build.ps1` may first wait up to 20 for the fixture lock), counted from
-     the first step that follows it; then the task is stopped.
+   - The whole run has at most 80 minutes (a nightly took about 37 on the old
+     VM and 26 on the laptop; `build.ps1` may first wait up to 20 for the
+     fixture lock), counted from the first step that follows it; then the task
+     is stopped.
    - A ref whose `build.ps1` writes no phase lines prints its whole log in the
      first step.
    - The shared code is `ci/runner/follow.sh`.
@@ -1306,8 +1276,9 @@ at a time) is on the container `FIXTURE_HOST`. Each step calls its installed
      the VM to be free), and a run the runner started (its request says
      `heartbeat`) has a watchdog. After 30 seconds without a heartbeat, it
      writes `… done … failed: cancelled`, stops the run's own processes (the
-     task's descendants, no other `testhost`, `Ssh.App` or `dotnet`), releases the fixture lock when its holder is that run, and
-     ends the task. Runs started by `ci\focus.ps1` ask for no heartbeat.
+     task's descendants, no other `testhost`, `Ssh.App` or `dotnet`), releases
+     the fixture lock when its holder is that run, and ends the task. Runs
+     started by `ci\focus.ps1` ask for no heartbeat.
 5. `collect` prints `ci\run-summary.ps1`'s summary, in folded sections:
    - results per suite;
    - each failed test with its message (not folded);
@@ -1378,8 +1349,8 @@ verified yet: check the run list after a red nightly until it is.
 process whose window is in front (`foreground before the UI tests: …`, with
 `pinned on top` when it is), never the window's title. Another program's
 window there keeps the app's windows from the front and fails every focus
-test: nightly 786 lost ten tests to a Windows Terminal left open on the
-laptop. The nightly (`vm-gate.ps1` in mode `nightly`, so also a nightly started
+test (nightly 786 lost ten tests to a Windows Terminal left open on the
+laptop). The nightly (`vm-gate.ps1` in mode `nightly`, so also a nightly started
 by hand) passes `build.ps1 -ClearForeground`, which minimizes that window,
 never closes it, and leaves explorer alone. Every other run only logs it,
 because a person may be at that desktop: the one exception to "a run never
