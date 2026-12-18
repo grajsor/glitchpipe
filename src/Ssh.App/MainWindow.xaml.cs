@@ -1922,9 +1922,7 @@ public partial class MainWindow : Window, ITabDragSink
     /// <summary>Sets one checkable item's state by the AutomationId its XAML carries.</summary>
     private static void SetTabItemCheck(ContextMenu menu, string automationId, bool isChecked)
     {
-        if (menu.Items
-            .OfType<FrameworkElement>()
-            .FirstOrDefault(item => AutomationProperties.GetAutomationId(item) == automationId) is MenuItem item)
+        if (TabItem(menu, automationId) is MenuItem item)
         {
             item.IsChecked = isChecked;
         }
@@ -3597,6 +3595,10 @@ public partial class MainWindow : Window, ITabDragSink
 
     private void TabMenuJoin_Click(object sender, RoutedEventArgs e) => JoinAllTabs();
 
+    private void TabMenuImport_Click(object sender, RoutedEventArgs e) => OpenImport();
+
+    private void TabMenuExport_Click(object sender, RoutedEventArgs e) => OpenExport();
+
     /// <summary>The window's tabs that show Reconnect (PLAN.md 3.7), in strip order.</summary>
     private IEnumerable<SessionView> ReconnectableTabs() =>
         TabInfos.Select(info => info.View).OfType<SessionView>().Where(view => view.CanReconnect);
@@ -4946,6 +4948,44 @@ public partial class MainWindow : Window, ITabDragSink
         }
     }
 
+    /// <summary>
+    /// A right-click on the logo opens Windows' window menu under it, where an
+    /// app's icon has always kept it: the title bar's own right-click opens
+    /// the tab menu, and Alt+Space may belong to another program (PowerToys).
+    /// </summary>
+    private void DrawerButton_MouseRightButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        Point device = DrawerButton.PointToScreen(new Point(0, DrawerButton.ActualHeight));
+        Point screen = PresentationSource.FromVisual(this)?.CompositionTarget is { } target
+            ? target.TransformFromDevice.Transform(device)
+            : device;
+        SystemCommands.ShowSystemMenu(this, screen);
+    }
+
+    // The badge takes the title bar's clicks so its tooltip can show; it hands
+    // them back as the title bar would: drag, double-click and the tab menu.
+    private void BuildAge_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        if (e.ClickCount == 2)
+        {
+            WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+        }
+        else
+        {
+            DragMove();
+        }
+    }
+
+    private void BuildAge_MouseRightButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        // The title bar's right-click (WindowProc): the tab menu at the click,
+        // in screen pixels as the title bar's message gives them.
+        OpenTabMenuAt(PointToScreen(e.GetPosition(this)));
+    }
+
     private void SetBuildAge(TimeSpan age)
     {
         string text = AppVersion.Age(age);
@@ -5351,8 +5391,6 @@ public partial class MainWindow : Window, ITabDragSink
             ShowTabItem(menu, "TabMenuInstallKey", false);
             ShowTabItem(menu, "TabMenuLog", false);
             ShowTabItem(menu, "TabMenuReset", false);
-            ShowTabItem(menu, "TabMenuSeparator1", false);
-            ShowTabItem(menu, "TabMenuSeparator2", false);
             ShowTabItem(menu, "TabMenuDuplicate", false);
             ShowTabItem(menu, "TabMenuEditSession", false);
             ShowTabItem(menu, "TabMenuFullScreen", false);
@@ -5364,12 +5402,16 @@ public partial class MainWindow : Window, ITabDragSink
             ShowTabItem(menu, "TabMenuSaveLayout", false);
             ShowTabItem(menu, "TabMenuLeaveOut", false);
             ShowTabItem(menu, "TabMenuClose", true);
-            ShowTabItem(menu, "TabMenuSeparator3", menuButton && hasTab);
+            ShowTabItem(menu, "TabMenuTerminal", false);
+            ShowTabItem(menu, "TabMenuAllTabs", false);
+            ShowTabItem(menu, "TabMenuLayouts", menuButton);
+            ShowTabItem(menu, "TabMenuSessions", menuButton);
             ShowTabItem(menu, "TabMenuNewWindow", menuButton);
             ShowTabItem(menu, "TabMenuSettings", menuButton);
             ShowTabItem(menu, "TabMenuAbout", menuButton);
-            ShowTabItem(menu, "TabMenuSeparator4", menuButton);
             ShowTabItem(menu, "TabMenuExit", menuButton);
+            FillLayoutItems(menu);
+            TidySeparators(menu);
             return;
         }
 
@@ -5389,8 +5431,6 @@ public partial class MainWindow : Window, ITabDragSink
         SetTabItem(menu, "TabMenuLog", canLog, null);
         SetTabItemCheck(menu, "TabMenuLog", view?.IsLogging == true);
         ShowTabItem(menu, "TabMenuReset", ssh && reset);
-        ShowTabItem(menu, "TabMenuSeparator1", ssh && reset);
-        ShowTabItem(menu, "TabMenuSeparator2", ssh || reset);
         ShowTabItem(menu, "TabMenuDuplicate", tab);
         ShowTabItem(menu, "TabMenuEditSession", tab);
         ShowTabItem(menu, "TabMenuFullScreen", view is { IsRdp: true, IsConnected: true });
@@ -5416,20 +5456,108 @@ public partial class MainWindow : Window, ITabDragSink
         SetTabItem(menu, "TabMenuLeaveOut", sendsInput && _sendToAll, null);
         SetTabItemCheck(menu, "TabMenuLeaveOut", view?.LeftOut == true);
         ShowTabItem(menu, "TabMenuClose", tab);
-        ShowTabItem(menu, "TabMenuSeparator3", menuButton && hasTab);
+        ShowTabItem(menu, "TabMenuTerminal", ssh);
+        ShowTabItem(menu, "TabMenuAllTabs", tab);
+        ShowTabItem(menu, "TabMenuLayouts", tab || menuButton);
+        ShowTabItem(menu, "TabMenuSessions", menuButton);
         ShowTabItem(menu, "TabMenuNewWindow", menuButton);
         ShowTabItem(menu, "TabMenuSettings", menuButton);
         ShowTabItem(menu, "TabMenuAbout", menuButton);
-        ShowTabItem(menu, "TabMenuSeparator4", menuButton);
         ShowTabItem(menu, "TabMenuExit", menuButton);
+        FillLayoutItems(menu);
+        TidySeparators(menu);
+    }
+
+    /// <summary>An item of the tab menu by its AutomationId, in a submenu too.</summary>
+    private static FrameworkElement? TabItem(ItemsControl items, string automationId)
+    {
+        foreach (object entry in items.Items)
+        {
+            if (entry is FrameworkElement element && AutomationProperties.GetAutomationId(element) == automationId)
+            {
+                return element;
+            }
+
+            if (entry is MenuItem { HasItems: true } parent && TabItem(parent, automationId) is { } found)
+            {
+                return found;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>A separator shows only between two visible items, never two in a row.</summary>
+    private static void TidySeparators(ItemsControl items)
+    {
+        Separator? pending = null;
+        bool before = false;
+        foreach (object entry in items.Items)
+        {
+            if (entry is Separator separator)
+            {
+                separator.Visibility = Visibility.Collapsed;
+                if (before)
+                {
+                    pending = separator;
+                }
+
+                continue;
+            }
+
+            if (entry is UIElement { Visibility: Visibility.Visible })
+            {
+                if (pending is not null)
+                {
+                    pending.Visibility = Visibility.Visible;
+                    pending = null;
+                }
+
+                before = true;
+                if (entry is MenuItem { HasItems: true } submenu)
+                {
+                    TidySeparators(submenu);
+                }
+            }
+        }
+    }
+
+    /// <summary>Layouts ▸ lists the saved layouts after its line, each opening its layout (PLAN.md 4.5).</summary>
+    private void FillLayoutItems(ContextMenu menu)
+    {
+        if (TabItem(menu, "TabMenuLayouts") is not MenuItem layouts)
+        {
+            return;
+        }
+
+        for (int i = layouts.Items.Count - 1; i >= 0; i--)
+        {
+            if (layouts.Items[i] is MenuItem { Tag: "layout" })
+            {
+                layouts.Items.RemoveAt(i);
+            }
+        }
+
+        IReadOnlyList<SavedLayout> saved = new SavedLayouts().TryRead() ?? [];
+        if (saved.Count == 0)
+        {
+            layouts.Items.Add(new MenuItem { Header = "no saved layouts", Tag = "layout", IsEnabled = false });
+            return;
+        }
+
+        foreach (SavedLayout layout in saved)
+        {
+            // An underscore in a name is text, not an access key.
+            var item = new MenuItem { Header = layout.Name.Replace("_", "__", StringComparison.Ordinal), Tag = "layout" };
+            item.Click += (_, _) => OpenLayout(layout);
+            layouts.Items.Add(item);
+        }
     }
 
     /// <summary>Shows or hides one item of the shared menu by the AutomationId its XAML carries.</summary>
     private static void ShowTabItem(ContextMenu menu, string automationId, bool visible)
     {
-        if (menu.Items
-            .OfType<FrameworkElement>()
-            .FirstOrDefault(item => AutomationProperties.GetAutomationId(item) == automationId) is { } element)
+        if (TabItem(menu, automationId) is { } element)
         {
             element.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
         }
@@ -5438,9 +5566,7 @@ public partial class MainWindow : Window, ITabDragSink
     /// <summary>One item's key text, from the Keyboard page (PLAN.md 5).</summary>
     private static void SetTabItemKey(ContextMenu menu, string automationId, string key)
     {
-        if (menu.Items
-            .OfType<FrameworkElement>()
-            .FirstOrDefault(item => AutomationProperties.GetAutomationId(item) == automationId) is MenuItem item)
+        if (TabItem(menu, automationId) is MenuItem item)
         {
             item.InputGestureText = key;
         }
@@ -5449,9 +5575,7 @@ public partial class MainWindow : Window, ITabDragSink
     /// <summary>Enables or disables one item, with a reason in its tooltip (a shared tab's Forwards).</summary>
     private static void SetTabItem(ContextMenu menu, string automationId, bool enabled, string? tooltip)
     {
-        if (menu.Items
-            .OfType<FrameworkElement>()
-            .FirstOrDefault(item => AutomationProperties.GetAutomationId(item) == automationId) is MenuItem item)
+        if (TabItem(menu, automationId) is MenuItem item)
         {
             item.IsEnabled = enabled;
             item.ToolTip = tooltip;
@@ -5546,7 +5670,13 @@ public partial class MainWindow : Window, ITabDragSink
             return null;
         }
 
-        if (item.Parent is ContextMenu { PlacementTarget: FrameworkElement target } &&
+        DependencyObject? owner = item.Parent;
+        while (owner is MenuItem parentItem)
+        {
+            owner = parentItem.Parent;
+        }
+
+        if (owner is ContextMenu { PlacementTarget: FrameworkElement target } &&
             target.DataContext is TabInfo fromTarget)
         {
             return fromTarget.View;
@@ -5960,7 +6090,7 @@ public partial class MainWindow : Window, ITabDragSink
     /// <summary>The tab menu's Send Command submenu: the session's, then the app's, then Edit Commands….</summary>
     private void BuildSendCommandMenu(ContextMenu menu, SessionView? view)
     {
-        if (menu.Items.OfType<MenuItem>().FirstOrDefault(item => AutomationProperties.GetAutomationId(item) == "TabMenuSendCommand") is not { } parent)
+        if (TabItem(menu, "TabMenuSendCommand") is not MenuItem parent)
         {
             return;
         }

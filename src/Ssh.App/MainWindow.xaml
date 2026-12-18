@@ -39,6 +39,9 @@
              pill's right-click or menu key for that pill's tab. Each item keeps its
              AutomationId so the opened handler can find it without x:Name (a shared
              resource has no name fields). -->
+        <!-- Scope order (the user, 2026-12-18, option A): this terminal, this
+             connection, this tab, then the rare groups one submenu deep, then
+             the app. Separators are tidied when the menu opens. -->
         <ContextMenu x:Key="TabMenu"
                      x:Shared="False"
                      Opened="TabMenu_Opened"
@@ -55,25 +58,18 @@
             <MenuItem Header="Find…"
                       Click="TabMenuFind_Click"
                       automation:AutomationProperties.AutomationId="TabMenuFind" />
-            <MenuItem Header="Forwards…"
-                      Click="TabMenuForwards_Click"
-                      automation:AutomationProperties.AutomationId="TabMenuForwards" />
+            <Separator automation:AutomationProperties.AutomationId="TabMenuSeparator1" />
             <MenuItem Header="Files (SFTP)"
                       Click="TabMenuFiles_Click"
                       automation:AutomationProperties.AutomationId="TabMenuFiles" />
+            <MenuItem Header="Forwards…"
+                      Click="TabMenuForwards_Click"
+                      automation:AutomationProperties.AutomationId="TabMenuForwards" />
+            <MenuItem Header="Send Command"
+                      automation:AutomationProperties.AutomationId="TabMenuSendCommand" />
             <MenuItem Header="Install Public Key…"
                       Click="TabMenuInstallKey_Click"
                       automation:AutomationProperties.AutomationId="TabMenuInstallKey" />
-            <MenuItem Header="Log to File"
-                      IsCheckable="True"
-                      Click="TabMenuLog_Click"
-                      automation:AutomationProperties.AutomationId="TabMenuLog" />
-            <Separator automation:AutomationProperties.AutomationId="TabMenuSeparator1" />
-            <MenuItem Header="Reset Screen and Scrollback"
-                      Click="TabMenuReset_Click"
-                      automation:AutomationProperties.AutomationId="TabMenuReset" />
-            <MenuItem Header="Send Command"
-                      automation:AutomationProperties.AutomationId="TabMenuSendCommand" />
             <Separator automation:AutomationProperties.AutomationId="TabMenuSeparator2" />
             <MenuItem Header="Duplicate Tab"
                       Click="DuplicateTabMenu_Click"
@@ -84,30 +80,58 @@
             <MenuItem Header="Full Screen"
                       Click="TabMenuFullScreen_Click"
                       automation:AutomationProperties.AutomationId="TabMenuFullScreen" />
-            <MenuItem Header="Send Input to All Tabs"
-                      IsCheckable="True"
-                      Click="TabMenuSendInput_Click"
-                      automation:AutomationProperties.AutomationId="TabMenuSendInput" />
-            <MenuItem Header="Leave This Tab Out"
-                      IsCheckable="True"
-                      Click="TabMenuLeaveOut_Click"
-                      automation:AutomationProperties.AutomationId="TabMenuLeaveOut" />
-            <MenuItem Header="Join All Tabs"
-                      Click="TabMenuJoin_Click"
-                      automation:AutomationProperties.AutomationId="TabMenuJoin" />
-            <MenuItem Header="Reconnect All"
-                      Click="TabMenuReconnectAll_Click"
-                      automation:AutomationProperties.AutomationId="TabMenuReconnectAll" />
-            <MenuItem Header="Arrange Tabs…"
-                      Click="TabMenuArrange_Click"
-                      automation:AutomationProperties.AutomationId="TabMenuArrange" />
-            <MenuItem Header="Save Layout…"
-                      Click="TabMenuSaveLayout_Click"
-                      automation:AutomationProperties.AutomationId="TabMenuSaveLayout" />
             <MenuItem Header="Close Tab"
                       Click="CloseTabMenu_Click"
                       automation:AutomationProperties.AutomationId="TabMenuClose" />
             <Separator automation:AutomationProperties.AutomationId="TabMenuSeparator3" />
+            <MenuItem Header="Terminal"
+                      automation:AutomationProperties.AutomationId="TabMenuTerminal">
+                <MenuItem Header="Log to File"
+                          IsCheckable="True"
+                          Click="TabMenuLog_Click"
+                          automation:AutomationProperties.AutomationId="TabMenuLog" />
+                <MenuItem Header="Reset Screen and Scrollback"
+                          Click="TabMenuReset_Click"
+                          automation:AutomationProperties.AutomationId="TabMenuReset" />
+            </MenuItem>
+            <MenuItem Header="All Tabs"
+                      automation:AutomationProperties.AutomationId="TabMenuAllTabs">
+                <MenuItem Header="Send Input to All Tabs"
+                          IsCheckable="True"
+                          Click="TabMenuSendInput_Click"
+                          automation:AutomationProperties.AutomationId="TabMenuSendInput" />
+                <MenuItem Header="Leave This Tab Out"
+                          IsCheckable="True"
+                          Click="TabMenuLeaveOut_Click"
+                          automation:AutomationProperties.AutomationId="TabMenuLeaveOut" />
+                <Separator automation:AutomationProperties.AutomationId="TabMenuAllTabsLine" />
+                <MenuItem Header="Reconnect All"
+                          Click="TabMenuReconnectAll_Click"
+                          automation:AutomationProperties.AutomationId="TabMenuReconnectAll" />
+                <MenuItem Header="Join All Tabs"
+                          Click="TabMenuJoin_Click"
+                          automation:AutomationProperties.AutomationId="TabMenuJoin" />
+                <MenuItem Header="Arrange Tabs…"
+                          Click="TabMenuArrange_Click"
+                          automation:AutomationProperties.AutomationId="TabMenuArrange" />
+            </MenuItem>
+            <MenuItem Header="Layouts"
+                      automation:AutomationProperties.AutomationId="TabMenuLayouts">
+                <MenuItem Header="Save Layout…"
+                          Click="TabMenuSaveLayout_Click"
+                          automation:AutomationProperties.AutomationId="TabMenuSaveLayout" />
+                <Separator automation:AutomationProperties.AutomationId="TabMenuLayoutsLine" />
+            </MenuItem>
+            <MenuItem Header="Sessions"
+                      automation:AutomationProperties.AutomationId="TabMenuSessions">
+                <MenuItem Header="Import…"
+                          Click="TabMenuImport_Click"
+                          automation:AutomationProperties.AutomationId="TabMenuImport" />
+                <MenuItem Header="Export…"
+                          Click="TabMenuExport_Click"
+                          automation:AutomationProperties.AutomationId="TabMenuExport" />
+            </MenuItem>
+            <Separator automation:AutomationProperties.AutomationId="TabMenuSeparator5" />
             <MenuItem Header="New Window"
                       Click="NewWindowMenu_Click"
                       automation:AutomationProperties.AutomationId="TabMenuNewWindow" />
@@ -471,6 +495,7 @@
                         Height="32"
                         VerticalAlignment="Center"
                         Click="DrawerButton_Click"
+                        MouseRightButtonUp="DrawerButton_MouseRightButtonUp"
                         automation:AutomationProperties.Name="Saved sessions"
                         automation:AutomationProperties.ItemStatus="off"
                         automation:AutomationProperties.AutomationId="DrawerButton"
@@ -516,6 +541,8 @@
                                Style="{StaticResource BuildAgeStyle}"
                                Margin="8,0,8,0"
                                Visibility="Collapsed"
+                               MouseLeftButtonDown="BuildAge_MouseLeftButtonDown"
+                               MouseRightButtonUp="BuildAge_MouseRightButtonUp"
                                automation:AutomationProperties.AutomationId="BuildAge"
                                shell:WindowChrome.IsHitTestVisibleInChrome="True" />
                         <Button x:Name="UpdatePill"

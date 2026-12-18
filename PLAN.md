@@ -1646,8 +1646,8 @@ HelpText, where a test's timeout names it.
   (no tab), closes the drawer and focuses the host field.
 
 - **The actions:** one row under the launch card, nothing at the bottom:
-  `Quick Connect` (the connection form with nothing filled in, as the jump
-  list's), `+ New Session` (the form in the selected folder) and `⋯`, whose
+  `New Connection` (the connection form, in the selected
+  folder: one form connects or saves) and `⋯`, whose
   menu (also a right-click on it) holds `New Folder`, `Import…`, `Export…`
   (off when there are no sessions), a line and `Settings`. Each closes the
   drawer and opens its own popup. The empty filter says `filter, or user@host
@@ -2552,28 +2552,32 @@ the defaults; a bad one, as above.
   not one per pill: `≡` left of the strip opens it for the active tab,
   and a pill's right-click or menu key opens the same menu for that pill's tab
   (whether or not it is active). A right-click on the title bar's free space
-  opens it as `≡` does, at the pointer, instead of Windows' window menu (which
-  Alt+Space still opens). An SSH tab's menu always lists Copy, Paste,
-  Select All, Find…, Forwards…, Files (SFTP), Install Public Key… (2.3), Log
-  to File, Reset Screen and
-  Scrollback, Duplicate Tab, Edit Session…, Send Input to All Tabs, Leave This
-  Tab Out, Join All Tabs, Reconnect All (3.7), Arrange Tabs…, Save Layout… and
-  Close Tab. Each is greyed when
+  opens it as `≡` does, at the pointer, and so does one on the build-age
+  badge; Windows' window menu opens from a right-click on the logo, under it
+  (and with Alt+Space, unless another program has taken that key). The menu is in scope order (the user, 2026-12-18): this terminal, this
+  connection, this tab, then four submenus one level deep, then the app. An
+  SSH tab's menu lists Copy, Paste, Select All, Find…; Files (SFTP),
+  Forwards…, Send Command ▸, Install Public Key… (2.3); Duplicate Tab, Edit
+  Session…, Close Tab; Terminal ▸ (Log to File, Reset Screen and Scrollback),
+  All Tabs ▸ (Send Input to All Tabs, Leave This Tab Out, a line, Reconnect All
+  (3.7), Join All Tabs, Arrange Tabs…), Layouts ▸ (Save Layout…, a line, then
+  each saved layout, which opens it, or a greyed `no saved layouts`) and
+  Sessions ▸ (Import…, Export…, as the drawer's); then New Window, Settings,
+  About; a line; Exit. Each is greyed when
   it can't be used now: Reconnect All when no tab in the window shows
   `Reconnect`; Copy
   without a selection; Paste, Forwards…, Files, Install Public Key…, Log to
   File and Send Input
   when the tab isn't connected; Leave This Tab Out while sending is off; Edit
-  Session… during the first connect. An RDP tab lists only the tab items. A
-  local program's tab lists neither Forwards…, Files (SFTP), Install Public
+  Session… during the first connect. An RDP tab lists only the tab items
+  (Full Screen after Edit Session…) and All Tabs ▸. A
+  local program's tab lists neither Files (SFTP), Forwards…, Install Public
   Key…, Send Input to All
   Tabs nor Leave This Tab Out, it is never a source or a target of the relay,
-  and its Edit Session… opens the `local program` box (3.15). It ends with a
-  separator, Settings and About, also on a file tab and with no
-  tab (then it is only Settings and About, without the separator); a pill's own
-  menu has no About. `New Window` sits right after the separator below
-  `Close Tab`, before `Settings`, on `≡` only; with no tab the menu reads
-  `New Window`, `Settings`, `About` (the separator is hidden). `New Window`
+  and its Edit Session… opens the `local program` box (3.15). Sessions ▸, New
+  Window, Settings, About and Exit are on `≡` (and the title bar) only, also on
+  a file tab and with no tab (then the menu reads Layouts ▸, Sessions ▸, New
+  Window, Settings, About, Exit); a pill's own menu ends with Layouts ▸. `New Window`
   opens a second window of the app (7.2). About opens a box with the app's name, who made it, the
   version, the build's date and time, and facts about the exe. The box blocks
   nothing: the window keeps taking input while it shows, and the box stays over
