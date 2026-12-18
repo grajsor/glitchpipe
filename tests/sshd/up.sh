@@ -101,6 +101,13 @@ if ! id sshtestkeys >/dev/null 2>&1; then
 fi
 printf 'sshtestkeys:%s\n' "$PASS" | sudo chpasswd
 
+# The user who logs in with the password and then keyboard-interactive (F033).
+if ! id sshtest2step >/dev/null 2>&1; then
+  say "creating user sshtest2step"
+  sudo useradd -m -s /bin/bash sshtest2step
+fi
+printf 'sshtest2step:%s\n' "$PASS" | sudo chpasswd
+
 # The user whose SFTP never answers (vetting E-7): the subsystem request runs a
 # program that writes text as an SFTP start-up would and then stops.
 if ! id sshtestnosftp >/dev/null 2>&1; then
@@ -220,6 +227,15 @@ cat "$OUT"/client_ed25519.pub \
     "$OUT"/client_ed25519_enc.pub | sudo tee /home/sshtest/.ssh/authorized_keys >/dev/null
 sudo chown sshtest:sshtest /home/sshtest/.ssh/authorized_keys
 sudo chmod 600 /home/sshtest/.ssh/authorized_keys
+
+# The key-then-code user gets the same fixture client keys (F033).
+sudo install -d -o sshtest2fa -g sshtest2fa -m 700 /home/sshtest2fa/.ssh
+cat "$OUT"/client_ed25519.pub \
+    "$OUT"/client_ecdsa384.pub \
+    "$OUT"/client_rsa3072.pub \
+    "$OUT"/client_ed25519_enc.pub | sudo tee /home/sshtest2fa/.ssh/authorized_keys >/dev/null
+sudo chown sshtest2fa:sshtest2fa /home/sshtest2fa/.ssh/authorized_keys
+sudo chmod 600 /home/sshtest2fa/.ssh/authorized_keys
 
 # The daemons read PAM per login; this proves every config still parses. After
 # the keys: a new checkout has no host keys before section 3 makes them.

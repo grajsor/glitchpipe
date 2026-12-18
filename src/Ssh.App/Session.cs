@@ -2173,6 +2173,8 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         string? passphraseUsed = null;
         string? lastPassword = null;
         bool passwordMethodRan = false;
+        RecordingPrivateKeyAuthenticationMethod? keyMethod = null;
+        PromptedPasswordAuthenticationMethod? passwordMethod = null;
         if (auth.Kind == AuthKind.Key)
         {
             try
@@ -2182,9 +2184,10 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                     cancellationToken).ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
                 keyFiles.AddRange(loaded);
                 passphraseUsed = passphrase;
-                methods.Add(new PrivateKeyAuthenticationMethod(
+                keyMethod = new RecordingPrivateKeyAuthenticationMethod(
                     user,
-                    keyFiles.Select(key => new RecordingKeySource(AllowList.OnlyAllowed(key), this)).ToArray()));
+                    keyFiles.Select(key => new RecordingKeySource(AllowList.OnlyAllowed(key), this)).ToArray());
+                methods.Add(keyMethod);
             }
             catch (SshConnectException ex) when (ex.KeyPath is { Length: > 0 } && string.IsNullOrEmpty(auth.Passphrase))
             {
@@ -2209,14 +2212,16 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                         isDefault: string.IsNullOrWhiteSpace(auth.KeyPath));
                     keyFiles.AddRange(loaded);
                     passphraseUsed = passphrase;
-                    methods.Add(new PrivateKeyAuthenticationMethod(
+                    keyMethod = new RecordingPrivateKeyAuthenticationMethod(
                         user,
-                        keyFiles.Select(key => new RecordingKeySource(AllowList.OnlyAllowed(key), this)).ToArray()));
+                        keyFiles.Select(key => new RecordingKeySource(AllowList.OnlyAllowed(key), this)).ToArray());
+                    methods.Add(keyMethod);
                 }
                 else
                 {
                     auth.KeyPaths = [.. encrypted.Select(path => $"{DisplayKey(path)} (in the agent)")];
-                    methods.Add(new PrivateKeyAuthenticationMethod(user, new RecordingKeySource(agent, this)));
+                    keyMethod = new RecordingPrivateKeyAuthenticationMethod(user, new RecordingKeySource(agent, this));
+                    methods.Add(keyMethod);
                 }
             }
         }
@@ -2224,7 +2229,8 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         {
             // The agent's pipe is I/O: off the caller's (UI) thread.
             IPrivateKeySource agent = await Task.Run(() => SshAgent.Keys(), cancellationToken).ConfigureAwait(false);
-            methods.Add(new PrivateKeyAuthenticationMethod(user, new RecordingKeySource(agent, this)));
+            keyMethod = new RecordingPrivateKeyAuthenticationMethod(user, new RecordingKeySource(agent, this));
+            methods.Add(keyMethod);
         }
         else if (auth.Kind == AuthKind.Kerberos)
         {
@@ -2239,78 +2245,13 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             }
 
             AddPasswordMethod();
-            var keyboard = new KeyboardInteractiveAuthenticationMethod(user);
-            // The first hidden prompt gets the password below; the policy only
-            // asks for the further ones (a 2FA code), never sends it again.
-            // It reads the questions through the request, which DisposeAsync
-            // can clear, instead of holding the tab's own delegates (F12-2).
-            var policy = new KeyboardInteractivePolicy(
-                null,
-                auth.AskKeyboardPrompt is null ? null : text => auth.AskKeyboardPrompt?.Invoke(text),
-                auth.AskEchoedPrompt is null ? null : text => auth.AskEchoedPrompt?.Invoke(text));
-            bool keyboardSecretUsed = false;
-            keyboard.AuthenticationPrompt += (_, e) =>
-            {
-                // Asked at all: a signed key did not complete the login (review F012).
-                AuthenticatedKeyBlob = null;
-                if (auth.ShowLoginText is { } showLoginText &&
-                    !string.IsNullOrEmpty(e.Instruction))
-                {
-                    showLoginText(KeyboardInteractivePolicy.LoginText(e.Instruction));
-                }
+            AddKeyboardInteractive(new KeyboardInteractiveAuthenticationMethod(user));
+        }
 
-                foreach (AuthenticationPrompt prompt in e.Prompts)
-                {
-                    string? answer;
-                    try
-                    {
-                        if (!prompt.IsEchoed && !keyboardSecretUsed && (loginCancelled || passwordMethodRan))
-                        {
-                            // The password method already had its tries, or the
-                            // user cancelled it: keyboard-interactive must not
-                            // ask again or resend a refused password.
-                            keyboardSecretUsed = true;
-                            answer = null;
-                        }
-                        else if (!prompt.IsEchoed && !keyboardSecretUsed)
-                        {
-                            keyboardSecretUsed = true;
-                            answer = lastPassword ?? auth.Password;
-                            if (string.IsNullOrEmpty(answer) && auth.AskPassword is not null)
-                            {
-                                // The server asks keyboard-interactive without
-                                // offering "password": ask the one password in
-                                // the terminal, as ssh(1) would.
-                                answer = AnswerPassword(0);
-                            }
-                            else
-                            {
-                                // Kept like the password method's, for Duplicate
-                                // and reconnect; never a later prompt's answer.
-                                lastPassword = answer;
-                            }
-                        }
-                        else
-                        {
-                            answer = policy.Answer(prompt);
-                        }
-                    }
-                    catch (TimeoutException)
-                    {
-                        promptTimedOut = true;
-                        answer = null;
-                    }
-
-                    if (answer is null)
-                    {
-                        refusedPrompt = true;
-                        answer = string.Empty;
-                    }
-
-                    prompt.Response = answer;
-                }
-            };
-            methods.Add(keyboard);
+        if (auth.Kind is AuthKind.Key or AuthKind.Agent)
+        {
+            AddKeyboardInteractive(new SecondFactorKeyboardInteractiveAuthenticationMethod(
+                user, () => keyMethod?.KeyAccepted == true));
         }
 
         if (auth.Kind == AuthKind.Key && auth.AskPassword is not null)
@@ -2426,10 +2367,98 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
 
         return (client, connectionInfo, keyFiles, passphraseUsed, accepted);
 
+        void AddKeyboardInteractive(KeyboardInteractiveAuthenticationMethod keyboard)
+        {
+            // The first hidden prompt gets the password below; the policy only
+            // asks for the further ones (a 2FA code), never sends it again.
+            // It reads the questions through the request, which DisposeAsync
+            // can clear, instead of holding the tab's own delegates (F12-2).
+            var policy = new KeyboardInteractivePolicy(
+                null,
+                auth.AskKeyboardPrompt is null ? null : text => auth.AskKeyboardPrompt?.Invoke(text),
+                auth.AskEchoedPrompt is null ? null : text => auth.AskEchoedPrompt?.Invoke(text));
+            bool keyboardSecretUsed = false;
+            keyboard.AuthenticationPrompt += (_, e) =>
+            {
+                // Asked at all: a signed key did not complete the login (review F012).
+                // An accepted key stays the login's key for agent forwarding.
+                if (keyMethod?.KeyAccepted != true)
+                {
+                    AuthenticatedKeyBlob = null;
+                }
+
+                if (auth.ShowLoginText is { } showLoginText &&
+                    !string.IsNullOrEmpty(e.Instruction))
+                {
+                    showLoginText(KeyboardInteractivePolicy.LoginText(e.Instruction));
+                }
+
+                foreach (AuthenticationPrompt prompt in e.Prompts)
+                {
+                    string? answer;
+                    try
+                    {
+                        if (passwordMethod?.Accepted == true || keyMethod?.KeyAccepted == true)
+                        {
+                            // The server accepted the first step: every prompt
+                            // of the second is the terminal's, never a stored
+                            // secret, and none of it is kept for reuse.
+                            answer = policy.Answer(prompt);
+                        }
+                        else if (!prompt.IsEchoed && !keyboardSecretUsed && (loginCancelled || passwordMethodRan))
+                        {
+                            // The password method already had its tries, or the
+                            // user cancelled it: keyboard-interactive must not
+                            // ask again or resend a refused password.
+                            keyboardSecretUsed = true;
+                            answer = null;
+                        }
+                        else if (!prompt.IsEchoed && !keyboardSecretUsed)
+                        {
+                            keyboardSecretUsed = true;
+                            answer = lastPassword ?? auth.Password;
+                            if (string.IsNullOrEmpty(answer) && auth.AskPassword is not null)
+                            {
+                                // The server asks keyboard-interactive without
+                                // offering "password": ask the one password in
+                                // the terminal, as ssh(1) would.
+                                answer = AnswerPassword(0);
+                            }
+                            else
+                            {
+                                // Kept like the password method's, for Duplicate
+                                // and reconnect; never a later prompt's answer.
+                                lastPassword = answer;
+                            }
+                        }
+                        else
+                        {
+                            answer = policy.Answer(prompt);
+                        }
+                    }
+                    catch (TimeoutException)
+                    {
+                        promptTimedOut = true;
+                        answer = null;
+                    }
+
+                    if (answer is null)
+                    {
+                        refusedPrompt = true;
+                        answer = string.Empty;
+                    }
+
+                    prompt.Response = answer;
+                }
+            };
+            methods.Add(keyboard);
+        }
+
         void AddPasswordMethod()
         {
             int maxAttempts = auth.AskPassword is null ? 1 : 3;
-            methods.Add(new PromptedPasswordAuthenticationMethod(user, AnswerPassword, maxAttempts));
+            passwordMethod = new PromptedPasswordAuthenticationMethod(user, AnswerPassword, maxAttempts);
+            methods.Add(passwordMethod);
         }
 
         string? AnswerPassword(int attempt)
@@ -3175,6 +3204,56 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         }
 
         public override bool VerifySignature(byte[] data, byte[] signature) => _inner.VerifySignature(data, signature);
+    }
+
+    /// <summary>
+    /// Remembers that the server accepted the key with partial success: the
+    /// key completed its step and a later step (keyboard-interactive) must run.
+    /// </summary>
+    private sealed class RecordingPrivateKeyAuthenticationMethod : PrivateKeyAuthenticationMethod
+    {
+        public RecordingPrivateKeyAuthenticationMethod(string username, params IPrivateKeySource[] keyFiles)
+            : base(username, keyFiles)
+        {
+        }
+
+        public bool KeyAccepted { get; private set; }
+
+        public override AuthenticationResult Authenticate(Renci.SshNet.Session session)
+        {
+            AuthenticationResult result = base.Authenticate(session);
+            if (result == AuthenticationResult.PartialSuccess)
+            {
+                KeyAccepted = true;
+            }
+
+            return result;
+        }
+    }
+
+    /// <summary>
+    /// Keyboard-interactive after a key login: only a key the server accepted
+    /// (partial success) may ask its prompts. A refused key asks nothing.
+    /// </summary>
+    private sealed class SecondFactorKeyboardInteractiveAuthenticationMethod : KeyboardInteractiveAuthenticationMethod
+    {
+        private readonly Func<bool> _keyAccepted;
+
+        public SecondFactorKeyboardInteractiveAuthenticationMethod(string username, Func<bool> keyAccepted)
+            : base(username)
+        {
+            _keyAccepted = keyAccepted;
+        }
+
+        public override AuthenticationResult Authenticate(Renci.SshNet.Session session)
+        {
+            if (!_keyAccepted())
+            {
+                return AuthenticationResult.Failure;
+            }
+
+            return base.Authenticate(session);
+        }
     }
 
 }
