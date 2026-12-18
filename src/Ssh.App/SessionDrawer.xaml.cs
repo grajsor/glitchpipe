@@ -296,7 +296,7 @@ public partial class SessionDrawer : UserControl
             DrawerEmpty.Text = typed?.Target is { } target
                 ? $"no session matches · Enter connects to {TargetText(target)}"
                 : filter.Trim().Length == 0 && _sessions.Count == 0
-                    ? "no saved sessions yet · New Session or Import…"
+                    ? "no saved sessions yet · New Connection or Import…"
                     : $"no session matches “{filter.Trim()}”";
         }
 

@@ -817,9 +817,8 @@ internal sealed class StartupOrderConverter : JsonConverter<int?>
 /// Reads and writes <c>%APPDATA%\ssh\sessions.json</c>. The file is metadata
 /// only; <see cref="Ssh.App.SavedSession"/> has no secret fields. Version 4
 /// keeps a <c>folders</c> list of its own, so empty folders persist. Versions
-/// 1, 2 and 3 are read and upgraded on the first save, keeping one
-/// <c>sessions.v1.json</c> / <c>sessions.v2.json</c> / <c>sessions.v3.json</c>
-/// backup.
+/// 1 to 4 are read and upgraded on the first save, keeping one
+/// <c>sessions.v&lt;n&gt;.json</c> backup.
 /// </summary>
 public sealed class SavedSessionStore
 {

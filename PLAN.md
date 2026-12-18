@@ -326,7 +326,7 @@ state: `no connections`, **New Connection** and **Saved Sessions**.
   saved session's name wins, ignoring case; otherwise
   `[ssh://]user@host[:port]` (the scheme in any case, IPv6 bracketed). Startup
   sessions are skipped when any target is given. A password in the target
-  (`user:pw@host`) is refused, opens the form with
+  (`user:pw@host`) is refused with
   `a password cannot go on the command line · type it in the tab`; an unknown
   `--option` says `unknown option --x`. Each error ends its tab `failed` with
   the message on the status line, no dialog (the same ruling as 3.7). A typed target connects as
@@ -647,7 +647,7 @@ refusal should decide (7.1).
   `ShellStream.Closed` only for the server's channel close, so a loss is "no
   channel close within 500 ms of the end".
 - **The tab keeps its terminal and scrollback** and says how it will retry.
-  With `reconnect automatically` on (Settings → Connections' `reconnect`, the
+  With `reconnect automatically` on (Settings → Connections, the
   default) it writes
   `[connection lost: reason · reconnecting in 5 s · r retries now]` and
   connects again after the first delay; after each failed attempt the status
@@ -818,8 +818,8 @@ agent.
   at a time, whatever the server's packet size, and ends when the server sends
   EOF rather than waiting for a close that may never come.
 - The status line says `agent forwarded · 1 key` or `agent forwarded · no key`
-  (neutral), and `agent forwarded · every key` in `Warn`; `agent forwarding
-  refused` is unchanged (`AllowAgentForwarding no`). A channel that arrives
+  among its details, and `agent forwarded · every key` among its warnings; with
+  forwarding asked for the line is in `Warn` either way. `agent forwarding refused` is unchanged (`AllowAgentForwarding no`). A channel that arrives
   before the success reply is refused with
   `SSH_OPEN_ADMINISTRATIVELY_PROHIBITED` and never reaches the agent.
 - **Counting:** a connected tab with forwarding on shows the signatures the
@@ -832,7 +832,7 @@ agent.
   "every key" stream that reads only each frame's length and type byte and
   changes nothing. The status line is rebuilt at most four times a second
   however fast the count rises, and the last value is always shown.
-- **A global switch:** Settings' `Allow agent forwarding`, off by default, is
+- **A global switch:** Settings' `allow agent forwarding`, off by default, is
   required before any session forwards. With it off the form hides `forward
   agent` and `every key in the agent` (they keep their saved values) and shows
   `agent forwarding is off in Settings`; a session whose own option is on
@@ -1119,7 +1119,7 @@ reconnecting the jump); cancelling the target's login closes it.
   `auto-reconnecting reason=n attempt=k`, `auto-reconnected`,
   `can-auto-reconnect true|false`, `request-go-full-screen`,
   `request-leave-full-screen`, `enter-full-screen`, `leave-full-screen`), the size a connect starts at (`connect
-  {W}x{H}`), every fit with the control's reported desktop and the visual
+  {W}x{H} clipboard=on|off`), the control's network reports (`rdp-network …`), every fit with the control's reported desktop and the visual
   layout chain (`fit {W}x{H} … control={W}x{H} …`), size changes (`size-changed
   {W}x{H} …`), the logon wait (`logon assumed`) and the resize attempts
   (`resize in-place {W}x{H}`, `resize control-stale {W}x{H}`, `resize
@@ -1248,8 +1248,9 @@ as sent when one packet left. When the port answers the tab connects as
 usual; when it does not, the tab ends
 `no answer from <host:port> after waking (<n> s)` (the RDP card shows it). A
 wake program that is missing, fails or runs longer than 15 s ends the same way
-with `wake program not found: <path>`, `wake program failed (exit <n>)` or
-`wake program did not finish`. Cancel stops the wake as it stops a connect.
+with `wake program not found: <path>`, `wake program did not start: <reason>`,
+`wake program failed (exit <n>)` or `wake program did not finish`; a packet that
+cannot be sent with `wake packet not sent: <reason>`. Cancel stops the wake as it stops a connect.
 Sessions with a jump host or a proxy never wake. Look up leaves the field and
 says `not in the ARP table; connect once while it is awake` when the host has
 no IPv4 ARP entry.
@@ -1385,6 +1386,7 @@ Backup still works.
 | `wakeMac` | the host's MAC for wake-on-LAN (3.14), canonical lower-case; empty is no wake |
 | `wakeWait` | seconds to wait for the port after waking (3.14); null is 60, else 5–600 |
 | `forwardAgent` | as in 3.10; false when missing |
+| `forwardAllAgentKeys` | every key in the agent, not only the session's (3.10); only with `forwardAgent`; false when missing, written only when true |
 | `x11` | an X11 display as in 3.11; empty is off |
 | `delegateKerberos` | as in 3.12; false when missing |
 | `protocol` | `ssh` (default when missing) or `rdp` (3.13); any other value, an out-of-range number included, is refused |
@@ -1560,7 +1562,7 @@ HelpText, where a test's timeout names it.
   at startup. The rows keep `sessions.json`'s order: nothing sorts them
   automatically. A folder header is a filled bar and the sessions shown under it are one bordered card, as are the sessions without a folder; a row's content is 28 px, `RowHover`, the selected row `RowSel`;
   collapse state lives only in this window. Empty: `no saved sessions yet ·
-  New Session or Import…`.
+  New Connection or Import…`.
 - **The filter:** case-insensitive words, each matching name, folder, host or
   user, as before. A folder without matches hides and a collapsed folder with
   one opens while filtering; clearing the filter restores the collapse state.
@@ -1731,7 +1733,7 @@ unreadable one, means no offer.
   forwards`, `goes through proxy …`, `forwards X11` and, for RDP, `shares this
   PC's drives, printers or smart cards`.
 
-The sheet opens before it scans. Its message line says `reading ssh config…`,
+The sheet opens before it scans. Its message line says `reading ~/.ssh/config…`,
 `reading PuTTY…` or `reading SecureCRT…` while the read and plan run off the
 UI thread, and the import action stays off; Cancel or Escape drops the late
 result. SecureCRT enumeration skips inaccessible folders and reparse points,
@@ -1793,16 +1795,16 @@ What `Export…` writes, picked with `Browse…`; sessions keep their folders
   `keys` and `commands`), and `layouts` (the `layouts` array of
   `layouts.json`). Version 1 and 2 files (passwords encrypted under `secrets`,
   or none) are still read; another format, a version above 3, a file over
-  4 MB or over 2,000 sessions, or an inner object that breaks a rule below is
+  4 MiB or over 2,000 sessions, or an inner object that breaks a rule below is
   refused whole; an invalid session is a refused row. The inner object is
   refused with `the export file's parts do not match what it holds` when
   `parts` is missing, empty, has an unknown or repeated name, a member has no
   part or a listed part has no member, `passwords` is listed or present without
-  `sessions`, or more than 2,000 sessions or folder colours are held. A
-  `settings` object whose JSON text is over `AppSettings.MaxFileBytes`
-  (256 KiB), or that does not parse as an object (duplicate names included),
-  is refused with `the export file's settings are larger than settings.json can
-  be`; more than `SavedLayouts.MaxLayouts` (50) layouts with `the export file
+  `sessions`, `settings` is not an object, or a name is repeated. More than 2,000
+  sessions or folder colours are refused as `the export file has more than 2,000
+  sessions` (`folder colours`); a `settings` object whose JSON text is over
+  `AppSettings.MaxFileBytes` (256 KiB) with `the export file's settings are larger
+  than settings.json can be`; more than `SavedLayouts.MaxLayouts` (50) layouts with `the export file
   has more than 50 layouts`. Settings names outside the listed parts'
   `AppSettings.NamesOf`, a folder colour that is empty or not
   `SessionColours.IsValid`, a layout whose `SavedLayouts.NameError` is not
@@ -1837,9 +1839,8 @@ What `Export…` writes, picked with `Browse…`; sessions keep their folders
   changes, and the layouts added, replaced or skipped at 50. `Import Profile`
   applies only the ticked parts, at once as a Settings save does, in this
   order: sessions (`SavedSessionStore.Save`, merging exactly as a session
-  import does; a failure here stops the import as before), folder colours
-  (`SetFolderColour` for each imported folder with a file colour and no colour
-  here: a colour here wins), passwords to Credential Manager (never replacing
+  import does, with the file's colour for each imported folder that has none
+  here, in the same write; a failure here stops the import), passwords to Credential Manager (never replacing
   one saved here: `kept your saved password for …`), settings
   (`AppSettings.WithProfile` name by name through settings.json's own
   read-and-repair path, then `MainWindow.SettingsChanged`), and layouts
@@ -1879,7 +1880,7 @@ else `%APPDATA%\VanDyke\Config` (`SSH_SECURECRT_CONFIG` for tests);
   Stored passwords are not imported.
 - **Mapped (SSH2):** `Hostname`, `[SSH2] Port` (hex), `Username` (empty: ask),
   `Forward X11` (`localhost:0`), `Enable Agent Forwarding`, `Idle NO-OP Check`
-  and `Timeout` (keepalive), and `Firewall Name` `Session:<path>`: that
+  with `Idle NO-OP Timeout` (keepalive), and `Firewall Name` `Session:<path>`: that
   session is the jump host.
 - **Mapped (RDP):** `Protocol Name=RDP` becomes an `rdp` session with a
   password (stored passwords are not imported). SecureCRT has no RDP port
@@ -1939,9 +1940,9 @@ settings.json was not read whole, and that layouts are left out when
 layouts.json could not be read. The action reads `Export Profile…` while a
 profile part is ticked, else `Export N sessions…` / `Export 1 session…`; the
 Save dialog names a profile `shh-profile-YYYY-MM-DD.json`, else
-`shh-sessions-YYYY-MM-DD.json`. A profile's result says `exported the profile
-to <file>: <pieces>`; a sessions export keeps `exported N session(s)[ with P
-saved password(s)] to <file>`.
+`shh-sessions-YYYY-MM-DD.json`. The result's
+heading is `exported the profile` or `exported N session(s)[ with P saved
+password(s)]`; under it the file's name and, for a profile, its pieces.
 
 #### What a profile holds
 
@@ -2014,7 +2015,9 @@ question asks for all of them, as the window's close does, with `Open`:
 `1 session open · close it and open <name>?`, `<n> sessions open · close them
 and open <name>?`, `1 copy running · stop it and open <name>?`, `<n> copies
 running · stop them and open <name>?`, or `<sessions>, <copies> · close all and
-open <name>?`. Cancel keeps everything. Then the layout becomes the window's
+open <name>?`. With unsaved file edits it adds `1 edit not saved` (`<n> edits not
+saved`), ends `· save and open <name>?` and its action is `Save and Open`.
+Cancel keeps everything. Then the layout becomes the window's
 arrangement, exactly as a restart's restore does, and its keyboard tab takes the
 keyboard. The drawer closes. Each tab connects as a restored tab does. A layout
 none of whose tabs can open leaves the empty window and says `nothing in <name>
@@ -2044,15 +2047,15 @@ main window takes no input while it is open. The categories are **Appearance**
 (interface font, terminal font and size, tab title, drawer, colours and their swatches,
 tab font and width, cursor shape and blink), **Terminal** (`copy and paste`,
 `scrollback`, `bell` — the bell, its tone's pitch and length, and `Play`,
-which sounds the typed values without saving them — and `highlight`),
+which sounds the typed values without saving them — `highlight` and `logs`),
 **Connections**
 (`defaults`, `reconnect` — `reconnect automatically` and, under it, the retry
 delays and the give-up time — `wake`, `agent forwarding` — the master switch
 and the option to ask before each forwarded signature — and `agent keys`
-(3.10)), **Files** (the editor),
+(3.10)), **Files** (the editor and the viewer),
 **Startup**
-(the sessions that connect at startup, in their order) and **Keyboard** (every
-command's key); only the chosen page shows. Each section is a card with its
+(the sessions that connect at startup, in their order), **Keyboard** (every
+command's key) and **Commands** (the saved commands); only the chosen page shows. Each section is a card with its
 name on top (SCREENS.md 7.5). The first open in a run
 shows Appearance; later opens show the page that was showing when Settings last
 closed (this run only, never saved). Settings keeps its window and page after it
@@ -2100,8 +2103,8 @@ page and keep their meaning: Escape, Enter in forms, the arrows, Backspace,
 Home/End, the Page keys in the panes, Tab in forms and the command line's Tab,
 the Menu key and `Shift+F10` (a drawer row's menu),
 typing to jump to a name, Ctrl and Shift selecting rows, Alt+Up/Down moving a
-drawer row; so are the mouse's (Ctrl+wheel, right-click paste). The eight tab
-menu commands act on the active tab as its menu item does, and only when that
+drawer row; so are the mouse's (Ctrl+wheel, right-click paste). The tab
+menu's commands act on the active tab as its menu item does, and only when that
 item would be enabled; outside a form, and once per press. Their key is the
 app's even when the item would be greyed, so it never reaches the shell.
 
@@ -2150,7 +2153,7 @@ to `%APPDATA%\ssh\settings.json`:
 | `terminalFont`, `terminalFontSize` | Cascadia Mono, 10 | a monospace family; 6–36 pt |
 | `tabTitle` | `name` | what a tab pill says: `userAtHost`, `userAtName`, `name` (the saved session's name, as SecureCRT) or `host`; a tab with no saved session (a target typed into the form) shows the host in the name modes; a local tab always shows its program's name (3.15) |
 | `drawerPlacement` | `group` | where a new tab's launcher drawer (`+`, `Ctrl+Shift+T`) opens relative to the keyboard tab group; every other opening, the drawer button's among them, is the full-height drawer as before, with no mark (the user, 2026-12-16): `group` (combo `in the tab group`) at the group's content rectangle — under its strip, to its bottom edge, at its left edge, 300 wide, sliding in from the group's left edge; `plus` (combo `under the +`) under the keyboard group's `+`: its left at the `+`'s left, top at the group's content top, 300 wide, as tall as its list and at most to the content area's bottom, over the groups below it (the user, 2026-12-16), no slide, a 1 px `Line` border all round; `window` (combo `full height, marked`) as today (the content area's left edge, full height), and while it is open the keyboard group's content rectangle is marked with the drop-landing look; in every mode the drawer is never past the content area's right edge (its left moves left to keep 300 on screen, over a neighbour group if it must); with one group `group` and `window` look exactly as before (the group is the whole content area, and `window` draws no mark) and `plus` still hangs under the `+`; the launcher follows the setting, measured from the keyboard group at the moment it opens; an unknown value reads as `group` and the rest of the file is kept |
-| `tabFont`, `tabFontWidth` | Segoe UI, `normal` (Windows Terminal's tab font) | the tab titles' font: any installed family, not only monospace, so a narrow one fits more of each title; width `normal`, `semiCondensed` or `condensed`, where the family has it: in Settings the width choice is greyed, keeping its value, with the note `this font has one width` when the chosen family has only one (most do; Bahnschrift has three), since WPF does not narrow a font that has no narrow face (the user, 2026-12-10: the width seemed to do nothing). A font is a family name: `\`, `/` and `:` (and URI schemes) are refused as `font must be a font family name` |
+| `tabFont`, `tabFontWidth` | Segoe UI, `normal` (Windows Terminal's tab font) | the tab titles' font: any installed family, not only monospace, so a narrow one fits more of each title; width `normal`, `semiCondensed` or `condensed`, where the family has it: in Settings the width choice is greyed, keeping its value, with the note `this font has one width` when the chosen family has only one (most do; Bahnschrift has three), since WPF does not narrow a font that has no narrow face (the user, 2026-12-10: the width seemed to do nothing). A font is a family name of at most 100 characters: `\`, `/`, `:` (so URI schemes too) and `,` are refused as `font must be a font family name` |
 | `cursorShape` | `block` | the terminal cursor: `block`, `underline` or `bar`; an unknown value reads as `block` and the rest of the file is kept; a program's cursor reset (DECSCUSR 0, ESC [ 0 q or ESC [ q) brings back this cursor and its blink, not the terminal's built-in default |
 | `cursorBlink` | true | whether the cursor blinks; Windows' animation effects off always means steady |
 | `theme` | `dark` | the app's own colours: `dark`, `light` or `windows` (as Windows' app mode, `AppsUseLightTheme`, following it live), edited as the `theme` row on the Appearance page, shown as `dark`, `light`, `as Windows`; a change repaints every open window on Save, with no restart; while Windows' high contrast is on the app takes Windows' colours whatever this says (8), and the row and `dark shade` are greyed, keeping their values, with the note `high contrast is on in Windows: the app uses its colours`, all following a change while Settings is open; the terminal keeps its own colours (`colorScheme`) in every theme; an unknown value reads as `dark` and the rest of the file is kept |
@@ -2354,9 +2357,9 @@ the defaults; a bad one, as above.
   bracketed when the program asked for it. Before it is sent, the app jumps
   to the bottom when `scrollToBottomOnInput` is on (the control's own snap
   covers typed keys); the seam `TerminalHost`'s `HelpText` says
-  `terminal · scrolled back N` while the view is above the buffer end. A paste over 1 MiB or 100,000
-  lines asks first in the header: `paste 2.3 MiB (41,000 lines) into this
-  session?`, action `Paste`, Cancel focused. Text with a line break first opens
+  `terminal · scrolled back N` while the view is above the buffer end. A paste over 1 MiB or of 100,000
+  lines or more asks first in the header: `paste 2.3 MiB (41,000 lines) into
+  <tab title>?`, action `Paste`, Cancel focused. Text with a line break first opens
   the **paste box** (unless `editMultiLinePaste` is off): a popup with the
   text to edit titled `paste N lines · Enter pastes · click the text to edit`,
   `Paste` pre-selected and `Cancel`; Enter pastes, Escape cancels, and in the
@@ -2413,9 +2416,9 @@ the defaults; a bad one, as above.
   32,000 lines: the control keeps at most 32,767 rows including the visible
   ones (`Terminal::Create`'s `ClampToShortMax`), and 32,000 leaves 767 for the
   window. The exact top/bottom rows are tested at 9,001 and 32,000, and a
-  `SetHistorySize(40,000)` keeps exactly 32,767 rows.
+  `SetHistorySize(40,000)` keeps 32,767 rows.
 - **Keywords:** keywords coloured while drawing (`FkshhSetKeywords`), the
-  text unchanged (round 2 gives it a setting).
+  text unchanged; `highlightKeywords` and the `highlight` lines set them (5).
 - **Output path:** the session's reader thread feeds the control directly,
   which parses synchronously: that is the backpressure. No timer, queue or UI
   hop. A shell's channel window is 1 MiB and is reopened only as the terminal
@@ -2423,7 +2426,7 @@ the defaults; a bad one, as above.
   most 1 MiB unread, and leaves the connection's other channels (the file tab,
   forwards, other shells) running. stderr a server sends apart from the terminal
   output does not use up that window. The reader owns one
-  64 KiB buffer and lends a `ReadOnlySpan<byte>` to the handler for the call;
+  32 KiB buffer and lends a `ReadOnlySpan<byte>` to the handler for the call;
   no handler keeps it. `TerminalBridge.Output` rents one `char[]`, decodes and
   builds exactly one string per chunk; it never copies the byte array.
 - **Input path:** writes queue in memory with an 8 MiB budget. A write over it
@@ -2810,8 +2813,8 @@ times and kinds, the same sort) leaves the rows, selection and keyboard as
 they are.
 The panes notice changes on their own: this PC's folder is watched, and a
 file another program writes, renames or deletes there shows within about a
-second, read again at most every 500 ms (a copy coming in shows its
-`.shh-part` growing); a change waits while a folder is opening, a row is
+second, read again at most every 500 ms, or every 2 s while this tab
+copies into the folder (the copy shows its `.shh-part` growing); a change waits while a folder is opening, a row is
 pressed or dragged, the path or a name is being typed, and while the tab is
 hidden (it is read when the tab is shown). The drives list and a folder
 Windows cannot watch are read only by Ctrl+R. The server's folder is read
@@ -3096,7 +3099,7 @@ The app can show several windows in its one process. Each window is a
 title-bar segments; a tab lives in exactly one window at a time.
 
 **Opening a window.** `New Window` in the tab menu `≡` (`TabMenuNewWindow`,
-shown only on `≡`, right after the separator below `Close Tab` and before
+shown only on `≡`, right after the separator below `Sessions` and before
 `Settings`), or its key `newWindow` (`Ctrl+Shift+N` by default, an
 `everywhere` key in 5), opens an empty window of the default size
 (`WindowPlacement.DefaultWidth/Height`) whose top-left is 32 DIP right and
@@ -3351,10 +3354,10 @@ the copies no one has started for a day.
 
 ## When the app fails
 
-An unhandled UI, AppDomain or observed-task exception writes
+An unhandled UI or AppDomain exception writes
 `%LOCALAPPDATA%\ssh\crash-<UTC stamp>.txt`: app version, OS, UTC time, exception
 type, message and stack (inner exceptions included), **nothing else** — no
-session options, environment, command line or window text. A fatal exception
+session options, environment, command line or window text. The app
 then exits with code 3, with no dialog because the UI may be broken. An
 unobserved task writes `%LOCALAPPDATA%\ssh\fault-<UTC stamp>.txt` in the same
 folder and does not end the app; the next start's notice reads crash reports
@@ -3380,7 +3383,7 @@ close question, every window's unsent edits are listed for the next start,
 tabs are recorded, `window.json` is saved, and every tab is disposed, so a
 running log gets its stop line. The session end is not cancelled.
 
-The `SSH_*` test variables (`SSH_KNOWN_HOSTS`, `SSH_SESSIONS`, `SSH_SETTINGS`,
+The `SSH_*` test variables (TOOLING.md has them all; among them `SSH_KNOWN_HOSTS`, `SSH_SESSIONS`, `SSH_SETTINGS`,
 `SSH_RECENT`, `SSH_CONFIG`, `SSH_KEY_DIR`, `SSH_WINDOW`, `SSH_CRASH_DIR`,
 `SSH_CREDENTIAL_PREFIX`, `SSH_AUTH_SOCK`, `SSH_SECURECRT_CONFIG`,
 `SSH_PUTTY_SESSIONS`, `SSH_BENCH*`, `SSH_TEST_CRASH`, `SSH_TRACE_BINDINGS`,
@@ -3393,7 +3396,7 @@ same-user code can already read or replace those files. There is no code gate.
 
 | Risk | Answer |
 |---|---|
-| A version 1 or 2 `sessions.json` is lost by the upgrade | nothing is written on load; the first save keeps `sessions.v1.json` / `sessions.v2.json` |
+| An older `sessions.json` (version 1 to 4) is lost by the upgrade | nothing is written on load; the first save keeps it as `sessions.v<n>.json` |
 | Two windows overwrite each other's edits | a named mutex serializes writes and the loser is refused if the file changed since it was loaded |
 | The native terminal draws over a page (airspace) | terminals are hidden while a page is shown |
 | Several default keys trip the server's `MaxAuthTries` | at most three; the message names them |

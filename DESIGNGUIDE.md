@@ -243,7 +243,8 @@ family; the stack above stays behind it.
 | Role | Size | Weight | Colour |
 |---|---|---|---|
 | Window / body / fields / table cells | 13 px | normal | `Fg` |
-| Form title, dialog title, brand | 13 px | bold | `Bright` |
+| Form title | 13 px | bold | `Bright` |
+| Dialog caption title | 13 px | normal | `Bright` |
 | A section card's name | 13 px | normal | `Fg` |
 | Tooltip, a small card's title | 12 px | normal | `Fg` / `Dim` |
 | Labels, notes, hints, status line, badges, table header, metadata | 11 px | normal | `Dim`, or the state colour |
@@ -310,7 +311,7 @@ Use these values, or sums of them: `2, 3, 4, 6, 8, 10, 12, 14, 16, 18, 24`.
 | Hint right of a short field | 8 after the field |
 | Dialog content | `16, 12, 16, 16` |
 | Dialog caption | 36 |
-| Status line | 20 row, `0, 3, 0, 0` |
+| Status line | 20 row, `0, 3, 14, 0` |
 | Buttons in a row | 8 apart |
 
 ### Radii
@@ -477,7 +478,7 @@ takes `BtnDown` as its fill and an `Acc` border.
 - Chevron: an 8 × 4 stroke in `Dim`, hover `Fg`.
 - Popup: `Panel`, 1 px `BtnLine`, radius 5, 3 px padding, 3 px below the field,
   min-width the field, max height 260.
-- Items: padding `8,4`, radius 4; highlighted `BtnBg`, selected `RowSel`.
+- Items: padding `8,4`, radius 4; highlighted `HotBg`, selected `RowSel`.
 - No native arrow chrome, no white dropdown.
 
 ### Cards
@@ -544,7 +545,7 @@ The theme templates every menu (`ContextMenu`, `MenuItem`, `Separator`):
 - an item: `Fg` text, padding `10,4`, the shortcut in `Dim` on the right, a
   submenu arrow where it has items, the check 16 px after the text (14 px,
   `Acc`, the checkbox's glyph, collapsed while unchecked); highlighted
-  `BtnBg`; disabled opacity 0.5;
+  `HotBg`; disabled opacity 0.5;
 - a separator: a 1 px `Line` with 4 px above and below;
 - a submenu: the same `Panel`/`BtnLine` box.
 

@@ -95,7 +95,7 @@ designs and review notes. `git show 72e91495:<path>` still reads the ones remove
   run 58 against 59 shows the same tests before and after it was turned off
   (`Connect_screen_saves_and_connects` 51 s → 11 s). The boot log shows each
   boot's state: System log, `Microsoft-Windows-Kernel-Boot` event 153. A gate
-  or focus run fails at once while VBS runs (`ci\assert-no-vbs.ps1`, which
+  or focus run on a VM fails at once while VBS runs (`ci\assert-no-vbs.ps1`, which
   also has the three `reg add` commands that turn it off; reboot after).
 
   **Windows Security's reminders stay off on the test desktop.** With memory
@@ -173,7 +173,7 @@ to the build VM's copy and the CI box's `/etc/glitchpipe/infra.env`.
 - Every text file is LF (`.gitattributes`: `* text=auto eol=lf`; the
   fixture's `.sh` and `.conf` explicitly).
 - Stage files by name, never `git add -A`.
-- **`ci/cleanup-worktrees.ps1`** removes `.worktrees/<branch>` worktrees whose
+- **`ci/cleanup-worktrees.ps1`** removes the checkout's linked worktrees whose
   branch is merged into `origin/master` and whose tree is clean, together with
   their merged local branches. Run it from the main checkout at the **start of
   a round, before creating or pulling that round's worktree** — merges happen
@@ -196,8 +196,8 @@ to the build VM's copy and the CI box's `/etc/glitchpipe/infra.env`.
 .\build.ps1                    # build, the unit/live tests, then publish .\Ssh.App.exe into this folder
 .\build.ps1 -NoTest            # publish only
 .\build.ps1 -NoUpdateCheck     # skip the dependency report at the end
-.\build.ps1 -Acceptance        # then the 54 release UI acceptance tests (opens windows)
-.\build.ps1 -Acceptance -Full  # all 229, as the nightly's gate runs them
+.\build.ps1 -Acceptance        # then the 53 release UI acceptance tests (opens windows)
+.\build.ps1 -Acceptance -Full  # all 254, as the nightly's gate runs them
 ```
 
 `build.ps1`, in order: makes the patched SSH.NET package if it is missing
@@ -218,7 +218,7 @@ runs in the foreground. With `-Full`, the tests that stop and restart the
 fixture (the five-tab and lost connection tests, and the two
 reconnect-secret tests) then run in their own `dotnet test` process, so the
 live tests never see the fixture down. The
-dependency report runs in the background from the start of the acceptance phase
+dependency report runs in the background once the exe is published
 and is printed at the end. A table of phase wall times is printed last, also
 when a phase fails (`SSH_TRX` writes TRX files; see [Tests](#tests)). The file tab's command line has its own terminal: `AppDriver.FilesTerminalAsync()` finds it inside the `FilesConsole` element (the control's window is not a UI Automation child of the console, so it is found by its rectangle). Every
 `dotnet test` it runs has a 10-minute hang limit (`--blame-hang-timeout`): a
@@ -903,11 +903,11 @@ code can already read or replace those files.
 | `SSH_ACCEPTANCE_UIA=1`, `SSH_ACCEPTANCE_UIA_FILE` | count UI Automation queries, `GetText` calls and characters; write the totals to that file at assembly cleanup |
 | `SSH_ACCEPTANCE_TIME=1`, `SSH_ACCEPTANCE_TIME_FILE` | count app starts, waits, terminal waits, connects and posted-input delays; write the totals to that file at assembly cleanup |
 | `SSH_WINDOWS_THEME=<file>` | test seam: a file holding `light`, `dark` or `highContrast`, what the app takes Windows' app mode and high contrast to be; read at start and again whenever it changes (polled every 250 ms); when set, nothing is read from Windows or followed. AppDriver points every app at `windows-theme.txt` in the test folder, `dark` unless the test writes another word |
-| `SSH_NO_STABLE_CACHE=1` | the driver looks up StatusLine, MessageLine and ConnectButton every time instead of reusing an on-screen element (a diagnostic for a suspected stale element) |
+| `SSH_NO_STABLE_CACHE=1` | the driver looks every element up each time instead of reusing the on-screen ones it keeps (`AppDriver.IsStable`) (a diagnostic for a suspected stale element) |
 | `SSH_TEST_HOST` | replaces `127.0.0.1` for the fixture, if WSL's localhost forwarding is off; `build.ps1` sets it in remote mode |
 | `SSH_FIXTURE_REMOTE=user@host` | run the fixture in the container over ssh instead of WSL |
 | `SSH_TRX` | `1` (or a directory) makes `build.ps1` write TRX for each test phase under `artifacts\faster-suite\trx` (or that directory); the phase table is printed after every run |
-| `SSH_RECONNECT_INTERVAL`, `SSH_RECONNECT_GIVEUP` | the SSH reconnect timing in seconds (15 and 300 otherwise) |
+| `SSH_RECONNECT_INTERVAL`, `SSH_RECONNECT_GIVEUP` | for tests, in seconds: replace every retry delay and the give-up time (the settings otherwise: 5, 15, 30, then every 60 s, for 10 minutes) |
 | `SSH_RECENT` | the path of `recent.json`, the connection dialog's recent targets (`%APPDATA%\ssh\recent.json` otherwise) |
 | `SSH_RECENT_SESSIONS` | the path of `recent-sessions.json`, the jump list's five latest saved sessions (`%APPDATA%\ssh\recent-sessions.json` otherwise) |
 | `SSH_INSTANCE_NAME` | the single-instance name (otherwise a hash of the exe's path, so each exe file is its own instance): the mutex is `Local\shh-<name>` and the handoff pipe `shh-<session>-<name>` |
@@ -928,7 +928,7 @@ code can already read or replace those files.
 | `SSH_OPEN_EDITOR=<file>` | F4 writes the editor and the path to the file instead of starting an editor; with no editor set the first word is `(default)`, or `(edit)` / `(notepad)` for a type Windows would run |
 | `SSH_OPEN_FOLDER=<file>` | `Open Folder` appends the path to the file instead of opening Explorer |
 | `SSH_RDP_KNOWN_HOSTS=<file>` | the pinned RDP certificates' file (`rdp_known_hosts` beside `sessions.json` otherwise) |
-| `SSH_WAKE_BROADCAST=<host:port>` | where the wake packet goes (`255.255.255.255:9` otherwise) |
+| `SSH_WAKE_BROADCAST=<host:port>` | where the wake packet goes (otherwise each connected network's broadcast address, or `255.255.255.255:9` when there is none); not used with a wake program set |
 | `SSH_DRAG_TRACE=<file>` | appends every posted drag's press, moves, begin and lost capture, with the mouse capture and `Mouse.LeftButton` state |
 
 A run that is killed skips that cleanup. The next test run on the machine,
@@ -1183,7 +1183,7 @@ altogether, not just its dialog.
 
 **"The build VM" and "the VM" in this section**, in the scripts and in their
 messages mean the build machine: the build laptop, unless a run's `machine`
-input says `vm`, which is the old VM `build-vm` ([Machines](#machines)).
+input says `vm`, which is the old VM (`old-vm` in the runner's scripts; [Machines](#machines)).
 `<home>` is that machine's home folder (`BUILD_VM_HOME` or
 `OLD_BUILD_VM_HOME`, else `C:\Users\test`).
 
@@ -1244,7 +1244,8 @@ A gate of a tag whose release already exists says so at publish and stays
 green, so it can also be run afterwards as the tag's test check. That gate is
 the release set only; the release's own text says
 `Gated: built and passed the release tests on the build VM. The nightly runs all tests.`
-`.\build.ps1 -Version <tag> -Release` does the same from any machine
+`.\build.ps1 -Version <tag> -Acceptance -Full -Release` publishes from any machine,
+without that text and without waking the signer, whose hourly check signs it
 ([Publish](#publish)).
 
 **After changing `ci/runner/*.sh`, reinstall them on the runner**
@@ -1287,7 +1288,7 @@ at a time) is on the container `FIXTURE_HOST`. Each step calls its installed
    cleanup.
 4. **One step per phase:** `stage <phase>` (Build and publish, Fixture,
    Terminal-native tests, Acceptance and unit/live tests, Fixture-restart
-   tests) prints the VM's `gate.log` every 10 s as it grows, ends when its
+   tests, Windows host tests) prints the VM's `gate.log` every 10 s as it grows, ends when its
    phase's line comes, and fails when the phase fails.
    - So Forgejo shows each phase as a step with its own time, and a red step
      where it broke.
@@ -1304,8 +1305,8 @@ at a time) is on the container `FIXTURE_HOST`. Each step calls its installed
      `<home>\<gate|focus>-heartbeat.txt` (not while it only waits for
      the VM to be free), and a run the runner started (its request says
      `heartbeat`) has a watchdog. After 30 seconds without a heartbeat, it
-     writes `… done … failed: cancelled`, stops `testhost`, `Ssh.App` and
-     `dotnet`, releases the fixture lock when its holder is that run, and
+     writes `… done … failed: cancelled`, stops the run's own processes (the
+     task's descendants, no other `testhost`, `Ssh.App` or `dotnet`), releases the fixture lock when its holder is that run, and
      ends the task. Runs started by `ci\focus.ps1` ask for no heartbeat.
 5. `collect` prints `ci\run-summary.ps1`'s summary, in folded sections:
    - results per suite;
@@ -1464,8 +1465,9 @@ the run, its log and its timings stay in Forgejo's run list, with the zip
 **The terminal is the Windows Terminal control.** Microsoft.Terminal.Wpf, the
 WPF control from the Windows Terminal codebase, with its native VT parser and
 renderer, built from microsoft/terminal at the stable release `v1.25.3131.0`
-with a small patch (`external/terminal/fkshh.patch`). Both DLLs, the managed
-wrapper and the native control, are committed in `external/terminal/bin` with
+with a small patch (`external/terminal/fkshh.patch`). Its four files (the managed
+wrapper, the native control, and `conpty.dll` and `OpenConsole.exe` for local
+tabs) are committed in `external/terminal/bin` with
 their SHA-256 sums, so a normal build needs no C++ tools and no package;
 `TerminalBridgeTests.Terminal_binaries_are_our_own_build` checks the shipped
 files against the sums and that the patch's exports are there, and
@@ -1484,9 +1486,9 @@ Windows Terminal's own parser and renderer in one process
   bracketed-paste markers when the program asked for them. The clipboard is
   filtered like Windows Terminal (C0/C1 controls and DEL except tab/CR/LF, LF
   folded to CR), so pasted text cannot carry an escape or a marker.
-- **Copy gestures:** the control has no word-delimiter setting and only hands
-  out its selection, so for a word the app selects the clicked row with posted
-  mouse messages, reads it back and splits it at the delimiters.
+- **Copy gestures:** the control selects words itself, at the delimiters the app
+  gives it (`TerminalNative.SetWordDelimiters`, our patch). It counts its own
+  clicks on button-down, so the app hands it Windows' double-click as one.
 - **Shift with mouse reporting on:** Shift bypasses reporting, so the control
   selects. It reads the physical Shift key for this, so the tests cannot check
   it.
@@ -1500,8 +1502,8 @@ slows only its own shell and leaves the connection's other channels running
 the prompt in about 110 ms.
 
 **Cipher order.** Only the order of the allow-list follows the CPU. With AES
-instructions AES-256-GCM goes first: SSH.NET needs 0.55 s instead of ~1.1 s for
-96 MB, and the server saves too. Without them ChaCha20 goes first.
+instructions AES-256-GCM goes first: SSH.NET needs 0.69 s of CPU instead of 1.06 s for
+96 MB (documentation/BENCHMARKS.md), and the server saves too. Without them ChaCha20 goes first.
 
 **Terminal colours are not design tokens.** The interface uses the palette in
 `Theme.xaml`. The terminal uses the colour scheme setting (`xterm` by
