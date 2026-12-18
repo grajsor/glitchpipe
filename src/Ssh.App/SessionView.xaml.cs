@@ -3586,6 +3586,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         if (rdp is not null)
         {
             rdp.StatusChanged -= OnRdpStatus;
+            rdp.RoundTripMeasured -= OnRdpRoundTrip;
             rdp.Ended -= OnRdpEnded;
             rdp.LoggedOn -= OnRdpLoggedOn;
             rdp.LogonAssumed -= OnRdpLogonAssumed;
@@ -5345,6 +5346,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             : null;
         var view = new RdpView();
         view.StatusChanged += OnRdpStatus;
+        view.RoundTripMeasured += OnRdpRoundTrip;
         view.Ended += OnRdpEnded;
         view.LoggedOn += OnRdpLoggedOn;
         view.LogonAssumed += OnRdpLogonAssumed;
@@ -5484,10 +5486,25 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         {
             SetBadge("reconnecting", AccBrush);
             SetStatus(text, WarnBrush);
+            SetLatency(string.Empty, string.Empty);
             return;
         }
 
         SetStatus(text, WarnBrush);
+    }
+
+    /// <summary>
+    /// The control's own measurement, the whole way to the remote computer,
+    /// jump host included. It reports when it likes, so the tooltip says when.
+    /// </summary>
+    private void OnRdpRoundTrip(int milliseconds)
+    {
+        if (!_disposed)
+        {
+            SetLatency(
+                $"latency · {LatencyFigure(TimeSpan.FromMilliseconds(milliseconds))}",
+                $"measured {DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture)}");
+        }
     }
 
     /// <summary>
@@ -5702,7 +5719,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         view.StatusChanged -= OnRdpStatus;
+        view.RoundTripMeasured -= OnRdpRoundTrip;
         view.Ended -= OnRdpEnded;
+        SetLatency(string.Empty, string.Empty);
         RdpHost.Content = null;
         // Only this event-path deferral stays: disposing inline would re-enter
         // the RDP control from inside its own event.
@@ -8738,30 +8757,31 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private void StopLatencyTimer()
     {
         _latencyTimer?.Stop();
-        StatusLatency.Text = string.Empty;
-        StatusLatency.ToolTip = null;
-        AutomationProperties.SetHelpText(StatusLatency, string.Empty);
-        StatusLatency.Visibility = Visibility.Collapsed;
+        SetLatency(string.Empty, string.Empty);
+    }
+
+    /// <summary>Shows the figure, or hides it when there is none.</summary>
+    private void SetLatency(string text, string help)
+    {
+        StatusLatency.Text = text;
+        StatusLatency.ToolTip = help.Length > 0 ? help : null;
+        AutomationProperties.SetHelpText(StatusLatency, help);
+        StatusLatency.Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void ShowLatency()
     {
         if (_session is not { } session || session.LowestRoundTrip is not { } lowest)
         {
-            StatusLatency.Text = string.Empty;
-            StatusLatency.ToolTip = null;
-            AutomationProperties.SetHelpText(StatusLatency, string.Empty);
-            StatusLatency.Visibility = Visibility.Collapsed;
+            SetLatency(string.Empty, string.Empty);
             return;
         }
 
         string figure = LatencyFigure(lowest);
         string to = session.RoundTripTo;
-        StatusLatency.Text = to.Length > 0 ? $"latency · {figure} to {to}" : $"latency · {figure}";
-        string smoothed = session.RoundTrip is { } roundTrip ? $"smoothed {LatencyFigure(roundTrip)}" : string.Empty;
-        StatusLatency.ToolTip = smoothed.Length > 0 ? smoothed : null;
-        AutomationProperties.SetHelpText(StatusLatency, smoothed);
-        StatusLatency.Visibility = Visibility.Visible;
+        SetLatency(
+            to.Length > 0 ? $"latency · {figure} to {to}" : $"latency · {figure}",
+            session.RoundTrip is { } roundTrip ? $"smoothed {LatencyFigure(roundTrip)}" : string.Empty);
     }
 
     private static string LatencyFigure(TimeSpan span) =>

@@ -62,6 +62,7 @@ public sealed partial class RdpView : UserControl, IDisposable
         _control.Events.RequestGoFullScreen += OnRequestGoFullScreen;
         _control.Events.RequestLeaveFullScreen += OnRequestLeaveFullScreen;
         _control.Events.FatalError += OnFatalError;
+        _control.Events.RoundTripMeasured += OnRoundTripMeasured;
         _life.PhaseChanged += OnPhaseChanged;
         _life.Ended += OnEnded;
         Host.Child = _control;
@@ -78,6 +79,9 @@ public sealed partial class RdpView : UserControl, IDisposable
 
     /// <summary>Status-line text from the control.</summary>
     public event Action<string>? StatusChanged;
+
+    /// <summary>The control measured the round trip, in ms. It reports when it likes; it cannot be asked.</summary>
+    public event Action<int>? RoundTripMeasured;
 
     /// <summary>The server confirmed the logon (not the assumed xrdp logon).</summary>
     public event Action? LoggedOn;
@@ -281,6 +285,7 @@ public sealed partial class RdpView : UserControl, IDisposable
         _control.Events.RequestGoFullScreen -= OnRequestGoFullScreen;
         _control.Events.RequestLeaveFullScreen -= OnRequestLeaveFullScreen;
         _control.Events.FatalError -= OnFatalError;
+        _control.Events.RoundTripMeasured -= OnRoundTripMeasured;
         _life.PhaseChanged -= OnPhaseChanged;
         _life.Ended -= OnEnded;
         Host.Child = null;
@@ -311,6 +316,7 @@ public sealed partial class RdpView : UserControl, IDisposable
         LoggedOn = null;
         LogonAssumed = null;
         StatusChanged = null;
+        RoundTripMeasured = null;
         Ended = null;
 
         RdpTrace.Write("disposed");
@@ -546,6 +552,8 @@ public sealed partial class RdpView : UserControl, IDisposable
         return $"connected · rdp · {fit.Width}×{fit.Height} @{fit.DesktopScale}%" +
             (_resizedByReconnecting ? " · resized by reconnecting" : string.Empty);
     }
+
+    private void OnRoundTripMeasured(int milliseconds) => RoundTripMeasured?.Invoke(milliseconds);
 
     private void OnConnected()
     {
