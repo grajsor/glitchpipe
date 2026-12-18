@@ -555,7 +555,10 @@ internal sealed class RdpKeyHook
     private void QueueSend(ushort scanCode, bool extended, bool up, string names) =>
         _ = _window.Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
         {
-            if (!_active)
+            // A release goes out even after the hook stopped: it was taken
+            // from the held list, and dropping it leaves the key down on the
+            // remote (review F063). Only a press waits for an active hook.
+            if (!_active && !up)
             {
                 return;
             }

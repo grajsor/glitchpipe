@@ -184,7 +184,10 @@ public sealed class RdpControl : AxHost
         advanced.RedirectPrinters = connection.Settings.Printers;
         advanced.RedirectSmartCards = connection.Settings.SmartCards;
         advanced.AudioRedirectionMode = (int)connection.Settings.Audio;
-        secured.KeyboardHookMode = (int)connection.Settings.Keys;
+        // 1 sends Windows' key combinations to the remote; `here` and `fullScreen`
+        // keep them here (0), the app's own hook routes them in full screen
+        // (PLAN.md 3.13, review F065).
+        secured.KeyboardHookMode = connection.Settings.Keys == RdpKeys.Remote ? 1 : 0;
 
         // The identity check stays on: 2 is "warn me". It is 0 only when the
         // tab itself read and matched the certificate through the jump host,
@@ -282,7 +285,7 @@ public sealed class RdpControl : AxHost
                 (uint)fit.Width, (uint)fit.Height, (uint)fit.Width, (uint)fit.Height, 0u, fit.DesktopScale, fit.DeviceScale);
             return true;
         }
-        catch (Exception ex) when (ex is COMException or InvalidOperationException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
+        catch (Exception ex) when (ex is COMException or InvalidOperationException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException or InvalidCastException or ArgumentException)
         {
             LastDisplayError = ex is COMException com ? com.HResult : 0;
             return false;
@@ -373,9 +376,10 @@ public sealed class RdpControl : AxHost
 
                 var send = Marshal.GetDelegateForFunctionPointer<SendKeysFunc>(
                     Marshal.ReadIntPtr(vtable.Table, SendKeysSlot * IntPtr.Size));
+                // An unexpected code is a key not sent, never an exception
+                // that ends the app (review F064).
                 int hr = send(vtable.Self, keys.Count, keyUp, keyData);
-                Marshal.ThrowExceptionForHR(hr);
-                sent = true;
+                sent = hr >= 0;
             });
             return sent;
         }

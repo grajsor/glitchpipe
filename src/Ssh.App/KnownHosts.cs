@@ -372,7 +372,9 @@ public sealed class KnownHosts
         string? wantedType = keyType is null ? null : NormalizeKeyType(keyType);
         // The file as text with a BOM kept as its character: only the lines this
         // removes change, every other byte goes back as it came (PLAN.md 2.1).
-        string text = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetString(File.ReadAllBytes(fullPath));
+        // Latin-1 maps each byte to one character and back: a line that is not
+        // UTF-8 goes back byte for byte too (review F099).
+        string text = Encoding.Latin1.GetString(File.ReadAllBytes(fullPath));
         var kept = new StringBuilder();
         int removed = 0;
         for (int start = 0; start < text.Length;)
@@ -385,10 +387,11 @@ public sealed class KnownHosts
             // The first line's BOM is not part of its host list: take it off to
             // match, and write it back in front of what is kept — in front of
             // the rewritten line, or alone when the line goes whole.
-            bool bom = start == 0 && content.Length > 0 && content[0] == '\uFEFF';
+            // Read as Latin-1, a UTF-8 BOM is its three bytes as three characters.
+            bool bom = start == 0 && content.StartsWith(Utf8BomAsLatin1, StringComparison.Ordinal);
             if (bom)
             {
-                content = content[1..];
+                content = content[Utf8BomAsLatin1.Length..];
             }
 
             if (!TryRemoveFromLine(content, lookup, wantedType, out string? rewritten))
@@ -400,7 +403,7 @@ public sealed class KnownHosts
                 removed++;
                 if (bom)
                 {
-                    kept.Append('\uFEFF');
+                    kept.Append(Utf8BomAsLatin1);
                 }
 
                 if (rewritten is not null)
@@ -414,13 +417,16 @@ public sealed class KnownHosts
 
         if (removed > 0)
         {
-            SafeFile.WriteAllText(fullPath, kept.ToString());
+            SafeFile.WriteAllText(fullPath, kept.ToString(), Encoding.Latin1);
         }
 
         return removed;
     }
 
     /// <summary>A line's own ending: <c>\r\n</c>, <c>\n</c>, or nothing for a last line.</summary>
+    /// <summary>The UTF-8 BOM's bytes, as Latin-1 reads and writes them.</summary>
+    private const string Utf8BomAsLatin1 = "\u00EF\u00BB\u00BF";
+
     private static string EndingOf(string line) =>
         line.EndsWith("\r\n", StringComparison.Ordinal) ? "\r\n"
         : line.EndsWith('\n') ? "\n"

@@ -32,34 +32,44 @@ public static class CommandLine
         bool newConnection = false;
         bool afterUpdate = false;
         int positional = 0;
+        bool onlyTargets = false;
         for (int i = 0; i < args.Count; i++)
         {
             string argument = args[i];
-            if (argument is "--size" or "--screenshot")
+
+            // After `--` every word is a target: the jump list passes a session
+            // named `--x` that way (review F076).
+            if (!onlyTargets && argument == "--")
+            {
+                onlyTargets = true;
+                continue;
+            }
+
+            if (!onlyTargets && argument is "--size" or "--screenshot")
             {
                 i++; // its value is read by App itself
                 continue;
             }
 
-            if (argument == "--drawer")
+            if (!onlyTargets && argument == "--drawer")
             {
                 openDrawer = true;
                 continue;
             }
 
-            if (argument == "--new")
+            if (!onlyTargets && argument == "--new")
             {
                 newConnection = true;
                 continue;
             }
 
-            if (argument == "--after-update")
+            if (!onlyTargets && argument == "--after-update")
             {
                 afterUpdate = true;
                 continue;
             }
 
-            if (argument.StartsWith("--", StringComparison.Ordinal))
+            if (!onlyTargets && argument.StartsWith("--", StringComparison.Ordinal))
             {
                 targets.Add(Error($"unknown option {argument}"));
                 continue;

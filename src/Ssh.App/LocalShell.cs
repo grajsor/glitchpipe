@@ -34,7 +34,8 @@ public sealed class LocalShell : IShellInput, IAsyncDisposable
     private readonly SafeProcessHandle _process;
     private readonly Channel<byte[]> _incoming =
         Channel.CreateUnbounded<byte[]>(new UnboundedChannelOptions { SingleReader = true });
-    private readonly InputBacklog _backlog = new(8 * 1024 * 1024);
+    /// <summary>Input waiting for the program; its Full says what was dropped, as an SSH tab's does (review F108).</summary>
+    public InputBacklog Backlog { get; } = new(8 * 1024 * 1024);
 
     /// <summary>Held while the console is resized or closed, so a resize never uses a freed console.</summary>
     private readonly Lock _consoleGate = new();
@@ -177,7 +178,7 @@ public sealed class LocalShell : IShellInput, IAsyncDisposable
                 }
 
                 if (!CreateProcessW(
-                        null,
+                        Resolved(commandLine),
                         command,
                         0,
                         0,
@@ -287,7 +288,7 @@ public sealed class LocalShell : IShellInput, IAsyncDisposable
             return false;
         }
 
-        if (!_backlog.TryReserve(data.Length))
+        if (!Backlog.TryReserve(data.Length))
         {
             return false;
         }
@@ -295,7 +296,7 @@ public sealed class LocalShell : IShellInput, IAsyncDisposable
         byte[] queued = takeOwnership ? data : data.ToArray();
         if (!_incoming.Writer.TryWrite(queued))
         {
-            _backlog.Release(queued.Length);
+            Backlog.Release(queued.Length);
             return false;
         }
 
@@ -382,21 +383,55 @@ public sealed class LocalShell : IShellInput, IAsyncDisposable
         return onPath("pwsh.exe") ? "pwsh.exe" : onPath("powershell.exe") ? "powershell.exe" : "cmd.exe";
     }
 
-    /// <summary>Whether Windows' search finds <paramref name="fileName"/> (SearchPathW, no extra path).</summary>
+    /// <summary>Whether <paramref name="fileName"/> is found where <see cref="Resolve"/> looks.</summary>
     public static bool IsOnPath(string fileName)
     {
         ArgumentNullException.ThrowIfNull(fileName);
-        const int length = 1024;
-        nint buffer = Marshal.AllocHGlobal(length * sizeof(char));
-        try
+        return Resolve(fileName) is not null;
+    }
+
+    /// <summary>
+    /// A bare program name as a full path from System32, the Windows folder or
+    /// an absolute PATH entry, never the app's or the current folder, which
+    /// Windows' own search tries first (PLAN.md 3.15 "on the path", review F057).
+    /// Null when not found there, or for a name with a folder.
+    /// </summary>
+    internal static string? Resolve(string fileName)
+    {
+        if (fileName.Length == 0 || fileName.IndexOfAny(['\\', '/', ':']) >= 0)
         {
-            uint found = SearchPathW(null, fileName, null, length, buffer, out _);
-            return found > 0 && found <= length;
+            return null;
         }
-        finally
+
+        string[] names = Path.HasExtension(fileName) ? [fileName] : [fileName + ".exe", fileName];
+        IEnumerable<string> folders = new[] { Environment.SystemDirectory, Environment.GetFolderPath(Environment.SpecialFolder.Windows) }
+            .Concat((Environment.GetEnvironmentVariable("PATH") ?? string.Empty)
+                .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(folder => folder.Trim('"'))
+                .Where(Path.IsPathFullyQualified));
+        foreach (string folder in folders)
         {
-            Marshal.FreeHGlobal(buffer);
+            foreach (string name in names)
+            {
+                string candidate = Path.Combine(folder, name);
+                if (File.Exists(candidate))
+                {
+                    return candidate;
+                }
+            }
         }
+
+        return null;
+    }
+
+    /// <summary>The program CreateProcessW starts: a bare .exe name resolved; else as Windows finds it.</summary>
+    private static string? Resolved(string commandLine)
+    {
+        ReadOnlySpan<char> text = commandLine.AsSpan().TrimStart();
+        ReadOnlySpan<char> token = text.Length > 0 && text[0] == '"'
+            ? text[1..] is var rest && rest.IndexOf('"') is int end and >= 0 ? rest[..end] : text[1..]
+            : text.IndexOfAny(' ', '\t') is int blank and >= 0 ? text[..blank] : text;
+        return Resolve(token.ToString()) is { } path && path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? path : null;
     }
 
     private static Coord Size(uint columns, uint rows) => new()
@@ -451,7 +486,7 @@ public sealed class LocalShell : IShellInput, IAsyncDisposable
             }
             finally
             {
-                _backlog.Release(chunk.Length);
+                Backlog.Release(chunk.Length);
             }
         }
     }

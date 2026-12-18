@@ -13,7 +13,7 @@ namespace Ssh.App;
 public static class SafeFile
 {
     /// <summary>Writes <paramref name="text"/> over <paramref name="path"/> atomically.</summary>
-    public static void WriteAllText(string path, string text)
+    public static void WriteAllText(string path, string text, Encoding? encoding = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
         ArgumentNullException.ThrowIfNull(text);
@@ -28,7 +28,7 @@ public static class SafeFile
             try
             {
                 using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                using (var writer = new StreamWriter(stream, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)))
+                using (var writer = new StreamWriter(stream, encoding ?? new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)))
                 {
                     writer.Write(text);
                     writer.Flush();

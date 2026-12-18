@@ -1893,24 +1893,29 @@ public partial class MainWindow : Window, ITabDragSink
             removals.Add(() => terminal.KeyboardWanted -= keyboard);
         }
 
-        if (hooks.AddTab && view is SessionView addTab)
+        if (view is SessionView anyTab)
         {
-            Action edit = EditLocalProgram;
-            addTab.LocalEditRequested += edit;
-            removals.Add(() => addTab.LocalEditRequested -= edit);
+            // Every session tab, the connection dialog's too (review F080).
             // Ctrl+Alt+Break in the remote desktop: the control asks to go or to
             // leave from its own idea of full screen, which is wrong when full
             // screen came from the menu or the app's key. Each press toggles the
             // app's own full screen instead (PLAN.md 3.13).
             Action<bool> full = _ =>
             {
-                if (ReferenceEquals(addTab, _active))
+                if (ReferenceEquals(anyTab, _active))
                 {
                     ToggleFullScreen();
                 }
             };
-            addTab.FullScreenRequested += full;
-            removals.Add(() => addTab.FullScreenRequested -= full);
+            anyTab.FullScreenRequested += full;
+            removals.Add(() => anyTab.FullScreenRequested -= full);
+        }
+
+        if (hooks.AddTab && view is SessionView addTab)
+        {
+            Action edit = EditLocalProgram;
+            addTab.LocalEditRequested += edit;
+            removals.Add(() => addTab.LocalEditRequested -= edit);
         }
 
         if (hooks.Form && view is SessionView form)
@@ -2696,7 +2701,8 @@ public partial class MainWindow : Window, ITabDragSink
             {
                 Text = question,
                 Action = saveEdits ? "Save and Close" : "Close",
-                OnYes = () => _ = AppWindows.Holding(view)?.CloseTabAsync(view, saveEdits),
+                // Read when answered: an edit saved meanwhile is saved too (review F081).
+                OnYes = () => _ = AppWindows.Holding(view)?.CloseTabAsync(view, view is FileView { HasUnsentEdits: true }),
                 Tab = view,
                 Source = QuestionSource.User,
                 // An edit whose save already failed may never upload (a file
@@ -4757,6 +4763,7 @@ public partial class MainWindow : Window, ITabDragSink
         }
 
         _settingsDialog = null;
+        _settingsContent?.ForgetPassphrase(); // the page is kept: its passphrase is not (review F056)
         _settingsContent = null;
         dialog.HideForm();
         if (WindowState != WindowState.Minimized && IsActive)
@@ -4871,6 +4878,14 @@ public partial class MainWindow : Window, ITabDragSink
 
     private static void ApplyUpdateResult(UpdateResult result)
     {
+        // A later check that fails withdraws nothing: the downloaded, verified
+        // update stays offered (review F084).
+        if (result is UpdateResult.Failed && _updateReady is { } keptReady)
+        {
+            SetAboutVersionNote(keptReady, checking: false);
+            return;
+        }
+
         _updateResult = result;
         switch (result)
         {
@@ -6330,7 +6345,17 @@ public partial class MainWindow : Window, ITabDragSink
             {
                 Text = question.Text,
                 Action = question.Action,
-                OnYes = edits > 0 ? () => _ = ConfirmExitWithSaveAsync() : () => QuitAll(false),
+                OnYes = () =>
+                {
+                    if (AppWindows.All.Any(window => window.OpenFileViews().Any(view => view.UnsentEditCount > 0)))
+                    {
+                        _ = ConfirmExitWithSaveAsync();
+                    }
+                    else
+                    {
+                        QuitAll(false);
+                    }
+                },
                 Source = QuestionSource.User,
                 More = edits > 0 && AppWindows.All.Any(window => window.OpenFileViews().Any(view => view.OffersCloseWithoutSaving))
                     ? [new QuestionChoice("Close Without Saving", CloseExitWithoutSaving)]
@@ -6525,7 +6550,17 @@ public partial class MainWindow : Window, ITabDragSink
                 Action = question.Action,
                 // Only edits need an awaited save; any other close runs at
                 // once, so its exceptions reach the crash handler (F6-5).
-                OnYes = edits > 0 ? () => _ = ConfirmWindowCloseAsync() : CloseConfirmed,
+                OnYes = () =>
+                {
+                    if (OpenFileViews().Any(view => view.UnsentEditCount > 0))
+                    {
+                        _ = ConfirmWindowCloseAsync();
+                    }
+                    else
+                    {
+                        CloseConfirmed();
+                    }
+                },
                 Source = QuestionSource.User,
                 More = edits > 0 && OpenFileViews().Any(view => view.OffersCloseWithoutSaving)
                     ? [new QuestionChoice("Close Without Saving", CloseWindowWithoutSaving)]

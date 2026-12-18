@@ -721,23 +721,22 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             return;
         }
 
-        Dispatcher.BeginInvoke(() =>
+        _ = Dispatcher.InvokeAsync(async () =>
         {
-            var items = new List<CopyItem>();
-            foreach (string path in paths)
+            if (paths.Any(path => string.Equals(Path.GetPathRoot(path), path, StringComparison.OrdinalIgnoreCase)))
             {
-                if (string.Equals(Path.GetPathRoot(path), path, StringComparison.OrdinalIgnoreCase))
-                {
-                    ShowStatus("a drive cannot be copied", "Warn");
-                    continue;
-                }
-
-                if (LocalFiles.Entry(path) is { } entry)
-                {
-                    items.Add(new CopyItem(CopyDirection.ToServer, Path.GetDirectoryName(path) ?? string.Empty, entry, target.Folder, Work: FileWork.Copy, Ask: true));
-                }
+                ShowStatus("a drive cannot be copied", "Warn");
             }
 
+            // Each dropped file is read off the window: a share can take long (review F095).
+            string toFolder = target.Folder;
+            List<CopyItem> items = await Task.Run(() => paths
+                .Where(path => !string.Equals(Path.GetPathRoot(path), path, StringComparison.OrdinalIgnoreCase))
+                .Select(path => LocalFiles.Entry(path) is { } entry
+                    ? new CopyItem(CopyDirection.ToServer, Path.GetDirectoryName(path) ?? string.Empty, entry, toFolder, Work: FileWork.Copy, Ask: true)
+                    : null)
+                .OfType<CopyItem>()
+                .ToList()).ConfigureAwait(true);
             StartItems(items, items.Count, FileWork.Copy);
         });
     }

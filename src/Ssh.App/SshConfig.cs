@@ -166,7 +166,7 @@ public static class SshConfig
             if (key == "host")
             {
                 inMatch = false;
-                var patterns = value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).ToList();
+                var patterns = Words(value);
                 current = new Block(patterns);
                 blocks.Add(current);
                 continue;
@@ -415,7 +415,7 @@ public static class SshConfig
 
     private static void ImportEnvironment(string value, List<KeyValuePair<string, string>> environment, List<string> notes)
     {
-        foreach (string token in value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+        foreach (string token in Words(value))
         {
             int equals = token.IndexOf('=', StringComparison.Ordinal);
             string name = equals > 0 ? token[..equals] : string.Empty;
@@ -635,14 +635,21 @@ public static class SshConfig
 
     private static string? StripComment(string line)
     {
-        bool quoted = false;
+        // As ssh: `#` starts a comment only where a word would start, so
+        // `IdentityFile ~/.ssh/key#2` keeps its `#2` (review F087).
+        char quote = '\0';
         for (int i = 0; i < line.Length; i++)
         {
-            if (line[i] == '"')
+            char c = line[i];
+            if (quote == '\0' && c is '"' or '\'')
             {
-                quoted = !quoted;
+                quote = c;
             }
-            else if (line[i] == '#' && !quoted)
+            else if (c == quote)
+            {
+                quote = '\0';
+            }
+            else if (c == '#' && quote == '\0' && (i == 0 || char.IsWhiteSpace(line[i - 1]) || line[i - 1] == '='))
             {
                 line = line[..i];
                 break;
@@ -669,12 +676,73 @@ public static class SshConfig
         }
 
         value = line[split..].TrimStart('=', ' ', '\t').Trim();
-        if (value.Length >= 2 && value[0] == '"' && value[^1] == '"')
+
+        // One word is its unquoted text; several stay as written for the
+        // directives that take several (Host, Include, SetEnv) to split.
+        if (Words(value) is [string only])
         {
-            value = value[1..^1];
+            value = only;
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// A value's words as ssh splits them (argv_split): blanks separate,
+    /// "…" and '…' group, and a backslash escapes a quote, a backslash, or
+    /// (outside quotes) a blank (review F087).
+    /// </summary>
+    internal static List<string> Words(string value)
+    {
+        var words = new List<string>();
+        int i = 0;
+        while (i < value.Length)
+        {
+            while (i < value.Length && char.IsWhiteSpace(value[i]))
+            {
+                i++;
+            }
+
+            if (i >= value.Length)
+            {
+                break;
+            }
+
+            var word = new StringBuilder();
+            char quote = '\0';
+            for (; i < value.Length; i++)
+            {
+                char c = value[i];
+                if (quote == '\0' && char.IsWhiteSpace(c))
+                {
+                    break;
+                }
+
+                // Not before another backslash: `\\server\share` and `C:\\x` are
+                // Windows paths here, kept as written.
+                if (c == '\\' && i + 1 < value.Length &&
+                    (value[i + 1] is '"' or '\'' || (quote == '\0' && char.IsWhiteSpace(value[i + 1]))))
+                {
+                    _ = word.Append(value[++i]);
+                }
+                else if (quote == '\0' && c is '"' or '\'')
+                {
+                    quote = c;
+                }
+                else if (c == quote)
+                {
+                    quote = '\0';
+                }
+                else
+                {
+                    _ = word.Append(c);
+                }
+            }
+
+            words.Add(word.ToString());
+        }
+
+        return words;
     }
 
     /// <summary>The whole include tree's read budget (vetting E-1/T67-11).</summary>
@@ -787,7 +855,7 @@ public static class SshConfig
                 TryDirective(withoutComment, out string keyword, out string value) &&
                 keyword.Equals("include", StringComparison.OrdinalIgnoreCase))
             {
-                foreach (string include in IncludedFiles(value, baseDirectory, home, notes))
+                foreach (string include in Words(value).SelectMany(word => IncludedFiles(word, baseDirectory, home, notes)))
                 {
                     // The included file starts in this file's block and, as in
                     // ssh, leaves it as it was: its last Host or Match does not

@@ -958,6 +958,15 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         bool reachEnd = _start + _count >= _length;
         if (outside || (fewAfter && !reachEnd) || nearStart)
         {
+            // The window that would be read is the one loaded: a long line
+            // with wrap off never fills two screens, and reading it again at
+            // every step showed nothing new (review F098).
+            (long wanted, _) = ViewerText.Window(Math.Max(0, top), _length);
+            if (!outside && _count > 0 && Math.Clamp(wanted, 0, Math.Max(0, _length)) == _start)
+            {
+                return;
+            }
+
             await LoadWindowAsync(top, generation).ConfigureAwait(true);
         }
     }

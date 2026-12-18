@@ -1568,7 +1568,16 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _typedSecret = typedSecret;
         shared.AgentSignatureUsed += OnAgentSignatureUsed;
         _loginCommands = settings?.LoginCommands ?? string.Empty;
+
+        // What a connect takes from the form, the copy takes too: its font, its
+        // log and the X11 line on its status (review F102).
+        _font = FormFont();
+        _fontSize = FormFontSize();
+        _logWanted = LogCheck.IsChecked == true;
+        _x11Asked = (settings ?? new SavedSession()).OptionsWith(AppSettings.Current).X11;
+        ApplyTerminalFont();
         _firstOutput = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _bridge.HoldForLog(_logWanted);
         shared.DataReceived += _bridge.Output;
         shared.DataReceived += NoteShellFirstOutput;
         shared.Closed += OnSessionClosed;
@@ -1584,6 +1593,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         ShowMessage(string.Empty, "Dim");
         SetTitleParts(shared.User, shared.Host);
         _clipboardBlocked = false;
+        StartLogIfWanted();
         UpdateConnectedStatus();
         StartLoginCommands(shared, _loginCommands);
         // The view was added and selected a moment ago; showing the terminal
@@ -1816,6 +1826,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         shell.DataReceived += _bridge.Output;
         shell.DataReceived += NoteShellFirstOutput;
         shell.Exited += code => OnLocalExited(shell, code);
+        shell.Backlog.Full += OnBacklogFull;
         _local = shell;
         _bridge.Shell = shell;
         _connected = true;
@@ -1864,6 +1875,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         StopLog(update: false);
         shell.DataReceived -= _bridge.Output;
+        shell.Backlog.Full -= OnBacklogFull;
         shell.DataReceived -= NoteShellFirstOutput;
         _bridge.Shell = null;
         _local = null;
@@ -2261,6 +2273,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         _lostAt = DateTime.UtcNow;
+        ReadRetrySettings();
         _retryAttempt = 0;
         if (IsRdp)
         {
@@ -2329,6 +2342,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         // Connects again as Reconnect does from the status line.
         _awaitingReconnect = true;
         _lostAt = DateTime.UtcNow;
+        ReadRetrySettings();
         _retryAttempt = 0;
         ShowStatusLinks(false);
         await RetryAsync();
@@ -3712,6 +3726,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         ResetTerminalModes();
         _awaitingReconnect = true;
         _lostAt = DateTime.UtcNow;
+        ReadRetrySettings();
         _retryAttempt = 0;
         ShowStatusLinks(false);
         await RetryAsync();
@@ -4092,6 +4107,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             {
                 await session.DisposeAsync();
             }
+
+            // No form is open to show it: a typed password is not kept for the
+            // next attempt to send again (review F055). A changed host key is
+            // the exception: Replace connects again with what was just typed.
+            if (!IsFormShown && ex.ChangedHostKey is null)
+            {
+                PasswordField.Clear();
+                ProxyPasswordField.Clear();
+            }
             SetConnecting(false);
             StopBusy();
             ForgetRdpPendingSave();
@@ -4416,7 +4440,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         session.AgentSignQuestion = question => AskAgentSign(session, question);
         session.AsksBeforeAgentSigns = () => AppSettings.Current.AskBeforeAgentSigns;
         _firstOutput = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        _bridge.HoldForLog(LogCheck.IsChecked == true);
+        _bridge.HoldForLog(retrying ? _logWanted : LogCheck.IsChecked == true);
         session.DataReceived += _bridge.Output;
         session.DataReceived += NoteShellFirstOutput;
         session.Closed += OnSessionClosed;
@@ -4524,7 +4548,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         ClearBadge();
         ShowMessage(string.Empty, "Dim");
         AddRecent(target);
-        _logWanted = LogCheck.IsChecked == true;
+        // A reconnect keeps the tab's own Log to File choice; only a fresh
+        // connect takes the form's (the user, 2026-12-18; review F101).
+        if (!retrying)
+        {
+            _logWanted = LogCheck.IsChecked == true;
+        }
         _logFailure = string.Empty;
         _clipboardBlocked = false;
         StartLogIfWanted();
@@ -5382,7 +5411,20 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return;
         }
 
-        if (await Task.Run(() => LoopbackOwner.HasEstablishedTo(port)).ConfigureAwait(true))
+        if (await Task.Run(async () =>
+            {
+                System.Net.IPAddress[] addresses;
+                try
+                {
+                    addresses = System.Net.IPAddress.TryParse(host, out System.Net.IPAddress? literal) ? [literal] : await System.Net.Dns.GetHostAddressesAsync(host).ConfigureAwait(false);
+                }
+                catch (System.Net.Sockets.SocketException)
+                {
+                    addresses = [];
+                }
+
+                return LoopbackOwner.HasEstablishedTo(port, addresses);
+            }).ConfigureAwait(true))
         {
             return;
         }
@@ -5537,7 +5579,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         // The tab asks for the password again only when the server refused it
         // and nothing else will ask first. That is the one end that keeps the
         // jump host's tunnel: the login goes back to the same host.
-        bool askAgain = refused && saveRefused && refusedSession is not null && !_connectFromForm;
+        // Any refused password asks again, a save ticked or not; the save
+        // choice goes on with it (review F061).
+        bool askAgain = refused && refusedSession is not null && !_connectFromForm;
 
         // The tunnel is the tab's only way to the host. When the control ends
         // the tab because the local tunnel died, its generic network message
@@ -5594,7 +5638,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         DisposeRdpView();
         if (askAgain && refusedSession is { } session)
         {
-            AskRdpLogin(session, "the server refused the password", refusedTarget is not null, save: true);
+            AskRdpLogin(session, "the server refused the password", refusedTarget is not null, save: saveRefused);
             return;
         }
     }
@@ -6618,7 +6662,19 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 $"paste {mib:0.0} MiB ({lines:N0} lines) into {TabTitle}?");
             if (Window.GetWindow(this) is MainWindow window)
             {
-                window.Ask(question, "Paste", () => SendPasteNow(filtered, text), near: this);
+                // Answered later: the tab may have lost its shell or the program
+                // its paste mode meanwhile (review F105).
+                window.Ask(
+                    question,
+                    "Paste",
+                    () =>
+                    {
+                        if (HasShell)
+                        {
+                            SendPasteNow(PasteFilter.ForTerminal(text, _bridge.Modes.BracketedPaste), text);
+                        }
+                    },
+                    near: this);
             }
             else
             {
@@ -6646,6 +6702,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private void SendPaste(string text)
     {
         SendPasteNow(PasteFilter.ForTerminal(text, _bridge.Modes.BracketedPaste), text);
+    }
+
+    private async Task OpenLinkAsync(string link)
+    {
+        if (!await LinkOpener.OpenAsync(link).ConfigureAwait(true) && !_disposed)
+        {
+            SetStatus("cannot open the link", BadBrush);
+        }
     }
 
     private void SendPasteNow(string filtered, string raw)
@@ -7160,12 +7224,19 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             {
                 handled = true;
                 _linkPressSwallowed = true;
-                if (!LinkOpener.Open(link!))
-                {
-                    SetStatus("cannot open the link", BadBrush);
-                }
-
+                _ = OpenLinkAsync(link!);
                 return;
+            }
+        }
+
+        // A release after the program turned tracking off still ends the press
+        // it saw, or the button stays held for the next report (review F106).
+        if (tracking == MouseTracking.None && _buttonsDown != 0 && msg.message is WmLButtonUp or WmMButtonUp or WmRButtonUp)
+        {
+            _buttonsDown &= ~(1 << ButtonOf(msg.message));
+            if (_buttonsDown == 0)
+            {
+                _ = ReleaseCapture();
             }
         }
 
@@ -7675,7 +7746,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     private void TracePaste(string decision, int length)
     {
-        if (KeyTracePath is null)
+        // A paste into a hidden question is a password: not even its length (review F060).
+        if (KeyTracePath is null || LoginPrompt.HiddenOpen > 0)
         {
             return;
         }
@@ -7955,6 +8027,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// reconnect on, it retries on its own; the delays and the give-up time are
     /// the settings' at this loss (PLAN.md 3.7).
     /// </summary>
+    /// <summary>The reconnect settings, read wherever a reconnect starts: after `exit` too (review F103).</summary>
+    private void ReadRetrySettings()
+    {
+        AppSettings settings = AppSettings.Current;
+        _retryDelays = settings.ReconnectDelaysSeconds;
+        _retryGiveUp = RetryGiveUp ?? TimeSpan.FromMinutes(settings.ReconnectGiveUpMinutes);
+    }
+
     private void StartReconnect(string reason)
     {
         HideSaveOffer();
@@ -7964,8 +8044,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _retryAttempt = 0;
         ShowStatusLinks(true);
         AppSettings settings = AppSettings.Current;
-        _retryDelays = settings.ReconnectDelaysSeconds;
-        _retryGiveUp = RetryGiveUp ?? TimeSpan.FromMinutes(settings.ReconnectGiveUpMinutes);
+        ReadRetrySettings();
         if (_typedSecret != TypedSecretKind.None || !settings.ReconnectAutomatically)
         {
             SetBadge("closed", BadBrush);
@@ -8102,6 +8181,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             {
                 _retryTimer?.Stop();
                 _lostAt = DateTime.UtcNow;
+                ReadRetrySettings();
                 _retryAttempt = 0;
                 _bridge.Show(IsLocal ? "[restarting]\r\n" : "[reconnecting]\r\n");
                 await RetryAsync();

@@ -328,6 +328,17 @@ public sealed class KeyMap
             };
         }
 
+        // Focus group and move tab to group are modifiers alone with an arrow:
+        // that modifier and an arrow is theirs too (review F109).
+        if (one is KeyCommand.FocusGroup or KeyCommand.MoveTabToGroup || two is KeyCommand.FocusGroup or KeyCommand.MoveTabToGroup)
+        {
+            (KeyChord arrows, KeyChord other) = one is KeyCommand.FocusGroup or KeyCommand.MoveTabToGroup ? (a, b) : (b, a);
+            if (arrows.Key == Key.None && other.Key is Key.Left or Key.Right or Key.Up or Key.Down && other.Modifiers == arrows.Modifiers)
+            {
+                return other.ToString();
+            }
+        }
+
         return a == b ? a.ToString() : null;
     }
 

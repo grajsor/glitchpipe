@@ -15,7 +15,7 @@ namespace Ssh.App;
 public sealed class ProtectedSecret : IDisposable
 {
     private const int BlockSize = 16;
-    private const uint SameProcess = 0x1;
+    private const uint SameProcess = 0x0; // CRYPTPROTECTMEMORY_SAME_PROCESS (0x1 is CROSS_PROCESS, review F054)
 
     private readonly byte[] _buffer;
     private readonly int _length;

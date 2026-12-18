@@ -35,7 +35,7 @@ public sealed class JumpListTests
                 [.. list.JumpItems.OfType<JumpTask>().Where(task => task.CustomCategory == JumpListBuilder.RecentCategory)];
             Assert.AreEqual(5, recentTasks.Length, "at most five");
             Assert.AreEqual("f,e,d,c,a", string.Join(',', recentTasks.Select(task => task.Title)), "newest first, at most five");
-            Assert.AreEqual("\"f\"", recentTasks[0].Arguments, "the session name is quoted");
+            Assert.AreEqual("-- \"f\"", recentTasks[0].Arguments, "the session name is quoted, after -- so a name like --x is a name");
             Assert.AreEqual(@"C:\app\Ssh.App.exe", recentTasks[0].ApplicationPath, "the same exe");
         }
         finally

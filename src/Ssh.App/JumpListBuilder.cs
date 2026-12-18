@@ -59,7 +59,7 @@ public static class JumpListBuilder
             {
                 Title = session.Name,
                 Description = $"connect to {session.Name}",
-                Arguments = Quote(session.Name),
+                Arguments = "-- " + Quote(session.Name),
                 ApplicationPath = applicationPath,
                 CustomCategory = RecentCategory,
             });

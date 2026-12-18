@@ -238,6 +238,8 @@ public partial class SettingsPage : UserControl
         AgentKeyAdd_Click(sender, new RoutedEventArgs());
     }
 
+    internal void ForgetPassphrase() => HideAgentPassphrase();
+
     private void HideAgentPassphrase()
     {
         AgentPassphraseRow.Visibility = Visibility.Collapsed;
@@ -286,7 +288,7 @@ public partial class SettingsPage : UserControl
             return;
         }
 
-        bool windows = SshAgent.PipePath.Equals(@"\.\pipe\openssh-ssh-agent", StringComparison.OrdinalIgnoreCase);
+        bool windows = SshAgent.PipePath.Equals(@"\\.\pipe\openssh-ssh-agent", StringComparison.OrdinalIgnoreCase);
         SayAgent(
             windows
                 ? $"Windows OpenSSH agent · {count} · changes apply at once, not on OK; it keeps its keys after a restart"

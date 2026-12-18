@@ -372,10 +372,11 @@ public partial class ImportSheet : UserControl
     /// Saves the passwords of the imported password sessions and proxies.
     /// A password already saved here is kept, never overwritten.
     /// </summary>
-    private static (int Written, List<string> Kept) WritePasswords(IEnumerable<SavedSession> imported, IReadOnlyDictionary<string, string> passwords)
+    private static (int Written, List<string> Kept, List<string> Failed) WritePasswords(IEnumerable<SavedSession> imported, IReadOnlyDictionary<string, string> passwords)
     {
         int written = 0;
         var kept = new List<string>();
+        var failed = new List<string>();
         var targets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (SavedSession session in imported)
         {
@@ -407,11 +408,20 @@ public partial class ImportSheet : UserControl
                 continue;
             }
 
-            SavedPasswords.Write(target, password);
-            written++;
+            // One refusal does not skip the rest: a later import would call
+            // them already saved and never bring them (review F071).
+            try
+            {
+                SavedPasswords.Write(target, password);
+                written++;
+            }
+            catch (Win32Exception)
+            {
+                failed.Add(target);
+            }
         }
 
-        return (written, kept);
+        return (written, kept, failed);
     }
 
     private void ImportFolderField_TextChanged(object sender, TextChangedEventArgs e) => UpdateImportState();
@@ -489,6 +499,9 @@ public partial class ImportSheet : UserControl
         return new ProfilePreview(settingsChanged, settingsNotRead, keysChanged, keysNotRead, commandsChanged, commandsNotRead, layouts);
     }
 
+    /// <summary>The profile's sessions renamed by its plan: their layouts follow (review F072).</summary>
+    private IReadOnlyDictionary<string, string> _profileRenames = new Dictionary<string, string>();
+
     private async Task<bool> DecryptProfileAsync(int generation)
     {
         if (_decrypting || _exchange is not { Sealed: not null } || generation != _generation)
@@ -502,6 +515,7 @@ public partial class ImportSheet : UserControl
         _decrypting = true;
         UpdateImportState();
         bool wrong = false;
+        string? refusal = null;
         try
         {
             IReadOnlyList<SavedSession> existing = _sessions;
@@ -509,7 +523,9 @@ public partial class ImportSheet : UserControl
                 await Task.Run(() =>
                 {
                     SessionExchangeFile opened = SessionExchange.Open(sealedFile, passphrase);
-                    IReadOnlyList<PlannedImport> plan = SessionImport.Plan(existing.ToList(), opened.Candidates);
+                    var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                    IReadOnlyList<PlannedImport> plan = SessionImport.Plan(existing.ToList(), opened.Candidates, names: names);
+                    _profileRenames = names;
                     ProfilePreview preview = BuildPreview(opened);
                     return (opened, plan, preview);
                 }).ConfigureAwait(true);
@@ -538,9 +554,15 @@ public partial class ImportSheet : UserControl
             UpdateImportState();
             return true;
         }
-        catch (Exception ex) when (ex is CryptographicException or InvalidDataException)
+        catch (CryptographicException)
         {
             wrong = generation == _generation;
+        }
+        catch (InvalidDataException ex)
+        {
+            // The passphrase was right; the file breaks a rule, and says which (review F068).
+            wrong = generation == _generation;
+            refusal = ex.Message;
         }
         finally
         {
@@ -553,9 +575,14 @@ public partial class ImportSheet : UserControl
 
         if (wrong)
         {
-            ImportMessage.Text = "wrong passphrase (or the file is damaged) · nothing was imported";
+            ImportMessage.Text = refusal is null
+                ? "wrong passphrase (or the file is damaged) · nothing was imported"
+                : $"{refusal} · nothing was imported";
             Live.Announce(ImportMessage);
-            AskForImportFilePassphrase();
+            if (refusal is null)
+            {
+                AskForImportFilePassphrase();
+            }
         }
 
         return false;
@@ -830,9 +857,18 @@ public partial class ImportSheet : UserControl
         List<string> failures = [];
         if (sessionsTicked)
         {
+            // The new folders' colours from a profile go in the same one write.
+            Dictionary<string, string>? colours = openedProfile && additions.Count > 0 && opened!.FolderColours.Count > 0
+                ? additions
+                    .Select(session => session.Folder)
+                    .Where(name => name.Length > 0)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .Where(name => opened.FolderColours.TryGetValue(name, out string? colour) && colour.Length > 0)
+                    .ToDictionary(name => name, name => opened.FolderColours[name], StringComparer.OrdinalIgnoreCase)
+                : null;
             try
             {
-                _store.Save(sessions);
+                _store.Save(sessions, colours);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
             {
@@ -840,46 +876,22 @@ public partial class ImportSheet : UserControl
                 Live.Announce(ImportMessage);
                 return;
             }
-
-            if (openedProfile && additions.Count > 0 && opened!.FolderColours.Count > 0)
-            {
-                try
-                {
-                    // ponytail: one write per folder; a few folders, a batch write if it ever matters.
-                    foreach (string folderName in additions
-                        .Select(session => session.Folder)
-                        .Where(name => name.Length > 0)
-                        .Distinct(StringComparer.OrdinalIgnoreCase))
-                    {
-                        if (!opened.FolderColours.TryGetValue(folderName, out string? colour) || colour.Length == 0)
-                        {
-                            continue;
-                        }
-
-                        if (_store.FolderColours.TryGetValue(folderName, out string? here) && here.Length > 0)
-                        {
-                            continue;
-                        }
-
-                        _store.SetFolderColour(folderName, colour);
-                    }
-                }
-                catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
-                {
-                    failures.Add($"folder colours could not be saved: {ex.Message}");
-                }
-            }
         }
 
         if (passwords is not null)
         {
             try
             {
-                (int written, List<string> kept) = WritePasswords(additions, passwords);
+                (int written, List<string> kept, List<string> failed) = WritePasswords(additions, passwords);
                 pieces.Add($"{written} saved password(s)");
                 if (kept.Count > 0)
                 {
                     pieces.Add($"kept your saved password for {string.Join(", ", kept)}");
+                }
+
+                if (failed.Count > 0)
+                {
+                    failures.Add($"but the password for {string.Join(", ", failed)} could not be saved");
                 }
             }
             catch (Win32Exception ex)
@@ -943,7 +955,17 @@ public partial class ImportSheet : UserControl
         {
             try
             {
-                LayoutImportPlan plan = new SavedLayouts().Import(opened!.Layouts);
+                // A layout follows its sessions' renames, as a jump host does:
+                // `db` imported as `db (2)` is opened as `db (2)` (review F072).
+                IReadOnlyDictionary<string, string> renames = _profileRenames;
+                SavedLayout[] layouts = [.. opened!.Layouts.Select(layout => layout with
+                {
+                    Tabs = layout.Tabs with
+                    {
+                        Tabs = [.. layout.Tabs.Tabs.Select(tab => renames.TryGetValue(tab.Session, out string? name) ? tab with { Session = name } : tab)],
+                    },
+                })];
+                LayoutImportPlan plan = new SavedLayouts().Import(layouts);
                 if (plan.Added.Count > 0 || plan.Replaced.Count > 0)
                 {
                     pieces.Add($"{plan.Added.Count} layout(s) added, {plan.Replaced.Count} replaced");

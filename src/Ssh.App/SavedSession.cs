@@ -1327,7 +1327,14 @@ public sealed class SavedSessionStore
         _sessions = [];
     }
 
-    public void Save(IReadOnlyList<SavedSession> sessions)
+    public void Save(IReadOnlyList<SavedSession> sessions) => Save(sessions, null);
+
+    /// <summary>
+    /// Saves the sessions and, in the same one write, gives each folder in
+    /// <paramref name="addColours"/> that has none here its colour (an import):
+    /// the backup is the file from before, not a step in between (review F070).
+    /// </summary>
+    public void Save(IReadOnlyList<SavedSession> sessions, IReadOnlyDictionary<string, string>? addColours)
     {
         ArgumentNullException.ThrowIfNull(sessions);
         if (sessions.Count > MaxSessions)
@@ -1348,7 +1355,20 @@ public sealed class SavedSessionStore
             throw new InvalidOperationException(error);
         }
 
-        Commit(prepared, folders);
+        Dictionary<string, string>? colours = null;
+        if (addColours is { Count: > 0 })
+        {
+            colours = new Dictionary<string, string>(_folderColours, StringComparer.OrdinalIgnoreCase);
+            foreach ((string folder, string colour) in addColours)
+            {
+                if (colour.Length > 0 && SessionColours.IsValid(colour) && !colours.ContainsKey(folder))
+                {
+                    colours[folder] = colour;
+                }
+            }
+        }
+
+        Commit(prepared, folders, colours);
     }
 
     /// <summary>Sets or clears a folder's colour; one write, as every folder change (PLAN.md 4.1).</summary>

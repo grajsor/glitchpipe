@@ -417,7 +417,9 @@ public partial class ExportSheet : UserControl
                 return;
             }
 
-            SessionExchange.WriteFile(dialog.FileName, text);
+            // Off the window too: a dead share would freeze every window (review F074).
+            string path = dialog.FileName;
+            await Task.Run(() => SessionExchange.WriteFile(path, text));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {

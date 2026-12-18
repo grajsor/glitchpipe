@@ -1345,7 +1345,8 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
                         try
                         {
                             await partStream.FlushAsync(CancellationToken.None).ConfigureAwait(false);
-                            File.SetLastWriteTimeUtc(partStream.SafeFileHandle, entry.Changed);
+                            // The time of the bytes read, not of the old listing (review F091).
+                            File.SetLastWriteTimeUtc(partStream.SafeFileHandle, before?.Changed ?? entry.Changed);
                         }
                         catch
                         {
@@ -1547,6 +1548,13 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
                 return;
             }
 
+            // A device, a pipe or a socket is never replaced by a plain file (review F092).
+            if (!there.IsRegularFile && !there.IsSymbolicLink)
+            {
+                batch.Skipped.Add(new CopyProblem(entry.Name, "not a file"));
+                return;
+            }
+
             bool overwriteThis = overwrite;
             if (!overwriteThis)
             {
@@ -1652,7 +1660,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
             }
             catch (Exception ex) when (ex is not (IOException or UnauthorizedAccessException))
             {
-                await RememberUploadAsync(destination, local, part).ConfigureAwait(false);
+                await KeepOrDropPartAsync(ex, destination, local, part).ConfigureAwait(false);
                 throw;
             }
         }
@@ -1676,9 +1684,9 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
             }
             catch (Exception ex) when (ex is not (IOException or UnauthorizedAccessException))
             {
-                // The server or the connection failed: the part stays, and the next
-                // upload to this place continues it (2026-12-10).
-                await RememberUploadAsync(destination, local, part).ConfigureAwait(false);
+                // The connection failed: the part stays, and the next upload to
+                // this place continues it (2026-12-10).
+                await KeepOrDropPartAsync(ex, destination, local, part).ConfigureAwait(false);
                 throw;
             }
             catch
@@ -1698,7 +1706,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
         try
         {
             EnsureSourceUnchanged(localPath, before);
-            Channel().SetLastWriteTimeUtc(part, entry.Changed);
+            Channel().SetLastWriteTimeUtc(part, before?.Changed ?? entry.Changed);
             try
             {
                 // The plain rename refuses a destination that is there, so it is
@@ -1876,7 +1884,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
             // After the owner, since giving a file away clears the setuid bits.
             EnsureSourceUnchanged(localPath, before);
             Channel().ChangePermissions(part, ModeOf(found));
-            Channel().SetLastWriteTimeUtc(part, entry.Changed);
+            Channel().SetLastWriteTimeUtc(part, before?.Changed ?? entry.Changed);
             try
             {
                 Channel().RenameFile(part, destination, isPosix: true);
@@ -2039,6 +2047,23 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
     }
 
     /// <summary>Remembers an upload the server or the connection cut, for the next attempt.</summary>
+    /// <summary>
+    /// A lost connection keeps the part to continue; a server's refusal of a
+    /// write, with later writes landing, can leave a hole its length hides,
+    /// so that part goes (review F093).
+    /// </summary>
+    private async Task KeepOrDropPartAsync(Exception failure, string destination, (long Size, DateTime Changed)? source, string part)
+    {
+        if (IsGone(failure))
+        {
+            await RememberUploadAsync(destination, source, part).ConfigureAwait(false);
+            return;
+        }
+
+        _continued.Forget(destination);
+        await DeleteRemoteFileAsync(part).ConfigureAwait(false);
+    }
+
     private async Task RememberUploadAsync(string destination, (long Size, DateTime Changed)? source, string part)
     {
         if (source is not { } value)

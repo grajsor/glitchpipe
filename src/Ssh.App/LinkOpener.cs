@@ -13,7 +13,7 @@ public static class LinkOpener
         Uri.TryCreate(uri, UriKind.Absolute, out Uri? parsed) &&
         (parsed.Scheme == Uri.UriSchemeHttp || parsed.Scheme == Uri.UriSchemeHttps);
 
-    /// <summary>Opens off the UI thread; false when the shell refused.</summary>
+    /// <summary>Opens off the UI thread, without waiting.</summary>
     public static bool Open(string uri)
     {
         if (!IsOpenable(uri))
@@ -21,23 +21,37 @@ public static class LinkOpener
             return false;
         }
 
+        _ = OpenAsync(uri);
+        return true;
+    }
+
+    /// <summary>Opens off the UI thread; false when the shell refused, so the caller can say so (review F107).</summary>
+    public static Task<bool> OpenAsync(string uri)
+    {
+        if (!IsOpenable(uri))
+        {
+            return Task.FromResult(false);
+        }
+
         if (Seam is { Length: > 0 } path)
         {
             File.AppendAllText(path, uri + "\n");
-            return true;
+            return Task.FromResult(true);
         }
 
-        _ = Task.Run(() =>
+        return Task.Run(() =>
         {
             try
             {
-                Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true });
+                // The parsed, escaped form, never the server's raw text (review F058).
+                using Process? started = Process.Start(new ProcessStartInfo(new Uri(uri).AbsoluteUri) { UseShellExecute = true });
+                return true;
             }
             catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
             {
                 // The caller shows the status line; the URI is not logged.
+                return false;
             }
         });
-        return true;
     }
 }

@@ -88,8 +88,18 @@ internal static class LoopbackOwner
     /// <paramref name="remotePort"/> (the RDP control runs in this process).
     /// A failed read is true, so a caller that acts on false never acts on it.
     /// </summary>
-    public static bool HasEstablishedTo(int remotePort)
+    public static bool HasEstablishedTo(int remotePort, IReadOnlyCollection<IPAddress>? to = null)
     {
+        // Another tab to the same port on another host is not this one (review
+        // F062): with the host's IPv4 addresses, only a row to one of them counts.
+        HashSet<uint>? addresses = to?.Where(address => address.AddressFamily == AddressFamily.InterNetwork)
+            .Select(address => BinaryPrimitives.ReadUInt32LittleEndian(address.GetAddressBytes()))
+            .ToHashSet();
+        if (addresses is { Count: 0 })
+        {
+            addresses = null;
+        }
+
         const uint Established = 5;
         int size = 0;
         uint result = GetExtendedTcpTable(IntPtr.Zero, ref size, false, AfInet, TcpTableOwnerPidConnections, 0);
@@ -120,7 +130,8 @@ internal static class LoopbackOwner
                 {
                     var row = Marshal.PtrToStructure<TcpRow>(IntPtr.Add(table, sizeof(int) + (i * rowSize)));
                     int port = BinaryPrimitives.ReverseEndianness((ushort)row.RemotePort);
-                    if (row.State == Established && port == remotePort && row.OwningPid == (uint)Environment.ProcessId)
+                    if (row.State == Established && port == remotePort && row.OwningPid == (uint)Environment.ProcessId &&
+                        (addresses is null || addresses.Contains(row.RemoteAddress)))
                     {
                         return true;
                     }

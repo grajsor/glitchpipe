@@ -13565,8 +13565,17 @@ public sealed partial class AcceptanceTests
 
             app.BringToFront();
             RealInput.BringToForeground(app.MainWindowHandle);
-            AutomationElement taskbar = TaskbarButton(app)
-                ?? throw new AssertFailedException("no taskbar button for the app window");
+
+            // Only the button named as the test's window or its exe: never another
+            // by a likeness of name (the user's pinned "Ssh (2)" was right-clicked,
+            // 2026-12-18). None means nothing is clicked.
+            (AutomationElement? found, string seen) = TaskbarButton(app);
+            if (found is not { } taskbar)
+            {
+                Assert.Inconclusive($"no taskbar button named as the test's window '{app.Window.Current.Name}' or its exe (buttons: {seen}); nothing was clicked");
+                return;
+            }
+
             Rect button = taskbar.Current.BoundingRectangle;
             string picked = $"button '{taskbar.Current.Name}' at {button} of process {taskbar.Current.ProcessId}";
             await RealInput.ClickAsync(taskbar, IntPtr.Zero, right: true);
@@ -13622,13 +13631,19 @@ public sealed partial class AcceptanceTests
                 Short,
                 "the opened alpha connects");
             Assert.AreEqual(1, MainWindowCount(app), "one main window");
-            await RealInput.KeyAsync(0x1B); // Escape any jump list still open
         }
         finally
         {
+            // A jump list left open keeps the foreground from every later test.
+            if (JumpListItem("Quick Connect") is not null)
+            {
+                await RealInput.KeyAsync(0x1B);
+            }
+
             EndStrayApps(app);
         }
     }
+
 
     [TestMethod]
     public async Task A_renamed_session_leaves_the_jump_list()
@@ -13654,7 +13669,7 @@ public sealed partial class AcceptanceTests
     /// lands on whatever covers it (gate 678: the app's own terminal, with two
     /// explorer processes running).
     /// </summary>
-    private static AutomationElement? TaskbarButton(AppDriver app)
+    private static (AutomationElement? Button, string Seen) TaskbarButton(AppDriver app)
     {
         string title = app.Window.Current.Name;
         var buttons = new List<AutomationElement>();
@@ -13668,8 +13683,20 @@ public sealed partial class AcceptanceTests
             }
         }
 
-        return buttons.FirstOrDefault(button => button.Current.Name == title || button.Current.Name.StartsWith(title + " - ", StringComparison.Ordinal))
-            ?? buttons.FirstOrDefault(button => button.Current.Name.Contains("ssh", StringComparison.OrdinalIgnoreCase));
+        // A running app's own button is named after its exe's description
+        // ("Ssh.App - 1 running window"), a pinned one after its shortcut ("Ssh (2)").
+        string? program;
+        using (Process own = Process.GetProcessById(app.ProcessId))
+        {
+            program = own.MainModule?.FileVersionInfo.FileDescription;
+        }
+
+        bool Ours(string name) =>
+            name == title || name.StartsWith(title + " - ", StringComparison.Ordinal) ||
+            (!string.IsNullOrEmpty(program) && name.StartsWith(program + " - ", StringComparison.Ordinal));
+        return (
+            buttons.FirstOrDefault(button => Ours(button.Current.Name)),
+            string.Join(", ", buttons.Select(button => $"'{button.Current.Name}'")));
     }
 
     /// <summary>
@@ -16368,11 +16395,23 @@ public sealed partial class AcceptanceTests
     [TestMethod]
     public async Task Rdp_a_dropped_tunnel_ends_the_tab_and_closes_its_port()
     {
+        // WSL's NAT mode (its default) relays Windows' localhost, and sshd logs
+        // the relay's port, never the app's: there the jump host is WSL's own
+        // address, which Windows reaches directly, port and all (2026-12-18).
+        string jumpHost = FixtureHost.Address;
+        if (FixtureHost.Remote is null &&
+            (await FixtureHost.RunBashAsync("wslinfo --networking-mode 2>/dev/null || true")).Trim() == "nat")
+        {
+            jumpHost = (await FixtureHost.RunBashAsync("hostname -I")).Trim().Split(' ')[0];
+            string[] key = File.ReadAllText(Out("host_ed25519.pub")).Split(' ');
+            File.WriteAllText(Path.Combine(_directory, "known_hosts"), $"[{jumpHost}]:2222 {key[0]} {key[1]}\n");
+        }
+
         Directory.CreateDirectory(Path.Combine(_directory, "keys"));
         File.Copy(Out("client_ed25519"), Path.Combine(_directory, "keys", "id_ed25519"));
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
             { "version": 3, "sessions": [
-              { "name": "modern", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
+              { "name": "modern", "folder": "", "host": "{{jumpHost}}", "port": 2222, "user": "sshtest",
                 "auth": "key", "keyPath": "~/.ssh/id_ed25519", "terminal": "xterm-256color" },
               { "name": "xrdp-tunnel", "folder": "", "host": "127.0.0.1", "port": 3390, "user": "sshtest",
                 "auth": "password", "protocol": "rdp", "jump": "modern", "rdp": {} } ] }
