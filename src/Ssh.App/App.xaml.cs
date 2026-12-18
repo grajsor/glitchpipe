@@ -161,9 +161,12 @@ public partial class App : Application, IDisposable
         // Edit copies older than a week go; one still in use waits for the next
         // start (PLAN.md 7.1). Off the window's thread, so the first paint does
         // not wait for the walk (B-6).
+        // The unsent list is read first: the start's notice clears it, and its
+        // copies must still be there when it offers Open Folder (review F023).
+        string[] unsent = [.. UnsentEditStore.Read().Select(edit => edit.Copy)];
         _ = Task.Run(() =>
         {
-            ServerEdits.CleanOld(ServerEdits.Root, TimeSpan.FromDays(7));
+            ServerEdits.CleanOld(ServerEdits.Root, TimeSpan.FromDays(7), unsent);
             ServerEdits.CleanOld(FileView.ViewRoot, TimeSpan.FromDays(7));
         });
 

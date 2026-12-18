@@ -35,6 +35,10 @@ public static class FileWords
             int start = i;
             var text = new StringBuilder();
             bool quoted = false;
+
+            // A quoted ~ alone is a name, not home: "~" is ./~ (review F021).
+            // "~/my dir", as Tab writes a home path with a blank, stays home.
+            bool tildeQuoted = line[i] is '"' or '\'' && i + 1 < line.Length && line[i + 1] == '~';
             while (i < line.Length && line[i] != ' ' && line[i] != '\t')
             {
                 if (line[i] is '"' or '\'')
@@ -57,7 +61,8 @@ public static class FileWords
                 text.Append(line[i++]);
             }
 
-            words.Add(new FileWord(text.ToString(), quoted, start, i));
+            bool literalTilde = tildeQuoted && (text.Length == 1 || text[1] != '/');
+            words.Add(new FileWord(literalTilde ? "./" + text : text.ToString(), quoted, start, i));
         }
 
         return words;
@@ -124,7 +129,9 @@ public static class FileWords
             return "\"\"";
         }
 
-        return name.Contains(' ') ? "\"" + name + "\"" : name;
+        // Quoted, too, when bare it would be a wildcard, an option or home (review F021, F022).
+        bool needs = name.Contains(' ') || name.AsSpan().IndexOfAny('*', '?') >= 0 || name[0] == '-' || name == "~";
+        return needs ? "\"" + name + "\"" : name;
     }
 
     /// <summary>

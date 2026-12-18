@@ -197,8 +197,12 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
         }
     }
 
-    /// <summary>Deletes edit folders older than <paramref name="age"/>; never throws.</summary>
-    public static void CleanOld(string root, TimeSpan age)
+    /// <summary>
+    /// Deletes edit folders older than <paramref name="age"/>, except one that
+    /// holds a copy in <paramref name="keep"/> (an unsent edit the next start
+    /// tells about, review F023); never throws.
+    /// </summary>
+    public static void CleanOld(string root, TimeSpan age, IReadOnlyCollection<string>? keep = null)
     {
         try
         {
@@ -222,7 +226,9 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
                         }
                     }
 
-                    if (newest >= cutoff)
+                    string inside = Path.TrimEndingDirectorySeparator(folder) + Path.DirectorySeparatorChar;
+                    if (newest >= cutoff ||
+                        keep?.Any(copy => copy.StartsWith(inside, StringComparison.OrdinalIgnoreCase)) == true)
                     {
                         continue;
                     }
@@ -503,7 +509,8 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
         try
         {
             report = await queue.Add(
-                [new CopyItem(CopyDirection.ToServer, edit.Folder, copy, edit.ServerFolder, Overwrite: true)]).ConfigureAwait(true);
+                [new CopyItem(CopyDirection.ToServer, edit.Folder, copy, edit.ServerFolder, Overwrite: true,
+                    Expected: there is null ? null : (there.Size, there.Changed))]).ConfigureAwait(true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Renci.SshNet.Common.SshException or ObjectDisposedException or InvalidOperationException)
         {
