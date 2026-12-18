@@ -287,6 +287,43 @@ public static class SessionImport
                             : $"jump host {session.Jump} not in this import or saved here");
                     }
 
+                    // What the session does by itself once saved: the preview names
+                    // it, since a file from someone else can set any of it (review F018).
+                    if (session.Startup)
+                    {
+                        notes.Add("connects at every start");
+                    }
+
+                    if (session.ForwardAgent)
+                    {
+                        notes.Add(session.ForwardAllAgentKeys ? "forwards every agent key" : "forwards the agent");
+                    }
+
+                    if (session.LoginCommands.Length > 0 || session.Commands.Length > 0)
+                    {
+                        notes.Add("runs commands after login");
+                    }
+
+                    if (session.Forwards.Length > 0)
+                    {
+                        notes.Add("opens port forwards");
+                    }
+
+                    if (session.Proxy.Length > 0)
+                    {
+                        notes.Add($"goes through proxy {session.Proxy}");
+                    }
+
+                    if (session.X11.Length > 0)
+                    {
+                        notes.Add("forwards X11");
+                    }
+
+                    if (session.Protocol == SessionProtocol.Rdp && (session.Rdp.Drives || session.Rdp.Printers || session.Rdp.SmartCards))
+                    {
+                        notes.Add("shares this PC's drives, printers or smart cards");
+                    }
+
                     if (session.Auth == SavedSessionAuth.Key && session.KeyPath.Length > 0)
                     {
                         switch (PathKinds.Of(session.KeyPath))

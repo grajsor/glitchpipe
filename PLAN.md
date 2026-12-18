@@ -1210,7 +1210,15 @@ full screen (above).
   save the pin, and only then
   does the control connect with `AuthenticationLevel` 0, so Windows shows no
   warning. A certificate the app could not read leaves today's level 2 and
-  `certificate not verified`. The control's own reconnects (an
+  `certificate not verified`, unless the target is pinned: then the tab ends
+  `failed` with `the certificate of host:port could not be read · it is pinned
+  · not connecting`. After the probe and any question the tunnel must still be
+  the tab's and connected, or the tab ends without the control dialling the
+  old port. The probe checks the certificate on its own connection, not on
+  the control's: an active attacker between the jump host and the target who
+  relays the probe and answers the control with another certificate is not
+  caught by it, and against such an attacker only CredSSP (which the control
+  offers first) keeps the password from going out readable. The control's own reconnects (an
   auto-reconnect, a resize by reconnecting) go through the same tunnel with no
   new probe: the probe before the connect is the check.
 
@@ -1710,6 +1718,11 @@ unreadable one, means no offer.
   own key lookup notes a device path as `SecureCRT key path not supported: …`,
   and a `~/.ssh/config` `Include` that is a network or device path is not
   followed and is noted `include not followed: …`.
+  What a session does by itself once saved is noted too, since a file from
+  someone else can set any of it: `connects at every start`, `forwards the
+  agent` (`forwards every agent key`), `runs commands after login`, `opens port
+  forwards`, `goes through proxy …`, `forwards X11` and, for RDP, `shares this
+  PC's drives, printers or smart cards`.
 
 The sheet opens before it scans. Its message line says `reading ssh config…`,
 `reading PuTTY…` or `reading SecureCRT…` while the read and plan run off the
@@ -3192,6 +3205,10 @@ file in use stays for the next check). Its signature is checked: ECDSA P-256 ove
 exe's bytes (hashed as it is read, never loaded whole), DER (`DSASignatureFormat.Rfc3279DerSequence`), base64, with the
 built-in key. A signature that does not verify is not offered (`<tag> not
 offered: its signature does not verify`) and the downloaded file is deleted.
+The signature does not cover the tag, so the verified file's own product
+version must equal the tag too, or it is not offered (`<tag> not offered: the
+signed file is another version`): an old signed release served under a new tag
+is refused (with `SSH_UPDATE_KEY`, a test key signing dev builds, this is skipped).
 
 A ready update shows a pill `update <tag>` in every window's title bar before
 its menu button, and a window opened later shows the pill on its first render.
