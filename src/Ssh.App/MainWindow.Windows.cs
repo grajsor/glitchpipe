@@ -54,7 +54,7 @@ public partial class MainWindow
     /// <summary>New Window (the menu item and Ctrl+Shift+N): default size, 32 DIP down and right, clamped, launcher open.</summary>
     private void OpenNewWindow()
     {
-        WindowPlacement normal = WindowPlacement.FromWindow(this);
+        WindowPlacement normal = NormalPlacement;
         var raw = normal with
         {
             Left = normal.Left + 32,

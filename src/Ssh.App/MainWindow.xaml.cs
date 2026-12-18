@@ -51,6 +51,10 @@ public partial class MainWindow : Window, ITabDragSink
     private bool _fullScreen;
     private SessionView? _fullScreenView;
     private WindowPlacement? _fullScreenRestore;
+
+    /// <summary>The placement to save: in full screen the one from before it, never the monitor's size.</summary>
+    private WindowPlacement NormalPlacement => _fullScreenRestore ?? WindowPlacement.FromWindow(this);
+
     private GridLength _fullScreenHeaderHeight;
     private Thickness _fullScreenResizeBorder;
     private double _fullScreenCaptionHeight;
@@ -2000,7 +2004,7 @@ public partial class MainWindow : Window, ITabDragSink
         MainWindow? last = AppWindows.LastAmong(included);
         int active = last is null ? 0 : Math.Max(0, included.IndexOf(last));
         LastTabs.WriteLater(new LastWindowsFile(
-            [.. included.Select(window => new LastWindow(window.CurrentRecord(), WindowPlacement.FromWindow(window)))],
+            [.. included.Select(window => new LastWindow(window.CurrentRecord(), window.NormalPlacement))],
             active));
     }
 
@@ -2343,7 +2347,7 @@ public partial class MainWindow : Window, ITabDragSink
         UpdatePinLook();
         try
         {
-            WindowPlacement placement = WindowPlacement.Load() ?? WindowPlacement.FromWindow(this);
+            WindowPlacement placement = WindowPlacement.Load() ?? NormalPlacement;
             WindowPlacement.Save(placement with { RdpStripPinned = _rdpStripPinned });
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -4375,7 +4379,7 @@ public partial class MainWindow : Window, ITabDragSink
         _rdpClipboardNoticed = true;
         try
         {
-            WindowPlacement placement = WindowPlacement.Load() ?? WindowPlacement.FromWindow(this);
+            WindowPlacement placement = WindowPlacement.Load() ?? NormalPlacement;
             WindowPlacement.Save(placement with { RdpClipboardNoticed = true });
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -4438,7 +4442,7 @@ public partial class MainWindow : Window, ITabDragSink
 
             try
             {
-                WindowPlacement.Save((placement ?? WindowPlacement.FromWindow(this)) with { ForgetAtStart = null });
+                WindowPlacement.Save((placement ?? NormalPlacement) with { ForgetAtStart = null });
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -4459,7 +4463,7 @@ public partial class MainWindow : Window, ITabDragSink
         _crashNoticed = name;
         try
         {
-            WindowPlacement current = WindowPlacement.Load() ?? placement ?? WindowPlacement.FromWindow(this);
+            WindowPlacement current = WindowPlacement.Load() ?? placement ?? NormalPlacement;
             WindowPlacement.Save(current with { CrashNoticed = name });
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -4544,7 +4548,7 @@ public partial class MainWindow : Window, ITabDragSink
 
                         try
                         {
-                            WindowPlacement current = WindowPlacement.Load() ?? placement ?? WindowPlacement.FromWindow(this);
+                            WindowPlacement current = WindowPlacement.Load() ?? placement ?? NormalPlacement;
                             WindowPlacement.Save(current with { ImportOffered = true });
                         }
                         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -6478,8 +6482,8 @@ public partial class MainWindow : Window, ITabDragSink
     {
         try
         {
-            WindowPlacement current = WindowPlacement.Load() ?? WindowPlacement.FromWindow(first);
-            WindowPlacement.Save(WindowPlacement.FromWindow(first) with
+            WindowPlacement current = WindowPlacement.Load() ?? first.NormalPlacement;
+            WindowPlacement.Save(first.NormalPlacement with
             {
                 CrashNoticed = _crashNoticed,
                 // Another build's window may have shown it meanwhile.
