@@ -1183,7 +1183,7 @@ altogether, not just its dialog.
 
 **"The build VM" and "the VM" in this section**, in the scripts and in their
 messages mean the build machine: the build laptop, unless a run's `machine`
-input says `vm`, which is the old VM `build-vm` ([Machines](#machines)).
+input says `vm`, which is the old VM (`old-vm` in the runner's scripts; [Machines](#machines)).
 `<home>` is that machine's home folder (`BUILD_VM_HOME` or
 `OLD_BUILD_VM_HOME`, else `C:\Users\test`).
 
@@ -1244,7 +1244,8 @@ A gate of a tag whose release already exists says so at publish and stays
 green, so it can also be run afterwards as the tag's test check. That gate is
 the release set only; the release's own text says
 `Gated: built and passed the release tests on the build VM. The nightly runs all tests.`
-`.\build.ps1 -Version <tag> -Release` does the same from any machine
+`.\build.ps1 -Version <tag> -Acceptance -Full -Release` publishes from any machine,
+without that text and without waking the signer, whose hourly check signs it
 ([Publish](#publish)).
 
 **After changing `ci/runner/*.sh`, reinstall them on the runner**
@@ -1287,7 +1288,7 @@ at a time) is on the container `FIXTURE_HOST`. Each step calls its installed
    cleanup.
 4. **One step per phase:** `stage <phase>` (Build and publish, Fixture,
    Terminal-native tests, Acceptance and unit/live tests, Fixture-restart
-   tests) prints the VM's `gate.log` every 10 s as it grows, ends when its
+   tests, Windows host tests) prints the VM's `gate.log` every 10 s as it grows, ends when its
    phase's line comes, and fails when the phase fails.
    - So Forgejo shows each phase as a step with its own time, and a red step
      where it broke.
@@ -1304,8 +1305,8 @@ at a time) is on the container `FIXTURE_HOST`. Each step calls its installed
      `<home>\<gate|focus>-heartbeat.txt` (not while it only waits for
      the VM to be free), and a run the runner started (its request says
      `heartbeat`) has a watchdog. After 30 seconds without a heartbeat, it
-     writes `… done … failed: cancelled`, stops `testhost`, `Ssh.App` and
-     `dotnet`, releases the fixture lock when its holder is that run, and
+     writes `… done … failed: cancelled`, stops the run's own processes (the
+     task's descendants, no other `testhost`, `Ssh.App` or `dotnet`), releases the fixture lock when its holder is that run, and
      ends the task. Runs started by `ci\focus.ps1` ask for no heartbeat.
 5. `collect` prints `ci\run-summary.ps1`'s summary, in folded sections:
    - results per suite;
@@ -1464,8 +1465,9 @@ the run, its log and its timings stay in Forgejo's run list, with the zip
 **The terminal is the Windows Terminal control.** Microsoft.Terminal.Wpf, the
 WPF control from the Windows Terminal codebase, with its native VT parser and
 renderer, built from microsoft/terminal at the stable release `v1.25.3131.0`
-with a small patch (`external/terminal/fkshh.patch`). Both DLLs, the managed
-wrapper and the native control, are committed in `external/terminal/bin` with
+with a small patch (`external/terminal/fkshh.patch`). Its four files (the managed
+wrapper, the native control, and `conpty.dll` and `OpenConsole.exe` for local
+tabs) are committed in `external/terminal/bin` with
 their SHA-256 sums, so a normal build needs no C++ tools and no package;
 `TerminalBridgeTests.Terminal_binaries_are_our_own_build` checks the shipped
 files against the sums and that the patch's exports are there, and
@@ -1484,9 +1486,9 @@ Windows Terminal's own parser and renderer in one process
   bracketed-paste markers when the program asked for them. The clipboard is
   filtered like Windows Terminal (C0/C1 controls and DEL except tab/CR/LF, LF
   folded to CR), so pasted text cannot carry an escape or a marker.
-- **Copy gestures:** the control has no word-delimiter setting and only hands
-  out its selection, so for a word the app selects the clicked row with posted
-  mouse messages, reads it back and splits it at the delimiters.
+- **Copy gestures:** the control selects words itself, at the delimiters the app
+  gives it (`TerminalNative.SetWordDelimiters`, our patch). It counts its own
+  clicks on button-down, so the app hands it Windows' double-click as one.
 - **Shift with mouse reporting on:** Shift bypasses reporting, so the control
   selects. It reads the physical Shift key for this, so the tests cannot check
   it.
@@ -1500,8 +1502,8 @@ slows only its own shell and leaves the connection's other channels running
 the prompt in about 110 ms.
 
 **Cipher order.** Only the order of the allow-list follows the CPU. With AES
-instructions AES-256-GCM goes first: SSH.NET needs 0.55 s instead of ~1.1 s for
-96 MB, and the server saves too. Without them ChaCha20 goes first.
+instructions AES-256-GCM goes first: SSH.NET needs 0.69 s of CPU instead of 1.06 s for
+96 MB (documentation/BENCHMARKS.md), and the server saves too. Without them ChaCha20 goes first.
 
 **Terminal colours are not design tokens.** The interface uses the palette in
 `Theme.xaml`. The terminal uses the colour scheme setting (`xterm` by
