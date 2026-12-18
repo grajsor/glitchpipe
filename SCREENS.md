@@ -120,14 +120,14 @@ The sizes outside the guide's 11, 12 and 13 px, all deliberate:
   `font`, `size`, `name`, `folder`, `keepalive`, `compression`, `proxy`,
   `jump host`, `ports`, `variables`, `direction`, `passwords`.
 - **Actions:** `Connect`, `Save`, `Save & Connect`, `Cancel`,
-  `Show Advanced`, `Edit forwards…`, `New Session`, `New Folder`, `Import…`,
+  `Show Advanced`, `Edit forwards…`, `New Connection`, `New Folder`, `Import…`,
   `Export…`, `Reconnect`, `Edit Session…`, `Add`, `Done`, `Remove`,
   `Open in browser`, `Save to session`, `Defaults`, `Apply`, `OK`.
 - **Section card names:** `import`, `export`, `connection`, `authentication`, `terminal`, `rdp`,
   `saved session`, `network`, `forwarding`, `environment`, `after login`,
   `saved commands`, `add` (the Forwards editor), `copy and paste`,
-  `scrollback`, `bell`, `logs`, `defaults`, `reconnect`, `wake`,
-  `agent forwarding`, `connect at startup`, `everywhere`, `sessions drawer`,
+  `scrollback`, `bell`, `highlight`, `logs`, `defaults`, `reconnect`, `wake`,
+  `agent forwarding`, `agent keys`, `connect at startup`, `everywhere`, `sessions drawer`,
   `file tab`, `find bar`, `paste box`, `commands`.
 - **Glyphs that are controls:** `×` close, `≡` the tab menu, `▾` a drop-down, `+` new tab, `⚡` connect
   at startup, `⤒` no folder, `↑`/`↓` find, `·` separators, `…` for something
@@ -148,7 +148,7 @@ The sizes outside the guide's 11, 12 and 13 px, all deliberate:
 
 - Default **1280 × 840**; minimum **900 × 520**. At 125 % the 1280 × 840
   window is 1600 × 1050 device pixels.
-- Maximized: an 8 px inset around the root.
+- Maximized: a 6 px inset around the root (the resize border).
 - The header is a **40 px** row (Windows Terminal's tab strip); the caption
   area is **34 px** (the 6 px difference is the window's resize edge).
 - The content area sits below the header with a 2 px margin: a thin border
@@ -172,7 +172,7 @@ The sizes outside the guide's 11, 12 and 13 px, all deliberate:
 | Header brand gaps | 2 (icon to the strip) |
 | Between tab pills | 2 |
 | Drawer edges | 14 |
-| Status line | 20 row, `0, 3, 0, 0` |
+| Status line | 20 row, `0, 3, 14, 0` |
 
 ### The busy line
 
@@ -262,7 +262,7 @@ disabled opacity 0.45. 2 px apart; 4 px after the last tab. The app's icon is
 32 high and centred in the header.
 
 A connected SSH tab's 10 px activity mark
-sits 4 px from the left edge and 4 px before the title: an `Ok` checkmark while
+sits at the pill's 10 px padding and 4 px before the title: an `Ok` checkmark while
 quiet, an `Acc` exclamation point when the tab is not active and new output
 arrived, or a bell in `Acc` in the same slot when it rang. A tab receiving
 `Send Input to All Tabs` shows the 10 px `TabInput`
@@ -319,7 +319,8 @@ The tab menu is one `ContextMenu` (`TabMenu`, `x:Shared="False"`) opened by
 SSH tab's items: `Copy` (`Ctrl+Shift+C`), `Paste` (`Ctrl+Shift+V`), `Select
 All`, `Find…` (`Ctrl+Shift+F`); a separator; `Files (SFTP)`, `Forwards…`,
 `Send Command ▸`, `Install Public Key…`; a separator; `Duplicate Tab`
-(`Ctrl+Shift+D`), `Edit Session…`, `Close Tab` (`Ctrl+Shift+W`); a separator;
+(`Ctrl+Shift+D`), `Edit Session…`, `Full Screen` (a connected RDP tab only),
+`Close Tab` (`Ctrl+Shift+W`); a separator;
 `Terminal ▸` (`Log to File`, `Reset Screen and Scrollback`), `All Tabs ▸`
 (`Send Input to All Tabs`, `Leave This Tab Out`, a separator, `Reconnect
 All`, `Join All Tabs`, `Arrange Tabs…`), `Layouts ▸` (`Save Layout…`, a
@@ -327,12 +328,11 @@ separator, the saved layouts or a greyed `no saved layouts`), `Sessions ▸`
 (`Import…`, `Export…`); a separator; `New Window` (`Ctrl+Shift+N`),
 `Settings`, `About`; a separator; `Exit`. With no tab the menu reads
 `Layouts ▸`, `Sessions ▸`, `New Window`, `Settings`, `About`, `Exit`.
-`Sessions ▸` and `New Window` are on `≡` only, never a pill's menu. A
+`Sessions ▸`, `New Window`, `Settings`, `About` and `Exit` are on `≡` only, never
+a pill's menu. A
 separator shows only between two shown items. An SSH
 tab's menu always lists the same items; one that can't be used now is shown
-greyed, and only items that never apply to the tab's kind are hidden. About
-and Exit are on `≡` only, not a pill's menu; with no tab that part of the
-menu is `New Window`, `Settings`, `About` and `Exit`. Escape
+greyed, and only items that never apply to the tab's kind are hidden. Escape
 closes it and returns the keyboard to the terminal.
 
 The drawer's row menus are the same kind; their items are PLAN.md 4.2's (a
@@ -405,7 +405,7 @@ Catalogue: `08-tab-menu.png`, `09-pill-menu.png`, `14-ended-tab.png`.
   the pointer, the build-age badge included; a right-click on the logo opens
   Windows' window menu under it (as does Alt+Space).
 - **Arrange Tabs…** (the tab menu's item, or its key): a `Card` strip of six
-  44 × 30 `Button.Small` buttons under `≡`, 2 px apart, each drawing its shape
+  44 × 30 `Button.Small` buttons under `≡`, 4 px apart, each drawing its shape
   in 1 px `Dim` lines (one strip, two columns, three columns, two rows, 2 × 2,
   one big and two small), tooltip and accessible name equal to the shape's.
   Escape, a pick or a click outside closes it.
@@ -429,11 +429,8 @@ Catalogue: `08-tab-menu.png`, `09-pill-menu.png`, `14-ended-tab.png`.
   window's hangs at the right, under the caption buttons (7.10).
 
 The `≡` and a pill's right-click open the same tab menu (section 6); `≡` acts
-on the active tab, a pill's menu on that pill's tab and has neither
-`New Window` nor `About`. A connected SSH tab's menu
-adds `Files (SFTP)` after `Forwards…` (7.13), then `Log to File` (ticked while
-a log runs). `New Window` appears after the separator below `Close Tab`,
-before `Settings`, on `≡` only (PLAN.md 7.2).
+on the active tab, a pill's menu on that pill's tab. `Log to File` is ticked
+while a log runs.
 
 ### 7.1a The full-screen strip
 
@@ -737,6 +734,7 @@ Catalogue: `07-drawer.png`.
 │ ╭────────────────────┬───╮ │
 │ │ ▶ Launch PowerSh…  │ ▾ │ │
 │ ╰────────────────────┴───╯ │
+│ [ New Connection     ] [⋯] │
 │ [ filter                 ] │
 │ ╭────────────────────────╮ │
 │ │ scratch                │ │
@@ -748,8 +746,6 @@ Catalogue: `07-drawer.png`.
 │ │   pi                   │ │
 │ ╰────────────────────────╯ │
 │ message line               │
-│ [New Session] [New Folder] │
-│ [Import…] [Export…]     ⚙  │
 └────────────────────────────┘
 ```
 
@@ -929,14 +925,16 @@ message                                 [Cancel] [Export Profile…]
 Catalogue: `14-ended-tab.png`, `12-smallest-window-a/b.png`.
 
 ```
-connected · 192.0.2.12 · 12 ms
+connected · 192.0.2.12                                   latency · 12 ms
 ```
 
 The visible line leads with the host (and a non-default port): `connected ·
 192.0.2.12`, then warnings and details; a running log adds ` · logging`, a
 tab receiving `Send Input to All Tabs` adds ` · input to N tabs` in `Warn`, and
 a forwarded agent the server has used adds ` · agent used N×` once N is above
-zero.
+zero. The latency is a text of its own right of it, in the same style, 8 px
+away: `latency · 12 ms`, `<1 ms` or `no answer`, with the lowest in its tooltip;
+hidden until there is a figure (PLAN.md 6).
 The tooltip and the UI Automation `HelpText` carry the algorithms, the full
 fingerprint, the terminal type, the grid and ` · logging to <path>`:
 `connected · 192.0.2.12 · mlkem768x25519-sha256 · … · ssh-ed25519
@@ -1072,11 +1070,11 @@ the scroll bar, `size` 68 right-aligned in `Dim`, `permissions` 92, `owner` 76,
 time); nothing scrolls
 sideways. A folder ends with `\` here and `/` on the server, a link with ` →`;
 the first row is `..` except at the top. The pane in use has its card's border
-in `Acc`. The key row holds `Button.FileKey`s (`F2 Rename`, `F4 Edit`, `F5 Copy`, `F6 Move`, `F7 New Folder`, `F8 Delete`, 8 px apart); F2/F7 replace it with the
+in `Acc`. The key row holds `Button.FileKey`s (`F2 Rename`, `F3 View`, `F4 Edit`, `F5 Copy`, `F6 Move`, `F7 New Folder`, `F8 Delete`, 8 px apart); F2/F7 replace it with the
 24 px name row: a `Status` label (`rename <name> to`, at most 300 with an
 ellipsis, or `new folder in
 <folder>`) and a `BarField` at most 400 (`FilesName`). A right press (or the
-menu key) opens `Edit`, `Copy`, `Move`, `Rename`, `Delete`, a separator and
+menu key) opens `View`, `Edit`, `Copy`, `Move`, `Rename`, `Delete`, a separator and
 `New Folder`. The progress row shares the key row's first 40 px, right-aligned,
 collapsed until a copy, then `<name> →
 <folder> · 61 % · 11 MB/s · 4 s left` with a `×` 8 px after it; a batch with a

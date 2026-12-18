@@ -95,7 +95,7 @@ designs and review notes. `git show 72e91495:<path>` still reads the ones remove
   run 58 against 59 shows the same tests before and after it was turned off
   (`Connect_screen_saves_and_connects` 51 s → 11 s). The boot log shows each
   boot's state: System log, `Microsoft-Windows-Kernel-Boot` event 153. A gate
-  or focus run fails at once while VBS runs (`ci\assert-no-vbs.ps1`, which
+  or focus run on a VM fails at once while VBS runs (`ci\assert-no-vbs.ps1`, which
   also has the three `reg add` commands that turn it off; reboot after).
 
   **Windows Security's reminders stay off on the test desktop.** With memory
@@ -173,7 +173,7 @@ to the build VM's copy and the CI box's `/etc/glitchpipe/infra.env`.
 - Every text file is LF (`.gitattributes`: `* text=auto eol=lf`; the
   fixture's `.sh` and `.conf` explicitly).
 - Stage files by name, never `git add -A`.
-- **`ci/cleanup-worktrees.ps1`** removes `.worktrees/<branch>` worktrees whose
+- **`ci/cleanup-worktrees.ps1`** removes the checkout's linked worktrees whose
   branch is merged into `origin/master` and whose tree is clean, together with
   their merged local branches. Run it from the main checkout at the **start of
   a round, before creating or pulling that round's worktree** — merges happen
@@ -196,8 +196,8 @@ to the build VM's copy and the CI box's `/etc/glitchpipe/infra.env`.
 .\build.ps1                    # build, the unit/live tests, then publish .\Ssh.App.exe into this folder
 .\build.ps1 -NoTest            # publish only
 .\build.ps1 -NoUpdateCheck     # skip the dependency report at the end
-.\build.ps1 -Acceptance        # then the 54 release UI acceptance tests (opens windows)
-.\build.ps1 -Acceptance -Full  # all 229, as the nightly's gate runs them
+.\build.ps1 -Acceptance        # then the 53 release UI acceptance tests (opens windows)
+.\build.ps1 -Acceptance -Full  # all 254, as the nightly's gate runs them
 ```
 
 `build.ps1`, in order: makes the patched SSH.NET package if it is missing
@@ -218,7 +218,7 @@ runs in the foreground. With `-Full`, the tests that stop and restart the
 fixture (the five-tab and lost connection tests, and the two
 reconnect-secret tests) then run in their own `dotnet test` process, so the
 live tests never see the fixture down. The
-dependency report runs in the background from the start of the acceptance phase
+dependency report runs in the background once the exe is published
 and is printed at the end. A table of phase wall times is printed last, also
 when a phase fails (`SSH_TRX` writes TRX files; see [Tests](#tests)). The file tab's command line has its own terminal: `AppDriver.FilesTerminalAsync()` finds it inside the `FilesConsole` element (the control's window is not a UI Automation child of the console, so it is found by its rectangle). Every
 `dotnet test` it runs has a 10-minute hang limit (`--blame-hang-timeout`): a
@@ -903,11 +903,11 @@ code can already read or replace those files.
 | `SSH_ACCEPTANCE_UIA=1`, `SSH_ACCEPTANCE_UIA_FILE` | count UI Automation queries, `GetText` calls and characters; write the totals to that file at assembly cleanup |
 | `SSH_ACCEPTANCE_TIME=1`, `SSH_ACCEPTANCE_TIME_FILE` | count app starts, waits, terminal waits, connects and posted-input delays; write the totals to that file at assembly cleanup |
 | `SSH_WINDOWS_THEME=<file>` | test seam: a file holding `light`, `dark` or `highContrast`, what the app takes Windows' app mode and high contrast to be; read at start and again whenever it changes (polled every 250 ms); when set, nothing is read from Windows or followed. AppDriver points every app at `windows-theme.txt` in the test folder, `dark` unless the test writes another word |
-| `SSH_NO_STABLE_CACHE=1` | the driver looks up StatusLine, MessageLine and ConnectButton every time instead of reusing an on-screen element (a diagnostic for a suspected stale element) |
+| `SSH_NO_STABLE_CACHE=1` | the driver looks every element up each time instead of reusing the on-screen ones it keeps (`AppDriver.IsStable`) (a diagnostic for a suspected stale element) |
 | `SSH_TEST_HOST` | replaces `127.0.0.1` for the fixture, if WSL's localhost forwarding is off; `build.ps1` sets it in remote mode |
 | `SSH_FIXTURE_REMOTE=user@host` | run the fixture in the container over ssh instead of WSL |
 | `SSH_TRX` | `1` (or a directory) makes `build.ps1` write TRX for each test phase under `artifacts\faster-suite\trx` (or that directory); the phase table is printed after every run |
-| `SSH_RECONNECT_INTERVAL`, `SSH_RECONNECT_GIVEUP` | the SSH reconnect timing in seconds (15 and 300 otherwise) |
+| `SSH_RECONNECT_INTERVAL`, `SSH_RECONNECT_GIVEUP` | for tests, in seconds: replace every retry delay and the give-up time (the settings otherwise: 5, 15, 30, then every 60 s, for 10 minutes) |
 | `SSH_RECENT` | the path of `recent.json`, the connection dialog's recent targets (`%APPDATA%\ssh\recent.json` otherwise) |
 | `SSH_RECENT_SESSIONS` | the path of `recent-sessions.json`, the jump list's five latest saved sessions (`%APPDATA%\ssh\recent-sessions.json` otherwise) |
 | `SSH_INSTANCE_NAME` | the single-instance name (otherwise a hash of the exe's path, so each exe file is its own instance): the mutex is `Local\shh-<name>` and the handoff pipe `shh-<session>-<name>` |
@@ -928,7 +928,7 @@ code can already read or replace those files.
 | `SSH_OPEN_EDITOR=<file>` | F4 writes the editor and the path to the file instead of starting an editor; with no editor set the first word is `(default)`, or `(edit)` / `(notepad)` for a type Windows would run |
 | `SSH_OPEN_FOLDER=<file>` | `Open Folder` appends the path to the file instead of opening Explorer |
 | `SSH_RDP_KNOWN_HOSTS=<file>` | the pinned RDP certificates' file (`rdp_known_hosts` beside `sessions.json` otherwise) |
-| `SSH_WAKE_BROADCAST=<host:port>` | where the wake packet goes (`255.255.255.255:9` otherwise) |
+| `SSH_WAKE_BROADCAST=<host:port>` | where the wake packet goes (otherwise each connected network's broadcast address, or `255.255.255.255:9` when there is none); not used with a wake program set |
 | `SSH_DRAG_TRACE=<file>` | appends every posted drag's press, moves, begin and lost capture, with the mouse capture and `Mouse.LeftButton` state |
 
 A run that is killed skips that cleanup. The next test run on the machine,
