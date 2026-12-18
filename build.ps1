@@ -40,6 +40,10 @@ param(
     # gates leave them out, the fixture's xrdp tests covering RDP (TOOLING.md
     # "Windows host tests").
     [switch]$WindowsRdp,
+    # The nightly only (ci/vm-gate.ps1, mode nightly): another program's
+    # window in front of the UI tests is minimized, never closed. Every other
+    # run only logs it: a person may be at that desktop.
+    [switch]$ClearForeground,
     # CI on the build VM: when the exe and the test binaries of exactly this
     # commit are still here from the last run (artifacts\built.txt names the
     # commit), skip building and publishing again. Anything else builds as
@@ -353,7 +357,47 @@ if (-not $NoUpdateCheck) {
     } -ArgumentList (Join-Path $PSScriptRoot 'check-updates.ps1')
 }
 
+# What is in front before the UI tests start: another program's window there
+# keeps the app's windows from the front and fails every focus test (nightly
+# 786: a Windows Terminal left open on the laptop). The process only, never
+# the window's title.
+function Write-Foreground {
+    try {
+        if (-not ('GlitchPipeBuild.Foreground' -as [type])) {
+            Add-Type -Namespace GlitchPipeBuild -Name Foreground -MemberDefinition @'
+[DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow();
+[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr hwnd, out uint pid);
+[DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] public static extern System.IntPtr GetWindowLongPtr(System.IntPtr hwnd, int index);
+[DllImport("user32.dll")] public static extern bool ShowWindowAsync(System.IntPtr hwnd, int command);
+'@
+        }
+
+        $hwnd = [GlitchPipeBuild.Foreground]::GetForegroundWindow()
+        if ($hwnd -eq [IntPtr]::Zero) {
+            Write-Host 'foreground before the UI tests: none (a locked or switched desktop?)'
+            return
+        }
+
+        [uint32]$owner = 0
+        $null = [GlitchPipeBuild.Foreground]::GetWindowThreadProcessId($hwnd, [ref]$owner)
+        $name = (Get-Process -Id $owner -ErrorAction SilentlyContinue).ProcessName
+        # GWL_EXSTYLE has WS_EX_TOPMOST (0x8) for a window pinned on top.
+        $topmost = ([GlitchPipeBuild.Foreground]::GetWindowLongPtr($hwnd, -20).ToInt64() -band 0x8) -ne 0
+        Write-Host ("foreground before the UI tests: {0} (pid {1}){2}" -f $name, $owner, $(if ($topmost) { ', pinned on top' } else { '' }))
+        # The desktop and taskbar (explorer) are left alone; SW_MINIMIZE (6)
+        # keeps the window and what is in it.
+        if ($ClearForeground -and $name -and $name -ne 'explorer') {
+            $null = [GlitchPipeBuild.Foreground]::ShowWindowAsync($hwnd, 6)
+            Write-Host "foreground before the UI tests: minimized $name so the app's windows can come to the front"
+        }
+    }
+    catch {
+        Write-Host "foreground before the UI tests: unknown ($($_.Exception.Message))"
+    }
+}
+
 if ($Acceptance) {
+    Write-Foreground
     $env:SSH_ACCEPTANCE = '1'
     $env:SSH_ACCEPTANCE_EXE = $script:target
     try {

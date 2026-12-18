@@ -37,7 +37,7 @@ $green = $false
 # A release (a tag) runs the Release tests; the nightly and a gate by hand run everything.
 $release = $Mode -eq 'full' -and $Version
 $buildArgs = if ($Mode -eq 'build-only') { @{ NoTest = $true } } elseif ($release) { @{ Acceptance = $true } } else { @{ Acceptance = $true; Full = $true } }
-if ($Mode -eq 'nightly') { $buildArgs.WindowsRdp = $true }
+if ($Mode -eq 'nightly') { $buildArgs.WindowsRdp = $true; $buildArgs.ClearForeground = $true }
 if ($Version) { $buildArgs.Version = $Version }
 # The same commit built by the run before (a focus run, or a gate): build.ps1
 # checks that itself and builds as usual otherwise. A release never reuses.
