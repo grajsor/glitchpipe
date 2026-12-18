@@ -1,7 +1,7 @@
 # The rules every WSL plan carries
 
-Every plan for the build laptop copies the four sections below **word for word**,
-filling in only the `<…>` parts. The agent there reads only its plan, so a
+Every plan for the build laptop copies the sections from "Where things go" to
+"Review Focus" **word for word**, filling in only the `<…>` parts. The agent there reads only its plan, so a
 rule that isn't in the plan doesn't exist for it. The handoff message is
 last.
 
@@ -144,6 +144,54 @@ removed.
 - **Docs and counts in step:** PLAN.md first (behaviour), DESIGNGUIDE,
   SCREENS, ACCEPTANCE (rows, "By hand"), and the test count in README,
   ACCEPTANCE "Run" and the `build.ps1` header.
+
+## App invariants: do not break these
+
+PLAN.md is the authority (2 for security, 6 for performance). A task that
+would change one of these says so in the plan, with the user's decision;
+otherwise it is a stop: write it as OPEN.
+
+**Security**
+- Only `AllowList` algorithms are ever offered. Adding one is a PLAN.md 2.2
+  decision, never a code change on its own.
+- Host keys are verified before any authentication. An unknown key asks and
+  is never accepted without a yes. A changed key fails the connect; only the
+  user's **Replace** (Cancel is the default) puts the new key in, and then the
+  old key is no longer trusted. An RDP tab's jump host has no Replace. Key
+  types known_hosts already holds are asked for first. `@revoked`, patterns
+  included, always wins.
+- known_hosts stays OpenSSH-compatible: lowercase host, `[host]:port` when
+  not 22, plain appends, never reordered. Only a Replace or Forget rewrites
+  it: that host's entries go, every other line stays byte for byte. A host
+  name that would change a line's meaning is refused in `Session.ParseTarget`.
+- Passphrases and key material are never stored. A saved password lives only
+  in Windows Credential Manager. Nothing secret goes into a settings or
+  session file, a log, a trace, a message, an accessible name or the report.
+  Password boxes are cleared after use; a hidden question never echoes. Every
+  export is encrypted whole.
+- A paste loses every C0/C1 control and DEL except tab, CR and LF, and LF
+  becomes CR: pasted text never carries an escape.
+- The terminal binaries are exactly the committed build (`SHA256SUMS`, checked
+  by a test).
+- Tests and scripts use their own known_hosts (`SSH_KNOWN_HOSTS`), credential
+  prefix (`SSH_CREDENTIAL_PREFIX`, deleting what they write) and agent
+  (`SSH_AUTH_SOCK` at a `TestAgent` or at no pipe). They never touch the
+  user's `~/.ssh` or SSH agent.
+
+**Performance**
+- `Session.ReadLoop` drains the `ShellStream`; never rely on its
+  `DataReceived` event for data.
+- Output goes straight from the session's reader thread into the terminal
+  control (`TerminalBridge.Output`), which parses synchronously: that is the
+  backpressure. No timer, queue or UI-thread hop on that path.
+- A shell's channel window reopens only as the terminal reads, so a slow
+  terminal slows the server instead of filling memory.
+- No network or blocking I/O on the UI thread: input goes through
+  `Session.Write`'s queue.
+- `IUTF8` stays on (`Session.OpenShell`).
+- A change to the output path, the terminal or the cipher order is measured
+  with `Benchmarks.cs` (documentation/BENCHMARKS.md) only when the plan says
+  so; otherwise the report says it needs measuring.
 
 ## Dependencies
 
