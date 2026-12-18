@@ -2388,7 +2388,12 @@ the defaults; a bad one, as above.
   smoothed round trip, which also counts the time the server holds back its
   acknowledgements, is in its tooltip (`smoothed <n> ms`). Every 5 s, for every
   connected SSH tab, a shared Duplicate included; `to <jump>` through a jump
-  host, `to proxy` through a proxy; hidden when Windows has no figure.
+  host, `to proxy` through a proxy; hidden when Windows has no figure. A
+  connected RDP tab shows the round trip its control reports
+  (`OnNetworkStatusChanged`), the whole way to the remote computer, jump host
+  included. The control decides when to report, so the tooltip says when the
+  figure came (`measured HH:mm:ss`); hidden while it reconnects and until it
+  has measured one.
 - **Scroll position:** `TerminalNative.ScrolledBack` reads the wrapper's own
   `ScrollBar` (`Maximum - Value`); `ScrollToBottom` calls
   `TerminalUserScroll(handle, int.MaxValue)` and then sets the bar to its

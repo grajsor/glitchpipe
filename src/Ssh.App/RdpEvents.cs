@@ -84,6 +84,9 @@ public sealed class RdpEvents : IMsTscAxEvents
     /// <summary>The control asks to leave full screen; DISPID 9.</summary>
     public event Action? RequestLeaveFullScreen;
 
+    /// <summary>The control measured the round trip to the remote computer, in ms; DISPID 32.</summary>
+    public event Action<int>? RoundTripMeasured;
+
     void IMsTscAxEvents.OnConnected()
     {
         RdpTrace.Write("connected");
@@ -149,6 +152,12 @@ public sealed class RdpEvents : IMsTscAxEvents
     void IMsTscAxEvents.OnNetworkStatusChanged(uint qualityLevel, int bandwidth, int rtt)
     {
         RdpTrace.Write($"rdp-network quality={qualityLevel} bandwidth={bandwidth} rtt={rtt}");
+        // A connection often starts with exactly these values, before anything
+        // is measured (real Windows hosts 1-2 ms away, nightlies 782 and 805).
+        if (rtt >= 0 && (qualityLevel, bandwidth, rtt) != (1u, 512, 400))
+        {
+            RoundTripMeasured?.Invoke(rtt);
+        }
     }
 }
 
