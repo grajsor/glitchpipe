@@ -1312,9 +1312,6 @@ public partial class SessionDrawer : UserControl
 
     private void DrawerNewSession_Click(object sender, RoutedEventArgs e) => NewSessionRequested?.Invoke(SelectedFolder);
 
-    /// <summary>The connection form with nothing filled in, as the jump list's Quick Connect.</summary>
-    private void DrawerQuickConnect_Click(object sender, RoutedEventArgs e) => NewSessionRequested?.Invoke(string.Empty);
-
     /// <summary>⋯ opens the same menu a right-click on it does, under the button.</summary>
     private void DrawerMore_Click(object sender, RoutedEventArgs e)
     {
