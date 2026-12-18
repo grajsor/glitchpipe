@@ -1412,8 +1412,32 @@ internal sealed class AppDriver : IAsyncDisposable
     }
 
     /// <summary>A menu item of this process's open context menu (a popup window of its own).</summary>
+    /// <summary>The tab menu's items that live one submenu deep, and that submenu's name.</summary>
+    private static readonly Dictionary<string, string> TabSubmenuOf = new(StringComparer.Ordinal)
+    {
+        ["Log to File"] = "Terminal",
+        ["Reset Screen and Scrollback"] = "Terminal",
+        ["Send Input to All Tabs"] = "All Tabs",
+        ["Leave This Tab Out"] = "All Tabs",
+        ["Reconnect All"] = "All Tabs",
+        ["Join All Tabs"] = "All Tabs",
+        ["Arrange Tabs…"] = "All Tabs",
+        ["Save Layout…"] = "Layouts",
+    };
+
     public async Task<AutomationElement> WaitMenuItemAsync(string name, TimeSpan timeout)
     {
+        // An item in one of the tab menu's submenus: open that submenu first.
+        if (TabSubmenuOf.TryGetValue(name, out string? submenu))
+        {
+            AutomationElement parent = await WaitMenuItemAsync(submenu, timeout);
+            if (parent.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out object pattern) &&
+                ((ExpandCollapsePattern)pattern).Current.ExpandCollapseState != ExpandCollapseState.Expanded)
+            {
+                ((ExpandCollapsePattern)pattern).Expand();
+            }
+        }
+
         var condition = new AndCondition(
             new PropertyCondition(AutomationElement.ProcessIdProperty, Window.Current.ProcessId),
             new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.MenuItem),

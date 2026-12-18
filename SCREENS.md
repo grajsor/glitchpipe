@@ -315,15 +315,20 @@ Import and Export are `Overlay` sheets, not dialogs (7.7, 7.8).
 ### Menus
 
 The tab menu is one `ContextMenu` (`TabMenu`, `x:Shared="False"`) opened by
-`≡` and by a pill's right-click or menu key. An SSH tab's items: `Copy`
-(`Ctrl+Shift+C`), `Paste` (`Ctrl+Shift+V`), `Select All`, `Find…`
-(`Ctrl+Shift+F`), `Forwards…`, `Files (SFTP)`, `Log to File`, a separator,
-`Reset Screen and Scrollback`, a separator, `Duplicate Tab` (`Ctrl+Shift+D`),
-`Edit Session…`, `Send Input to All Tabs`, `Leave This Tab Out`, `Close Tab`
-(`Ctrl+Shift+W`), then a separator, `New Window` (`Ctrl+Shift+N`), `Settings`,
-`About`, then a separator and `Exit` (PLAN.md 7). With no tab the menu reads
-`New Window`, `Settings`, `About`, `Exit`, without a separator before
-`Settings`. `New Window` is on `≡` only, never a pill's menu. An SSH
+`≡` and by a pill's right-click or menu key, in scope order (PLAN.md 7). An
+SSH tab's items: `Copy` (`Ctrl+Shift+C`), `Paste` (`Ctrl+Shift+V`), `Select
+All`, `Find…` (`Ctrl+Shift+F`); a separator; `Files (SFTP)`, `Forwards…`,
+`Send Command ▸`, `Install Public Key…`; a separator; `Duplicate Tab`
+(`Ctrl+Shift+D`), `Edit Session…`, `Close Tab` (`Ctrl+Shift+W`); a separator;
+`Terminal ▸` (`Log to File`, `Reset Screen and Scrollback`), `All Tabs ▸`
+(`Send Input to All Tabs`, `Leave This Tab Out`, a separator, `Reconnect
+All`, `Join All Tabs`, `Arrange Tabs…`), `Layouts ▸` (`Save Layout…`, a
+separator, the saved layouts or a greyed `no saved layouts`), `Sessions ▸`
+(`Import…`, `Export…`); a separator; `New Window` (`Ctrl+Shift+N`),
+`Settings`, `About`; a separator; `Exit`. With no tab the menu reads
+`Layouts ▸`, `Sessions ▸`, `New Window`, `Settings`, `About`, `Exit`.
+`Sessions ▸` and `New Window` are on `≡` only, never a pill's menu. A
+separator shows only between two shown items. An SSH
 tab's menu always lists the same items; one that can't be used now is shown
 greyed, and only items that never apply to the tab's kind are hidden. About
 and Exit are on `≡` only, not a pill's menu; with no tab that part of the
@@ -397,13 +402,14 @@ Catalogue: `08-tab-menu.png`, `09-pill-menu.png`, `14-ended-tab.png`.
   end, stopping when the pointer leaves or the pill is pressed.
 - Right: the caption buttons (minimize, maximize, close). Double-clicking the
   header, outside a button, maximizes; right-clicking it opens the tab menu at
-  the pointer (Alt+Space opens Windows' window menu).
+  the pointer, the build-age badge included; a right-click on the logo opens
+  Windows' window menu under it (as does Alt+Space).
 - **Arrange Tabs…** (the tab menu's item, or its key): a `Card` strip of six
   44 × 30 `Button.Small` buttons under `≡`, 2 px apart, each drawing its shape
   in 1 px `Dim` lines (one strip, two columns, three columns, two rows, 2 × 2,
   one big and two small), tooltip and accessible name equal to the shape's.
   Escape, a pick or a click outside closes it.
-- **Save Layout…** (the tab menu's item, after `Arrange Tabs…`): opens the
+- **Save Layout…** (the tab menu's `Layouts ▸`, first): opens the
   drawer with its `layouts` name field filled, selected and focused (7.6), and
   is greyed while no open tab could be recorded.
 - **The update pill** (`UpdatePill`): right before `≡` and 8 px from it, a
@@ -775,9 +781,8 @@ Catalogue: `07-drawer.png`.
   a card; hover `RowHover`, selected `RowSel`; `⚡` marks a session that
   connects at startup.
 - The actions are one row under the launch card, on its 6 px edges, 6 px
-  below it and 6 px above the filter: `Quick Connect` and `+ New Session`
-  sharing the width, then a 30 px `⋯`, every button `Button.Small`, 28 high
-  and 6 apart. `⋯` opens a menu under it: `New Folder`, `Import…`, `Export…`,
+  below it and 8 px above the filter: `New Connection` filling
+  the width, then a 30 px `⋯`, both `Button.Small`, 28 high and 6 apart. `⋯` opens a menu under it: `New Folder`, `Import…`, `Export…`,
   a line, `Settings`. The empty filter shows `filter, or user@host to
   connect` in `Dim` 12 px. Nothing sits under the list but the message line.
 - The message line under the list carries `Undo` and `Use Backup`

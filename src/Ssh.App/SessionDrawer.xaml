@@ -205,32 +205,24 @@
             </StackPanel>
 
             <!-- The actions (PLAN.md 4.2): one row under the launch card, its
-                 edges on the card's. Quick Connect and New Session share the
-                 width; ⋯ (or a right-click on it) holds the rare ones. -->
-            <Grid Grid.Row="1" Margin="6,0,6,2">
+                 edges on the card's. One button opens the connection form
+                 (quick connect or a new session: one form); ⋯ (or a
+                 right-click on it) holds the rare ones. 8 under it with the
+                 filter's 4 (the user, 2026-12-18; was 6). -->
+            <Grid Grid.Row="1" Margin="6,0,6,4">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <Button x:Name="DrawerQuickConnect"
-                        Content="Quick Connect"
-                        Style="{StaticResource Button.Small}"
-                        MinHeight="28"
-                        Click="DrawerQuickConnect_Click"
-                        automation:AutomationProperties.Name="Quick Connect"
-                        automation:AutomationProperties.AutomationId="DrawerQuickConnect" />
                 <Button x:Name="DrawerNewSession"
-                        Grid.Column="1"
-                        Content="+ New Session"
+                        Content="New Connection"
                         Style="{StaticResource Button.Small}"
                         MinHeight="28"
-                        Margin="6,0,0,0"
                         Click="DrawerNewSession_Click"
-                        automation:AutomationProperties.Name="New Session"
+                        automation:AutomationProperties.Name="New Connection"
                         automation:AutomationProperties.AutomationId="DrawerNewSession" />
                 <Button x:Name="DrawerMore"
-                        Grid.Column="2"
+                        Grid.Column="1"
                         Content="⋯"
                         Style="{StaticResource Button.Small}"
                         MinHeight="28"
