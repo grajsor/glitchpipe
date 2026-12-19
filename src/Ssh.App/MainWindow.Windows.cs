@@ -129,7 +129,7 @@ public partial class MainWindow
             _ = to.Ask(question);
         }
 
-        from.AfterTabLeft(place, closesEmptyWindow: true);
+        from.AfterTabLeft(place, closesEmptyWindow: true, moved: true);
         from.UpdateRdpKeyHook();
 
         to.BringForward();

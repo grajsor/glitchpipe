@@ -2873,7 +2873,7 @@ public partial class MainWindow : Window, ITabDragSink
     }
 
     /// <summary>Strip layout, record, input marks, the empty state and the keyboard after a tab left.</summary>
-    private void AfterTabLeft(TabPlace place, bool closesEmptyWindow = false)
+    private void AfterTabLeft(TabPlace place, bool closesEmptyWindow = false, bool moved = false)
     {
         RequestStripLayout();
         RecordTabs();
@@ -2905,9 +2905,9 @@ public partial class MainWindow : Window, ITabDragSink
         }
 
         // A tab of the keyboard's own group: its neighbour is selected, as
-        // closing a background tab always did. A tab of another group leaves
-        // the keyboard where it is (PLAN.md 7).
-        if (place.KeyboardGroup && place.Group is { Tabs.Count: > 0 } same && place.Slot >= 0)
+        // closing a background tab always did. A tab of another group, or one
+        // moved to another window, leaves the keyboard where it is (PLAN.md 7, 7.2).
+        if (!moved && place.KeyboardGroup && place.Group is { Tabs.Count: > 0 } same && place.Slot >= 0)
         {
             SelectTab(same.Tabs[Math.Min(place.Slot, same.Tabs.Count - 1)]);
             return;

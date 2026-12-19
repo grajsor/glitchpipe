@@ -3077,7 +3077,8 @@ dialog blocks it) takes nothing. Releasing moves the tab live: its
 `view.Element` leaves one `TabHostsGrid` and joins the other's in one
 dispatcher operation, with no reconnect and no `DisposeSession`; WPF re-parents
 the native window. The target window is activated and the moved tab keeps the
-keyboard; Escape or a lost capture puts it back. A pill in a window with a
+keyboard; the window it left keeps its active tab, unless that is the one that
+moved; Escape or a lost capture puts it back. A pill in a window with a
 modal dialog cannot start a drag (the disabled window gives it no press).
 
 **Tear-off.** A pill dropped outside every app window opens a new window at
