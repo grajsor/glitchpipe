@@ -13668,6 +13668,40 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => JumpListHolds(name) == false, Short, $"the jump list drops {name} once it is renamed");
     }
 
+    [TestMethod]
+    public async Task A_favorite_is_starred_listed_and_kept_by_an_edit()
+    {
+        string name = "fv" + Guid.NewGuid().ToString("N")[..8];
+        string renamed = "fr" + Guid.NewGuid().ToString("N")[..8];
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession(name, "sshtest", "key", Out("client_ed25519")));
+        await using AppDriver app = await StartAsync();
+        // Null while the row is not there: "no star" is never read off a missing row.
+        bool? Starred(string row) => app.DrawerSessionRow(row) is { } shown
+            ? shown.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "DrawerRowFavorite")) is not null
+            : null;
+
+        await app.DrawerMenuAsync(name, "Favorite");
+        await AppDriver.WaitAsync(() => Starred(name) == true, Short, "the row's star");
+        await AppDriver.WaitAsync(() => JumpListHolds(name) == true, Short, "a favorite never connected is in the taskbar menu");
+
+        await app.DrawerMenuAsync(name, "Duplicate");
+        await app.WaitSavedAsync(name + " (2)");
+        await AppDriver.WaitAsync(() => Starred(name + " (2)") is not null, Short, "the duplicate's row");
+        Assert.AreEqual(false, Starred(name + " (2)"), "a duplicate is not a favorite");
+
+        await app.EditSavedAsync(name);
+        app.SetValue("FormName", renamed);
+        app.Invoke("SaveSessionButton");
+        await app.WaitSavedAsync(renamed);
+        await AppDriver.WaitAsync(() => JumpListHolds(renamed) == true, Short, "an edit in the form keeps the favorite");
+        // Save closes the pending edit dialog.
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the form closed");
+
+        await app.DrawerMenuAsync(renamed, "Favorite");
+        await AppDriver.WaitAsync(() => Starred(renamed) == false, Short, "the star goes");
+        await AppDriver.WaitAsync(() => JumpListHolds(renamed) == false, Short, "and the taskbar menu drops it");
+    }
+
     /// <summary>
     /// The app's taskbar button, on a taskbar only (any monitor's): named after
     /// its window, or after the exe or a pinned shortcut that says "ssh". A

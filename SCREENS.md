@@ -117,7 +117,7 @@ table header and the version; a tab title is 12 px in the tab font, `Dim` /
   `agent forwarding`, `agent keys`, `connect at startup`, `everywhere`, `sessions drawer`,
   `file tab`, `find bar`, `paste box`, `commands`.
 - **Glyphs that are controls:** `×` close, `≡` the tab menu, `▾` a drop-down, `+` new tab, `⚡` connect
-  at startup, `⤒` no folder, `↑`/`↓` find, `·` separators, `…` for something
+  at startup, `★` a favorite mark (not a control), `⤒` no folder, `↑`/`↓` find, `·` separators, `…` for something
   that opens or truncates.
 - **Status parts joined by `·`:** `pi · closed`, `connected · 192.0.2.12`.
 - **Items that open something:** `Find…`, `Forwards…`, `Import…`, `Export…`,
@@ -714,7 +714,7 @@ Catalogue: `07-drawer.png`.
 │ ▓ ▸ work              5 ▓  │
 │ ▓ ▾ home              2 ▓  │
 │ ╭────────────────────────╮ │
-│ │   nas                ⚡ │ │
+│ │   nas              ★ ⚡ │ │
 │ │   pi                   │ │
 │ ╰────────────────────────╯ │
 │ message line               │
@@ -746,8 +746,8 @@ Catalogue: `07-drawer.png`.
   are one card (`Bg` fill, 1 px `Line` frame, radius 6, a 1 px `Line` between
   rows), and so are the sessions without a folder; a row's content is 28 px, a
   session in a folder sitting 16 px further in (26 vs 10); 4 px between a bar and
-  a card; hover `RowHover`, selected `RowSel`; `⚡` marks a session that
-  connects at startup.
+  a card; hover `RowHover`, selected `RowSel`; `★` marks a favorite and, after
+  it, `⚡` a session that connects at startup.
 - The actions are one row under the launch card, on its 6 px edges, 6 px
   below it and 8 px above the filter: `New Connection` filling
   the width, then a 30 px `⋯`, both `Button.Small`, 28 high and 6 apart. `⋯` opens a menu under it: `New Folder`, `Import…`, `Export…`,

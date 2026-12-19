@@ -81,6 +81,7 @@
             <Separator />
             <MenuItem Header="Edit" Click="RowEdit_Click" />
             <MenuItem Header="Duplicate" Click="RowDuplicate_Click" />
+            <MenuItem Header="Favorite" IsCheckable="True" Click="RowFavorite_Click" />
             <MenuItem Header="Colour">
                 <MenuItem Header="none" Tag="none" Click="RowColour_Click" />
                 <MenuItem Header="red" Tag="red" Click="RowColour_Click" />
@@ -566,15 +567,32 @@
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="Auto" />
                                         <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
                                     <TextBlock Text="{Binding Session.Name}"
                                                Style="{StaticResource RowText}"
                                                TextTrimming="CharacterEllipsis"
                                                VerticalAlignment="Center"
                                                ToolTip="{Binding Session.Target}" />
+                                    <TextBlock Grid.Column="1"
+                                               Text="★"
+                                               Style="{StaticResource RowMark}"
+                                               Margin="6,0,0,0"
+                                               HorizontalAlignment="Center"
+                                               VerticalAlignment="Center"
+                                               Visibility="{Binding Session.Favorite, Converter={StaticResource BoolToVis}}"
+                                               ToolTip="favorite"
+                                               automation:AutomationProperties.Name="favorite"
+                                               automation:AutomationProperties.AutomationId="DrawerRowFavorite" />
+                                    <TextBlock Grid.Column="2"
+                                               Text="{Binding Session.StartupMark}"
+                                               Style="{StaticResource RowMark}"
+                                               Margin="6,0,0,0"
+                                               ToolTip="connects at startup"
+                                               VerticalAlignment="Center" />
                                     <!-- Last in the row, as on a folder header: every colour
                                          mark is in one column at the right edge. -->
-                                    <TextBlock Grid.Column="2"
+                                    <TextBlock Grid.Column="3"
                                                Width="2"
                                                Height="14"
                                                Margin="6,0,0,0"
@@ -583,12 +601,6 @@
                                                Visibility="{Binding HasColour, Converter={StaticResource BoolToVis}}"
                                                automation:AutomationProperties.Name="{Binding Colour}"
                                                automation:AutomationProperties.AutomationId="DrawerRowColour" />
-                                    <TextBlock Grid.Column="1"
-                                               Text="{Binding Session.StartupMark}"
-                                               Style="{StaticResource RowMark}"
-                                               Margin="6,0,0,0"
-                                               ToolTip="connects at startup"
-                                               VerticalAlignment="Center" />
                                 </Grid>
                                 <!-- A folder row: chevron, name, count. -->
                                 <Grid x:Name="FolderLine" Margin="4,0,8,0" Visibility="Collapsed">
