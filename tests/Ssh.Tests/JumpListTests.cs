@@ -24,7 +24,7 @@ public sealed class JumpListTests
             }
 
             SavedSession[] all = [.. Names.Select(name => new SavedSession { Name = name, Host = "h", User = "u" })];
-            JumpList list = JumpListBuilder.Build(recent, all, @"C:\app\Ssh.App.exe");
+            JumpList list = JumpListBuilder.Build(recent, all, [], @"C:\app\Ssh.App.exe");
 
             JumpTask[] tasks = [.. list.JumpItems.OfType<JumpTask>().Where(task => task.CustomCategory is null)];
             Assert.AreEqual(2, tasks.Length, "the two tasks");
@@ -37,6 +37,52 @@ public sealed class JumpListTests
             Assert.AreEqual("f,e,d,c,a", string.Join(',', recentTasks.Select(task => task.Title)), "newest first, at most five");
             Assert.AreEqual("-- \"f\"", recentTasks[0].Arguments, "the session name is quoted, after -- so a name like --x is a name");
             Assert.AreEqual(@"C:\app\Ssh.App.exe", recentTasks[0].ApplicationPath, "the same exe");
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [TestMethod]
+    public void Favorites_are_above_recent_which_skips_them()
+    {
+        string path = Path.Combine(Path.GetTempPath(), "shh-jump-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            var recent = new RecentSessions(path);
+            foreach (string name in new[] { "r1", "r2", "r3", "r4", "r5", "nas", "win", "top" })
+            {
+                recent.Connected(name);
+            }
+
+            SavedSession Saved(string name, string folder = "", bool favorite = false) =>
+                new() { Name = name, Host = "h", User = "u", Folder = folder, Favorite = favorite };
+            SavedSession[] all =
+            [
+                Saved("nas", "home", favorite: true), Saved("win", "work", favorite: true) with { Protocol = SessionProtocol.Rdp },
+                Saved("top", favorite: true), Saved("r1"), Saved("r2"), Saved("r3"), Saved("r4"), Saved("r5"),
+            ];
+            JumpTask[] items = [.. JumpListBuilder.Build(recent, all, ["work", "home"], @"C:\app\Ssh.App.exe").JumpItems.OfType<JumpTask>()];
+            JumpTask[] listed = [.. items.Where(task => task.CustomCategory is not null)];
+            Assert.AreEqual(
+                "Recent:r5,Recent:r4,Recent:r3,Recent:r2,Recent:r1,Favorites:top,Favorites:win (rdp),Favorites:nas",
+                string.Join(',', listed.Select(task => $"{task.CustomCategory}:{task.Title}")),
+                "favorites last here, so on top on screen (WPF hands the categories on in reverse), in the drawer's order; recent without them");
+            Assert.AreEqual("-- \"win\"", listed[6].Arguments, "the argument is the session's own name");
+
+            // As WPF gives removed items back: the arguments, no category.
+            JumpTask[] removed = [new() { Arguments = "-- \"win\"" }, new() { Arguments = "--new" }];
+            Assert.AreEqual("win", string.Join(',', JumpListBuilder.RemovedNames(removed)), "a task is no session");
+            Assert.IsNull(JumpListBuilder.WithoutRemoved(all, recent), "nothing removed, nothing to write");
+            recent.Removed(["WIN"]);
+            Assert.AreEqual(
+                "nas,top",
+                string.Join(',', JumpListBuilder.WithoutRemoved(all, recent)!.Where(session => session.Favorite).Select(session => session.Name)),
+                "the removed one loses its mark");
+            Assert.IsFalse(
+                JumpListBuilder.Build(recent, all, ["work", "home"], "x").JumpItems.OfType<JumpTask>().Any(task => task.Arguments == "-- \"win\""),
+                "and is in neither list, its mark still on or not");
         }
         finally
         {

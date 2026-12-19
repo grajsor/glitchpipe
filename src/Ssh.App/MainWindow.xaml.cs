@@ -2313,6 +2313,8 @@ public partial class MainWindow : Window, ITabDragSink
 
     internal bool IsFullScreen => _fullScreen;
 
+    internal bool DrawerIsOpen => _drawer.IsOpen;
+
     private void ToggleFullScreen()
     {
         if (_fullScreen)

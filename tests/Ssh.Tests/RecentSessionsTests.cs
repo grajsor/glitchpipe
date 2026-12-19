@@ -37,16 +37,20 @@ public sealed class RecentSessionsTests
     public void Connected_moves_to_the_front_dedupes_and_caps()
     {
         var recent = new RecentSessions(_path);
-        foreach (string name in new[] { "a", "b", "c", "d", "e", "f" })
+        for (int number = 1; number <= 21; number++)
         {
-            recent.Connected(name);
+            recent.Connected($"s{number}");
         }
 
-        Assert.AreEqual("f,e,d,c,b", Names(recent));
-        recent.Connected("c");
-        Assert.AreEqual("c,f,e,d,b", Names(recent), "c moves to the front, still five");
-        recent.Connected("C");
-        Assert.AreEqual("C,f,e,d,b", Names(recent), "the newest spelling wins");
+        Assert.AreEqual(20, recent.Names.Count, "20 names");
+        Assert.AreEqual("s21", recent.Names[0], "s21 is first");
+        Assert.AreEqual("s2", recent.Names[19], "s2 is last");
+        recent.Connected("s3");
+        Assert.AreEqual("s3", recent.Names[0], "s3 moves to the front, still 20");
+        Assert.AreEqual(20, recent.Names.Count, "still 20 names");
+        recent.Connected("S3");
+        Assert.AreEqual("S3", recent.Names[0], "the newest spelling wins, still 20");
+        Assert.AreEqual(20, recent.Names.Count, "still 20 names after respelling");
     }
 
     [TestMethod]

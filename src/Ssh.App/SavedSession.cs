@@ -106,6 +106,9 @@ public sealed record SavedSession
     /// <summary>The active tab after startup, at most one session (PLAN.md 3.6).</summary>
     public bool StartupActive { get; init; }
 
+    /// <summary>In the taskbar menu's Favorites (PLAN.md 7).</summary>
+    public bool Favorite { get; init; }
+
     /// <summary>SSH or RDP (PLAN.md 3.13).</summary>
     public SessionProtocol Protocol { get; init; } = SessionProtocol.Ssh;
 
@@ -1978,6 +1981,7 @@ public sealed class SavedSessionStore
             Startup = json.Startup ?? false,
             StartupOrder = json.StartupOrder ?? 0,
             StartupActive = json.StartupActive ?? false,
+            Favorite = json.Favorite ?? false,
             AskUser = json.AskUser ?? false,
             Font = json.Font ?? string.Empty,
             FontSize = json.FontSize ?? 0,
@@ -2131,6 +2135,7 @@ public sealed class SavedSessionStore
         Startup = session.Startup,
         StartupOrder = session.Startup && session.StartupOrder > 0 ? session.StartupOrder : null,
         StartupActive = session.StartupActive ? true : null,
+        Favorite = session.Favorite ? true : null,
         AskUser = session.AskUser,
         Font = session.Font,
         FontSize = session.FontSize,
@@ -2239,6 +2244,9 @@ public sealed class SavedSessionStore
 
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public bool? StartupActive { get; init; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? Favorite { get; init; }
 
         // Version 1 only.
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

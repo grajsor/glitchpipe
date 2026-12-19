@@ -195,7 +195,7 @@ to the build VM's copy and the CI box's `/etc/glitchpipe/infra.env`.
 .\build.ps1 -NoTest            # publish only
 .\build.ps1 -NoUpdateCheck     # skip the dependency report at the end
 .\build.ps1 -Acceptance        # then the 53 release UI acceptance tests (opens windows)
-.\build.ps1 -Acceptance -Full  # all 254, as the nightly's gate runs them
+.\build.ps1 -Acceptance -Full  # all 255, as the nightly's gate runs them
 ```
 
 `build.ps1`, in order: makes the patched SSH.NET package if it is missing
@@ -877,7 +877,7 @@ code can already read or replace those files.
 | `SSH_TRX` | `1` (or a directory) makes `build.ps1` write TRX for each test phase under `artifacts\faster-suite\trx` (or that directory); the phase table is printed after every run |
 | `SSH_RECONNECT_INTERVAL`, `SSH_RECONNECT_GIVEUP` | for tests, in seconds: replace every retry delay and the give-up time (the settings otherwise: 5, 15, 30, then every 60 s, for 10 minutes) |
 | `SSH_RECENT` | the path of `recent.json`, the connection dialog's recent targets (`%APPDATA%\ssh\recent.json` otherwise) |
-| `SSH_RECENT_SESSIONS` | the path of `recent-sessions.json`, the jump list's five latest saved sessions (`%APPDATA%\ssh\recent-sessions.json` otherwise) |
+| `SSH_RECENT_SESSIONS` | the path of `recent-sessions.json`; it holds the last 20 connected saved sessions, and the names removed in Windows' menu (`%APPDATA%\ssh\recent-sessions.json` otherwise) |
 | `SSH_INSTANCE_NAME` | the single-instance name (otherwise a hash of the exe's path, so each exe file is its own instance): the mutex is `Local\shh-<name>` and the handoff pipe `shh-<session>-<name>` |
 | `SSH_MAX_SHARED_SHELLS` | the most shells one connection may carry in the test seam (unlimited otherwise); `1` forces Duplicate's fallback |
 | `SSH_FILES_HOME` | the local file pane's home folder (`%USERPROFILE%` otherwise); the acceptance tests point it at their own `files` folder |
@@ -1165,7 +1165,7 @@ release set (`.\build.ps1 -Acceptance`, 53 tests, about 4.5 minutes on the build
 laptop) on a release. Branches and fix rounds run focused tests by hand.
 
 **The release set.** A test that a release must run has
-`[TestCategory("Release")]` (53 of the 254 acceptance tests). Every other
+`[TestCategory("Release")]` (53 of the 255 acceptance tests). Every other
 acceptance test is nightly-only, so **a new test never makes a release slower
 unless someone decides it should**: write it without the label, and add the
 label only when the plan says so. The unit, live and terminal-native tests run

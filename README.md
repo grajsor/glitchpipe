@@ -175,9 +175,9 @@ to date, and checks again when you open it.
 
 **And more:** RDP full screen that sends Windows' own key combinations to
 the remote desktop when you want it to, wake-on-LAN before connecting,
-commands run after login, the taskbar's jump list of recent sessions, a
-`Ctrl`+click on any link, and a paste box that shows a multi-line paste
-before it runs.
+commands run after login, the taskbar's jump list of your favorite and
+recent sessions, a `Ctrl`+click on any link, and a paste box that shows a
+multi-line paste before it runs.
 
 ## How fast
 
@@ -269,5 +269,5 @@ cd shh
 | [FUTURE.md](FUTURE.md) | ideas not planned yet |
 | [BENCHMARKS.md](documentation/BENCHMARKS.md) | the speed measurements |
 
-1,244 tests (973 unit and live, 254 acceptance, 17 against a real Windows
+1,246 tests (974 unit and live, 255 acceptance, 17 against a real Windows
 host) drive the real exe against a test server with SSH, RDP and Kerberos.

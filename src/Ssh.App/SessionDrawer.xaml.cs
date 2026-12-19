@@ -1172,6 +1172,11 @@ public partial class SessionDrawer : UserControl
         }
 
         ShowMenuKeys(menu);
+        if (menu.Items.OfType<MenuItem>().FirstOrDefault(item => (item.Header as string) == "Favorite") is { } favorite)
+        {
+            favorite.IsChecked = session.Favorite;
+        }
+
         if (menu.Items.OfType<MenuItem>().FirstOrDefault(item => (item.Header as string) == "Colour") is { } colour)
         {
             // The session's own colour is ticked, not the folder's it may show.
@@ -1362,6 +1367,33 @@ public partial class SessionDrawer : UserControl
         }
     }
 
+    /// <summary>A session's favorite mark from its row menu; the session's own field is the source.</summary>
+    private void RowFavorite_Click(object sender, RoutedEventArgs e)
+    {
+        if (RowOf(sender) is not { Session: { } session })
+        {
+            return;
+        }
+
+        bool favorite = !session.Favorite;
+        if (favorite)
+        {
+            // Windows reports a removal only on the next write; collect it before the newer action.
+            JumpListBuilder.Refresh();
+            RecentSessions.Load().Restored(session.Name);
+        }
+
+        if (!Write([.. _sessions.Select(item => ReferenceEquals(item, session) || string.Equals(item.Name, session.Name, StringComparison.OrdinalIgnoreCase)
+                ? item with { Favorite = favorite }
+                : item)]))
+        {
+            return;
+        }
+
+        Reload();
+        SelectSession(session.Name);
+    }
+
     /// <summary>A session's own colour from its row menu; `none` leaves it to its folder.</summary>
     private void RowColour_Click(object sender, RoutedEventArgs e)
     {
@@ -1406,7 +1438,7 @@ public partial class SessionDrawer : UserControl
         string name = SavedSession.UniqueName(
             session.Name,
             candidate => _sessions.Any(item => string.Equals(item.Name, candidate, StringComparison.OrdinalIgnoreCase)));
-        SavedSession copy = session with { Name = name, Startup = false, StartupOrder = 0 };
+        SavedSession copy = session with { Name = name, Startup = false, StartupOrder = 0, Favorite = false };
         if (!Write([.. _sessions, copy]))
         {
             return;

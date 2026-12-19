@@ -16,7 +16,7 @@ don't type while they run.
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
 .\build.ps1 -Acceptance               # build, publish, then the 53 release acceptance tests
-.\build.ps1 -Acceptance -Full         # all 254, as the nightly's gate runs them
+.\build.ps1 -Acceptance -Full         # all 255, as the nightly's gate runs them
 
 # Against the fixture container:
 $env:SSH_FIXTURE_REMOTE = 'root@<container>'
@@ -31,8 +31,8 @@ that never starts (a locked desktop does not pass posted mouse input) is
 Inconclusive, with the reason; once it starts, it is checked in full. The drags
 are on the "By hand" list either way.
 
-The whole suite is 1,244 tests (973 unit and live, 254 acceptance, 17 Windows
-RDP); `-Full` runs the 254 acceptance ones.
+The whole suite is 1,246 tests (974 unit and live, 255 acceptance, 17 Windows
+RDP); `-Full` runs the 255 acceptance ones.
 
 Without `SSH_ACCEPTANCE=1` they are skipped, so a plain `dotnet test` never
 opens a window. Each test gets its own `known_hosts`, `sessions.json`,
@@ -41,7 +41,7 @@ Manager prefix and SSH agent pipe (none, or a `TestAgent`), never yours; the
 clipboard is snapshotted and put back in full around the copy and paste tests.
 Two tests stop and restart the fixture (`down.sh` / `up.sh`).
 `[TestCategory("Release")]` marks the release set (53); every other acceptance
-test is nightly-only (the nightly runs all 254). The release set is listed by
+test is nightly-only (the nightly runs all 255). The release set is listed by
 `dotnet test tests\Ssh.Tests\Ssh.Tests.csproj --list-tests --filter "TestCategory=Acceptance&TestCategory=Release"`,
 and everything else by the same command with `TestCategory!=Release`.
 A new test is nightly-only unless the plan says otherwise
@@ -125,13 +125,13 @@ WSL or write `%TEMP%` (a Low integrity label): [TOOLING.md](TOOLING.md#tests).
 | A saved session named on the command line opens one tab and connects; startup sessions are skipped | `A_saved_session_named_on_the_command_line_connects`, `CommandLineTests` |
 | One window per user: a second start with a saved name opens it in the running window and exits 0; `--new` opens the dialog; `--drawer` the drawer; no arguments only brings it forward | `A_second_start_opens_its_session_in_the_running_window`, `A_second_start_with_new_opens_the_connection_dialog` |
 | A start deletes an unpacked copy of the app in `%TEMP%\.net\Ssh.App` that no one has started for a day | `A_start_deletes_an_old_unpacked_copy_of_the_app` |
-| The jump list: `Saved Sessions`, `Quick Connect` and the five latest saved sessions, newest first, names quoted; a renamed session leaves it | `JumpListTests`, `The_taskbar_jump_list_lists_recent_sessions_and_opens_one`, `A_renamed_session_leaves_the_jump_list` |
+| The jump list: `Saved Sessions`, `Quick Connect`, the favorites under `Favorites` first in the drawer's order (an RDP favorite as `name (rdp)`), and under `Recent` the five latest non-favorite saved sessions, newest first, names quoted; a renamed session leaves it | `JumpListTests`, `The_taskbar_jump_list_lists_recent_sessions_and_opens_one`, `A_renamed_session_leaves_the_jump_list`, `A_favorite_is_starred_listed_and_kept_by_an_edit` |
 | `ssh://user@host:port` on the command line opens an unnamed tab that connects like the form; a password in the target is refused in the message line; unknown options and bare hosts are refused | `A_target_on_the_command_line_connects_unnamed`, `Command_line_errors_end_their_tabs_without_dialogs`, `CommandLineTests` |
 | After a refused connect the `Connect` action has the keyboard and retries; an asking field keeps the focus | `A_failed_connect_puts_the_keyboard_on_connect` |
 | Closing tabs on frozen sockets stays responsive (each close under 1 s), the window exits within 3 s; `DisposeAsync` yields before the network teardown | `Closing_tabs_on_dead_connections_stays_responsive`, `LiveTests.Disposing_a_session_on_a_dead_socket_returns_at_once` |
 | Closing a tab while the server floods it keeps the app up, three times over | `Closing_a_flooding_tab_keeps_the_app_up` |
 | The drawer lists folders and their counts, sessions without a folder first, `⚡` for a startup session; Open connects with the session's terminal type | `Drawer_lists_folders_and_opens_with_terminal` |
-| The row menu: Open, Open in New Tab (always a tab), Edit (dialog filled in, no tab, no connect), Duplicate (`NAME (2)`, selected), Delete asked in the drawer's message line, Cancel the default, Escape keeping it | `Drawer_row_menu_acts` |
+| The row menu: Open, Open in New Tab (always a tab), Edit (dialog filled in, no tab, no connect), Duplicate (`NAME (2)`, selected), Favorite (ticked on a favorite, writes at once; a duplicate is not a favorite), Delete asked in the drawer's message line, Cancel the default, Escape keeping it | `Drawer_row_menu_acts`, `A_favorite_is_starred_listed_and_kept_by_an_edit` |
 | Edit, Delete, Duplicate Tab and Close Tab name `F2`, `Delete`, `Ctrl+Shift+D` and `Ctrl+Shift+W`; the `dark shade` setting is saved and a menu opened after Apply has the new shade | `Context_menus_use_the_theme_and_name_their_shortcuts` |
 | Every brush and gradient in the theme takes its colour from the palette's table, Theme.xaml holds no colour literal, and every theme has every token | `ThemeTests.Every_colour_comes_from_the_palette` |
 | High contrast maps every token to one of Windows' five system colours | `ThemeTests.High_contrast_maps_every_token_to_a_system_colour` |
@@ -611,7 +611,7 @@ under `tests\sshd\out\` (not in the `~/.ssh/id_*` list). To keep your own
       and with the main-row plus/minus grow and shrink the font a point at a
       time (the shell sees nothing); `Ctrl+0` goes back to the tab's size.
 - [ ] **Duplicate a tab on a 2FA server:** no code is asked; the copy is a second shell on the same connection.
-- [ ] **The taskbar jump list:** right-click the taskbar icon: the five latest saved sessions and the two tasks; each opens in the running window; with the app closed, it starts and opens it; a removed entry stays away until connected again.
+- [ ] **The taskbar jump list:** right-click the taskbar icon: the two tasks and the recent saved sessions; each opens in the running window; with the app closed, it starts and opens it. Favorites is above Recent; mark an SSH and an RDP session as `Favorite`: both are above `Recent` and open; `Remove from this list` on a favorite, then, with the drawer closed, connect another saved session: the removed one's `★` is gone and it is in neither list; the same on a `Recent` entry: it stays out until connected again.
 - [ ] **A checked checkbox's focus:** Tab through Settings and the session form with some boxes checked: only the focused checked box has a thin accent ring outside its well, not clipped at a card or scroll edge; an unchecked focused box keeps its accent border.
 - [ ] **The drawer's drag by hand:** exactly one target lights up (the folder header or the no-folder bar), and no row shows a hover colour; a real drag is smooth, and Escape or losing the mouse mid-drag puts everything back.
 - [ ] **The drawer's motion and light dismiss:** a click outside it (terminal, form, tab pill) closes it and the click still acts; moving, resizing, minimizing or Alt+Tab away closes it at once; the slide is smooth, instant with animation effects off; renaming a folder from its menu is one slim field where the name was, Enter saves; `Shift+Tab` from a connected terminal opens and closes it; a click on it while it slides out does nothing; a double-click on the app's icon does not maximize the window.
