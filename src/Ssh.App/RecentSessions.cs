@@ -5,13 +5,14 @@ using System.Text.Json.Serialization;
 namespace Ssh.App;
 
 /// <summary>
-/// The five most recently connected saved sessions, for the taskbar jump list
+/// The most recently connected saved sessions, for the taskbar jump list
 /// (PLAN.md 7): newest first, case-insensitive, and the names the user removed
 /// from the list, which stay out until that session is connected again.
 /// </summary>
 public sealed class RecentSessions
 {
-    public const int Max = 5;
+    public const int Kept = 20;
+    public const int Shown = 5;
 
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
@@ -36,7 +37,26 @@ public sealed class RecentSessions
 
     public static RecentSessions Load(string? path = null) => new(path);
 
-    /// <summary>A saved session connected: to the front, out of the removed list, at most five.</summary>
+    /// <summary>Whether the user removed this name from the taskbar menu.</summary>
+    public bool IsRemoved(string name)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        string trimmed = name.Trim();
+        return _removed.Any(item => string.Equals(item, trimmed, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>Takes a name out of the removed list; writes only when it was there.</summary>
+    public void Restored(string name)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        string trimmed = name.Trim();
+        if (_removed.RemoveAll(item => string.Equals(item, trimmed, StringComparison.OrdinalIgnoreCase)) > 0)
+        {
+            Write();
+        }
+    }
+
+    /// <summary>A saved session connected: to the front, out of the removed list, at most twenty.</summary>
     public void Connected(string name)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
@@ -44,9 +64,9 @@ public sealed class RecentSessions
         _removed.RemoveAll(item => string.Equals(item, trimmed, StringComparison.OrdinalIgnoreCase));
         _names.RemoveAll(item => string.Equals(item, trimmed, StringComparison.OrdinalIgnoreCase));
         _names.Insert(0, trimmed);
-        if (_names.Count > Max)
+        if (_names.Count > Kept)
         {
-            _names.RemoveRange(Max, _names.Count - Max);
+            _names.RemoveRange(Kept, _names.Count - Kept);
         }
 
         Write();
@@ -109,7 +129,7 @@ public sealed class RecentSessions
             }
 
             _names = [.. (file.Names ?? []).Where(name => !string.IsNullOrWhiteSpace(name))
-                .Select(name => name.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Take(Max)];
+                .Select(name => name.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Take(Kept)];
             _removed = [.. (file.Removed ?? []).Where(name => !string.IsNullOrWhiteSpace(name))
                 .Select(name => name.Trim()).Distinct(StringComparer.OrdinalIgnoreCase)];
         }
