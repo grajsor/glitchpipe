@@ -1406,7 +1406,7 @@ public partial class SessionDrawer : UserControl
         string name = SavedSession.UniqueName(
             session.Name,
             candidate => _sessions.Any(item => string.Equals(item.Name, candidate, StringComparison.OrdinalIgnoreCase)));
-        SavedSession copy = session with { Name = name, Startup = false, StartupOrder = 0 };
+        SavedSession copy = session with { Name = name, Startup = false, StartupOrder = 0, Favorite = false };
         if (!Write([.. _sessions, copy]))
         {
             return;

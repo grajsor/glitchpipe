@@ -1334,6 +1334,7 @@ read: <error>`); Use Backup still works.
 | `log` | log this SSH session's output to the log folder (5); false when missing, written only when true |
 | `startupOrder` | this session's place among the startup tabs, 1, 2, 3 …; 0 or missing is no place, and a bad or negative value reads as 0 while the rest of the file is kept (3.6, 5) |
 | `startupActive` | the active tab after startup (3.6); at most one session, and only one with `startup`: a load or save keeps the mark on the first marked session in startup order and clears the rest; false when missing |
+| `favorite` | in the taskbar menu's `Favorites` (7); false when missing, written only when true |
 | `keepAlive`, `compression` | null is Settings'; else 0–3600 / true or false |
 | `environment`, `forwards` | lines as in 3.4 and 3.5 |
 | `loginCommands` | the `after login` lines as in 3.4, joined with `\n`; empty is none |
@@ -1505,8 +1506,9 @@ HelpText, where a test's timeout names it.
 - **The tree:** the saved sessions under folder headers, sessions without a
   folder first, then the folders in the file's order; a folder header has a
   chevron, its name and the sessions' count; `⚡` marks a session that connects
-  at startup. The rows keep `sessions.json`'s order: nothing sorts them
-  automatically. A folder header is a filled bar and the sessions shown under it
+  at startup. `★`, before it, marks a favorite (7). The rows keep
+  `sessions.json`'s order: nothing sorts them automatically. A folder header
+  is a filled bar and the sessions shown under it
   are one bordered card, as are the sessions without a folder; a row's content
   is 28 px, `RowHover`, the selected row `RowSel`; collapse state lives only in
   this window. Empty: `no saved sessions yet ·
@@ -1518,13 +1520,15 @@ HelpText, where a test's timeout names it.
 - **A session row:** a 2 × 14 mark after its name when the session has a
   colour on screen (its own or its folder's), so every name keeps its left
   edge; Enter or a double-click opens it. A session's menu has `Colour`
-  after `Duplicate`, and a folder's menu has it after `Rename`: `none` and
+  after `Favorite`, and a folder's menu has it after `Rename`: `none` and
   the five names, the row's own one ticked; choosing one writes at once. A
   session set to `none` shows its folder's colour, if that has one. A
   coloured folder row shows the same 2 × 14 mark between its name and its
   count. Right-click, the Menu key
   or `Shift+F10` give `Open`, `Open in New Tab`, `Edit`, `Duplicate`,
-  `Move to`, `Sort A–Z`, `Sort Z–A`, `Delete`; `F2` edits and `Delete` deletes.
+  `Favorite`, `Colour`, `Move to`, `Sort A–Z`, `Sort Z–A`, `Delete`;
+  `Favorite` is ticked on a favorite; choosing it writes at once. A duplicate
+  is not a favorite. `F2` edits and `Delete` deletes.
   From the filter, Enter opens the first match; with no match, a
   `user@host[:port]` connects to it in a new tab, as a command-line target does,
   and the empty line says so (`no session matches · Enter connects to
@@ -2695,9 +2699,15 @@ it. The drawer's filter waits 150 ms; Enter or Down applies it at once.
   to the front. The
   taskbar jump list (AppUserModelID `shh.ssh.<hash of the exe's path>`, so each
   exe file has its own list; `shh.ssh.test` with `SSH_INSTANCE_NAME`) holds `Saved Sessions`
-  (`--drawer`), `Quick Connect` (`--new`) and the five latest connected saved
-  sessions, newest first, each with its quoted name as the argument; a
-  session the user removes stays out until it is connected again. They are
+  (`--drawer`), `Quick Connect` (`--new`), the favorites under `Favorites`, in
+  the drawer's order (an RDP session as `name (rdp)`), and under `Recent` the
+  five latest connected saved sessions that are not favorites, newest first.
+  Each has its quoted name as the argument. The app adds every favorite;
+  Windows shows as many entries as its own setting allows and leaves out the
+  last. A session the user removes in Windows' menu stays out until it is
+  connected again or marked as a favorite again, and a removed favorite loses
+  its mark. Windows reports a removal only when the app next writes the list,
+  so the mark goes then, or at a later write if the drawer is open. They are
   updated just after a connection starts, once the app is idle, never before
   the tab is ready. Any write of the saved sessions (a rename, a
   delete, an import, Undo, Use Backup) rebuilds the list once the app is idle,
