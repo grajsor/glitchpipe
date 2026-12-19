@@ -3150,6 +3150,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         {
             session = session with { StartupActive = true };
         }
+
         if (original is not null)
         {
             session = session with { Favorite = original.Favorite };

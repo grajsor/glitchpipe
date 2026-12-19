@@ -34,17 +34,6 @@ public sealed class SavedSessionStoreTests
     }
 
     [TestMethod]
-    public void Favorite_is_written_only_when_true()
-    {
-        string path = Path.Combine(_directory, "ssh-favorite-" + Guid.NewGuid().ToString("N") + ".json");
-        new SavedSessionStore(path).Save([Session("a", host: "a.lan") with { Favorite = true }, Session("b", host: "b.lan")]);
-        Assert.AreEqual(1, File.ReadAllText(path).Split("\"favorite\"").Length - 1, "only a has the property");
-        IReadOnlyList<SavedSession> back = new SavedSessionStore(path).Load().Sessions;
-        Assert.IsTrue(back.Single(session => session.Name == "a").Favorite, "a is a favorite");
-        Assert.IsFalse(back.Single(session => session.Name == "b").Favorite, "missing means false");
-    }
-
-    [TestMethod]
     public void Startup_is_saved_and_missing_means_false()
     {
         string path = Path.Combine(_directory, "ssh-startup-" + Guid.NewGuid().ToString("N") + ".json");

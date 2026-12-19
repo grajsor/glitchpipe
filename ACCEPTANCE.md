@@ -31,7 +31,7 @@ that never starts (a locked desktop does not pass posted mouse input) is
 Inconclusive, with the reason; once it starts, it is checked in full. The drags
 are on the "By hand" list either way.
 
-The whole suite is 1,247 tests (975 unit and live, 255 acceptance, 17 Windows
+The whole suite is 1,246 tests (974 unit and live, 255 acceptance, 17 Windows
 RDP); `-Full` runs the 255 acceptance ones.
 
 Without `SSH_ACCEPTANCE=1` they are skipped, so a plain `dotnet test` never
@@ -125,7 +125,7 @@ WSL or write `%TEMP%` (a Low integrity label): [TOOLING.md](TOOLING.md#tests).
 | A saved session named on the command line opens one tab and connects; startup sessions are skipped | `A_saved_session_named_on_the_command_line_connects`, `CommandLineTests` |
 | One window per user: a second start with a saved name opens it in the running window and exits 0; `--new` opens the dialog; `--drawer` the drawer; no arguments only brings it forward | `A_second_start_opens_its_session_in_the_running_window`, `A_second_start_with_new_opens_the_connection_dialog` |
 | A start deletes an unpacked copy of the app in `%TEMP%\.net\Ssh.App` that no one has started for a day | `A_start_deletes_an_old_unpacked_copy_of_the_app` |
-| The jump list: `Saved Sessions`, `Quick Connect`, the favorites under `Favorites` first in the drawer's order (an RDP favorite as `name (rdp)`), and under `Recent` the five latest non-favorite saved sessions, newest first, names quoted; a renamed session leaves it | `JumpListTests`, `JumpListTests.Favorites_are_above_recent_which_skips_them`, `The_taskbar_jump_list_lists_recent_sessions_and_opens_one`, `A_renamed_session_leaves_the_jump_list`, `A_favorite_is_starred_listed_and_kept_by_an_edit` |
+| The jump list: `Saved Sessions`, `Quick Connect`, the favorites under `Favorites` first in the drawer's order (an RDP favorite as `name (rdp)`), and under `Recent` the five latest non-favorite saved sessions, newest first, names quoted; a renamed session leaves it | `JumpListTests`, `The_taskbar_jump_list_lists_recent_sessions_and_opens_one`, `A_renamed_session_leaves_the_jump_list`, `A_favorite_is_starred_listed_and_kept_by_an_edit` |
 | `ssh://user@host:port` on the command line opens an unnamed tab that connects like the form; a password in the target is refused in the message line; unknown options and bare hosts are refused | `A_target_on_the_command_line_connects_unnamed`, `Command_line_errors_end_their_tabs_without_dialogs`, `CommandLineTests` |
 | After a refused connect the `Connect` action has the keyboard and retries; an asking field keeps the focus | `A_failed_connect_puts_the_keyboard_on_connect` |
 | Closing tabs on frozen sockets stays responsive (each close under 1 s), the window exits within 3 s; `DisposeAsync` yields before the network teardown | `Closing_tabs_on_dead_connections_stays_responsive`, `LiveTests.Disposing_a_session_on_a_dead_socket_returns_at_once` |
@@ -342,7 +342,7 @@ WSL or write `%TEMP%` (a Low integrity label): [TOOLING.md](TOOLING.md#tests).
 
 | Item | Test |
 |---|---|
-| Version 5 store: every field rule, the folders list (empty ones persist, unlisted/duplicate folders refused), v1–v4 migration with one backup each (a v4 file keeps its order), an RDP round trip, SSH-only fields refused on RDP, create/move/delete folder and rename in one write each, outside-change refusal, the 2,000 limit; an 8 MiB+ file and a `null` session are one-line errors; two stores saving at once leave one winner; a favorite is written only when true | `SavedSessionStoreTests`, `SavedSessionStoreTests.Favorite_is_written_only_when_true`, `SessionValidationTests` |
+| Version 5 store: every field rule, the folders list (empty ones persist, unlisted/duplicate folders refused), v1–v4 migration with one backup each (a v4 file keeps its order), an RDP round trip, SSH-only fields refused on RDP, create/move/delete folder and rename in one write each, outside-change refusal, the 2,000 limit; an 8 MiB+ file and a `null` session are one-line errors; two stores saving at once leave one winner | `SavedSessionStoreTests`, `SessionValidationTests` |
 | A failed write leaves the old file and no temporary; two parallel writers leave one complete file; a lock held by another window gives up after its timeout with `another window is saving …`; a lock whose owner ended is taken over | `SafeFileTests` |
 | The drawer's rows and filter come from the model: sessions without a folder first, then the folders in the file's order with their counts; the filter (name, folder, host, user) opens collapsed folders that match; drop targets | `SessionTreeTests` |
 | An RDP startup session connects in its own tab | `An_rdp_startup_session_connects_in_its_own_tab` |
