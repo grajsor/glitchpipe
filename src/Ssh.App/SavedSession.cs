@@ -112,6 +112,9 @@ public sealed record SavedSession
     /// <summary>In the taskbar menu's Favorites (PLAN.md 7).</summary>
     public bool Favorite { get; init; }
 
+    /// <summary>Opens in its own window (PLAN.md 7.2).</summary>
+    public bool OwnWindow { get; init; }
+
     /// <summary>The fields this build does not know (a newer build's), written back as they were (PLAN.md 4.1).</summary>
     public IReadOnlyDictionary<string, JsonElement>? Unknown { get; init; }
 
@@ -2008,6 +2011,7 @@ public sealed class SavedSessionStore
             StartupOrder = json.StartupOrder ?? 0,
             StartupActive = json.StartupActive ?? false,
             Favorite = json.Favorite ?? false,
+            OwnWindow = json.OwnWindow ?? false,
             AskUser = json.AskUser ?? false,
             Font = json.Font ?? string.Empty,
             FontSize = json.FontSize ?? 0,
@@ -2164,6 +2168,7 @@ public sealed class SavedSessionStore
         StartupOrder = session.Startup && session.StartupOrder > 0 ? session.StartupOrder : null,
         StartupActive = session.StartupActive ? true : null,
         Favorite = session.Favorite ? true : null,
+        OwnWindow = session.OwnWindow ? true : null,
         AskUser = session.AskUser,
         Font = session.Font,
         FontSize = session.FontSize,
@@ -2282,6 +2287,9 @@ public sealed class SavedSessionStore
 
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public bool? Favorite { get; init; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? OwnWindow { get; init; }
 
         // Version 1 only.
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

@@ -2483,6 +2483,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             session.Forwards.Length > 0 || session.Proxy.Length > 0 || session.Jump.Length > 0 || session.ForwardAgent ||
             session.X11.Length > 0 || session.WakeMac.Length > 0 || session.WakeWait is not null);
         StartupCheck.IsChecked = session.Startup;
+        OwnWindowCheck.IsChecked = session.OwnWindow;
         _passwordStateTarget = CredentialTargetOf(session);
         UpdatePasswordState(session);
         UpdateHostKeyState();
@@ -2722,6 +2723,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             Protocol = rdp ? SessionProtocol.Rdp : SessionProtocol.Ssh,
             Rdp = rdp ? FormRdpSettings() : new RdpSettings(),
             Startup = StartupCheck.IsChecked == true,
+            OwnWindow = OwnWindowCheck.IsChecked == true,
             Font = rdp ? string.Empty : FormFont(),
             FontSize = rdp ? 0 : FormFontSize(),
             KeepAlive = rdp ? null : FormKeepAlive(),

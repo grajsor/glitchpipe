@@ -274,7 +274,7 @@ state: `no connections`, **New Connection** and **Saved Sessions**.
   7.3), one label column: `connection` (host with its port, user with `if empty` on the same row),
   `authentication` (method, password with `save password`, key with `Browse…`), `terminal` (type, font
   and size; an SSH session), `rdp` (its six settings, 3.13; an RDP session),
-  `saved session` (name, folder, `connect at startup`, `log to file`); then
+  `saved session` (name, folder, `connect at startup`, `open in its own window`, `log to file`); then
   `Show Advanced` (3.4, 3.5: `network` with the jump host and the wake rows;
   `forwarding`, the session's forwards as a list under `ports` with `Edit
   forwards…`; `environment`; `after login`; `saved commands`), `Connect`,
@@ -534,7 +534,10 @@ while its native terminal is prepared (a terminal created while its tab is in
 the background never gets WPF's `Loaded`), then the tab of the session
 marked active on Settings' Startup page is selected (`startupActive`, at
 most one session), else the **right-most** one, and all connections start
-concurrently, so a slow host does not hold the others. The app raises .NET's thread-pool minimum to 64 worker threads at
+concurrently, so a slow host does not hold the others. A startup session with
+`open in its own window` that no recorded window holds opens there (7.2): the
+first one in the app's first window when nothing else opens in it, the others in
+windows of their own; all connections still start together. The app raises .NET's thread-pool minimum to 64 worker threads at
 start: an SSH connect blocks a pool thread, and with the default minimum (one
 per core) ten startup sessions took 2.7 s to connect where one takes 0.4 s;
 with it, 0.8 s (build VM, 8 cores). Connections start only after every
@@ -588,7 +591,8 @@ the first record with an openable entry (window 0's, unless that one has none)
 joins the first window at its placement, normal or maximised as recorded (a
 connect-at-startup session that is
 in the record opens in its recorded place and one that is not is added at the
-end of the keyboard group), and each later window with at least one openable
+end of the keyboard group). A session recorded in any window is not added
+again. Each later window with at least one openable
 entry opens as its own window at its recorded placement (clamped, else
 cascaded) with its tabs, layout and keyboard tab; a later window left with no
 tab closes, and the window recorded active is brought forward last. Each
@@ -601,7 +605,7 @@ Duplicate there opens no tab). Typed targets come back as their prefilled
 forms, an entry that can no longer open (a deleted session) leaves its place
 empty, and a crash's reopen (setting off) brings every window back as one
 strip each, without the layout. With the setting off the file is still kept
-but only one window is opened.
+but only one window is opened, beside the own windows of startup sessions (7.2).
 
 Every `ConnectionInfo` the app makes sets SSH.NET's `MaxSessions` to 100: its
 default of 10 makes the 11th channel wait for ever, while the server's own
@@ -649,7 +653,11 @@ refusal should decide (7.1).
 - **Only what can work later is retried:** an unreachable server, a timeout,
   a cut connection. A refusal (auth, host key, algorithms) stops at once and
   ends the tab with the reason on the status line and `Reconnect`/`Edit
-  Session…` (no dialog); a changed host key is never retried into.
+  Session…` (no dialog); a changed host key is never retried into. So does an
+  attempt that never reached the server because a question was declined or a
+  setting is wrong (Escape at `Username:`, a network key not opened, a jump
+  host that is no longer saved): the tab keeps `Reconnect`, and nothing is
+  scheduled.
 - **A terminal or writer failure ends the tab:** if a `DataReceived` handler
   or the write loop throws, the tab ends `failed` with
   `terminal handler failed: …` or `cannot send to the server: …`, with the
@@ -1335,6 +1343,7 @@ read: <error>`); Use Backup still works.
 | `startupOrder` | this session's place among the startup tabs, 1, 2, 3 …; 0 or missing is no place, and a bad or negative value reads as 0 while the rest of the file is kept (3.6, 5) |
 | `startupActive` | the active tab after startup (3.6); at most one session, and only one with `startup`: a load or save keeps the mark on the first marked session in startup order and clears the rest; false when missing |
 | `favorite` | in the taskbar menu's `Favorites` (7); false when missing, written only when true |
+| `ownWindow` | opens in a window of its own (7.2); false when missing, written only when true |
 | `keepAlive`, `compression` | null is Settings'; else 0–3600 / true or false |
 | `environment`, `forwards` | lines as in 3.4 and 3.5 |
 | `loginCommands` | the `after login` lines as in 3.4, joined with `\n`; empty is none |
@@ -1541,10 +1550,20 @@ HelpText, where a test's timeout names it.
   here · type it in the tab` for a typed password, the parser's own words for
   anything else — and Enter opens nothing. Down moves the keyboard into the
   tree.
-  - **Open** connects with the session's own settings, in a new tab, or in the
-    place of the tab in front when that one has ended (its status line offers
-    `Reconnect`, and it is not retrying on its own). The ended tab closes, with
-    its scrollback.
+  - **Open** connects with the session's own settings. A tab of that session, in
+    any window, that shows `Reconnect` (one waiting between automatic attempts
+    too, but not one that asks for a login or shows its form) is used again: its
+    window comes to the front, the tab is selected, keeps
+    its scrollback and connects with the session as it is saved now; the tab in
+    front is taken before others. For a session with `open in its own window`, a tab
+    that is open comes before a disconnected one (7.2). A tab that asks for its RDP
+    login is brought forward, for any session, and nothing connects. When no tab is used or
+    brought forward this way, a session with `open in its own window` goes to its
+    window (7.2), and any other opens in a new tab, or in the
+    place of the tab in front when that one has ended (it shows `Reconnect` and is
+    not retrying on its own); that tab closes, with its scrollback. The taskbar
+    menu, a second start and a saved name on the command line follow the same
+    rules, except that they never take the place of another session's ended tab.
   - **Open in New Tab** always adds a tab and keeps the ended one.
   - **Edit** opens the dialog filled in without adding a tab or connecting,
     and focuses the name field; the form's `Save` (3.1) writes every field it
@@ -1911,7 +1930,7 @@ password(s)]`; under it the file's name and, for a profile, its pieces.
 | never | `localProgram`, `editor`, `viewer`, `wakeProgram` | programs the app runs: paths on this PC, and a file from elsewhere must never choose what the app runs |
 | never | `logFolder`, `effectiveLogFolder` | a folder on this PC |
 | never | `neverOfferSave` | about this PC's Credential Manager |
-| never | `tabs.json`, `window.json` | what was open, and where on this PC's screens; a layout is the portable form |
+| never | `tabs.json`, `window.json`, `session-windows.json` | what was open, and where on this PC's screens; a layout is the portable form |
 | never | `recent.json`, `recent-sessions.json` | history, not choices |
 | never | `%LOCALAPPDATA%\\ssh\\updates`, logs, crash reports and `.bad` / `.bak` copies | machine state and history |
 
@@ -2699,7 +2718,7 @@ it. The drawer's filter waits 150 ms; Enter or Down applies it at once.
   window and takes over the lock and the pipe once the copy holding them ends.
   The running window opens them (a saved name or a target,
   `--new` for the connection dialog, `--drawer` for the drawer), selects the
-  first tab it opened and comes to the front; with no arguments it only comes
+  first tab it opened and comes to the front, except as 7.2 says; with no arguments it only comes
   to the front. The
   taskbar jump list (AppUserModelID `shh.ssh.<hash of the exe's path>`, so each
   exe file has its own list; `shh.ssh.test` with `SSH_INSTANCE_NAME`) holds `Saved Sessions`
@@ -3053,6 +3072,31 @@ except the last window, which stays with its launcher, and a window
 still asking a question (a start notice), which stays empty so the notice is
 not lost.
 
+**A session's own window.** A saved session with `open in its own window`
+(`ownWindow`) opens in a window of its own from the drawer's `Open`, the taskbar
+menu, the command line and at startup; `Open in New Tab` still adds a tab to the
+window it is chosen in, and the form's `Connect` connects where the form is. Is it
+open already, in any window (connected, connecting, asking, or with its form
+shown), that tab's window comes to the front with the tab selected and nothing
+connects, and a full-screen remote desktop stays full screen; is its tab disconnected, it connects there (4.2). A
+window with no tabs, no form and no question becomes the session's window
+instead of staying beside it; otherwise a new window opens, without the launcher.
+Its place (normal bounds and maximised, never full screen) is written to
+`session-windows.json` beside `settings.json` when the tab closes in that window
+or the window closes, the app's exit included: `{ "version": 1, "windows": [ {
+"session", "left", "top", "width", "height", "maximized" } ] }`, DIP at the system
+DPI. The next opening uses it, clamped as `window.json`'s is (a place off every
+screen opens centred); with none it opens as New Window does, or stays where the
+empty window is. A tab dragged to another window leaves the place as it was. A
+rename takes the place along; an entry whose session is gone is dropped at the
+next write; an unreadable file reads as no places. The file stays on this PC: no
+export or profile holds it. A restored window (3.6) whose only tab is such a
+session counts as its own again; reopened tabs and layouts otherwise put the
+session where they recorded it. The place of a session's own window is never the
+app's: `window.json` gets the place of the first ordinary window, or keeps the
+one it has, and an ordinary window that closes while only such windows stay open
+writes its place then.
+
 **Closing a window and the app.** Closing a window that still has tabs closes
 them, with the app's usual close question (`CloseQuestions.ForWindow`)
 when any is connected or has unsent edits; the question counts that window's
@@ -3124,10 +3168,10 @@ whose pill or About was used; `Later` hides it everywhere.
 
 **Restore.** Every window is recorded with its placement, groups, tabs and
 keyboard tab in `tabs.json` version 3, and `window.json` keeps only the
-app-wide flags and the first window's placement (so an older build started
+app-wide flags and the first ordinary window's placement (so an older build started
 after this one still finds a placement); every write of either file is the
-whole app's state, so closing one window leaves the other windows' record and
-`window.json` alone. `reopenTabs`, a crash reopen, Restart Now and the layout
+whole app's state, so closing one window leaves the record and `window.json`
+alone, except as a session's own window says above. `reopenTabs`, a crash reopen, Restart Now and the layout
 restore bring every window back as 3.6 says.
 
 **RDP:** moves like any tab (verdict: a live RDP tab moved into a second window;

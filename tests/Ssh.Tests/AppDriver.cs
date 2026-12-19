@@ -1018,7 +1018,7 @@ internal sealed class AppDriver : IAsyncDisposable
         "AdvancedButton", "AuthCombo", "CancelDialogButton", "CompressionCombo", "ConnectButton",
         "EnvironmentField", "FontCombo", "EditForwardsButton", "FormFolder", "FormName", "FormTitle", "KeepAliveField",
         "LoginCommandsField", "KeyPathField", "MessageLine", "PasswordField", "PortField", "ProtocolCombo", "ProxyField",
-        "SaveSessionButton", "StartupCheck", "TargetField", "TerminalCombo", "UserField", "UserModeCombo", "X11Field",
+        "SaveSessionButton", "StartupCheck", "OwnWindowCheck", "TargetField", "TerminalCombo", "UserField", "UserModeCombo", "X11Field",
         "HostKeyState", "HostKeyStateRow", "ForgetHostKeysButton",
     ];
 

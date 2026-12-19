@@ -344,6 +344,11 @@
                                                   Content="connect at startup"
                                                   ToolTip="opens in its own tab and connects when GlitchPipe starts"
                                                   automation:AutomationProperties.AutomationId="StartupCheck" />
+                                        <CheckBox x:Name="OwnWindowCheck"
+                                                  Style="{StaticResource FormCheck}"
+                                                  Content="open in its own window"
+                                                  ToolTip="opens in a window of its own, where it was last closed"
+                                                  automation:AutomationProperties.AutomationId="OwnWindowCheck" />
                                         <CheckBox x:Name="LogCheck"
                                                   Style="{StaticResource FormCheck}"
                                                   Content="log to file"
