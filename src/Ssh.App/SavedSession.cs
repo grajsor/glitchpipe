@@ -49,6 +49,9 @@ public sealed record RdpSettings
     public RdpAudio Audio { get; init; } = RdpAudio.Here;
 
     public RdpKeys Keys { get; init; } = RdpKeys.Remote;
+
+    /// <summary>The fields of <c>rdp</c> this build does not know, written back as they were (PLAN.md 4.1).</summary>
+    public IReadOnlyDictionary<string, JsonElement>? Unknown { get; init; }
 }
 
 public static class TerminalTypes
@@ -108,6 +111,9 @@ public sealed record SavedSession
 
     /// <summary>In the taskbar menu's Favorites (PLAN.md 7).</summary>
     public bool Favorite { get; init; }
+
+    /// <summary>The fields this build does not know (a newer build's), written back as they were (PLAN.md 4.1).</summary>
+    public IReadOnlyDictionary<string, JsonElement>? Unknown { get; init; }
 
     /// <summary>SSH or RDP (PLAN.md 3.13).</summary>
     public SessionProtocol Protocol { get; init; } = SessionProtocol.Ssh;
@@ -750,6 +756,16 @@ public sealed record SavedSession
         return true;
     }
 
+    /// <summary>
+    /// This session with the unknown fields of <paramref name="other"/>, or with
+    /// none: the form does not show them, and an import does not take them.
+    /// </summary>
+    public SavedSession WithUnknownOf(SavedSession? other) => this with
+    {
+        Unknown = other?.Unknown,
+        Rdp = Rdp with { Unknown = Protocol == SessionProtocol.Rdp ? other?.Rdp.Unknown : null },
+    };
+
     public SavedSession Normalized() => this with
     {
         Name = Name.Trim(),
@@ -783,6 +799,9 @@ public sealed record SavedSessionLoadResult(
 
     /// <summary>A folder's colour by its spelling (PLAN.md 4.1); empty when none has one.</summary>
     public IReadOnlyDictionary<string, string> FolderColours { get; init; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The file's own fields this build does not know (PLAN.md 4.1).</summary>
+    public Dictionary<string, JsonElement>? Unknown { get; init; }
 }
 
 /// <summary>Reads a missing, bad or negative startup order as no place, keeping the rest of the file.</summary>
@@ -1026,6 +1045,8 @@ public sealed class SavedSessionStore
 
     private Dictionary<string, string> _folderColours = new(StringComparer.OrdinalIgnoreCase);
 
+    private Dictionary<string, JsonElement>? _unknown;
+
     /// <summary>A folder's colour by its spelling, as of the last load or write (PLAN.md 4.1).</summary>
     public IReadOnlyDictionary<string, string> FolderColours => _folderColours;
 
@@ -1167,6 +1188,7 @@ public sealed class SavedSessionStore
         _loadError = null;
         _folders = result.Folders;
         _folderColours = new Dictionary<string, string>(result.FolderColours, StringComparer.OrdinalIgnoreCase);
+        _unknown = result.Unknown;
         _sessions = result.Sessions;
         _cachedResult = result;
         _cachedStamp = stamp;
@@ -1315,8 +1337,9 @@ public sealed class SavedSessionStore
         _loadError = null;
         _folders = known;
         _folderColours = folderColours;
+        _unknown = file.Unknown;
         _sessions = prepared;
-        return new SavedSessionLoadResult(prepared, null, FileExists: true, file.Version) { Folders = known, FolderColours = folderColours };
+        return new SavedSessionLoadResult(prepared, null, FileExists: true, file.Version) { Folders = known, FolderColours = folderColours, Unknown = file.Unknown };
     }
 
     private void ResetState(FileStamp? stamp, string? error)
@@ -1326,6 +1349,7 @@ public sealed class SavedSessionStore
         _loadError = error;
         _folders = [];
         _folderColours = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        _unknown = null;
         _sessions = [];
     }
 
@@ -1620,7 +1644,7 @@ public sealed class SavedSessionStore
 
             // What was just written is the cache: the reload after a save reads
             // nothing (every caller passes the prepared lists a load would give).
-            _cachedResult = new SavedSessionLoadResult(sessions, null, FileExists: true, CurrentVersion) { Folders = folders, FolderColours = keptColours };
+            _cachedResult = new SavedSessionLoadResult(sessions, null, FileExists: true, CurrentVersion) { Folders = folders, FolderColours = keptColours, Unknown = _unknown };
             _cachedStamp = _loaded;
             Publish(_cachedResult, _loaded.Value);
         }
@@ -1892,6 +1916,7 @@ public sealed class SavedSessionStore
                 Folders = [.. folders],
                 FolderColours = colours.Count == 0 ? null : new Dictionary<string, string>(colours, StringComparer.OrdinalIgnoreCase),
                 Sessions = [.. sessions.Select(session => ToSessionJson(session))],
+                Unknown = _unknown,
             },
             JsonOptions);
         SafeFile.WriteAllText(FilePath, json);
@@ -1976,6 +2001,7 @@ public sealed class SavedSessionStore
                     SmartCards = json.Rdp?.SmartCards ?? false,
                     Audio = json.Rdp?.Audio ?? RdpAudio.Here,
                     Keys = json.Rdp?.Keys ?? RdpKeys.Remote,
+                    Unknown = json.Rdp?.Unknown,
                 }
                 : new RdpSettings(),
             Startup = json.Startup ?? false,
@@ -2001,6 +2027,7 @@ public sealed class SavedSessionStore
             DelegateKerberos = json.DelegateKerberos ?? false,
             Log = json.Log ?? false,
             Colour = json.Colour ?? string.Empty,
+            Unknown = json.Unknown,
         };
         return true;
     }
@@ -2130,6 +2157,7 @@ public sealed class SavedSessionStore
                 SmartCards = session.Rdp.SmartCards,
                 Audio = session.Rdp.Audio,
                 Keys = session.Rdp.Keys,
+                Unknown = AsJson(session.Rdp.Unknown),
             }
             : null,
         Startup = session.Startup,
@@ -2155,7 +2183,11 @@ public sealed class SavedSessionStore
         DelegateKerberos = session.DelegateKerberos,
         Log = session.Log ? true : null,
         Colour = session.Colour.Length > 0 ? session.Colour : null,
+        Unknown = AsJson(session.Unknown),
     };
+
+    private static Dictionary<string, JsonElement>? AsJson(IReadOnlyDictionary<string, JsonElement>? unknown) =>
+        unknown is null ? null : new Dictionary<string, JsonElement>(unknown);
 
     private string FileName => Path.GetFileName(FilePath);
 
@@ -2170,6 +2202,9 @@ public sealed class SavedSessionStore
         public Dictionary<string, string>? FolderColours { get; init; }
 
         public List<SessionJson?>? Sessions { get; init; }
+
+        [JsonExtensionData]
+        public Dictionary<string, JsonElement>? Unknown { get; init; }
     }
 
     internal sealed class SessionJson
@@ -2251,6 +2286,9 @@ public sealed class SavedSessionStore
         // Version 1 only.
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? Target { get; init; }
+
+        [JsonExtensionData]
+        public Dictionary<string, JsonElement>? Unknown { get; init; }
     }
 
     internal sealed class RdpJson
@@ -2266,5 +2304,8 @@ public sealed class SavedSessionStore
         public RdpAudio? Audio { get; init; }
 
         public RdpKeys? Keys { get; init; }
+
+        [JsonExtensionData]
+        public Dictionary<string, JsonElement>? Unknown { get; init; }
     }
 }

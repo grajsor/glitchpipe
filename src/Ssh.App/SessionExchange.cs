@@ -499,7 +499,7 @@ public static class SessionExchange
                 }
 
                 candidates.Add(SavedSessionStore.TryFromJson(json, SavedSessionStore.CurrentVersion, out SavedSession? session, out string? error)
-                    ? new ImportCandidate(session!, [])
+                    ? new ImportCandidate(session!.WithUnknownOf(null), [])
                     : new ImportCandidate(new SavedSession { Name = json.Name ?? string.Empty }, [], error ?? "not a valid session"));
             }
         }
@@ -722,7 +722,7 @@ public static class SessionExchange
             }
 
             candidates.Add(SavedSessionStore.TryFromJson(json, SavedSessionStore.CurrentVersion, out SavedSession? session, out string? error)
-                ? new ImportCandidate(session!, [])
+                ? new ImportCandidate(session!.WithUnknownOf(null), [])
                 : new ImportCandidate(new SavedSession { Name = json.Name ?? string.Empty }, [], error ?? "not a valid session"));
         }
 
