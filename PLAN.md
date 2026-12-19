@@ -1367,6 +1367,10 @@ starts, named as a new log is, whose second line is `== continued from <file>
 
 **Loading and saving:**
 
+- A field this build does not know (a newer build's) is kept as it was and
+  written back, on a session, in its `rdp` and at the top of the file; an edit in
+  the form keeps it too. An export carries it. An import drops it: the preview
+  could not name it.
 - Version 1 files (`target`, `auth`, `keyPath`) are read: the target is
   split, folder empty, terminal `xterm-256color`. Version 2 files are read as
   all `ssh`. Versions 1–3 take their folders from their sessions. Versions 1–4

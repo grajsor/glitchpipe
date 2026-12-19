@@ -3154,6 +3154,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         if (original is not null)
         {
             session = session with { Favorite = original.Favorite };
+            session = session.WithUnknownOf(original);
         }
 
         if (index >= 0)
