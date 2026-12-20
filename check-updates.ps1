@@ -5,7 +5,8 @@
 # writes nothing else. Reports a newer .NET SDK, a newer WindowsDesktop (WPF)
 # runtime pack, outdated NuGet packages, a newer stable SSH.NET release than
 # the base in external/sshnet/build.ps1, a newer stable microsoft/terminal
-# release than the one external/terminal is built from, a newer release of a
+# release than the one external/terminal is built from, a newer PGO profile for
+# that release's branch than the one it is linked with, a newer release of a
 # package the app ships without naming it (BouncyCastle.Cryptography, through
 # SSH.NET), a newer Forgejo runner than ci/runner/install.sh pins, and the
 # state of dotnet/wpf#11842 (why IncludeAllContentForSelfExtract is needed).
@@ -242,13 +243,41 @@ try {
     $latestVersion = [version]($latest.tag_name -replace '^v', '')
     Note "latest stable $($latest.tag_name), published $(([datetime]$latest.published_at).ToString('yyyy-MM-dd'))"
     if ($latestVersion -gt $pinned) {
-        Want "microsoft/terminal $($latest.tag_name) is out: set `$Tag/`$Commit and a new `$Version in external\terminal\build.ps1 (and Ssh.App.csproj), run it (Visual Studio C++ UWP tools and SDK 10.0.26100; see TOOLING.md), check fkshh.patch still applies and the suite passes, then commit the new package"
+        Want "microsoft/terminal $($latest.tag_name) is out: set `$Tag/`$Commit in external\terminal\build.ps1 (and `$PgoDatabase/`$PgoSha256 to the newest profile for its branch), run it (Visual Studio C++ UWP tools and SDK 10.0.26100; see TOOLING.md), check fkshh.patch still applies and the suite passes, then commit external\terminal\bin"
     } else {
         Ok "v$pinned is the latest stable release"
     }
 }
 catch {
     Unknown "could not check the terminal control: $($_.Exception.Message)"
+}
+
+# The PGO profile the control is linked with, from the same feed build.ps1 takes
+# it from: versions are x.y.z-<yyMMddHHmm>-release-<x>-<y>, one line per branch.
+Heading 'Terminal control PGO profile'
+try {
+    $script = Get-Content (Join-Path $root 'external\terminal\build.ps1') -Raw
+    $tag = [regex]::Match($script, "\`$Tag\s*=\s*'v(\d+)\.(\d+)\.[0-9.]+'")
+    $pin = [regex]::Match($script, "\`$PgoDatabase\s*=\s*'([^']+)'")
+    if (-not $tag.Success -or -not $pin.Success) { throw 'no $Tag or $PgoDatabase in external\terminal\build.ps1' }
+    $pinned = $pin.Groups[1].Value
+    $branch = "release-$($tag.Groups[1].Value)-$($tag.Groups[2].Value)"
+    Note "pinned $pinned (external/terminal/build.ps1), branch $branch"
+    $feed = Get-Json 'https://pkgs.dev.azure.com/shine-oss/terminal/_packaging/TerminalDependencies%40Local/nuget/v3/index.json'
+    $flat = ($feed.resources | Where-Object { $_.'@type' -like 'PackageBaseAddress*' } | Select-Object -First 1).'@id'
+    if (-not $flat) { throw 'the terminal feed has no package base address' }
+    $versions = (Get-Json "${flat}microsoft.internal.windows.terminal.pgodatabase/index.json").versions
+    $profiles = @($versions | Where-Object { $_ -match "^\d+\.\d+\.\d+-\d{10}-$branch`$" } | Sort-Object { [long](($_ -split '-')[1]) })
+    if (-not $profiles.Count) {
+        Unknown "the feed has no profile for $branch"
+    } elseif ($profiles[-1] -ne $pinned) {
+        Want "PGO profile $($profiles[-1]) is out (pinned $pinned): set `$PgoDatabase and `$PgoSha256 (the .nupkg's) in external\terminal\build.ps1, run it, compare Native_output_throughput before and after, then commit external\terminal\bin"
+    } else {
+        Ok "$pinned is the newest profile for $branch"
+    }
+}
+catch {
+    Unknown "could not check the PGO profile: $($_.Exception.Message)"
 }
 
 # --- Packages the app ships without naming them -----------------------------

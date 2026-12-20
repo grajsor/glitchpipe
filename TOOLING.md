@@ -417,6 +417,7 @@ icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
 packages, vulnerable ones (transitive included), a newer stable SSH.NET release
 than the base in `external/sshnet/build.ps1`, a newer stable
 microsoft/terminal release than the one `external/terminal/build.ps1` pins, a
+newer PGO profile for that release's branch, a
 newer stable release of a package the app ships without naming it
 (`BouncyCastle.Cryptography`, which SSH.NET brings along at the lowest version
 it accepts), a newer Forgejo runner than `ci/runner/install.sh` pins (the
