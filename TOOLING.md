@@ -1049,6 +1049,7 @@ from the numbers in BENCHMARKS.md; redraw it when they change.
 | `SSH_RDP_TRACE=<file>` | appends a timestamped line for each RDP control event, resize attempt and `keys = fullScreen` hook action (`keys hook on`, `keys hook off <why>`, `keys sent <names>`) (PLAN.md 3.13); never a password, user or target |
 | `SSH_RDP_KEYS_SEAM=<file>` | test seam: the app watches the file and feeds each `<key> down|up` line through the `keys = fullScreen` hook's path as if typed while the hook is on; read only when set |
 | `SSH_RDP_RESIZE=reconnect` | test hook: every RDP resize takes the reconnect path, as a server without in-place resize would |
+| `SSH_RDP_RECONNECT_ATTEMPTS` | test seam: `1` or `2` lost-connection attempts instead of 3; the long-drop test uses 1, about 20 s each |
 | `SSH_ECHO_TRACE=<file>` | appends the time from sending a key to the terminal having parsed its echo, in ms |
 | `SSH_READ_KIB=64` | measuring only: terminal reads of 64 KiB instead of the 32 KiB default, for the read-size comparison |
 | `SSH_BENCH_READ_AB=1` | with `SSH_BENCH=1`, `Benchmarks.Terminal_this_app` starts the exe twice (64 and 32 KiB reads) and alternates four runs of each file; it prints medians, every run's CPU and peak memory, and gen 2 collections. This one benchmark also runs against the fixture container (`SSH_FIXTURE_REMOTE`) |

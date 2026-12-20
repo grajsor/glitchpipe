@@ -21,16 +21,16 @@ file. Git has the history.
 
 ## Questions
 
-- **Should the app forget typed passwords after a set time?** A tab keeps them
-  encrypted in memory so that Duplicate and reconnect needn't ask again;
-  forgetting them would make both ask. Not built (2026-12-11).
-- **Settings used only by tests, to make them shorter?** Fewer RDP reconnect
-  attempts for `A_long_drop_ends_the_tab_failed` (74 s on the build laptop,
-  2026-12-18) and a shorter SSH connect timeout. The catch: those tests would no
-  longer prove what ships.
+None now.
 
 ## Dropped
 
+- **Forgetting typed passwords after a set time** (the user, 2026-12-20): a tab
+  keeps them encrypted in memory, so Duplicate and reconnect needn't ask again.
+- **Shorter timeouts in every test** (2026-12-20): only the long RDP drop sat one
+  out, and was shortened (75 s to 30 s). Typing sooner into a fresh RDP session
+  missed its first try and was slower. The rest of the time is app starts and
+  real work.
 - **Agent forwarding in real environments** and **nested folders and host
   certificates** (the user, 2026-12-17).
 - **Clear the scrollback only** (the user, 2026-12-17: Reset Screen and

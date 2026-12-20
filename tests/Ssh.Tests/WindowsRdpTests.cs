@@ -337,8 +337,10 @@ public sealed class WindowsRdpTests
     [TestMethod]
     public async Task A_long_drop_ends_the_tab_failed()
     {
+        // One failed attempt (about 20 s) shows the same end as the app's own three.
+        Assert.AreEqual(3, RdpControl.MaxReconnectAttempts, "the attempts the app ships with");
         await using var relay = new TcpRelay(Host, RdpPort);
-        await using AppDriver app = await StartAsync("127.0.0.1", relay.Port, User, Password);
+        await using AppDriver app = await StartAsync("127.0.0.1", relay.Port, User, Password, new Dictionary<string, string> { ["SSH_RDP_RECONNECT_ATTEMPTS"] = "1" });
         await ConnectedAsync(app);
         await LoggedOnAsync(app);
         await AutoReconnectReadyAsync();
@@ -636,11 +638,11 @@ public sealed class WindowsRdpTests
         {
             string status = app.Text("StatusLine");
             sawReconnecting |= status.StartsWith("reconnecting · attempt ", StringComparison.Ordinal);
-            Assert.IsFalse(status.StartsWith($"reconnecting · attempt {RdpControl.MaxReconnectAttempts + 1}", StringComparison.Ordinal), status);
+            Assert.IsFalse(status.StartsWith("reconnecting · attempt 2", StringComparison.Ordinal), status);
             return app.IsShown("StatusReconnect");
         });
         Log($"gave up after {watch.Elapsed.TotalSeconds:0} s");
-        Assert.IsTrue(ended, $"the tab ends once the control gives up, {RdpControl.MaxReconnectAttempts} attempts: {Status(app)}");
+        Assert.IsTrue(ended, $"the tab ends once the control gives up, after its one attempt: {Status(app)}");
         Assert.IsTrue(sawReconnecting, "the status showed the reconnect attempts");
         Assert.IsTrue(Pill(app).EndsWith("failed", StringComparison.Ordinal), Status(app));
         string status = app.Text("StatusLine");

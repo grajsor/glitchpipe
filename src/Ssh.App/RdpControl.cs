@@ -153,9 +153,11 @@ public sealed class RdpControl : AxHost
     /// <summary>
     /// How many times the control retries a lost connection. A short drop came
     /// back on the first attempt in every run against Windows 11; three give up
-    /// in about 70 s instead of the control's own 2½ minutes.
+    /// in about 70 s instead of the control's own 2½ minutes. The test seam
+    /// <c>SSH_RDP_RECONNECT_ATTEMPTS</c> (1 or 2) only lowers it.
     /// </summary>
-    public const int MaxReconnectAttempts = 3;
+    public static int MaxReconnectAttempts { get; } =
+        Environment.GetEnvironmentVariable("SSH_RDP_RECONNECT_ATTEMPTS") switch { "1" => 1, "2" => 2, _ => 3 };
 
     /// <summary>The control's events; attached to its connection point when the control is created.</summary>
     /// <remarks>Hides <see cref="System.ComponentModel.Component.Events"/>, which this class does not use.</remarks>

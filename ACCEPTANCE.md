@@ -513,7 +513,7 @@ as the jump host.
 | Connects, Windows reports the logon (`login-complete`), resizes in place | `Connects_logs_on_and_resizes_in_place` |
 | A window resized under the certificate question is fitted after the logon, never reported blocked | `A_resize_while_connecting_waits_for_the_logon` |
 | A short drop shows the tab's own `reconnecting · attempt N of 3` line with a cancel (not Windows' box), the control reconnects (`auto-reconnected`), and resizing works again | `A_short_drop_reconnects_and_resizes_again` |
-| A long drop: the control retries at most 3 times, never disconnects between attempts, and the tab ends `failed` with its message on the status line and `Reconnect` | `A_long_drop_ends_the_tab_failed` |
+| A long drop: the control retries at most 3 times (the test lets it try once), never disconnects between attempts, and the tab ends `failed` with its message on the status line and `Reconnect` | `A_long_drop_ends_the_tab_failed` |
 | Cancel on the reconnecting line ends the tab `closed` with `you stopped reconnecting` on the status line and `Reconnect` | `Cancelling_a_reconnect_closes_the_tab` |
 | A wrong password or an unknown user, saved or typed, puts `login failed` on the status line and asks again in the app's dialog; Windows' credential prompt stays closed | `Wrong_credentials_say_login_failed_with_no_prompt` |
 | A refused target password asks for that password again in the dialog, never for the jump host's, and the confirmed logon completes through the kept tunnel | `A_refused_password_does_not_ask_the_jump_host_again` |
