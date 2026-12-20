@@ -265,9 +265,14 @@ function Exit-RunFixtureLock {
 # interrupted build is never reused.
 $builtMarker = Join-Path $PSScriptRoot 'artifacts\built.txt'
 $headCommit = (git -C $PSScriptRoot rev-parse HEAD 2>$null)
+# A focused run skips compressing the exe, the slowest part of a publish. Only
+# another focused run may reuse such a build: a gate tests the exe as it ships.
+$compress = -not $Only
+$plainMarker = Join-Path $PSScriptRoot 'artifacts\publish\uncompressed.txt'
 $reuse = $false
 if ($ReuseBuild -and -not $Version -and $headCommit -and (Test-Path $builtMarker)) {
     $reuse = ((Get-Content $builtMarker -Raw).Trim() -eq $headCommit) -and
+        (-not $compress -or -not (Test-Path $plainMarker)) -and
         (Test-Path (Join-Path $PSScriptRoot 'Ssh.App.exe')) -and
         (Test-Path (Join-Path $PSScriptRoot 'tests\Ssh.Tests\bin\Release\net11.0-windows\Ssh.Tests.dll')) -and
         -not (git -C $PSScriptRoot status --porcelain --untracked-files=no)
@@ -319,11 +324,14 @@ Invoke-Phase 'publish' {
     $publish = Join-Path $PSScriptRoot 'artifacts\publish'
     dotnet publish src\Ssh.App\Ssh.App.csproj -c Release -r win-x64 --self-contained true `
         -p:PublishSingleFile=true -p:IncludeAllContentForSelfExtract=true `
-        -p:EnableCompressionInSingleFile=true `
+        "-p:EnableCompressionInSingleFile=$($compress.ToString().ToLowerInvariant())" `
         -p:DebugType=None -p:DebugSymbols=false `
         "-p:BuildTime=$([DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ'))" `
         -o $publish @versionArgs
     if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed ($LASTEXITCODE)" }
+
+    if ($compress) { Remove-Item $plainMarker -ErrorAction SilentlyContinue }
+    else { Set-Content -Path $plainMarker -Value 'a focused run' -Encoding ascii }
 
     $exes = @(Get-ChildItem $publish -Filter *.exe)
     if ($exes.Count -ne 1) { throw "expected exactly one exe in $publish, found $($exes.Count)" }
