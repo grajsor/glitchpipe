@@ -3085,7 +3085,12 @@ not lost.
 **A session's own window.** A saved session with `open in its own window`
 (`ownWindow`) opens in a window of its own from the drawer's `Open`, the taskbar
 menu, the command line and at startup; `Open in New Tab` still adds a tab to the
-window it is chosen in, and the form's `Connect` connects where the form is. Is it
+window it is chosen in. The form's `Connect` and `Save & Connect` with the box
+ticked take the tab to its own window too: `Save & Connect` before it connects (on
+a connected tab after the reconnect question), `Connect` once it has connected and
+the form closes; a tab that is alone in its window stays there, and that window is
+the session's from then on. `Save & Connect` from the drawer's Edit, with the
+session's own window already open, does what `Open` does. Is it
 open already, in any window (connected, connecting, asking, or with its form
 shown), that tab's window comes to the front with the tab selected and nothing
 connects, and a full-screen remote desktop stays full screen; is its tab disconnected, it connects there (4.2). A

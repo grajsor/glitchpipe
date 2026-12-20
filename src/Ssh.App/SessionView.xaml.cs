@@ -213,6 +213,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>True while this tab's RDP login dialog is open or waiting for its turn.</summary>
     internal bool AsksRdpLogin => _rdpLoginDialog is not null || _pendingRdpLogin is not null;
 
+    /// <summary>The form's `open in its own window`, as it stands (PLAN.md 7.2).</summary>
+    internal bool WantsOwnWindow => OwnWindowCheck.IsChecked == true;
+
     /// <summary>The form's dialog stepped aside (hidden) while a header question has the window.</summary>
     internal bool IsFormSuspended => _dialog is { IsSuspended: true };
 
@@ -3176,7 +3179,17 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return;
         }
 
+        GoToOwnWindow();
         _ = await ConnectAsync();
+    }
+
+    /// <summary>A connect from the form takes a tab whose box is ticked to its own window (PLAN.md 7.2).</summary>
+    private void GoToOwnWindow()
+    {
+        if (WantsOwnWindow && Window.GetWindow(this) is MainWindow window)
+        {
+            window.GiveOwnWindow(this);
+        }
     }
 
     /// <summary>
@@ -3808,17 +3821,30 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             }
 
             await DropLiveConnectionAsync();
+            GoToOwnWindow();
             _ = await ConnectRdpAsync(rdpSession);
             return;
         }
 
         await DropLiveConnectionAsync();
+        GoToOwnWindow();
         _awaitingReconnect = true;
         _lostAt = DateTime.UtcNow;
         ReadRetrySettings();
         _retryAttempt = 0;
         ShowStatusLinks(false);
         await RetryAsync();
+    }
+
+    /// <summary>The connect is through: a form still open closes, and its tab goes where the box says once this has run.</summary>
+    private void CloseConnectedForm()
+    {
+        bool fromForm = IsFormShown;
+        HideForm();
+        if (fromForm)
+        {
+            _ = Dispatcher.BeginInvoke(GoToOwnWindow);
+        }
     }
 
     /// <summary>Drops the tab's live connection without ending the tab (PLAN.md 3.7).</summary>
@@ -4684,7 +4710,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         StartLogIfWanted();
         UpdateConnectedStatus();
         TabForwardsChanged?.Invoke();
-        HideForm();
+        CloseConnectedForm();
         FocusTerminal();
         // What a lost connection must ask for before it can retry (PLAN.md 3.7).
         _typedSecret = session.PassphraseUsed is not null
@@ -5590,7 +5616,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         {
             _connected = true;
             HasConnected = true;
-            HideForm();
+            CloseConnectedForm();
             ResetActivity();
             RefreshActivityMark();
             SetConnecting(false);

@@ -2339,7 +2339,23 @@ public partial class MainWindow : Window, ITabDragSink
             return;
         }
 
+        bool ownWindow = !view.IsFormShown && view.WantsOwnWindow;
+        if (ownWindow && FindSavedSession(view.LinkedSessionName) is { } saved &&
+            DecideSavedOpen(saved) is { Tab: { } open, Window: { } holder } && ReferenceEquals(holder._ownTab, open))
+        {
+            _pendingView = null;
+            DropHooks(view);
+            ShowEmptyState();
+            await OpenSavedWhereItBelongsAsync(saved, pending: null);
+            return;
+        }
+
         PromotePending(view);
+        if (ownWindow)
+        {
+            GiveOwnWindow(view);
+        }
+
         await view.StartConnectAsync();
     }
 
@@ -4592,6 +4608,52 @@ public partial class MainWindow : Window, ITabDragSink
         _questions.Current is null &&
         !_closeConfirmed;
 
+    /// <summary>This window becomes a session's: the app's place is kept in window.json, then it goes to the session's, if it has one.</summary>
+    private void MoveToOwnPlace(string session)
+    {
+        if (!_ownWindow && AppWindows.All.Count(window => !window._ownWindow) == 1)
+        {
+            SaveWindowFile(this);
+        }
+
+        if (SessionWindows.Find(session) is { } place)
+        {
+            ApplyWindowPlacement(this, place);
+        }
+    }
+
+    /// <summary>
+    /// A tab whose form says `open in its own window` goes there, live (PLAN.md 7.2):
+    /// alone in its window it stays and the window is its own from now on, else it
+    /// moves to a new one at the session's place.
+    /// </summary>
+    internal void GiveOwnWindow(SessionView tab)
+    {
+        if (ReferenceEquals(_ownTab, tab) || !Tabs.Contains(tab))
+        {
+            return;
+        }
+
+        MainWindow own = this;
+        if (Tabs.Count == 1)
+        {
+            MoveToOwnPlace(tab.LinkedSessionName);
+        }
+        else
+        {
+            own = OpenWindow(ClampPlacement(SessionWindows.Find(tab.LinkedSessionName) ?? NewWindowPlacement()), launcher: false);
+            if (!MoveTab(tab, this, own, (own.Layout.Groups[0], DropSide.Into, 0)))
+            {
+                own._closeConfirmed = true;
+                own.Close();
+                return;
+            }
+        }
+
+        own._ownTab = tab;
+        own._ownWindow = true;
+    }
+
     private async Task<(SessionView? View, SavedSession? Session)> AddTargetTabAsync(
         CommandTarget target, Action<SessionView>? added = null)
     {
@@ -4673,16 +4735,7 @@ public partial class MainWindow : Window, ITabDragSink
             MainWindow target;
             if (CanTakeThisWindowForOwn())
             {
-                if (!_ownWindow && AppWindows.All.Count(window => !window._ownWindow) == 1)
-                {
-                    SaveWindowFile(this);
-                }
-
-                if (SessionWindows.Find(session.Name) is { } saved)
-                {
-                    ApplyWindowPlacement(this, saved);
-                }
-
+                MoveToOwnPlace(session.Name);
                 target = this;
             }
             else
