@@ -352,7 +352,9 @@ icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
   (175,511,563 bytes). Start to window visible: first start median 1,040.7 ms
   compressed against 720.7 ms plain (+320.0 ms, inside the 1.5 s allowance);
   warm start median 471.8 ms against 457.2 ms (+14.6 ms, 3.2 %, inside the
-  50 ms allowance).
+  50 ms allowance). A focused run (`build.ps1 -Acceptance -Only`) publishes
+  without it, because compressing is the slowest part of a publish; gates and
+  releases test and ship the compressed exe.
 - **Medium integrity:** a checkout can carry a Low mandatory label (a
   sandboxed or downloaded workspace). A Low-integrity exe cannot create its
   single-file bundle folder in `%TEMP%` and exits before the window appears;
@@ -1376,7 +1378,9 @@ checkout, and `build.ps1 -ReuseBuild` reports its `ssh.net`, `build` and
 `publish` phases in no time, about 65 s saved. A different commit is wiped
 and built as before, except that the SSH.NET package
 (`external/sshnet/packages`) survives the wipe, about 20 s: its own
-`build.ps1` checks it against the patch. A release (a version tag) never
+`build.ps1` checks it against the patch. A gate does not reuse a focused run's
+build: that exe is not compressed (`artifacts\publish\uncompressed.txt` marks
+it), so the gate builds its own. A release (a version tag) never
 reuses anything. To force a clean build of the same commit, delete
 `<home>\repos\shh\artifacts\built.txt` on the VM.
 
