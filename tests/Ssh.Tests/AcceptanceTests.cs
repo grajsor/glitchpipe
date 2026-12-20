@@ -2251,9 +2251,12 @@ public sealed partial class AcceptanceTests
         double scale = app.Scale();
         Rect work = app.WorkArea();
         app.Place(new Rect(work.Left, work.Top, 900 * scale, 520 * scale));
+        // The outline's popup makes Windows send a move at the real pointer: over the window it hides the outline (nightly 828).
+        app.MoveOffRealPointer();
         Rect first = app.WindowRect();
-        var drop = new Point(first.Right + (150 * scale), first.Top + (300 * scale));
-        Assert.IsTrue(drop.X + (50 * scale) < work.Right, $"precondition: room right of the window: work {work}, window {first}");
+        double dropX = first.Right + (200 * scale) < work.Right ? first.Right + (150 * scale) : first.Left - (150 * scale);
+        var drop = new Point(dropX, first.Top + (300 * scale));
+        Assert.IsTrue(work.Contains(drop), $"precondition: room beside the window: work {work}, window {first}");
         IntPtr[] before = app.AppWindowHandles();
         bool outline = false;
         await DragPillToAsync(app, "a tab", drop, () => app.AppWindowHandles().Length == 2, "a's pill outside every window", dragTrace,
