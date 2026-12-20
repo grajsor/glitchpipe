@@ -13529,7 +13529,8 @@ public sealed partial class AcceptanceTests
         await using AppDriver app = await StartAsync(args: ["tab-one", "tab-two", "tab-three"]);
         app.Resize(900, 520);
         await AppDriver.WaitAsync(
-            () => app.Pills() is { Length: 3 } pills && pills.All(pill => pill.Current.ItemStatus is "on" or "off" or "off · new output"),
+            () => app.Pills() is { Length: 3 } pills &&
+                pills.All(pill => pill.Current.ItemStatus is "on" or "off" or "off · new output" && HasActivityMark(pill)), // the mark: a tab still connecting closes unasked (nightly 846)
             TimeSpan.FromSeconds(20),
             "three connected tabs");
         app.BringToFront();
