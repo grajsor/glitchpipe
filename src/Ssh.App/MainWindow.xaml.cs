@@ -375,10 +375,10 @@ public partial class MainWindow : Window, ITabDragSink
         _drawerContent.FocusFilter();
     }
 
-    private void OpenSaved(SavedSession session)
+    private async void OpenSaved(SavedSession session)
     {
         CloseDrawer();
-        _ = OpenSavedWhereItBelongsAsync(session, replaceEnded: true);
+        await OpenSavedWhereItBelongsAsync(session, pending: null);
     }
 
     /// <summary>
@@ -1040,25 +1040,23 @@ public partial class MainWindow : Window, ITabDragSink
         }
 
         bool firstRecordOpensNothing = !firstRecord.Tabs.Tabs.Any(tab => IsOpenable(tab, sessions, includeLocal: true));
-        var recordedSessionNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (LastWindow window in recorded.Windows)
-        {
-            foreach (LastTab tab in window.Tabs.Tabs)
-            {
-                if (tab.Session.Length > 0 && IsOpenable(tab, sessions, includeLocal: false))
-                {
-                    recordedSessionNames.Add(tab.Session);
-                }
-            }
-        }
-
-        List<SavedSession> unrecordedStartup = [.. startup.Where(session => !recordedSessionNames.Contains(session.Name))];
-        List<SavedSession> ownStartup = [.. unrecordedStartup.Where(session => session.OwnWindow)];
-        List<SavedSession> startupForFirst = [.. unrecordedStartup.Where(session => !session.OwnWindow)];
+        static bool Records(LastWindow window, SavedSession session) => window.Tabs.Tabs.Any(tab =>
+            string.Equals(tab.Session, session.Name, StringComparison.OrdinalIgnoreCase));
+        List<SavedSession> unrecorded = [.. startup.Where(session => !recorded.Windows.Any(window => Records(window, session)))];
+        List<SavedSession> ownStartup = [.. unrecorded.Where(session => session.OwnWindow)];
+        // The ones it records itself too: the marked one gets the keyboard when the record names no tab.
+        List<SavedSession> startupForFirst = [.. startup.Where(session =>
+            Records(firstRecord, session) || (!session.OwnWindow && unrecorded.Contains(session)))];
         if (firstRecordOpensNothing && startupForFirst.Count == 0 && ownStartup.Count > 0)
         {
-            startupForFirst.Add(ownStartup[0]);
+            SavedSession own = ownStartup[0];
+            startupForFirst.Add(own);
             ownStartup.RemoveAt(0);
+            if (SessionWindows.Find(own.Name) is { } ownPlace)
+            {
+                SaveWindowFile(this);
+                ApplyWindowPlacement(this, ownPlace);
+            }
         }
 
         bool openedOwnWindows = false;
@@ -1748,10 +1746,9 @@ public partial class MainWindow : Window, ITabDragSink
             }
 
             ParsedCommandLine command = CommandLine.Parse(args, FindSavedSession);
-            if (command.Targets.Count == 0 && !command.NewConnection && !command.OpenDrawer)
+            if (command.Targets.Count == 0 || TargetsOpenInThisWindow(command.Targets))
             {
                 BringForward();
-                return;
             }
 
             if (command.NewConnection)
@@ -1764,25 +1761,18 @@ public partial class MainWindow : Window, ITabDragSink
                     return;
                 }
 
-                BringForward();
                 OpenNewConnection(null);
                 return;
             }
 
             if (command.OpenDrawer)
             {
-                BringForward();
                 OpenLauncherOrDialog();
                 return;
             }
 
             if (command.Targets.Count > 0)
             {
-                if (TargetsOpenInThisWindow(command.Targets))
-                {
-                    BringForward();
-                }
-
                 _ = OpenTargetsAsync(command.Targets);
             }
         }
@@ -1864,7 +1854,7 @@ public partial class MainWindow : Window, ITabDragSink
             {
                 if (decisions[index] is { Kind: SavedOpenKind.NewTab })
                 {
-                    await OpenSavedWhereItBelongsAsync(session, replaceEnded: false, pending);
+                    await OpenSavedWhereItBelongsAsync(session, pending);
                 }
 
                 continue;
@@ -1891,7 +1881,7 @@ public partial class MainWindow : Window, ITabDragSink
                 decisions[index] is { } decision &&
                 decision.Kind != SavedOpenKind.NewTab)
             {
-                await OpenSavedWhereItBelongsAsync(session, replaceEnded: false, pending);
+                await OpenSavedWhereItBelongsAsync(session, pending);
             }
         }
 
@@ -4544,71 +4534,16 @@ public partial class MainWindow : Window, ITabDragSink
     private static bool Rule2WouldTake(SessionView tab) =>
         tab.CanReconnect && !tab.AsksRdpLogin && !tab.IsFormShown;
 
-    private List<(MainWindow Window, SessionView Tab)> OrderedSessionTabs(SavedSession session)
-    {
-        var found = new List<(MainWindow Window, SessionView Tab)>();
-        foreach (MainWindow window in AppWindows.All)
-        {
-            foreach (IAppTab tab in window.Tabs)
-            {
-                if (tab is SessionView view && IsSessionTab(view, session))
-                {
-                    found.Add((window, view));
-                }
-            }
-        }
-
-        var ordered = new List<(MainWindow Window, SessionView Tab)>();
-        void Include((MainWindow Window, SessionView Tab) candidate)
-        {
-            if (!ordered.Contains(candidate))
-            {
-                ordered.Add(candidate);
-            }
-        }
-
-        foreach ((MainWindow window, SessionView tab) in found)
-        {
-            if (ReferenceEquals(window._ownTab, tab))
-            {
-                Include((window, tab));
-            }
-        }
-
-        foreach ((MainWindow window, SessionView tab) in found)
-        {
-            if (ReferenceEquals(window, this) && ReferenceEquals(_active, tab))
-            {
-                Include((window, tab));
-            }
-        }
-
-        foreach ((MainWindow window, SessionView tab) in found)
-        {
-            if (ReferenceEquals(window, this))
-            {
-                Include((window, tab));
-            }
-        }
-
-        foreach (MainWindow window in AppWindows.All)
-        {
-            if (ReferenceEquals(window, this))
-            {
-                continue;
-            }
-
-            foreach ((MainWindow owner, SessionView tab) in found)
-            {
-                if (ReferenceEquals(owner, window))
-                {
-                    Include((owner, tab));
-                }
-            }
-        }
-
-        return ordered;
-    }
+    /// <summary>The session's tabs: a window's own tab first, then this window's front tab, its others, the other windows'.</summary>
+    private List<(MainWindow Window, SessionView Tab)> OrderedSessionTabs(SavedSession session) =>
+    [
+        .. AppWindows.All
+            .SelectMany(window => window.Tabs.OfType<SessionView>().Select(tab => (Window: window, Tab: tab)))
+            .Where(item => IsSessionTab(item.Tab, session))
+            .OrderBy(item => ReferenceEquals(item.Window._ownTab, item.Tab) ? 0 :
+                !ReferenceEquals(item.Window, this) ? 3 :
+                ReferenceEquals(_active, item.Tab) ? 1 : 2),
+    ];
 
     private SavedOpenDecision DecideSavedOpen(SavedSession session)
     {
@@ -4653,7 +4588,6 @@ public partial class MainWindow : Window, ITabDragSink
 
     private bool CanTakeThisWindowForOwn() =>
         Tabs.Count == 0 &&
-        !Tabs.OfType<SessionView>().Any(tab => tab.IsFormShown) &&
         _pendingView is not { IsFormShown: true } &&
         _questions.Current is null &&
         !_closeConfirmed;
@@ -4699,10 +4633,14 @@ public partial class MainWindow : Window, ITabDragSink
         return (view, session);
     }
 
-    private Task OpenSavedWhereItBelongsAsync(SavedSession session, bool replaceEnded) =>
-        OpenSavedWhereItBelongsAsync(session, replaceEnded, pending: null);
-
-    private async Task OpenSavedWhereItBelongsAsync(SavedSession session, bool replaceEnded, PendingOpens? pending)
+    /// <summary>
+    /// Opens a saved session where PLAN.md 4.2 and 7.2 say: its open tab, its
+    /// disconnected tab, its own window, or a new tab. With <paramref name="pending"/>
+    /// (several targets) the terminal is prepared and the connect left to the
+    /// caller; without it (the drawer) the tab connects at once, and a new one
+    /// takes the place of an ended tab in front.
+    /// </summary>
+    private async Task OpenSavedWhereItBelongsAsync(SavedSession session, PendingOpens? pending)
     {
         SavedOpenDecision decision = DecideSavedOpen(session);
         if (decision.Kind == SavedOpenKind.OpenTab)
@@ -4720,7 +4658,7 @@ public partial class MainWindow : Window, ITabDragSink
             Task again = tab.OpenAgainAsync(session);
             if (pending is null)
             {
-                _ = again;
+                await again;
             }
             else
             {
@@ -4754,6 +4692,18 @@ public partial class MainWindow : Window, ITabDragSink
                 target.BringForward();
             }
 
+            if (pending is null)
+            {
+                if (target.AddTab() is { } own)
+                {
+                    target._ownTab = own;
+                    target._ownWindow = true;
+                    await own.OpenSavedSessionAsync(session);
+                }
+
+                return;
+            }
+
             (SessionView? view, SavedSession? prepared) = await target.AddTargetTabAsync(
                 new CommandTarget(session, null, null),
                 added =>
@@ -4763,43 +4713,37 @@ public partial class MainWindow : Window, ITabDragSink
                 });
             if (view is not null && prepared is not null)
             {
-                if (pending is null)
-                {
-                    await view.OpenSavedSessionAsync(prepared);
-                }
-                else
-                {
-                    pending.Connects.Add((view, prepared));
-                }
+                pending.Connects.Add((view, prepared));
             }
 
             return;
         }
 
-        SessionView? ended = replaceEnded && _active is SessionView { IsEnded: true } active ? active : null;
-        (SessionView? newView, SavedSession? newSession) = await AddTargetTabAsync(
-            new CommandTarget(session, null, null),
-            added =>
-            {
-                if (ended is not null)
-                {
-                    PlaceAfter(added, ended);
-                    RemoveTab(ended);
-                }
-
-                SelectTab(added);
-            });
-        if (newView is not null && newSession is not null)
+        if (pending is not null)
         {
-            if (pending is null)
+            (SessionView? view, SavedSession? prepared) = await AddTargetTabAsync(new CommandTarget(session, null, null));
+            if (view is not null && prepared is not null)
             {
-                await newView.OpenSavedSessionAsync(newSession);
+                pending.Connects.Add((view, prepared));
             }
-            else
-            {
-                pending.Connects.Add((newView, newSession));
-            }
+
+            return;
         }
+
+        SessionView? ended = _active is SessionView { IsEnded: true } active ? active : null;
+        if (AddTab() is not { } added)
+        {
+            return;
+        }
+
+        if (ended is not null)
+        {
+            PlaceAfter(added, ended);
+            RemoveTab(ended);
+        }
+
+        SelectTab(added);
+        await added.OpenSavedSessionAsync(session);
     }
 
     private async void OpenInNewTab(SavedSession session)

@@ -300,9 +300,9 @@ The tab menu is one `ContextMenu` (`TabMenu`, `x:Shared="False"`) opened by
 `≡` and by a pill's right-click or menu key, in scope order (PLAN.md 7). An
 SSH tab's items: `Copy` (`Ctrl+Shift+C`), `Paste` (`Ctrl+Shift+V`), `Select
 All`, `Find…` (`Ctrl+Shift+F`); a separator; `Files (SFTP)`, `Forwards…`,
-  `Send Command ▸`, `Install Public Key…`; a separator; `Duplicate Tab`
-  (`Ctrl+Shift+D`), `Reconnect`, `Edit Session…`, `Full Screen` (a connected RDP tab only),
-`Close Tab` (`Ctrl+Shift+W`); a separator;
+`Send Command ▸`, `Install Public Key…`; a separator; `Duplicate Tab`
+(`Ctrl+Shift+D`), `Reconnect`, `Edit Session…`, `Full Screen` (a connected RDP
+tab only), `Close Tab` (`Ctrl+Shift+W`); a separator;
 `Terminal ▸` (`Log to File`, `Reset Screen and Scrollback`), `All Tabs ▸`
 (`Send Input to All Tabs`, `Leave This Tab Out`, a separator, `Reconnect
 All`, `Join All Tabs`, `Arrange Tabs…`), `Layouts ▸` (`Save Layout…`, a
