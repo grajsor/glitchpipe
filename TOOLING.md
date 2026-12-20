@@ -653,6 +653,9 @@ holds `/srv/shh/run.lock` (`ci/fixture-lock.ps1`):
   `build.ps1`'s `finally`, release the lock first when its holder line names
   that process. Any other killed holder leaves a lock that is stale 10 minutes
   later.
+- **A call that hangs.** Every ssh call that takes or releases the lock is
+  stopped after 120 s. A lock that could not be released is only a warning and
+  never fails a run whose tests passed: it goes stale.
 
 The WSL fixture takes no lock (a run there is alone on it), and the lock is the
 reason the restart and kill tests may stop sessions or the daemons: no other run

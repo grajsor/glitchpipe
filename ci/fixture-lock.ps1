@@ -56,14 +56,38 @@ function Get-FixtureLockOwner {
     return "$env:COMPUTERNAME pid=$PID"
 }
 
-# Runs one command on the container; its lines (stderr too) and exit code.
+# How long one ssh call may take: 15 s to connect and 60 s for the guard, with room.
+$script:fixtureLockSshSeconds = 120
+
+# Runs one command on the container; its lines (stderr too) and exit code, -1
+# when it was ended at the limit: ssh.exe once never exited after its command
+# was done and held a tested release for 17 minutes (run 832). Not with &, which
+# leaves its exit code in $LASTEXITCODE: the gate reads that last, so a lock that
+# was not released failed a green run.
 function Invoke-FixtureLockSsh {
     param([string]$Remote, [string[]]$SshArgs, [string]$Command)
-    # Native stderr (ssh's notices) must not stop the caller.
-    $ErrorActionPreference = 'Continue'
-    $lines = @(& ssh.exe @SshArgs $Remote $Command 2>&1 | ForEach-Object { "$_".Trim() } |
-            Where-Object { $_ -and $_ -notmatch 'post-quantum|store now|server may need' })
-    return [pscustomobject]@{ Code = $LASTEXITCODE; Lines = $lines }
+    $start = [System.Diagnostics.ProcessStartInfo]::new('ssh.exe')
+    $start.UseShellExecute = $false
+    $start.RedirectStandardInput = $true
+    $start.RedirectStandardOutput = $true
+    $start.RedirectStandardError = $true
+    foreach ($argument in @($SshArgs) + $Remote + $Command) { $start.ArgumentList.Add($argument) }
+    $ssh = [System.Diagnostics.Process]::Start($start)
+    try {
+        $ssh.StandardInput.Close()
+        $reads = [System.Threading.Tasks.Task[]]@($ssh.StandardOutput.ReadToEndAsync(), $ssh.StandardError.ReadToEndAsync())
+        $ended = $ssh.WaitForExit($script:fixtureLockSshSeconds * 1000)
+        if (-not $ended) { $ssh.Kill($true) }
+        $read = [System.Threading.Tasks.Task]::WaitAll($reads, 5000)
+        $text = if ($read) { "$($reads[0].Result)`n$($reads[1].Result)" } else { '' }
+        $lines = @($text -split '\r?\n' | ForEach-Object { $_.Trim() } |
+                Where-Object { $_ -and $_ -notmatch 'post-quantum|store now|server may need' })
+        if (-not $ended) { $lines += "ssh did not end within $($script:fixtureLockSshSeconds) s and was stopped" }
+        return [pscustomobject]@{ Code = $(if ($ended) { $ssh.ExitCode } else { -1 }); Lines = $lines }
+    }
+    finally {
+        $ssh.Dispose()
+    }
 }
 
 # Touches the holder file every 60 s while the owner process lives and the
