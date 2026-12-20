@@ -68,6 +68,8 @@ public partial class MainWindow : Window, ITabDragSink
     private bool _rdpStripPinned;
     private WindowChrome? _fullScreenChrome;
     private SessionView? _pendingView;
+    private SessionView? _ownTab;
+    private bool _ownWindow;
     private bool _filesOpening;
     private readonly QuestionLine _questions = new();
     private Question? _shownQuestion;
@@ -376,7 +378,7 @@ public partial class MainWindow : Window, ITabDragSink
     private void OpenSaved(SavedSession session)
     {
         CloseDrawer();
-        OpenSavedSession(session);
+        _ = OpenSavedWhereItBelongsAsync(session, replaceEnded: true);
     }
 
     /// <summary>
@@ -1037,14 +1039,38 @@ public partial class MainWindow : Window, ITabDragSink
             ApplyWindowPlacement(this, firstPlacement);
         }
 
+        bool firstRecordOpensNothing = !firstRecord.Tabs.Tabs.Any(tab => IsOpenable(tab, sessions, includeLocal: true));
+        var recordedSessionNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (LastWindow window in recorded.Windows)
+        {
+            foreach (LastTab tab in window.Tabs.Tabs)
+            {
+                if (tab.Session.Length > 0 && IsOpenable(tab, sessions, includeLocal: false))
+                {
+                    recordedSessionNames.Add(tab.Session);
+                }
+            }
+        }
+
+        List<SavedSession> unrecordedStartup = [.. startup.Where(session => !recordedSessionNames.Contains(session.Name))];
+        List<SavedSession> ownStartup = [.. unrecordedStartup.Where(session => session.OwnWindow)];
+        List<SavedSession> startupForFirst = [.. unrecordedStartup.Where(session => !session.OwnWindow)];
+        if (firstRecordOpensNothing && startupForFirst.Count == 0 && ownStartup.Count > 0)
+        {
+            startupForFirst.Add(ownStartup[0]);
+            ownStartup.RemoveAt(0);
+        }
+
+        bool openedOwnWindows = false;
         // Every window's connects wait until the last window is built (PLAN.md 7.2).
         var go = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         try
         {
             RestoreShare firstShare = new(reopened, starts) { Built = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously), Go = go.Task };
-            openings.Add(OpenRecordedTabsAsync(firstRecord.Tabs, sessions, startup, share: firstShare));
+            openings.Add(OpenRecordedTabsAsync(firstRecord.Tabs, sessions, startupForFirst, share: firstShare));
             byRecord[first] = this;
             await firstShare.Built.Task;
+            openedOwnWindows |= MarkOwnRestoredWindow(this, sessions);
 
             for (int index = first + 1; index < recorded.Windows.Count; index++)
             {
@@ -1079,13 +1105,51 @@ public partial class MainWindow : Window, ITabDragSink
                 else
                 {
                     byRecord[index] = window;
+                    openedOwnWindows |= MarkOwnRestoredWindow(window, sessions);
                 }
             }
 
-            MainWindow active = byRecord.TryGetValue(recorded.Active, out MainWindow? chosen) ? chosen : this;
+            for (int offset = 0; offset < ownStartup.Count; offset++)
+            {
+                SavedSession session = ownStartup[offset];
+                int index = AppWindows.All.Count;
+                WindowPlacement raw = SessionWindows.Find(session.Name) ??
+                    new WindowPlacement(
+                        firstBounds.Left + (32 * index),
+                        firstBounds.Top + (32 * index),
+                        WindowPlacement.DefaultWidth,
+                        WindowPlacement.DefaultHeight,
+                        false);
+                MainWindow window = OpenWindow(ClampPlacement(raw), launcher: false);
+                RestoreShare share = new(reopened, starts) { Built = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously), Go = go.Task };
+                openings.Add(window.OpenRecordedTabsAsync(LastTabsFile.Empty, sessions, [session], share: share));
+                await share.Built.Task;
+                if (window.Tabs.Count == 0)
+                {
+                    window._closeConfirmed = true;
+                    window.Close();
+                }
+                else
+                {
+                    openedOwnWindows |= MarkOwnRestoredWindow(window, sessions);
+                }
+            }
+
+            MainWindow active = this;
+            if (recorded.Windows.Count > 0 && byRecord.TryGetValue(recorded.Active, out MainWindow? recordedActive))
+            {
+                active = recordedActive;
+            }
+            else if (SavedSessionStore.ActiveStartup(startup) is { } activeStartup &&
+                AppWindows.All.FirstOrDefault(window => window.Tabs.OfType<SessionView>().Any(tab =>
+                    string.Equals(SessionNameOf(tab), activeStartup.Name, StringComparison.OrdinalIgnoreCase))) is { } startupWindow)
+            {
+                active = startupWindow;
+            }
+
             // Activate, not BringForward: its Focus() would take the keyboard from
             // the terminal a startup connect has just focused (gate 759).
-            if (!ReferenceEquals(active, this))
+            if (!ReferenceEquals(active, this) || openedOwnWindows)
             {
                 _ = active.Activate();
             }
@@ -1101,6 +1165,25 @@ public partial class MainWindow : Window, ITabDragSink
         }
 
         await Task.WhenAll(openings);
+    }
+
+    private static bool MarkOwnRestoredWindow(MainWindow window, IReadOnlyList<SavedSession> sessions)
+    {
+        if (window.Tabs.Count != 1 || window.Tabs[0] is not SessionView tab)
+        {
+            return false;
+        }
+
+        string name = SessionNameOf(tab);
+        if (name.Length == 0 || !sessions.Any(session =>
+            session.OwnWindow && string.Equals(session.Name, name, StringComparison.OrdinalIgnoreCase)))
+        {
+            return false;
+        }
+
+        window._ownTab = tab;
+        window._ownWindow = true;
+        return true;
     }
 
     private static void ApplyWindowPlacement(MainWindow window, WindowPlacement raw)
@@ -1310,6 +1393,7 @@ public partial class MainWindow : Window, ITabDragSink
                     continue;
                 }
 
+                view.OpeningSession = record.Session;
                 tabsByIndex.Add(view);
                 ownReopened.Add((record.Session, view));
                 share.Reopened.Add((record.Session, view));
@@ -1612,7 +1696,36 @@ public partial class MainWindow : Window, ITabDragSink
     }
 
     /// <summary>One tab per command-line target, in order; startup sessions are skipped.</summary>
-    private async Task OpenCommandTargetsAsync() => await OpenTargetsAsync(_commandTargets);
+    private async Task OpenCommandTargetsAsync()
+    {
+        IReadOnlyList<CommandTarget> targets = _commandTargets;
+        if (_reopenAfterCrash is { } crash)
+        {
+            IReadOnlyList<SavedSession> sessions = SavedSessionStore.Shared.Read().Sessions;
+            var remaining = new List<CommandTarget>();
+            foreach (CommandTarget target in targets)
+            {
+                if (target.Session is { OwnWindow: true } own)
+                {
+                    int active = crash.Windows.ToList().FindIndex(window => window.Tabs.Tabs.Any(tab =>
+                        IsOpenable(tab, sessions, includeLocal: false) &&
+                        string.Equals(tab.Session, own.Name, StringComparison.OrdinalIgnoreCase)));
+                    if (active >= 0)
+                    {
+                        crash = crash with { Active = active };
+                        continue;
+                    }
+                }
+
+                remaining.Add(target);
+            }
+
+            _reopenAfterCrash = crash;
+            targets = remaining;
+        }
+
+        await OpenTargetsAsync(targets);
+    }
 
     /// <summary>A second start handed its arguments over: open them in this window (PLAN.md 7).</summary>
     internal void Handoff(IReadOnlyList<string> args)
@@ -1634,8 +1747,13 @@ public partial class MainWindow : Window, ITabDragSink
                 AppendKeyTrace(FocusTracePath, string.Create(CultureInfo.InvariantCulture, $"{DateTime.Now:O} handoff window={AppWindows.NumberOf(this)} of {AppWindows.All.Count}"));
             }
 
-            BringForward();
             ParsedCommandLine command = CommandLine.Parse(args, FindSavedSession);
+            if (command.Targets.Count == 0 && !command.NewConnection && !command.OpenDrawer)
+            {
+                BringForward();
+                return;
+            }
+
             if (command.NewConnection)
             {
                 // A connection dialog is already up: a second start waits instead
@@ -1646,18 +1764,25 @@ public partial class MainWindow : Window, ITabDragSink
                     return;
                 }
 
+                BringForward();
                 OpenNewConnection(null);
                 return;
             }
 
             if (command.OpenDrawer)
             {
+                BringForward();
                 OpenLauncherOrDialog();
                 return;
             }
 
             if (command.Targets.Count > 0)
             {
+                if (TargetsOpenInThisWindow(command.Targets))
+                {
+                    BringForward();
+                }
+
                 _ = OpenTargetsAsync(command.Targets);
             }
         }
@@ -1688,43 +1813,67 @@ public partial class MainWindow : Window, ITabDragSink
             string.Equals(session.Name, name, StringComparison.OrdinalIgnoreCase));
     }
 
-    private async Task OpenTargetsAsync(IReadOnlyList<CommandTarget> targets)
+    private bool TargetsOpenInThisWindow(IReadOnlyList<CommandTarget> targets)
     {
-        // Prepare every terminal while its tab is selected; only then select the
-        // first tab this call opened (the first tab at startup; a handed-over
-        // jump list item's own tab otherwise) and start the connects together
-        // (PLAN.md 3.6).
-        int firstOpened = Tabs.Count;
-        var pending = new List<(SessionView View, SavedSession Session)>();
+        bool ownWindow = false;
         foreach (CommandTarget target in targets)
         {
-            if (AddTab(focusTarget: target.Error is not null) is not { } view)
+            if (target.Session is not { } session)
             {
+                return true;
+            }
+
+            SavedOpenDecision decision = DecideSavedOpen(session);
+            if (decision.Kind == SavedOpenKind.NewTab)
+            {
+                return true;
+            }
+
+            if (decision.Kind is SavedOpenKind.OpenTab or SavedOpenKind.ReconnectTab &&
+                ReferenceEquals(decision.Window, this))
+            {
+                return true;
+            }
+
+            ownWindow |= decision.Kind == SavedOpenKind.OwnWindow;
+        }
+
+        return ownWindow && CanTakeThisWindowForOwn();
+    }
+
+    private async Task OpenTargetsAsync(IReadOnlyList<CommandTarget> targets)
+    {
+        var pending = new PendingOpens();
+        var decisions = new SavedOpenDecision?[targets.Count];
+        for (int index = 0; index < targets.Count; index++)
+        {
+            if (targets[index].Session is { } session)
+            {
+                decisions[index] = DecideSavedOpen(session);
+            }
+        }
+
+        // First the tabs that stay in this window (rule 4, typed targets and
+        // errors), in their order, each terminal prepared while its tab is
+        // selected (PLAN.md 7.2).
+        int firstOpened = Tabs.Count;
+        for (int index = 0; index < targets.Count; index++)
+        {
+            CommandTarget target = targets[index];
+            if (target.Session is { } session)
+            {
+                if (decisions[index] is { Kind: SavedOpenKind.NewTab })
+                {
+                    await OpenSavedWhereItBelongsAsync(session, replaceEnded: false, pending);
+                }
+
                 continue;
             }
 
-            if (target.Error is { } error)
+            (SessionView? view, SavedSession? targetSession) = await AddTargetTabAsync(target);
+            if (view is not null && targetSession is not null)
             {
-                view.ShowStartupError(error);
-                continue;
-            }
-
-            SavedSession session = target.Session ?? new SavedSession
-            {
-                Host = target.Target!.Value.Host,
-                Port = target.Target.Value.Port,
-                User = target.Target.Value.User,
-                Auth = SavedSessionAuth.Key,
-                Terminal = TerminalTypes.Default,
-            };
-            try
-            {
-                await view.PrepareTerminalAsync();
-                pending.Add((view, session));
-            }
-            catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException or TimeoutException)
-            {
-                view.ShowStartupError($"terminal could not start: {ex.Message}");
+                pending.Connects.Add((view, targetSession));
             }
         }
 
@@ -1733,20 +1882,27 @@ public partial class MainWindow : Window, ITabDragSink
             SelectTab(Tabs[firstOpened]);
         }
 
-        var starts = pending.Select(pair => StartupTabAsync(pair.View, pair.Session)).ToList();
-        await Task.WhenAll(starts);
-
-        static async Task StartupTabAsync(SessionView view, SavedSession session)
+        // Then the sessions of rules 1–3. Rule 2's connect starts where it is
+        // placed and is not awaited here; every other connect starts after all
+        // the tabs exist, and only then is a connect awaited.
+        for (int index = 0; index < targets.Count; index++)
         {
-            try
+            if (targets[index].Session is { } session &&
+                decisions[index] is { } decision &&
+                decision.Kind != SavedOpenKind.NewTab)
             {
-                await view.OpenSavedSessionAsync(session);
-            }
-            catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
-            {
-                // The tab's own connect path reports the failure.
+                await OpenSavedWhereItBelongsAsync(session, replaceEnded: false, pending);
             }
         }
+
+        var starts = new List<Task>();
+        foreach ((SessionView view, SavedSession session) in pending.Connects)
+        {
+            starts.Add(StartupTabAsync(view, session));
+        }
+
+        starts.AddRange(pending.Started);
+        await Task.WhenAll(starts);
     }
 
     public ObservableCollection<IAppTab> Tabs { get; } = [];
@@ -2349,7 +2505,8 @@ public partial class MainWindow : Window, ITabDragSink
         UpdatePinLook();
         try
         {
-            WindowPlacement placement = WindowPlacement.Load() ?? NormalPlacement;
+            WindowPlacement placement = WindowPlacement.Load() ??
+                (_ownWindow ? WindowPlacement.Centered(SystemParameters.WorkArea) : NormalPlacement);
             WindowPlacement.Save(placement with { RdpStripPinned = _rdpStripPinned });
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -2819,6 +2976,11 @@ public partial class MainWindow : Window, ITabDragSink
             return;
         }
 
+        if (ReferenceEquals(view, _ownTab))
+        {
+            RememberOwnPlacement();
+        }
+
         TabPlace place = DetachTab(view);
         view.DisposeSession();
         if (view is FileView file)
@@ -2847,6 +3009,11 @@ public partial class MainWindow : Window, ITabDragSink
         int index = Tabs.IndexOf(view);
         DropHooks(view);
         Tabs.Remove(view);
+        if (ReferenceEquals(view, _ownTab))
+        {
+            _ownTab = null;
+        }
+
         if (ReferenceEquals(_active, view))
         {
             // No key may act on the disposed tab after the last one closes
@@ -2870,6 +3037,15 @@ public partial class MainWindow : Window, ITabDragSink
         Layout.Remove(view);
         TabGroupsPanel.SetBounds(view.Element, null);
         return new TabPlace(hadKeyboard, group, groupIndex, slot, keyboardGroup, index);
+    }
+
+    /// <summary>The session's own place, in session-windows.json, for the tab this window was opened for (PLAN.md 7.2).</summary>
+    private void RememberOwnPlacement()
+    {
+        if (_ownTab is { RecordSessionName.Length: > 0 } tab)
+        {
+            SessionWindows.Remember(tab.RecordSessionName, NormalPlacement);
+        }
     }
 
     /// <summary>Strip layout, record, input marks, the empty state and the keyboard after a tab left.</summary>
@@ -4340,22 +4516,290 @@ public partial class MainWindow : Window, ITabDragSink
         OpenLauncherOrDialog(newTab: true);
     }
 
-    private async void OpenSavedSession(SavedSession session)
+    private enum SavedOpenKind
     {
-        SessionView? ended = _active is SessionView { IsEnded: true } active ? active : null;
-        if (AddTab() is not { } view)
+        OpenTab,
+        ReconnectTab,
+        OwnWindow,
+        NewTab,
+    }
+
+    private readonly record struct SavedOpenDecision(SavedOpenKind Kind, MainWindow? Window = null, SessionView? Tab = null);
+
+    private sealed class PendingOpens
+    {
+        public List<(SessionView View, SavedSession Session)> Connects { get; } = [];
+
+        public List<Task> Started { get; } = [];
+    }
+
+    private static string SessionNameOf(SessionView tab) =>
+        tab.RecordSessionName.Length > 0 ? tab.RecordSessionName : tab.OpeningSession;
+
+    private static bool IsSessionTab(SessionView tab, SavedSession session) =>
+        string.Equals(SessionNameOf(tab), session.Name, StringComparison.OrdinalIgnoreCase) &&
+        (tab.OpeningSession.Length > 0 || !tab.CanReconnect ||
+         tab.RecordRdp == (session.Protocol == SessionProtocol.Rdp));
+
+    private static bool Rule2WouldTake(SessionView tab) =>
+        tab.CanReconnect && !tab.AsksRdpLogin && !tab.IsFormShown;
+
+    private List<(MainWindow Window, SessionView Tab)> OrderedSessionTabs(SavedSession session)
+    {
+        var found = new List<(MainWindow Window, SessionView Tab)>();
+        foreach (MainWindow window in AppWindows.All)
         {
+            foreach (IAppTab tab in window.Tabs)
+            {
+                if (tab is SessionView view && IsSessionTab(view, session))
+                {
+                    found.Add((window, view));
+                }
+            }
+        }
+
+        var ordered = new List<(MainWindow Window, SessionView Tab)>();
+        void Include((MainWindow Window, SessionView Tab) candidate)
+        {
+            if (!ordered.Contains(candidate))
+            {
+                ordered.Add(candidate);
+            }
+        }
+
+        foreach ((MainWindow window, SessionView tab) in found)
+        {
+            if (ReferenceEquals(window._ownTab, tab))
+            {
+                Include((window, tab));
+            }
+        }
+
+        foreach ((MainWindow window, SessionView tab) in found)
+        {
+            if (ReferenceEquals(window, this) && ReferenceEquals(_active, tab))
+            {
+                Include((window, tab));
+            }
+        }
+
+        foreach ((MainWindow window, SessionView tab) in found)
+        {
+            if (ReferenceEquals(window, this))
+            {
+                Include((window, tab));
+            }
+        }
+
+        foreach (MainWindow window in AppWindows.All)
+        {
+            if (ReferenceEquals(window, this))
+            {
+                continue;
+            }
+
+            foreach ((MainWindow owner, SessionView tab) in found)
+            {
+                if (ReferenceEquals(owner, window))
+                {
+                    Include((owner, tab));
+                }
+            }
+        }
+
+        return ordered;
+    }
+
+    private SavedOpenDecision DecideSavedOpen(SavedSession session)
+    {
+        List<(MainWindow Window, SessionView Tab)> tabs = OrderedSessionTabs(session);
+        foreach ((MainWindow window, SessionView tab) in tabs)
+        {
+            if (!Rule2WouldTake(tab) && (session.OwnWindow || tab.AsksRdpLogin))
+            {
+                return new SavedOpenDecision(SavedOpenKind.OpenTab, window, tab);
+            }
+        }
+
+        foreach ((MainWindow window, SessionView tab) in tabs)
+        {
+            if (Rule2WouldTake(tab))
+            {
+                return new SavedOpenDecision(SavedOpenKind.ReconnectTab, window, tab);
+            }
+        }
+
+        return new SavedOpenDecision(session.OwnWindow ? SavedOpenKind.OwnWindow : SavedOpenKind.NewTab);
+    }
+
+    private static void ShowOpenTab(MainWindow window, SessionView tab)
+    {
+        bool alreadyActive = ReferenceEquals(window._active, tab);
+        window.BringForward();
+        if (!alreadyActive)
+        {
+            window.SelectTab(tab);
+        }
+
+        if (tab.IsFormShown)
+        {
+            window.BringForwardConnectionForm();
+        }
+        else if (!tab.ActivateRdpLogin() && alreadyActive)
+        {
+            tab.RefreshFocus();
+        }
+    }
+
+    private bool CanTakeThisWindowForOwn() =>
+        Tabs.Count == 0 &&
+        !Tabs.OfType<SessionView>().Any(tab => tab.IsFormShown) &&
+        _pendingView is not { IsFormShown: true } &&
+        _questions.Current is null &&
+        !_closeConfirmed;
+
+    private async Task<(SessionView? View, SavedSession? Session)> AddTargetTabAsync(
+        CommandTarget target, Action<SessionView>? added = null)
+    {
+        if (AddTab(focusTarget: target.Error is not null) is not { } view)
+        {
+            return (null, null);
+        }
+
+        if (target.Error is { } error)
+        {
+            view.ShowStartupError(error);
+            return (view, null);
+        }
+
+        SavedSession session = target.Session ?? new SavedSession
+        {
+            Host = target.Target!.Value.Host,
+            Port = target.Target!.Value.Port,
+            User = target.Target!.Value.User,
+            Auth = SavedSessionAuth.Key,
+            Terminal = TerminalTypes.Default,
+        };
+        if (target.Session is not null)
+        {
+            view.OpeningSession = session.Name;
+        }
+
+        added?.Invoke(view);
+        try
+        {
+            await view.PrepareTerminalAsync();
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException or TimeoutException)
+        {
+            view.ShowStartupError($"terminal could not start: {ex.Message}");
+            return (view, null);
+        }
+
+        return (view, session);
+    }
+
+    private Task OpenSavedWhereItBelongsAsync(SavedSession session, bool replaceEnded) =>
+        OpenSavedWhereItBelongsAsync(session, replaceEnded, pending: null);
+
+    private async Task OpenSavedWhereItBelongsAsync(SavedSession session, bool replaceEnded, PendingOpens? pending)
+    {
+        SavedOpenDecision decision = DecideSavedOpen(session);
+        if (decision.Kind == SavedOpenKind.OpenTab)
+        {
+            ShowOpenTab(decision.Window!, decision.Tab!);
             return;
         }
 
-        if (ended is not null)
+        if (decision.Kind == SavedOpenKind.ReconnectTab)
         {
-            PlaceAfter(view, ended);
-            RemoveTab(ended);
+            MainWindow window = decision.Window!;
+            SessionView tab = decision.Tab!;
+            window.BringForward();
+            window.SelectTab(tab);
+            Task again = tab.OpenAgainAsync(session);
+            if (pending is null)
+            {
+                _ = again;
+            }
+            else
+            {
+                pending.Started.Add(again);
+            }
+
+            return;
         }
 
-        SelectTab(view);
-        await view.OpenSavedSessionAsync(session);
+        if (decision.Kind == SavedOpenKind.OwnWindow)
+        {
+            MainWindow target;
+            if (CanTakeThisWindowForOwn())
+            {
+                if (!_ownWindow && AppWindows.All.Count(window => !window._ownWindow) == 1)
+                {
+                    SaveWindowFile(this);
+                }
+
+                if (SessionWindows.Find(session.Name) is { } saved)
+                {
+                    ApplyWindowPlacement(this, saved);
+                }
+
+                target = this;
+            }
+            else
+            {
+                WindowPlacement raw = SessionWindows.Find(session.Name) ?? NewWindowPlacement();
+                target = OpenWindow(ClampPlacement(raw), launcher: false);
+                target.BringForward();
+            }
+
+            (SessionView? view, SavedSession? prepared) = await target.AddTargetTabAsync(
+                new CommandTarget(session, null, null),
+                added =>
+                {
+                    target._ownTab = added;
+                    target._ownWindow = true;
+                });
+            if (view is not null && prepared is not null)
+            {
+                if (pending is null)
+                {
+                    await view.OpenSavedSessionAsync(prepared);
+                }
+                else
+                {
+                    pending.Connects.Add((view, prepared));
+                }
+            }
+
+            return;
+        }
+
+        SessionView? ended = replaceEnded && _active is SessionView { IsEnded: true } active ? active : null;
+        (SessionView? newView, SavedSession? newSession) = await AddTargetTabAsync(
+            new CommandTarget(session, null, null),
+            added =>
+            {
+                if (ended is not null)
+                {
+                    PlaceAfter(added, ended);
+                    RemoveTab(ended);
+                }
+
+                SelectTab(added);
+            });
+        if (newView is not null && newSession is not null)
+        {
+            if (pending is null)
+            {
+                await newView.OpenSavedSessionAsync(newSession);
+            }
+            else
+            {
+                pending.Connects.Add((newView, newSession));
+            }
+        }
     }
 
     private async void OpenInNewTab(SavedSession session)
@@ -4381,7 +4825,8 @@ public partial class MainWindow : Window, ITabDragSink
         _rdpClipboardNoticed = true;
         try
         {
-            WindowPlacement placement = WindowPlacement.Load() ?? NormalPlacement;
+            WindowPlacement placement = WindowPlacement.Load() ??
+                (_ownWindow ? WindowPlacement.Centered(SystemParameters.WorkArea) : NormalPlacement);
             WindowPlacement.Save(placement with { RdpClipboardNoticed = true });
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -6469,7 +6914,8 @@ public partial class MainWindow : Window, ITabDragSink
         JumpListBuilder.FlushPending();
         if (AppWindows.All.Count > 0)
         {
-            SaveWindowFile(AppWindows.All[0]);
+            MainWindow first = AppWindows.All.FirstOrDefault(window => !window._ownWindow) ?? AppWindows.All[0];
+            SaveWindowFile(first);
         }
 
         foreach (MainWindow window in AppWindows.All.ToList())
@@ -6484,15 +6930,18 @@ public partial class MainWindow : Window, ITabDragSink
     {
         try
         {
-            WindowPlacement current = WindowPlacement.Load() ?? first.NormalPlacement;
-            WindowPlacement.Save(first.NormalPlacement with
+            WindowPlacement? current = WindowPlacement.Load();
+            WindowPlacement placement = first._ownWindow
+                ? current ?? WindowPlacement.Centered(SystemParameters.WorkArea)
+                : first.NormalPlacement;
+            WindowPlacement.Save(placement with
             {
                 CrashNoticed = _crashNoticed,
                 // Another build's window may have shown it meanwhile.
-                RdpClipboardNoticed = _rdpClipboardNoticed || current.RdpClipboardNoticed,
-                ForgetAtStart = current.ForgetAtStart,
-                RdpStripPinned = current.RdpStripPinned,
-                ImportOffered = current.ImportOffered,
+                RdpClipboardNoticed = _rdpClipboardNoticed || current?.RdpClipboardNoticed == true,
+                ForgetAtStart = current?.ForgetAtStart,
+                RdpStripPinned = current?.RdpStripPinned ?? false,
+                ImportOffered = current?.ImportOffered ?? false,
             });
             if (FocusTracePath is not null)
             {
@@ -6584,6 +7033,13 @@ public partial class MainWindow : Window, ITabDragSink
             _settingsCachePage = null;
         }
         LeaveFullScreen();
+        RememberOwnPlacement();
+        if (!quitting && !last && !_ownWindow &&
+            AppWindows.All.All(window => ReferenceEquals(window, this) || window._ownWindow))
+        {
+            SaveWindowFile(this);
+        }
+
         _rdpKeyHook?.Close();
         _rdpKeyHook = null;
         if (!quitting && last)

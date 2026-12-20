@@ -1901,6 +1901,74 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task A_session_with_its_own_window_opens_there_and_comes_back_to_its_place()
+    {
+        object Saved(string name, bool ownWindow) => new { name, folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", ownWindow };
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new { version = 5, folders = Array.Empty<string>(), sessions = new[] { Saved("plain", false), Saved("own", true) } }));
+        string windowPath = Path.Combine(_directory, "window.json");
+        WindowPlacement.Save(new WindowPlacement(40, 40, 1000, 600, false) { ImportOffered = true }, windowPath);
+        static bool Connected(AppDriver window) => window.PillCount() == 1 && window.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal);
+        Rect placed;
+        await using (AppDriver app = await StartAsync())
+        {
+            await app.OpenSavedAsync("plain");
+            await AppDriver.WaitAsync(() => Connected(app), Short, "plain connects");
+            IntPtr[] before = app.AppWindowHandles();
+            await app.OpenSavedAsync("own");
+            AppDriver own = await app.WaitNewAppWindowAsync(before, "own opens a window");
+            await AppDriver.WaitAsync(() => Connected(own), Short, "own connects in its window");
+            Assert.AreEqual("plain tab", string.Join('|', app.PillNames()), "the first window keeps its one tab");
+            Term page = await own.ActiveTerminalAsync();
+            await page.RunAsync("echo kept-$((6*7))");
+            await page.WaitForAsync("kept-42");
+
+            // Opened again while connected: the same window, the same connection.
+            int[] ports = app.LocalPortsTo(2222);
+            Assert.AreEqual(0, await app.StartSecondCopyAsync("own"), "the second copy hands over and exits");
+            await AppDriver.PauseAsync(1000); // negative window: no tab, window or connection may come
+            Assert.AreEqual(2, app.AppWindowHandles().Length, "no third window");
+            Assert.AreEqual("plain tab/own tab", $"{string.Join('|', app.PillNames())}/{string.Join('|', own.PillNames())}", "no second tab");
+            CollectionAssert.AreEquivalent(ports, app.LocalPortsTo(2222), "and no new connection");
+
+            // Opened again after it ended: the same tab, with its scrollback.
+            await page.RunAsync("exit");
+            await AppDriver.WaitAsync(() => own.IsShown("StatusReconnect"), Short, "own ended");
+            Assert.AreEqual(0, await app.StartSecondCopyAsync("own"), "the second copy hands over and exits");
+            await AppDriver.WaitAsync(() => Connected(own), Short, "own connects again in its tab");
+            StringAssert.Contains(page.Text(), "kept-42", "the tab keeps its scrollback");
+            Assert.AreEqual(2, app.AppWindowHandles().Length, "still no third window");
+
+            double scale = own.Scale();
+            Rect work = own.WorkArea();
+            own.Place(new Rect(work.Left + (60 * scale), work.Top + (50 * scale), 950 * scale, 560 * scale));
+            placed = own.WindowRect();
+            own.PostClose();
+            _ = await own.WaitConfirmAsync();
+            own.ConfirmYes();
+            await AppDriver.WaitAsync(() => app.AppWindowHandles().Length == 1, Short, "own's window closes");
+        }
+
+        // Started for that session alone: one window, where own was closed.
+        await using (AppDriver app = await StartAsync(args: ["own"]))
+        {
+            await AppDriver.WaitAsync(() => Connected(app), Short, "own connects");
+            Assert.AreEqual(1, app.AppWindowHandles().Length, "no empty window beside it");
+            Rect back = app.WindowRect();
+            Assert.AreEqual(placed.Left, back.Left, 2, $"the place: closed at {placed}, back at {back}");
+            Assert.AreEqual(placed.Top, back.Top, 2, $"the place: closed at {placed}, back at {back}");
+            Assert.AreEqual(placed.Width, back.Width, 2, $"the size: closed at {placed}, back at {back}");
+            Assert.AreEqual(placed.Height, back.Height, 2, $"the size: closed at {placed}, back at {back}");
+            app.PostClose();
+            _ = await app.WaitConfirmAsync();
+            app.ConfirmYes();
+            await AppDriver.WaitAsync(() => app.HasExited, Short, "the app exits");
+        }
+
+        WindowPlacement main = WindowPlacement.Load(windowPath)!;
+        Assert.AreEqual("40,40,1000,600", string.Create(CultureInfo.InvariantCulture, $"{main.Left:0},{main.Top:0},{main.Width:0},{main.Height:0}"), "the app's own place is not own's");
+    }
+
+    [TestMethod]
     public async Task Settings_is_one_dialog_for_every_window()
     {
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());

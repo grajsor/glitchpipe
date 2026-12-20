@@ -63,7 +63,9 @@ public sealed record WindowPlacement(
     public static WindowPlacement FromWindow(Window window)
     {
         ArgumentNullException.ThrowIfNull(window);
-        Rect bounds = window.WindowState == WindowState.Maximized ? window.RestoreBounds : new Rect(window.Left, window.Top, window.Width, window.Height);
+        Rect bounds = window.WindowState == WindowState.Normal
+            ? new Rect(window.Left, window.Top, window.Width, window.Height)
+            : window.RestoreBounds;
         return new WindowPlacement(bounds.Left, bounds.Top, bounds.Width, bounds.Height, window.WindowState == WindowState.Maximized);
     }
 

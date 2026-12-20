@@ -51,8 +51,8 @@ public partial class MainWindow
         return window;
     }
 
-    /// <summary>New Window (the menu item and Ctrl+Shift+N): default size, 32 DIP down and right, clamped, launcher open.</summary>
-    private void OpenNewWindow()
+    /// <summary>New Window's place: default size, 32 DIP down and right from this window, clamped.</summary>
+    private WindowPlacement NewWindowPlacement()
     {
         WindowPlacement normal = NormalPlacement;
         var raw = normal with
@@ -63,13 +63,18 @@ public partial class MainWindow
             Height = WindowPlacement.DefaultHeight,
             Maximized = false,
         };
-        WindowPlacement placement = WindowPlacement.Clamp(
+        return ClampPlacement(raw);
+    }
+
+    internal static WindowPlacement ClampPlacement(WindowPlacement raw) =>
+        WindowPlacement.Clamp(
             raw,
             WindowPlacement.VirtualScreen(),
             SystemParameters.WorkArea,
             WindowPlacement.MonitorWorkAreas());
-        _ = OpenWindow(placement, launcher: true);
-    }
+
+    /// <summary>New Window (the menu item and Ctrl+Shift+N): default size, 32 DIP down and right, clamped, launcher open.</summary>
+    private void OpenNewWindow() => _ = OpenWindow(NewWindowPlacement(), launcher: true);
 
     private void NewWindowMenu_Click(object sender, RoutedEventArgs e) => OpenNewWindow();
 

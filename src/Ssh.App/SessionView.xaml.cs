@@ -207,6 +207,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>True while the form is in its modal dialog (not in the tab).</summary>
     internal bool IsFormShown => _dialog is not null;
 
+    /// <summary>The saved session a new tab is about to open, empty otherwise (PLAN.md 7.2).</summary>
+    internal string OpeningSession { get; set; } = string.Empty;
+
+    /// <summary>True while this tab's RDP login dialog is open or waiting for its turn.</summary>
+    internal bool AsksRdpLogin => _rdpLoginDialog is not null || _pendingRdpLogin is not null;
+
     /// <summary>The form's dialog stepped aside (hidden) while a header question has the window.</summary>
     internal bool IsFormSuspended => _dialog is { IsSuspended: true };
 
@@ -1711,6 +1717,39 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     }
 
     /// <summary>
+    /// A disconnected tab of this session opens again with the session as it is
+    /// saved now, keeping the tab and its scrollback (PLAN.md 4.2, 7.2).
+    /// </summary>
+    internal async Task OpenAgainAsync(SavedSession session)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        _retryTimer?.Stop();
+        _connectFromForm = false;
+        _typedSecret = TypedSecretKind.None;
+        _loginReuse?.Dispose();
+        _loginReuse = null;
+        if (session.Protocol == SessionProtocol.Rdp)
+        {
+            ShowStatusLinks(false);
+            _awaitingReconnect = true;
+            await OpenSavedSessionAsync(session);
+            return;
+        }
+
+        ApplySavedSession(session);
+        _tabForwards = null;
+        _forwardsBaselineSet = false;
+        _logWanted = session.Log;
+        _bridge.Show("[reconnecting]\r\n");
+        ShowStatusLinks(false);
+        _awaitingReconnect = true;
+        _lostAt = DateTime.UtcNow;
+        ReadRetrySettings();
+        _retryAttempt = 0;
+        await RetryAsync();
+    }
+
+    /// <summary>
     /// Makes this tab the drawer's local entry and starts the local program in
     /// it (PLAN.md 3.15): the entry, a Duplicate of a local tab and a reopened
     /// one come here. False when the program did not start.
@@ -2414,6 +2453,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private void ApplySavedSession(SavedSession session)
     {
         _openingSaved = true;
+        OpeningSession = string.Empty;
         _passphraseMode = false;
         _askedField = null;
         PasswordField.Clear();
@@ -3190,6 +3230,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         {
             ShowMessage($"saved sessions could not be written · {ex.Message}", "Bad");
             return false;
+        }
+
+        if (originalName is { } previousName && !string.Equals(previousName, session.Name, StringComparison.OrdinalIgnoreCase))
+        {
+            SessionWindows.Renamed(previousName, session.Name);
         }
 
         string message = $"saved {session.Name}";
@@ -4888,6 +4933,18 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _rdpLoginPage?.ClearSecret();
         _rdpLoginPage = null;
         dialog?.CloseForm();
+    }
+
+    /// <summary>Activates an open RDP login dialog instead of the disabled window under it.</summary>
+    internal bool ActivateRdpLogin()
+    {
+        if (_rdpLoginDialog is not { } dialog)
+        {
+            return false;
+        }
+
+        _ = dialog.Activate();
+        return true;
     }
 
     private void WaitForRdpLoginOwner(Window owner)
@@ -8139,6 +8196,19 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         {
             _bridge.Show("[reconnect cancelled · press r to retry]\r\n");
             ShowEnded("connect cancelled", "failed", BadBrush);
+            return;
+        }
+
+        if (_retryFailure is null)
+        {
+            // Escape at Username:, a declined network-key question or a jump
+            // host that is no longer saved ends ConnectAsync without a
+            // connection failure. Leave the tab as it ended, waiting for the
+            // user's Reconnect, and do not schedule another attempt (PLAN.md 3.7).
+            _retryTimer?.Stop();
+            _retryTimer = null;
+            _awaitingReconnect = true;
+            ShowStatusLinks(true);
             return;
         }
 
