@@ -16,7 +16,7 @@ don't type while they run.
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
 .\build.ps1 -Acceptance               # build, publish, then the 53 release acceptance tests
-.\build.ps1 -Acceptance -Full         # all 255, as the nightly's gate runs them
+.\build.ps1 -Acceptance -Full         # all 256, as the nightly's gate runs them
 
 # Against the fixture container:
 $env:SSH_FIXTURE_REMOTE = 'root@<container>'
@@ -31,8 +31,8 @@ that never starts (a locked desktop does not pass posted mouse input) is
 Inconclusive, with the reason; once it starts, it is checked in full. The drags
 are on the "By hand" list either way.
 
-The whole suite is 1,246 tests (974 unit and live, 255 acceptance, 17 Windows
-RDP); `-Full` runs the 255 acceptance ones.
+The whole suite is 1,247 tests (974 unit and live, 256 acceptance, 17 Windows
+RDP); `-Full` runs the 256 acceptance ones.
 
 Without `SSH_ACCEPTANCE=1` they are skipped, so a plain `dotnet test` never
 opens a window. Each test gets its own `known_hosts`, `sessions.json`,
@@ -41,7 +41,7 @@ Manager prefix and SSH agent pipe (none, or a `TestAgent`), never yours; the
 clipboard is snapshotted and put back in full around the copy and paste tests.
 Two tests stop and restart the fixture (`down.sh` / `up.sh`).
 `[TestCategory("Release")]` marks the release set (53); every other acceptance
-test is nightly-only (the nightly runs all 255). The release set is listed by
+test is nightly-only (the nightly runs all 256). The release set is listed by
 `dotnet test tests\Ssh.Tests\Ssh.Tests.csproj --list-tests --filter "TestCategory=Acceptance&TestCategory=Release"`,
 and everything else by the same command with `TestCategory!=Release`.
 A new test is nightly-only unless the plan says otherwise
@@ -379,7 +379,8 @@ WSL or write `%TEMP%` (a Low integrity label): [TOOLING.md](TOOLING.md#tests).
 | A press on a folder's arrow starts no drag | `A_folder_drags_to_its_place` |
 | A drag held within 40 DIP of the list's top or bottom edge scrolls it a row at a time, faster deeper in (150 ms to 40 ms a row); not between the zones or off the list | `SessionRowDragTests` |
 | A row dragged onto a header moves it; released where it started or below the rows, nothing moves; onto the no-folder bar (shown only during a drag) it leaves its folder. The posted drag captures the drawer's popup; skipped if it never starts (a locked desktop) | `Drawer_drags_sessions_between_folders` |
-| Open uses the session's key, terminal and tab rules; it replaces an ended tab in front (which closes with its scrollback) and adds a tab beside a connected one; Open in New Tab always adds; a password is still asked; reconnect keeps the terminal type | `Opening_a_session_connects_with_its_settings` |
+| Open uses the session's key, terminal and tab rules; it replaces an ended tab of another session in front (which closes with its scrollback) and adds a tab beside a connected one; Open in New Tab always adds; a password is still asked; reconnect keeps the terminal type | `Opening_a_session_connects_with_its_settings` |
+| A saved session with `open in its own window` opens in its own window and connects; opening it again while connected brings its window forward without a new tab or connection; after `exit` it reconnects in the same tab and keeps its scrollback; after closing its window a start for it alone reopens at the remembered place without an empty window, and the app's own place is kept in `window.json` | `A_session_with_its_own_window_opens_there_and_comes_back_to_its_place` |
 | Folders in the drawer: create, collapse, move, rename, merge, ungroup | `Drawer_folders_create_move_rename_and_ungroup` |
 | The filter matches words over name, folder, host and user; a folder without matches hides, a collapsed one with a match opens, clearing restores the collapse state; `no session matches “zzz”` | `Drawer_filter_narrows_the_tree` |
 | `+` is a launcher: with saved sessions it opens the drawer with the filter focused (typed Enter opens the first match in a new tab; Enter on no match does nothing); New Connection opens the dialog; with none, `+` opens the dialog and no drawer | `A_new_tab_opens_the_drawer_as_a_launcher` |
@@ -532,6 +533,7 @@ under `tests\sshd\out\` (not in the `~/.ssh/id_*` list). To keep your own
 `$env:SSH_KNOWN_HOSTS = "$env:TEMP\ssh-manual-known_hosts"`.
 
 - [ ] **Follow Windows live:** Settings → Personalization → Colors → app mode (Light/Dark) with `theme` `as Windows`: the app follows within a second; with `theme` `dark` or `light` it keeps the setting.
+- [ ] **A session's own window:** an RDP session with `open in its own window` from the taskbar menu: its window alone comes up; close it on another monitor and open it again: it is back there; with that monitor off it opens centred on the main screen; minimised and closed from the taskbar, it comes back at its old place; in full screen, its taskbar entry brings it forward still full screen; `Reconnect` in its tab's menu while connected logs in again in the same tab
 - [ ] **High contrast live:** Left Alt + Left Shift + Print Screen on and off, and Aquatic ↔ Desert: the app follows each time; the active pill has a 1 px `Acc` outline; a highlighted menu item with a check, `New key…`, a selected file row, a drawer row and folder, a focused launch card part, a drag over a folder and the no-folder bar, and a viewer selection all read (the launch card's `▶` may not: decoration).
 - [ ] **The light look:** every screen once in light: drawer, Settings' pages, connection form, file tab and viewer selection, forwards card, question card, a dev build's build-age label, an RDP and a local tab; the update pill (release builds only; a dev build shows `built … ago`) at the next release.
 - [ ] **Drag a tab to another group (7.12):** onto the other group's strip (a title-bar segment too): a 2 px `Acc` bar marks the slot (between pills or after the last), no group box shows, the tab lands there; onto a group's middle it lands at the strip's end; onto a side that half is highlighted and the group splits; onto a side too small for the minimum nothing shows and the tab goes back.

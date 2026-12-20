@@ -63,6 +63,8 @@ monitor, and it opens as a window of its own right there. The tab moves live,
 with no reconnect: its scrollback, file pane, forwards and any open question go
 with it, and an RDP tab takes its remote screen along. Every window comes back
 in its place at the next start, and **Exit** in `≡` closes them all at once.
+A saved session marked `open in its own window` opens in a window of its own
+and comes back where it was closed.
 
 </td>
 </tr>
@@ -249,6 +251,7 @@ cd shh
 |---|---|
 | saved sessions, settings, recent targets | `%APPDATA%\ssh\sessions.json`, `settings.json`, `recent.json` |
 | every window's place, last time's tabs | `%APPDATA%\ssh\window.json`, `tabs.json` |
+| sessions' own-window places | `%APPDATA%\ssh\session-windows.json` |
 | pinned RDP certificates | `%APPDATA%\ssh\rdp_known_hosts` |
 | saved passwords | Windows Credential Manager (`ssh:…`, `rdp:…`) |
 | host keys, keys | `%USERPROFILE%\.ssh\known_hosts`, `%USERPROFILE%\.ssh` |
@@ -269,5 +272,5 @@ cd shh
 | [FUTURE.md](FUTURE.md) | ideas not planned yet |
 | [BENCHMARKS.md](documentation/BENCHMARKS.md) | the speed measurements |
 
-1,246 tests (974 unit and live, 255 acceptance, 17 against a real Windows
+1,247 tests (974 unit and live, 256 acceptance, 17 against a real Windows
 host) drive the real exe against a test server with SSH, RDP and Kerberos.

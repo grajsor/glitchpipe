@@ -472,6 +472,8 @@ Catalogue: `01-new-form.png`, `02-new-advanced-a/b.png`, `03-ssh-edit-a/b.png`,
 - Every row is a `FormRow`: a `FormLabel` in the 144 column, then its value at
   the card's value edge in a 72 / 200 / 336 / 478 field. Host + port, font +
   size and the user row's inline `if empty` end at the value column's end.
+- The `saved session` card's checkboxes are `connect at startup`, `open in its
+  own window` (shown for SSH and RDP) and `log to file`.
 - The password row's state line is a `Status` sentence in a horizontal
   `PasswordStateRow` (margin `144,3,0,0`, below the password row): `saved · leave empty to use it` with
   `Forget saved password`, or `never offered` with `ask again`, both

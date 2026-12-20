@@ -195,7 +195,7 @@ to the build VM's copy and the CI box's `/etc/glitchpipe/infra.env`.
 .\build.ps1 -NoTest            # publish only
 .\build.ps1 -NoUpdateCheck     # skip the dependency report at the end
 .\build.ps1 -Acceptance        # then the 53 release UI acceptance tests (opens windows)
-.\build.ps1 -Acceptance -Full  # all 255, as the nightly's gate runs them
+.\build.ps1 -Acceptance -Full  # all 256, as the nightly's gate runs them
 ```
 
 `build.ps1`, in order: makes the patched SSH.NET package if it is missing
@@ -1165,7 +1165,7 @@ release set (`.\build.ps1 -Acceptance`, 53 tests, about 4.5 minutes on the build
 laptop) on a release. Branches and fix rounds run focused tests by hand.
 
 **The release set.** A test that a release must run has
-`[TestCategory("Release")]` (53 of the 255 acceptance tests). Every other
+`[TestCategory("Release")]` (53 of the 256 acceptance tests). Every other
 acceptance test is nightly-only, so **a new test never makes a release slower
 unless someone decides it should**: write it without the label, and add the
 label only when the plan says so. The unit, live and terminal-native tests run
