@@ -49,8 +49,8 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
 # The pin: Microsoft's latest stable release when this was built.
-$Tag = 'v1.25.3131.0'
-$Commit = 'f88b209f1e57e1d8ca35977260c3cddacccaeb31'   # tag v1.25.3131.0
+$Tag = 'v1.25.3521.0'
+$Commit = '7468f07ea7f310be20757d4f6b16975c69800d3e'   # tag v1.25.3521.0
 
 # Microsoft's profile-guided optimisation data for that release branch: the
 # same .pgd its official build links Microsoft.Terminal.Control.dll with, from
