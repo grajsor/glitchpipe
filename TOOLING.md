@@ -1388,6 +1388,14 @@ it), so the gate builds its own. A release (a version tag) never
 reuses anything. To force a clean build of the same commit, delete
 `<home>\repos\shh\artifacts\built.txt` on the VM.
 
+**No build helpers are left behind in CI.** `dotnet` keeps MSBuild nodes and the
+C# compiler server alive for about 15 minutes after a build, and on the build
+laptop a run that reused the last run's was slow: build and publish 59 + 16 s
+against 15 + 5 s after a pause (focus runs 836 and 837, 2026-12-20; why is not
+known). `build.ps1` therefore sets `MSBUILDDISABLENODEREUSE=1` and
+`UseSharedCompilation=false` when CI runs it (`SSH_PHASE_STATUS`); both are
+needed, one alone was still slow. Elsewhere reuse stays on: on the workstation
+a full build takes 7-14 s with it and 24 s without.
 `ci\focus.ps1` directly is the quicker way and the usual one for a small fix;
 check first that no Forgejo run is using the VM.
 
