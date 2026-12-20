@@ -54,6 +54,14 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+# CI only (it sets SSH_PHASE_STATUS): MSBuild nodes and the compiler server that
+# the run before left behind are up to ten times slower on the build laptop when
+# a run reuses them (TOOLING.md "CI"). Elsewhere reuse is the faster way.
+if ($env:SSH_PHASE_STATUS) {
+    $env:MSBUILDDISABLENODEREUSE = '1'
+    $env:UseSharedCompilation = 'false'
+}
+
 # The real-Windows RDP tests run only when asked for with -WindowsRdp (the
 # nightly, or a person on purpose). Without it this run forgets the host, so
 # no filter, however broad, reaches them: they skip. The machine's own
