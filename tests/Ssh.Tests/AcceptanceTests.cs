@@ -6116,7 +6116,7 @@ public sealed partial class AcceptanceTests
             .Cast<AutomationElement>()
             .Select(item => item.Current.Name)];
         Assert.AreEqual(
-            "Copy|Paste|Select All|Find…|Files (SFTP)|Forwards…|Send Command|Install Public Key…|Duplicate Tab|Edit Session…|Close Tab|Terminal|All Tabs|Layouts",
+            "Copy|Paste|Select All|Find…|Files (SFTP)|Forwards…|Send Command|Install Public Key…|Duplicate Tab|Reconnect|Edit Session…|Close Tab|Terminal|All Tabs|Layouts",
             string.Join('|', items),
             "a pill's menu is the tab menu");
         int separators = root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Separator)).Count;
@@ -6160,7 +6160,7 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
 
         (IntPtr menu, AutomationElement root, string[] items) = await TabMenuAsync(app);
-        Assert.AreEqual("Copy|Paste|Select All|Find…|Files (SFTP)|Forwards…|Send Command|Install Public Key…|Duplicate Tab|Edit Session…|Close Tab|Terminal|All Tabs|Layouts|Sessions|New Window|Settings|About|Exit", string.Join('|', items), "an SSH tab's items are the same in the same places");
+        Assert.AreEqual("Copy|Paste|Select All|Find…|Files (SFTP)|Forwards…|Send Command|Install Public Key…|Duplicate Tab|Reconnect|Edit Session…|Close Tab|Terminal|All Tabs|Layouts|Sessions|New Window|Settings|About|Exit", string.Join('|', items), "an SSH tab's items are the same in the same places");
         Assert.IsFalse((await app.WaitMenuItemAsync("Copy", Short)).Current.IsEnabled, "Copy is greyed without a selection");
         Assert.IsFalse((await app.WaitMenuItemAsync("Leave This Tab Out", Short)).Current.IsEnabled, "leave-out is greyed while sending is off");
         string[] greyedBeforeSelection = ["Copy", "Leave This Tab Out", "Join All Tabs", "Reconnect All"];
@@ -6205,7 +6205,7 @@ public sealed partial class AcceptanceTests
         (double x, double y) = page.CellCenter("MenuCopyWord", 3);
         await page.DoubleClickAsync(x, y);
         (menu, _, items) = await TabMenuAsync(app);
-        Assert.AreEqual("Copy|Paste|Select All|Find…|Files (SFTP)|Forwards…|Send Command|Install Public Key…|Duplicate Tab|Edit Session…|Close Tab|Terminal|All Tabs|Layouts|Sessions|New Window|Settings|About|Exit", string.Join('|', items), "a selection adds Copy");
+        Assert.AreEqual("Copy|Paste|Select All|Find…|Files (SFTP)|Forwards…|Send Command|Install Public Key…|Duplicate Tab|Reconnect|Edit Session…|Close Tab|Terminal|All Tabs|Layouts|Sessions|New Window|Settings|About|Exit", string.Join('|', items), "a selection adds Copy");
         Assert.IsTrue((await app.WaitMenuItemAsync("Copy", Short)).Current.IsEnabled, "a selection enables Copy");
         await CloseTabMenuAsync(app, menu);
 
@@ -6248,7 +6248,7 @@ public sealed partial class AcceptanceTests
             "the RDP tab connects");
         string rdpTitle = app.PillTitle(0);
         (menu, _, items) = await TabMenuAsync(app);
-        Assert.AreEqual("Duplicate Tab|Edit Session…|Full Screen|Close Tab|All Tabs|Layouts|Sessions|New Window|Settings|About|Exit", string.Join('|', items), "an RDP tab has only the tab items");
+        Assert.AreEqual("Duplicate Tab|Reconnect|Edit Session…|Full Screen|Close Tab|All Tabs|Layouts|Sessions|New Window|Settings|About|Exit", string.Join('|', items), "an RDP tab has only the tab items");
         await CloseTabMenuAsync(app, menu);
 
         // Edit Session on the connected RDP tab: Reconnect uses the form, so

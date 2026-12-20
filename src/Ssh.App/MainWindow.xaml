@@ -74,6 +74,9 @@
             <MenuItem Header="Duplicate Tab"
                       Click="DuplicateTabMenu_Click"
                       automation:AutomationProperties.AutomationId="TabMenuDuplicate" />
+            <MenuItem Header="Reconnect"
+                      Click="TabMenuReconnect_Click"
+                      automation:AutomationProperties.AutomationId="TabMenuReconnect" />
             <MenuItem Header="Edit Session…"
                       Click="EditSessionMenu_Click"
                       automation:AutomationProperties.AutomationId="TabMenuEditSession" />

@@ -5869,6 +5869,7 @@ public partial class MainWindow : Window, ITabDragSink
             ShowTabItem(menu, "TabMenuLog", false);
             ShowTabItem(menu, "TabMenuReset", false);
             ShowTabItem(menu, "TabMenuDuplicate", false);
+            ShowTabItem(menu, "TabMenuReconnect", false);
             ShowTabItem(menu, "TabMenuEditSession", false);
             ShowTabItem(menu, "TabMenuFullScreen", false);
             ShowTabItem(menu, "TabMenuSendCommand", false);
@@ -5909,6 +5910,8 @@ public partial class MainWindow : Window, ITabDragSink
         SetTabItemCheck(menu, "TabMenuLog", view?.IsLogging == true);
         ShowTabItem(menu, "TabMenuReset", ssh && reset);
         ShowTabItem(menu, "TabMenuDuplicate", tab);
+        ShowTabItem(menu, "TabMenuReconnect", tab && !local);
+        SetTabItem(menu, "TabMenuReconnect", view?.CanReconnectFromTabMenu == true, null);
         ShowTabItem(menu, "TabMenuEditSession", tab);
         ShowTabItem(menu, "TabMenuFullScreen", view is { IsRdp: true, IsConnected: true });
         ShowTabItem(menu, "TabMenuSendCommand", view is { IsRdp: false });
@@ -6251,6 +6254,14 @@ public partial class MainWindow : Window, ITabDragSink
         if (ViewFromMenu(sender) is { } view)
         {
             DuplicateTab(view);
+        }
+    }
+
+    private void TabMenuReconnect_Click(object sender, RoutedEventArgs e)
+    {
+        if (ActivateFromMenu(sender) is { } view)
+        {
+            view.ReconnectFromTabMenu();
         }
     }
 

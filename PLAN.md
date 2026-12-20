@@ -639,6 +639,15 @@ refusal should decide (7.1).
 - **Off:** a loss writes `[connection lost: reason · press r to reconnect]`,
   the status line `disconnected · reason · press r to reconnect`, the pill
   says `closed`, and nothing retries until `r` or Reconnect.
+- **Reconnect** (a tab's menu, after `Duplicate Tab`; no key) works on a
+  disconnected tab and on a connected one. Disconnected, it does what the status
+  line's `Reconnect` does. Connected, the connection is dropped and then that runs,
+  in the same tab: an RDP tab at once, since the remote desktop's programs keep
+  running on the server (a desktop locked by its smart card unlocks this way); an
+  SSH tab after `reconnect <tab>? what runs in it ends` (action `Reconnect`,
+  Cancel the default). Other tabs on a shared connection keep theirs. Greyed while
+  the tab connects, asks for its RDP login or shows its form; a local program's tab and a file tab do not
+  have it.
 - **Reconnect All** (the tab menu, from SecureCRT's File menu):
   every SSH and RDP tab in the window that shows `Reconnect` (ended, failed,
   or waiting between automatic attempts) does what its `Reconnect` does, at
@@ -2544,21 +2553,22 @@ the defaults; a bad one, as above.
   (and with Alt+Space, unless another program has taken that key). The menu is in scope order (the user): this terminal, this
   connection, this tab, then four submenus one level deep, then the app. An
   SSH tab's menu lists Copy, Paste, Select All, Find…; Files (SFTP),
-  Forwards…, Send Command ▸, Install Public Key… (2.3); Duplicate Tab, Edit
+  Forwards…, Send Command ▸, Install Public Key… (2.3); Duplicate Tab, Reconnect, Edit
   Session…, Close Tab; Terminal ▸ (Log to File, Reset Screen and Scrollback),
   All Tabs ▸ (Send Input to All Tabs, Leave This Tab Out, a line, Reconnect All
   (3.7), Join All Tabs, Arrange Tabs…), Layouts ▸ (Save Layout…, a line, then
   each saved layout, which opens it, or a greyed `no saved layouts`) and
   Sessions ▸ (Import…, Export…, as the drawer's); then New Window, Settings,
   About; a line; Exit. Each is greyed when
-  it can't be used now: Reconnect All when no tab in the window shows
+  it can't be used now: Reconnect while the tab connects, asks for its RDP login or
+  shows its form; Reconnect All when no tab in the window shows
   `Reconnect`; Copy
   without a selection; Paste, Forwards…, Files, Install Public Key…, Log to
   File and Send Input
   when the tab isn't connected; Leave This Tab Out while sending is off; Edit
   Session… during the first connect. An RDP tab lists only the tab items
   (Full Screen after Edit Session…) and All Tabs ▸. A
-  local program's tab lists neither Files (SFTP), Forwards…, Install Public
+  local program's tab lists neither Files (SFTP), Forwards…, Reconnect, Install Public
   Key…, Send Input to All
   Tabs nor Leave This Tab Out, it is never a source or a target of the relay,
   and its Edit Session… opens the `local program` box (3.15). Sessions ▸, New
@@ -2572,7 +2582,7 @@ the defaults; a bad one, as above.
   going full screen closes it too). Items that never
   apply to the tab's kind are collapsed, and separators collapse with them.
   The items about what a tab shows (Copy, Paste, Select All, Find…, Forwards…,
-  Files, Log to File, Reset Screen and Scrollback, Edit Session…) make that tab
+  Files, Log to File, Reset Screen and Scrollback, Reconnect, Edit Session…) make that tab
   active first; Duplicate Tab and Close Tab act on it without switching.
   `Send Input to All Tabs` is checkable, shows a checkmark while on, and turns relay on for the window:
   while it is on, what the user types or pastes into a connected SSH tab that

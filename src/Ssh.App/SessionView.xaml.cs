@@ -2342,6 +2342,64 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
     }
 
+    /// <summary>Whether the tab menu's Reconnect can act on this tab (PLAN.md 3.7).</summary>
+    internal bool CanReconnectFromTabMenu =>
+        !IsLocal && !_connecting && !IsFormShown && !AsksRdpLogin && (CanReconnect || IsConnected);
+
+    /// <summary>The tab menu's Reconnect: reconnect an ended tab, or drop and connect a live one.</summary>
+    internal void ReconnectFromTabMenu()
+    {
+        if (!CanReconnectFromTabMenu)
+        {
+            return;
+        }
+
+        if (CanReconnect)
+        {
+            ReconnectFromMenu();
+            return;
+        }
+
+        if (IsRdp)
+        {
+            _ = DropAndReconnectFromTabMenuAsync();
+            return;
+        }
+
+        if (Window.GetWindow(this) is not MainWindow window)
+        {
+            return;
+        }
+
+        _ = window.Ask(new Question
+        {
+            Text = $"reconnect {TabTitle}? what runs in it ends",
+            Action = "Reconnect",
+            OnYes = () => _ = DropAndReconnectFromTabMenuAsync(),
+            Tab = this,
+            Source = QuestionSource.User,
+        });
+    }
+
+    private async Task DropAndReconnectFromTabMenuAsync()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        if (IsConnected)
+        {
+            _connectFromForm = false;
+            await DropLiveConnectionAsync();
+        }
+
+        if (!_disposed)
+        {
+            StatusReconnect_Click(this, new RoutedEventArgs());
+        }
+    }
+
     private void StatusEditSession_Click(object sender, RoutedEventArgs e) => ShowForm();
 
     /// <summary>
@@ -3749,12 +3807,30 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 return;
             }
 
+            await DropLiveConnectionAsync();
+            _ = await ConnectRdpAsync(rdpSession);
+            return;
+        }
+
+        await DropLiveConnectionAsync();
+        _awaitingReconnect = true;
+        _lostAt = DateTime.UtcNow;
+        ReadRetrySettings();
+        _retryAttempt = 0;
+        ShowStatusLinks(false);
+        await RetryAsync();
+    }
+
+    /// <summary>Drops the tab's live connection without ending the tab (PLAN.md 3.7).</summary>
+    private async Task DropLiveConnectionAsync()
+    {
+        if (IsRdp)
+        {
             DisposeRdpView();
             _connected = false;
             ResetActivity();
             RefreshActivityMark();
             ShowStatusLinks(false);
-            _ = await ConnectRdpAsync(rdpSession);
             return;
         }
 
@@ -3779,12 +3855,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         ResetActivity();
         RefreshActivityMark();
         ResetTerminalModes();
-        _awaitingReconnect = true;
-        _lostAt = DateTime.UtcNow;
-        ReadRetrySettings();
-        _retryAttempt = 0;
-        ShowStatusLinks(false);
-        await RetryAsync();
     }
 
     /// <summary>The owner made this view a tab: connect now, as the form's Connect does while the dialog stays open.</summary>
