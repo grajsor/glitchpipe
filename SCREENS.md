@@ -970,7 +970,8 @@ question state itself is not in the catalogue (it needs a connected tab).
 
 A question hangs in a card, its own `Popup` window 4 px below the header: the
 question in `Warn`, the action (`Close`, `Close All`, `Paste`, `OK`) and
-`Cancel` (the default; Escape too), all `Button.Small`, 8 px apart. With extra
+`Cancel` (the default; Escape too; for `close {tab}?` the action is the default),
+all `Button.Small`, 8 px apart. With extra
 choices (`Question.More`) the action, the extra buttons and `Cancel` share one
 row 8 px under the text, left-aligned and 8 px apart, in that order
 (`ConfirmMore1`…`ConfirmMore3`); without them the action and `Cancel` stand

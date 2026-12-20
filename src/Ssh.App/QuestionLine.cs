@@ -28,6 +28,9 @@ public sealed class Question
     /// <summary>False for a notice: one action and no Cancel.</summary>
     public bool ShowCancel { get; init; } = true;
 
+    /// <summary>The action, not Cancel, is the default: closing a connected tab (PLAN.md 7).</summary>
+    public bool ActionIsDefault { get; init; }
+
     /// <summary>The tab (a SessionView) it is about; null for the window's own.</summary>
     public object? Tab { get; init; }
 

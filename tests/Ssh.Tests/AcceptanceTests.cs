@@ -8063,8 +8063,7 @@ public sealed partial class AcceptanceTests
         await app.ChordAsync(0x57, ctrl: true, shift: true);
         _ = await app.WaitConfirmAsync();
         await app.KeyAsync(0x0D);
-        await AppDriver.WaitAsync(() => !app.IsShown("ConfirmText"), Short, "Enter keeps a plain question's tab");
-        Assert.AreEqual(1, app.Pills().Length, "Enter on a yes/no question still means Cancel");
+        await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "Enter closes the tab: Close is the close question's default");
     }
 
     [TestMethod]
@@ -8137,16 +8136,16 @@ public sealed partial class AcceptanceTests
 
             await app.ChordAsync(0x57, ctrl: true, shift: true);
             _ = await app.WaitConfirmAsync();
-            await app.KeyAsync(0x0D);
-            await AppDriver.WaitAsync(() => !app.IsShown("ConfirmText"), Short, "Enter answers the close question");
-            Assert.AreEqual(1, app.Pills().Length, "Enter on the close question keeps the tab open");
+            await app.EscapeAsync();
+            await AppDriver.WaitAsync(() => !app.IsShown("ConfirmText"), Short, "Escape answers the close question");
+            Assert.AreEqual(1, app.Pills().Length, "Escape on the close question keeps the tab open");
 
             await app.OpenSavedInNewTabAsync("b");
             await AppDriver.WaitAsync(() => app.Pills().Length == 2 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "b connects");
             await app.ChordAsync(0x57, ctrl: true, shift: true);
             _ = await app.WaitConfirmAsync();
-            app.ConfirmYes();
-            await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "b closes");
+            await app.KeyAsync(0x0D);
+            await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "Enter closes b");
             Term remaining = await app.ActiveTerminalAsync();
             await AppDriver.WaitAsync(() => app.FocusedHwnd() == remaining.Hwnd, Short, "Yes returns the keyboard to the remaining tab");
         }

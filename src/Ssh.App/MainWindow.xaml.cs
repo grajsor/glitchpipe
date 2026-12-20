@@ -2874,6 +2874,7 @@ public partial class MainWindow : Window, ITabDragSink
                 OnYes = () => _ = AppWindows.Holding(view)?.CloseTabAsync(view, view is FileView { HasUnsentEdits: true }),
                 Tab = view,
                 Source = QuestionSource.User,
+                ActionIsDefault = view is SessionView,
                 // An edit whose save already failed may never upload (a file
                 // the user may not write, a server that is gone): the tab
                 // must still be closable (F6-1).
@@ -4020,8 +4021,8 @@ public partial class MainWindow : Window, ITabDragSink
         AutomationProperties.SetHelpText(ConfirmText, current.Text);
         ConfirmYesButton.Content = current.Action;
         ConfirmCancelButton.Visibility = current.ShowCancel ? Visibility.Visible : Visibility.Collapsed;
-        ConfirmYesButton.IsDefault = !current.ShowCancel;
-        ConfirmCancelButton.IsDefault = current.ShowCancel;
+        ConfirmYesButton.IsDefault = !current.ShowCancel || current.ActionIsDefault;
+        ConfirmCancelButton.IsDefault = current.ShowCancel && !current.ActionIsDefault;
         MoreRow.Children.Clear();
         QuestionRow.Children.Clear();
         QuestionRow.Children.Add(ConfirmText);
@@ -4288,7 +4289,7 @@ public partial class MainWindow : Window, ITabDragSink
             setFocus = previous != IntPtr.Zero || error == 0 ? "setfocus=ok" : $"setfocus=failed err={error}";
         }
 
-        if (!question.ShowCancel)
+        if (!question.ShowCancel || question.ActionIsDefault)
         {
             _ = ConfirmYesButton.Focus();
         }

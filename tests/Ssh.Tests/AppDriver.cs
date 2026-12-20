@@ -4089,8 +4089,8 @@ internal sealed class AppDriver : IAsyncDisposable
 
     /// <summary>
     /// Waits for a question in the header bar (the app's own prompt, not a
-    /// system dialog) and returns its text. Cancel must be the default;
-    /// when Cancel does not get the keyboard, the failure says where the
+    /// system dialog) and returns its text. Cancel must be the default, and
+    /// Close for a tab's `close {title}?` (PLAN.md 7); when it does not get the keyboard, the failure says where the
     /// keyboard is, and <paramref name="step"/> which wait it was.
     /// </summary>
     public async Task<string> WaitConfirmAsync(string? step = null)
@@ -4098,7 +4098,9 @@ internal sealed class AppDriver : IAsyncDisposable
         await WaitAsync(() => IsShown("ConfirmCancelButton"), TimeSpan.FromSeconds(10), "the question in the header");
         try
         {
-            await WaitAsync(() => Get("ConfirmCancelButton").Current.HasKeyboardFocus, TimeSpan.FromSeconds(5), "Cancel as the default");
+            string text = Text("ConfirmText");
+            string button = text.StartsWith("close ", StringComparison.Ordinal) ? "ConfirmYesButton" : "ConfirmCancelButton";
+            await WaitAsync(() => Get(button).Current.HasKeyboardFocus, TimeSpan.FromSeconds(5), $"{button} as the default for '{text}'");
         }
         catch (TimeoutException ex)
         {
