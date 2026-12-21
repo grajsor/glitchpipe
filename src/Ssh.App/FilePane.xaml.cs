@@ -417,7 +417,7 @@ public partial class FilePane : UserControl
                     : new FileRow(entry, up: false, local: Side is LocalFiles, now));
             }
 
-            _rows = rows;
+            _rows = new FileRowList(rows);
             List.ItemsSource = _rows;
             FileRow? after = null;
             if (_selectAfter is { } afterName)
