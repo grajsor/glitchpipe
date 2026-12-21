@@ -562,12 +562,12 @@ The current set: `01-new-form`, `02-new-advanced-a/b`, `03-ssh-edit-a/b`,
 `tests/Ssh.Tests/LayoutTests.cs` checks, through UI Automation bounding
 rectangles, what a user could lose: a button out of reach, a dialog that is
 not one, a list that will not scroll. What each checks is in ACCEPTANCE.md:
-`The_form_fits_the_smallest_window` (900 × 520),
+`The_form_and_its_forwards_fit_and_edit` (900 × 520),
 `The_form_is_a_dialog_over_the_window`,
-`A_new_tab_opens_the_drawer_as_a_launcher`, `The_form_lists_its_forwards`,
-`Agent_options_hide_with_the_switch_and_grey_under_forward_agent`,
-`Edit_forwards_opens_the_editor_in_the_dialog`,
-`The_forwards_editor_keeps_its_buttons_at_the_smallest_window`,
+`A_new_tab_opens_the_drawer_as_a_launcher`, `The_form_and_its_forwards_fit_and_edit`,
+`The_form_and_its_forwards_fit_and_edit`,
+`The_form_and_its_forwards_fit_and_edit`,
+`The_form_and_its_forwards_fit_and_edit`,
 `Settings_is_a_dialog_over_the_window`,
 `An_ended_tab_greys_its_menu_and_the_grip_resizes`,
 `Many_tabs_scroll_with_fixed_arrows` (16 tabs). The grid itself (value edges,

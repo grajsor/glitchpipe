@@ -1945,109 +1945,7 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual("40,40,1000,600", string.Create(CultureInfo.InvariantCulture, $"{main.Left:0},{main.Top:0},{main.Width:0},{main.Height:0}"), "the app's own place is not own's");
     }
 
-    [TestMethod]
-    public async Task Settings_is_one_dialog_for_every_window()
-    {
-        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), TwoSessions("a", "b"));
-        await using AppDriver app = await StartAsync();
-        await app.OpenSavedAsync("a");  // wait connected and app.PillNames()[0] == "a tab"
-        await AppDriver.WaitAsync(() => app.PillNames().FirstOrDefault() == "a tab" && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "a connects");
-        IntPtr[] before = app.AppWindowHandles();
-        await app.ChordAsync(0x4E, ctrl: true, shift: true);
-        AppDriver second = await app.WaitNewAppWindowAsync(before, "a second window");
-        await second.OpenSavedAsync("b");  // wait connected and second.PillNames()[0] == "b tab"
-        await AppDriver.WaitAsync(() => second.PillNames().FirstOrDefault() == "b tab" && second.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "b connects in the second window");
-        await app.OpenSettingsAsync();
-        _ = await TabMenuAsync(second);
-        AppDriver.Click(await second.WaitMenuItemAsync("Settings", Short));
-        await AppDriver.WaitAsync(
-            () => app.TopLevelWithId("SettingsDialog") is [var only] && AppDriver.OwnerOf(new IntPtr(only.Current.NativeWindowHandle)) == second.MainWindowHandle,
-            Short, "Settings from the second window brings the one dialog to it");
-        Assert.IsTrue(app.Window.Current.IsEnabled, "the first window takes input again");
-        Assert.IsFalse(second.Window.Current.IsEnabled, "the second window is under the dialog");
-        second.SelectCombo("TabTitleCombo", "user@name");
-        second.Invoke("ApplySettingsButton");
-        await AppDriver.WaitAsync(() => second.Text("SettingsMessage") == "saved", Short, "settings saved");
-        await second.EscapeAsync();
-        await AppDriver.WaitAsync(() => !second.IsShown("SettingsCard"), Short, "Escape closes the moved dialog");
-        await AppDriver.WaitAsync(() => app.PillNames()[0] == "sshtest@a tab", Short, "a Save reaches the first window's tabs");
-        await AppDriver.WaitAsync(() => second.PillNames()[0] == "sshtest@b tab", Short, "and the second window's");
 
-        // Shown in one window, opened at a page from the other: the moved dialog shows that page.
-        await app.OpenSettingsAsync();
-        Assert.IsFalse(((SelectionItemPattern)app.Get("SettingsPageCommands").GetCurrentPattern(SelectionItemPattern.Pattern)).Current.IsSelected, "precondition: Settings opens on another page");
-        _ = await TabMenuAsync(second);
-        ((ExpandCollapsePattern)(await second.WaitMenuItemAsync("Send Command", Short)).GetCurrentPattern(ExpandCollapsePattern.Pattern)).Expand();
-        AppDriver.Click(await second.WaitMenuItemAsync("Edit Commands…", Short));
-        await AppDriver.WaitAsync(
-            () => app.TopLevelWithId("SettingsDialog") is [var moved] && AppDriver.OwnerOf(new IntPtr(moved.Current.NativeWindowHandle)) == second.MainWindowHandle &&
-                ((SelectionItemPattern)second.Get("SettingsPageCommands").GetCurrentPattern(SelectionItemPattern.Pattern)).Current.IsSelected,
-            Short, "Edit Commands from the second window brings the dialog there on the Commands page");
-    }
-
-    [TestMethod]
-    public async Task A_second_start_goes_to_the_window_used_last()
-    {
-        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
-        {
-            version = 4,
-            folders = Array.Empty<string>(),
-            sessions = new object[]
-            {
-                new { name = "a", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
-                new { name = "b", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
-                new { name = "c", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
-            },
-        }));
-        await using AppDriver app = await StartAsync();
-        await app.OpenSavedAsync("a");  // wait connected
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "a connects");
-        IntPtr[] before = app.AppWindowHandles();
-        await app.ChordAsync(0x4E, ctrl: true, shift: true);
-        AppDriver second = await app.WaitNewAppWindowAsync(before, "a second window");
-        await second.OpenSavedAsync("b");  // wait connected
-        await AppDriver.WaitAsync(() => second.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "b connects in the second window");
-        second.BringToFront();
-        await AppDriver.WaitAsync(() => AppDriver.ForegroundWindow() == second.MainWindowHandle, Short, "the second window is in front");
-        Assert.AreEqual(0, await app.StartSecondCopyAsync("c"), "the second copy hands over and exits");
-        await AppDriver.WaitAsync(() => string.Join('|', second.PillNames()) == "b tab|c tab", Short, "the handed-over session opens in the window used last");
-        Assert.AreEqual("a tab", string.Join('|', app.PillNames()), "not in the first window");
-        Assert.AreEqual(2, app.AppWindowHandles().Length, "a handoff opens no window");
-        app.BringToFront();
-        await AppDriver.WaitAsync(() => AppDriver.ForegroundWindow() == app.MainWindowHandle, Short, "the first window is in front");
-        await AppDriver.WaitAsync(() => second.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "c connects in the window behind");
-        await AppDriver.PauseAsync(500); // negative window: a focus taken by c's connect would show within it
-        IntPtr front = AppDriver.ForegroundWindow();
-        if (front != app.MainWindowHandle)
-        {
-            string what;
-            try
-            {
-                AutomationElement.AutomationElementInformation info = AutomationElement.FromHandle(front).Current;
-                what = $"class '{info.ClassName}' name '{info.Name}' pid {info.ProcessId} (the app's is {app.ProcessId})";
-            }
-            catch (Exception ex) when (ex is ElementNotAvailableException or ArgumentException or InvalidOperationException)
-            {
-                what = ex.GetType().Name;
-            }
-
-            Assert.Fail($"a tab connecting in the window behind leaves the front alone: front 0x{front:X} is {what}; first 0x{app.MainWindowHandle:X}, second 0x{second.MainWindowHandle:X}");
-        }
-        Assert.AreEqual(0, await app.StartSecondCopyAsync("--new"), "the second copy exits");
-        try
-        {
-            await AppDriver.WaitAsync(
-                () => app.TopLevelWithId("ConnectDialog") is [var form] && AppDriver.OwnerOf(new IntPtr(form.Current.NativeWindowHandle)) == app.MainWindowHandle,
-                Short, "--new opens its dialog over the window used last, now the first");
-        }
-        catch (TimeoutException ex)
-        {
-            string forms = string.Join(", ", app.TopLevelWithId("ConnectDialog").Select(form => $"0x{AppDriver.OwnerOf(new IntPtr(form.Current.NativeWindowHandle)):X}"));
-            throw new TimeoutException($"{ex.Message}; dialog owners [{forms}], first 0x{app.MainWindowHandle:X}, second 0x{second.MainWindowHandle:X}, foreground 0x{AppDriver.ForegroundWindow():X}, pills '{string.Join('|', app.PillNames())}' / '{string.Join('|', second.PillNames())}'", ex);
-        }
-    }
 
     [TestMethod]
     [Timeout(300_000, CooperativeCancellation = false)] // bounds a frozen app, not the test's own waits
@@ -4409,7 +4307,7 @@ public sealed partial class AcceptanceTests
         // hold the keyboard, so the row menu's Menu key missed it (gate runs 375
         // and 407, focus runs 500 and 502); a real mouse double click does not
         // depend on the keyboard (a posted one did nothing on the drawer's own
-        // window). Open in New Tab is Drawer_row_menu_acts's.
+        // window). Open in New Tab is Drawer_row_menu_keyboard_names_and_filter's.
         await app.ShowDrawerAsync();
         AutomationElement sshRow = app.DrawerSessionRow("ssh") ?? throw new InvalidOperationException("the ssh row is not in the drawer");
         System.Windows.Rect rowRect = sshRow.Current.BoundingRectangle;
@@ -4991,8 +4889,9 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
-    public async Task Settings_card_keeps_its_actions_in_view()
+    public async Task Settings_keeps_its_actions_and_is_one_dialog()
     {
+        // Part 1: Settings_card_keeps_its_actions_in_view
         await using AppDriver app = await StartAsync();
         app.Resize(900, 520);
         await AppDriver.PauseAsync(ResizeDebounceMs + 100);
@@ -5061,6 +4960,50 @@ public sealed partial class AcceptanceTests
             () => app.IsShown("SettingsCommands") && !pattern.Current.VerticallyScrollable,
             Short,
             "the Commands page, which does not scroll at 900 × 520");
+
+        // Part 2: Settings_is_one_dialog_for_every_window
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(() => !app.IsShown("SettingsCard"), Short, "the settings card closed");
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), TwoSessions("a", "b"));
+        File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
+        TryDelete(Path.Combine(_directory, "keys"));
+        AppDriver.DeleteCredentials(app.CredentialPrefix);
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), TwoSessions("a", "b"));
+        await app.OpenSavedAsync("a");  // wait connected and app.PillNames()[0] == "a tab"
+        await AppDriver.WaitAsync(() => app.PillNames().FirstOrDefault() == "a tab" && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "a connects");
+        IntPtr[] before = app.AppWindowHandles();
+        await app.ChordAsync(0x4E, ctrl: true, shift: true);
+        AppDriver second = await app.WaitNewAppWindowAsync(before, "a second window");
+        await second.OpenSavedAsync("b");  // wait connected and second.PillNames()[0] == "b tab"
+        await AppDriver.WaitAsync(() => second.PillNames().FirstOrDefault() == "b tab" && second.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "b connects in the second window");
+        await app.OpenSettingsAsync();
+        _ = await TabMenuAsync(second);
+        AppDriver.Click(await second.WaitMenuItemAsync("Settings", Short));
+        await AppDriver.WaitAsync(
+            () => app.TopLevelWithId("SettingsDialog") is [var only] && AppDriver.OwnerOf(new IntPtr(only.Current.NativeWindowHandle)) == second.MainWindowHandle,
+            Short, "Settings from the second window brings the one dialog to it");
+        Assert.IsTrue(app.Window.Current.IsEnabled, "the first window takes input again");
+        Assert.IsFalse(second.Window.Current.IsEnabled, "the second window is under the dialog");
+        second.SelectCombo("TabTitleCombo", "user@name");
+        second.Invoke("ApplySettingsButton");
+        await AppDriver.WaitAsync(() => second.Text("SettingsMessage") == "saved", Short, "settings saved");
+        await second.EscapeAsync();
+        await AppDriver.WaitAsync(() => !second.IsShown("SettingsCard"), Short, "Escape closes the moved dialog");
+        await AppDriver.WaitAsync(() => app.PillNames()[0] == "sshtest@a tab", Short, "a Save reaches the first window's tabs");
+        await AppDriver.WaitAsync(() => second.PillNames()[0] == "sshtest@b tab", Short, "and the second window's");
+
+        // Shown in one window, opened at a page from the other: the moved dialog shows that page.
+        await app.OpenSettingsAsync();
+        Assert.IsFalse(((SelectionItemPattern)app.Get("SettingsPageCommands").GetCurrentPattern(SelectionItemPattern.Pattern)).Current.IsSelected, "precondition: Settings opens on another page");
+        _ = await TabMenuAsync(second);
+        ((ExpandCollapsePattern)(await second.WaitMenuItemAsync("Send Command", Short)).GetCurrentPattern(ExpandCollapsePattern.Pattern)).Expand();
+        AppDriver.Click(await second.WaitMenuItemAsync("Edit Commands…", Short));
+        await AppDriver.WaitAsync(
+            () => app.TopLevelWithId("SettingsDialog") is [var moved] && AppDriver.OwnerOf(new IntPtr(moved.Current.NativeWindowHandle)) == second.MainWindowHandle &&
+                ((SelectionItemPattern)second.Get("SettingsPageCommands").GetCurrentPattern(SelectionItemPattern.Pattern)).Current.IsSelected,
+            Short, "Edit Commands from the second window brings the dialog there on the Commands page");
     }
 
     [TestCategory("Release")]
@@ -7899,8 +7842,9 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
-    public async Task A_second_start_with_new_opens_the_connection_dialog()
+    public async Task A_second_start_goes_to_the_last_window_or_the_form()
     {
+        // Part 1: A_second_start_with_new_opens_the_connection_dialog
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
         {
@@ -7933,6 +7877,86 @@ public sealed partial class AcceptanceTests
             Short,
             "the connection dialog");
         Assert.AreEqual(1, MainWindowCount(app), "no second window");
+
+        // Part 2: A_second_start_goes_to_the_window_used_last
+        app.Invoke("CancelDialogButton");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the dialog closed");
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(() => !app.IsShown("SessionDrawer"), Short, "the drawer closed");
+        { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
+        await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 4,
+            folders = Array.Empty<string>(),
+            sessions = new object[]
+            {
+                new { name = "a", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+                new { name = "b", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+                new { name = "c", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+            },
+        }));
+        File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
+        TryDelete(Path.Combine(_directory, "keys"));
+        AppDriver.DeleteCredentials(app.CredentialPrefix);
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 4,
+            folders = Array.Empty<string>(),
+            sessions = new object[]
+            {
+                new { name = "a", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+                new { name = "b", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+                new { name = "c", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+            },
+        }));
+        await app.OpenSavedAsync("a");  // wait connected
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "a connects");
+        IntPtr[] before = app.AppWindowHandles();
+        await app.ChordAsync(0x4E, ctrl: true, shift: true);
+        AppDriver second = await app.WaitNewAppWindowAsync(before, "a second window");
+        await second.OpenSavedAsync("b");  // wait connected
+        await AppDriver.WaitAsync(() => second.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "b connects in the second window");
+        second.BringToFront();
+        await AppDriver.WaitAsync(() => AppDriver.ForegroundWindow() == second.MainWindowHandle, Short, "the second window is in front");
+        Assert.AreEqual(0, await app.StartSecondCopyAsync("c"), "the second copy hands over and exits");
+        await AppDriver.WaitAsync(() => string.Join('|', second.PillNames()) == "b tab|c tab", Short, "the handed-over session opens in the window used last");
+        Assert.AreEqual("a tab", string.Join('|', app.PillNames()), "not in the first window");
+        Assert.AreEqual(2, app.AppWindowHandles().Length, "a handoff opens no window");
+        app.BringToFront();
+        await AppDriver.WaitAsync(() => AppDriver.ForegroundWindow() == app.MainWindowHandle, Short, "the first window is in front");
+        await AppDriver.WaitAsync(() => second.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "c connects in the window behind");
+        await AppDriver.PauseAsync(500); // negative window: a focus taken by c's connect would show within it
+        IntPtr front = AppDriver.ForegroundWindow();
+        if (front != app.MainWindowHandle)
+        {
+            string what;
+            try
+            {
+                AutomationElement.AutomationElementInformation info = AutomationElement.FromHandle(front).Current;
+                what = $"class '{info.ClassName}' name '{info.Name}' pid {info.ProcessId} (the app's is {app.ProcessId})";
+            }
+            catch (Exception ex) when (ex is ElementNotAvailableException or ArgumentException or InvalidOperationException)
+            {
+                what = ex.GetType().Name;
+            }
+
+            Assert.Fail($"a tab connecting in the window behind leaves the front alone: front 0x{front:X} is {what}; first 0x{app.MainWindowHandle:X}, second 0x{second.MainWindowHandle:X}");
+        }
+        Assert.AreEqual(0, await app.StartSecondCopyAsync("--new"), "the second copy exits");
+        try
+        {
+            await AppDriver.WaitAsync(
+                () => app.TopLevelWithId("ConnectDialog") is [var form] && AppDriver.OwnerOf(new IntPtr(form.Current.NativeWindowHandle)) == app.MainWindowHandle,
+                Short, "--new opens its dialog over the window used last, now the first");
+        }
+        catch (TimeoutException ex)
+        {
+            string forms = string.Join(", ", app.TopLevelWithId("ConnectDialog").Select(form => $"0x{AppDriver.OwnerOf(new IntPtr(form.Current.NativeWindowHandle)):X}"));
+            throw new TimeoutException($"{ex.Message}; dialog owners [{forms}], first 0x{app.MainWindowHandle:X}, second 0x{second.MainWindowHandle:X}, foreground 0x{AppDriver.ForegroundWindow():X}, pills '{string.Join('|', app.PillNames())}' / '{string.Join('|', second.PillNames())}'", ex);
+        }
     }
 
     /// <summary>The app's top-level windows that hold a tab strip: one, unless a second window slipped in.</summary>
@@ -8411,8 +8435,9 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
-    public async Task Drawer_row_menu_acts()
+    public async Task Drawer_row_menu_keyboard_names_and_filter()
     {
+        // Part 1: Drawer_row_menu_acts
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("a", "sshtest", "key", Out("client_ed25519")));
         await using AppDriver app = await StartAsync();
@@ -8491,6 +8516,173 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.DrawerSessionRow("s0") is not null, Short, "the two thousand rows");
         await app.DrawerMenuAsync("s0", "Duplicate");
         await AppDriver.WaitAsync(() => app.Text("DrawerMessage") == "2,000 saved sessions is the limit", Short, "the limit");
+
+        // Part 2: Drawer_keyboard_and_names
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(() => !app.IsShown("SessionDrawer"), Short, "the drawer closed");
+        { string closing = app.PillTitle(1); await app.ClosePillAsync(1); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
+        { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
+        await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), """
+            { "version": 2, "sessions": [
+              { "name": "n1", "folder": "home", "host": "n1", "port": 22, "user": "bmr",
+                "auth": "password", "keyPath": "", "terminal": "xterm-256color" },
+              { "name": "n2", "folder": "home", "host": "n2", "port": 22, "user": "bmr",
+                "auth": "password", "keyPath": "", "terminal": "xterm-256color" } ] }
+            """);
+        File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
+        TryDelete(Path.Combine(_directory, "keys"));
+        AppDriver.DeleteCredentials(app.CredentialPrefix);
+        const string sessions = """
+            { "version": 2, "sessions": [
+              { "name": "n1", "folder": "home", "host": "n1", "port": 22, "user": "bmr",
+                "auth": "password", "keyPath": "", "terminal": "xterm-256color" },
+              { "name": "n2", "folder": "home", "host": "n2", "port": 22, "user": "bmr",
+                "auth": "password", "keyPath": "", "terminal": "xterm-256color" } ] }
+            """;
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), sessions);
+
+        // The drawer fits at 900 × 520, its actions on screen. A resize closes
+        // the drawer, so it is opened after it.
+        app.Resize(900, 520);
+        await AppDriver.PauseAsync(ResizeDebounceMs + 100);
+        await app.ShowDrawerAsync();
+        await AppDriver.WaitAsync(() => app.DrawerSessionRow("n1") is not null, Short, "the drawer's rows");
+        Assert.IsFalse(app.Get("DrawerNewSession").Current.IsOffscreen, "the actions at 900 × 520");
+        Assert.IsFalse(app.Get("DrawerMore").Current.IsOffscreen);
+        AssertAllControlsNamed(app.Get("SessionDrawer"));
+
+        // The card and both sheets name every control too.
+        await app.OpenImportAsync();
+        AssertAllControlsNamed(app.Get("ImportSheet"));
+        app.Invoke("ImportCancelButton");
+        await AppDriver.WaitAsync(() => !app.IsShown("ImportSheet"), Short, "the import sheet to close");
+        await app.OpenExportAsync();
+        AssertAllControlsNamed(app.Get("ExportSheet"));
+        app.Invoke("ExportCancelButton");
+        await AppDriver.WaitAsync(() => !app.IsShown("ExportSheet"), Short, "the export sheet to close");
+        await app.OpenSettingsAsync();
+        AssertAllControlsNamed(app.Get("SettingsCard"));
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(() => !app.IsShown("SettingsCard"), Short, "the card to close");
+
+        // Down from the filter moves the keyboard into the tree.
+        await app.ShowDrawerAsync();
+        await app.WaitFocusAsync("DrawerFilter", "the filter");
+        app.BringToFront();
+        await app.KeyAsync(0x28); // VK_DOWN
+        await AppDriver.WaitAsync(() => app.DrawerSessionRow("n1")?.Current.HasKeyboardFocus == true, Short, "Down into the tree");
+
+        // F2 renames the folder in place; Escape cancels.
+        AutomationElement folder = app.DrawerFolderRow("home")!;
+        ((SelectionItemPattern)folder.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
+        folder.SetFocus();
+        await app.KeyAsync(0x71); // VK_F2
+        await AppDriver.WaitAsync(
+            () => app.DrawerFolderRenameField("home") is { } field && !field.Current.IsOffscreen,
+            Short,
+            "F2 to rename");
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(
+            () => app.DrawerFolderRenameField("home") is not { } field || field.Current.IsOffscreen,
+            Short,
+            "Escape to cancel the rename");
+
+        // Left/Right collapse and expand the selected folder; Enter toggles it.
+        folder.SetFocus();
+        await app.KeyAsync(0x25); // VK_LEFT
+        await AppDriver.WaitAsync(() => app.DrawerSessionRow("n1") is null, Short, "Left collapse");
+        await app.KeyAsync(0x27); // VK_RIGHT
+        await AppDriver.WaitAsync(() => app.DrawerSessionRow("n1") is not null, Short, "Right expand");
+        await app.KeyAsync(0x0D); // VK_RETURN
+        await AppDriver.WaitAsync(() => app.DrawerSessionRow("n1") is null, Short, "Enter collapse");
+        await app.KeyAsync(0x27); // VK_RIGHT
+        await AppDriver.WaitAsync(() => app.DrawerSessionRow("n1") is not null, Short, "expanded again");
+
+        // Delete asks in the message line with Cancel the default; Escape keeps it.
+        AutomationElement row = app.DrawerSessionRow("n2")
+            ?? throw new InvalidOperationException("n2 is not in the drawer");
+        ((SelectionItemPattern)row.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
+        row.SetFocus();
+        await app.KeyAsync(0x2E); // VK_DELETE
+        await AppDriver.WaitAsync(() => app.IsShown("DrawerQuestionCancel"), Short, "the delete question");
+        Assert.AreEqual("delete n2?", app.Text("DrawerMessage"));
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(() => !app.IsShown("DrawerQuestionCancel"), Short, "Escape keeps it");
+        Assert.IsTrue(app.IsShown("SessionDrawer"), "and keeps the drawer");
+        Assert.IsNotNull(app.DrawerSessionRow("n2"), "and the session");
+
+        // Part 3: Drawer_filter_narrows_the_tree
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(() => !app.IsShown("SessionDrawer"), Short, "the drawer closed");
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
+        File.Delete(Path.Combine(_directory, "sessions.json"));
+        File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
+        TryDelete(Path.Combine(_directory, "keys"));
+        AppDriver.DeleteCredentials(app.CredentialPrefix);
+        string[] folders = ["home", "work", "misc"];
+        string many3 = JsonSerializer.Serialize(new
+        {
+            version = 3,
+            folders,
+            sessions = new object[]
+            {
+                new { name = "pi", folder = "home", host = "pi.lan", port = 22, user = "bmr", auth = "key", keyPath = "", terminal = "xterm-256color" },
+                new { name = "p2", folder = "home", host = "p2.lan", port = 22, user = "bmr", auth = "key", keyPath = "", terminal = "xterm-256color" },
+                new { name = "nas", folder = "home", host = "nas.lan", port = 22, user = "bmr", auth = "key", keyPath = "", terminal = "xterm-256color" },
+                new { name = "work1", folder = "work", host = "w1.lan", port = 22, user = "ann", auth = "key", keyPath = "", terminal = "xterm-256color" },
+                new { name = "work2", folder = "work", host = "w2.lan", port = 22, user = "ann", auth = "key", keyPath = "", terminal = "xterm-256color" },
+                new { name = "none1", folder = "", host = "n1.lan", port = 22, user = "bmr", auth = "key", keyPath = "", terminal = "xterm-256color" },
+                new { name = "misc1", folder = "misc", host = "m1.lan", port = 22, user = "bmr", auth = "key", keyPath = "", terminal = "xterm-256color" },
+            },
+        });
+        File.WriteAllText(app.SessionsPath, many3);
+        await app.ShowDrawerAsync();
+        await AppDriver.WaitAsync(() => app.DrawerSessionRow("pi") is not null, Short, "the rows");
+
+        // Words over name, folder, host and user.
+        app.SetValue("DrawerFilter", "pi");
+        await AppDriver.WaitAsync(
+            () => app.DrawerSessionRow("work1") is null && app.DrawerSessionRow("pi") is not null,
+            Short,
+            "the filter to narrow to pi");
+        Assert.IsNull(app.DrawerFolderRow("work"), "a folder without matches hides");
+        Assert.IsNull(app.DrawerFolderRow("misc"), "a folder without matches hides");
+
+        app.SetValue("DrawerFilter", "bmr home");
+        await AppDriver.WaitAsync(() => app.DrawerSessionRow("nas") is not null, Short, "both words");
+        Assert.IsNull(app.DrawerSessionRow("none1"), "the folder must match too");
+
+        // A collapsed folder with a match opens while filtering; clearing the
+        // filter brings the collapse state back.
+        app.SetValue("DrawerFilter", string.Empty);
+        await AppDriver.WaitAsync(() => app.DrawerSessionRow("pi") is not null, Short, "all rows again");
+        ToggleFolder(app, "home");
+        await AppDriver.WaitAsync(() => app.DrawerSessionRow("pi") is null, Short, "home collapsed");
+        app.SetValue("DrawerFilter", "nas");
+        await AppDriver.WaitAsync(() => app.DrawerSessionRow("nas") is not null, Short, "the match opens the folder");
+        app.SetValue("DrawerFilter", string.Empty);
+        await AppDriver.WaitAsync(() => app.DrawerSessionRow("pi") is null, Short, "collapsed again when cleared");
+
+        app.SetValue("DrawerFilter", "zzz");
+        await AppDriver.WaitAsync(() => app.IsShown("DrawerEmpty"), Short, "the no-match state");
+        StringAssert.Contains(app.Text("DrawerEmpty"), "no session matches");
+        Assert.AreEqual(0, app.DrawerRows().Length);
+
+        // A refused target says why in the drawer's own words, and Enter opens nothing.
+        int pills = app.PillCount();
+        app.SetValue("DrawerFilter", "u:pw@h.example");
+        await AppDriver.WaitAsync(() => app.Text("DrawerMessage") == "a password cannot be typed here · type it in the tab", Short, "the drawer's own words");
+        app.Get("DrawerFilter").SetFocus();
+        await app.KeyAsync(0x0D);
+        Assert.IsTrue(await app.PostedMessagesTakenAsync(Short), "the app took the Enter");
+        await AppDriver.PauseAsync(1000); // a negative window, anchored on the Enter having been taken: nothing may open
+        Assert.AreEqual(pills, app.PillCount(), "a refused target opens no tab");
+        Assert.IsTrue(app.IsShown("SessionDrawer"), "the drawer stays");
+        app.SetValue("DrawerFilter", "u@[::1]:2222");
+        await AppDriver.WaitAsync(() => app.Text("DrawerEmpty") == "no session matches · Enter connects to u@[::1]:2222", Short, "an IPv6 host in brackets");
+        app.SetValue("DrawerFilter", string.Empty);
     }
 
     [TestMethod]
@@ -14004,73 +14196,6 @@ public sealed partial class AcceptanceTests
     }
 
 
-    [TestMethod]
-    public async Task Drawer_filter_narrows_the_tree()
-    {
-        string[] folders = ["home", "work", "misc"];
-        string many = JsonSerializer.Serialize(new
-        {
-            version = 3,
-            folders,
-            sessions = new object[]
-            {
-                new { name = "pi", folder = "home", host = "pi.lan", port = 22, user = "bmr", auth = "key", keyPath = "", terminal = "xterm-256color" },
-                new { name = "p2", folder = "home", host = "p2.lan", port = 22, user = "bmr", auth = "key", keyPath = "", terminal = "xterm-256color" },
-                new { name = "nas", folder = "home", host = "nas.lan", port = 22, user = "bmr", auth = "key", keyPath = "", terminal = "xterm-256color" },
-                new { name = "work1", folder = "work", host = "w1.lan", port = 22, user = "ann", auth = "key", keyPath = "", terminal = "xterm-256color" },
-                new { name = "work2", folder = "work", host = "w2.lan", port = 22, user = "ann", auth = "key", keyPath = "", terminal = "xterm-256color" },
-                new { name = "none1", folder = "", host = "n1.lan", port = 22, user = "bmr", auth = "key", keyPath = "", terminal = "xterm-256color" },
-                new { name = "misc1", folder = "misc", host = "m1.lan", port = 22, user = "bmr", auth = "key", keyPath = "", terminal = "xterm-256color" },
-            },
-        });
-        await using AppDriver app = await StartAsync();
-        File.WriteAllText(app.SessionsPath, many);
-        await app.ShowDrawerAsync();
-        await AppDriver.WaitAsync(() => app.DrawerSessionRow("pi") is not null, Short, "the rows");
-
-        // Words over name, folder, host and user.
-        app.SetValue("DrawerFilter", "pi");
-        await AppDriver.WaitAsync(
-            () => app.DrawerSessionRow("work1") is null && app.DrawerSessionRow("pi") is not null,
-            Short,
-            "the filter to narrow to pi");
-        Assert.IsNull(app.DrawerFolderRow("work"), "a folder without matches hides");
-        Assert.IsNull(app.DrawerFolderRow("misc"), "a folder without matches hides");
-
-        app.SetValue("DrawerFilter", "bmr home");
-        await AppDriver.WaitAsync(() => app.DrawerSessionRow("nas") is not null, Short, "both words");
-        Assert.IsNull(app.DrawerSessionRow("none1"), "the folder must match too");
-
-        // A collapsed folder with a match opens while filtering; clearing the
-        // filter brings the collapse state back.
-        app.SetValue("DrawerFilter", string.Empty);
-        await AppDriver.WaitAsync(() => app.DrawerSessionRow("pi") is not null, Short, "all rows again");
-        ToggleFolder(app, "home");
-        await AppDriver.WaitAsync(() => app.DrawerSessionRow("pi") is null, Short, "home collapsed");
-        app.SetValue("DrawerFilter", "nas");
-        await AppDriver.WaitAsync(() => app.DrawerSessionRow("nas") is not null, Short, "the match opens the folder");
-        app.SetValue("DrawerFilter", string.Empty);
-        await AppDriver.WaitAsync(() => app.DrawerSessionRow("pi") is null, Short, "collapsed again when cleared");
-
-        app.SetValue("DrawerFilter", "zzz");
-        await AppDriver.WaitAsync(() => app.IsShown("DrawerEmpty"), Short, "the no-match state");
-        StringAssert.Contains(app.Text("DrawerEmpty"), "no session matches");
-        Assert.AreEqual(0, app.DrawerRows().Length);
-
-        // A refused target says why in the drawer's own words, and Enter opens nothing.
-        int pills = app.PillCount();
-        app.SetValue("DrawerFilter", "u:pw@h.example");
-        await AppDriver.WaitAsync(() => app.Text("DrawerMessage") == "a password cannot be typed here · type it in the tab", Short, "the drawer's own words");
-        app.Get("DrawerFilter").SetFocus();
-        await app.KeyAsync(0x0D);
-        Assert.IsTrue(await app.PostedMessagesTakenAsync(Short), "the app took the Enter");
-        await AppDriver.PauseAsync(1000); // a negative window, anchored on the Enter having been taken: nothing may open
-        Assert.AreEqual(pills, app.PillCount(), "a refused target opens no tab");
-        Assert.IsTrue(app.IsShown("SessionDrawer"), "the drawer stays");
-        app.SetValue("DrawerFilter", "u@[::1]:2222");
-        await AppDriver.WaitAsync(() => app.Text("DrawerEmpty") == "no session matches · Enter connects to u@[::1]:2222", Short, "an IPv6 host in brackets");
-        app.SetValue("DrawerFilter", string.Empty);
-    }
 
     [TestMethod]
     public async Task Drawer_lists_version_1_and_2_files()
@@ -14146,89 +14271,6 @@ public sealed partial class AcceptanceTests
         }
     }
 
-    [TestMethod]
-    public async Task Drawer_keyboard_and_names()
-    {
-        const string sessions = """
-            { "version": 2, "sessions": [
-              { "name": "n1", "folder": "home", "host": "n1", "port": 22, "user": "bmr",
-                "auth": "password", "keyPath": "", "terminal": "xterm-256color" },
-              { "name": "n2", "folder": "home", "host": "n2", "port": 22, "user": "bmr",
-                "auth": "password", "keyPath": "", "terminal": "xterm-256color" } ] }
-            """;
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), sessions);
-        await using AppDriver app = await StartAsync();
-
-        // The drawer fits at 900 × 520, its actions on screen. A resize closes
-        // the drawer, so it is opened after it.
-        app.Resize(900, 520);
-        await AppDriver.PauseAsync(ResizeDebounceMs + 100);
-        await app.ShowDrawerAsync();
-        await AppDriver.WaitAsync(() => app.DrawerSessionRow("n1") is not null, Short, "the drawer's rows");
-        Assert.IsFalse(app.Get("DrawerNewSession").Current.IsOffscreen, "the actions at 900 × 520");
-        Assert.IsFalse(app.Get("DrawerMore").Current.IsOffscreen);
-        AssertAllControlsNamed(app.Get("SessionDrawer"));
-
-        // The card and both sheets name every control too.
-        await app.OpenImportAsync();
-        AssertAllControlsNamed(app.Get("ImportSheet"));
-        app.Invoke("ImportCancelButton");
-        await AppDriver.WaitAsync(() => !app.IsShown("ImportSheet"), Short, "the import sheet to close");
-        await app.OpenExportAsync();
-        AssertAllControlsNamed(app.Get("ExportSheet"));
-        app.Invoke("ExportCancelButton");
-        await AppDriver.WaitAsync(() => !app.IsShown("ExportSheet"), Short, "the export sheet to close");
-        await app.OpenSettingsAsync();
-        AssertAllControlsNamed(app.Get("SettingsCard"));
-        await app.EscapeAsync();
-        await AppDriver.WaitAsync(() => !app.IsShown("SettingsCard"), Short, "the card to close");
-
-        // Down from the filter moves the keyboard into the tree.
-        await app.ShowDrawerAsync();
-        await app.WaitFocusAsync("DrawerFilter", "the filter");
-        app.BringToFront();
-        await app.KeyAsync(0x28); // VK_DOWN
-        await AppDriver.WaitAsync(() => app.DrawerSessionRow("n1")?.Current.HasKeyboardFocus == true, Short, "Down into the tree");
-
-        // F2 renames the folder in place; Escape cancels.
-        AutomationElement folder = app.DrawerFolderRow("home")!;
-        ((SelectionItemPattern)folder.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
-        folder.SetFocus();
-        await app.KeyAsync(0x71); // VK_F2
-        await AppDriver.WaitAsync(
-            () => app.DrawerFolderRenameField("home") is { } field && !field.Current.IsOffscreen,
-            Short,
-            "F2 to rename");
-        await app.EscapeAsync();
-        await AppDriver.WaitAsync(
-            () => app.DrawerFolderRenameField("home") is not { } field || field.Current.IsOffscreen,
-            Short,
-            "Escape to cancel the rename");
-
-        // Left/Right collapse and expand the selected folder; Enter toggles it.
-        folder.SetFocus();
-        await app.KeyAsync(0x25); // VK_LEFT
-        await AppDriver.WaitAsync(() => app.DrawerSessionRow("n1") is null, Short, "Left collapse");
-        await app.KeyAsync(0x27); // VK_RIGHT
-        await AppDriver.WaitAsync(() => app.DrawerSessionRow("n1") is not null, Short, "Right expand");
-        await app.KeyAsync(0x0D); // VK_RETURN
-        await AppDriver.WaitAsync(() => app.DrawerSessionRow("n1") is null, Short, "Enter collapse");
-        await app.KeyAsync(0x27); // VK_RIGHT
-        await AppDriver.WaitAsync(() => app.DrawerSessionRow("n1") is not null, Short, "expanded again");
-
-        // Delete asks in the message line with Cancel the default; Escape keeps it.
-        AutomationElement row = app.DrawerSessionRow("n2")
-            ?? throw new InvalidOperationException("n2 is not in the drawer");
-        ((SelectionItemPattern)row.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
-        row.SetFocus();
-        await app.KeyAsync(0x2E); // VK_DELETE
-        await AppDriver.WaitAsync(() => app.IsShown("DrawerQuestionCancel"), Short, "the delete question");
-        Assert.AreEqual("delete n2?", app.Text("DrawerMessage"));
-        await app.EscapeAsync();
-        await AppDriver.WaitAsync(() => !app.IsShown("DrawerQuestionCancel"), Short, "Escape keeps it");
-        Assert.IsTrue(app.IsShown("SessionDrawer"), "and keeps the drawer");
-        Assert.IsNotNull(app.DrawerSessionRow("n2"), "and the session");
-    }
     [TestMethod]
     public async Task A_new_tab_opens_the_drawer_as_a_launcher()
     {

@@ -186,64 +186,6 @@ public sealed class LayoutTests
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool PostMessage(IntPtr hwnd, uint message, nint wParam, nint lParam);
 
-    [TestMethod]
-    public async Task The_form_lists_its_forwards()
-    {
-        await using AppDriver app = await StartAsync();
-        await EditWithAdvancedAsync(app, "WinCI-PF");
-
-        AutomationElement[] rows = [];
-        await AppDriver.WaitAsync(
-            () => (rows = app.FormForwardRows()).Length == 2,
-            Short,
-            "the form's two forwards");
-        Assert.AreEqual("L 4096:127.0.0.1:4096", rows[0].Current.Name, "the first row is named by its line");
-        Assert.AreEqual("R 0.0.0.0:9000:127.0.0.1:22", rows[1].Current.Name, "the second row is named by its line");
-        Assert.AreEqual(
-            "localhost:4096 here → 127.0.0.1:4096 on 192.0.2.12",
-            RowText(rows[0], 0),
-            "the first row's sentence");
-        Assert.AreEqual("L 4096:127.0.0.1:4096", RowText(rows[0], 1), "the first row's OpenSSH line");
-        Assert.AreEqual(
-            "port 9000 on 192.0.2.12, open to its network → 127.0.0.1:22 here",
-            RowText(rows[1], 0),
-            "the second row's sentence");
-        Assert.AreEqual(
-            "exposed beyond this machine: R 0.0.0.0:9000",
-            app.Text("ForwardsExposure"),
-            "the exposure warning");
-
-        // Edit opens the dialog filled in and adds no tab.
-        Assert.AreEqual("CI / WinCI-PF", app.Text("ConnectDialogTitle"), "the dialog's title");
-        Assert.AreEqual("test", app.Value("UserField"), "the session's user");
-        Assert.AreEqual(0, app.PillCount(), "Edit adds no tab");
-
-        await app.EscapeAsync();
-        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the dialog closed");
-
-        await EditWithAdvancedAsync(app, "pi5.local");
-        await AppDriver.WaitAsync(() => app.IsShown("FormForwardsNone"), Short, "the none line");
-        Assert.AreEqual("none", app.Text("FormForwardsNone"), "a session without forwards says none");
-        Assert.AreEqual(0, app.FormForwardRows().Length, "and lists no row");
-        Assert.IsFalse(app.IsShown("ForwardsExposure"), "and exposes nothing");
-
-        // Each forward is read back as a sentence, for a target typed with its user and port.
-        app.SetValue("TargetField", $"sshtest@{FixtureHost.Address}:2222");
-        await app.SetFormForwardsAsync("L 4096:127.0.0.1:4096", "R 0.0.0.0:4097:127.0.0.1:4097");
-        string[] readBack =
-        [
-            $"localhost:4096 here → 127.0.0.1:4096 on {FixtureHost.Address}",
-            $"port 4097 on {FixtureHost.Address}, open to its network → 127.0.0.1:4097 here",
-        ];
-        string[] sentences = [];
-        await AppDriver.WaitAsync(
-            () => app.FormForwardRows() is { Length: 2 } rows &&
-                (sentences = [.. rows.Select(row => RowText(row, 0))]).SequenceEqual(readBack),
-            Short,
-            "the sentences for both forwards");
-        Assert.AreEqual(readBack[0], sentences[0], "the first forward's sentence");
-        Assert.AreEqual(readBack[1], sentences[1], "the second forward's sentence");
-    }
 
     /// <summary>One of a row's two text lines, 0 the sentence and 1 the OpenSSH line.</summary>
     private static string RowText(AutomationElement row, int index) =>
@@ -252,80 +194,6 @@ public sealed class LayoutTests
             .ElementAt(index)
             .Current.Name;
 
-    [TestMethod]
-    public async Task Edit_forwards_opens_the_editor_in_the_dialog()
-    {
-        await using AppDriver app = await StartAsync();
-        await EditWithAdvancedAsync(app, "WinCI-PF");
-        app.Invoke("EditForwardsButton");
-
-        await AppDriver.WaitAsync(
-            () => app.Text("ConnectDialogTitle") == "forwards · CI / WinCI-PF",
-            Short,
-            "the editor's title");
-        Assert.AreEqual(1, app.ConnectDialogCount(), "the editor is the dialog, not a second window");
-        AutomationElement[] rows = [];
-        await AppDriver.WaitAsync(() => (rows = app.CardRows()).Length == 2, Short, "the card's two rows");
-        Assert.AreEqual("L 4096:127.0.0.1:4096", rows[0].Current.Name, "the first row's line");
-        Assert.AreEqual("R 0.0.0.0:9000:127.0.0.1:22", rows[1].Current.Name, "the second row's line");
-        Assert.IsFalse(app.IsShown("ForwardOpen"), "a saved list has no Open in browser");
-
-        // An invalid line is refused by the editor and adds no row.
-        app.SetValue("ForwardLineField", "L nonsense");
-        app.Invoke("ForwardAdd");
-        await AppDriver.WaitAsync(
-            () => app.Text("ForwardError") == "forward: L nonsense is not L/R [bind:]port:host:port or D [bind:]port",
-            Short,
-            "the parse error for an invalid line");
-        Assert.AreEqual(2, app.CardRows().Length, "no row for an invalid line");
-
-        app.SetValue("ForwardLineField", "L 5000:127.0.0.1:5000");
-        app.Invoke("ForwardAdd");
-        await AppDriver.WaitAsync(() => app.CardRows().Length == 3, Short, "three rows in the editor");
-        app.Invoke("ForwardClose");
-        await AppDriver.WaitAsync(() => !app.IsShown("ForwardAdd"), Short, "Cancel goes back to the form");
-        Assert.AreEqual(2, app.FormForwardRows().Length, "Cancel keeps the form's list");
-
-        app.Invoke("EditForwardsButton");
-        await AppDriver.WaitAsync(() => app.CardRows().Length == 2, Short, "the editor again");
-        app.SetValue("ForwardLineField", "L 5000:127.0.0.1:5000");
-        app.Invoke("ForwardAdd");
-        await AppDriver.WaitAsync(() => app.CardRows().Length == 3, Short, "three rows again");
-        app.Invoke("ForwardDone");
-        await AppDriver.WaitAsync(() => !app.IsShown("ForwardAdd"), Short, "Done goes back to the form");
-        string[] lines = [.. app.FormForwardRows().Select(row => row.Current.Name)];
-        string[] expected = ["L 4096:127.0.0.1:4096", "R 0.0.0.0:9000:127.0.0.1:22", "L 5000:127.0.0.1:5000"];
-        CollectionAssert.AreEqual(expected, lines, "Done copies the working list back");
-
-        app.Invoke("EditForwardsButton");
-        await AppDriver.WaitAsync(() => app.CardRows().Length == 3, Short, "the editor with three rows");
-        app.SetValue("ForwardLineField", "L 5000:127.0.0.1:6000");
-        app.Invoke("ForwardAdd");
-        await AppDriver.WaitAsync(
-            () => app.Text("ForwardError").StartsWith("already forwarded: ", StringComparison.Ordinal),
-            Short,
-            "the duplicate refusal");
-        StringAssert.Contains(app.Text("ForwardError"), "already forwarded: L 5000", "the live tab's copy");
-        await app.EscapeAsync();
-        await AppDriver.WaitAsync(() => !app.IsShown("ForwardAdd"), Short, "Escape goes back to the form");
-        Assert.AreNotEqual(0, app.ConnectDialogCount(), "Escape leaves the dialog open");
-        Assert.IsTrue(app.IsShown("EditForwardsButton"), "the form is back");
-        Assert.AreEqual(3, app.FormForwardRows().Length, "Escape keeps the list");
-
-        app.Invoke("SaveSessionButton");
-        string saved = string.Empty;
-        await AppDriver.WaitAsync(
-            () =>
-            {
-                saved = File.ReadAllText(Path.Combine(_directory, "sessions.json"));
-                return saved.Contains(
-                    "\"forwards\": \"L 4096:127.0.0.1:4096\\nR 0.0.0.0:9000:127.0.0.1:22\\nL 5000:127.0.0.1:5000\"",
-                    StringComparison.Ordinal);
-            },
-            Short,
-            "the three lines saved");
-        StringAssert.Contains(saved, "\"name\": \"WinCI-PF\"");
-    }
 
     /// <summary>
     /// A dialog's value edge: its 1 px border, its 16 px content margin and the
@@ -387,37 +255,6 @@ public sealed class LayoutTests
         }
     }
 
-    [TestMethod]
-    public async Task The_forwards_editor_keeps_its_buttons_at_the_smallest_window()
-    {
-        await using AppDriver app = await StartAsync();
-        await EditWithAdvancedAsync(app, "WinCI-PF");
-        app.ResizeWhileModal(900, 520);
-        await AppDriver.WaitAsync(
-            () => Math.Abs(app.Window.Current.BoundingRectangle.Width - (900 * Scale(app))) <= 2,
-            Short,
-            "the smallest window");
-        app.Invoke("EditForwardsButton");
-        await AppDriver.WaitAsync(() => app.IsShown("ForwardRows"), Short, "the editor");
-        foreach (int port in new[] { 5000, 5001, 5002, 5003 })
-        {
-            int before = app.CardRows().Length;
-            app.SetValue("ForwardLineField", $"L {port}:127.0.0.1:{port}");
-            app.Invoke("ForwardAdd");
-            await AppDriver.WaitAsync(() => app.CardRows().Length == before + 1, Short, $"the row for {port}");
-        }
-
-        Assert.AreEqual(6, app.CardRows().Length, "the card is taller than the dialog allows");
-
-        AutomationElement card = app.Get("ForwardsScroller");
-        var scroll = (ScrollPattern)card.GetCurrentPattern(ScrollPattern.Pattern);
-        Assert.IsTrue(scroll.Current.VerticallyScrollable, "the editor scrolls at the smallest window");
-        scroll.SetScrollPercent(ScrollPattern.NoScroll, 100);
-        await AppDriver.WaitAsync(() => app.Find("ForwardDone") is { } done && !done.Current.IsOffscreen, Short, "Done in view");
-        app.Invoke("ForwardDone");
-        await AppDriver.WaitAsync(() => !app.IsShown("ForwardRows"), Short, "Done goes back to the form");
-        Assert.AreEqual(6, app.FormForwardRows().Length, "the working list came back");
-    }
 
     [TestMethod]
     public async Task Settings_is_a_dialog_over_the_window()
@@ -778,8 +615,9 @@ public sealed class LayoutTests
     }
 
     [TestMethod]
-    public async Task The_form_fits_the_smallest_window()
+    public async Task The_form_and_its_forwards_fit_and_edit()
     {
+        // Part 1: The_form_fits_the_smallest_window
         await using AppDriver app = await StartAsync();
         await EditWithAdvancedAsync(app, "WinCI-PF");
 
@@ -807,12 +645,177 @@ public sealed class LayoutTests
             bounds.Height <= (app.Window.Current.BoundingRectangle.Height - (48 * Scale(app))) + 1,
             $"the dialog fits the window's height less 48: {bounds.Height:0} in {app.Window.Current.BoundingRectangle.Height:0}");
         Assert.IsTrue(Bounds(app, "UserField").Right <= scroller.Current.BoundingRectangle.Right, "the widest field ends inside the form");
-    }
 
-    [TestMethod]
-    public async Task Agent_options_hide_with_the_switch_and_grey_under_forward_agent()
-    {
-        await using AppDriver app = await StartAsync();
+        // Part 2: The_forwards_editor_keeps_its_buttons_at_the_smallest_window
+        app.Invoke("CancelDialogButton");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the dialog closed");
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), Catalogue.SessionsJson());
+        AppDriver.DeleteCredentials(app.CredentialPrefix);
+        await EditWithAdvancedAsync(app, "WinCI-PF");
+        app.ResizeWhileModal(900, 520);
+        await AppDriver.WaitAsync(
+            () => Math.Abs(app.Window.Current.BoundingRectangle.Width - (900 * Scale(app))) <= 2,
+            Short,
+            "the smallest window");
+        app.Invoke("EditForwardsButton");
+        await AppDriver.WaitAsync(() => app.IsShown("ForwardRows"), Short, "the editor");
+        foreach (int port in new[] { 5000, 5001, 5002, 5003 })
+        {
+            int before = app.CardRows().Length;
+            app.SetValue("ForwardLineField", $"L {port}:127.0.0.1:{port}");
+            app.Invoke("ForwardAdd");
+            await AppDriver.WaitAsync(() => app.CardRows().Length == before + 1, Short, $"the row for {port}");
+        }
+
+        Assert.AreEqual(6, app.CardRows().Length, "the card is taller than the dialog allows");
+
+        AutomationElement card = app.Get("ForwardsScroller");
+        var cardScroll = (ScrollPattern)card.GetCurrentPattern(ScrollPattern.Pattern);
+        Assert.IsTrue(cardScroll.Current.VerticallyScrollable, "the editor scrolls at the smallest window");
+        cardScroll.SetScrollPercent(ScrollPattern.NoScroll, 100);
+        await AppDriver.WaitAsync(() => app.Find("ForwardDone") is { } done && !done.Current.IsOffscreen, Short, "Done in view");
+        app.Invoke("ForwardDone");
+        await AppDriver.WaitAsync(() => !app.IsShown("ForwardRows"), Short, "Done goes back to the form");
+        Assert.AreEqual(6, app.FormForwardRows().Length, "the working list came back");
+
+        // Part 3: The_form_lists_its_forwards
+        app.Invoke("CancelDialogButton");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the dialog closed");
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), Catalogue.SessionsJson());
+        AppDriver.DeleteCredentials(app.CredentialPrefix);
+        await EditWithAdvancedAsync(app, "WinCI-PF");
+
+        AutomationElement[] rows = [];
+        await AppDriver.WaitAsync(
+            () => (rows = app.FormForwardRows()).Length == 2,
+            Short,
+            "the form's two forwards");
+        Assert.AreEqual("L 4096:127.0.0.1:4096", rows[0].Current.Name, "the first row is named by its line");
+        Assert.AreEqual("R 0.0.0.0:9000:127.0.0.1:22", rows[1].Current.Name, "the second row is named by its line");
+        Assert.AreEqual(
+            "localhost:4096 here → 127.0.0.1:4096 on 192.0.2.12",
+            RowText(rows[0], 0),
+            "the first row's sentence");
+        Assert.AreEqual("L 4096:127.0.0.1:4096", RowText(rows[0], 1), "the first row's OpenSSH line");
+        Assert.AreEqual(
+            "port 9000 on 192.0.2.12, open to its network → 127.0.0.1:22 here",
+            RowText(rows[1], 0),
+            "the second row's sentence");
+        Assert.AreEqual(
+            "exposed beyond this machine: R 0.0.0.0:9000",
+            app.Text("ForwardsExposure"),
+            "the exposure warning");
+
+        // Edit opens the dialog filled in and adds no tab.
+        Assert.AreEqual("CI / WinCI-PF", app.Text("ConnectDialogTitle"), "the dialog's title");
+        Assert.AreEqual("test", app.Value("UserField"), "the session's user");
+        Assert.AreEqual(0, app.PillCount(), "Edit adds no tab");
+
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the dialog closed");
+
+        await EditWithAdvancedAsync(app, "pi5.local");
+        await AppDriver.WaitAsync(() => app.IsShown("FormForwardsNone"), Short, "the none line");
+        Assert.AreEqual("none", app.Text("FormForwardsNone"), "a session without forwards says none");
+        Assert.AreEqual(0, app.FormForwardRows().Length, "and lists no row");
+        Assert.IsFalse(app.IsShown("ForwardsExposure"), "and exposes nothing");
+
+        // Each forward is read back as a sentence, for a target typed with its user and port.
+        app.SetValue("TargetField", $"sshtest@{FixtureHost.Address}:2222");
+        await app.SetFormForwardsAsync("L 4096:127.0.0.1:4096", "R 0.0.0.0:4097:127.0.0.1:4097");
+        string[] readBack =
+        [
+            $"localhost:4096 here → 127.0.0.1:4096 on {FixtureHost.Address}",
+            $"port 4097 on {FixtureHost.Address}, open to its network → 127.0.0.1:4097 here",
+        ];
+        string[] sentences = [];
+        await AppDriver.WaitAsync(
+            () => app.FormForwardRows() is { Length: 2 } rows &&
+                (sentences = [.. rows.Select(row => RowText(row, 0))]).SequenceEqual(readBack),
+            Short,
+            "the sentences for both forwards");
+        Assert.AreEqual(readBack[0], sentences[0], "the first forward's sentence");
+        Assert.AreEqual(readBack[1], sentences[1], "the second forward's sentence");
+
+        // Part 4: Edit_forwards_opens_the_editor_in_the_dialog
+        app.Invoke("CancelDialogButton");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the dialog closed");
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), Catalogue.SessionsJson());
+        AppDriver.DeleteCredentials(app.CredentialPrefix);
+        await EditWithAdvancedAsync(app, "WinCI-PF");
+        app.Invoke("EditForwardsButton");
+
+        await AppDriver.WaitAsync(
+            () => app.Text("ConnectDialogTitle") == "forwards · CI / WinCI-PF",
+            Short,
+            "the editor's title");
+        Assert.AreEqual(1, app.ConnectDialogCount(), "the editor is the dialog, not a second window");
+        AutomationElement[] rows4 = [];
+        await AppDriver.WaitAsync(() => (rows4 = app.CardRows()).Length == 2, Short, "the card's two rows");
+        Assert.AreEqual("L 4096:127.0.0.1:4096", rows4[0].Current.Name, "the first row's line");
+        Assert.AreEqual("R 0.0.0.0:9000:127.0.0.1:22", rows4[1].Current.Name, "the second row's line");
+        Assert.IsFalse(app.IsShown("ForwardOpen"), "a saved list has no Open in browser");
+
+        // An invalid line is refused by the editor and adds no row.
+        app.SetValue("ForwardLineField", "L nonsense");
+        app.Invoke("ForwardAdd");
+        await AppDriver.WaitAsync(
+            () => app.Text("ForwardError") == "forward: L nonsense is not L/R [bind:]port:host:port or D [bind:]port",
+            Short,
+            "the parse error for an invalid line");
+        Assert.AreEqual(2, app.CardRows().Length, "no row for an invalid line");
+
+        app.SetValue("ForwardLineField", "L 5000:127.0.0.1:5000");
+        app.Invoke("ForwardAdd");
+        await AppDriver.WaitAsync(() => app.CardRows().Length == 3, Short, "three rows in the editor");
+        app.Invoke("ForwardClose");
+        await AppDriver.WaitAsync(() => !app.IsShown("ForwardAdd"), Short, "Cancel goes back to the form");
+        Assert.AreEqual(2, app.FormForwardRows().Length, "Cancel keeps the form's list");
+
+        app.Invoke("EditForwardsButton");
+        await AppDriver.WaitAsync(() => app.CardRows().Length == 2, Short, "the editor again");
+        app.SetValue("ForwardLineField", "L 5000:127.0.0.1:5000");
+        app.Invoke("ForwardAdd");
+        await AppDriver.WaitAsync(() => app.CardRows().Length == 3, Short, "three rows again");
+        app.Invoke("ForwardDone");
+        await AppDriver.WaitAsync(() => !app.IsShown("ForwardAdd"), Short, "Done goes back to the form");
+        string[] lines = [.. app.FormForwardRows().Select(row => row.Current.Name)];
+        string[] expected = ["L 4096:127.0.0.1:4096", "R 0.0.0.0:9000:127.0.0.1:22", "L 5000:127.0.0.1:5000"];
+        CollectionAssert.AreEqual(expected, lines, "Done copies the working list back");
+
+        app.Invoke("EditForwardsButton");
+        await AppDriver.WaitAsync(() => app.CardRows().Length == 3, Short, "the editor with three rows");
+        app.SetValue("ForwardLineField", "L 5000:127.0.0.1:6000");
+        app.Invoke("ForwardAdd");
+        await AppDriver.WaitAsync(
+            () => app.Text("ForwardError").StartsWith("already forwarded: ", StringComparison.Ordinal),
+            Short,
+            "the duplicate refusal");
+        StringAssert.Contains(app.Text("ForwardError"), "already forwarded: L 5000", "the live tab's copy");
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(() => !app.IsShown("ForwardAdd"), Short, "Escape goes back to the form");
+        Assert.AreNotEqual(0, app.ConnectDialogCount(), "Escape leaves the dialog open");
+        Assert.IsTrue(app.IsShown("EditForwardsButton"), "the form is back");
+        Assert.AreEqual(3, app.FormForwardRows().Length, "Escape keeps the list");
+
+        app.Invoke("SaveSessionButton");
+        string saved = string.Empty;
+        await AppDriver.WaitAsync(
+            () =>
+            {
+                saved = File.ReadAllText(Path.Combine(_directory, "sessions.json"));
+                return saved.Contains(
+                    "\"forwards\": \"L 4096:127.0.0.1:4096\\nR 0.0.0.0:9000:127.0.0.1:22\\nL 5000:127.0.0.1:5000\"",
+                    StringComparison.Ordinal);
+            },
+            Short,
+            "the three lines saved");
+        StringAssert.Contains(saved, "\"name\": \"WinCI-PF\"");
+
+        // Part 5: Agent_options_hide_with_the_switch_and_grey_under_forward_agent
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the dialog closed");
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), Catalogue.SessionsJson());
+        AppDriver.DeleteCredentials(app.CredentialPrefix);
         await EditWithAdvancedAsync(app, "WinCI-PF");
 
         Assert.IsNull(app.Find("ForwardAgentCheck"), "the global switch is off: no greyed forward agent");
@@ -860,6 +863,7 @@ public sealed class LayoutTests
             Short,
             "the every-key choice saved");
     }
+
 
     /// <summary>
     /// An ended RDP tab's card at the smallest window: the reason and both
