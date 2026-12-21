@@ -5978,8 +5978,9 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
-    public async Task The_pill_menu_is_the_tab_menu()
+    public async Task The_pill_menu_is_the_tab_menu_and_selects_all()
     {
+        // Part 1: The_pill_menu_is_the_tab_menu
         int port = FreePort();
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
@@ -6035,6 +6036,122 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "the menu closes");
         await AppDriver.WaitAsync(() => app.IsShown("ForwardAdd"), Short, "the Forwards card");
         await WaitForwardRowAsync(app, $"L {port}:127.0.0.1:2222");
+
+        // Part 2: The_tab_menu_selects_all
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(() => !app.IsShown("ForwardAdd"), Short, "the forwards card closed");
+        { string closing = app.PillTitle(2); await app.ClosePillAsync(2); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
+        { string closing = app.PillTitle(1); await app.ClosePillAsync(1); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
+        { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
+        await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("a", "sshtest", "key", Out("client_ed25519")));
+        File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
+        TryDelete(Path.Combine(_directory, "keys"));
+        AppDriver.DeleteCredentials(app.CredentialPrefix);
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("a", "sshtest", "key", Out("client_ed25519")));
+        await app.OpenSavedAsync("a");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        Term page = await app.ActiveTerminalAsync();
+        await page.RunAsync("seq 1 2000; echo end-$((6*7))");
+        await page.WaitForAsync("end-42");
+        string first = page.Text().Split('\n').First(line => line.Trim().Length > 0).TrimEnd();
+
+        DataObject? clipboard = SnapshotClipboard();
+        try
+        {
+            SetClipboardText("ssh-select-all-sentinel");
+            (IntPtr menu2, _, _) = await TabMenuAsync(app);
+            AppDriver.Click(await app.WaitMenuItemAsync("Select All", Short));
+            await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu2), Short, "the menu closes after Select All");
+            await app.ChordAsync(0x43, ctrl: true, shift: true);
+            string copied = await WaitCopiedAsync("ssh-select-all-sentinel", "the Select All copy");
+            string all = copied.TrimEnd();
+            string lastLine = page.Text().TrimEnd().Split('\n').Last(line => line.Trim().Length > 0).TrimEnd();
+            StringAssert.StartsWith(all, first, "the copy starts at the first line the terminal holds");
+            StringAssert.Contains(all, "end-42", "the copy reaches the output end");
+            StringAssert.EndsWith(all, lastLine, "the copy reaches the buffer's last line");
+
+            // The menu's Find… opens the find field with the keyboard.
+            (menu2, _, _) = await TabMenuAsync(app);
+            AppDriver.Click(await app.WaitMenuItemAsync("Find…", Short));
+            await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu2), Short, "the menu closes after Find");
+            await AppDriver.WaitAsync(() => app.IsShown("FindField"), Short, "the find field");
+            await app.WaitFocusAsync("FindField", "the find field's focus");
+            Note(app.FocusDiagnosis());
+            await app.KeyAsync(0x1B);
+            await AppDriver.WaitAsync(() => !app.IsShown("FindField"), Short, "Escape closes the find");
+
+            // The menu's Copy copies the selection and Paste pastes the clipboard.
+            await page.RunAsync("clear; printf 'Menu%s\\n' CopyWord");
+            await page.WaitForAsync("MenuCopyWord");
+            (double wordX, double wordY) = page.CellCenter("MenuCopyWord", 3);
+            // The double-click copies the word as it selects it, and that write
+            // lands a little after the click: wait for it, or it replaces the
+            // sentinel below and the menu's own Copy is never what is checked
+            // (nightly 519: the late menu Copy then replaced the paste text).
+            SetClipboardText("ssh-select-word-sentinel");
+            await page.DoubleClickAsync(wordX, wordY);
+            Assert.AreEqual("MenuCopyWord", (await WaitCopiedAsync("ssh-select-word-sentinel", "the double-click's copy")).Trim(), "the double-click copies the word");
+            SetClipboardText("ssh-menu-sentinel");
+
+            (menu2, _, _) = await TabMenuAsync(app);
+            AppDriver.Click(await app.WaitMenuItemAsync("Copy", Short));
+            string fromMenu = await WaitCopiedAsync("ssh-menu-sentinel", "Copy from the menu");
+            Assert.AreEqual(
+                "MenuCopyWord",
+                fromMenu.Trim(),
+                $"clipboard trace:\n{TraceTail(app.TracePath(".clipboard.txt"), 10)}");
+            await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu2), Short, "the menu closes after Copy");
+
+            SetClipboardText("echo menu-paste-$((8+8))");
+            (menu2, _, _) = await TabMenuAsync(app);
+            AppDriver.Click(await app.WaitMenuItemAsync("Paste", Short));
+            await page.WaitForAsync("echo menu-paste-$((8+8))");
+            await page.EnterAsync();
+            await page.WaitForAsync("menu-paste-16");
+            await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu2), Short, "the menu closes after Paste");
+        }
+        finally
+        {
+            RestoreClipboard(clipboard);
+        }
+
+        // Part 3: Reset_screen_and_scrollback_repairs_the_terminal
+        { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
+        await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("a", "sshtest", "key", Out("client_ed25519")));
+        File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
+        TryDelete(Path.Combine(_directory, "keys"));
+        AppDriver.DeleteCredentials(app.CredentialPrefix);
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("a", "sshtest", "key", Out("client_ed25519")));
+        await app.OpenSavedAsync("a");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        Term resetPage = await app.ActiveTerminalAsync();
+
+        await resetPage.RunAsync("seq 1 3000; echo flood-$((3+3))");
+        await resetPage.WaitForAsync("flood-6");
+        await resetPage.RunAsync("printf '\\e(0'; printf '\\e[?1h'");
+        StringAssert.Contains(resetPage.Text(), "2999", "the history holds the flood");
+
+        (IntPtr menu3, _, _) = await TabMenuAsync(app);
+        AppDriver.Click(await app.WaitMenuItemAsync("Reset Screen and Scrollback", Short));
+        await AppDriver.WaitAsync(() => app.Text("StatusLine") == "screen reset", Short, "the reset status");
+        await AppDriver.WaitAsync(() => !resetPage.Text().Contains("2999", StringComparison.Ordinal), Short, "the flood is gone");
+        Assert.IsFalse(resetPage.Text().Contains("17", StringComparison.Ordinal), "the reset emptied the scrollback");
+        await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu3), Short, "the menu closes after Reset");
+
+        await resetPage.RunAsync("echo ok-$((6*7))");
+        await resetPage.WaitForAsync("ok-42");
+        await resetPage.KeyAsync(0x26, 0x48, extended: true);
+        await resetPage.EnterAsync();
+        await AppDriver.WaitAsync(
+            () => resetPage.Text().Split("ok-42", StringSplitOptions.None).Length >= 3,
+            Short,
+            "Up recalls the echo in normal cursor mode");
     }
 
     [TestMethod]
@@ -7629,79 +7746,6 @@ public sealed partial class AcceptanceTests
         Assert.IsFalse(term.Text().Contains(Password, StringComparison.Ordinal), "the password is not in the scrollback");
     }
 
-    [TestMethod]
-    public async Task The_tab_menu_selects_all()
-    {
-        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("a", "sshtest", "key", Out("client_ed25519")));
-        await using AppDriver app = await StartAsync();
-        await app.OpenSavedAsync("a");
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
-        Term page = await app.ActiveTerminalAsync();
-        await page.RunAsync("seq 1 2000; echo end-$((6*7))");
-        await page.WaitForAsync("end-42");
-        string first = page.Text().Split('\n').First(line => line.Trim().Length > 0).TrimEnd();
-
-        DataObject? clipboard = SnapshotClipboard();
-        try
-        {
-            SetClipboardText("ssh-select-all-sentinel");
-            (IntPtr menu, _, _) = await TabMenuAsync(app);
-            AppDriver.Click(await app.WaitMenuItemAsync("Select All", Short));
-            await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "the menu closes after Select All");
-            await app.ChordAsync(0x43, ctrl: true, shift: true);
-            string copied = await WaitCopiedAsync("ssh-select-all-sentinel", "the Select All copy");
-            string all = copied.TrimEnd();
-            string lastLine = page.Text().TrimEnd().Split('\n').Last(line => line.Trim().Length > 0).TrimEnd();
-            StringAssert.StartsWith(all, first, "the copy starts at the first line the terminal holds");
-            StringAssert.Contains(all, "end-42", "the copy reaches the output end");
-            StringAssert.EndsWith(all, lastLine, "the copy reaches the buffer's last line");
-
-            // The menu's Find… opens the find field with the keyboard.
-            (menu, _, _) = await TabMenuAsync(app);
-            AppDriver.Click(await app.WaitMenuItemAsync("Find…", Short));
-            await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "the menu closes after Find");
-            await AppDriver.WaitAsync(() => app.IsShown("FindField"), Short, "the find field");
-            await app.WaitFocusAsync("FindField", "the find field's focus");
-            Note(app.FocusDiagnosis());
-            await app.KeyAsync(0x1B);
-            await AppDriver.WaitAsync(() => !app.IsShown("FindField"), Short, "Escape closes the find");
-
-            // The menu's Copy copies the selection and Paste pastes the clipboard.
-            await page.RunAsync("clear; printf 'Menu%s\\n' CopyWord");
-            await page.WaitForAsync("MenuCopyWord");
-            (double wordX, double wordY) = page.CellCenter("MenuCopyWord", 3);
-            // The double-click copies the word as it selects it, and that write
-            // lands a little after the click: wait for it, or it replaces the
-            // sentinel below and the menu's own Copy is never what is checked
-            // (nightly 519: the late menu Copy then replaced the paste text).
-            SetClipboardText("ssh-select-word-sentinel");
-            await page.DoubleClickAsync(wordX, wordY);
-            Assert.AreEqual("MenuCopyWord", (await WaitCopiedAsync("ssh-select-word-sentinel", "the double-click's copy")).Trim(), "the double-click copies the word");
-            SetClipboardText("ssh-menu-sentinel");
-
-            (menu, _, _) = await TabMenuAsync(app);
-            AppDriver.Click(await app.WaitMenuItemAsync("Copy", Short));
-            string fromMenu = await WaitCopiedAsync("ssh-menu-sentinel", "Copy from the menu");
-            Assert.AreEqual(
-                "MenuCopyWord",
-                fromMenu.Trim(),
-                $"clipboard trace:\n{TraceTail(app.TracePath(".clipboard.txt"), 10)}");
-            await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "the menu closes after Copy");
-
-            SetClipboardText("echo menu-paste-$((8+8))");
-            (menu, _, _) = await TabMenuAsync(app);
-            AppDriver.Click(await app.WaitMenuItemAsync("Paste", Short));
-            await page.WaitForAsync("echo menu-paste-$((8+8))");
-            await page.EnterAsync();
-            await page.WaitForAsync("menu-paste-16");
-            await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "the menu closes after Paste");
-        }
-        finally
-        {
-            RestoreClipboard(clipboard);
-        }
-    }
 
     [TestCategory("Release")]
     [TestMethod]
@@ -8225,37 +8269,6 @@ public sealed partial class AcceptanceTests
         }
     }
 
-    [TestMethod]
-    public async Task Reset_screen_and_scrollback_repairs_the_terminal()
-    {
-        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("a", "sshtest", "key", Out("client_ed25519")));
-        await using AppDriver app = await StartAsync();
-        await app.OpenSavedAsync("a");
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
-        Term page = await app.ActiveTerminalAsync();
-
-        await page.RunAsync("seq 1 3000; echo flood-$((3+3))");
-        await page.WaitForAsync("flood-6");
-        await page.RunAsync("printf '\\e(0'; printf '\\e[?1h'");
-        StringAssert.Contains(page.Text(), "2999", "the history holds the flood");
-
-        (IntPtr menu, _, _) = await TabMenuAsync(app);
-        AppDriver.Click(await app.WaitMenuItemAsync("Reset Screen and Scrollback", Short));
-        await AppDriver.WaitAsync(() => app.Text("StatusLine") == "screen reset", Short, "the reset status");
-        await AppDriver.WaitAsync(() => !page.Text().Contains("2999", StringComparison.Ordinal), Short, "the flood is gone");
-        Assert.IsFalse(page.Text().Contains("17", StringComparison.Ordinal), "the reset emptied the scrollback");
-        await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "the menu closes after Reset");
-
-        await page.RunAsync("echo ok-$((6*7))");
-        await page.WaitForAsync("ok-42");
-        await page.KeyAsync(0x26, 0x48, extended: true);
-        await page.EnterAsync();
-        await AppDriver.WaitAsync(
-            () => page.Text().Split("ok-42", StringSplitOptions.None).Length >= 3,
-            Short,
-            "Up recalls the echo in normal cursor mode");
-    }
 
     [TestMethod]
     public async Task Context_menus_use_the_theme_and_name_their_shortcuts()
@@ -9327,109 +9340,6 @@ public sealed partial class AcceptanceTests
         Assert.IsNull(app.Dialog(), "no system dialog");
     }
 
-    [TestMethod]
-    public async Task A_forward_whose_target_refuses_says_so()
-    {
-        int refusedPort = FreePort();
-        await using AppDriver app = await StartAsync();
-        app.Invoke("AdvancedButton");
-        await AppDriver.WaitAsync(() => app.IsShown("EditForwardsButton"), Short, "the advanced options");
-        await app.SetFormForwardsAsync($"L {refusedPort}:127.0.0.1:1");
-
-        string status = await app.ConnectAsync(Modern, keyPath: Out("client_ed25519"));
-        StringAssert.Contains(status, $"fwd L {refusedPort}", "the forward is listening");
-
-        // A row that changes state keeps the keyboard on its own Remove button.
-        await OpenForwardsCardAsync(app);
-        string forwardLine = $"L {refusedPort}:127.0.0.1:1";
-        AutomationElement row = await WaitForwardRowAsync(app, forwardLine);
-        await AppDriver.WaitAsync(() => AppDriver.RowText(row).Contains("listening", StringComparison.Ordinal), Short, "the row listens");
-        AutomationElement remove = ForwardButton(row, "ForwardRemove");
-        remove.SetFocus();
-        await AppDriver.WaitAsync(() => remove.Current.HasKeyboardFocus, Short, "the Remove button's focus");
-
-        using (var client = new TcpClient())
-        {
-            await client.ConnectAsync(System.Net.IPAddress.Loopback, refusedPort);
-            await AppDriver.WaitAsync(
-                () => ForwardRow(app, forwardLine) is { } current && AppDriver.RowText(current).Contains("target refused", StringComparison.Ordinal),
-                Short,
-                "the row says target refused");
-        }
-
-        AutomationElement focused = AutomationElement.FocusedElement
-            ?? throw new InvalidOperationException("no focused element");
-        AutomationElement? now = ForwardRow(app, forwardLine);
-        Assert.AreEqual("ForwardRemove", focused.Current.AutomationId, "the keyboard stayed on the row's Remove");
-        Assert.IsTrue(now is not null && IsInsideRow(focused, now), "the keyboard stayed on the row's Remove");
-        app.Invoke("ForwardClose");
-        await AppDriver.WaitAsync(() => !app.IsShown("ForwardAdd"), Short, "the card closes");
-
-        using (var client = new TcpClient())
-        {
-            await client.ConnectAsync(System.Net.IPAddress.Loopback, refusedPort);
-            await AppDriver.WaitAsync(
-                () => app.Text("StatusLine").Contains($"fwd L {refusedPort}: target refused", StringComparison.Ordinal),
-                Short,
-                "the refusal in the status line");
-        }
-
-        var clients = new List<TcpClient>();
-        try
-        {
-            for (int i = 0; i < 10; i++)
-            {
-                var client = new TcpClient();
-                await client.ConnectAsync(System.Net.IPAddress.Loopback, refusedPort);
-                clients.Add(client);
-            }
-
-            Task<bool>[] closed = [.. clients.Select(async client =>
-            {
-                try
-                {
-                    byte[] one = new byte[1];
-                    return await client.GetStream().ReadAsync(one).AsTask().WaitAsync(TimeSpan.FromSeconds(10)) == 0;
-                }
-                catch (TimeoutException)
-                {
-                    return false;
-                }
-                catch (Exception ex) when (ex is IOException or SocketException)
-                {
-                    return true;
-                }
-            })];
-            Assert.IsTrue((await Task.WhenAll(closed)).All(closedNow => closedNow), "a refused connection stayed open");
-        }
-        finally
-        {
-            foreach (TcpClient client in clients)
-            {
-                client.Dispose();
-            }
-        }
-
-        // SSH.NET closes the client socket before it raises the forward's
-        // Exception; the last RequestReceived can clear it again first.
-        string line = string.Empty;
-        await AppDriver.WaitAsync(
-            () => (line = app.Text("StatusLine")).Contains($"fwd L {refusedPort}: target refused", StringComparison.Ordinal),
-            Short,
-            "the refusal after the closes");
-        int at = line.IndexOf($"fwd L {refusedPort}: target refused", StringComparison.Ordinal);
-        Assert.IsTrue(at >= 0, line);
-        Assert.AreEqual(-1, line.IndexOf($"fwd L {refusedPort}: target refused", at + 1, StringComparison.Ordinal), "named once, not once per connection");
-        StringAssert.Contains(app.Get("StatusLine").Current.HelpText, ": target refused (", "the full reason is in the tooltip");
-
-        await OpenForwardsCardAsync(app);
-        AutomationElement refusedRow = await WaitForwardRowAsync(app, $"L {refusedPort}:127.0.0.1:1");
-        string rowText = AppDriver.RowText(refusedRow);
-        StringAssert.Contains(rowText, "target refused", "the row's state");
-        StringAssert.Contains(rowText, " · ", "the row carries the refusal reason");
-        app.Invoke("ForwardClose");
-        await AppDriver.WaitAsync(() => !app.IsShown("ForwardAdd"), Short, "the card closes");
-    }
 
     /// <summary>
     /// Watches for the bell's flash: a visible window of the app's, other than the
@@ -9556,23 +9466,6 @@ public sealed partial class AcceptanceTests
         Assert.IsFalse(ForwardButton(ForwardRow(app, keptLine)!, "ForwardRemove").Current.IsEnabled, "Remove disabled while disconnected");
     }
 
-    [TestMethod]
-    public async Task The_forwards_card_closes_when_the_tab_changes()
-    {
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("a", "sshtest", "key", Out("client_ed25519")));
-        await using AppDriver app = await StartAsync();
-        await app.OpenSavedAsync("a");
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
-        await app.OpenNewConnectionAsync();
-        await app.ConnectAsync(Modern, keyPath: Out("client_ed25519"));
-        await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the second tab connects");
-        AppDriver.Click(app.Pills()[0]);
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the first tab is active again");
-
-        await OpenForwardsCardAsync(app);
-        await app.ChordAsync(0x09, ctrl: true);
-        await AppDriver.WaitAsync(() => !app.IsShown("ForwardAdd"), Short, "the card closes with the keyboard tab switch");
-    }
 
     [TestMethod]
     public async Task Old_logs_are_removed_at_start()
@@ -10611,8 +10504,9 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
-    public async Task A_forward_listed_twice_shows_two_rows()
+    public async Task Saved_forwards_are_listed_and_saved_exactly()
     {
+        // Part 1: A_forward_listed_twice_shows_two_rows
         int port = FreePort();
         string line = $"L {port}:127.0.0.1:2222";
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
@@ -10653,6 +10547,45 @@ public sealed partial class AcceptanceTests
         await WaitForwardRowAsync(app, $"L {added}:127.0.0.1:2222");
         app.Invoke("ForwardClose");
         await AppDriver.WaitAsync(() => !app.IsShown("ForwardAdd"), Short, "the card closes");
+
+        // Part 2: Save_to_session_writes_only_the_forwards
+        { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
+        await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), ForwardSessionsJson("KEEP=1"));
+        File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
+        TryDelete(Path.Combine(_directory, "keys"));
+        AppDriver.DeleteCredentials(app.CredentialPrefix);
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), ForwardSessionsJson("KEEP=1"));
+        await app.OpenSavedAsync("s");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        await OpenForwardsCardAsync(app);
+
+        int savePort = FreePort();
+        string saveLine = $"L {savePort}:127.0.0.1:2222";
+        AddLocalForward(app, savePort);
+        await WaitForwardRowAsync(app, saveLine);
+        await AppDriver.WaitAsync(() => app.IsShown("ForwardUnsaved"), Short, "the unsaved note");
+        await AppDriver.WaitAsync(() => app.IsShown("ForwardSave"), Short, "Save to session");
+
+        // Another tab edits the same session on disk meanwhile.
+        File.WriteAllText(app.SessionsPath, ForwardSessionsJson("CHANGED=2"));
+        app.Invoke("ForwardSave");
+        await AppDriver.WaitAsync(
+            () => File.ReadAllText(app.SessionsPath).Contains(saveLine, StringComparison.Ordinal),
+            Short,
+            "the forwards written to sessions.json");
+        using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath)))
+        {
+            JsonElement[] saveRows = [.. document.RootElement.GetProperty("sessions").EnumerateArray()];
+            JsonElement saved = saveRows.Single(row => row.GetProperty("name").GetString() == "s");
+            Assert.AreEqual(saveLine, saved.GetProperty("forwards").GetString(), "only the forwards were replaced");
+            Assert.AreEqual("CHANGED=2", saved.GetProperty("environment").GetString(), "the disk edit survives");
+            Assert.AreEqual("OTHER=1", saveRows.Single(row => row.GetProperty("name").GetString() == "other")
+                .GetProperty("environment").GetString(), "the other session is untouched");
+        }
+
+        await AppDriver.WaitAsync(() => !app.IsShown("ForwardSave") && !app.IsShown("ForwardUnsaved"), Short, "the saved tab is clean");
     }
 
     /// <summary>A form forward row's sentence: the first of its two text lines.</summary>
@@ -10692,42 +10625,6 @@ public sealed partial class AcceptanceTests
     }
 
 
-    [TestMethod]
-    public async Task Save_to_session_writes_only_the_forwards()
-    {
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), ForwardSessionsJson("KEEP=1"));
-        await using AppDriver app = await StartAsync();
-        await app.OpenSavedAsync("s");
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
-        await OpenForwardsCardAsync(app);
-
-        int port = FreePort();
-        string line = $"L {port}:127.0.0.1:2222";
-        AddLocalForward(app, port);
-        await WaitForwardRowAsync(app, line);
-        await AppDriver.WaitAsync(() => app.IsShown("ForwardUnsaved"), Short, "the unsaved note");
-        await AppDriver.WaitAsync(() => app.IsShown("ForwardSave"), Short, "Save to session");
-
-        // Another tab edits the same session on disk meanwhile.
-        File.WriteAllText(app.SessionsPath, ForwardSessionsJson("CHANGED=2"));
-        app.Invoke("ForwardSave");
-        await AppDriver.WaitAsync(
-            () => File.ReadAllText(app.SessionsPath).Contains(line, StringComparison.Ordinal),
-            Short,
-            "the forwards written to sessions.json");
-        using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath)))
-        {
-            JsonElement[] rows = [.. document.RootElement.GetProperty("sessions").EnumerateArray()];
-            JsonElement saved = rows.Single(row => row.GetProperty("name").GetString() == "s");
-            Assert.AreEqual(line, saved.GetProperty("forwards").GetString(), "only the forwards were replaced");
-            Assert.AreEqual("CHANGED=2", saved.GetProperty("environment").GetString(), "the disk edit survives");
-            Assert.AreEqual("OTHER=1", rows.Single(row => row.GetProperty("name").GetString() == "other")
-                .GetProperty("environment").GetString(), "the other session is untouched");
-        }
-
-        await AppDriver.WaitAsync(() => !app.IsShown("ForwardSave") && !app.IsShown("ForwardUnsaved"), Short, "the saved tab is clean");
-
-    }
 
     [TestMethod]
     public async Task A_reconnect_restarts_the_tabs_set()
@@ -10841,8 +10738,9 @@ public sealed partial class AcceptanceTests
     });
 
     [TestMethod]
-    public async Task Forwards_beyond_loopback_are_shown_and_warned()
+    public async Task Forwards_warn_refuse_and_the_card_follows_the_tab()
     {
+        // Part 1: Forwards_beyond_loopback_are_shown_and_warned
         await using AppDriver app = await StartAsync();
         app.Invoke("AdvancedButton");
         await AppDriver.WaitAsync(() => app.IsShown("EditForwardsButton"), Short, "the advanced options");
@@ -10865,6 +10763,135 @@ public sealed partial class AcceptanceTests
         string status = await app.ConnectAsync(Modern, password: Password);
         StringAssert.Contains(status, $" · fwd L 127.0.0.2:{port}");
         Assert.IsFalse(status.Contains("exposed beyond this machine", StringComparison.Ordinal), "a loopback bind is not exposed");
+
+        // Part 2: A_forward_whose_target_refuses_says_so
+        { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
+        await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
+        File.Delete(Path.Combine(_directory, "sessions.json"));
+        File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
+        TryDelete(Path.Combine(_directory, "keys"));
+        AppDriver.DeleteCredentials(app.CredentialPrefix);
+        await app.OpenNewConnectionAsync();
+        int refusedPort = FreePort();
+        app.Invoke("AdvancedButton");
+        await AppDriver.WaitAsync(() => app.IsShown("EditForwardsButton"), Short, "the advanced options");
+        await app.SetFormForwardsAsync($"L {refusedPort}:127.0.0.1:1");
+
+        string refusedStatus = await app.ConnectAsync(Modern, keyPath: Out("client_ed25519"));
+        StringAssert.Contains(refusedStatus, $"fwd L {refusedPort}", "the forward is listening");
+
+        // A row that changes state keeps the keyboard on its own Remove button.
+        await OpenForwardsCardAsync(app);
+        string forwardLine = $"L {refusedPort}:127.0.0.1:1";
+        AutomationElement row = await WaitForwardRowAsync(app, forwardLine);
+        await AppDriver.WaitAsync(() => AppDriver.RowText(row).Contains("listening", StringComparison.Ordinal), Short, "the row listens");
+        AutomationElement remove = ForwardButton(row, "ForwardRemove");
+        remove.SetFocus();
+        await AppDriver.WaitAsync(() => remove.Current.HasKeyboardFocus, Short, "the Remove button's focus");
+
+        using (var client = new TcpClient())
+        {
+            await client.ConnectAsync(System.Net.IPAddress.Loopback, refusedPort);
+            await AppDriver.WaitAsync(
+                () => ForwardRow(app, forwardLine) is { } current && AppDriver.RowText(current).Contains("target refused", StringComparison.Ordinal),
+                Short,
+                "the row says target refused");
+        }
+
+        AutomationElement focused = AutomationElement.FocusedElement
+            ?? throw new InvalidOperationException("no focused element");
+        AutomationElement? now = ForwardRow(app, forwardLine);
+        Assert.AreEqual("ForwardRemove", focused.Current.AutomationId, "the keyboard stayed on the row's Remove");
+        Assert.IsTrue(now is not null && IsInsideRow(focused, now), "the keyboard stayed on the row's Remove");
+        app.Invoke("ForwardClose");
+        await AppDriver.WaitAsync(() => !app.IsShown("ForwardAdd"), Short, "the card closes");
+
+        using (var client = new TcpClient())
+        {
+            await client.ConnectAsync(System.Net.IPAddress.Loopback, refusedPort);
+            await AppDriver.WaitAsync(
+                () => app.Text("StatusLine").Contains($"fwd L {refusedPort}: target refused", StringComparison.Ordinal),
+                Short,
+                "the refusal in the status line");
+        }
+
+        var clients = new List<TcpClient>();
+        try
+        {
+            for (int i = 0; i < 10; i++)
+            {
+                var client = new TcpClient();
+                await client.ConnectAsync(System.Net.IPAddress.Loopback, refusedPort);
+                clients.Add(client);
+            }
+
+            Task<bool>[] closed = [.. clients.Select(async client =>
+            {
+                try
+                {
+                    byte[] one = new byte[1];
+                    return await client.GetStream().ReadAsync(one).AsTask().WaitAsync(TimeSpan.FromSeconds(10)) == 0;
+                }
+                catch (TimeoutException)
+                {
+                    return false;
+                }
+                catch (Exception ex) when (ex is IOException or SocketException)
+                {
+                    return true;
+                }
+            })];
+            Assert.IsTrue((await Task.WhenAll(closed)).All(closedNow => closedNow), "a refused connection stayed open");
+        }
+        finally
+        {
+            foreach (TcpClient client in clients)
+            {
+                client.Dispose();
+            }
+        }
+
+        // SSH.NET closes the client socket before it raises the forward's
+        // Exception; the last RequestReceived can clear it again first.
+        string line = string.Empty;
+        await AppDriver.WaitAsync(
+            () => (line = app.Text("StatusLine")).Contains($"fwd L {refusedPort}: target refused", StringComparison.Ordinal),
+            Short,
+            "the refusal after the closes");
+        int at = line.IndexOf($"fwd L {refusedPort}: target refused", StringComparison.Ordinal);
+        Assert.IsTrue(at >= 0, line);
+        Assert.AreEqual(-1, line.IndexOf($"fwd L {refusedPort}: target refused", at + 1, StringComparison.Ordinal), "named once, not once per connection");
+        StringAssert.Contains(app.Get("StatusLine").Current.HelpText, ": target refused (", "the full reason is in the tooltip");
+
+        await OpenForwardsCardAsync(app);
+        AutomationElement refusedRow = await WaitForwardRowAsync(app, $"L {refusedPort}:127.0.0.1:1");
+        string rowText = AppDriver.RowText(refusedRow);
+        StringAssert.Contains(rowText, "target refused", "the row's state");
+        StringAssert.Contains(rowText, " · ", "the row carries the refusal reason");
+        app.Invoke("ForwardClose");
+        await AppDriver.WaitAsync(() => !app.IsShown("ForwardAdd"), Short, "the card closes");
+
+        // Part 3: The_forwards_card_closes_when_the_tab_changes
+        { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
+        await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("a", "sshtest", "key", Out("client_ed25519")));
+        File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
+        TryDelete(Path.Combine(_directory, "keys"));
+        AppDriver.DeleteCredentials(app.CredentialPrefix);
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("a", "sshtest", "key", Out("client_ed25519")));
+        await app.OpenSavedAsync("a");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        await app.OpenNewConnectionAsync();
+        await app.ConnectAsync(Modern, keyPath: Out("client_ed25519"));
+        await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the second tab connects");
+        AppDriver.Click(app.Pills()[0]);
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the first tab is active again");
+
+        await OpenForwardsCardAsync(app);
+        await app.ChordAsync(0x09, ctrl: true);
+        await AppDriver.WaitAsync(() => !app.IsShown("ForwardAdd"), Short, "the card closes with the keyboard tab switch");
     }
 
     [TestMethod]
