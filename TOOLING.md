@@ -507,9 +507,9 @@ An acceptance test starts with the fixture's host keys trusted for ports
 2222-2225 (`AcceptanceTests.StartAsync` writes them into the test's
 `known_hosts` when the test has not written its own), so the host-key question
 (and an RDP jump host's native box) does not slow every connect down. The tests
-about the question pass `trustFixtureHost: false` and drive the terminal
-question themselves
-(`Host_key_prompt_and_every_key_type`,
+about the question pass `trustFixtureHost: false` or clear `known_hosts` first,
+and drive the terminal question themselves
+(`The_form_and_host_keys`,
 `A_new_key_type_for_a_known_host_is_announced_with_no_as_default`,
 `A_jump_host_is_another_saved_session`, `Five_tabs_and_a_server_going_away`).
 

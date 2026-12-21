@@ -422,7 +422,7 @@ if ($Acceptance) {
         $filter = if ($Full) { 'TestCategory=Acceptance' } else { 'TestCategory=Acceptance&TestCategory=Release' }
         # These stop and restart the fixture; they run after the overlap, when
         # no live test is connecting. None is in the release set.
-        $restartFilter = 'Name=Five_tabs_and_a_server_going_away|Name=A_lost_connection_retries_then_waits_for_r|Name=Reconnect_asks_for_the_passphrase|Name=Reconnect_asks_for_the_proxy_password'
+        $restartFilter = 'Name=Five_tabs_and_a_server_going_away|Name=A_lost_connection_retries_then_waits_for_r|Name=The_form_connects_refuses_and_asks|Name=Reconnect_asks_for_the_proxy_password'
 
         if ($NoTest) {
             # Nothing to overlap: one process runs the acceptance tests as before.
@@ -507,7 +507,7 @@ if ($Acceptance) {
             }
 
             $overlapFilter = if ($Full) {
-                "$filter&Name!=Five_tabs_and_a_server_going_away&Name!=A_lost_connection_retries_then_waits_for_r&Name!=Reconnect_asks_for_the_passphrase&Name!=Reconnect_asks_for_the_proxy_password"
+                "$filter&Name!=Five_tabs_and_a_server_going_away&Name!=A_lost_connection_retries_then_waits_for_r&Name!=The_form_connects_refuses_and_asks&Name!=Reconnect_asks_for_the_proxy_password"
             } else {
                 $filter
             }
