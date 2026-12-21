@@ -582,29 +582,6 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual(0, app.HostKeyPrompts);
     }
 
-    [TestMethod]
-    public async Task Encrypted_key_asks_for_its_passphrase_in_place()
-    {
-        await using AppDriver app = await StartAsync();
-
-        _ = await app.ConnectAsync(Modern, keyPath: Out("client_ed25519_enc"), expectConnected: false);
-        string encrypted = app.Text("MessageLine");
-        StringAssert.StartsWith(encrypted, "key is encrypted — enter passphrase for ");
-        StringAssert.Contains(encrypted, "client_ed25519_enc");
-        Assert.IsTrue(app.IsShown("PasswordField"), "a passphrase field appears under the key");
-        Assert.IsTrue(app.IsShown("KeyPathField"), "the key stays visible");
-        Assert.IsFalse(app.IsShown("SavePasswordCheck"), "a passphrase is never saved");
-        await app.WaitFocusAsync("PasswordField", "the passphrase box has the focus");
-
-        app.SetValue("PasswordField", "not-the-passphrase");
-        _ = await app.PressConnectAsync(expectConnected: false);
-        Assert.AreEqual("wrong passphrase for the key", app.Text("MessageLine"));
-        Assert.IsTrue(app.IsShown("PasswordField"), "a wrong passphrase keeps the field");
-        await app.WaitFocusAsync("PasswordField", "the passphrase box keeps the focus");
-
-        app.SetValue("PasswordField", "fixture-passphrase");
-        StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
-    }
 
     [TestCategory("Release")]
     [TestMethod]
@@ -5368,21 +5345,6 @@ public sealed partial class AcceptanceTests
         ((TogglePattern)toggle.GetCurrentPattern(TogglePattern.Pattern)).Toggle();
     }
 
-    [TestMethod]
-    public async Task A_refused_key_asks_for_the_password_like_ssh()
-    {
-        await using AppDriver app = await StartAsync();
-        // The host key is a valid key the server does not accept for login.
-        _ = await app.ConnectAsync(Modern, keyPath: Out("host_ed25519"), expectConnected: false);
-        StringAssert.StartsWith(app.Text("MessageLine"), "authentication failed: the server refused the key");
-        StringAssert.EndsWith(app.Text("MessageLine"), " · enter the password");
-        Assert.AreEqual("password", app.ComboSelection("AuthCombo"));
-        Assert.IsTrue(app.IsShown("PasswordField"), "the password box is in place of the key");
-        await app.WaitFocusAsync("PasswordField", "the password box has the focus");
-
-        app.SetValue("PasswordField", Password);
-        StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
-    }
 
     [TestCategory("Release")]
     [TestMethod]
@@ -7696,34 +7658,6 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual(1, app.SshConnects(sleepy), "one connection, after the wake");
     }
 
-    [TestMethod]
-    public async Task Three_wrong_passwords_after_a_refused_key_end_the_tab()
-    {
-        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
-        await using AppDriver app = await StartAsync();
-        File.WriteAllText(app.SessionsPath, OneSession("refused", "sshtest", "key", Out("host_ed25519")));
-        await app.OpenSavedAsync("refused");
-
-        Term term = await app.ActiveTerminalAsync();
-        await term.WaitForAsync($"Please enter login information for {FixtureHost.Address}.", Short);
-        await term.WaitForAsync("Password:", Short);
-        await term.TypeAsync("wrong-key-1");
-        await term.EnterAsync();
-        await term.WaitForAsync("Access denied\nPassword:", Short);
-        await term.TypeAsync("wrong-key-2");
-        await term.EnterAsync();
-        await AppDriver.WaitAsync(
-            () => Occurrences(term.Text(), "Access denied") == 2,
-            Short,
-            "the second Access denied");
-        await term.TypeAsync("wrong-key-3");
-        await term.EnterAsync();
-        await AppDriver.WaitAsync(
-            () => app.Text("StatusLine") == "disconnected · login failed",
-            Short,
-            "three refused passwords after a refused key end the tab");
-        Assert.IsTrue(app.IsShown("StatusReconnect"), "the ended tab offers Reconnect");
-    }
 
     [TestCategory("Release")]
     [TestMethod]
@@ -8915,21 +8849,6 @@ public sealed partial class AcceptanceTests
             "r reconnects with reconnect off");
     }
 
-    [TestMethod]
-    public async Task R_after_exit_asks_its_password_in_the_terminal()
-    {
-        await using AppDriver app = await StartAsync();
-        StringAssert.StartsWith(await app.ConnectAsync(Modern, password: Password), "connected");
-        Term term = await app.ActiveTerminalAsync();
-        await app.ExitAsync();
-        await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), Short, "the ended tab's links");
-        await term.TypeAsync("r");
-        await term.WaitForAsync("Password:", Short);
-        Assert.IsFalse(app.Find("ConnectDialog") is not null, "no dialog for a typed password");
-        await term.TypeAsync(Password);
-        await term.EnterAsync();
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the password reconnects");
-    }
     [TestMethod]
     public async Task Connecting_can_be_cancelled()
     {
@@ -10580,34 +10499,6 @@ public sealed partial class AcceptanceTests
         return false;
     }
 
-    [TestMethod]
-    public async Task A_duplicated_tab_keeps_its_unsaved_note()
-    {
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), ForwardSessionsJson("KEEP=1"));
-        // A copy on the shared connection has no Forwards card: this one connects anew.
-        await using AppDriver app = await StartAsync(env: new Dictionary<string, string> { ["SSH_MAX_SHARED_SHELLS"] = "1" });
-        await app.OpenSavedAsync("s");
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
-        await OpenForwardsCardAsync(app);
-        int port = FreePort();
-        AddLocalForward(app, port);
-        await WaitForwardRowAsync(app, $"L {port}:127.0.0.1:2222");
-        app.Invoke("ForwardClose");
-        await AppDriver.WaitAsync(() => !app.IsShown("ForwardAdd"), Short, "the card closes");
-
-        (IntPtr menu, _, _) = await TabMenuAsync(app);
-        AppDriver.Click(await app.WaitMenuItemAsync("Duplicate Tab", Short));
-        await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the duplicated tab");
-        await AppDriver.WaitAsync(
-            () => app.Text("StatusLine") is var status
-                && (status.StartsWith("new connection: ", StringComparison.Ordinal)
-                    || status.StartsWith("connected", StringComparison.Ordinal)),
-            Short,
-            "the duplicate connects with the tab's set");
-        await OpenForwardsCardAsync(app);
-        await AppDriver.WaitAsync(() => app.IsShown("ForwardUnsaved"), Short, "the duplicate's changes are unsaved against the saved session");
-        Assert.IsTrue(app.IsShown("ForwardSave"), "the duplicate can save them");
-    }
 
     [TestMethod]
     public async Task Save_to_session_writes_only_the_forwards()
@@ -11088,8 +10979,9 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
-    public async Task Duplicate_falls_back_to_a_new_connection_when_refused()
+    public async Task Duplicate_falls_back_and_keeps_the_note()
     {
+        // Part 1: Duplicate_falls_back_to_a_new_connection_when_refused
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
         {
@@ -11123,6 +11015,39 @@ public sealed partial class AcceptanceTests
         Term copy = await app.ActiveTerminalAfterAsync(original.Hwnd);
         await copy.RunAsync("echo fallback-42");
         await copy.WaitForAsync("fallback-42", Short);
+
+        // Part 2: A_duplicated_tab_keeps_its_unsaved_note
+        { string closing = app.PillTitle(1); await app.ClosePillAsync(1); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
+        { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
+        await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), ForwardSessionsJson("KEEP=1"));
+        File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
+        TryDelete(Path.Combine(_directory, "keys"));
+        AppDriver.DeleteCredentials(app.CredentialPrefix);
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), ForwardSessionsJson("KEEP=1"));
+        // A copy on the shared connection has no Forwards card: this one connects anew.
+        await app.OpenSavedAsync("s");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        await OpenForwardsCardAsync(app);
+        int port = FreePort();
+        AddLocalForward(app, port);
+        await WaitForwardRowAsync(app, $"L {port}:127.0.0.1:2222");
+        app.Invoke("ForwardClose");
+        await AppDriver.WaitAsync(() => !app.IsShown("ForwardAdd"), Short, "the card closes");
+
+        (IntPtr menu, _, _) = await TabMenuAsync(app);
+        AppDriver.Click(await app.WaitMenuItemAsync("Duplicate Tab", Short));
+        await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the duplicated tab");
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine") is var status
+                && (status.StartsWith("new connection: ", StringComparison.Ordinal)
+                    || status.StartsWith("connected", StringComparison.Ordinal)),
+            Short,
+            "the duplicate connects with the tab's set");
+        await OpenForwardsCardAsync(app);
+        await AppDriver.WaitAsync(() => app.IsShown("ForwardUnsaved"), Short, "the duplicate's changes are unsaved against the saved session");
+        Assert.IsTrue(app.IsShown("ForwardSave"), "the duplicate can save them");
     }
 
     [TestCategory("Release")]
@@ -11853,8 +11778,9 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
-    public async Task Duplicate_reuses_the_unlocked_key()
+    public async Task An_unlocked_key_is_reused_and_asked_in_place()
     {
+        // Part 1: Duplicate_reuses_the_unlocked_key
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
         {
@@ -11917,6 +11843,35 @@ public sealed partial class AcceptanceTests
         Assert.IsFalse(
             app.Pills().Any(pill => pill.Current.ItemStatus.Contains("asks", StringComparison.Ordinal)),
             "the copy of the copy does not ask either");
+
+        // Part 2: Encrypted_key_asks_for_its_passphrase_in_place
+        { string closing = app.PillTitle(1); await app.ClosePillAsync(1); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
+        { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
+        await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
+        File.Delete(Path.Combine(_directory, "sessions.json"));
+        File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
+        TryDelete(Path.Combine(_directory, "keys"));
+        AppDriver.DeleteCredentials(app.CredentialPrefix);
+        await app.OpenNewConnectionAsync();
+
+        _ = await app.ConnectAsync(Modern, keyPath: Out("client_ed25519_enc"), expectConnected: false);
+        string encrypted = app.Text("MessageLine");
+        StringAssert.StartsWith(encrypted, "key is encrypted — enter passphrase for ");
+        StringAssert.Contains(encrypted, "client_ed25519_enc");
+        Assert.IsTrue(app.IsShown("PasswordField"), "a passphrase field appears under the key");
+        Assert.IsTrue(app.IsShown("KeyPathField"), "the key stays visible");
+        Assert.IsFalse(app.IsShown("SavePasswordCheck"), "a passphrase is never saved");
+        await app.WaitFocusAsync("PasswordField", "the passphrase box has the focus");
+
+        app.SetValue("PasswordField", "not-the-passphrase");
+        _ = await app.PressConnectAsync(expectConnected: false);
+        Assert.AreEqual("wrong passphrase for the key", app.Text("MessageLine"));
+        Assert.IsTrue(app.IsShown("PasswordField"), "a wrong passphrase keeps the field");
+        await app.WaitFocusAsync("PasswordField", "the passphrase box keeps the focus");
+
+        app.SetValue("PasswordField", "fixture-passphrase");
+        StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
     }
 
     /// <summary>
@@ -17349,8 +17304,9 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
-    public async Task A_refused_key_on_open_asks_the_password_in_the_terminal()
+    public async Task A_refused_key_falls_back_to_the_password()
     {
+        // Part 1: A_refused_key_on_open_asks_the_password_in_the_terminal
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
         await using AppDriver app = await StartAsync();
         File.WriteAllText(app.SessionsPath, OneSession("refused", "sshtest", "key", Out("host_ed25519")));
@@ -17367,6 +17323,78 @@ public sealed partial class AcceptanceTests
         await term.EnterAsync();
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the password connects");
         Assert.AreEqual(1, app.SshConnects(2222), "one connection for the key and its password");
+
+        // Part 2: Three_wrong_passwords_after_a_refused_key_end_the_tab
+        { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
+        await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("refused", "sshtest", "key", Out("host_ed25519")));
+        File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
+        TryDelete(Path.Combine(_directory, "keys"));
+        AppDriver.DeleteCredentials(app.CredentialPrefix);
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(app.SessionsPath, OneSession("refused", "sshtest", "key", Out("host_ed25519")));
+        await app.OpenSavedAsync("refused");
+
+        Term term2 = await app.ActiveTerminalAsync();
+        await term2.WaitForAsync($"Please enter login information for {FixtureHost.Address}.", Short);
+        await term2.WaitForAsync("Password:", Short);
+        await term2.TypeAsync("wrong-key-1");
+        await term2.EnterAsync();
+        await term2.WaitForAsync("Access denied\nPassword:", Short);
+        await term2.TypeAsync("wrong-key-2");
+        await term2.EnterAsync();
+        await AppDriver.WaitAsync(
+            () => Occurrences(term2.Text(), "Access denied") == 2,
+            Short,
+            "the second Access denied");
+        await term2.TypeAsync("wrong-key-3");
+        await term2.EnterAsync();
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine") == "disconnected · login failed",
+            Short,
+            "three refused passwords after a refused key end the tab");
+        Assert.IsTrue(app.IsShown("StatusReconnect"), "the ended tab offers Reconnect");
+
+        // Part 3: A_refused_key_asks_for_the_password_like_ssh
+        { string closing = app.PillTitle(0); await app.ClosePillAsync(0); }
+        await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
+        File.Delete(Path.Combine(_directory, "sessions.json"));
+        File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
+        TryDelete(Path.Combine(_directory, "keys"));
+        AppDriver.DeleteCredentials(app.CredentialPrefix);
+        await app.OpenNewConnectionAsync();
+        // The host key is a valid key the server does not accept for login.
+        _ = await app.ConnectAsync(Modern, keyPath: Out("host_ed25519"), expectConnected: false);
+        StringAssert.StartsWith(app.Text("MessageLine"), "authentication failed: the server refused the key");
+        StringAssert.EndsWith(app.Text("MessageLine"), " · enter the password");
+        Assert.AreEqual("password", app.ComboSelection("AuthCombo"));
+        Assert.IsTrue(app.IsShown("PasswordField"), "the password box is in place of the key");
+        await app.WaitFocusAsync("PasswordField", "the password box has the focus");
+
+        app.SetValue("PasswordField", Password);
+        StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
+
+        // Part 4: R_after_exit_asks_its_password_in_the_terminal
+        { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
+        await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
+        File.Delete(Path.Combine(_directory, "sessions.json"));
+        File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
+        TryDelete(Path.Combine(_directory, "keys"));
+        AppDriver.DeleteCredentials(app.CredentialPrefix);
+        await app.OpenNewConnectionAsync();
+        StringAssert.StartsWith(await app.ConnectAsync(Modern, password: Password), "connected");
+        Term term4 = await app.ActiveTerminalAsync();
+        await app.ExitAsync();
+        await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), Short, "the ended tab's links");
+        await term4.TypeAsync("r");
+        await term4.WaitForAsync("Password:", Short);
+        Assert.IsFalse(app.Find("ConnectDialog") is not null, "no dialog for a typed password");
+        await term4.TypeAsync(Password);
+        await term4.EnterAsync();
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the password reconnects");
     }
     /// <summary>
     /// New key… opens again after Settings was closed with its × over the new
