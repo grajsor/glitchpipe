@@ -618,6 +618,8 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     /// closed at once: null when the port answers, or the check was cancelled;
     /// otherwise the message a connect gives. Never throws for network errors.
     /// </summary>
+    public static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(5); // a refusal took over 3 s on a busy laptop: Windows retries a connect after a reset (nightly 856)
+
     public static async Task<string?> ProbeAsync(string host, int port, TimeSpan timeout, CancellationToken cancellationToken)
     {
         using var client = new TcpClient();

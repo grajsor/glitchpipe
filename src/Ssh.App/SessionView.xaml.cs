@@ -2250,7 +2250,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         CancelRdpCauseCheck();
         var check = new CancellationTokenSource();
         _rdpCauseCheck = check;
-        string? cause = await Session.ProbeAsync(host, port, TimeSpan.FromSeconds(3), check.Token);
+        string? cause = await Session.ProbeAsync(host, port, Session.ProbeTimeout, check.Token);
         if (cause is null || !ReferenceEquals(_rdpCauseCheck, check) || RdpEndedCard.Visibility != Visibility.Visible)
         {
             return;
@@ -2901,7 +2901,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return null;
         }
 
-        string? firstProbe = await Session.ProbeAsync(host, port, TimeSpan.FromSeconds(3), cancellationToken);
+        string? firstProbe = await Session.ProbeAsync(host, port, Session.ProbeTimeout, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         if (firstProbe is null)
         {
@@ -4408,7 +4408,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         if (!_connectFromForm && loginUser.Length == 0 && jump is null && proxy is null)
         {
             var (_, probeHost, probePort) = Session.ParseTarget("probe" + target);
-            string? unreachable = await Session.ProbeAsync(probeHost, probePort, TimeSpan.FromSeconds(3), cancellationToken);
+            string? unreachable = await Session.ProbeAsync(probeHost, probePort, Session.ProbeTimeout, cancellationToken);
             if (unreachable is not null)
             {
                 return await ConnectFailedAsync(new SshConnectException(unreachable) { Retryable = true }, null);
@@ -5560,7 +5560,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     /// <summary>
     /// A direct RDP connect whose control has no connection to the port 2 s
-    /// after the start checks the port (3 s): a refusal, an unreachable
+    /// after the start checks the port (5 s): a refusal, an unreachable
     /// network or an unknown host ends the tab at once with that line, where
     /// the control retried a refused port by itself for about 17 s (PLAN.md
     /// 3.13; the 2026-12-14 slow-test findings, E1). A server that answers is
@@ -5593,7 +5593,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return;
         }
 
-        string? cause = await Session.ProbeAsync(host, port, TimeSpan.FromSeconds(3), CancellationToken.None).ConfigureAwait(true);
+        string? cause = await Session.ProbeAsync(host, port, Session.ProbeTimeout, CancellationToken.None).ConfigureAwait(true);
         if (cause is null || cause.StartsWith("timed out", StringComparison.Ordinal) ||
             _disposed || !ReferenceEquals(_rdpView, view) || _connected)
         {

@@ -152,7 +152,7 @@ The form's authentication `method` is one of:
   for <host>.`, then `Username: <user>` (printed) and `Password: ` (hidden).
   With no user known, `Username: ` (echoed) is asked before the connection
   opens, and the status line says `connecting to <host>[:port]` with no bare
-  `@`; but first the host's port is tried with a plain TCP connect (3 s), and
+  `@`; but first the host's port is tried with a plain TCP connect (5 s), and
   when it does not answer the tab ends at once with the connect's own message
   (`connection refused by …`, `timed out connecting to …`) and nothing is
   asked. Not through a jump host or a proxy. A saved password prints the three
@@ -1048,7 +1048,7 @@ without reconnecting the jump); cancelling the target's login closes it.
   516), because the control went on trying a refused port by itself for about
   17 s; a server that answers is never checked, and a check that times out
   leaves the end to the control. A direct RDP tab that fails to connect checks
-  the port (3 s, as for SSH): the card's first line is that check's result
+  the port (5 s, as for SSH): the card's first line is that check's result
   (`connection refused by …`, `timed out connecting to …`, `network unreachable
   for …`). Below it is Windows' text, cut after its numbered list, each item on
   a line of its own, with each number in white and its `)` in light blue.
