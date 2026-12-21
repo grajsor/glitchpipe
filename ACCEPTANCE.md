@@ -15,8 +15,8 @@ don't type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # build, publish, then the 53 release acceptance tests
-.\build.ps1 -Acceptance -Full         # all 256, as the nightly's gate runs them
+.\build.ps1 -Acceptance               # build, publish, then the 45 release acceptance tests
+.\build.ps1 -Acceptance -Full         # all 194, as the nightly's gate runs them
 
 # Against the fixture container:
 $env:SSH_FIXTURE_REMOTE = 'root@<container>'
@@ -31,8 +31,8 @@ that never starts (a locked desktop does not pass posted mouse input) is
 Inconclusive, with the reason; once it starts, it is checked in full. The drags
 are on the "By hand" list either way.
 
-The whole suite is 1,247 tests (974 unit and live, 256 acceptance, 17 Windows
-RDP); `-Full` runs the 256 acceptance ones.
+The whole suite is 1,185 tests (974 unit and live, 194 acceptance, 17 Windows
+RDP); `-Full` runs the 194 acceptance ones.
 
 Without `SSH_ACCEPTANCE=1` they are skipped, so a plain `dotnet test` never
 opens a window. Each test gets its own `known_hosts`, `sessions.json`,
@@ -40,8 +40,8 @@ opens a window. Each test gets its own `known_hosts`, `sessions.json`,
 Manager prefix and SSH agent pipe (none, or a `TestAgent`), never yours; the
 clipboard is snapshotted and put back in full around the copy and paste tests.
 Two tests stop and restart the fixture (`down.sh` / `up.sh`).
-`[TestCategory("Release")]` marks the release set (53); every other acceptance
-test is nightly-only (the nightly runs all 256). The release set is listed by
+`[TestCategory("Release")]` marks the release set (45); every other acceptance
+test is nightly-only (the nightly runs all 194). The release set is listed by
 `dotnet test tests\Ssh.Tests\Ssh.Tests.csproj --list-tests --filter "TestCategory=Acceptance&TestCategory=Release"`,
 and everything else by the same command with `TestCategory!=Release`.
 A new test is nightly-only unless the plan says otherwise
