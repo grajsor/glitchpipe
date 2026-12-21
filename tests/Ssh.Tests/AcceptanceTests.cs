@@ -4622,8 +4622,9 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
-    public async Task A_jump_host_may_have_its_own_jump_host()
+    public async Task A_jump_chain_is_made_of_saved_sessions()
     {
+        // Part 1: A_jump_host_may_have_its_own_jump_host
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
         {
@@ -4661,6 +4662,77 @@ public sealed partial class AcceptanceTests
             "the loop is refused in the second tab");
         await AppDriver.PauseAsync(1000); // a negative window: no connection may be made for a refused chain
         Assert.AreEqual(connects, CountTraceLines(app.KeyTracePath, "ssh-connect"), "the refused chain connects nothing");
+
+        // Part 2: Every_hop_of_a_jump_chain_asks_its_own_login
+        { string closing = app.PillTitle(1); await app.ClosePillAsync(1); }
+        { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
+        await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine(2222) + KnownHostLine(2223));
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
+            { "version": 3, "sessions": [
+              { "name": "outer", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
+                "auth": "password", "terminal": "xterm-256color" },
+              { "name": "mid", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
+                "auth": "key", "keyPath": {{JsonSerializer.Serialize(Out("client_ed25519"))}}, "terminal": "xterm", "jump": "outer" },
+              { "name": "inner", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2223, "user": "sshtest",
+                "auth": "key", "keyPath": {{JsonSerializer.Serialize(Out("client_ed25519"))}}, "terminal": "xterm", "jump": "mid" } ] }
+            """);
+        File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
+        TryDelete(Path.Combine(_directory, "keys"));
+        AppDriver.DeleteCredentials(app.CredentialPrefix);
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine(2222) + KnownHostLine(2223));
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
+            { "version": 3, "sessions": [
+              { "name": "outer", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
+                "auth": "password", "terminal": "xterm-256color" },
+              { "name": "mid", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
+                "auth": "key", "keyPath": {{JsonSerializer.Serialize(Out("client_ed25519"))}}, "terminal": "xterm", "jump": "outer" },
+              { "name": "inner", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2223, "user": "sshtest",
+                "auth": "key", "keyPath": {{JsonSerializer.Serialize(Out("client_ed25519"))}}, "terminal": "xterm", "jump": "mid" } ] }
+            """);
+        await OpenSavedSessionAsync(app, "inner");
+        Term chainTerm = await app.ActiveTerminalAsync();
+        await chainTerm.WaitForAsync("Password:"); // outer, the nearest hop, has no saved password
+        await chainTerm.TypeAsync(Password);
+        await chainTerm.EnterAsync();
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the connection through the chain");
+        StringAssert.Contains(app.Text("StatusLine"), " · via jump outer → mid");
+        Assert.AreEqual(1, Occurrences(chainTerm.Text(), "Password:"), "only outer asked");
+
+        // Part 3: A_jump_that_is_not_saved_says_so_on_open
+        { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
+        await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 2,
+            sessions = new object[]
+            {
+                new { name = "jumpy", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", jump = "missing" },
+            },
+        }));
+        File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
+        TryDelete(Path.Combine(_directory, "keys"));
+        AppDriver.DeleteCredentials(app.CredentialPrefix);
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 2,
+            sessions = new object[]
+            {
+                new { name = "jumpy", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", jump = "missing" },
+            },
+        }));
+
+        await app.OpenSavedAsync("jumpy");
+        await AppDriver.WaitAsync(
+            () => app.Pills().Length == 1 && app.Pills()[0].Current.ItemStatus.Contains("failed", StringComparison.Ordinal),
+            Short,
+            "the failed tab");
+        Assert.IsFalse(app.Find("ConnectDialog") is not null, "an opened failure opens no dialog");
+        StringAssert.Contains(app.Text("StatusLine"), "jump host", "the jump is named");
+        StringAssert.Contains(app.Text("StatusLine"), "is not a saved session", "the reason is on the status line");
     }
 
     [TestMethod]
@@ -5602,47 +5674,6 @@ public sealed partial class AcceptanceTests
         return box!;
     }
 
-    [TestCategory("Release")]
-    [TestMethod]
-    public async Task Saved_password_connects_and_a_refused_one_asks()
-    {
-        await using AppDriver app = await StartAsync();
-        File.WriteAllText(app.SessionsPath, OneSession("pw", "sshtest", "password"));
-        await app.ShowDrawerAsync(); // a fresh read of the file
-        await AppDriver.WaitAsync(() => app.DrawerSessionRow("pw") is not null, Short, "the saved session");
-
-        // The form saves the password in Credential Manager, never in the file.
-        await app.EditSavedAsync("pw");
-        await AppDriver.WaitAsync(() => app.Value("UserField") == "sshtest", Short, "the form filled from pw");
-        Assert.AreEqual(ToggleState.Off, ToggleOf(app, "SavePasswordCheck"));
-        app.SetValue("PasswordField", Password);
-        Toggle(app, "SavePasswordCheck");
-        app.Invoke("SaveSessionButton");
-        await AppDriver.WaitAsync(() => app.SavedPassword($"sshtest@{FixtureHost.Address}:2222") == Password, Short, "the saved password");
-        Assert.IsFalse(File.ReadAllText(app.SessionsPath).Contains(Password, StringComparison.Ordinal), "the password never reaches sessions.json");
-        await app.EditSavedAsync("pw"); // Save closed the dialog
-        StringAssert.StartsWith(app.Text("PasswordState"), "saved");
-
-        // Connect uses it without asking.
-        app.Invoke("ConnectButton");
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "connected with the saved password");
-        await app.ExitAsync();
-
-        // A wrong saved password is refused by name and the box waits.
-        await app.EditSavedAsync("pw");
-        await AppDriver.WaitAsync(() => app.Text("PasswordState").StartsWith("saved", StringComparison.Ordinal), Short, "the saved state");
-        app.SetValue("PasswordField", "definitely-wrong");
-        app.Invoke("SaveSessionButton");
-        await AppDriver.WaitAsync(() => app.SavedPassword($"sshtest@{FixtureHost.Address}:2222") == "definitely-wrong", Short, "the wrong password saved");
-        await app.EditSavedAsync("pw"); // Save closed the dialog
-        app.Invoke("ConnectButton");
-        await AppDriver.WaitAsync(
-            () => app.Text("MessageLine") == "authentication failed: the server refused the saved password",
-            Short,
-            "the refused saved password");
-        app.SetValue("PasswordField", Password);
-        StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
-    }
 
     [TestMethod]
     public async Task The_editor_forgets_a_saved_password_at_once()
@@ -7533,8 +7564,9 @@ public sealed partial class AcceptanceTests
 
     [TestCategory("Release")]
     [TestMethod]
-    public async Task A_saved_session_asks_its_password_in_the_terminal()
+    public async Task A_saved_password_is_asked_or_used()
     {
+        // Part 1: A_saved_session_asks_its_password_in_the_terminal
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("pw", "sshtest", "password"));
         await using AppDriver app = await StartAsync();
@@ -7558,88 +7590,53 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => !app.IsShown("SaveOfferSave"), Short, "the offer after Not now");
         Assert.IsNull(app.SavedPassword($"sshtest@{FixtureHost.Address}:2222"), "Not now saves nothing");
         Assert.AreEqual(term.Hwnd, app.FocusedHwnd(), "the terminal keeps the keyboard after Not now");
-    }
 
-    [TestMethod]
-    public async Task A_session_with_no_user_asks_the_user_name_in_the_terminal()
-    {
-        // A saved session `pw` beside `nouser`, for Escape and the pasted password.
-        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
-        {
-            version = 2,
-            sessions = new object[]
-            {
-                new { name = "nouser", folder = "", host = FixtureHost.Address, port = 2222, user = "", askUser = true, auth = "password", keyPath = "", terminal = "xterm-256color" },
-                new { name = "nouser-closed", folder = "", host = FixtureHost.Address, port = 2226, user = "", askUser = true, auth = "password", keyPath = "", terminal = "xterm-256color" },
-                new { name = "pw", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password", keyPath = "", terminal = "xterm-256color" },
-            },
-        }));
-        await using AppDriver app = await StartAsync();
+        // Part 2: Saved_password_connects_and_a_refused_one_asks
+        { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
+        await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
+        File.Delete(Path.Combine(_directory, "sessions.json"));
+        File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
+        TryDelete(Path.Combine(_directory, "keys"));
+        AppDriver.DeleteCredentials(app.CredentialPrefix);
+        await app.OpenNewConnectionAsync();
+        File.WriteAllText(app.SessionsPath, OneSession("pw", "sshtest", "password"));
+        await app.ShowDrawerAsync(); // a fresh read of the file
+        await AppDriver.WaitAsync(() => app.DrawerSessionRow("pw") is not null, Short, "the saved session");
 
-        // Escape at a login question ends the tab.
-        await app.OpenSavedAsync("pw");
-        Term asking = await app.ActiveTerminalAsync();
-        await asking.WaitForAsync("Password:", Short);
-        await asking.EscapeAsync();
-        await AppDriver.WaitAsync(() => asking.Text().Contains("^C", StringComparison.Ordinal), Short, "the ^C in the terminal");
-        await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), Short, "the ended tab's Reconnect");
-        Assert.IsFalse(app.Find("ConnectDialog") is not null, "no form after Escape");
-        Assert.IsFalse(app.IsShown("PasswordField"), "the form is not shown");
-        StringAssert.StartsWith(app.Text("StatusLine"), "disconnected · login cancelled");
+        // The form saves the password in Credential Manager, never in the file.
+        await app.EditSavedAsync("pw");
+        await AppDriver.WaitAsync(() => app.Value("UserField") == "sshtest", Short, "the form filled from pw");
+        Assert.AreEqual(ToggleState.Off, ToggleOf(app, "SavePasswordCheck"));
+        app.SetValue("PasswordField", Password);
+        Toggle(app, "SavePasswordCheck");
+        app.Invoke("SaveSessionButton");
+        await AppDriver.WaitAsync(() => app.SavedPassword($"sshtest@{FixtureHost.Address}:2222") == Password, Short, "the saved password");
+        Assert.IsFalse(File.ReadAllText(app.SessionsPath).Contains(Password, StringComparison.Ordinal), "the password never reaches sessions.json");
+        await app.EditSavedAsync("pw"); // Save closed the dialog
+        StringAssert.StartsWith(app.Text("PasswordState"), "saved");
 
-        // A pasted password, its line break included, submits at the question.
-        app.Invoke("StatusReconnect");
+        // Connect uses it without asking.
+        app.Invoke("ConnectButton");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "connected with the saved password");
+        await app.ExitAsync();
+
+        // A wrong saved password is refused by name and the box waits.
+        await app.EditSavedAsync("pw");
+        await AppDriver.WaitAsync(() => app.Text("PasswordState").StartsWith("saved", StringComparison.Ordinal), Short, "the saved state");
+        app.SetValue("PasswordField", "definitely-wrong");
+        app.Invoke("SaveSessionButton");
+        await AppDriver.WaitAsync(() => app.SavedPassword($"sshtest@{FixtureHost.Address}:2222") == "definitely-wrong", Short, "the wrong password saved");
+        await app.EditSavedAsync("pw"); // Save closed the dialog
+        app.Invoke("ConnectButton");
         await AppDriver.WaitAsync(
-            () => Occurrences(asking.Text(), "Password:") >= 2,
+            () => app.Text("MessageLine") == "authentication failed: the server refused the saved password",
             Short,
-            "Reconnect asks for the password again");
-        DataObject? clipboard = SnapshotClipboard();
-        try
-        {
-            SetClipboardText(Password + "\r");
-            await asking.RightClickAsync(50, 50, shift: true);
-            await AppDriver.WaitAsync(
-                () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
-                Short,
-                "the pasted password logs in without Enter");
-            Assert.IsFalse(asking.Text().Contains(Password, StringComparison.Ordinal), "the pasted password is not in the scrollback");
-        }
-        finally
-        {
-            RestoreClipboard(clipboard);
-        }
-
-        await app.ClosePillAsync(^1);
-        _ = await app.WaitConfirmAsync();
-        app.ConfirmYes();
-        await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the reconnected tab to close");
-
-        await app.OpenSavedAsync("nouser");
-
-        Term term = await app.ActiveTerminalAsync();
-        await term.WaitForAsync($"Please enter login information for {FixtureHost.Address}.", Short);
-        await term.WaitForAsync("Username:", Short);
-        Assert.AreEqual(
-            $"connecting to {FixtureHost.Address}:2222",
-            app.Text("StatusLine"),
-            "no bare @ while the user is unknown");
-        await term.TypeAsync("sshtest");
-        await term.EnterAsync();
-        await term.WaitForAsync("Username: sshtest", Short);
-        await term.WaitForAsync("Password:", Short);
-        await term.TypeAsync(Password);
-        await term.EnterAsync();
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the user name and password connect");
-
-        // A port that does not answer ends the tab at once, before the question.
-        await app.OpenSavedAsync("nouser-closed");
-        await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), Short, "the closed port ends the tab");
-        StringAssert.Contains(app.Text("StatusLine"), $"connection refused by [{FixtureHost.Address}]:2226", "the port check's message");
-        Term closed = await app.ActiveTerminalAsync();
-        Assert.IsFalse(closed.Text().Contains("Username:", StringComparison.Ordinal), "no user name is asked for a port that does not answer");
-        Assert.IsFalse(app.IsShown("RdpEndedCard"), "an ssh tab has no card");
+            "the refused saved password");
+        app.SetValue("PasswordField", Password);
+        StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
     }
+
 
     [TestMethod]
     public async Task A_sleeping_host_is_woken_then_connected()
@@ -11012,119 +11009,9 @@ public sealed partial class AcceptanceTests
             """);
     }
 
-    [TestMethod]
-    public async Task A_jump_host_asks_its_password_in_the_terminal()
-    {
-        SeedPasswordJump();
-        await using AppDriver app = await StartAsync();
-        await OpenSavedSessionAsync(app, "inner");
-        Term term = await app.ActiveTerminalAsync();
-        await term.WaitForAsync($"Please enter login information for {FixtureHost.Address}.");
-        await term.WaitForAsync("Password:");
 
-        // Escape at the jump host's question ends the tab, before the target.
-        await term.EscapeAsync();
-        await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), Short, "the ended tab's Reconnect");
-        StringAssert.Contains(term.Text(), "^C");
-        Assert.AreEqual(1, Occurrences(term.Text(), "Password:"), "only the jump host asked");
-        Assert.IsFalse(term.Text().Contains("Accept and save?", StringComparison.Ordinal), "no target question was printed");
-        StringAssert.StartsWith(app.Text("StatusLine"), "disconnected · login cancelled");
 
-        // Reconnect: the jump asks again, and its password is not kept.
-        app.Invoke("StatusReconnect");
-        await AppDriver.WaitAsync(
-            () => Occurrences(term.Text(), "Password:") >= 2,
-            Short,
-            "Reconnect asks the jump host again");
-        await term.TypeAsync(Password);
-        await term.EnterAsync();
-        await AppDriver.WaitAsync(
-            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
-            Short,
-            "the connection through the jump");
-        StringAssert.Contains(app.Text("StatusLine"), " · via jump hop");
-        Assert.IsFalse(term.Text().Contains(Password, StringComparison.Ordinal), "the jump password is not in the scrollback");
-        await AppDriver.PauseAsync(500); // negative window: the jump's password is never offered for saving
-        Assert.IsFalse(app.IsShown("SaveOfferSave"), "the jump password is never offered for saving");
-    }
 
-    [TestMethod]
-    public async Task Every_hop_of_a_jump_chain_asks_its_own_login()
-    {
-        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine(2222) + KnownHostLine(2223));
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
-            { "version": 3, "sessions": [
-              { "name": "outer", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
-                "auth": "password", "terminal": "xterm-256color" },
-              { "name": "mid", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
-                "auth": "key", "keyPath": {{JsonSerializer.Serialize(Out("client_ed25519"))}}, "terminal": "xterm", "jump": "outer" },
-              { "name": "inner", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2223, "user": "sshtest",
-                "auth": "key", "keyPath": {{JsonSerializer.Serialize(Out("client_ed25519"))}}, "terminal": "xterm", "jump": "mid" } ] }
-            """);
-        await using AppDriver app = await StartAsync();
-        await OpenSavedSessionAsync(app, "inner");
-        Term term = await app.ActiveTerminalAsync();
-        await term.WaitForAsync("Password:"); // outer, the nearest hop, has no saved password
-        await term.TypeAsync(Password);
-        await term.EnterAsync();
-        await AppDriver.WaitAsync(
-            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the connection through the chain");
-        StringAssert.Contains(app.Text("StatusLine"), " · via jump outer → mid");
-        Assert.AreEqual(1, Occurrences(term.Text(), "Password:"), "only outer asked");
-    }
-
-    [TestMethod]
-    public async Task Duplicate_reuses_the_jump_password()
-    {
-        SeedPasswordJump();
-        await using AppDriver app = await StartAsync();
-        await OpenSavedSessionAsync(app, "inner");
-        Term term = await app.ActiveTerminalAsync();
-        await term.WaitForAsync("Password:");
-        await term.TypeAsync(Password);
-        await term.EnterAsync();
-        await AppDriver.WaitAsync(
-            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
-            Short,
-            "the first connection");
-
-        await app.OpenContextMenuAsync(app.Pills()[0]);
-        AppDriver.Click(await app.WaitMenuItemAsync("Duplicate Tab", Short));
-        await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the duplicated tab");
-        Term copyTerm = await app.ActiveTerminalAfterAsync(term.Hwnd); // the copy's own, not the first tab's (vetting L-12)
-        await AppDriver.WaitAsync(
-            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
-            Short,
-            "the copy connects");
-        Assert.IsFalse(copyTerm.Text().Contains("Password:", StringComparison.Ordinal), "the copy does not ask for the jump password");
-    }
-
-    [TestMethod]
-    public async Task A_wrong_jump_password_asks_again_and_three_end_the_tab()
-    {
-        SeedPasswordJump();
-        await using AppDriver app = await StartAsync();
-        await OpenSavedSessionAsync(app, "inner");
-        Term term = await app.ActiveTerminalAsync();
-        await term.WaitForAsync("Password:");
-        int prompts = Occurrences(term.Text(), "Password:");
-        for (int attempt = 0; attempt < 3; attempt++)
-        {
-            await term.TypeAsync("definitely-wrong");
-            await term.EnterAsync();
-            if (attempt < 2)
-            {
-                await AppDriver.WaitAsync(
-                    () => Occurrences(term.Text(), "Password:") > prompts, Short, "the next password prompt");
-                prompts = Occurrences(term.Text(), "Password:");
-                StringAssert.Contains(term.Text(), "Access denied");
-            }
-        }
-
-        await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), Short, "the ended tab");
-        StringAssert.Contains(app.Text("StatusLine"), "disconnected · login failed");
-        Assert.AreEqual(0, app.SshConnects(2223), "the target is never contacted");
-    }
 
     [TestCategory("Release")]
     [TestMethod]
@@ -16307,8 +16194,9 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
-    public async Task Cancelling_the_target_login_closes_the_jump_tunnel()
+    public async Task A_jump_host_asks_its_login_in_the_terminal()
     {
+        // Part 1: Cancelling_the_target_login_closes_the_jump_tunnel
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine(2222));
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
         {
@@ -16340,6 +16228,101 @@ public sealed partial class AcceptanceTests
             () => FixtureHost.ReadLog("modern.log")[logOffset..].Contains("Disconnected from", StringComparison.Ordinal),
             Short,
             "the jump tunnel ends");
+
+        // Part 2: A_wrong_jump_password_asks_again_and_three_end_the_tab
+        { string closing = app.PillTitle(0); await app.ClosePillAsync(0); }
+        await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
+        SeedPasswordJump();
+        File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
+        TryDelete(Path.Combine(_directory, "keys"));
+        AppDriver.DeleteCredentials(app.CredentialPrefix);
+        SeedPasswordJump();
+        await OpenSavedSessionAsync(app, "inner");
+        Term term = await app.ActiveTerminalAsync();
+        await term.WaitForAsync("Password:");
+        int prompts = Occurrences(term.Text(), "Password:");
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            await term.TypeAsync("definitely-wrong");
+            await term.EnterAsync();
+            if (attempt < 2)
+            {
+                await AppDriver.WaitAsync(
+                    () => Occurrences(term.Text(), "Password:") > prompts, Short, "the next password prompt");
+                prompts = Occurrences(term.Text(), "Password:");
+                StringAssert.Contains(term.Text(), "Access denied");
+            }
+        }
+
+        await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), Short, "the ended tab");
+        StringAssert.Contains(app.Text("StatusLine"), "disconnected · login failed");
+        Assert.AreEqual(0, app.SshConnects(2223), "the target is never contacted");
+
+        // Part 3: A_jump_host_asks_its_password_in_the_terminal
+        { string closing = app.PillTitle(0); await app.ClosePillAsync(0); }
+        await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
+        SeedPasswordJump();
+        File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
+        TryDelete(Path.Combine(_directory, "keys"));
+        AppDriver.DeleteCredentials(app.CredentialPrefix);
+        SeedPasswordJump();
+        await OpenSavedSessionAsync(app, "inner");
+        Term jumpTerm = await app.ActiveTerminalAsync();
+        await jumpTerm.WaitForAsync($"Please enter login information for {FixtureHost.Address}.");
+        await jumpTerm.WaitForAsync("Password:");
+
+        // Escape at the jump host's question ends the tab, before the target.
+        await jumpTerm.EscapeAsync();
+        await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), Short, "the ended tab's Reconnect");
+        StringAssert.Contains(jumpTerm.Text(), "^C");
+        Assert.AreEqual(1, Occurrences(jumpTerm.Text(), "Password:"), "only the jump host asked");
+        Assert.IsFalse(jumpTerm.Text().Contains("Accept and save?", StringComparison.Ordinal), "no target question was printed");
+        StringAssert.StartsWith(app.Text("StatusLine"), "disconnected · login cancelled");
+
+        // Reconnect: the jump asks again, and its password is not kept.
+        app.Invoke("StatusReconnect");
+        await AppDriver.WaitAsync(
+            () => Occurrences(jumpTerm.Text(), "Password:") >= 2,
+            Short,
+            "Reconnect asks the jump host again");
+        await jumpTerm.TypeAsync(Password);
+        await jumpTerm.EnterAsync();
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+            Short,
+            "the connection through the jump");
+        StringAssert.Contains(app.Text("StatusLine"), " · via jump hop");
+        Assert.IsFalse(jumpTerm.Text().Contains(Password, StringComparison.Ordinal), "the jump password is not in the scrollback");
+        await AppDriver.PauseAsync(500); // negative window: the jump's password is never offered for saving
+        Assert.IsFalse(app.IsShown("SaveOfferSave"), "the jump password is never offered for saving");
+
+        // Part 4: Duplicate_reuses_the_jump_password
+        { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
+        await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
+        SeedPasswordJump();
+        File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
+        TryDelete(Path.Combine(_directory, "keys"));
+        AppDriver.DeleteCredentials(app.CredentialPrefix);
+        SeedPasswordJump();
+        await OpenSavedSessionAsync(app, "inner");
+        Term term4 = await app.ActiveTerminalAsync();
+        await term4.WaitForAsync("Password:");
+        await term4.TypeAsync(Password);
+        await term4.EnterAsync();
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+            Short,
+            "the first connection");
+
+        await app.OpenContextMenuAsync(app.Pills()[0]);
+        AppDriver.Click(await app.WaitMenuItemAsync("Duplicate Tab", Short));
+        await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the duplicated tab");
+        Term copyTerm = await app.ActiveTerminalAfterAsync(term4.Hwnd); // the copy's own, not the first tab's (vetting L-12)
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+            Short,
+            "the copy connects");
+        Assert.IsFalse(copyTerm.Text().Contains("Password:", StringComparison.Ordinal), "the copy does not ask for the jump password");
     }
 
     [TestMethod]
@@ -17225,31 +17208,9 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
-    public async Task A_jump_that_is_not_saved_says_so_on_open()
+    public async Task A_refused_password_or_no_user_asks_in_the_terminal()
     {
-        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
-        {
-            version = 2,
-            sessions = new object[]
-            {
-                new { name = "jumpy", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", jump = "missing" },
-            },
-        }));
-
-        await using AppDriver app = await StartAsync();
-        await app.OpenSavedAsync("jumpy");
-        await AppDriver.WaitAsync(
-            () => app.Pills().Length == 1 && app.Pills()[0].Current.ItemStatus.Contains("failed", StringComparison.Ordinal),
-            Short,
-            "the failed tab");
-        Assert.IsFalse(app.Find("ConnectDialog") is not null, "an opened failure opens no dialog");
-        StringAssert.Contains(app.Text("StatusLine"), "jump host", "the jump is named");
-        StringAssert.Contains(app.Text("StatusLine"), "is not a saved session", "the reason is on the status line");
-    }
-    [TestMethod]
-    public async Task A_refused_saved_password_on_open_asks_in_the_terminal()
-    {
+        // Part 1: A_refused_saved_password_on_open_asks_in_the_terminal
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
         await using AppDriver app = await StartAsync();
         File.WriteAllText(app.SessionsPath, OneSession("pw", "sshtest", "password"));
@@ -17292,6 +17253,99 @@ public sealed partial class AcceptanceTests
         app.Invoke("SaveOfferSave");
         await AppDriver.WaitAsync(() => !app.IsShown("SaveOfferSave"), Short, "the offer after Save");
         Assert.AreEqual(Password, app.SavedPassword($"sshtest@{FixtureHost.Address}:2222"), "Save replaces the refused saved password");
+
+        // Part 2: A_session_with_no_user_asks_the_user_name_in_the_terminal
+        { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
+        await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 2,
+            sessions = new object[]
+            {
+                new { name = "nouser", folder = "", host = FixtureHost.Address, port = 2222, user = "", askUser = true, auth = "password", keyPath = "", terminal = "xterm-256color" },
+                new { name = "nouser-closed", folder = "", host = FixtureHost.Address, port = 2226, user = "", askUser = true, auth = "password", keyPath = "", terminal = "xterm-256color" },
+                new { name = "pw", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password", keyPath = "", terminal = "xterm-256color" },
+            },
+        }));
+        File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
+        TryDelete(Path.Combine(_directory, "keys"));
+        AppDriver.DeleteCredentials(app.CredentialPrefix);
+        // A saved session `pw` beside `nouser`, for Escape and the pasted password.
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 2,
+            sessions = new object[]
+            {
+                new { name = "nouser", folder = "", host = FixtureHost.Address, port = 2222, user = "", askUser = true, auth = "password", keyPath = "", terminal = "xterm-256color" },
+                new { name = "nouser-closed", folder = "", host = FixtureHost.Address, port = 2226, user = "", askUser = true, auth = "password", keyPath = "", terminal = "xterm-256color" },
+                new { name = "pw", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password", keyPath = "", terminal = "xterm-256color" },
+            },
+        }));
+
+        // Escape at a login question ends the tab.
+        await app.OpenSavedAsync("pw");
+        Term asking = await app.ActiveTerminalAsync();
+        await asking.WaitForAsync("Password:", Short);
+        await asking.EscapeAsync();
+        await AppDriver.WaitAsync(() => asking.Text().Contains("^C", StringComparison.Ordinal), Short, "the ^C in the terminal");
+        await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), Short, "the ended tab's Reconnect");
+        Assert.IsFalse(app.Find("ConnectDialog") is not null, "no form after Escape");
+        Assert.IsFalse(app.IsShown("PasswordField"), "the form is not shown");
+        StringAssert.StartsWith(app.Text("StatusLine"), "disconnected · login cancelled");
+
+        // A pasted password, its line break included, submits at the question.
+        app.Invoke("StatusReconnect");
+        await AppDriver.WaitAsync(
+            () => Occurrences(asking.Text(), "Password:") >= 2,
+            Short,
+            "Reconnect asks for the password again");
+        DataObject? clipboard = SnapshotClipboard();
+        try
+        {
+            SetClipboardText(Password + "\r");
+            await asking.RightClickAsync(50, 50, shift: true);
+            await AppDriver.WaitAsync(
+                () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+                Short,
+                "the pasted password logs in without Enter");
+            Assert.IsFalse(asking.Text().Contains(Password, StringComparison.Ordinal), "the pasted password is not in the scrollback");
+        }
+        finally
+        {
+            RestoreClipboard(clipboard);
+        }
+
+        await app.ClosePillAsync(^1);
+        _ = await app.WaitConfirmAsync();
+        app.ConfirmYes();
+        await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the reconnected tab to close");
+
+        await app.OpenSavedAsync("nouser");
+
+        Term noUserTerm = await app.ActiveTerminalAsync();
+        await noUserTerm.WaitForAsync($"Please enter login information for {FixtureHost.Address}.", Short);
+        await noUserTerm.WaitForAsync("Username:", Short);
+        Assert.AreEqual(
+            $"connecting to {FixtureHost.Address}:2222",
+            app.Text("StatusLine"),
+            "no bare @ while the user is unknown");
+        await noUserTerm.TypeAsync("sshtest");
+        await noUserTerm.EnterAsync();
+        await noUserTerm.WaitForAsync("Username: sshtest", Short);
+        await noUserTerm.WaitForAsync("Password:", Short);
+        await noUserTerm.TypeAsync(Password);
+        await noUserTerm.EnterAsync();
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the user name and password connect");
+
+        // A port that does not answer ends the tab at once, before the question.
+        await app.OpenSavedAsync("nouser-closed");
+        await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), Short, "the closed port ends the tab");
+        StringAssert.Contains(app.Text("StatusLine"), $"connection refused by [{FixtureHost.Address}]:2226", "the port check's message");
+        Term closed = await app.ActiveTerminalAsync();
+        Assert.IsFalse(closed.Text().Contains("Username:", StringComparison.Ordinal), "no user name is asked for a port that does not answer");
+        Assert.IsFalse(app.IsShown("RdpEndedCard"), "an ssh tab has no card");
     }
 
     [TestMethod]
