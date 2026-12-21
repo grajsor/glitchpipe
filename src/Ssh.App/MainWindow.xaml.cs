@@ -203,6 +203,13 @@ public partial class MainWindow : Window, ITabDragSink
 
         Loaded += (_, _) => StartupTrace.Mark("loaded");
         Deactivated += (_, _) => UpdateRdpKeyHook("window not in front");
+        ComponentDispatcher.ThreadFilterMessage += CancelOnPressElsewhere;
+        Application.Current.Deactivated += CancelOnAppDeactivated;
+        Closed += (_, _) =>
+        {
+            ComponentDispatcher.ThreadFilterMessage -= CancelOnPressElsewhere;
+            Application.Current.Deactivated -= CancelOnAppDeactivated;
+        };
         Activated += (_, _) =>
         {
             AppWindows.Activated(this);
@@ -2875,6 +2882,7 @@ public partial class MainWindow : Window, ITabDragSink
                 Tab = view,
                 Source = QuestionSource.User,
                 ActionIsDefault = view is SessionView,
+                CancelOnClickAway = view is SessionView,
                 // An edit whose save already failed may never upload (a file
                 // the user may not write, a server that is gone): the tab
                 // must still be closable (F6-1).
@@ -4450,6 +4458,63 @@ public partial class MainWindow : Window, ITabDragSink
     private bool ConfirmGuarded =>
         QuestionPopup.IsOpen &&
         Environment.TickCount64 - _confirmShownAt < GetDoubleClickTime();
+
+    /// <summary>
+    /// A press in any of the app's windows, the terminal's included, cancels a
+    /// question that goes on a click elsewhere (PLAN.md 7). Not a press on the
+    /// card or on its own pill (a drag moves it with the tab), and not within
+    /// the double-click time, so the second click on a × keeps it.
+    /// </summary>
+    private void CancelOnPressElsewhere(ref MSG msg, ref bool handled)
+    {
+        // WM_LBUTTONDOWN, RBUTTONDOWN, MBUTTONDOWN, XBUTTONDOWN and their non-client forms.
+        bool client = msg.message is 0x0201 or 0x0204 or 0x0207 or 0x020B;
+        if (!(client || msg.message is 0x00A1 or 0x00A4 or 0x00A7 or 0x00AB) ||
+            _questions.Current is not { CancelOnClickAway: true } question || !QuestionPopup.IsOpen || ConfirmGuarded)
+        {
+            return;
+        }
+
+        IntPtr popup = PopupHandle();
+        if (popup != IntPtr.Zero && (msg.hwnd == popup || IsChild(popup, msg.hwnd)))
+        {
+            return;
+        }
+
+        // The press's own point (a posted press has one too), in screen pixels.
+        long packed = (long)msg.lParam;
+        var at = new NativePoint { X = (short)(packed & 0xFFFF), Y = (short)((packed >> 16) & 0xFFFF) };
+        if (client)
+        {
+            _ = ClientToScreen(msg.hwnd, ref at);
+        }
+
+        if (question.Tab is IAppTab view && PillOf(view) is { IsVisible: true } pill &&
+            PresentationSource.FromVisual(pill) is not null)
+        {
+            Point inPill = pill.PointFromScreen(new Point(at.X, at.Y));
+            if (inPill.X >= 0 && inPill.Y >= 0 && inPill.X < pill.ActualWidth && inPill.Y < pill.ActualHeight)
+            {
+                return;
+            }
+        }
+
+        ConfirmCancel_Click(this, new RoutedEventArgs());
+    }
+
+    private void CancelOnAppDeactivated(object? sender, EventArgs e)
+    {
+        if (_questions.Current is { CancelOnClickAway: true } && QuestionPopup.IsOpen)
+        {
+            ConfirmCancel_Click(this, new RoutedEventArgs());
+        }
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool IsChild(IntPtr parent, IntPtr child);
+
+    [DllImport("user32.dll")]
+    private static extern bool ClientToScreen(IntPtr hwnd, ref NativePoint point);
 
     private void QuestionCard_PreviewMouseDown(object sender, MouseButtonEventArgs e)
     {

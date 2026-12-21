@@ -2697,6 +2697,10 @@ the defaults; a bad one, as above.
   the keyboard is never blocked. The window's own questions hang at the right,
   under the caption buttons, so the answer to the window's × is a short move
   away. The card stays until answered (a click elsewhere does not cancel it),
+  except a connected tab's close question: a press anywhere else in the app (another
+  tab, the terminal, another window of the app) or switching to another program
+  cancels it, after the double-click time; a press on its own pill does not, so
+  the pill can still be dragged with it open (the user, 2026-12-21). The card
   follows the window when it moves or resizes, and hides while the window is
   minimized. Questions are asked one at a time: a new one never replaces the one on
   screen. One the user just caused (a close, a paste) opens at once and the

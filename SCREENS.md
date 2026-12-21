@@ -985,7 +985,9 @@ tab's terminal. The window's own question (`2 sessions open ·
 close all?`) and questions with no tab hang at the right, 10 px inside the
 window's right edge, under the caption buttons. The card follows the window
 when it moves or resizes and hides while the window is minimized. It stays
-until answered: a click elsewhere does not cancel it, and only one question is
+until answered: a click elsewhere does not cancel it (a tab's `close {tab}?`
+is cancelled by a press anywhere but its card and its own pill, or by switching
+to another program), and only one question is
 on screen, the next waiting its turn. Behind a modal dialog (the connection
 form, Settings, an RDP tab's login or host-key page) the card hides and questions wait
 until it closes; an app's question waits while an overlay is being typed in,

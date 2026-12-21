@@ -31,6 +31,9 @@ public sealed class Question
     /// <summary>The action, not Cancel, is the default: closing a connected tab (PLAN.md 7).</summary>
     public bool ActionIsDefault { get; init; }
 
+    /// <summary>A press anywhere but the card and its own pill, or another program in front, cancels it (PLAN.md 7).</summary>
+    public bool CancelOnClickAway { get; init; }
+
     /// <summary>The tab (a SessionView) it is about; null for the window's own.</summary>
     public object? Tab { get; init; }
 
