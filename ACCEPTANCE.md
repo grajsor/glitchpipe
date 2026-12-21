@@ -367,16 +367,16 @@ WSL or write `%TEMP%` (a Low integrity label): [TOOLING.md](TOOLING.md#tests).
 | The Forwards card opened 2 s after a terminal double-click stays open (no timing window) | `A_card_opened_after_a_terminal_double_click_stays_open` |
 | A click in the main window outside the Forwards card closes it with `press in the window`, including a posted press WPF's input provider would ignore | `A_card_opened_after_a_terminal_double_click_stays_open` |
 | A drag let go anywhere but a row or the no-folder bar (empty space below the rows, the footer, the terminal) moves nothing; a session without a folder is a place in the order; the bar takes a session out of its folder | `SessionTreeTests.Letting_go_outside_the_tree_moves_nothing`, `SessionTreeTests.The_no_folder_bar_takes_a_session_out_of_its_folder`, `Drawer_drags_sessions_between_folders` |
-| A session dragged between rows lands there; the line is 2 px `Acc` on the edge it means (10 px inside the row, 26 for a place inside a folder, 8 at the right); onto a folder's header it lands at the folder's bottom | `A_session_drags_to_its_place` |
-| While the filter has text a session drag only changes the folder and shows no line | `A_filtered_drag_only_changes_the_folder` |
-| A held drag opens a closed folder after 0.7 s and goes on | `A_held_drag_opens_a_closed_folder` |
-| A drag held near the list's edge scrolls it and lands where the list has scrolled to | `A_drag_lands_where_the_list_has_scrolled_to` |
-| A drop after another program changed sessions.json says why and writes nothing | `A_drop_after_an_outside_change_says_so` |
-| A folder dragged by its header lands before or after another folder by the half of that folder's shown rows; a drag opens and closes nothing; a click still closes | `A_folder_drags_to_its_place` |
-| While the filter has text a folder drag does not start and says `clear the filter to move folders` | `A_folder_drag_waits_for_the_filter_to_clear` |
-| Escape ends a drag and letting go clicks nothing | `A_folder_drags_to_its_place` |
-| The drop line stays in the list when its edge is out of view: at the list's bottom, not below it | `The_drop_line_stays_in_the_list_when_its_edge_is_out_of_view`, `SessionRowDragTests.The_drop_line_stays_in_the_list` |
-| A press on a folder's arrow starts no drag | `A_folder_drags_to_its_place` |
+| A session dragged between rows lands there; the line is 2 px `Acc` on the edge it means (10 px inside the row, 26 for a place inside a folder, 8 at the right); onto a folder's header it lands at the folder's bottom | `Drawer_drags_land_where_they_are_dropped` |
+| While the filter has text a session drag only changes the folder and shows no line | `Drawer_drags_follow_the_filter_and_outside_changes` |
+| A held drag opens a closed folder after 0.7 s and goes on | `Drawer_drags_land_where_they_are_dropped` |
+| A drag held near the list's edge scrolls it and lands where the list has scrolled to | `Drawer_drags_land_where_they_are_dropped` |
+| A drop after another program changed sessions.json says why and writes nothing | `Drawer_drags_follow_the_filter_and_outside_changes` |
+| A folder dragged by its header lands before or after another folder by the half of that folder's shown rows; a drag opens and closes nothing; a click still closes | `Drawer_drags_land_where_they_are_dropped` |
+| While the filter has text a folder drag does not start and says `clear the filter to move folders` | `Drawer_drags_follow_the_filter_and_outside_changes` |
+| Escape ends a drag and letting go clicks nothing | `Drawer_drags_land_where_they_are_dropped` |
+| The drop line stays in the list when its edge is out of view: at the list's bottom, not below it | `Drawer_drags_land_where_they_are_dropped`, `SessionRowDragTests.The_drop_line_stays_in_the_list` |
+| A press on a folder's arrow starts no drag | `Drawer_drags_land_where_they_are_dropped` |
 | A drag held within 40 DIP of the list's top or bottom edge scrolls it a row at a time, faster deeper in (150 ms to 40 ms a row); not between the zones or off the list | `SessionRowDragTests` |
 | A row dragged onto a header moves it; released where it started or below the rows, nothing moves; onto the no-folder bar (shown only during a drag) it leaves its folder. The posted drag captures the drawer's popup; skipped if it never starts (a locked desktop) | `Drawer_drags_sessions_between_folders` |
 | Open uses the session's key, terminal and tab rules; it replaces an ended tab of another session in front (which closes with its scrollback) and adds a tab beside a connected one; Open in New Tab always adds; a password is still asked; reconnect keeps the terminal type | `Opening_a_session_connects_with_its_settings` |
