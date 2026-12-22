@@ -254,6 +254,10 @@ patch is written to be offered upstream; what upstream takes leaves it.
 - The terminal control is built from Microsoft's source at a pinned release
   with `external/terminal/fkshh.patch` and committed with its SHA-256 sums; a
   test checks on every run that the shipped files are exactly that build.
+- Windows' own libraries that the app calls, Explorer and Notepad are taken from
+  Windows' own folders, never from the app's or the current one, as a local
+  program's bare name is (3.15); only a Notepad that is not in System32 (the
+  Store's) is left to Windows to find by name.
 
 ## 3. Connecting
 
