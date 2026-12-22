@@ -2184,6 +2184,13 @@ are in use and the file is not overwritten this run · …`; without the
 choice setting reads as that setting's default and keeps the rest of the file,
 as its row says, with no notice.
 
+A save writes into the file as it is on disk: only the settings this save
+changed, so two builds running side by side (7) keep each other's changes, and
+names this build does not know stay. A setting missing in the file is added,
+and one this build could not read at its start is written with the value in
+use. A file that is not a settings object is written whole. The open window
+keeps its own values until its next start.
+
 A save from Settings while the file could not be opened does not rewrite it:
 the new settings apply in memory (`Current`, so the tabs follow them), the
 Startup page's order is still written to `sessions.json`, and the Settings
