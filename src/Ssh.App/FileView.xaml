@@ -21,8 +21,8 @@
                 <ColumnDefinition Width="8" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
-            <local:FilePane x:Name="LocalPane" Grid.Column="0" />
-            <local:FilePane x:Name="RemotePane" Grid.Column="2" />
+            <local:FilePane x:Name="LeftPane" Grid.Column="0" />
+            <local:FilePane x:Name="RightPane" Grid.Column="2" />
         </Grid>
 
         <Grid x:Name="KeyBar" Grid.Row="1" Margin="6,0">

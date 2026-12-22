@@ -27,6 +27,8 @@ public static class ConsoleKeys
         KeyCommand.FileMove,
         KeyCommand.FileNewFolder,
         KeyCommand.FileDelete,
+        KeyCommand.FileLeftSide,
+        KeyCommand.FileRightSide,
     ];
 
     /// <summary>

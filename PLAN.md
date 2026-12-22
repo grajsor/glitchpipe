@@ -216,7 +216,7 @@ forwarding (`SshClient.ForwardAgent` and `ForwardX11`, the
 `auth-agent@openssh.com` and `x11` channels bound to a stream); and the
 channel, window, forward, bcrypt, password and keepalive changes the app relies
 on (the list of patch versions is in TOOLING.md). It ships as package
-`SSH.NET 2026.0.1-fkshh.22`, the only source for SSH.NET (`nuget.config`). The
+`SSH.NET 2026.0.1-fkshh.23`, the only source for SSH.NET (`nuget.config`). The
 patch is written to be offered upstream; what upstream takes leaves it.
 
 ### 2.4 Secrets
@@ -2055,7 +2055,7 @@ place's own key), `sessions drawer`, `file tab`, `find bar` and `paste box`:
 |---|---|
 | everywhere | sessions (`sessions`, Shift+Tab), new tab (`newTab`, Ctrl+Shift+T), new window (`newWindow`, Ctrl+Shift+N), close tab (`closeTab`, Ctrl+Shift+W), duplicate tab (`duplicateTab`, Ctrl+Shift+D), next tab (`nextTab`, Ctrl+Tab), previous tab (`previousTab`, Ctrl+Shift+Tab), go to tab 1–9 (`goToTab`, Alt), move tab left / right (`moveTabLeft`, `moveTabRight`, Ctrl+Shift+PageUp / PageDown), find (`find`, Ctrl+Shift+F), copy (`copy`, Ctrl+Shift+C), paste (`paste`, Ctrl+Shift+V), second paste (`pasteAlso`, Shift+Insert), zoom in (`zoomIn`, Ctrl+Plus; Shift may be added), zoom in, numpad (`zoomInNumpad`, Ctrl+Add), zoom out (`zoomOut`, Ctrl+Minus), zoom out, numpad (`zoomOutNumpad`, Ctrl+Subtract), zoom back (`zoomReset`, Ctrl+0; with Ctrl+0 the numpad's 0 too), select all (`selectAll`, no key), forwards (`forwards`, no key), files (sftp) (`files`, no key), log to file (`logToFile`, no key), reset screen (`resetTerminal`, no key), edit session (`editSession`, no key), send to all tabs (`inputToAllTabs`, no key), focus group (`focusGroup`, Ctrl+Alt with the arrows), move tab to group (`moveTabToGroup`, Ctrl+Alt+Shift with the arrows), join all tabs (`joinAllTabs`, no key), full screen (`fullScreen`, no key), settings (`settings`, no key) |
 | sessions drawer | filter (`drawerFilter`, Ctrl+F), edit or rename (`drawerEdit`, F2), delete (`drawerDelete`, Delete) |
-| file tab | rename (`fileRename`, F2), view (`fileView`, F3), edit (`fileEdit`, F4), copy (`fileCopy`, F5), move (`fileMove`, F6), new folder (`fileNewFolder`, F7), delete (`fileDelete`, F8), read again (`fileReload`, Ctrl+R), mark a row (`fileMark`, Insert), other pane (`fileOtherPane`, Tab), to the panes (`filePanes`, Ctrl+Up), to command line (`fileCommandLine`, Ctrl+Down) |
+| file tab | rename (`fileRename`, F2), view (`fileView`, F3), edit (`fileEdit`, F4), copy (`fileCopy`, F5), move (`fileMove`, F6), new folder (`fileNewFolder`, F7), delete (`fileDelete`, F8), read again (`fileReload`, Ctrl+R), mark a row (`fileMark`, Insert), other pane (`fileOtherPane`, Tab), to the panes (`filePanes`, Ctrl+Up), to command line (`fileCommandLine`, Ctrl+Down), left pane's side (`fileLeftSide`, Alt+F1), right pane's side (`fileRightSide`, Alt+F2) |
 | find bar | find next (`findNext`, Enter), find previous (`findPrevious`, Shift+Enter) |
 | paste box | paste it (`pasteBoxPaste`, Ctrl+Enter) |
 
@@ -2075,6 +2075,7 @@ key in `Acc`. `Put back every key`,
 under the list, puts every default back; it and `↺` write nothing until Apply
 or OK, and `Defaults` puts the keys back too. Navigation keys are not on the
 page and keep their meaning: Escape, Enter in forms, the arrows, Backspace,
+Delete in the panes (it deletes, as F8 does; a file-tab command given Delete wins),
 Home/End, the Page keys in the panes, Tab in forms and the command line's Tab,
 the Menu key and `Shift+F10` (a drawer row's menu), typing to jump to a name,
 Ctrl and Shift selecting rows, Alt+Up/Down moving a drawer row; so are the
@@ -2763,10 +2764,22 @@ A connected SSH tab's menu has `Files (SFTP)`: it opens a tab named `files · <t
 title>` beside it, on the same connection (no second login, jump host or 2FA);
 choosing it again goes to the tab it already has. The file tab's menu has only
 `Close Tab`. A connected SSH tab's menu also has `Log to File`, ticked while a
-log runs (5). The window is two panes, this PC on the left and the server on the
-right, in the app's cards: each has a 31 px heading (`this PC` / the server's
-host beside its path, on the card's top line) and a list with `name`, `size`
-and `changed`. The server's list also shows `permissions`, and in a wide
+log runs (5). The window is two panes, left and right, in the app's cards: each
+begins as this PC (left) or the server (right) and the server's pane has the
+keyboard. Each has a 31 px heading on the card's top line: a drop-down button
+(`this PC ▾` or `<host> ▾`, on `Button.Bar` at 12 px, at most 160 wide, 4 px
+before the path, not a tab stop, the name ellipsized while ` ▾` never clips)
+and its path. A click opens the menu under it with `this PC` and the host, the
+current side ticked; Escape closes it and gives the list the keyboard.
+Switching a pane lists the new side's folder first and only when that worked
+changes its side, label, watcher, folder, columns and rows together, with
+nothing selected; a failed listing leaves the pane as it was and says why. Each
+pane remembers its last folder per side; the first time on a side it opens the
+folder the other pane shows on that side, else home; a remembered folder that
+is gone opens home and says so. Columns, name marks and delete questions follow
+the pane's side, not its position; UI Automation ids stay `Local…` for the left
+pane and `Remote…` for the right, whatever they show. A pane's list shows `name`, `size`
+and `changed`. A server list also shows `permissions`, and in a wide
 window `owner` and `group` between `size` and `changed`; `owner` and `group`
 go first as the window narrows, then `permissions`. Folders come
 first, then the column, ties by name. `..` is the first row except at the top;
@@ -2778,7 +2791,9 @@ the path as it is. Hidden names are dimmed, and a folder's name is in `Acc`.
 The pane in use has an `Acc` border, and a pane is the one in use only after a
 key or a click. The server's pane has the keyboard. Enter
 or a double-click opens a folder (or a link to one), Backspace
-goes up and selects the folder it came from, Tab changes pane, Ctrl+R reads
+goes up and selects the folder it came from, Tab changes pane, Alt+F1 (`left
+pane's side`) and Alt+F2 (`right pane's side`) switch their pane and give its
+list the keyboard, Ctrl+R reads
 both again, Insert marks a row and moves down (also from a row the arrows or a click
 selected; on a marked row it unmarks; marks survive the arrows, a click or
 another folder clears them, a new folder starts fresh) (these and the F keys are the Keyboard page's
@@ -2868,7 +2883,76 @@ file (a link to a folder is skipped `a link to a folder`), links inside a copied
 folder are skipped `a link`, and a device or pipe is `not a file`. The changed
 time is kept; a download stamps it on the open file before closing it, one round
 trip less a file on a slow share (a stamp by path cost 23 ms a file on Z: over
-VPN). After each queue both panes reload; nothing is selected in the receiving
+VPN). On the server, a copy goes from one folder to another of the same server:
+when the server offers `copy-data` (OpenSSH 9.0 and newer) the server copies the
+bytes itself in blocks of 16 MiB on the copy channel, so the progress moves and
+Stop works between blocks, and after every block the part's size is checked
+against the bytes asked for so far (OpenSSH can answer success when its last
+write failed on a full disk); otherwise the bytes go through this PC without
+being stored here. The progress row ends with ` · on the server` or
+` · through this PC`. Both write `<name>.shh-part` and rename it into place, so
+a failed or stopped copy leaves an old file whole; a new file's part is made
+with `FileMode.CreateNew` and mode 600 before its bytes go in, then the file
+takes the source's `rwx` bits and changed time, a new folder takes them after it
+is filled (the setgid bit the server gave it stays), and a replaced file keeps
+its permissions, owner and group. A file there that is a link to the source is
+skipped `the same file`; a destination written in place is never truncated
+first. A source that changes during the copy fails `it changed during the copy`
+and its part is removed; a part an earlier copy left is deleted, never
+continued. A move on the server is a rename (a folder in one step, a link as a
+link): an existing folder is continued into child by child with links included,
+then the source folder is removed if empty; an existing file asks as anywhere
+else, and `Overwrite` replaces it with posix rename, keeping the moved file's
+own permissions (where posix rename is not offered the move copies and deletes
+instead). When nothing is there, a plain rename refused for permission checks
+that the name is free and tries posix rename once; its refusal is the reason,
+or the first refusal when posix rename is not offered. The server's general
+failure (such as between two disks) copies the item and then deletes the
+original with the move check `copied, but it changed meanwhile: the original is
+kept`; links inside a folder copied this way are skipped `a link` and the folder
+stays. A move that has to copy over a file already there first checks through a
+part name that the two folders are not one folder under two names: it deletes a
+left-over part in the target, looks for that name in the source, and if it is
+not there makes the empty part in the target and looks again. When they are one
+folder the part goes and the item is skipped `the same file`; when no part can
+be made or the file there is a link, that cannot be told, the file is written
+in place, the original is kept and the item fails `copied, but the original is
+kept: it could be the same file`. Paths on the server are resolved first for
+`OnServer` items: both folders equal skips `the same folder`, and a target equal
+to the item's own path or under it (at `/` boundaries) skips `into itself`.
+Server names and destinations are compared with case. Between two folders on this PC, a copy uses Windows' `CopyFileEx` to
+write `<name>.shh-part` (attributes and extra streams stay with the file;
+progress and Stop work), compares the source's size and time before and after,
+then puts the part in place with `File.Move`. A move uses `MoveFileEx` without
+copy-allowed: a same-drive move is one rename, and when the rename refuses
+another drive (error 17) the item is copied child by child, the source checked
+against the copy, and the original deleted; a read-only original on another
+drive stays, with the copy kept and `copied, but the original could not be
+removed: …`. Before a move that has to copy over a file already there, it opens
+the original for reading and closes it, holds the file there open with
+`FileShare.None`, then opens the original again: a sharing violation means they
+are one file, skipped `the same file`; when one of the first two opens fails
+that cannot be told, the file is copied and the original kept with `copied, but
+the original is kept: it could be the same file`. Existing files ask the same
+questions (including `Overwrite Older`), an existing folder is continued into
+child by child, a selected link to a file is followed and one to a folder
+skipped `a link to a folder`, links inside copied or child-walked folders are
+skipped `a link`, and Windows names are refused as before. A part copied from a
+read-only file is read-only, so its attribute is cleared before deleting the
+part. Both folders' final paths (links, junctions and subst drives resolved by
+`GetFinalPathNameByHandle`) are compared ignoring case for `the same folder`,
+and a target equal to or under the item's own path at a path boundary is `into
+itself`. Work between two PC folders needs no connection: its batches do not
+ping, pace, open a server channel or treat an error as the connection gone; ping
+and pace begin at the first batch that uses the server, once per run, and always
+ask the current connection. When the connection goes only waiting batches that
+use the server end stopped; the others run. On reconnect every server batch,
+running or waiting, ends stopped (wait up to 5 s for the running one), the copy
+channel is always dropped, and the queue swaps to the new connection while
+PC-to-PC batches carry on untouched; no server batch starts between the stop and
+the swap, and a batch's gone only stops others while its server is still the
+current one. After each queue both panes reload; nothing is selected in the
+receiving
 pane. While copying the pill says `copying`, closing the tab asks `stop the copy
 and close <title>?`, and the window's close question counts running copies, unsent edits and
 terminal tabs. The local pane works throughout. A copy's folder names from the server are
@@ -2983,11 +3067,15 @@ current key. F2 and F7 replace it with a name
 field (`rename <name> to`, `new folder in <folder>`): Enter does it, Escape or
 losing the keyboard cancels, and the pane reloads with the new name selected.
 A refused name says `<name>: <reason>` in `Bad`.
-F6 moves (a copy, then the original goes, file by file) and F8 asks first:
+F6 moves (a copy, then the original goes, file by file) and F8, or Delete in a
+list, asks first:
 on the server `delete <name> from <host>? it cannot be undone` (a folder:
 `delete <name> and everything in it from <host>? it cannot be undone`), here
 `move <name> to the Recycle Bin?`; the answer deletes only what was asked
 about, and a changed selection says `the selection changed · nothing deleted`.
+A server file that is there but that the server answers with a bare `Failure`
+(a Windows server does so for a locked file) says `<name>: the server could not
+open it, it may be in use`.
 A name that is a link by now is skipped `a link` by a move and removed as the
 link by a delete, at any depth; its target stays.
 A file already there is skipped `already there` when the move or copy would
@@ -3036,8 +3124,12 @@ no more channels on this connection`; a refusal opens no tab and shows
 
 **The command line:** under the panes and the progress row, in the app's terminal
 control, black with a `Line` border on top and 8 px inside: a row of `1*`, at
-least 108 px. The prompt is `<host>:<folder>> ` from the server pane and follows
-it; the command stays above its output, a click puts the caret in the line, and
+least 108 px. The prompt is `<host>:<folder>> ` and follows the server's folder:
+the pane in use's when it shows the server, else the server folder of the pane
+that last showed it, else its remembered folder. `cd` and `lcd` move that side's
+pane when one shows the side; when none does they check the folder can be
+listed and change only the remembered folder. `get` is still server → PC and
+`put` PC → server. The command stays above its output, a click puts the caret in the line, and
 the keys typed ahead wait for the running command. The commands are `sftp`'s:
 `ls`, `cd`, `pwd`, `get`, `put`, `mget`, `mput`,
 `rm`, `rmdir`, `mkdir`, `rename`, `chmod`, `chown`, `chgrp`, `ln -s`, `lls`,

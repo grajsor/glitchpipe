@@ -13,6 +13,9 @@ public sealed record FileWord(string Text, bool Quoted, int Start, int End = 0);
 /// </summary>
 public static class FileWords
 {
+    /// <summary>Why a server file that is there did not open, when the server only said "Failure".</summary>
+    public const string CouldNotOpen = "the server could not open it, it may be in use";
+
     public static IReadOnlyList<FileWord> Split(string line)
     {
         ArgumentNullException.ThrowIfNull(line);

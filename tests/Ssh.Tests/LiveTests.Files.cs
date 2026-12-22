@@ -1526,6 +1526,175 @@ public sealed partial class LiveTests
     }
 
     [TestMethod]
+    public async Task A_server_copies_to_itself()
+    {
+        RequireFixture();
+        string root = $"/tmp/shh-files-{Guid.NewGuid():N}";
+        string a = $"{root}/a";
+        try
+        {
+            RemoteRun($"mkdir -p '{a}/pack/sub' '{root}/stop' && " +
+                $"printf '#!/bin/sh\\n' > '{a}/pack/run.sh' && chmod 755 '{a}/pack/run.sh' && " +
+                $"printf 'top secret' > '{a}/pack/secret.txt' && chmod 600 '{a}/pack/secret.txt' && " +
+                $"printf 'inner' > '{a}/pack/sub/inner.txt' && " +
+                $"head -c 20000000 /dev/urandom > '{a}/pack/big.bin' && " +
+                $"ln -s run.sh '{a}/pack/link' && " +
+                $"find '{a}/pack' -type f -exec touch -d '2026-01-02 03:04:05 UTC' {{}} +");
+            (Session session, _) = await OpenShellAsync(ModernPort, KeyAuth("client_ed25519"));
+            await using (session)
+            {
+                RemoteFiles files = session.OpenFiles(out string? refusal) ?? throw new AssertFailedException(refusal ?? "no files");
+                await using (files)
+                {
+                    foreach ((bool onServer, string tag) in new[] { (true, "server"), (false, "pc") })
+                    {
+                        string target = $"{root}/b-{tag}";
+                        string there = $"{root}/there-{tag}";
+                        string links = $"{root}/links-{tag}";
+                        RemoteRun($"mkdir -p '{target}'");
+                        string before = Hashes($"{a}/pack");
+                        var queue = new CopyQueue(new LocalFiles(), files) { CopyOnServer = onServer };
+                        var routes = new HashSet<string>();
+                        queue.Progressed += p =>
+                        {
+                            if (p.Route is not null)
+                            {
+                                lock (routes)
+                                {
+                                    routes.Add(p.Route);
+                                }
+                            }
+                        };
+
+                        CopyReport copied = await RunCopyAsync(
+                            queue,
+                            [Item("pack", FileKind.Folder, 0, a, target)],
+                            TimeSpan.FromSeconds(60));
+                        Assert.AreEqual("4 copied · 1 skipped (a link)", copied.Summary, copied.Summary);
+                        Assert.AreEqual(before, Hashes($"{target}/pack"), "the bytes");
+                        Assert.AreEqual("755 600", Modes($"{target}/pack/run.sh", $"{target}/pack/secret.txt"), "the permissions");
+                        Assert.AreEqual("1767323045", RemoteRun($"stat -c %Y '{target}/pack/run.sh'").Trim(), "the changed time");
+                        Assert.AreEqual(string.Empty, RemoteRun($"find '{target}' -name '*.shh-part'").Trim(), "no part is left");
+                        Assert.IsTrue(routes.SetEquals([onServer ? "on the server" : "through this PC"]), string.Join(",", routes));
+
+                        RemoteRun($"mkdir -p '{there}' '{links}' && printf old > '{there}/run.sh' && chmod 640 '{there}/run.sh' && ln -s ../a/pack/run.sh '{links}/run.sh'");
+                        CopyReport replaced = await RunCopyAsync(
+                            queue,
+                            [Item("run.sh", FileKind.File, 0, $"{a}/pack", there, overwrite: true)],
+                            TimeSpan.FromSeconds(60));
+                        Assert.AreEqual("1 copied", replaced.Summary, replaced.Summary);
+                        Assert.AreEqual("640", Modes($"{there}/run.sh"), "a replaced file keeps its permissions");
+
+                        CopyReport same = await RunCopyAsync(
+                            queue,
+                            [Item("run.sh", FileKind.File, 0, $"{a}/pack", links, overwrite: true)],
+                            TimeSpan.FromSeconds(60));
+                        Assert.AreEqual("1 skipped (the same file)", same.Summary, same.Summary);
+                        Assert.AreEqual(before, Hashes($"{a}/pack"), "the source is whole");
+                    }
+
+                    string stop = $"{root}/stop";
+                    RemoteRun($"printf old > '{stop}/big.bin'");
+                    await using var relay = new TcpRelay(ModernPort) { BytesPerSecond = 1024 * 1024 };
+                    string[] hostKey = File.ReadAllText(Path.Combine(OutDirectory, "host_ed25519.pub")).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                    string knownHosts = NewKnownHostsPath($"[127.0.0.1]:{relay.Port} {hostKey[0]} {hostKey[1]}\n");
+                    (Session stopSession, _) = await OpenShellAsync(relay.Port, KeyAuth("client_ed25519"), knownHosts: knownHosts, host: "127.0.0.1");
+                    await using (stopSession)
+                    {
+                        RemoteFiles stopFiles = stopSession.OpenFiles(out string? stopRefusal) ?? throw new AssertFailedException(stopRefusal ?? "no files");
+                        await using (stopFiles)
+                        {
+                            var queue = new CopyQueue(new LocalFiles(), stopFiles) { CopyOnServer = false };
+                            var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                            queue.Progressed += _ => started.TrySetResult();
+                            Task<CopyReport> running = queue.Add(
+                                [Item("big.bin", FileKind.File, 20_000_000, $"{a}/pack", stop, overwrite: true)]);
+                            await started.Task.WaitAsync(TimeSpan.FromSeconds(30));
+                            queue.Stop();
+                            CopyReport stopped = await running.WaitAsync(TimeSpan.FromSeconds(60));
+                            Assert.IsTrue(stopped.Stopped, stopped.Summary);
+                            Assert.AreEqual("old", RemoteRun($"cat '{stop}/big.bin'").Trim(), "the old file is whole");
+                            Assert.AreEqual(string.Empty, RemoteRun($"find '{stop}' -name '*.shh-part'").Trim(), "no part is left");
+                        }
+                    }
+                }
+            }
+        }
+        finally
+        {
+            RemoteRun($"rm -rf '{root}'");
+        }
+    }
+
+    [TestMethod]
+    public async Task A_server_moves_within_itself()
+    {
+        RequireFixture();
+        string root = $"/tmp/shh-files-{Guid.NewGuid():N}";
+        string shm = $"/dev/shm/shh-files-{Guid.NewGuid():N}";
+        string a = $"{root}/a";
+        string b = $"{root}/b";
+        string alias = $"{root}/alias";
+        try
+        {
+            RemoteRun($"mkdir -p '{a}/pack' '{a}/more' '{b}/more' '{a}/deep/sub' '{a}/other/sub' '{shm}' && " +
+                $"printf move > '{a}/pack/move.txt' && chmod 600 '{a}/pack/move.txt' && ln -s move.txt '{a}/pack/link' && " +
+                $"printf new > '{a}/more/new.txt' && printf theirs > '{a}/more/already.txt' && printf mine > '{b}/more/already.txt' && " +
+                $"printf far > '{a}/other/sub/far.txt' && ln -s a '{alias}'");
+            (Session session, _) = await OpenShellAsync(ModernPort, KeyAuth("client_ed25519"));
+            await using (session)
+            {
+                RemoteFiles files = session.OpenFiles(out string? refusal) ?? throw new AssertFailedException(refusal ?? "no files");
+                await using (files)
+                {
+                    var queue = new CopyQueue(new LocalFiles(), files);
+
+                    string inode = RemoteRun($"stat -c %i '{a}/pack/move.txt'").Trim();
+                    CopyReport moved = await RunCopyAsync(
+                        queue,
+                        [Item("pack", FileKind.Folder, 0, a, b, work: FileWork.Move)],
+                        TimeSpan.FromSeconds(60));
+                    Assert.AreEqual("1 moved", moved.Summary, moved.Summary);
+                    Assert.AreEqual(inode, RemoteRun($"stat -c %i '{b}/pack/move.txt'").Trim(), "renamed, not copied");
+                    Assert.AreEqual("move.txt", RemoteRun($"readlink '{b}/pack/link'").Trim(), "a link moves as a link");
+
+                    CopyReport into = await RunCopyAsync(
+                        queue,
+                        [Item("more", FileKind.Folder, 0, a, b, work: FileWork.Move)],
+                        TimeSpan.FromSeconds(60));
+                    Assert.AreEqual("1 moved · 1 skipped (already there)", into.Summary, into.Summary);
+                    Assert.AreEqual("theirs", RemoteRun($"cat '{a}/more/already.txt'").Trim(), "the skipped one stays");
+
+                    CopyReport itself = await RunCopyAsync(
+                        queue,
+                        [Item("deep", FileKind.Folder, 0, a, $"{a}/deep/sub", work: FileWork.Move)],
+                        TimeSpan.FromSeconds(60));
+                    Assert.AreEqual("into itself", itself.Skipped.Single().Reason);
+
+                    CopyReport sameFolder = await RunCopyAsync(
+                        queue,
+                        [Item("deep", FileKind.Folder, 0, a, alias, work: FileWork.Move)],
+                        TimeSpan.FromSeconds(60));
+                    Assert.AreEqual("the same folder", sameFolder.Skipped.Single().Reason);
+                    Assert.AreEqual("here", RemoteRun($"test -d '{a}/deep/sub' && echo here || echo gone").Trim(), "nothing moved");
+
+                    CopyReport far = await RunCopyAsync(
+                        queue,
+                        [Item("other", FileKind.Folder, 0, a, shm, work: FileWork.Move)],
+                        TimeSpan.FromSeconds(60));
+                    Assert.AreEqual("1 moved", far.Summary, far.Summary);
+                    Assert.AreEqual("far", RemoteRun($"cat '{shm}/other/sub/far.txt'").Trim(), "the bytes arrived");
+                    Assert.AreEqual("gone", RemoteRun($"test -e '{a}/other' && echo here || echo gone").Trim(), "the original left");
+                }
+            }
+        }
+        finally
+        {
+            RemoteRun($"rm -rf '{root}' '{shm}'");
+        }
+    }
+
+    [TestMethod]
     public async Task Moving_and_deleting()
     {
         RequireFixture();
@@ -3074,6 +3243,17 @@ public sealed partial class LiveTests
             await Task.Delay(10);
         }
     }
+
+    private static CopyItem Item(string name, FileKind kind, long size, string from, string to,
+        bool overwrite = false, FileWork work = FileWork.Copy, bool ask = false) =>
+        new(CopyDirection.OnServer, from, new FileEntry(name, kind, size, DateTime.UtcNow, false), to,
+            Overwrite: overwrite, Work: work, Ask: ask);
+
+    private static string Hashes(string folder) =>
+        RemoteRun($"cd '{folder}' && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum").Replace("\r", string.Empty);
+
+    private static string Modes(params string[] paths) =>
+        string.Join(" ", paths.Select(path => RemoteRun($"stat -c %a '{path}'").Trim()));
 
     private static async Task<CopyReport> RunCopyAsync(CopyQueue queue, IReadOnlyList<CopyItem> items, TimeSpan timeout) =>
         await queue.Add(items).WaitAsync(timeout);
