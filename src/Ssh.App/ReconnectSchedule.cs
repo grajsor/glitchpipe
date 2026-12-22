@@ -83,9 +83,15 @@ public static class ReconnectSchedule
         return TimeSpan.FromSeconds(delays[Math.Clamp(attempt - 1, 0, delays.Count - 1)]);
     }
 
-    /// <summary>The time spent on reconnecting with one more attempt in it, which counts at most <see cref="LongestAttempt"/>.</summary>
-    public static TimeSpan AddAttempt(TimeSpan spent, TimeSpan took) =>
-        spent + (took < LongestAttempt ? took : LongestAttempt);
+    /// <summary>
+    /// The time spent on reconnecting with one more attempt in it, which counts at most
+    /// <see cref="LongestAttempt"/> and its wait for a woken server (<paramref name="wakeWait"/>).
+    /// </summary>
+    public static TimeSpan AddAttempt(TimeSpan spent, TimeSpan took, TimeSpan wakeWait)
+    {
+        TimeSpan longest = LongestAttempt + wakeWait;
+        return spent + (took < longest ? took : longest);
+    }
 
     /// <summary>True when the waits and attempts since the loss add up to the give-up time; 0 is never.</summary>
     public static bool GiveUpReached(TimeSpan spent, TimeSpan giveUp) =>

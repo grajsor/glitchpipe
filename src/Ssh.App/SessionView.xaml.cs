@@ -8467,7 +8467,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         // Only here: every other way out of an attempt has ended the reconnect,
         // and the next one starts at zero.
-        _retrySpent = ReconnectSchedule.AddAttempt(_retrySpent, Stopwatch.GetElapsedTime(started));
+        TimeSpan wakeWait = WakeMacField.Text.Trim().Length > 0
+            ? TimeSpan.FromSeconds(FormWakeWait() ?? Wake.DefaultWaitSeconds)
+            : TimeSpan.Zero;
+        _retrySpent = ReconnectSchedule.AddAttempt(_retrySpent, Stopwatch.GetElapsedTime(started), wakeWait);
         if (ReconnectSchedule.GiveUpReached(_retrySpent, _retryGiveUp))
         {
             ShowNotice($"[could not reconnect for {Describe(_retryGiveUp)}: {why} · press r to retry]\r\n");
