@@ -2,7 +2,9 @@
 
 Every plan for the build laptop copies the sections from "Where things go" to
 "Review Focus" **word for word**, filling in only the `<…>` parts. The agent there reads only its plan, so a
-rule that isn't in the plan doesn't exist for it. The handoff comes after them.
+rule that isn't in the plan doesn't exist for it. How a plan is handed over,
+and what follows a round, is the planning machine's own business and is not
+in this file.
 
 **Every task in the plan ends with this step**, word for word, in place of a
 plain commit step (the agent loses track of its todo list after a few tasks,
@@ -201,62 +203,3 @@ depend on nothing; Task 5 runs whatever is done.">
 
 <The five cases a user is most likely to hit that no task's tests pin, one
 line each. The report gets a line on each.>
-
----
-
-## The handoff (the development machine, not in the plan)
-
-A round starts with a tag. The laptop's agent watches origin for `plan/<branch>`
-(its watch file is local, not in this repository) and does what the message
-below says, as if the user had pasted it. **Pushing the tag starts work on the
-laptop:** only for a plan whose design the user agreed and that was checked,
-never to try something.
-
-1. The plan is on `origin/master`, directly in `docs/superpowers/plans/`, and its
-   "Where things go" names this same branch. Origin has no such branch yet.
-2. Push an annotated tag with exactly one `plan:` line, and keep no local copy:
-
-   ```bash
-   git fetch -q origin
-   git tag -a "plan/<branch>" -m "Plan ready for the laptop: <branch>" -m "plan: <plan path>" origin/master
-   git push origin "refs/tags/plan/<branch>" && git tag -d "plan/<branch>"
-   ```
-
-3. The laptop deletes the tag on origin when it takes the plan. It waits while a
-   Forgejo run is going, and from 00:30 until the nightly has ended. Is the tag
-   still there 10 minutes after the laptop is free, its agent is not watching, or
-   it found something wrong with the tag and told the user: tell the user.
-   Never start a Forgejo run between the tag and the round's end.
-4. To take a plan back before it has started:
-   `git push origin --delete "plan/<branch>"`. If it fails with `remote ref does
-   not exist`, the round has begun. (The form `:refs/tags/…` says `[deleted]`
-   either way.)
-
-**The message** the tag stands for. With no agent watching, delete the tag first,
-then give the user this to paste:
-
-> Fetch origin, create `<branch>` from `origin/master` and execute `<plan path>` task by task with
-> superpowers:executing-plans; report in `<X>-RESULT.md` and push after every
-> task. Expected: <one sentence>.
-
-The message always names superpowers:executing-plans. It never repeats the
-rules, and never names a commit: master moves between the handoff and the
-round, and the box's own master is stale until it fetches (2026-12-17: a
-named tip the box did not have cost the light theme round its first minutes).
-
-## After the round (the development machine, not in the plan)
-
-It starts when `done/<branch>` is on origin. Right after the handoff, watch
-for it (a background `git ls-remote --tags origin
-done/<branch>` every 45 seconds); when it appears, delete it at once
-(`git push origin :refs/tags/done/<branch>`), fetch the branch and vet. No
-tag and no new commit on the branch for 3 hours: tell the user the round
-looks stalled (a crash or a usage limit pushes no tag).
-
-1. Vet fully: every new and changed file read, XAML included, and every
-   test read for races, timeouts counted as success, and assertions that
-   can't fail. The report is not the vet.
-2. The user looks at any new or changed screen.
-3. A focus run on the build VM of the round's affected tests only. The full
-   Acceptance set runs in the nightly, never before a daytime merge.
-4. Propose the merge. Never dispatch a gate.
