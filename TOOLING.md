@@ -1025,7 +1025,8 @@ The others: `Screenshots.Readme_screenshots` (`TestCategory=Screenshots`)
 starts the exe with made-up saved sessions, three of them connecting to the
 fixture at startup, and takes `send-to-all.png`, `drawer.png`, `settings.png`
 (Terminal, at keyword highlighting), `dialog.png`, `forwards.png`, `files.png`,
-`highlight.png` (a made-up log in four colours), `local.png` (a PowerShell tab)
+`highlight.png` (a made-up log in four colours), `local.png` (a PowerShell tab),
+`windows.png` (a second window over the first, whole, on a transparent ground)
 and `update.png` (a second start that says it is an older release, so it is
 offered the real latest one; it needs `scm.safehex.se`), plus a `hero.png` the
 README does not use. Its window is 1280×760 at 100% and the same layout at any

@@ -77,7 +77,7 @@ How to read it:
   drawing.
 - **Windows Terminal and GlitchPipe use the same renderer,** which coalesces
   frames under a flood. PuTTY, SecureCRT and MobaXterm draw every update,
-  which is the 10–28×.
+  which is the 11–28×.
 - **GlitchPipe uses about half Windows Terminal's CPU** for the same plain
   transfer: it is one process, with no ConPTY parsing the output a second
   time, and AES-GCM costs less CPU than OpenSSH's ChaCha20 on this CPU.
