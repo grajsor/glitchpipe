@@ -404,6 +404,7 @@ public sealed record AppSettings
         lock (WriteGate)
         {
             _readFailed = false;
+            _lastNotRead = [];
             Current = new AppSettings();
             LoadNotice = null;
         }
@@ -484,12 +485,16 @@ public sealed record AppSettings
             LoadNotice = KeepBadFile() ? $"{what} · the file is kept as {Path.GetFileName(BadFilePath)}" : what;
         }
 
+        _lastNotRead = [.. notRead];
         Current = settings;
         return settings;
     }
 
     /// <summary>True when this run fell back to the defaults on a file that could not be read.</summary>
     private static bool _readFailed;
+
+    /// <summary>The names the most recent <see cref="Load"/> could not read, as the file held them then.</summary>
+    private static List<string> _lastNotRead = [];
 
     /// <summary>The file's settings with every bad value at its default and named in <paramref name="notRead"/>; null when it is not a settings object at all.</summary>
     private static AppSettings? Read(string text, List<string> notRead)
@@ -680,15 +685,90 @@ public sealed record AppSettings
     /// <summary>
     /// Changes <see cref="Current"/> and writes it as one locked step, so two
     /// writers from any thread never drop each other's change (vetting R126-4).
-    /// The result is <see cref="Save"/>'s.
+    /// Only the settings this save changed go into the file as it is on disk
+    /// (<see cref="TextOver"/>), so another build's values survive. The result
+    /// is <see cref="Save"/>'s.
     /// </summary>
     public static bool Update(Func<AppSettings, AppSettings> change, out AppSettings saved)
     {
         ArgumentNullException.ThrowIfNull(change);
         lock (WriteGate)
         {
-            saved = change(Current);
-            return Save(saved);
+            AppSettings before = Current;
+            saved = change(before);
+            if (_readFailed && File.Exists(FilePath))
+            {
+                // The file could not be opened at start: it is kept and the new
+                // values apply in memory, as Save does (vetting J-8).
+                Current = saved;
+                return false;
+            }
+
+            using (SafeFile.Lock(FilePath))
+            {
+                SafeFile.WriteAllText(FilePath, TextOver(before, saved));
+            }
+
+            _lastNotRead = [];
+            Current = saved;
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// The JSON a save writes: the file on disk with only the settings this
+    /// save changed replaced. Unknown names stay, a setting missing from the
+    /// file is added, and a value that was unreadable at <see cref="Load"/> and
+    /// still is gets the value in use. A file that is not a settings object, or
+    /// that gives a name twice, is written whole.
+    /// </summary>
+    private static string TextOver(AppSettings before, AppSettings after)
+    {
+        JsonObject whole = after.ToJsonObject();
+        var notRead = new List<string>();
+        if (ReadFileText() is { } text && Read(text, notRead) is not null && notRead.All(whole.ContainsKey))
+        {
+            try
+            {
+                if (JsonNode.Parse(text, new JsonNodeOptions { PropertyNameCaseInsensitive = true }) is JsonObject file)
+                {
+                    JsonObject old = before.ToJsonObject();
+                    foreach ((string name, JsonNode? value) in whole)
+                    {
+                        if (!file.ContainsKey(name) ||
+                            !JsonNode.DeepEquals(old[name], value) ||
+                            (notRead.Contains(name, StringComparer.OrdinalIgnoreCase) &&
+                                _lastNotRead.Contains(name, StringComparer.OrdinalIgnoreCase)))
+                        {
+                            file[name] = value?.DeepClone();
+                        }
+                    }
+
+                    return file.ToJsonString(JsonOptions);
+                }
+            }
+            catch (ArgumentException)
+            {
+                // A name given twice: JsonObject refuses it at the first look-up.
+            }
+        }
+
+        return whole.ToJsonString(JsonOptions);
+    }
+
+    /// <summary>The file's text with <see cref="Load"/>'s patience; null when there is none or it is too large.</summary>
+    private static string? ReadFileText()
+    {
+        for (int attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return File.Exists(FilePath) && new FileInfo(FilePath).Length <= MaxFileBytes ? File.ReadAllText(FilePath) : null;
+            }
+            catch (Exception ex) when (attempt < 20 && ex is IOException or UnauthorizedAccessException)
+            {
+                Thread.Sleep(50);
+            }
         }
     }
 

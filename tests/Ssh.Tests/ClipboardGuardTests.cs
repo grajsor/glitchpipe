@@ -108,6 +108,43 @@ public sealed class ClipboardGuardTests
         Assert.AreEqual("login banner", string.Concat(shown), "a new connection's first lines are not swallowed");
     }
 
+    /// <summary>
+    /// A macro would replay an OSC 52 inside the control, behind the guard, so its
+    /// definition and its call are cancelled; a C1 control never splits a sequence
+    /// the control reads whole (PLAN.md 6).
+    /// </summary>
+    [TestMethod]
+    public void A_macro_cannot_hide_an_osc_52()
+    {
+        (string Input, string Output, bool Blocked, string What)[] cut =
+        [
+            ($"a{E}P1;0;1!z1B5D35323B{E}\\b", $"a{E}P1;0;1!{C}b", false, "a macro's definition"),
+            ($"{E}P!zx{E}\\", $"{E}P!{C}", false, "a definition without parameters"),
+            ($"a{E}[1*zb", $"a{E}[1*{C}b", false, "a macro's call"),
+            ($"{E}[*z", $"{E}[*{C}", false, "a call without a parameter"),
+            ($"{E}]5\u009c2;c;QUJD{B}b", $"{E}]52{C}b", true, "a C1 control inside the number"),
+            ($"{E}P1\u0084!zx{E}\\b", $"{E}P1!{C}b", false, "a C1 control inside a definition"),
+            ($"a\u009d52;c;QUJD\u009cb", "a52;c;QUJDb", false, "a C1 OSC is text"),
+        ];
+        foreach ((string input, string output, bool blocks, string what) in cut)
+        {
+            Assert.AreEqual(output, new ClipboardGuard().Filter(input, out bool blocked), $"{Shown(input)}: {what}");
+            Assert.AreEqual(blocks, blocked, $"{Shown(input)}: {what}, blocked");
+            for (int at = 0; at <= input.Length; at++)
+            {
+                var guard = new ClipboardGuard();
+                string halves = guard.Filter(input[..at], out _) + guard.Filter(input[at..], out _);
+                Assert.AreEqual(output, halves, $"{Shown(input)} split at {at}");
+            }
+        }
+
+        // Sequences that share a letter or an intermediate with them pass.
+        foreach (string text in new[] { $"{E}P$qm{E}\\", $"{E}Pq#0;2;0;0;0{E}\\", $"{E}[2*x", $"{E}[1;1;2;2$z", $"{E}[!p", $"{E}[?2026h", "a*z !z höger 漢" })
+        {
+            Assert.AreSame(text, new ClipboardGuard().Filter(text, out _), $"{Shown(text)} passes as it is");
+        }
+    }
+
     private static string Shown(string text) =>
         text.Replace(E, "ESC", StringComparison.Ordinal).Replace(C, "CAN", StringComparison.Ordinal).Replace(B, "BEL", StringComparison.Ordinal);
 }

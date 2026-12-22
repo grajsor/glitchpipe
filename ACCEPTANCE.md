@@ -31,7 +31,7 @@ that never starts (a locked desktop does not pass posted mouse input) is
 Inconclusive, with the reason; once it starts, it is checked in full. The drags
 are on the "By hand" list either way.
 
-The whole suite is 1,187 tests (976 unit and live, 194 acceptance, 17 Windows
+The whole suite is 1,188 tests (977 unit and live, 194 acceptance, 17 Windows
 RDP); `-Full` runs the 194 acceptance ones.
 
 Without `SSH_ACCEPTANCE=1` they are skipped, so a plain `dotnet test` never
@@ -426,7 +426,8 @@ WSL or write `%TEMP%` (a Low integrity label): [TOOLING.md](TOOLING.md#tests).
 | The underline survives Ctrl but goes on `WM_MOUSELEAVE`, on a key, and when the view scrolls | `Hovering_a_link_underlines_it_and_shows_the_hand` |
 | An OSC 8 link shows its address after half a second, inside the terminal and not over the link; a detected URL shows no tip, nor a link that cannot open (`file:`), which gets no hand either; moving off, leaving or a tab change hides it | `An_osc8_link_says_where_it_goes` |
 | Words end at the delimiters (whitespace always) | `TerminalBridgeTests.Words_split_at_the_delimiters` |
-| The server's OSC 52 gets CAN in place of its `;` and the rest is dropped (BEL, ST, CAN or another escape ends it; a leading zero or stray character in the number is still 52); every other text and sequence passes unchanged; a sequence split anywhere is cut the same; `Reset` goes back to ground; the bridge lets the sequence through by default (the setting's default), cancels it with the setting off and says so, and a new connection starts the guard over | `ClipboardGuardTests.An_osc_52_is_cancelled_and_the_rest_passes` |
+| The server's OSC 52 gets CAN in place of its `;` and the rest is dropped (BEL, ST, CAN or another escape ends it; a leading zero or stray character in the number is still 52); other text and sequences pass unchanged; a sequence split anywhere is cut the same; `Reset` goes back to ground; the bridge lets the sequence through by default (the setting's default), cancels it with the setting off and says so, and a new connection starts the guard over | `ClipboardGuardTests.An_osc_52_is_cancelled_and_the_rest_passes` |
+| With `let the server set the clipboard` off, a macro's definition and call are cancelled and a C1 control never hides an OSC 52; sequences that look alike pass | `ClipboardGuardTests.A_macro_cannot_hide_an_osc_52` |
 | `Ctrl`+wheel zooms the font (a plain wheel does not) and the server gets the new grid | `Fonts_follow_the_settings_the_session_and_ctrl_wheel` |
 | The cursor blinks only when Windows animation effects are on (read, never changed) | `Connected_tab_colours_double_clicks_and_paste_size` |
 | The window's minimum is 900 × 520 and the form and status line fit; warnings come first, the visible fingerprint is short, and the full line with the full fingerprint is in `HelpText` | `Minimum_window_fits_the_connect_row_and_status_line` |

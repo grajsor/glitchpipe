@@ -7623,9 +7623,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         _lastMotionCell = (column, row);
-        if (report is not null)
+        // ConPTY reads UTF-8: a legacy report past its column/row limit
+        // would become two bytes and type stray keys, so it is not sent.
+        if (report is not null && !(IsLocal && !sgr && (column > 94 || row > 94)))
         {
-            _bridge.Send(report);
+            _bridge.SendMouse(report);
         }
     }
 

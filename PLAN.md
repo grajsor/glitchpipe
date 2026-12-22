@@ -86,7 +86,9 @@ The form's authentication `method` is one of:
   for its passphrase in the tab's terminal (`Enter passphrase for <name>: `,
   hidden; `Bad passphrase, try again for <name>: ` after a wrong one, at most
   three; Escape or Ctrl+C prints `^C` and ends the tab with Reconnect), where
-  `<name>` is the `.pub` comment else the file name. A key path on a network share
+  `<name>` is the `.pub` comment else the file name. A key file cut short ends
+  the tab with `cannot read the key <file>: the file is damaged`; another one
+  SSH.NET cannot read says why. A key path on a network share
   (`\\server\…`, `//server/…`) asks in the header bar first:
   `the key is on a network share (…) · open it?`, Cancel the default; a
   device path (`\\?\`, `\\.\`) is refused with
@@ -2182,6 +2184,13 @@ are in use and the file is not overwritten this run · …`; without the
 choice setting reads as that setting's default and keeps the rest of the file,
 as its row says, with no notice.
 
+A save writes into the file as it is on disk: only the settings this save
+changed, so two builds running side by side (7) keep each other's changes, and
+names this build does not know stay. A setting missing in the file is added,
+and one this build could not read at its start is written with the value in
+use. A file that is not a settings object, or that gives a name twice, is
+written whole. The open window keeps its own values until its next start.
+
 A save from Settings while the file could not be opened does not rewrite it:
 the new settings apply in memory (`Current`, so the tabs follow them), the
 Startup page's order is still written to `sessions.json`, and the Settings
@@ -2341,13 +2350,19 @@ the defaults; a bad one, as above.
   clipboard` (`serverSetsClipboard`) off it may not: the app follows the
   server's output as the control's parser does (`ClipboardGuard`) and puts CAN
   in place of the `;` that makes a sequence an OSC 52, so the control cancels
-  it; the rest of that sequence is dropped and every other byte reaches the
-  control as it came. The status line then warns ` · clipboard write blocked`
-  until the next connection or until the setting is turned on again. A new
-  connection starts the guard over, so a connection that broke mid-sequence
-  does not swallow the next one's first lines.
+  it; the rest of that sequence is dropped. A macro could carry an OSC 52 past
+  this, so its definition (`DCS … ! z`) and its call (`CSI … * z`) are cancelled
+  the same way, without the warning. C1 controls (U+0080 to U+009F) are left out:
+  the control ignores them unless a program turned them on, and the app cannot
+  tell. Every other character reaches the control as it came. After a cancelled
+  OSC 52 the status line warns ` · clipboard write blocked` until the next
+  connection or until the setting is turned on again. A new connection starts
+  the guard over, so a connection that broke mid-sequence does not swallow the
+  next one's first lines.
 - **Mouse** is reported to programs that ask (tmux, vim, htop), SGR or
-  legacy encoding.
+  legacy encoding. A legacy report is one byte a value, as xterm sends it, so
+  it reaches column and row 223; in a local tab 95, as ConPTY takes UTF-8 (as
+  in Windows Terminal). A click past that is not reported.
 - **Status line:** `connected · <host>`, or `<host>:<port>` when the port is
   not 22, then any warnings (`env not accepted`, `fwd failed`, agent/X11
   refused, an exposed forward, `clipboard write blocked`), then details (`zlib`, active forwards, the
