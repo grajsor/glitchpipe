@@ -5885,6 +5885,7 @@ public partial class MainWindow : Window, ITabDragSink
         SetTabItemKey(menu, "TabMenuReset", keys.Text(KeyCommand.ResetTerminal));
         SetTabItemKey(menu, "TabMenuEditSession", keys.Text(KeyCommand.EditSession));
         SetTabItemKey(menu, "TabMenuSendInput", keys.Text(KeyCommand.InputToAllTabs));
+        SetTabItemKey(menu, "TabMenuJoin", keys.Text(KeyCommand.JoinAllTabs));
         SetTabItemKey(menu, "TabMenuNewWindow", keys.Text(KeyCommand.NewWindow));
         SetTabItemKey(menu, "TabMenuSettings", keys.Text(KeyCommand.Settings));
         SetTabItemKey(menu, "TabMenuFullScreen", keys.Text(KeyCommand.FullScreen));
@@ -6608,6 +6609,7 @@ public partial class MainWindow : Window, ITabDragSink
         KeyCommand.ResetTerminal,
         KeyCommand.EditSession,
         KeyCommand.InputToAllTabs,
+        KeyCommand.JoinAllTabs,
         KeyCommand.Settings,
         KeyCommand.FullScreen,
         KeyCommand.SendCommand,
@@ -6693,6 +6695,9 @@ public partial class MainWindow : Window, ITabDragSink
             case KeyCommand.InputToAllTabs when _active is SessionView { IsRdp: false, IsLocal: false, IsConnected: true }:
                 _sendToAll = !_sendToAll;
                 RecomputeInputTargets();
+                break;
+            case KeyCommand.JoinAllTabs:
+                JoinAllTabs(); // does nothing with one group
                 break;
             case KeyCommand.Settings:
                 OpenSettings();

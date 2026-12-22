@@ -384,6 +384,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private bool _rdpClipboard;
     private SavedSession? _rdpSession;
 
+    /// <summary>This view's connection is in the taskbar's Recent list: one connection counts once.</summary>
+    private bool _rdpRecorded;
+
     /// <summary>The ended RDP attempt's own message, for the card's text (not the status line's).</summary>
     private string _rdpEndReason = string.Empty;
 
@@ -5630,6 +5633,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         view.LogonAssumed += OnRdpLogonAssumed;
         RdpView? previous = _rdpView;
         _rdpView = view;
+        _rdpRecorded = false;
         view.FullScreenRequested += on => FullScreenRequested?.Invoke(on);
         ShowRdpSurface(view);
         previous?.Dispose();
@@ -5827,6 +5831,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return;
         }
 
+        RecordRdpConnected();
         if (SaveRdpPasswordIfConfirmed() is { } notSaved)
         {
             // The logon worked; only the password was not kept.
@@ -5847,9 +5852,25 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return;
         }
 
+        RecordRdpConnected();
         if (_rdpPendingSave is not null)
         {
             SetStatus("password not saved yet: the server has not confirmed the logon", WarnBrush);
+        }
+    }
+
+    /// <summary>
+    /// The desktop is there: the server confirmed the logon, or (xrdp, which never
+    /// does) nothing refused it in the logon wait. Not at the control's
+    /// "connected", which comes before the logon. A confirmation after the wait, or
+    /// the logon of the control's own reconnect, is the same connection.
+    /// </summary>
+    private void RecordRdpConnected()
+    {
+        if (!_rdpRecorded)
+        {
+            _rdpRecorded = true;
+            RecordSavedSessionConnected();
         }
     }
 
@@ -9434,7 +9455,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         TargetField.Text = typed;
+        RecordSavedSessionConnected();
+    }
 
+    /// <summary>A saved session connected: the taskbar's Recent list has it first (PLAN.md 7).</summary>
+    private void RecordSavedSessionConnected()
+    {
         if (_linkedSession is { Name.Length: > 0 } savedSession)
         {
             JumpListBuilder.RecordConnected(savedSession.Name);

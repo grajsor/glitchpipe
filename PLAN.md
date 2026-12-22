@@ -1907,7 +1907,9 @@ under the card. It lists every saved session with a checkbox, all ticked.
 Notes say `has saved password` and, when a ticked session's jump host is
 unticked, `jump host bastion not exported`. `Export N sessions…` opens a Save
 dialog; the file is written through a temporary file, and the passphrase boxes
-are cleared afterwards. The sheet is never
+are cleared afterwards. An export over the 4 MiB that Import reads is not
+written: the sheet stays and says `the export would be larger than an export
+file can be · leave some parts out`. The sheet is never
 light-dismissed, follows the window and hides with it minimized; a written
 file shows its result as a message (the information icon, `exported N
 session(s) …` or `exported the profile`, then the file's name and its parts,
