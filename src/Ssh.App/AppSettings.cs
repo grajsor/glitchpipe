@@ -685,10 +685,9 @@ public sealed record AppSettings
     /// <summary>
     /// Changes <see cref="Current"/> and writes it as one locked step, so two
     /// writers from any thread never drop each other's change (vetting R126-4).
-    /// The write is into the file as it is on disk: only settings this save
-    /// changed are taken from <c>after</c>, so another build's values, unknown
-    /// names and unreadable values still there survive. The result is
-    /// <see cref="Save"/>'s.
+    /// Only the settings this save changed go into the file as it is on disk
+    /// (<see cref="TextOver"/>), so another build's values survive. The result
+    /// is <see cref="Save"/>'s.
     /// </summary>
     public static bool Update(Func<AppSettings, AppSettings> change, out AppSettings saved)
     {
@@ -696,132 +695,81 @@ public sealed record AppSettings
         lock (WriteGate)
         {
             AppSettings before = Current;
-            AppSettings next = change(before);
-            saved = next;
-            try
+            saved = change(before);
+            if (_readFailed && File.Exists(FilePath))
             {
-                if (_readFailed && File.Exists(FilePath))
-                {
-                    // The file could not be opened at start: keep it and let the
-                    // new values apply in memory, as Save does (vetting J-8).
-                    Current = next;
-                    return false;
-                }
-
-                using (SafeFile.Lock(FilePath))
-                {
-                    SafeFile.WriteAllText(FilePath, TextOver(before, next));
-                }
-
-                Current = next;
-                return true;
+                // The file could not be opened at start: it is kept and the new
+                // values apply in memory, as Save does (vetting J-8).
+                Current = saved;
+                return false;
             }
-            finally
+
+            using (SafeFile.Lock(FilePath))
             {
-                _lastNotRead = [];
+                SafeFile.WriteAllText(FilePath, TextOver(before, saved));
             }
+
+            _lastNotRead = [];
+            Current = saved;
+            return true;
         }
     }
 
     /// <summary>
     /// The JSON a save writes: the file on disk with only the settings this
     /// save changed replaced. Unknown names stay, a setting missing from the
-    /// file is added, and a value that was unreadable at Load and still is on
-    /// disk is written with the value in use. Anything that is not a readable
-    /// settings object is written whole.
+    /// file is added, and a value that was unreadable at <see cref="Load"/> and
+    /// still is gets the value in use. A file that is not a settings object, or
+    /// that gives a name twice, is written whole.
     /// </summary>
     private static string TextOver(AppSettings before, AppSettings after)
     {
-        string whole = JsonSerializer.Serialize(after, JsonOptions);
-        string? text = null;
-        int attempts = 0;
-        while (true)
+        JsonObject whole = after.ToJsonObject();
+        var notRead = new List<string>();
+        if (ReadFileText() is { } text && Read(text, notRead) is not null && notRead.All(whole.ContainsKey))
         {
             try
             {
-                if (File.Exists(FilePath) && new FileInfo(FilePath).Length <= MaxFileBytes)
+                if (JsonNode.Parse(text, new JsonNodeOptions { PropertyNameCaseInsensitive = true }) is JsonObject file)
                 {
-                    text = File.ReadAllText(FilePath);
-                }
+                    JsonObject old = before.ToJsonObject();
+                    foreach ((string name, JsonNode? value) in whole)
+                    {
+                        if (!file.ContainsKey(name) ||
+                            !JsonNode.DeepEquals(old[name], value) ||
+                            (notRead.Contains(name, StringComparer.OrdinalIgnoreCase) &&
+                                _lastNotRead.Contains(name, StringComparer.OrdinalIgnoreCase)))
+                        {
+                            file[name] = value?.DeepClone();
+                        }
+                    }
 
-                break;
+                    return file.ToJsonString(JsonOptions);
+                }
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            catch (ArgumentException)
             {
-                if (++attempts >= 20)
-                {
-                    throw;
-                }
+                // A name given twice: JsonObject refuses it at the first look-up.
+            }
+        }
 
+        return whole.ToJsonString(JsonOptions);
+    }
+
+    /// <summary>The file's text with <see cref="Load"/>'s patience; null when there is none or it is too large.</summary>
+    private static string? ReadFileText()
+    {
+        for (int attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return File.Exists(FilePath) && new FileInfo(FilePath).Length <= MaxFileBytes ? File.ReadAllText(FilePath) : null;
+            }
+            catch (Exception ex) when (attempt < 20 && ex is IOException or UnauthorizedAccessException)
+            {
                 Thread.Sleep(50);
             }
         }
-
-        if (text is null)
-        {
-            return whole;
-        }
-
-        var diskNotRead = new List<string>();
-        if (Read(text, diskNotRead) is null)
-        {
-            return whole;
-        }
-
-        JsonObject file;
-        try
-        {
-            if (JsonNode.Parse(text, new JsonNodeOptions { PropertyNameCaseInsensitive = true }) is not JsonObject parsed)
-            {
-                return whole;
-            }
-
-            file = parsed;
-        }
-        catch (Exception ex) when (ex is JsonException or ArgumentException)
-        {
-            return whole;
-        }
-
-        JsonObject beforeJson = before.ToJsonObject();
-        JsonObject afterJson = after.ToJsonObject();
-        foreach (string name in diskNotRead)
-        {
-            if (!afterJson.Any(property => string.Equals(property.Key, name, StringComparison.OrdinalIgnoreCase)))
-            {
-                return whole;
-            }
-        }
-
-        foreach ((string name, JsonNode? wanted) in afterJson)
-        {
-            string? existing = null;
-            foreach ((string key, JsonNode? _) in file)
-            {
-                if (string.Equals(key, name, StringComparison.OrdinalIgnoreCase))
-                {
-                    existing = key;
-                    break;
-                }
-            }
-
-            bool wasUnreadable = diskNotRead.Any(entry => string.Equals(entry, name, StringComparison.OrdinalIgnoreCase)) &&
-                _lastNotRead.Any(entry => string.Equals(entry, name, StringComparison.OrdinalIgnoreCase));
-            if (existing is null || !JsonNode.DeepEquals(beforeJson[name], wanted) || wasUnreadable)
-            {
-                JsonNode? copy = wanted?.DeepClone();
-                if (existing is null)
-                {
-                    file[name] = copy;
-                }
-                else
-                {
-                    file[existing] = copy;
-                }
-            }
-        }
-
-        return file.ToJsonString(JsonOptions);
     }
 
     /// <summary>True when this Credential Manager target's save offer is marked never (case-insensitive).</summary>

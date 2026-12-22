@@ -2188,8 +2188,8 @@ A save writes into the file as it is on disk: only the settings this save
 changed, so two builds running side by side (7) keep each other's changes, and
 names this build does not know stay. A setting missing in the file is added,
 and one this build could not read at its start is written with the value in
-use. A file that is not a settings object is written whole. The open window
-keeps its own values until its next start.
+use. A file that is not a settings object, or that gives a name twice, is
+written whole. The open window keeps its own values until its next start.
 
 A save from Settings while the file could not be opened does not rewrite it:
 the new settings apply in memory (`Current`, so the tabs follow them), the
@@ -2354,10 +2354,11 @@ the defaults; a bad one, as above.
   this, so its definition (`DCS … ! z`) and its call (`CSI … * z`) are cancelled
   the same way, without the warning. C1 controls (U+0080 to U+009F) are left out:
   the control ignores them unless a program turned them on, and the app cannot
-  tell. Every other character reaches the control as it came. After a cancelled OSC 52 the status line warns ` · clipboard write blocked`
-  until the next connection or until the setting is turned on again. A new
-  connection starts the guard over, so a connection that broke mid-sequence
-  does not swallow the next one's first lines.
+  tell. Every other character reaches the control as it came. After a cancelled
+  OSC 52 the status line warns ` · clipboard write blocked` until the next
+  connection or until the setting is turned on again. A new connection starts
+  the guard over, so a connection that broke mid-sequence does not swallow the
+  next one's first lines.
 - **Mouse** is reported to programs that ask (tmux, vim, htop), SGR or
   legacy encoding. A legacy report is one byte a value, as xterm sends it, so
   it reaches column and row 223; in a local tab 95, as ConPTY takes UTF-8 (as

@@ -172,11 +172,11 @@ public sealed class ClipboardGuard
                     {
                         _intermediate = c;
                     }
-                    else if (c is >= '@' and <= '~')
+                    else if (c >= '@' && c != '\u007f')
                     {
                         if (_intermediate == '*' && c == 'z')
                         {
-                            // DECDMAC's macro call: CAN cancels its replay.
+                            // DECINVM, a macro's call: CAN cancels its replay.
                             Cut(text, at, ref output, ref kept);
                             _ = output!.Append(Can);
                         }
@@ -192,7 +192,7 @@ public sealed class ClipboardGuard
                         _state = State.Escape;
                     }
 
-                    // Parameters, intermediates and other controls: still the CSI's head.
+                    // Parameters, other controls and DEL: still the CSI's head.
                     break;
 
                 case State.Blocked:
