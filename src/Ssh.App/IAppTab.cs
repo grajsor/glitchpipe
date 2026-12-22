@@ -35,7 +35,19 @@ public interface IAppTab : INotifyPropertyChanged
     /// <summary>The tab asks (a question waits for it): the pill shows a Warn "!" instead of a badge (PLAN.md 7).</summary>
     bool ShowsAsksMark { get; }
 
-    bool ShowsActivityMark { get; }
+    /// <summary>
+    /// The status marks the pill binds. Each tab must expose them publicly:
+    /// WPF shows a mark whose property the tab lacks.
+    /// </summary>
+    bool ShowsBellMark { get; }
+
+    bool ShowsActivityMarkNow { get; }
+
+    bool ShowsInputToggle { get; }
+
+    bool ReceivesInput { get; }
+
+    bool ShowsLeftOutMark { get; }
 
     bool HasBadge { get; }
 

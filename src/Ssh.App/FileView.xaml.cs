@@ -294,7 +294,15 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     public bool ShowsQuestionMark => false;
 
-    public bool ShowsActivityMark => false;
+    public bool ShowsBellMark => false;
+
+    public bool ShowsActivityMarkNow => false;
+
+    public bool ShowsInputToggle => false;
+
+    public bool ReceivesInput => false;
+
+    public bool ShowsLeftOutMark => false;
 
     public bool HasBadge => _copying || _drags.Count > 0;
 
