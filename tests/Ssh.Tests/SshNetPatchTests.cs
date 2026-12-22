@@ -41,7 +41,7 @@ public sealed class SshNetPatchTests
         StringAssert.Contains(section, "public bool Cancelled");
         StringAssert.Contains(section, "public int Attempts");
         StringAssert.Contains(section, "public bool Accepted\n");
-        StringAssert.Contains(patch, "\"version\": \"2026.0.1-fkshh.22\"");
+        StringAssert.Contains(patch, "\"version\": \"2026.0.1-fkshh.23\"");
         StringAssert.Contains(patch, "keepalive@openssh.com"); // the round-trip request
         StringAssert.Contains(patch, "LowestRoundTrip"); // its fastest answer
     }
