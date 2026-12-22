@@ -24,6 +24,9 @@ public static class ReconnectSchedule
     /// <summary>The longest give-up time, in minutes.</summary>
     public const int MaxGiveUpMinutes = 1440;
 
+    /// <summary>The most one attempt counts toward the give-up time: the PC may have slept during it.</summary>
+    public static readonly TimeSpan LongestAttempt = TimeSpan.FromMinutes(1);
+
     /// <summary>What a refused delays field is told, word for word.</summary>
     public const string DelaysRule = "retry delays must be 1 to 10 whole numbers of 1–3600 seconds, separated by commas";
 
@@ -80,7 +83,11 @@ public static class ReconnectSchedule
         return TimeSpan.FromSeconds(delays[Math.Clamp(attempt - 1, 0, delays.Count - 1)]);
     }
 
-    /// <summary>True when the give-up time has passed since the loss; 0 is never.</summary>
-    public static bool GiveUpReached(TimeSpan sinceLoss, TimeSpan giveUp) =>
-        giveUp > TimeSpan.Zero && sinceLoss >= giveUp;
+    /// <summary>The time spent on reconnecting with one more attempt in it, which counts at most <see cref="LongestAttempt"/>.</summary>
+    public static TimeSpan AddAttempt(TimeSpan spent, TimeSpan took) =>
+        spent + (took < LongestAttempt ? took : LongestAttempt);
+
+    /// <summary>True when the waits and attempts since the loss add up to the give-up time; 0 is never.</summary>
+    public static bool GiveUpReached(TimeSpan spent, TimeSpan giveUp) =>
+        giveUp > TimeSpan.Zero && spent >= giveUp;
 }

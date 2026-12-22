@@ -273,7 +273,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private HoveredLink _hoverLink;
     private bool _hoverOpenable;
     private IntPtr _hoverPoint;
-    private DateTime _lostAt;
+
+    /// <summary>The waits and attempts since the loss, added up (PLAN.md 3.7): not the clock's time, which runs on while the PC sleeps.</summary>
+    private TimeSpan _retrySpent;
     private int _retryAttempt;
     private bool _awaitingReconnect;
     private TypedSecretKind _typedSecret;
@@ -1746,7 +1748,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _bridge.Show("[reconnecting]\r\n");
         ShowStatusLinks(false);
         _awaitingReconnect = true;
-        _lostAt = DateTime.UtcNow;
+        _retrySpent = TimeSpan.Zero;
         ReadRetrySettings();
         _retryAttempt = 0;
         await RetryAsync();
@@ -2319,7 +2321,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return;
         }
 
-        _lostAt = DateTime.UtcNow;
+        _retrySpent = TimeSpan.Zero;
         ReadRetrySettings();
         _retryAttempt = 0;
         if (IsRdp)
@@ -2446,7 +2448,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         // Connects again as Reconnect does from the status line.
         _awaitingReconnect = true;
-        _lostAt = DateTime.UtcNow;
+        _retrySpent = TimeSpan.Zero;
         ReadRetrySettings();
         _retryAttempt = 0;
         ShowStatusLinks(false);
@@ -3942,7 +3944,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         await DropLiveConnectionAsync();
         GoToOwnWindow();
         _awaitingReconnect = true;
-        _lostAt = DateTime.UtcNow;
+        _retrySpent = TimeSpan.Zero;
         ReadRetrySettings();
         _retryAttempt = 0;
         ShowStatusLinks(false);
@@ -8331,7 +8333,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         HideSaveOffer();
         _awaitingReconnect = true;
         _connectFromForm = false;
-        _lostAt = DateTime.UtcNow;
+        _retrySpent = TimeSpan.Zero;
         _retryAttempt = 0;
         ShowStatusLinks(true);
         AppSettings settings = AppSettings.Current;
@@ -8359,6 +8361,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _retryTimer.Tick += async (_, _) =>
         {
             _retryTimer?.Stop();
+            _retrySpent += delay; // its own length, not the time that passed: the PC may have slept
             if (IsFormShown)
             {
                 // Never a try with a half-edited form: the next tick looks again.
@@ -8390,6 +8393,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _connectCancel?.Dispose();
         _connectCancel = null; // an earlier attempt's cancel is not this one's
         SetStatus($"reconnecting · attempt {_retryAttempt}", WarnBrush);
+        long started = Stopwatch.GetTimestamp();
         if (await ConnectAsync(retrying: true))
         {
             _bridge.Show($"[reconnected after {_retryAttempt} {(_retryAttempt == 1 ? "attempt" : "attempts")}]\r\n");
@@ -8440,7 +8444,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return;
         }
 
-        if (ReconnectSchedule.GiveUpReached(DateTime.UtcNow - _lostAt, _retryGiveUp))
+        // Only here: every other way out of an attempt has ended the reconnect,
+        // and the next one starts at zero.
+        _retrySpent = ReconnectSchedule.AddAttempt(_retrySpent, Stopwatch.GetElapsedTime(started));
+        if (ReconnectSchedule.GiveUpReached(_retrySpent, _retryGiveUp))
         {
             ShowNotice($"[could not reconnect for {Describe(_retryGiveUp)}: {why} · press r to retry]\r\n");
             ShowEnded(why, "closed", BadBrush);
@@ -8487,7 +8494,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             else if (text is "r" or "R")
             {
                 _retryTimer?.Stop();
-                _lostAt = DateTime.UtcNow;
+                _retrySpent = TimeSpan.Zero;
                 ReadRetrySettings();
                 _retryAttempt = 0;
                 _bridge.Show(IsLocal ? "[restarting]\r\n" : "[reconnecting]\r\n");

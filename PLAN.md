@@ -639,7 +639,9 @@ refusal should decide (7.1).
   the old output.
 - **After `reconnectGiveUpMinutes`** (10 by default; 0 never gives up) of
   failures: `[could not reconnect for 10 minutes: reason · press r to retry]`,
-  and the tab waits with `Reconnect` and `Edit Session…`. `r` or Reconnect
+  and the tab waits with `Reconnect` and `Edit Session…`. The time is the
+  waits and the attempts added up, an attempt counting at most a minute, so
+  time the PC sleeps does not count. `r` or Reconnect
   tries at once and starts the schedule and the give-up time again; Escape
   gives up to the same ended tab: `[reconnect stopped · press r to retry]`, the
   status line `disconnected · reconnect stopped · press r to reconnect`, and `r`
