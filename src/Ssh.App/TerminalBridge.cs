@@ -1074,7 +1074,7 @@ public sealed class TerminalBridge : ITerminalConnection
         }
     }
 
-    /// <summary>Input for the remote (keys, paste, mouse reports).</summary>
+    /// <summary>Input for the remote (keys and paste).</summary>
     public void Send(string text)
     {
         if (text.Length > 0)
@@ -1093,6 +1093,19 @@ public sealed class TerminalBridge : ITerminalConnection
             {
                 InputWithoutSession?.Invoke(text);
             }
+        }
+    }
+
+    /// <summary>
+    /// A mouse report for the remote. Latin-1 is one byte a value, as xterm's
+    /// legacy encoding expects: every mouse report value is at most 255, and
+    /// an SGR report is ASCII. No session is not a prompt: send nothing.
+    /// </summary>
+    public void SendMouse(string report)
+    {
+        if (report.Length > 0 && Shell is { } shell)
+        {
+            _ = shell.Write(Encoding.Latin1.GetBytes(report), takeOwnership: true);
         }
     }
 

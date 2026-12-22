@@ -2356,7 +2356,9 @@ the defaults; a bad one, as above.
   connection starts the guard over, so a connection that broke mid-sequence
   does not swallow the next one's first lines.
 - **Mouse** is reported to programs that ask (tmux, vim, htop), SGR or
-  legacy encoding.
+  legacy encoding. A legacy report is one byte a value, as xterm sends it, so
+  it reaches column and row 223; in a local tab 95, as ConPTY takes UTF-8 (as
+  in Windows Terminal). A click past that is not reported.
 - **Status line:** `connected · <host>`, or `<host>:<port>` when the port is
   not 22, then any warnings (`env not accepted`, `fwd failed`, agent/X11
   refused, an exposed forward, `clipboard write blocked`), then details (`zlib`, active forwards, the
