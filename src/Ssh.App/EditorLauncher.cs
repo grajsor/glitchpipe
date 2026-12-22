@@ -228,7 +228,10 @@ public static class EditorLauncher
 
     private static void StartNotepad(string path)
     {
-        using Process? started = Process.Start(new ProcessStartInfo("notepad.exe", $"\"{path}\"") { UseShellExecute = true });
+        // By full path: a bare name is looked for in the current folder first.
+        // Where only the Store's Notepad is installed, Windows finds it by name.
+        string notepad = Path.Combine(Environment.SystemDirectory, "notepad.exe");
+        using Process? started = Process.Start(new ProcessStartInfo(File.Exists(notepad) ? notepad : "notepad.exe", $"\"{path}\"") { UseShellExecute = true });
     }
 
     [DllImport("shlwapi.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]

@@ -147,7 +147,10 @@ The form's authentication `method` is one of:
   `the SSH agent did not answer within N s`. A signature of another kind than
   asked (`ssh-rsa` for `rsa-sha2-512`) is refused, a malformed
   answer is a message, and `SSH_AUTH_SOCK` must be `\\.\pipe\` and a plain
-  name.
+  name. The pipe must belong to this Windows user, to Windows (SYSTEM) or to
+  the administrators, as PuTTY asks of its agent's: else nothing is sent, and
+  the message is `the SSH agent's pipe belongs to <account> · it is not used`.
+  The agent can see who asks, but never act as the user.
 - **password:** the password is asked when the server asks for it, on the
   same connection and after the host-key check. A tab opened outside the
   connection dialog asks in its own terminal: `Please enter login information
@@ -251,6 +254,10 @@ patch is written to be offered upstream; what upstream takes leaves it.
 - The terminal control is built from Microsoft's source at a pinned release
   with `external/terminal/fkshh.patch` and committed with its SHA-256 sums; a
   test checks on every run that the shipped files are exactly that build.
+- Windows' own libraries that the app calls, Explorer and Notepad are taken from
+  Windows' own folders, never from the app's or the current one, as a local
+  program's bare name is (3.15); only a Notepad that is not in System32 (the
+  Store's) is left to Windows to find by name.
 
 ## 3. Connecting
 

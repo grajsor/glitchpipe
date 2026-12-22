@@ -11,6 +11,12 @@ namespace Ssh.App;
 /// selection, find, select all, links), upstream's read-and-clear selection
 /// export, and the handle reflection.
 /// </summary>
+/// <remarks>
+/// The control is ours, not Windows', so the assembly's System32-only rule
+/// (AssemblyInfo.cs) is not for it: it lies beside this assembly, in the folder
+/// the exe unpacks itself to, not beside the exe. Only there is looked. The
+/// attribute does not go on a class, so every import here carries it.
+/// </remarks>
 public static class TerminalNative
 {
     /// <summary>
@@ -20,6 +26,7 @@ public static class TerminalNative
     public const int MaxHistory = 32_000;
 
     private const string Dll = "Microsoft.Terminal.Control.dll";
+    private const DllImportSearchPath OurFolder = DllImportSearchPath.AssemblyDirectory;
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
 
     private static readonly FieldInfo ContainerField = Member(
@@ -366,21 +373,27 @@ public static class TerminalNative
     }
 
     [DllImport(Dll, CallingConvention = CallingConvention.StdCall, ExactSpelling = true)]
+    [DefaultDllImportSearchPaths(OurFolder)]
     private static extern int TerminalCalculateResize(IntPtr terminal, int width, int height, out CellCount dimensions);
 
     [DllImport(Dll, CallingConvention = CallingConvention.StdCall, ExactSpelling = true)]
+    [DefaultDllImportSearchPaths(OurFolder)]
     private static extern int FkshhSetHistorySize(int lines);
 
     [DllImport(Dll, CallingConvention = CallingConvention.StdCall, CharSet = CharSet.Unicode, ExactSpelling = true)]
+    [DefaultDllImportSearchPaths(OurFolder)]
     private static extern int FkshhSetWordDelimiters(IntPtr terminal, [MarshalAs(UnmanagedType.LPWStr)] string delimiters);
 
     [DllImport(Dll, CallingConvention = CallingConvention.StdCall, ExactSpelling = true)]
+    [DefaultDllImportSearchPaths(OurFolder)]
     private static extern int FkshhSetSnapOnInput(IntPtr terminal, [MarshalAs(UnmanagedType.U1)] bool snap);
 
     [DllImport(Dll, CallingConvention = CallingConvention.StdCall, ExactSpelling = true)]
+    [DefaultDllImportSearchPaths(OurFolder)]
     private static extern IntPtr FkshhGetSelection(IntPtr terminal);
 
     [DllImport(Dll, CallingConvention = CallingConvention.StdCall, CharSet = CharSet.Unicode, ExactSpelling = true)]
+    [DefaultDllImportSearchPaths(OurFolder)]
     private static extern int FkshhSearch(
         IntPtr terminal,
         [MarshalAs(UnmanagedType.LPWStr)] string text,
@@ -391,42 +404,54 @@ public static class TerminalNative
         out int current);
 
     [DllImport(Dll, CallingConvention = CallingConvention.StdCall, ExactSpelling = true)]
+    [DefaultDllImportSearchPaths(OurFolder)]
     private static extern int FkshhClearSearch(IntPtr terminal);
 
     [DllImport(Dll, CallingConvention = CallingConvention.StdCall, ExactSpelling = true)]
+    [DefaultDllImportSearchPaths(OurFolder)]
     private static extern int FkshhSelectAll(IntPtr terminal);
 
     [DllImport(Dll, CallingConvention = CallingConvention.StdCall, ExactSpelling = true)]
+    [DefaultDllImportSearchPaths(OurFolder)]
     private static extern int FkshhSetUrlDetection(IntPtr terminal, [MarshalAs(UnmanagedType.U1)] bool enabled);
 
     [DllImport(Dll, CallingConvention = CallingConvention.StdCall, ExactSpelling = true)]
+    [DefaultDllImportSearchPaths(OurFolder)]
     private static extern IntPtr FkshhGetHyperlinkAt(IntPtr terminal, int column, int row);
 
     // 0 no link, 1 a detected URL, 2 an OSC 8 link.
     [DllImport(Dll, CallingConvention = CallingConvention.StdCall, ExactSpelling = true)]
+    [DefaultDllImportSearchPaths(OurFolder)]
     private static extern int FkshhSetHoveredCell(IntPtr terminal, int column, int row);
 
     [DllImport(Dll, CallingConvention = CallingConvention.StdCall, ExactSpelling = true)]
+    [DefaultDllImportSearchPaths(OurFolder)]
     private static extern int FkshhGetPatternScans(IntPtr terminal);
 
     [DllImport(Dll, CallingConvention = CallingConvention.StdCall, CharSet = CharSet.Unicode, ExactSpelling = true)]
+    [DefaultDllImportSearchPaths(OurFolder)]
     private static extern int FkshhSetKeywords(IntPtr terminal, [MarshalAs(UnmanagedType.LPWStr)] string spec);
 
     [DllImport(Dll, CallingConvention = CallingConvention.StdCall, ExactSpelling = true)]
+    [DefaultDllImportSearchPaths(OurFolder)]
     private static extern IntPtr FkshhGetKeywordSpans(IntPtr terminal);
 
     [DllImport(Dll, CallingConvention = CallingConvention.StdCall, ExactSpelling = true)]
+    [DefaultDllImportSearchPaths(OurFolder)]
     private static extern int FkshhGetKeywordScans(IntPtr terminal, int which);
 
     [DllImport(Dll, CallingConvention = CallingConvention.StdCall, ExactSpelling = true)]
+    [DefaultDllImportSearchPaths(OurFolder)]
     private static extern IntPtr TerminalGetSelection(IntPtr terminal);
 
     [DllImport(Dll, CallingConvention = CallingConvention.StdCall, CharSet = CharSet.Unicode, ExactSpelling = true)]
+    [DefaultDllImportSearchPaths(OurFolder)]
     private static extern void TerminalUserScroll(IntPtr terminal, int viewTop);
 
     // The export returns a C++ bool (one byte); unmarked, .NET reads a four-byte
     // BOOL and the three bytes left in the register can make "no selection" true.
     [DllImport(Dll, CallingConvention = CallingConvention.StdCall, ExactSpelling = true)]
+    [DefaultDllImportSearchPaths(OurFolder)]
     [return: MarshalAs(UnmanagedType.I1)]
     private static extern bool TerminalIsSelectionActive(IntPtr terminal);
 }
