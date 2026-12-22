@@ -194,10 +194,34 @@ otherwise it is a stop: write it as OPEN.
   with `Benchmarks.cs` (documentation/BENCHMARKS.md) only when the plan says
   so; otherwise the report says it needs measuring.
 
+## Subagents
+
+- **Side by side:** Dependencies (below) names the tasks that can run on their
+  own: no shared source file, no need of another task's result. Each gets a
+  subagent, at most three at once, in its own worktree and local branch
+  `<branch>-t<N>`. It gets its task and these rules, nothing of the other tasks.
+- **It keeps to its task:** only the files the task names. If it needs another
+  file, or another task's result, it stops and says so.
+- **One at a time, by you only:** every test with a window or the fixture, the
+  report, the test counts, each task's "Last step" and every push. A subagent
+  does the code and the unit tests that need neither.
+- **You bring the tasks in** in the plan's order, one commit each, and build and
+  run the task's tests after each. One that no longer applies is redone from the
+  branch's tip.
+- **A second reader for every task,** side by side or not: before its push, a
+  subagent that did not write it reads the diff against the task's text and looks
+  for input that breaks it. What it finds is fixed first and goes in the report.
+- **A stuck task is OPEN and holds up no other.** Its limits are its own.
+- With no subagent tool, or when Dependencies says `side by side: none`: in
+  order, as before. The second reading is then your own, and the report says so.
+
 ## Dependencies
 
 <Which tasks depend on which, e.g. "Task 3 depends on Task 2; Tasks 1 and 4
 depend on nothing; Task 5 runs whatever is done.">
+
+<Which run side by side, e.g. "Side by side: Tasks 1, 2 and 4", or
+"Side by side: none".>
 
 ## Review Focus
 
