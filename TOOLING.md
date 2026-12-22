@@ -1040,6 +1040,21 @@ drawn by hand. The speed chart (`speed.svg`) is drawn by
 `python documentation/speed-chart.py '<rows>' documentation/images/speed.svg`
 from the numbers in BENCHMARKS.md; redraw it when they change.
 
+**Learned from failed runs.**
+
+- A direct `dotnet test` (not via `build.ps1`) needs `SSH_FIXTURE_UP=1` and the
+  fixture's `out/`; otherwise every acceptance test is Inconclusive.
+- CA1861 is an error here: repeated array literals passed to
+  `CollectionAssert.AreEqual` in one method. Use `string.Join` or a static
+  readonly array.
+- Pixel tests must wait for the **target**, not a weak predicate. A stale
+  `PrintWindow` frame satisfied "the cell has two colours" in
+  `The_cursor_follows_its_setting` on the build VM; the wait now requires two
+  agreeing captures of the prompt row *and* the cursor shape itself. Check the
+  content you assert, not just "something painted".
+- `dotnet test --list-tests` counts with `^\s{4}\S`; the README/ACCEPTANCE
+  counts drift, so measure before updating them.
+
 ## Diagnostics
 
 | Variable or switch | What it does |
@@ -1155,6 +1170,20 @@ altogether, not just its dialog.
   codes to `IHWindowClass` (`WindowsRdpTests.RunInRemote`: Win+R, a command,
   Enter). Posted keys do not trigger the control's own hotkeys, and the
   user's pointer over the remote desktop can swallow them.
+
+**Learned from failed runs.**
+
+- A trace line **inside** the step being investigated cannot say whether that
+  step ran. Nightly 249's three `focus` lines all lived inside
+  `TakeQuestionFocus`; on the build VM the step never ran, so the first run
+  could not tell "never queued" from "queued but never dispatched" and had to
+  spend a second VM run. Put one line where the step is queued and one at its
+  entry (`focus queue`, `focus question-callback`).
+- A queued `Dispatcher.BeginInvoke` is not guaranteed: WPF's UI thread can be
+  inside UI Automation callouts for the whole wait, so an Input-priority
+  operation is queued and never dispatched (nightly 249's build-VM failure).
+  When a keyboard/activation step matters, take it where the state is set, or
+  re-assert it from a hook, and do not rely on the queue alone.
 
 ## CI
 
