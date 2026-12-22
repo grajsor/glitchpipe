@@ -97,7 +97,9 @@ public sealed class Screenshots
 
         try
         {
-            await using (AppDriver app = await AppDriver.StartAsync(exe, directory))
+            // A release's title bar: a version set here hides a dev build's "built … ago".
+            var releaseEnv = new Dictionary<string, string> { ["SSH_UPDATE_VERSION"] = "261222.1" };
+            await using (AppDriver app = await AppDriver.StartAsync(exe, directory, releaseEnv))
             {
                 ResizeScaled(app);
                 await AppDriver.WaitAsync(() => app.Pills().Length == 3, Wait, "the three startup tabs");
