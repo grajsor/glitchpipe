@@ -1515,7 +1515,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
                 SftpFileStream source;
                 try
                 {
-                    source = await Channel().OpenAsync(remotePath, FileMode.Open, FileAccess.Read, CancellationToken.None).ConfigureAwait(false);
+                    source = await OpenSourceAsync(remotePath).ConfigureAwait(false);
                     if (startAt > 0)
                     {
                         source.Seek(startAt, SeekOrigin.Begin);
@@ -2596,6 +2596,22 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         else
         {
             Progressed?.Invoke(progress);
+        }
+    }
+
+    /// <summary>
+    /// A server file, to read. A Windows server answers a file that another program
+    /// has locked with a bare "Failure" (measured 2026-12-22): the reason says what that can mean.
+    /// </summary>
+    private async Task<SftpFileStream> OpenSourceAsync(string path)
+    {
+        try
+        {
+            return await Channel().OpenAsync(path, FileMode.Open, FileAccess.Read, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (SftpException ex) when (ex.StatusCode == StatusCode.Failure)
+        {
+            throw new IOException(FileWords.CouldNotOpen, ex);
         }
     }
 

@@ -1168,6 +1168,7 @@ public sealed partial class CopyQueue
         ConfirmingProgress progress = ProgressFor(name, toFolder, length, work, route);
         if (onServer)
         {
+            bool moved = false;
             try
             {
                 await Channel().CopyDataAsync(
@@ -1177,6 +1178,7 @@ public sealed partial class CopyQueue
                     ServerCopyBlock,
                     done =>
                     {
+                        moved = true;
                         progress.Report(done);
                         return !_stopped;
                     },
@@ -1194,6 +1196,15 @@ public sealed partial class CopyQueue
 
                 throw;
             }
+            catch (SftpException ex) when (!moved && ex.StatusCode == StatusCode.Failure)
+            {
+                // The copy opens both files itself: only when the source alone refuses too is it the source.
+                await using (await OpenSourceAsync(sourcePath).ConfigureAwait(false))
+                {
+                }
+
+                throw;
+            }
 
             if (inPlace && !_stopped)
             {
@@ -1206,7 +1217,7 @@ public sealed partial class CopyQueue
 
         if (!inPlace)
         {
-            await using SftpFileStream input = await Channel().OpenAsync(sourcePath, FileMode.Open, FileAccess.Read, CancellationToken.None).ConfigureAwait(false);
+            await using SftpFileStream input = await OpenSourceAsync(sourcePath).ConfigureAwait(false);
             var paced = Paced(input);
             try
             {
@@ -1220,7 +1231,7 @@ public sealed partial class CopyQueue
             return;
         }
 
-        await using SftpFileStream readable = await Channel().OpenAsync(sourcePath, FileMode.Open, FileAccess.Read, CancellationToken.None).ConfigureAwait(false);
+        await using SftpFileStream readable = await OpenSourceAsync(sourcePath).ConfigureAwait(false);
         await using SftpFileStream writable = await Channel().OpenAsync(destinationPath, FileMode.Open, FileAccess.Write, CancellationToken.None).ConfigureAwait(false);
         var sourcePaced = Paced(readable);
         byte[] buffer = new byte[ReadBlock];

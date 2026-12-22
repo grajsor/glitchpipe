@@ -685,6 +685,11 @@ public partial class FilePane : UserControl
                 e.Handled = true;
                 await GoUpAsync().ConfigureAwait(true);
                 return;
+            case Key.Delete when Keyboard.Modifiers == ModifierKeys.None:
+                // Fixed, like Backspace, beside the Keyboard page's delete key (F8).
+                e.Handled = true;
+                KeyRequested?.Invoke(KeyCommand.FileDelete);
+                return;
         }
     }
 

@@ -2075,6 +2075,7 @@ key in `Acc`. `Put back every key`,
 under the list, puts every default back; it and `↺` write nothing until Apply
 or OK, and `Defaults` puts the keys back too. Navigation keys are not on the
 page and keep their meaning: Escape, Enter in forms, the arrows, Backspace,
+Delete in the panes (it deletes, as F8 does; a file-tab command given Delete wins),
 Home/End, the Page keys in the panes, Tab in forms and the command line's Tab,
 the Menu key and `Shift+F10` (a drawer row's menu), typing to jump to a name,
 Ctrl and Shift selecting rows, Alt+Up/Down moving a drawer row; so are the
@@ -3066,11 +3067,15 @@ current key. F2 and F7 replace it with a name
 field (`rename <name> to`, `new folder in <folder>`): Enter does it, Escape or
 losing the keyboard cancels, and the pane reloads with the new name selected.
 A refused name says `<name>: <reason>` in `Bad`.
-F6 moves (a copy, then the original goes, file by file) and F8 asks first:
+F6 moves (a copy, then the original goes, file by file) and F8, or Delete in a
+list, asks first:
 on the server `delete <name> from <host>? it cannot be undone` (a folder:
 `delete <name> and everything in it from <host>? it cannot be undone`), here
 `move <name> to the Recycle Bin?`; the answer deletes only what was asked
 about, and a changed selection says `the selection changed · nothing deleted`.
+A server file that is there but that the server answers with a bare `Failure`
+(a Windows server does so for a locked file) says `<name>: the server could not
+open it, it may be in use`.
 A name that is a link by now is skipped `a link` by a move and removed as the
 link by a delete, at any depth; its target stays.
 A file already there is skipped `already there` when the move or copy would
