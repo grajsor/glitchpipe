@@ -167,9 +167,23 @@ public sealed record CopyReport(int Copied, IReadOnlyList<CopyProblem> Skipped, 
 public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUploads? continued = null)
 {
     private readonly ContinuedUploads _continued = continued ?? new();
+    private volatile RemoteFiles _server = server;
+    private TaskCompletionSource _serverReady = CompletedGate();
+    private Batch? _currentBatch;
 
     /// <summary>A test seam: false always copies through this PC.</summary>
     public bool CopyOnServer { get; init; } = true;
+
+    private static TaskCompletionSource CompletedGate()
+    {
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        done.SetResult();
+        return done;
+    }
+
+    private static bool ItemUsesServer(CopyItem item) => item.Direction != CopyDirection.OnThisPc;
+
+    private static bool UsesServer(Batch batch) => batch.Items.Any(ItemUsesServer);
     /// <summary>The window a delete's Recycle Bin question belongs to.</summary>
     public IntPtr Owner { get; set; }
 
@@ -331,23 +345,90 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         DropChannel();
     }
 
+    /// <summary>The tab's connection was made again: server batches end stopped; this PC's batches go on.</summary>
+    public async Task ReattachAsync(RemoteFiles files)
+    {
+        ArgumentNullException.ThrowIfNull(files);
+        var stopped = new List<Batch>();
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Batch? runningServer;
+        lock (_gate)
+        {
+            if (ReferenceEquals(_server, files))
+            {
+                return;
+            }
+
+            _serverReady = gate;
+            runningServer = _currentBatch is { } current && UsesServer(current) ? current : null;
+            if (runningServer is not null)
+            {
+                runningServer.Stopped = true;
+                _stopped = true;
+                _asking?.Cancel();
+            }
+
+            int waiting = _queue.Count;
+            for (int i = 0; i < waiting; i++)
+            {
+                Batch batch = _queue.Dequeue();
+                if (UsesServer(batch))
+                {
+                    batch.Stopped = true;
+                    stopped.Add(batch);
+                }
+                else
+                {
+                    _queue.Enqueue(batch);
+                }
+            }
+        }
+
+        foreach (Batch batch in stopped)
+        {
+            Complete(batch);
+        }
+
+        if (runningServer is not null)
+        {
+            try
+            {
+                await runningServer.Done.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
+                // The channel is dropped below, which ends the old server copy.
+            }
+        }
+
+        DropChannel();
+        lock (_gate)
+        {
+            _server = files;
+            gate.TrySetResult();
+        }
+    }
+
     private async Task RunAsync()
     {
         using var paceStop = new CancellationTokenSource();
         try
         {
-            // One round trip before the first byte: the copy starts at the
-            // connection's pace, not at the most.
-            await PingAsync().ConfigureAwait(false);
-            _pace.Start(server.PingAsync, paceStop.Token);
+            bool paced = false;
             while (true)
             {
                 Batch? batch;
+                Task? gate = null;
                 lock (_gate)
                 {
                     if (_queue.Count == 0)
                     {
                         batch = null;
+                    }
+                    else if (UsesServer(_queue.Peek()) && !_serverReady.Task.IsCompleted)
+                    {
+                        batch = null;
+                        gate = _serverReady.Task;
                     }
                     else
                     {
@@ -358,7 +439,19 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
                         }
 
                         batch = _queue.Dequeue();
+                        if (UsesServer(batch))
+                        {
+                            batch.Server = _server;
+                        }
+
+                        _currentBatch = batch;
                     }
+                }
+
+                if (gate is not null)
+                {
+                    await gate.ConfigureAwait(false);
+                    continue;
                 }
 
                 if (batch is null)
@@ -366,11 +459,63 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
                     break;
                 }
 
-                if (!await RunBatchAsync(batch).ConfigureAwait(false))
+                Batch running = batch;
+                try
                 {
-                    // The connection itself is gone: nothing more can be copied.
-                    Stop();
-                    break;
+                    if (UsesServer(running) && !paced)
+                    {
+                        // One round trip before the first byte: the copy starts at the
+                        // connection's pace, not at the most.
+                        await PingAsync().ConfigureAwait(false);
+                        _pace.Start(() => _server.PingAsync(), paceStop.Token);
+                        paced = true;
+                    }
+
+                    if (!await RunBatchAsync(running).ConfigureAwait(false))
+                    {
+                        bool sameServer;
+                        lock (_gate)
+                        {
+                            sameServer = ReferenceEquals(_server, running.Server);
+                        }
+
+                        if (sameServer)
+                        {
+                            var stopped = new List<Batch>();
+                            lock (_gate)
+                            {
+                                int waiting = _queue.Count;
+                                for (int i = 0; i < waiting; i++)
+                                {
+                                    Batch next = _queue.Dequeue();
+                                    if (UsesServer(next))
+                                    {
+                                        next.Stopped = true;
+                                        stopped.Add(next);
+                                    }
+                                    else
+                                    {
+                                        _queue.Enqueue(next);
+                                    }
+                                }
+                            }
+
+                            foreach (Batch next in stopped)
+                            {
+                                Complete(next);
+                            }
+                        }
+                    }
+                }
+                finally
+                {
+                    lock (_gate)
+                    {
+                        if (ReferenceEquals(_currentBatch, running))
+                        {
+                            _currentBatch = null;
+                        }
+                    }
                 }
             }
         }
@@ -653,7 +798,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         ItemMoved.Value = moved;
         try
         {
-            if (item.Direction == CopyDirection.ToServer && FileNames.WindowsProblem(item.Entry.Name) is { } problem)
+            if ((item.Direction is CopyDirection.ToServer or CopyDirection.OnThisPc) && FileNames.WindowsProblem(item.Entry.Name) is { } problem)
             {
                 batch.Skipped.Add(new CopyProblem(item.Entry.Name, problem));
                 return true;
@@ -666,6 +811,11 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             }
 
             if (item.Direction == CopyDirection.OnServer && !await GuardOnServerAsync(item, batch).ConfigureAwait(false))
+            {
+                return true;
+            }
+
+            if (item.Direction == CopyDirection.OnThisPc && !GuardOnThisPc(item, batch))
             {
                 return true;
             }
@@ -710,7 +860,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         catch (Exception ex)
         {
             batch.Failed.Add(new CopyProblem(item.Entry.Name, OneLine(ex.Message)));
-            if (!KeepsChannel(ex) || moved.Value)
+            if (!KeepsChannel(ex, item) || moved.Value)
             {
                 if (InLane.Value)
                 {
@@ -723,7 +873,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
                 }
             }
 
-            return !IsGone(ex);
+            return !IsGone(ex, item);
         }
         finally
         {
@@ -762,9 +912,13 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         {
             await CopyToServerAsync(item, batch, FileWork.Move, item.Ask, askToken).ConfigureAwait(false);
         }
+        else if (item.Direction == CopyDirection.OnThisPc)
+        {
+            await MoveOnThisPcAsync(item, batch, askToken).ConfigureAwait(false);
+        }
         else
         {
-            await CopyOnThisPcAsync(item with { Work = FileWork.Move }, batch, askToken).ConfigureAwait(false);
+            throw new NotSupportedException("unknown copy direction");
         }
     }
 
@@ -773,7 +927,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
     {
         if (item.Direction == CopyDirection.ToHere)
         {
-            SftpFileAttributes? attributes = await RemoteAttributesAsync(server.Join(item.FromFolder, item.Entry.Name)).ConfigureAwait(false);
+            SftpFileAttributes? attributes = await RemoteAttributesAsync(_server.Join(item.FromFolder, item.Entry.Name)).ConfigureAwait(false);
             return attributes is null
                 ? item.Entry.Kind
                 : attributes.IsSymbolicLink ? FileKind.Link : attributes.IsDirectory ? FileKind.Folder : FileKind.File;
@@ -781,7 +935,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
         if (item.Direction == CopyDirection.OnServer)
         {
-            SftpFileAttributes? attributes = await RemoteAttributesAsync(server.Join(item.FromFolder, item.Entry.Name)).ConfigureAwait(false);
+            SftpFileAttributes? attributes = await RemoteAttributesAsync(_server.Join(item.FromFolder, item.Entry.Name)).ConfigureAwait(false);
             return attributes is null
                 ? item.Entry.Kind
                 : attributes.IsSymbolicLink ? FileKind.Link : attributes.IsDirectory ? FileKind.Folder : attributes.IsRegularFile ? FileKind.File : FileKind.Other;
@@ -798,7 +952,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             CopyDirection.ToServer => false,
             _ => throw new NotSupportedException("a delete's direction names where the item is"),
         };
-        string path = remote ? server.Join(item.FromFolder, item.Entry.Name) : Path.Combine(item.FromFolder, item.Entry.Name);
+        string path = remote ? _server.Join(item.FromFolder, item.Entry.Name) : Path.Combine(item.FromFolder, item.Entry.Name);
         Recycled? earlier = !remote && _recycled is not null && _recycled.Remove(path, out Recycled found) ? found : null;
         if (earlier == Recycled.Counted)
         {
@@ -816,7 +970,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
                     path,
                     item.Entry.Name,
                     item.Entry.Kind == FileKind.Folder,
-                    IsGone,
+                    ex => IsGone(ex),
                     (name, ex) => batch.Failed.Add(new CopyProblem(name, OneLine(ex.Message))),
                     stop).ConfigureAwait(false);
             }
@@ -1023,11 +1177,11 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
     private async Task CopyToHereAsync(CopyItem item, Batch batch, FileWork work, bool ask, CancellationToken askToken)
     {
-        string remotePath = server.Join(item.FromFolder, item.Entry.Name);
+        string remotePath = _server.Join(item.FromFolder, item.Entry.Name);
         FileEntry entry = item.Entry;
         if (entry.Kind == FileKind.Link)
         {
-            if (await server.ResolveLinkAsync(remotePath, entry, problem => batch.Skipped.Add(problem)).ConfigureAwait(false) is not { } resolved)
+            if (await _server.ResolveLinkAsync(remotePath, entry, problem => batch.Skipped.Add(problem)).ConfigureAwait(false) is not { } resolved)
             {
                 return;
             }
@@ -1238,7 +1392,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             }
 
             Directory.CreateDirectory(target);
-            IReadOnlyList<FileEntry> children = await server.ListAsync(remotePath).ConfigureAwait(false);
+            IReadOnlyList<FileEntry> children = await _server.ListAsync(remotePath).ConfigureAwait(false);
             if (!await CopyAllAsync(
                 ChildItems(children, batch, child => new CopyItem(CopyDirection.ToHere, remotePath, child, target, null, overwrite, work, ask)),
                 batch,
@@ -1552,7 +1706,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             }
 
             string name = toName ?? entry.Name;
-            string target = server.Join(toFolder, name);
+            string target = _server.Join(toFolder, name);
             SftpFileAttributes? existing = await RemoteAttributesAsync(target).ConfigureAwait(false);
             if (existing is not null)
             {
@@ -1595,7 +1749,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         }
 
         string fileName = toName ?? entry.Name;
-        string destination = server.Join(toFolder, fileName);
+        string destination = _server.Join(toFolder, fileName);
         if (batch.Written.Contains(destination))
         {
             batch.Skipped.Add(new CopyProblem(entry.Name, "already there"));
@@ -2196,7 +2350,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         {
             if (_copy is null)
             {
-                _copy = server.OpenCopyChannel();
+                _copy = _server.OpenCopyChannel();
                 _copy.BufferSize = ReadBlock;
             }
 
@@ -2208,7 +2362,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
     {
         try
         {
-            _pace.Report(await server.PingAsync().ConfigureAwait(false));
+            _pace.Report(await _server.PingAsync().ConfigureAwait(false));
         }
         catch (Exception ex) when (ex is SshException or SshConnectionException or IOException or ObjectDisposedException or InvalidOperationException)
         {
@@ -2279,14 +2433,19 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
     }
 
     /// <summary>The connection itself is gone: nothing more can be copied on it.</summary>
-    private bool IsGone(Exception ex)
+    private bool IsGone(Exception ex, CopyItem? item = null)
     {
+        if (item?.Direction == CopyDirection.OnThisPc)
+        {
+            return false;
+        }
+
         if (ex is IncompleteCopyException { InnerException: { } inner })
         {
             ex = inner;
         }
 
-        return ex is SshConnectionException or ObjectDisposedException || !server.IsConnected;
+        return ex is SshConnectionException or ObjectDisposedException || !_server.IsConnected;
     }
 
     /// <summary>
@@ -2295,8 +2454,8 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
     /// timeout or a connection error drops it, and so does any failure once a
     /// byte of the item moved (CopyEntryAsync).
     /// </summary>
-    private bool KeepsChannel(Exception ex) =>
-        !IsGone(ex) &&
+    private bool KeepsChannel(Exception ex, CopyItem? item = null) =>
+        !IsGone(ex, item) &&
         ex is not (IncompleteCopyException or SshOperationTimeoutException or TimeoutException) &&
         ex is SftpPermissionDeniedException or SftpPathNotFoundException or IOException or UnauthorizedAccessException;
 
@@ -2482,7 +2641,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
                         case CopyDirection.ToHere:
                         case CopyDirection.OnServer:
                             listing ??= ListingChannel();
-                            await CountRemoteAsync(listing, server.Join(item.FromFolder, item.Entry.Name), counted, stop).ConfigureAwait(false);
+                            await CountRemoteAsync(listing, _server.Join(item.FromFolder, item.Entry.Name), counted, stop).ConfigureAwait(false);
                             break;
                         case CopyDirection.ToServer:
                         case CopyDirection.OnThisPc:
@@ -2526,7 +2685,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
     private SftpClient ListingChannel()
     {
-        SftpClient listing = server.OpenCopyChannel();
+        SftpClient listing = _server.OpenCopyChannel();
         listing.BufferSize = ReadBlock;
         return listing;
     }
@@ -2596,7 +2755,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             }
             else if (child.IsDirectory)
             {
-                await CountRemoteAsync(listing, server.Join(path, child.Name), counted, stop).ConfigureAwait(false);
+                await CountRemoteAsync(listing, _server.Join(path, child.Name), counted, stop).ConfigureAwait(false);
             }
             else if (child.IsRegularFile)
             {
@@ -2651,6 +2810,9 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         /// <summary>The tree listing started beside the copy; null for a batch of files.</summary>
         public Task? Listing { get; set; }
 
+        /// <summary>The server a server-using batch started on.</summary>
+        public RemoteFiles? Server { get; set; }
+
         /// <summary>The file count and byte total, once known; null while the listing runs or when it was capped.</summary>
         public (int Count, long Total)? Counted
         {
@@ -2704,6 +2866,8 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         public Claims ServerClaims { get; } = new(StringComparer.Ordinal);
 
         public System.Collections.Concurrent.ConcurrentDictionary<string, string> ResolvedFolders { get; } = new(StringComparer.Ordinal);
+
+        public System.Collections.Concurrent.ConcurrentDictionary<string, string> ResolvedLocalFolders { get; } = new(StringComparer.OrdinalIgnoreCase);
 
         public CopyReport Report() => new(Copied, Skipped.ToList(), Failed.ToList(), Stopped) { Moved = Moved, Deleted = Deleted };
     }

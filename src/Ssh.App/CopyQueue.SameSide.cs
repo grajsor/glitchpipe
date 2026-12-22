@@ -14,11 +14,516 @@ public sealed partial class CopyQueue
     private const int PrivateFileMode = 600;
     private const int PermissionMask = 1000;
     private const int SetGidBit = 2000;
+    private const int ErrorSharingViolation = 32;
     private const string ShortWriteMessage = "the server wrote less than it was asked to";
 
-    // Filled in by Task 3; the enum value already exists so Task 2's types compile.
-    private Task CopyOnThisPcAsync(CopyItem item, Batch batch, CancellationToken askToken) =>
-        throw new NotSupportedException("copying on this PC is not available yet");
+    private static string ResolveLocalFolder(Batch batch, string folder)
+    {
+        if (batch.ResolvedLocalFolders.TryGetValue(folder, out string? known))
+        {
+            return known;
+        }
+
+        string resolved = LocalCopy.FinalPath(folder);
+        batch.ResolvedLocalFolders[folder] = resolved;
+        return resolved;
+    }
+
+    private static bool GuardOnThisPc(CopyItem item, Batch batch)
+    {
+        string from = ResolveLocalFolder(batch, item.FromFolder);
+        string to = ResolveLocalFolder(batch, item.ToFolder);
+        if (string.Equals(from, to, StringComparison.OrdinalIgnoreCase))
+        {
+            batch.Skipped.Add(new CopyProblem(item.Entry.Name, "the same folder"));
+            return false;
+        }
+
+        string source = Path.TrimEndingDirectorySeparator(Path.Combine(from, item.Entry.Name));
+        string target = Path.TrimEndingDirectorySeparator(Path.Combine(to, item.ToName ?? item.Entry.Name));
+        if (string.Equals(target, source, StringComparison.OrdinalIgnoreCase) ||
+            target.StartsWith(source + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+        {
+            batch.Skipped.Add(new CopyProblem(item.Entry.Name, "into itself"));
+            return false;
+        }
+
+        return true;
+    }
+
+    private async Task CopyOnThisPcAsync(
+        CopyItem item,
+        Batch batch,
+        CancellationToken askToken,
+        bool? overwriteDecision = null,
+        bool keepOriginal = false)
+    {
+        bool moveByCopy = item.Work == FileWork.Move;
+        string sourcePath = Path.Combine(item.FromFolder, item.Entry.Name);
+        FileEntry entry = item.Entry;
+        if (entry.Kind == FileKind.Link)
+        {
+            if (moveByCopy)
+            {
+                batch.Skipped.Add(new CopyProblem(entry.Name, "a link"));
+                return;
+            }
+
+            FileSystemInfo info = new FileInfo(sourcePath);
+            if (info.ResolveLinkTarget(returnFinalTarget: true) is DirectoryInfo)
+            {
+                batch.Skipped.Add(new CopyProblem(entry.Name, "a link to a folder"));
+                return;
+            }
+
+            if (info.ResolveLinkTarget(returnFinalTarget: true) is FileInfo targetFile)
+            {
+                entry = entry with { Kind = FileKind.File, Size = targetFile.Length, Changed = targetFile.LastWriteTimeUtc };
+                sourcePath = targetFile.FullName;
+            }
+            else
+            {
+                batch.Skipped.Add(new CopyProblem(entry.Name, "not a file"));
+                return;
+            }
+        }
+
+        if (entry.Kind == FileKind.Other)
+        {
+            batch.Skipped.Add(new CopyProblem(entry.Name, "not a file"));
+            return;
+        }
+
+        if (entry.Kind == FileKind.Folder)
+        {
+            if (_stopped)
+            {
+                return;
+            }
+
+            string folderName = item.ToName ?? entry.Name;
+            if (FileNames.WindowsProblem(folderName) is { } folderProblem)
+            {
+                batch.Skipped.Add(new CopyProblem(entry.Name, folderProblem));
+                return;
+            }
+
+            string target = Path.Combine(item.ToFolder, folderName);
+            if (File.Exists(target))
+            {
+                batch.Skipped.Add(new CopyProblem(entry.Name, "already there"));
+                return;
+            }
+
+            if (!Directory.Exists(target))
+            {
+                if (_stopped)
+                {
+                    return;
+                }
+
+                Directory.CreateDirectory(target);
+            }
+
+            IReadOnlyList<FileEntry> children = await here.ListAsync(sourcePath).ConfigureAwait(false);
+            if (!await CopyAllAsync(
+                ChildItems(children, batch, child => new CopyItem(CopyDirection.OnThisPc, sourcePath, child, target, null, item.Overwrite, item.Work, item.Ask)),
+                batch,
+                askToken).ConfigureAwait(false) || _stopped)
+            {
+                return;
+            }
+
+            if (moveByCopy)
+            {
+                RemoveLocalFolder(sourcePath, entry, batch);
+            }
+
+            return;
+        }
+
+        if (_stopped)
+        {
+            return;
+        }
+
+        string fileName = item.ToName ?? entry.Name;
+        if (FileNames.WindowsProblem(fileName) is { } problem)
+        {
+            batch.Skipped.Add(new CopyProblem(entry.Name, problem));
+            return;
+        }
+
+        string destination = Path.Combine(item.ToFolder, fileName);
+        if (Directory.Exists(destination))
+        {
+            batch.Skipped.Add(new CopyProblem(entry.Name, "already there"));
+            return;
+        }
+
+        if (batch.Written.Contains(destination) || !batch.Claims.TryClaim(destination, sourcePath))
+        {
+            batch.Skipped.Add(new CopyProblem(entry.Name, "already there"));
+            return;
+        }
+
+        (long Size, DateTime Changed)? before = LocalSource(sourcePath);
+        bool overwriteThis = overwriteDecision ?? item.Overwrite;
+        if (overwriteDecision is null && File.Exists(destination))
+        {
+            ExistingDecision existing = await DecideExistingAsync(
+                entry.Name,
+                item.ToFolder,
+                new FileInfo(destination).Length,
+                File.GetLastWriteTimeUtc(destination),
+                before?.Size ?? entry.Size,
+                entry.Changed,
+                overwriteThis,
+                item.Ask,
+                batch,
+                askToken).ConfigureAwait(false);
+            if (existing.Stop)
+            {
+                return;
+            }
+
+            if (existing.SkipReason is { } reason)
+            {
+                batch.Skipped.Add(new CopyProblem(entry.Name, reason));
+                return;
+            }
+
+            overwriteThis = existing.Overwrite;
+        }
+
+        string part = destination + ".shh-part";
+        DeleteLocalPart(part);
+        long total = before?.Size ?? entry.Size;
+        ConfirmingProgress progress = ProgressFor(entry.Name, item.ToFolder, total, item.Work);
+        bool copied;
+        try
+        {
+            copied = await LocalCopy.CopyAsync(
+                sourcePath,
+                part,
+                done =>
+                {
+                    progress.Report(done);
+                    return !_stopped;
+                }).ConfigureAwait(false);
+        }
+        catch
+        {
+            DeleteLocalPart(part);
+            throw;
+        }
+
+        if (!copied || _stopped)
+        {
+            DeleteLocalPart(part);
+            return;
+        }
+
+        (long Size, DateTime Changed)? after = LocalSource(sourcePath);
+        var partInfo = new FileInfo(part);
+        if (before is not { } start || after is not { } now ||
+            start.Size != now.Size || start.Changed != now.Changed ||
+            !partInfo.Exists || partInfo.Length != start.Size)
+        {
+            DeleteLocalPart(part);
+            batch.Failed.Add(new CopyProblem(entry.Name, "it changed during the copy"));
+            return;
+        }
+
+        try
+        {
+            if (Directory.Exists(destination) || (!overwriteThis && File.Exists(destination)))
+            {
+                DeleteLocalPart(part);
+                batch.Skipped.Add(new CopyProblem(entry.Name, "already there"));
+                return;
+            }
+
+            File.Move(part, destination, overwriteThis);
+            batch.Written.Add(destination);
+        }
+        catch
+        {
+            DeleteLocalPart(part);
+            throw;
+        }
+
+        if (moveByCopy)
+        {
+            if (keepOriginal)
+            {
+                batch.Failed.Add(new CopyProblem(entry.Name, "copied, but the original is kept: it could be the same file"));
+                batch.AddCopied();
+                return;
+            }
+
+            if (MoveLocalSourceAfterCopy(sourcePath, entry, before, destination, batch))
+            {
+                batch.AddMoved();
+            }
+            else
+            {
+                batch.AddCopied();
+            }
+
+            return;
+        }
+
+        batch.AddCopied();
+    }
+
+    private async Task MoveOnThisPcAsync(CopyItem item, Batch batch, CancellationToken askToken)
+    {
+        string sourcePath = Path.Combine(item.FromFolder, item.Entry.Name);
+        FileEntry entry = item.Entry;
+        FileKind kind = LocalFiles.Entry(sourcePath)?.Kind ?? entry.Kind;
+        if (kind == FileKind.Folder)
+        {
+            string folderName = item.ToName ?? entry.Name;
+            if (FileNames.WindowsProblem(folderName) is { } folderProblem)
+            {
+                batch.Skipped.Add(new CopyProblem(entry.Name, folderProblem));
+                return;
+            }
+
+            string destination = Path.Combine(item.ToFolder, folderName);
+            if (Directory.Exists(destination))
+            {
+                IReadOnlyList<FileEntry> children = await here.ListAsync(sourcePath).ConfigureAwait(false);
+                if (!await CopyAllAsync(
+                    ChildItems(children, batch, child => new CopyItem(CopyDirection.OnThisPc, sourcePath, child, destination, null, item.Overwrite, FileWork.Move, item.Ask)),
+                    batch,
+                    askToken).ConfigureAwait(false) || _stopped)
+                {
+                    return;
+                }
+
+                RemoveLocalFolder(sourcePath, entry, batch);
+                return;
+            }
+
+            if (LocalFiles.Entry(destination) is not null || File.Exists(destination))
+            {
+                batch.Skipped.Add(new CopyProblem(entry.Name, "already there"));
+                return;
+            }
+
+            if (_stopped)
+            {
+                return;
+            }
+
+            if (LocalCopy.TryMove(sourcePath, destination, replace: false))
+            {
+                batch.Written.Add(destination);
+                batch.AddMoved();
+                return;
+            }
+
+            await CopyOnThisPcAsync(item with { Work = FileWork.Move }, batch, askToken, overwriteDecision: false).ConfigureAwait(false);
+            return;
+        }
+
+        string fileName = item.ToName ?? entry.Name;
+        if (FileNames.WindowsProblem(fileName) is { } nameProblem)
+        {
+            batch.Skipped.Add(new CopyProblem(entry.Name, nameProblem));
+            return;
+        }
+
+        if (_stopped)
+        {
+            return;
+        }
+
+        string target = Path.Combine(item.ToFolder, fileName);
+        if (Directory.Exists(target))
+        {
+            batch.Skipped.Add(new CopyProblem(entry.Name, "already there"));
+            return;
+        }
+
+        if (batch.Written.Contains(target) || !batch.Claims.TryClaim(target, sourcePath))
+        {
+            batch.Skipped.Add(new CopyProblem(entry.Name, "already there"));
+            return;
+        }
+
+        bool destinationExists = LocalFiles.Entry(target) is not null;
+        bool overwriteThis = item.Overwrite;
+        if (destinationExists)
+        {
+            ExistingDecision decision = await DecideExistingAsync(
+                entry.Name,
+                item.ToFolder,
+                new FileInfo(target).Length,
+                File.GetLastWriteTimeUtc(target),
+                entry.Size,
+                entry.Changed,
+                overwriteThis,
+                item.Ask,
+                batch,
+                askToken).ConfigureAwait(false);
+            if (decision.Stop)
+            {
+                return;
+            }
+
+            if (decision.SkipReason is { } reason)
+            {
+                batch.Skipped.Add(new CopyProblem(entry.Name, reason));
+                return;
+            }
+
+            overwriteThis = decision.Overwrite;
+        }
+
+        if (_stopped)
+        {
+            return;
+        }
+
+        if (LocalCopy.TryMove(sourcePath, target, overwriteThis))
+        {
+            batch.Written.Add(target);
+            batch.AddMoved();
+            return;
+        }
+
+        bool keepOriginal = false;
+        if (destinationExists)
+        {
+            LocalSameFile same = CheckLocalSameFile(sourcePath, target);
+            if (same == LocalSameFile.Same)
+            {
+                batch.Skipped.Add(new CopyProblem(entry.Name, "the same file"));
+                return;
+            }
+
+            keepOriginal = same == LocalSameFile.Unknown;
+        }
+
+        await CopyOnThisPcAsync(
+            item with { Work = FileWork.Move },
+            batch,
+            askToken,
+            overwriteDecision: overwriteThis,
+            keepOriginal: keepOriginal).ConfigureAwait(false);
+    }
+
+    private enum LocalSameFile
+    {
+        Different,
+        Same,
+        Unknown,
+    }
+
+    private static LocalSameFile CheckLocalSameFile(string source, string destination)
+    {
+        try
+        {
+            using (var first = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return LocalSameFile.Unknown;
+        }
+
+        FileStream held;
+        try
+        {
+            held = new FileStream(destination, FileMode.Open, FileAccess.Read, FileShare.None);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return LocalSameFile.Unknown;
+        }
+
+        try
+        {
+            try
+            {
+                using var again = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read);
+                return LocalSameFile.Different;
+            }
+            catch (IOException ex) when ((ex.HResult & 0xFFFF) == ErrorSharingViolation)
+            {
+                return LocalSameFile.Same;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return LocalSameFile.Unknown;
+            }
+        }
+        finally
+        {
+            held.Dispose();
+        }
+    }
+
+    private static bool MoveLocalSourceAfterCopy(string sourcePath, FileEntry entry, (long Size, DateTime Changed)? before, string destination, Batch batch)
+    {
+        (long Size, DateTime Changed)? after = LocalSource(sourcePath);
+        var copied = new FileInfo(destination);
+        if (before is not { } start || after is not { } now ||
+            start.Size != now.Size || start.Changed != now.Changed ||
+            !copied.Exists || copied.Length != start.Size)
+        {
+            batch.Failed.Add(new CopyProblem(entry.Name, "copied, but it changed meanwhile: the original is kept"));
+            return false;
+        }
+
+        try
+        {
+            File.Delete(sourcePath);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            batch.Failed.Add(new CopyProblem(entry.Name, $"copied, but the original could not be removed: {OneLine(ex.Message)}"));
+            return false;
+        }
+    }
+
+    private static void DeleteLocalPart(string part)
+    {
+        try
+        {
+            FileAttributes attributes;
+            try
+            {
+                attributes = File.GetAttributes(part);
+            }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+            {
+                return;
+            }
+
+            if ((attributes & FileAttributes.ReparsePoint) != 0)
+            {
+                File.Delete(part);
+                return;
+            }
+
+            if ((attributes & FileAttributes.ReadOnly) != 0)
+            {
+                File.SetAttributes(part, attributes & ~FileAttributes.ReadOnly);
+            }
+
+            File.Delete(part);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Best effort cleanup of this item's part.
+        }
+    }
 
     private async Task<string> ResolveServerFolderAsync(Batch batch, string folder)
     {
@@ -42,8 +547,8 @@ public sealed partial class CopyQueue
             return false;
         }
 
-        string source = server.Join(from, item.Entry.Name);
-        string target = server.Join(to, item.ToName ?? item.Entry.Name);
+        string source = _server.Join(from, item.Entry.Name);
+        string target = _server.Join(to, item.ToName ?? item.Entry.Name);
         if (string.Equals(target, source, StringComparison.Ordinal) ||
             target.StartsWith(source + "/", StringComparison.Ordinal))
         {
@@ -56,9 +561,9 @@ public sealed partial class CopyQueue
 
     private async Task MoveOnServerAsync(CopyItem item, Batch batch, CancellationToken askToken)
     {
-        string sourcePath = server.Join(item.FromFolder, item.Entry.Name);
+        string sourcePath = _server.Join(item.FromFolder, item.Entry.Name);
         string name = item.ToName ?? item.Entry.Name;
-        string destination = server.Join(item.ToFolder, name);
+        string destination = _server.Join(item.ToFolder, name);
         FileKind kind = await FreshKindAsync(item).ConfigureAwait(false);
         if (kind == FileKind.Other)
         {
@@ -77,7 +582,7 @@ public sealed partial class CopyQueue
                     return;
                 }
 
-                IReadOnlyList<FileEntry> children = await server.ListAsync(sourcePath).ConfigureAwait(false);
+                IReadOnlyList<FileEntry> children = await _server.ListAsync(sourcePath).ConfigureAwait(false);
                 var childItems = new List<CopyItem>(children.Count);
                 foreach (FileEntry child in children)
                 {
@@ -254,7 +759,7 @@ public sealed partial class CopyQueue
     private async Task CopyOnServerAsync(CopyItem item, Batch batch, CancellationToken askToken)
     {
         bool moveByCopy = item.Work == FileWork.Move && item.ByCopy;
-        string sourcePath = server.Join(item.FromFolder, item.Entry.Name);
+        string sourcePath = _server.Join(item.FromFolder, item.Entry.Name);
         FileEntry entry = item.Entry;
         if (moveByCopy && entry.Kind != FileKind.Folder && await FreshKindAsync(item).ConfigureAwait(false) == FileKind.Link)
         {
@@ -270,7 +775,7 @@ public sealed partial class CopyQueue
                 return;
             }
 
-            if (await server.ResolveLinkAsync(sourcePath, entry, problem => batch.Skipped.Add(problem)).ConfigureAwait(false) is not { } resolved)
+            if (await _server.ResolveLinkAsync(sourcePath, entry, problem => batch.Skipped.Add(problem)).ConfigureAwait(false) is not { } resolved)
             {
                 return;
             }
@@ -285,7 +790,7 @@ public sealed partial class CopyQueue
             return;
         }
 
-        string destination = server.Join(item.ToFolder, item.ToName ?? entry.Name);
+        string destination = _server.Join(item.ToFolder, item.ToName ?? entry.Name);
         if (entry.Kind == FileKind.Folder)
         {
             await CopyServerFolderAsync(item, entry, sourcePath, destination, batch, askToken).ConfigureAwait(false);
@@ -318,7 +823,7 @@ public sealed partial class CopyQueue
             await Channel().CreateDirectoryAsync(destination, CancellationToken.None).ConfigureAwait(false);
         }
 
-        IReadOnlyList<FileEntry> children = await server.ListAsync(sourcePath).ConfigureAwait(false);
+        IReadOnlyList<FileEntry> children = await _server.ListAsync(sourcePath).ConfigureAwait(false);
         if (!await CopyAllAsync(
             ChildItems(children, batch, child => new CopyItem(CopyDirection.OnServer, sourcePath, child, destination, null, item.Overwrite, item.Work, item.Ask, null, moveByCopy)),
             batch,
@@ -780,7 +1285,7 @@ public sealed partial class CopyQueue
     {
         string partName = (item.ToName ?? entry.Name) + ".shh-part";
         string targetPart = destination + ".shh-part";
-        string sourcePart = server.Join(item.FromFolder, partName);
+        string sourcePart = _server.Join(item.FromFolder, partName);
         try
         {
             await DeleteRemoteFileAsync(targetPart).ConfigureAwait(false);
