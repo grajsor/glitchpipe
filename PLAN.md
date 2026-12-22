@@ -2476,8 +2476,8 @@ the defaults; a bad one, as above.
     takes the group with it and its neighbour takes the space; a split left
     with one child is replaced by it. If the closed tab had the keyboard, the
     keyboard goes to its group's next front tab, else to the front tab of the
-    group that took its place; a tab closed in another group leaves the
-    keyboard where it is.
+    group that took its place; a tab that did not have the keyboard, in this
+    group or another, closes without moving it to another tab.
   - **Shown is watched:** a shown tab gets no new-output or bell mark, and
     becoming shown clears them (`IsShown` replaces `IsActive` in
     `ResetActivity`, the output and bell paths and `ShowsBellMark`). A shown
