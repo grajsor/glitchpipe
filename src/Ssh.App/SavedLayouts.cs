@@ -161,6 +161,61 @@ public sealed class SavedLayouts
         Write(layouts);
     }
 
+    /// <summary>
+    /// Follows a renamed saved session: every tab in every layout that names
+    /// <paramref name="from"/> as its session names <paramref name="to"/> instead,
+    /// case ignored. Only a changed file is written; a file that is not layouts
+    /// is left as it is, with no bad copy made.
+    /// </summary>
+    public void SessionRenamed(string from, string to)
+    {
+        ArgumentNullException.ThrowIfNull(from);
+        ArgumentNullException.ThrowIfNull(to);
+        from = from.Trim();
+        to = to.Trim();
+        if (from.Length == 0 || to.Length == 0)
+        {
+            return;
+        }
+
+        using IDisposable held = SafeFile.Lock(_path);
+        List<SavedLayout>? layouts = ReadOrNull(forWrite: true);
+        if (layouts is null)
+        {
+            return;
+        }
+
+        bool changed = false;
+        List<SavedLayout> updated = [];
+        foreach (SavedLayout layout in layouts)
+        {
+            bool layoutChanged = false;
+            List<LastTab> tabs = [];
+            foreach (LastTab tab in layout.Tabs.Tabs)
+            {
+                if (tab.Session.Length > 0 &&
+                    string.Equals(tab.Session, from, StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(tab.Session, to, StringComparison.Ordinal))
+                {
+                    tabs.Add(tab with { Session = to });
+                    layoutChanged = true;
+                }
+                else
+                {
+                    tabs.Add(tab);
+                }
+            }
+
+            changed |= layoutChanged;
+            updated.Add(layoutChanged ? layout with { Tabs = layout.Tabs with { Tabs = tabs } } : layout);
+        }
+
+        if (changed)
+        {
+            Write(updated);
+        }
+    }
+
     /// <summary>Deletes the layout named <paramref name="name"/>, case ignored.</summary>
     public void Delete(string name)
     {

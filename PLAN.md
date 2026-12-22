@@ -315,11 +315,15 @@ state: `no connections`, **New Connection** and **Saved Sessions**.
   `authentication failed: the server refused the saved password` and waits for
   a typed one.
 - **Save** writes the form as that session (renaming it if the name changed)
-  or, after New Connection, as a new one. `save password` ticked with a typed
-  password saves it; unticked forgets it (for every session with that target,
-  as `Forget saved password` does); ticked and empty keeps it. A changed
-  target moves a saved password, and switching away from password auth forgets
-  it (unless another session uses that target). The password row's state says
+  or, after New Connection, as a new one. A rename is followed everywhere the
+  session is used: the sessions and open tabs that have it as their jump host
+  (3.9), its own window's place (7.2), the saved layouts (4.5), and its own open
+  tabs, whose pills, forms and records take the new name. `save password`
+  ticked with a typed password saves it; unticked forgets it (for every session
+  with that target, as `Forget saved password` does); ticked and empty keeps
+  it. A changed target moves a saved password, and switching away from
+  password auth forgets it (unless another session uses that target). The
+  password row's state says
   `saved · leave empty to use it` with `Forget saved password`, which deletes
   the stored password at once (not on Save); `never offered` with `ask again`
   clears a save-offer Never mark. Both show when the password is saved and the
@@ -1954,10 +1958,10 @@ A **layout** is a named copy of what `tabs.json` records at that moment (3.6):
 every terminal tab (saved sessions, Duplicates marked, typed targets), the
 groups and their sizes, and the keyboard tab. File tabs are left out, so a
 layout opens through the restart's own restore, with its rules: a session
-deleted since leaves its place empty, a Duplicate shares its original's
-connection once that is connected, a lone Duplicate still opens no tab (the
-across-windows restore rule does not apply to a layout), and a typed target
-comes back as a filled-in form.
+deleted since leaves its place empty (a renamed one keeps it), a Duplicate
+shares its original's connection once that is connected, a lone Duplicate still
+opens no tab (the across-windows restore rule does not apply to a layout), and
+a typed target comes back as a filled-in form.
 
 **Saving.** The tab menu's `Save Layout…` (`TabMenuSaveLayout`) sits after
 `Arrange Tabs…` and is greyed while no open tab could be recorded (only file
