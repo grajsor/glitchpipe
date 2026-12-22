@@ -29,6 +29,9 @@ public sealed record LastTab(string Session, string Target, string Protocol)
     /// <summary>A <see cref="ProxySetting"/> as typed; empty connects directly.</summary>
     public string Proxy { get; init; } = string.Empty;
 
+    /// <summary>An rdp target's switches; null is the defaults, which share the clipboard and the printers.</summary>
+    public RdpSettings? Rdp { get; init; }
+
     public static LastTab OfSession(string name) => new(name, string.Empty, "ssh");
 
     public static LastTab OfTarget(string target, bool rdp) => new(string.Empty, target, rdp ? "rdp" : "ssh");
@@ -51,6 +54,7 @@ public sealed record LastTab(string Session, string Target, string Protocol)
             KeyPath = typed.KeyPath,
             Jump = typed.Jump,
             Proxy = typed.Proxy,
+            Rdp = rdp && typed.Rdp != new RdpSettings() ? typed.Rdp : null,
         };
         if (Opens(tab))
         {
@@ -111,6 +115,7 @@ public sealed record LastTab(string Session, string Target, string Protocol)
             KeyPath = KeyPath,
             Jump = Jump,
             Proxy = Proxy,
+            Rdp = rdp && Rdp is { } switches ? switches : new RdpSettings(),
         }.Normalized();
         return SavedSession.TryValidate(session, saved, out error) ? session with { Name = string.Empty } : null;
     }
@@ -226,6 +231,7 @@ public static class LastTabs
                     KeyPath = entry.KeyPath?.Trim() ?? string.Empty,
                     Jump = entry.Jump?.Trim() ?? string.Empty,
                     Proxy = entry.Proxy?.Trim() ?? string.Empty,
+                    Rdp = entry.Rdp?.Deserialize<SavedSessionStore.RdpJson>(SavedSessionStore.JsonOptions) is { } rdp ? SavedSessionStore.RdpOf(rdp) : null,
                 });
             }
             else
@@ -256,6 +262,9 @@ public static class LastTabs
                     KeyPath = OrNull(tab.KeyPath),
                     Jump = OrNull(tab.Jump),
                     Proxy = OrNull(tab.Proxy),
+                    Rdp = tab.Rdp is { } rdp
+                        ? JsonSerializer.SerializeToElement(SavedSessionStore.RdpJsonOf(rdp), SavedSessionStore.JsonOptions)
+                        : null,
                 }),
         ];
 
@@ -482,5 +491,8 @@ public static class LastTabs
         public string? Jump { get; init; }
 
         public string? Proxy { get; init; }
+
+        /// <summary>As <c>sessions.json</c> writes it, by that file's own rules for the names in it.</summary>
+        public JsonElement? Rdp { get; init; }
     }
 }

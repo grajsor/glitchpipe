@@ -587,8 +587,8 @@ top-level `tabs`/`layout`/`keyboard` are a copy of `windows[0]` for older
 builds; a version 3 reader ignores them unless `windows` is missing or empty.
 Each tab is `{ "session": "<name>" }` or, for a typed target,
 `{ "target": "<user@host[:port]>", "protocol": "ssh" | "rdp" }`, with `auth`,
-`keyPath`, `jump` and `proxy` as `sessions.json` writes them where they are not
-the default; never a password. Or, for a
+`keyPath`, `jump`, `proxy` and `rdp` as `sessions.json` writes them where they
+are not the default (a clipboard turned off stays off); never a password. Or, for a
 local program (3.15), `{ "protocol": "local" }`, which reopens started with
 the current `localProgram` (there is nothing to ask); the same session may
 appear more than once, and a **Duplicate**'s second shell is recorded where it
