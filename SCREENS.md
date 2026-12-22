@@ -1028,8 +1028,7 @@ the height (at least 150), above a 40 px key row, then the command line, `1*`
 (at least 108): black, 6 px wider than the panes on each side, a 1 px `Line`
 border on top and 12/8 px inside, the terminal control filling it. Its prompt is
 `<host>:<folder>>` in `Acc`, the line in the default foreground; the line stays
-on one row and scrolls sideways. The 24 px status is below, `Margin="12,0"`. Each pane: a 31 px row with `this PC` or the server's host in `Dim`
-(at most 160) and a `FilePath` path filling the rest — text on the card's top
+on one row and scrolls sideways. The 24 px status is below, `Margin="12,0"`. Either pane may show `this PC` or the server (at start left is `this PC`, right the server): its 31 px heading has a side drop-down `Button.Bar` at 12 px, at most 160 wide, 4 px before the path, not a tab stop — the side's name (`this PC` or the host) ellipsized, then ` ▾` never clipped — opening a `ContextMenu` under it with `this PC` and the host, the current one ticked; Escape closes it and the list keeps the keyboard. Beside it a `FilePath` path fills the rest — text on the card's top
 line, a `Line` border on hover, `Input` behind it while it has the keyboard —
 above a 1 px `Line`; then a `ListView` on the `FileRow` style (24 high, no
 `SessionsListItem`, the selected row in `RowSel` and its name in `Bright`, a
@@ -1037,7 +1036,7 @@ folder or `..` in `Acc`, a hidden name in `Dim`, the keyboard's 1 px `Acc`
 frame laid over the row so it moves nothing) with `FileHeading`s (24 high, on
 the card's colour, with a gripper). Columns, in this order: `name` the rest less
 the scroll bar, `size` 68 right-aligned in `Dim`, `permissions` 92, `owner` 76,
-`group` 76 (the last three on the server's side only; the name keeps at least
+`group` 76 (the last three on a pane showing the server only; the name keeps at least
 180 px: as the window narrows, `owner` and `group` go first, then
 `permissions`), `changed` 68 right-aligned in `Dim` (its tooltip is the whole
 time); nothing scrolls

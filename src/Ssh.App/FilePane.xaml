@@ -14,8 +14,22 @@
 
             <Border Grid.Row="0" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1">
                 <DockPanel Margin="8,0,4,0">
-                    <TextBlock x:Name="SideLabel" DockPanel.Dock="Left" MaxWidth="160" Margin="0,0,3,0"
-                               VerticalAlignment="Center" Style="{StaticResource Status}" FontSize="12" Text="this PC" />
+                    <Button x:Name="SideLabel" DockPanel.Dock="Left" MaxWidth="160" Margin="0,0,4,0"
+                            VerticalAlignment="Center" Style="{StaticResource Button.Bar}" FontSize="12"
+                            Focusable="False" IsTabStop="False" HorizontalContentAlignment="Stretch"
+                            Click="SideLabel_Click">
+                        <Button.ContextMenu>
+                            <ContextMenu x:Name="SideMenu" Opened="SideMenu_Opened" Closed="SideMenu_Closed">
+                                <MenuItem x:Name="SideMenuLocal" Header="this PC" Tag="local" IsCheckable="True" Click="SideMenu_Click" />
+                                <MenuItem x:Name="SideMenuRemote" Header="server" Tag="remote" IsCheckable="True" Click="SideMenu_Click" />
+                            </ContextMenu>
+                        </Button.ContextMenu>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock x:Name="SideText" MaxWidth="126" Text="this PC" TextTrimming="CharacterEllipsis"
+                                       VerticalAlignment="Center" />
+                            <TextBlock Text=" ▾" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
                     <TextBox x:Name="PathField" VerticalAlignment="Center" Style="{StaticResource FilePath}"
                              KeyDown="PathField_KeyDown" PreviewMouseDown="PathField_PreviewMouseDown" />
                 </DockPanel>

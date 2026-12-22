@@ -2055,7 +2055,7 @@ place's own key), `sessions drawer`, `file tab`, `find bar` and `paste box`:
 |---|---|
 | everywhere | sessions (`sessions`, Shift+Tab), new tab (`newTab`, Ctrl+Shift+T), new window (`newWindow`, Ctrl+Shift+N), close tab (`closeTab`, Ctrl+Shift+W), duplicate tab (`duplicateTab`, Ctrl+Shift+D), next tab (`nextTab`, Ctrl+Tab), previous tab (`previousTab`, Ctrl+Shift+Tab), go to tab 1–9 (`goToTab`, Alt), move tab left / right (`moveTabLeft`, `moveTabRight`, Ctrl+Shift+PageUp / PageDown), find (`find`, Ctrl+Shift+F), copy (`copy`, Ctrl+Shift+C), paste (`paste`, Ctrl+Shift+V), second paste (`pasteAlso`, Shift+Insert), zoom in (`zoomIn`, Ctrl+Plus; Shift may be added), zoom in, numpad (`zoomInNumpad`, Ctrl+Add), zoom out (`zoomOut`, Ctrl+Minus), zoom out, numpad (`zoomOutNumpad`, Ctrl+Subtract), zoom back (`zoomReset`, Ctrl+0; with Ctrl+0 the numpad's 0 too), select all (`selectAll`, no key), forwards (`forwards`, no key), files (sftp) (`files`, no key), log to file (`logToFile`, no key), reset screen (`resetTerminal`, no key), edit session (`editSession`, no key), send to all tabs (`inputToAllTabs`, no key), focus group (`focusGroup`, Ctrl+Alt with the arrows), move tab to group (`moveTabToGroup`, Ctrl+Alt+Shift with the arrows), join all tabs (`joinAllTabs`, no key), full screen (`fullScreen`, no key), settings (`settings`, no key) |
 | sessions drawer | filter (`drawerFilter`, Ctrl+F), edit or rename (`drawerEdit`, F2), delete (`drawerDelete`, Delete) |
-| file tab | rename (`fileRename`, F2), view (`fileView`, F3), edit (`fileEdit`, F4), copy (`fileCopy`, F5), move (`fileMove`, F6), new folder (`fileNewFolder`, F7), delete (`fileDelete`, F8), read again (`fileReload`, Ctrl+R), mark a row (`fileMark`, Insert), other pane (`fileOtherPane`, Tab), to the panes (`filePanes`, Ctrl+Up), to command line (`fileCommandLine`, Ctrl+Down) |
+| file tab | rename (`fileRename`, F2), view (`fileView`, F3), edit (`fileEdit`, F4), copy (`fileCopy`, F5), move (`fileMove`, F6), new folder (`fileNewFolder`, F7), delete (`fileDelete`, F8), read again (`fileReload`, Ctrl+R), mark a row (`fileMark`, Insert), other pane (`fileOtherPane`, Tab), to the panes (`filePanes`, Ctrl+Up), to command line (`fileCommandLine`, Ctrl+Down), left pane's side (`fileLeftSide`, Alt+F1), right pane's side (`fileRightSide`, Alt+F2) |
 | find bar | find next (`findNext`, Enter), find previous (`findPrevious`, Shift+Enter) |
 | paste box | paste it (`pasteBoxPaste`, Ctrl+Enter) |
 
@@ -2763,10 +2763,22 @@ A connected SSH tab's menu has `Files (SFTP)`: it opens a tab named `files · <t
 title>` beside it, on the same connection (no second login, jump host or 2FA);
 choosing it again goes to the tab it already has. The file tab's menu has only
 `Close Tab`. A connected SSH tab's menu also has `Log to File`, ticked while a
-log runs (5). The window is two panes, this PC on the left and the server on the
-right, in the app's cards: each has a 31 px heading (`this PC` / the server's
-host beside its path, on the card's top line) and a list with `name`, `size`
-and `changed`. The server's list also shows `permissions`, and in a wide
+log runs (5). The window is two panes, left and right, in the app's cards: each
+begins as this PC (left) or the server (right) and the server's pane has the
+keyboard. Each has a 31 px heading on the card's top line: a drop-down button
+(`this PC ▾` or `<host> ▾`, on `Button.Bar` at 12 px, at most 160 wide, 4 px
+before the path, not a tab stop, the name ellipsized while ` ▾` never clips)
+and its path. A click opens the menu under it with `this PC` and the host, the
+current side ticked; Escape closes it and gives the list the keyboard.
+Switching a pane lists the new side's folder first and only when that worked
+changes its side, label, watcher, folder, columns and rows together, with
+nothing selected; a failed listing leaves the pane as it was and says why. Each
+pane remembers its last folder per side; the first time on a side it opens the
+folder the other pane shows on that side, else home; a remembered folder that
+is gone opens home and says so. Columns, name marks and delete questions follow
+the pane's side, not its position; UI Automation ids stay `Local…` for the left
+pane and `Remote…` for the right, whatever they show. A pane's list shows `name`, `size`
+and `changed`. A server list also shows `permissions`, and in a wide
 window `owner` and `group` between `size` and `changed`; `owner` and `group`
 go first as the window narrows, then `permissions`. Folders come
 first, then the column, ties by name. `..` is the first row except at the top;
@@ -2778,7 +2790,7 @@ the path as it is. Hidden names are dimmed, and a folder's name is in `Acc`.
 The pane in use has an `Acc` border, and a pane is the one in use only after a
 key or a click. The server's pane has the keyboard. Enter
 or a double-click opens a folder (or a link to one), Backspace
-goes up and selects the folder it came from, Tab changes pane, Ctrl+R reads
+goes up and selects the folder it came from, Tab changes pane, Alt+F1 (`left pane's side`) and Alt+F2 (`right pane's side`) switch their pane and give its list the keyboard, Ctrl+R reads
 both again, Insert marks a row and moves down (also from a row the arrows or a click
 selected; on a marked row it unmarks; marks survive the arrows, a click or
 another folder clears them, a new folder starts fresh) (these and the F keys are the Keyboard page's
@@ -3074,8 +3086,12 @@ no more channels on this connection`; a refusal opens no tab and shows
 
 **The command line:** under the panes and the progress row, in the app's terminal
 control, black with a `Line` border on top and 8 px inside: a row of `1*`, at
-least 108 px. The prompt is `<host>:<folder>> ` from the server pane and follows
-it; the command stays above its output, a click puts the caret in the line, and
+least 108 px. The prompt is `<host>:<folder>> ` and follows the server's folder:
+the pane in use's when it shows the server, else the server folder of the pane
+that last showed it, else its remembered folder. `cd` and `lcd` move that side's
+pane when one shows the side; when none does they check the folder can be
+listed and change only the remembered folder. `get` is still server → PC and
+`put` PC → server. The command stays above its output, a click puts the caret in the line, and
 the keys typed ahead wait for the running command. The commands are `sftp`'s:
 `ls`, `cd`, `pwd`, `get`, `put`, `mget`, `mput`,
 `rm`, `rmdir`, `mkdir`, `rename`, `chmod`, `chown`, `chgrp`, `ln -s`, `lls`,

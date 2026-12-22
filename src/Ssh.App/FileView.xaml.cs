@@ -18,6 +18,11 @@ namespace Ssh.App;
 public partial class FileView : UserControl, IAppTab, IFileDesk
 {
     private readonly DispatcherTimer _watch = new() { Interval = TimeSpan.FromMilliseconds(500) };
+    private readonly LocalFiles _local = new();
+    private readonly Dictionary<(FilePane Pane, bool Local), string> _remembered = [];
+    private FilePane? _lastLocalPane;
+    private FilePane? _lastServerPane;
+    private IFileSide? _nameSide;
     private RemoteFiles _files;
     private FilePane _activePane;
     private CopyQueue? _queue;
@@ -81,31 +86,36 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         Terminal = terminal;
         Terminal.PropertyChanged += Terminal_PropertyChanged;
         _files = files;
-        LocalPane.Init(new LocalFiles(), local: true, "Local");
-        RemotePane.Init(files, local: false, "Remote");
-        LocalPane.Owner = this;
-        RemotePane.Owner = this;
-        LocalPane.RowsDropped += DropRows;
-        RemotePane.RowsDropped += DropRows;
-        LocalPane.PathsDropped += DropPaths;
-        RemotePane.PathsDropped += DropPaths;
-        LocalPane.SelectionChanged += _ => OnPaneChanged(LocalPane);
-        RemotePane.SelectionChanged += _ => OnPaneChanged(RemotePane);
-        LocalPane.Activated += OnPaneActivated;
-        RemotePane.Activated += OnPaneActivated;
-        LocalPane.DraggedOut += OnDraggedOut;
-        RemotePane.DraggedOut += OnDraggedOut;
-        LocalPane.DragListing += OnDragListing;
-        RemotePane.DragListing += OnDragListing;
-        LocalPane.KeyRequested += RunKey;
-        RemotePane.KeyRequested += RunKey;
-        RemotePane.FolderChanged += UpdatePrompt;
+        LeftPane.RemoteName = files.Name;
+        RightPane.RemoteName = files.Name;
+        LeftPane.Init(_local, local: true, "Local");
+        RightPane.Init(files, local: false, "Remote");
+        LeftPane.Owner = this;
+        RightPane.Owner = this;
+        LeftPane.RowsDropped += DropRows;
+        RightPane.RowsDropped += DropRows;
+        LeftPane.PathsDropped += DropPaths;
+        RightPane.PathsDropped += DropPaths;
+        LeftPane.SideRequested += (pane, remote) => _ = SwitchSideAsync(pane, remote);
+        RightPane.SideRequested += (pane, remote) => _ = SwitchSideAsync(pane, remote);
+        LeftPane.SelectionChanged += _ => OnPaneChanged(LeftPane);
+        RightPane.SelectionChanged += _ => OnPaneChanged(RightPane);
+        LeftPane.Activated += OnPaneActivated;
+        RightPane.Activated += OnPaneActivated;
+        LeftPane.DraggedOut += OnDraggedOut;
+        RightPane.DraggedOut += OnDraggedOut;
+        LeftPane.DragListing += OnDragListing;
+        RightPane.DragListing += OnDragListing;
+        LeftPane.KeyRequested += RunKey;
+        RightPane.KeyRequested += RunKey;
+        LeftPane.FolderChanged += () => OnPaneFolderChanged(LeftPane);
+        RightPane.FolderChanged += () => OnPaneFolderChanged(RightPane);
         Console.Init(this, StopCopies);
         Console.Focused += () => _consoleHadFocus = true;
         Console.PaneRequested += () => _activePane?.FocusList();
         Console.PaneKey += RunKey;
-        LocalPane.Failed += message => ShowStatus(message, "Bad");
-        RemotePane.Failed += message => ShowStatus(message, "Bad");
+        LeftPane.Failed += message => ShowStatus(message, "Bad");
+        RightPane.Failed += message => ShowStatus(message, "Bad");
         PreviewKeyDown += OnPreviewKeyDown;
         RenameButton.Click += (_, _) => RunKey(KeyCommand.FileRename);
         ViewButton.Click += (_, _) => RunKey(KeyCommand.FileView);
@@ -130,7 +140,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         NameField.KeyDown += NameField_KeyDown;
         NameField.LostKeyboardFocus += NameField_LostKeyboardFocus;
         StopButton.Click += (_, _) => StopOrClear();
-        _activePane = RemotePane;
+        _activePane = RightPane;
         _watch.Tick += async (_, _) => await WatchAsync().ConfigureAwait(true);
         _watch.Start();
         Loaded += async (_, _) =>
@@ -139,11 +149,11 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             {
                 _loadedOnce = true;
                 await Task.WhenAll(
-                    LocalPane.GoAsync(LocalPane.Side.Home),
-                    RemotePane.GoAsync(RemotePane.Side.Home)).ConfigureAwait(true);
-                ActivatePane(RemotePane);
+                    LeftPane.GoAsync(LeftPane.Side.Home),
+                    RightPane.GoAsync(RightPane.Side.Home)).ConfigureAwait(true);
+                ActivatePane(RightPane);
                 UpdatePrompt();
-                RemotePane.FocusList();
+                RightPane.FocusList();
             }
 
             DragTrace.Write("files loaded");
@@ -240,15 +250,15 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     /// </summary>
     private async Task ShownAgainAsync()
     {
-        Task local = LocalPane.ReloadIfChangedAsync();
-        if (_lastState == FilesState.Connected && _files.IsConnected)
-        {
-            await Task.WhenAll(local, RemotePane.ReloadAsync()).ConfigureAwait(true);
-        }
-        else
-        {
-            await local.ConfigureAwait(true);
-        }
+        bool connected = _lastState == FilesState.Connected && _files.IsConnected;
+        Task[] reloads =
+        [
+            .. new[] { LeftPane, RightPane }.Select(pane =>
+                pane.Side is LocalFiles ? pane.ReloadIfChangedAsync()
+                : connected ? pane.ReloadAsync()
+                : Task.CompletedTask),
+        ];
+        await Task.WhenAll(reloads).ConfigureAwait(true);
     }
 
     public string PillQuestion
@@ -348,17 +358,17 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     public bool IsCopying => _copying || _drags.Count > 0;
 
-    LocalFiles IFileDesk.Here => (LocalFiles)LocalPane.Side;
+    LocalFiles IFileDesk.Here => _local;
 
     RemoteFiles IFileDesk.Server => _files;
 
-    string IFileDesk.HereFolder => LocalPane.Folder;
+    string IFileDesk.HereFolder => SideFolder(local: true);
 
-    string IFileDesk.ServerFolder => RemotePane.Folder;
+    string IFileDesk.ServerFolder => SideFolder(local: false);
 
-    Task<string?> IFileDesk.GoHereAsync(string folder) => OnUiAsync(() => LocalPane.GoAsync(folder));
+    Task<string?> IFileDesk.GoHereAsync(string folder) => OnUiAsync(() => GoSideAsync(local: true, folder));
 
-    Task<string?> IFileDesk.GoServerAsync(string folder) => OnUiAsync(() => RemotePane.GoAsync(folder));
+    Task<string?> IFileDesk.GoServerAsync(string folder) => OnUiAsync(() => GoSideAsync(local: false, folder));
 
     Task<CopyReport> IFileDesk.CopyAsync(IReadOnlyList<CopyItem> items) => OnUiAsync(() =>
     {
@@ -381,7 +391,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
         await Dispatcher.InvokeAsync(async () =>
         {
-            await (server ? RemotePane.ReloadAsync() : LocalPane.ReloadAsync()).ConfigureAwait(true);
+            await ReloadSideAsync(local: !server).ConfigureAwait(true);
         }).Task.Unwrap().ConfigureAwait(true);
     }
 
@@ -399,7 +409,173 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     private void StopCopies() => _queue?.Stop();
 
-    private void UpdatePrompt() => Console.Prompt = $"{_files.Name}:{RemotePane.Folder}> ";
+    private void UpdatePrompt() => Console.Prompt = $"{_files.Name}:{SideFolder(local: false)}> ";
+
+    private static bool IsSide(IFileSide side, bool local) => (side is LocalFiles) == local;
+
+    private static bool SameSide(IFileSide? left, IFileSide right) =>
+        left is not null && (left is LocalFiles) == (right is LocalFiles);
+
+    private void OnPaneFolderChanged(FilePane pane)
+    {
+        bool local = pane.Side is LocalFiles;
+        _remembered[(pane, local)] = pane.Folder;
+        if (local)
+        {
+            _lastLocalPane = pane;
+        }
+        else
+        {
+            _lastServerPane = pane;
+        }
+
+        UpdatePrompt();
+    }
+
+    private string SideFolder(bool local)
+    {
+        if (_activePane is { } active && IsSide(active.Side, local))
+        {
+            return active.Folder;
+        }
+
+        FilePane? last = local ? _lastLocalPane : _lastServerPane;
+        if (last is not null && _remembered.TryGetValue((last, local), out string? remembered) && remembered.Length > 0)
+        {
+            return remembered;
+        }
+
+        if (_activePane is not null && _remembered.TryGetValue((_activePane, local), out string? own) && own.Length > 0)
+        {
+            return own;
+        }
+
+        foreach (FilePane pane in new[] { LeftPane, RightPane })
+        {
+            if (_remembered.TryGetValue((pane, local), out string? folder) && folder.Length > 0)
+            {
+                return folder;
+            }
+        }
+
+        return local ? _local.Home : _files.Home;
+    }
+
+    private async Task<bool> ReloadSideAsync(bool local, FilePane? selecting = null, string? newName = null)
+    {
+        if (selecting is not null && newName is not null && IsSide(selecting.Side, local))
+        {
+            selecting.SelectAfterReload(newName);
+        }
+
+        FilePane[] panes = [.. new[] { LeftPane, RightPane }.Where(pane => IsSide(pane.Side, local))];
+        await Task.WhenAll(panes.Select(pane => pane.ReloadAsync())).ConfigureAwait(true);
+        return panes.Length > 0;
+    }
+
+    private async Task<string?> GoSideAsync(bool local, string folder, bool rememberOnly = false)
+    {
+        FilePane? shown = _activePane is not null && IsSide(_activePane.Side, local)
+            ? _activePane
+            : (local ? _lastLocalPane : _lastServerPane);
+        if (shown is null || !IsSide(shown.Side, local))
+        {
+            shown = new[] { LeftPane, RightPane }.FirstOrDefault(pane => IsSide(pane.Side, local));
+        }
+
+        if (shown is not null && !rememberOnly)
+        {
+            return await shown.GoAsync(folder).ConfigureAwait(true);
+        }
+
+        try
+        {
+            if (local)
+            {
+                _ = await _local.ListAsync(folder).ConfigureAwait(true);
+            }
+            else
+            {
+                _ = await _files.ListAsync(folder).ConfigureAwait(true);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SshException or InvalidOperationException or
+            ArgumentException or NotSupportedException or System.Net.Sockets.SocketException)
+        {
+            return OneLine(ex.Message);
+        }
+
+        FilePane holder = (local ? _lastLocalPane : _lastServerPane) ?? _activePane ?? LeftPane;
+        _remembered[(holder, local)] = folder;
+        if (!local)
+        {
+            UpdatePrompt();
+        }
+
+        return null;
+    }
+
+    private FilePane OtherPane(FilePane pane) => ReferenceEquals(pane, LeftPane) ? RightPane : LeftPane;
+
+    private async Task SwitchSideAsync(FilePane pane, bool? toRemote = null)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        bool local = toRemote is { } remote ? !remote : pane.Side is RemoteFiles;
+        string folder;
+        if (_remembered.TryGetValue((pane, local), out string? remembered) && remembered.Length > 0)
+        {
+            folder = remembered;
+        }
+        else
+        {
+            FilePane other = OtherPane(pane);
+            folder = IsSide(other.Side, local) ? other.Folder : local ? _local.Home : _files.Home;
+        }
+
+        bool ok = local
+            ? await pane.ShowSideAsync(_local, folder).ConfigureAwait(true)
+            : await ShowRemoteSideAsync(pane, folder).ConfigureAwait(true);
+        if (!ok)
+        {
+            string home = local ? _local.Home : _files.Home;
+            string? reason = pane.LastFailure;
+            if (!string.Equals(folder, home, StringComparison.Ordinal))
+            {
+                bool retried = local
+                    ? await pane.ShowSideAsync(_local, home).ConfigureAwait(true)
+                    : await ShowRemoteSideAsync(pane, home).ConfigureAwait(true);
+                if (retried)
+                {
+                    ShowStatus($"{folder}: {reason ?? "it did not work"} · showing the home folder", "Warn");
+                }
+            }
+
+            if (!IsSide(pane.Side, local))
+            {
+                return;
+            }
+        }
+
+        ActivatePane(pane);
+        pane.FocusList();
+    }
+
+    private async Task<bool> ShowRemoteSideAsync(FilePane pane, string folder)
+    {
+        while (true)
+        {
+            RemoteFiles target = _files;
+            bool ok = await pane.ShowSideAsync(target, folder).ConfigureAwait(true);
+            if (ReferenceEquals(target, _files))
+            {
+                return ok;
+            }
+        }
+    }
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -484,7 +660,8 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         _watch.Stop();
         _heldPaint?.Stop();
         _heldProgress = null;
-        LocalPane.StopWatching();
+        LeftPane.StopWatching();
+        RightPane.StopWatching();
         Console.Close();
         ServerDrag[] drags = [.. _drags];
         _drags.Clear();
@@ -527,7 +704,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             }
 
             // The edits upload through this queue: a replaced one takes a new owner with it.
-            _queue = new CopyQueue(new LocalFiles(), _files, _continued)
+            _queue = new CopyQueue(_local, _files, _continued)
             {
                 Owner = new WindowInteropHelper(Window.GetWindow(this)).Handle,
                 AskExisting = AskExistingAsync,
@@ -654,20 +831,30 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     private void CopySelection(FileWork work)
     {
         FilePane from = _activePane;
-        FilePane to = ReferenceEquals(from, LocalPane) ? RemotePane : LocalPane;
-        StartCopy(from, to, from.Folder, from.Selected, work);
+        FilePane to = OtherPane(from);
+        StartCopy(from, to, from.Side, from.Folder, to.Side, to.Folder, from.Selected, work);
     }
 
-    private void StartCopy(FilePane from, FilePane to, string folder, IReadOnlyList<FileEntry> selected, FileWork work)
+    private void StartCopy(
+        FilePane from,
+        FilePane to,
+        IFileSide fromSide,
+        string fromFolder,
+        IFileSide toSide,
+        string toFolder,
+        IReadOnlyList<FileEntry> selected,
+        FileWork work)
     {
         bool move = work == FileWork.Move;
-        if (from.Side is LocalFiles && from.Folder.Length == 0)
+        bool fromLocal = fromSide is LocalFiles;
+        bool toLocal = toSide is LocalFiles;
+        if (fromLocal && fromFolder.Length == 0)
         {
             ShowStatus(move ? "a drive cannot be moved" : "a drive cannot be copied", "Warn");
             return;
         }
 
-        if (to.Side is LocalFiles && to.Folder.Length == 0)
+        if (toLocal && toFolder.Length == 0)
         {
             ShowStatus(move ? "the drives cannot take a move" : "the drives cannot take a copy", "Warn");
             return;
@@ -679,8 +866,10 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             return;
         }
 
-        CopyDirection direction = from.Side is LocalFiles ? CopyDirection.ToServer : CopyDirection.ToHere;
-        var items = selected.Select(entry => new CopyItem(direction, folder, entry, to.Folder, Work: work, Ask: true)).ToList();
+        CopyDirection direction = fromLocal
+            ? (toLocal ? CopyDirection.OnThisPc : CopyDirection.ToServer)
+            : (toLocal ? CopyDirection.ToHere : CopyDirection.OnServer);
+        var items = selected.Select(entry => new CopyItem(direction, fromFolder, entry, toFolder, Work: work, Ask: true)).ToList();
         StartItems(items, selected.Count, work);
     }
 
@@ -693,7 +882,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
         // The folder a download goes into: its pane re-lists less often while
         // the file grows (vetting G-6).
-        _copyTargetFolder = items[0].Direction == CopyDirection.ToHere ? items[0].ToFolder : null;
+        _copyTargetFolder = items[0].Direction is CopyDirection.ToHere or CopyDirection.OnThisPc ? items[0].ToFolder : null;
         _work = work;
         _copying = true;
         RaiseCopyState();
@@ -704,19 +893,27 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         _ = Queue().Add(items);
     }
 
-    private void DropRows(FilePane source, FilePane target, IReadOnlyList<FileEntry> entries, string folder, bool move)
+    private void DropRows(
+        FilePane source,
+        FilePane target,
+        IFileSide fromSide,
+        IFileSide toSide,
+        string fromFolder,
+        IReadOnlyList<FileEntry> entries,
+        string toFolder,
+        bool move)
     {
         if (!ReferenceEquals(source.Owner, target.Owner) || ReferenceEquals(source, target))
         {
             return;
         }
 
-        Dispatcher.BeginInvoke(() => StartCopy(source, target, folder, entries, move ? FileWork.Move : FileWork.Copy));
+        Dispatcher.BeginInvoke(() => StartCopy(source, target, fromSide, fromFolder, toSide, toFolder, entries, move ? FileWork.Move : FileWork.Copy));
     }
 
-    private void DropPaths(FilePane target, IReadOnlyList<string> paths)
+    private void DropPaths(FilePane target, IFileSide targetSide, string toFolder, IReadOnlyList<string> paths)
     {
-        if (!ReferenceEquals(target, RemotePane))
+        if (targetSide is not RemoteFiles)
         {
             return;
         }
@@ -729,7 +926,6 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             }
 
             // Each dropped file is read off the window: a share can take long (review F095).
-            string toFolder = target.Folder;
             List<CopyItem> items = await Task.Run(() => paths
                 .Where(path => !string.Equals(Path.GetPathRoot(path), path, StringComparison.OrdinalIgnoreCase))
                 .Select(path => LocalFiles.Entry(path) is { } entry
@@ -758,17 +954,18 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         }
 
         string folder = pane.Folder;
-        string host = pane.Side is RemoteFiles remote ? remote.Name : string.Empty;
-        string question = DeleteQuestion(pane, selected, host);
+        IFileSide side = pane.Side;
+        string host = side is RemoteFiles remote ? remote.Name : string.Empty;
+        string question = DeleteQuestion(side, selected, host);
         if (Window.GetWindow(this) is MainWindow window)
         {
-            window.Ask(question, "Delete", () => ConfirmDelete(pane, folder, selected), near: this);
+            window.Ask(question, "Delete", () => ConfirmDelete(pane, side, folder, selected), near: this);
         }
     }
 
-    private static string DeleteQuestion(FilePane pane, IReadOnlyList<FileEntry> selected, string host)
+    private static string DeleteQuestion(IFileSide side, IReadOnlyList<FileEntry> selected, string host)
     {
-        if (pane.Side is LocalFiles)
+        if (side is LocalFiles)
         {
             return selected.Count == 1
                 ? $"move {FileWords.Visible(selected[0].Name)} to the Recycle Bin?"
@@ -787,17 +984,17 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             : $"delete {name} from {host}? it cannot be undone";
     }
 
-    private void ConfirmDelete(FilePane pane, string folder, IReadOnlyList<FileEntry> selected)
+    private void ConfirmDelete(FilePane pane, IFileSide side, string folder, IReadOnlyList<FileEntry> selected)
     {
         string[] before = selected.Select(entry => entry.Name).OrderBy(name => name, StringComparer.Ordinal).ToArray();
         string[] now = pane.Selected.Select(entry => entry.Name).OrderBy(name => name, StringComparer.Ordinal).ToArray();
-        if (!string.Equals(pane.Folder, folder, StringComparison.Ordinal) || !before.SequenceEqual(now, StringComparer.Ordinal))
+        if (!SameSide(pane.Side, side) || !string.Equals(pane.Folder, folder, StringComparison.Ordinal) || !before.SequenceEqual(now, StringComparer.Ordinal))
         {
             ShowStatus("the selection changed · nothing deleted", "Warn");
             return;
         }
 
-        CopyDirection direction = pane.Side is LocalFiles ? CopyDirection.ToServer : CopyDirection.ToHere;
+        CopyDirection direction = side is LocalFiles ? CopyDirection.ToServer : CopyDirection.ToHere;
         var items = selected.Select(entry => new CopyItem(direction, folder, entry, string.Empty, Work: FileWork.Delete)).ToList();
         _work = FileWork.Delete;
         _copying = true;
@@ -1087,7 +1284,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         var details = report.Skipped.Concat(report.Failed).ToList();
         string tooltip = FileText.ProblemList(details);
         ProgressText.ToolTip = tooltip.Length > 0 ? tooltip : null;
-        _ = Task.WhenAll(LocalPane.ReloadAsync(), RemotePane.ReloadAsync());
+        _ = Task.WhenAll(LeftPane.ReloadAsync(), RightPane.ReloadAsync());
     }
 
     private void StopOrClear()
@@ -1170,7 +1367,6 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         _reopening = true;
         try
         {
-            string folder = RemotePane.Folder;
             string? refusal = null;
             RemoteFiles? files = await Task.Run(() => Terminal.OpenFiles(out refusal));
             if (_disposed)
@@ -1193,28 +1389,34 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             }
 
             RemoteFiles old = _files;
-            CopyQueue? oldQueue = _queue;
-            _queue = null;
-            _queueFiles = null;
+            CopyQueue? queue = _queue;
             _files = files;
-            _ = Task.Run(async () =>
+            _queueFiles = files;
+            LeftPane.RemoteName = files.Name;
+            RightPane.RemoteName = files.Name;
+            if (queue is not null)
             {
-                if (oldQueue is not null)
-                {
-                    await oldQueue.CloseAsync().ConfigureAwait(false);
-                }
-
-                await old.DisposeAsync().ConfigureAwait(false);
-            });
-            RemotePane.Reattach(files);
-            if (await RemotePane.GoAsync(folder, quiet: true).ConfigureAwait(true) is { } gone)
-            {
-                // The folder did not come back: really go home, rows and prompt with it.
-                await RemotePane.GoAsync(files.Home).ConfigureAwait(true);
-                ShowStatus($"{folder}: {gone} · showing the home folder", "Warn");
-                return;
+                await queue.ReattachAsync(files).ConfigureAwait(true);
             }
 
+            foreach (FilePane pane in new[] { LeftPane, RightPane })
+            {
+                if (pane.Side is not RemoteFiles)
+                {
+                    continue;
+                }
+
+                string folder = pane.Folder;
+                pane.Reattach(files);
+                if (await pane.GoAsync(folder, quiet: true).ConfigureAwait(true) is { } gone)
+                {
+                    // The folder did not come back: really go home, rows and prompt with it.
+                    await pane.GoAsync(files.Home).ConfigureAwait(true);
+                    ShowStatus($"{folder}: {gone} · showing the home folder", "Warn");
+                }
+            }
+
+            _ = Task.Run(async () => await old.DisposeAsync().ConfigureAwait(false));
             UpdateStatus();
         }
         finally
@@ -1227,8 +1429,18 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     {
         _activePane = pane;
         _consoleHadFocus = false;
-        LocalPane.IsActive = ReferenceEquals(pane, LocalPane);
-        RemotePane.IsActive = ReferenceEquals(pane, RemotePane);
+        if (pane.Side is LocalFiles)
+        {
+            _lastLocalPane = pane;
+        }
+        else
+        {
+            _lastServerPane = pane;
+        }
+
+        LeftPane.IsActive = ReferenceEquals(pane, LeftPane);
+        RightPane.IsActive = ReferenceEquals(pane, RightPane);
+        UpdatePrompt();
     }
 
     private void OnPaneActivated(FilePane pane)
@@ -1267,8 +1479,8 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             return;
         }
 
-        FilePane pane = LocalPane.IsKeyboardFocusWithin ? LocalPane
-            : RemotePane.IsKeyboardFocusWithin ? RemotePane
+        FilePane pane = LeftPane.IsKeyboardFocusWithin ? LeftPane
+            : RightPane.IsKeyboardFocusWithin ? RightPane
             : _activePane;
         IReadOnlyList<FileEntry> selected = pane.Selected;
         if (selected.Count != 1 || selected[0].Kind != FileKind.File)
@@ -1296,7 +1508,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         {
             source = pane.Side is LocalFiles
                 ? await LocalViewSource.OpenAsync(Path.Combine(pane.Folder, entry.Name)).ConfigureAwait(true)
-                : await RemoteViewSource.OpenAsync(_files, _files.Join(pane.Folder, entry.Name)).ConfigureAwait(true);
+                : await RemoteViewSource.OpenAsync(pane.Side as RemoteFiles ?? _files, _files.Join(pane.Folder, entry.Name)).ConfigureAwait(true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Renci.SshNet.Common.SshException)
         {
@@ -1490,12 +1702,13 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         string folder = Path.Combine(ViewRoot, Guid.NewGuid().ToString("N")[..8]);
         Directory.CreateDirectory(folder);
         string target = Path.Combine(folder, entry.Name);
-        string remotePath = _files.Join(pane.Folder, entry.Name);
+        RemoteFiles remote = pane.Side as RemoteFiles ?? _files;
+        string remotePath = remote.Join(pane.Folder, entry.Name);
         try
         {
             await Task.Run(() =>
             {
-                using Renci.SshNet.SftpClient channel = _files.OpenCopyChannel();
+                using Renci.SshNet.SftpClient channel = remote.OpenCopyChannel();
                 using FileStream stream = File.Create(target);
                 channel.DownloadFile(remotePath, stream);
             }).ConfigureAwait(true);
@@ -1674,6 +1887,12 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             case KeyCommand.FileDelete:
                 BeginDelete();
                 return;
+            case KeyCommand.FileLeftSide:
+                _ = SwitchSideAsync(LeftPane);
+                return;
+            case KeyCommand.FileRightSide:
+                _ = SwitchSideAsync(RightPane);
+                return;
         }
     }
 
@@ -1720,6 +1939,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         _namePane = pane;
         _nameFolder = pane.Folder;
         _nameEntry = entry;
+        _nameSide = pane.Side;
         _naming = true;
         KeyRow.Visibility = Visibility.Collapsed;
         NameRow.Visibility = Visibility.Visible;
@@ -1759,6 +1979,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         string newName = NameField.Text;
         NameMode mode = _nameMode;
         FileEntry? entry = _nameEntry;
+        IFileSide side = _nameSide ?? pane.Side;
         _naming = false;
         NameRow.Visibility = Visibility.Collapsed;
         KeyRow.Visibility = Visibility.Visible;
@@ -1766,15 +1987,14 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         {
             if (mode == NameMode.Rename)
             {
-                await pane.Side.RenameAsync(folder, entry!.Name, newName).ConfigureAwait(true);
+                await side.RenameAsync(folder, entry!.Name, newName).ConfigureAwait(true);
             }
             else
             {
-                await pane.Side.MakeFolderAsync(folder, newName).ConfigureAwait(true);
+                await side.MakeFolderAsync(folder, newName).ConfigureAwait(true);
             }
 
-            pane.SelectAfterReload(newName);
-            await pane.ReloadAsync().ConfigureAwait(true);
+            await ReloadSideAsync(local: side is LocalFiles, pane, newName).ConfigureAwait(true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SshException or ObjectDisposedException or InvalidOperationException)
         {
@@ -1868,6 +2088,20 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             return;
         }
 
+        if (keys.Matches(KeyCommand.FileLeftSide, e))
+        {
+            e.Handled = true;
+            _ = SwitchSideAsync(LeftPane);
+            return;
+        }
+
+        if (keys.Matches(KeyCommand.FileRightSide, e))
+        {
+            e.Handled = true;
+            _ = SwitchSideAsync(RightPane);
+            return;
+        }
+
         foreach (KeyCommand command in RowCommands)
         {
             if (keys.Matches(command, e))
@@ -1900,7 +2134,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         if (keys.Matches(KeyCommand.FileOtherPane, e))
         {
             e.Handled = true;
-            ActivatePane(ReferenceEquals(_activePane, LocalPane) ? RemotePane : LocalPane);
+            ActivatePane(ReferenceEquals(_activePane, LeftPane) ? RightPane : LeftPane);
             _activePane.FocusList();
             return;
         }
@@ -1908,7 +2142,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         if (keys.Matches(KeyCommand.FileReload, e))
         {
             e.Handled = true;
-            _ = Task.WhenAll(LocalPane.ReloadAsync(), RemotePane.ReloadAsync());
+            _ = Task.WhenAll(LeftPane.ReloadAsync(), RightPane.ReloadAsync());
         }
     }
 }

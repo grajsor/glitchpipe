@@ -31,6 +31,7 @@ public partial class FilePane : UserControl
     private bool _marking;
     private bool _opening;
     private bool _reloadAfter;
+    private IFileSide? _builtSide;
     private Point? _dragStart;
     private FileRow? _dragRow;
     private FileRow[] _dragSelected = [];
@@ -47,10 +48,13 @@ public partial class FilePane : UserControl
     public FileView? Owner { get; set; }
 
     /// <summary>Rows dragged from another pane of this tab: source, target, entries, folder, move.</summary>
-    public event Action<FilePane, FilePane, IReadOnlyList<FileEntry>, string, bool>? RowsDropped;
+    public event Action<FilePane, FilePane, IFileSide, IFileSide, string, IReadOnlyList<FileEntry>, string, bool>? RowsDropped;
 
     /// <summary>Paths dropped from Explorer: the target pane and the paths.</summary>
-    public event Action<FilePane, IReadOnlyList<string>>? PathsDropped;
+    public event Action<FilePane, IFileSide, string, IReadOnlyList<string>>? PathsDropped;
+
+    /// <summary>The side menu asked for the other side: true means the server.</summary>
+    public event Action<FilePane, bool>? SideRequested;
 
     public FilePane()
     {
@@ -60,6 +64,10 @@ public partial class FilePane : UserControl
     }
 
     public IFileSide Side { get; private set; } = null!;
+
+    public string RemoteName { get; set; } = "server";
+
+    public string? LastFailure { get; private set; }
 
     /// <summary>This PC's names ignore case; the server's do not.</summary>
     private StringComparison NameComparison =>
@@ -102,10 +110,12 @@ public partial class FilePane : UserControl
     public void Init(IFileSide side, bool local, string automationPrefix)
     {
         Side = side;
+        AutomationProperties.SetAutomationId(this, automationPrefix + "Pane");
         AutomationProperties.SetAutomationId(Frame, automationPrefix + "Pane");
         AutomationProperties.SetAutomationId(PathField, automationPrefix + "Path");
         AutomationProperties.SetAutomationId(List, automationPrefix + "Files");
-        SideLabel.Text = local ? "this PC" : side is RemoteFiles remote ? remote.Name : "server";
+        AutomationProperties.SetAutomationId(SideLabel, automationPrefix + "Side");
+        UpdateSideHeading();
         Folder = side.Home;
         PathField.Text = Folder;
     }
@@ -118,7 +128,72 @@ public partial class FilePane : UserControl
     public void Reattach(IFileSide side)
     {
         Side = side;
-        SideLabel.Text = side is RemoteFiles remote ? remote.Name : "server";
+        UpdateSideHeading();
+    }
+
+    private static bool SameSide(IFileSide? left, IFileSide right) =>
+        left is not null && (left is LocalFiles) == (right is LocalFiles);
+
+    private void UpdateSideHeading()
+    {
+        string name = Side is LocalFiles ? "this PC" : Side is RemoteFiles remote ? remote.Name : RemoteName;
+        SideText.Text = name;
+        AutomationProperties.SetName(SideLabel, $"side: {name}");
+    }
+
+    /// <summary>Lists the folder on the new side first; only a working listing changes this pane.</summary>
+    public async Task<bool> ShowSideAsync(IFileSide side, string folder)
+    {
+        ArgumentNullException.ThrowIfNull(side);
+        if (_stopped)
+        {
+            return false;
+        }
+
+        int generation = ++_generation;
+        _opening = true;
+        try
+        {
+            IReadOnlyList<FileEntry> entries = await side.ListAsync(folder).ConfigureAwait(true);
+            if (generation != _generation || _stopped)
+            {
+                return false;
+            }
+
+            _opening = false;
+            _reloadAfter = false;
+            LastFailure = null;
+            _watcher?.Dispose();
+            _watcher = null;
+            Side = side;
+            Folder = folder;
+            PathField.Text = folder;
+            _selectAfter = null;
+            UpdateSideHeading();
+            Build(entries, sameFolder: false);
+            Watch();
+            FolderChanged?.Invoke();
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SshException or InvalidOperationException or
+            ArgumentException or NotSupportedException or System.Net.Sockets.SocketException)
+        {
+            string reason = OneLine(ex.Message);
+            if (generation == _generation)
+            {
+                _opening = false;
+                LastFailure = reason;
+                if (_reloadAfter)
+                {
+                    _reloadAfter = false;
+                    _ = ReloadAsync();
+                }
+
+                Failed?.Invoke($"{folder}: {reason}");
+            }
+
+            return false;
+        }
     }
 
     public async Task<string?> GoAsync(string folder, bool quiet = false)
@@ -140,7 +215,8 @@ public partial class FilePane : UserControl
 
             _opening = false;
             _reloadAfter = false;
-            bool same = string.Equals(Folder, folder, StringComparison.Ordinal);
+            LastFailure = null;
+            bool same = string.Equals(Folder, folder, StringComparison.Ordinal) && SameSide(_builtSide, Side);
             Folder = folder;
 
             // A path being typed for this folder is not erased by a reload (review F096).
@@ -170,6 +246,7 @@ public partial class FilePane : UserControl
             if (generation == _generation)
             {
                 _opening = false;
+                LastFailure = reason;
                 if (_reloadAfter)
                 {
                     _reloadAfter = false;
@@ -368,6 +445,7 @@ public partial class FilePane : UserControl
 
     private void Build(IReadOnlyList<FileEntry> entries, bool sameFolder)
     {
+        _builtSide = Side;
         _builtSort = _sort;
         _builtDescending = _descending;
         bool hadFocus = List.IsKeyboardFocusWithin;
@@ -671,7 +749,7 @@ public partial class FilePane : UserControl
             _syncing = false;
         }
 
-        var drag = new FileDrag(this, _dragFolder, _dragSelected.Select(row => row.Entry).ToArray());
+        var drag = new FileDrag(this, Side, _dragFolder, _dragSelected.Select(row => row.Entry).ToArray());
         _drag = drag;
         try
         {
@@ -825,18 +903,18 @@ public partial class FilePane : UserControl
         if (_drag is { } drag)
         {
             bool move = (e.KeyStates & DragDropKeyStates.ShiftKey) != 0;
-            RowsDropped?.Invoke(drag.Source, this, drag.Entries, drag.Folder, move);
+            RowsDropped?.Invoke(drag.Source, this, drag.Side, Side, drag.Folder, drag.Entries, Folder, move);
             return;
         }
 
         if (Side is RemoteFiles && e.Data.GetDataPresent(DataFormats.FileDrop) &&
             e.Data.GetData(DataFormats.FileDrop) is string[] paths)
         {
-            PathsDropped?.Invoke(this, paths);
+            PathsDropped?.Invoke(this, Side, Folder, paths);
         }
     }
 
-    private sealed record FileDrag(FilePane Source, string Folder, IReadOnlyList<FileEntry> Entries);
+    private sealed record FileDrag(FilePane Source, IFileSide Side, string Folder, IReadOnlyList<FileEntry> Entries);
 
     private void List_PreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e)
     {
@@ -960,6 +1038,44 @@ public partial class FilePane : UserControl
         _cursorIndex >= 0 && _cursorIndex < _rows.Count && ReferenceEquals(_rows[_cursorIndex], _cursor)
             ? _cursorIndex
             : _rows.IndexOf(_cursor!);
+
+    private void SideLabel_Click(object sender, RoutedEventArgs e)
+    {
+        SideMenu.PlacementTarget = SideLabel;
+        SideMenu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+        SideMenu.IsOpen = true;
+        e.Handled = true;
+    }
+
+    private void SideMenu_Opened(object sender, RoutedEventArgs e)
+    {
+        SideMenuLocal.Header = "this PC";
+        SideMenuRemote.Header = RemoteName;
+        SideMenuLocal.IsChecked = Side is LocalFiles;
+        SideMenuRemote.IsChecked = Side is RemoteFiles;
+    }
+
+    private void SideMenu_Closed(object sender, RoutedEventArgs e)
+    {
+        if (!_stopped)
+        {
+            List.Focus();
+        }
+    }
+
+    private void SideMenu_Click(object sender, RoutedEventArgs e)
+    {
+        bool remote = sender is MenuItem { Tag: "remote" };
+        SideMenu.IsOpen = false;
+        if ((Side is RemoteFiles) != remote)
+        {
+            SideRequested?.Invoke(this, remote);
+        }
+        else
+        {
+            FocusList();
+        }
+    }
 
     private void PathField_PreviewMouseDown(object sender, MouseButtonEventArgs e) => Activated?.Invoke(this);
 
