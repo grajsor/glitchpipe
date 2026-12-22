@@ -234,35 +234,9 @@ ssh.slnx -c Release` works too.
   version (`Version`, shown in About; a tagged build takes the tag).
 - **Packages:** `SSH.NET` comes only from `external/sshnet/packages`
   (`nuget.config` maps it there): upstream 2026.0.1, fetched by commit, with
-  `external/sshnet/fkshh.patch` (Kerberos, agent and X11 forwarding). The
-  patch's versions: fkshh.2 also gates a forwarded channel on the request's
-  success reply, so a server that refused forwarding cannot open one; fkshh.3
-  holds a dynamic forward's first server bytes until the SOCKS reply is on the
-  wire; fkshh.4 bounds forwarded reads at 32 KiB, refuses a server channel
-  with packet size 0, and runs forwarded channels on their own threads;
-  fkshh.5 raises the server's open-failure reason for a direct-tcpip channel,
-  so a refused forward target is reported; fkshh.9 lets an SFTP client run on
-  an open connection (`OpenSftpClient`, `ResolvePathAsync`,
-  `SftpFileStream.MaxReadAhead`) for the file browser; fkshh.10 adds
-  `SftpClient.LiteralPaths`, so an absolute path is sent as it is instead of
-  being resolved through a link first; fkshh.11 keeps a listing's `ls -l` line
-  (`SftpFileAttributes.LongName`), which SFTP v3 carries the owner's and
-  group's names in; fkshh.14 paces a shell channel's window by what the app
-  has read; fkshh.15 lets a local forward refuse a connection
-  (`ForwardedPortLocal.AcceptFilter`); fkshh.16 gives back at once the window
-  a paced channel's extended data uses, and a window adjust from a read never
-  throws; fkshh.17 waits for a channel's window without a time limit (a
-  program that stops reading no longer ends the tab after 10 s) and opens an
-  SFTP client on a connection with a handshake time limit; fkshh.18 also ends
-  that wait when the channel closed just before it began; fkshh.19 serves each
-  local, dynamic and remote forward connection on a thread of its own, so two
-  arriving together no longer wait for each other and none holds a thread-pool
-  thread for its life; fkshh.20 makes its bcrypt (`BCrypt.Pbkdf`) public for
-  New key…; fkshh.21 makes the password method say whether the server
-  accepted the password (Accepted), for a second factor after it; fkshh.22
-  times the server's reply to a keepalive request (`MeasureRoundTrip`,
-  `RoundTrip`) for the latency figure; fkshh.23 copies a file on the server
-  (`CopyDataAsync`, `SupportsCopyData`).
+  `external/sshnet/fkshh.patch` (Kerberos, agent and X11 forwarding, and
+  more). Every change in it, with its files and tests, is in
+  [The SSH.NET patch, change by change](#the-sshnet-patch-change-by-change).
 
   Changing the patch means a new package version in three places (the
   script's `$Version`, `version.json` in the patch, `Ssh.App.csproj`), because
@@ -439,6 +413,45 @@ updates`; an offline build reports `not checked` after a five-second probe.
 Run the script directly for the full detail. A newer WindowsDesktop pack only
 reaches the app after a rebuild and republish, since the exe is
 self-contained.
+
+### The SSH.NET patch, change by change
+
+What `external/sshnet/fkshh.patch` changes in SSH.NET, for moving it to a new
+release. Files are under `src/Renci.SshNet/`; **new** marks files that are ours
+alone. "No test" means none was found that would fail without the change: check
+that one by hand. A new patch version adds its row here.
+
+| Version | What it does, and why | Files | Proven by | Drop it when |
+|---|---|---|---|---|
+| fkshh.1 | Kerberos login (`gssapi-with-mic`), with the tickets from the app's `IGssapiContext` | **new:** `GssapiWithMicAuthenticationMethod`, `IGssapiContext`, `Messages/Authentication/Gssapi*`, `RequestMessageGssapi`; `Session`, `SshMessageFactory` | `Kerberos_*` (LiveTests) | upstream has `gssapi-with-mic` |
+| fkshh.1 | agent and X11 forwarding (`SshClient.ForwardAgent`, `ForwardX11`): a channel the server opens, bound to a stream | **new:** `Channels/ChannelStreamForwarding`, `AgentChannelOpenInfo`, `AgentForwardingRequestInfo`; `ChannelSession`, `ChannelTypes`, `ChannelOpenMessage`, `ISession`, `Session`, `SshClient` | `A_forwarded_agent_signs_for_the_server`, `X11_reaches_the_local_x_server_only_with_the_sessions_cookie` | upstream has both, with a stream per channel and fkshh.2's and .4's limits |
+| fkshh.2 | such a channel is refused until the server has accepted the forwarding request | **new:** `ForwardingGate`, `ForwardingGates`; `ChannelSession`, `ChannelStreamForwarding`, `SshClient` | `A_forwarding_gate_starts_closed_and_opens`, `Refused_channels_send_the_open_failure` | with fkshh.1's forwarding |
+| fkshh.3 | a dynamic forward holds the server's first bytes until the SOCKS reply is sent | `ChannelDirectTcpip`, `IChannelDirectTcpip`, `ForwardedPortDynamic` | no test for the order; `Local_and_dynamic_forwards_reach_the_server_side` covers SOCKS | upstream keeps that order |
+| fkshh.4 | forwarded channels read at most 32 KiB, whatever packet size the server names; packet size 0 is refused; agent and X11 channels run on their own threads | **new:** `ChannelLimits`; `ChannelDirectTcpip`, `ChannelForwardedTcpip`, `ChannelStreamForwarding`, `SshClient` | `Forwarded_reads_are_bounded`, `No_channel_reads_into_a_server_sized_buffer`, `Forwarded_agent_channels_are_bounded_and_off_the_pool` | upstream bounds the read buffer (the threads go with fkshh.1) |
+| fkshh.5, .8 | a refused forward target raises the server's reason, with the reason code in words (`administratively prohibited: …`) | `ChannelDirectTcpip` | `A_refused_target_is_named_and_cleared_by_a_good_connection`, `An_rdp_tab_asks_its_jump_hosts_first` (part 3) | upstream's `Open` throws with the reason |
+| fkshh.6, .21 | a password method that asks during the login, tries again on the same connection, and says whether the password was accepted (for a second factor) | **new:** `PromptedPasswordAuthenticationMethod` | `A_prompted_password_*`, `A_password_then_a_code_asks_the_code_in_the_terminal` | upstream's password method can ask |
+| fkshh.7 | the time a user takes over a host-key question does not count against the key exchange's timeout | `Session` (`WaitForKeyExchange`) | `A_slow_host_key_answer_still_connects` | upstream's wait allows for it |
+| fkshh.9 | an SFTP client on an open connection (`OpenSftpClient`), `ResolvePathAsync`, `SftpFileStream.MaxReadAhead` | `BaseClient`, `SshClient`, `SftpClient`, `Sftp/SftpFileReader`, `Sftp/SftpFileStream` | `An_sftp_client_borrows_the_connection` | upstream can share a session between clients |
+| fkshh.10 | `SftpClient.LiteralPaths`: a path is sent as typed, so an action hits a link and not its target | `SftpClient` | `A_link_is_removed_not_its_target` | upstream stops resolving paths first |
+| fkshh.11 | `SftpFileAttributes.LongName`: the `ls -l` line, which holds the owner's and group's names | `Sftp/SftpFileAttributes`, `Sftp/Responses/SftpNameResponse` | `The_server_side_lists_a_folder` | upstream exposes it |
+| fkshh.14, .16 | a shell's receive window reopens as the terminal reads, so a slow terminal slows the server and not the connection; what stderr uses is given back at once; a read's window adjust never throws | `Channels/Channel`, `ShellStream` | `A_slow_terminal_leaves_the_connection_free` (.14); no test for .16 | upstream paces the window by the reader |
+| fkshh.15 | `ForwardedPortLocal.AcceptFilter`: a jump tunnel answers only this app | `ForwardedPortLocal` | no test | upstream has a filter |
+| fkshh.17, .18 | a send waits for the server's window without a time limit (a program that stops reading no longer ends the tab after 10 s) and ends when the channel closes; an SFTP client on a connection opens with a time limit | `Channels/Channel`, `BaseClient`, `Session`, `SshClient` | `A_program_that_stops_reading_keeps_its_tab` | upstream's wait has no limit and sees the close |
+| fkshh.19 | each forwarded connection is served on a thread of its own, so two arriving together do not wait for each other | `ForwardedPortDynamic`, `ForwardedPortLocal`, `ForwardedPortRemote` | `Local_and_dynamic_forwards_reach_the_server_side` (the bursts; not the remote forward) | upstream serves them apart |
+| fkshh.20 | `BCrypt` is public, to encrypt a key from New key… | `Security/Cryptography/Bcrypt` | `A_new_key_reads_back_with_its_pub_and_is_kept_to_its_owner` (the app does not compile without it) | upstream makes it public, or writes keys itself |
+| fkshh.22 | `MeasureRoundTrip`, `RoundTrip`, `LowestRoundTrip`: times the reply to a keepalive request, for the latency figure (replaced .12 and .13, which asked Windows) | `BaseClient`, `Session` | `A_shared_shell_runs_on_the_same_connection` | upstream times one |
+| fkshh.23 | `CopyDataAsync`, `SupportsCopyData`: the server copies a file itself (`copy-data`) | **new:** `Sftp/Requests/ExtendedRequests/CopyDataRequest`; `Sftp/ISftpSession`, `Sftp/SftpSession`, `SftpClient` | `A_server_copies_to_itself` | upstream has `copy-data` |
+
+`version.json` holds the version. The app also reaches SSH.NET internals by
+reflection (`Session.OpenShellWithEnvironment`), which no patch conflict shows:
+`Shell_advertises_xterm_256color_and_truecolor` must pass after an upgrade.
+
+**Tried on 2026-12-22** against upstream's development branch (`39551916`,
+2026-12-19, to be 2026.0.2), applied only, not built or tested: four places
+do not apply, one line each. They are the first line of
+`ChannelForwardedTcpip.cs` (a byte-order mark), a `WaitForKeyExchange` call in
+`Session.cs`, a `Discard` call in `ShellStream.cs`, and `version.json`.
+
 ## Tests
 
 | Kind | Command | Needs |
@@ -1535,7 +1548,8 @@ forwarding, and keeps what they would need internal.
 `external/sshnet/build.ps1` fetches upstream's 2026.0.1 tag by commit, applies
 `external/sshnet/fkshh.patch` and packs `SSH.NET 2026.0.1-fkshh.23` into
 `external/sshnet/packages` (gitignored), which `nuget.config` makes the only
-source for SSH.NET. The patch's parts are listed under [Build](#build). A
+source for SSH.NET. The patch's parts are listed under
+[The SSH.NET patch, change by change](#the-sshnet-patch-change-by-change). A
 change to the patch needs a new version there and in `Ssh.App.csproj`, because
 NuGet caches packages by version. On Windows the Kerberos tokens come from
 SSPI through `NegotiateAuthentication` (`Kerberos.cs`).
@@ -1545,8 +1559,9 @@ SSPI through `NegotiateAuthentication` (`Kerberos.cs`).
 request. `Session.OpenShellWithEnvironment` therefore drives the library's own
 channel through `ShellStream`'s non-public constructor: open, pty, `env`
 (`COLORTERM=truecolor`, then the session's variables), shell. If those
-internals move, it falls back to the public `CreateShellStream`; the shell
-still opens, only the variables are missing.
+internals move, it falls back to the public `CreateShellStream`: the shell
+still opens, but without the variables, without agent and X11 forwarding, and
+without the paced window that lets a slow terminal slow the server.
 
 **Telling an exit from a loss.** SSH.NET raises `ShellStream.Closed` only for
 the server's channel close, never for a broken connection, so that is the
