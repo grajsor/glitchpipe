@@ -2168,6 +2168,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         if (!IsConnected && HasConnected && (_terminal is not null || IsRdp))
         {
             ShowStatusLinks(true);
+            if (!IsRdp)
+            {
+                RefreshFocus(); // the terminal says press r: r works after Cancel too (PLAN.md 3.7)
+            }
         }
 
         FormCancelled?.Invoke();

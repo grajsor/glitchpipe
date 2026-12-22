@@ -644,8 +644,8 @@ refusal should decide (7.1).
   gives up to the same ended tab: `[reconnect stopped · press r to retry]`, the
   status line `disconnected · reconnect stopped · press r to reconnect`, and `r`
   still works. A terminal that says `press r` has the keyboard whenever its tab
-  is selected, so `r` works after a tab switch, a closed drawer or a dismissed
-  question too.
+  is selected, so `r` works after a tab switch, a closed drawer, a dismissed
+  question or a cancelled `Edit Session…` too.
 - **Off:** a loss writes `[connection lost: reason · press r to reconnect]`,
   the status line `disconnected · reason · press r to reconnect`, the pill
   says `closed`, and nothing retries until `r` or Reconnect.
