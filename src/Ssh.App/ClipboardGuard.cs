@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Text;
 
 namespace Ssh.App;
@@ -5,13 +6,17 @@ namespace Ssh.App;
 /// <summary>
 /// Keeps a server from setting the clipboard (PLAN.md 6): it follows the
 /// server's output the way the terminal control's parser does
-/// (<see cref="VtModes"/>: C1 ignored, CAN and SUB cancel, other C0 and DEL
-/// leave the state alone) and, at the <c>;</c> that makes a sequence an
-/// OSC 52, puts CAN in its place. The control cancels the sequence itself, and
-/// the rest of that OSC, up to its BEL, CAN, SUB or ST, is dropped. Nothing is
-/// held back or rebuilt otherwise, so every other byte reaches the control as
-/// it came. One per terminal; not thread-safe (the bridge calls it under its
-/// lock).
+/// (<see cref="VtModes"/>: CAN and SUB cancel, other C0 and DEL leave the
+/// state alone, and C1 is ignored) and, at the <c>;</c> that makes a sequence
+/// an OSC 52, puts CAN in its place. The control cancels the sequence itself,
+/// and the rest of that OSC, up to its BEL, CAN, SUB or ST, is dropped. A
+/// macro's definition (<c>DCS … ! z</c>) and call (<c>CSI … * z</c>) are
+/// cancelled the same way, without the warning, because a macro could replay
+/// an OSC 52 behind the guard. C1 controls (U+0080 to U+009F) are cut out and
+/// change no state: the control ignores them unless a program turned them on,
+/// which the guard cannot tell. Nothing is held back or rebuilt otherwise, so
+/// every other character reaches the control as it came. One per terminal;
+/// not thread-safe (the bridge calls it under its lock).
 /// </summary>
 public sealed class ClipboardGuard
 {
@@ -23,6 +28,7 @@ public sealed class ClipboardGuard
         Blocked,
         BlockedEscape,
         DcsParam,
+        CsiParam,
     }
 
     private const char Esc = '\u001b';
@@ -30,17 +36,16 @@ public sealed class ClipboardGuard
     private const char Sub = '\u001a';
     private const char Bel = '\a';
 
-    // C1 forms the control takes after DECAC1 (ESC SP 7): OSC, DCS and ST (review F019).
-    private const char C1Osc = '\u009d';
-    private const char C1Dcs = '\u0090';
-    private const char C1St = '\u009c';
-
     /// <summary>An OSC number stops growing here: past it, it is no number the guard cares about.</summary>
     private const int MaxParameter = 100_000;
 
+    /// <summary>ESC and every C1 control end a plain-text run in ground.</summary>
+    private static readonly SearchValues<char> GroundSearch = SearchValues.Create(
+        [Esc, .. Enumerable.Range(0x80, 0x20).Select(code => (char)code)]);
+
     private State _state = State.Ground;
     private int _parameter;
-    private bool _star;
+    private char _intermediate;
 
     /// <summary>
     /// The text to show: the same string instance when nothing was cut.
@@ -60,19 +65,37 @@ public sealed class ClipboardGuard
         {
             if (_state == State.Ground)
             {
-                // Only ESC and the C1 OSC and DCS leave Ground: skip plain text with a vectorised search.
-                int escape = text.IndexOfAny([Esc, C1Osc, C1Dcs], at);
-                if (escape < 0)
+                // Only ESC and C1 controls leave the plain-text run: skip it with a vectorised search.
+                int found = text.AsSpan(at).IndexOfAny(GroundSearch);
+                if (found < 0)
                 {
                     break;
                 }
 
-                Escape(text[escape] switch { C1Osc => ']', C1Dcs => 'P', _ => Esc });
+                int escape = at + found;
+                if (text[escape] == Esc)
+                {
+                    Escape(Esc);
+                }
+                else
+                {
+                    Cut(text, escape, ref output, ref kept);
+                }
+
                 at = escape + 1;
                 continue;
             }
 
             char c = text[at];
+            if (c is >= '\u0080' and <= '\u009f')
+            {
+                // C1 controls are ignored by the control unless enabled: cut
+                // them and leave the parser where it was.
+                Cut(text, at, ref output, ref kept);
+                at++;
+                continue;
+            }
+
             switch (_state)
             {
                 case State.Escape:
@@ -100,7 +123,7 @@ public sealed class ClipboardGuard
                             _state = State.Ground;
                         }
                     }
-                    else if (c is Bel or Can or Sub or C1St)
+                    else if (c is Bel or Can or Sub)
                     {
                         _state = State.Ground;
                     }
@@ -113,13 +136,13 @@ public sealed class ClipboardGuard
                     break;
 
                 case State.DcsParam:
-                    if (c == '*')
+                    if (c is >= ' ' and <= '/')
                     {
-                        _star = true;
+                        _intermediate = c;
                     }
                     else if (c is >= '@' and <= '~')
                     {
-                        if (_star && c == '{')
+                        if (_intermediate == '!' && c == 'z')
                         {
                             // DECDMAC: a macro could replay an OSC 52 inside the
                             // control, behind this guard. CAN cancels it, its body is dropped.
@@ -144,9 +167,37 @@ public sealed class ClipboardGuard
                     // Digits, ';' and other intermediates: still the DCS's head.
                     break;
 
+                case State.CsiParam:
+                    if (c is >= ' ' and <= '/')
+                    {
+                        _intermediate = c;
+                    }
+                    else if (c is >= '@' and <= '~')
+                    {
+                        if (_intermediate == '*' && c == 'z')
+                        {
+                            // DECDMAC's macro call: CAN cancels its replay.
+                            Cut(text, at, ref output, ref kept);
+                            _ = output!.Append(Can);
+                        }
+
+                        _state = State.Ground;
+                    }
+                    else if (c is Can or Sub)
+                    {
+                        _state = State.Ground;
+                    }
+                    else if (c == Esc)
+                    {
+                        _state = State.Escape;
+                    }
+
+                    // Parameters, intermediates and other controls: still the CSI's head.
+                    break;
+
                 case State.Blocked:
                     Cut(text, at, ref output, ref kept);
-                    if (c is Bel or Can or Sub or C1St)
+                    if (c is Bel or Can or Sub)
                     {
                         _state = State.Ground;
                     }
@@ -193,6 +244,7 @@ public sealed class ClipboardGuard
     {
         _state = State.Ground;
         _parameter = 0;
+        _intermediate = '\0';
     }
 
     /// <summary>The character after an ESC, as the control's escape state takes it.</summary>
@@ -206,15 +258,20 @@ public sealed class ClipboardGuard
         else if (c == 'P')
         {
             _state = State.DcsParam;
-            _star = false;
+            _intermediate = '\0';
+        }
+        else if (c == '[')
+        {
+            _state = State.CsiParam;
+            _intermediate = '\0';
         }
         else if (c is Can or Sub)
         {
             _state = State.Ground;
         }
-        else if (c == Esc || c < ' ' || c == '\u007f' || c is >= '\u0080' and <= '\u009f')
+        else if (c == Esc || c < ' ' || c == '\u007f')
         {
-            // Another ESC starts over; other C0, DEL and C1 leave the escape as it is.
+            // Another ESC starts over; other C0 and DEL leave the escape as it is.
             _state = State.Escape;
         }
         else

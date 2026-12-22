@@ -2350,8 +2350,11 @@ the defaults; a bad one, as above.
   clipboard` (`serverSetsClipboard`) off it may not: the app follows the
   server's output as the control's parser does (`ClipboardGuard`) and puts CAN
   in place of the `;` that makes a sequence an OSC 52, so the control cancels
-  it; the rest of that sequence is dropped and every other byte reaches the
-  control as it came. The status line then warns ` · clipboard write blocked`
+  it; the rest of that sequence is dropped. A macro could carry an OSC 52 past
+  this, so its definition (`DCS … ! z`) and its call (`CSI … * z`) are cancelled
+  the same way, without the warning. C1 controls (U+0080 to U+009F) are left out:
+  the control ignores them unless a program turned them on, and the app cannot
+  tell. Every other character reaches the control as it came. After a cancelled OSC 52 the status line warns ` · clipboard write blocked`
   until the next connection or until the setting is turned on again. A new
   connection starts the guard over, so a connection that broke mid-sequence
   does not swallow the next one's first lines.
