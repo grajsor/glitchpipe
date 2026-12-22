@@ -641,7 +641,11 @@ refusal should decide (7.1).
   failures: `[could not reconnect for 10 minutes: reason · press r to retry]`,
   and the tab waits with `Reconnect` and `Edit Session…`. `r` or Reconnect
   tries at once and starts the schedule and the give-up time again; Escape
-  gives up to the same ended tab.
+  gives up to the same ended tab: `[reconnect stopped · press r to retry]`, the
+  status line `disconnected · reconnect stopped · press r to reconnect`, and `r`
+  still works. A terminal that says `press r` has the keyboard whenever its tab
+  is selected, so `r` works after a tab switch, a closed drawer or a dismissed
+  question too.
 - **Off:** a loss writes `[connection lost: reason · press r to reconnect]`,
   the status line `disconnected · reason · press r to reconnect`, the pill
   says `closed`, and nothing retries until `r` or Reconnect.

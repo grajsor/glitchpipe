@@ -1972,7 +1972,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return;
         }
 
-        if (_login.IsAsking && _terminal is not null)
+        if (_terminal is not null && (_login.IsAsking || (!IsFormShown && !IsRdp)))
         {
             FocusTerminal();
             return;
@@ -8472,10 +8472,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
             if (text == "\u001b")
             {
-                StopReconnect();
-                SetBadge("closed", DimBrush);
-                ShowStatusLinks(true);
-                AfterFailure();
+                if (_retryTimer is null)
+                {
+                    return;
+                }
+
+                ShowNotice("[reconnect stopped · press r to retry]\r\n");
+                ShowEnded("reconnect stopped · press r to reconnect", "closed", DimBrush);
             }
             else if (text is "r" or "R")
             {
