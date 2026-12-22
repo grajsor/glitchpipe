@@ -181,7 +181,10 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         return done;
     }
 
-    private static bool ItemUsesServer(CopyItem item) => item.Direction != CopyDirection.OnThisPc;
+    /// <summary>Work on this PC alone needs no connection: its copies and moves, and a delete here.</summary>
+    private static bool ItemUsesServer(CopyItem item) =>
+        item.Direction != CopyDirection.OnThisPc &&
+        !(item.Work == FileWork.Delete && item.Direction == CopyDirection.ToServer);
 
     private static bool UsesServer(Batch batch) => batch.Items.Any(ItemUsesServer);
     /// <summary>The window a delete's Recycle Bin question belongs to.</summary>
@@ -2435,7 +2438,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
     /// <summary>The connection itself is gone: nothing more can be copied on it.</summary>
     private bool IsGone(Exception ex, CopyItem? item = null)
     {
-        if (item?.Direction == CopyDirection.OnThisPc)
+        if (item is not null && !ItemUsesServer(item))
         {
             return false;
         }

@@ -761,7 +761,7 @@ public sealed partial class CopyQueue
         bool moveByCopy = item.Work == FileWork.Move && item.ByCopy;
         string sourcePath = _server.Join(item.FromFolder, item.Entry.Name);
         FileEntry entry = item.Entry;
-        if (moveByCopy && entry.Kind != FileKind.Folder && await FreshKindAsync(item).ConfigureAwait(false) == FileKind.Link)
+        if (moveByCopy && await FreshKindAsync(item).ConfigureAwait(false) == FileKind.Link)
         {
             batch.Skipped.Add(new CopyProblem(entry.Name, "a link"));
             return;
@@ -821,6 +821,10 @@ public sealed partial class CopyQueue
         if (created)
         {
             await Channel().CreateDirectoryAsync(destination, CancellationToken.None).ConfigureAwait(false);
+
+            // Before its files arrive, and also when the copy stops halfway: no more
+            // open than the source folder, but always open to its owner.
+            await SetFolderModeAsync(destination, (ModeOf(source) % 100) + 700).ConfigureAwait(false);
         }
 
         IReadOnlyList<FileEntry> children = await _server.ListAsync(sourcePath).ConfigureAwait(false);
@@ -834,14 +838,7 @@ public sealed partial class CopyQueue
 
         if (created)
         {
-            SftpFileAttributes made = await Channel().GetAttributesAsync(destination, CancellationToken.None).ConfigureAwait(false);
-            int mode = ModeOf(source) % PermissionMask;
-            if (made.IsGroupIDBitSet)
-            {
-                mode += SetGidBit;
-            }
-
-            Channel().ChangePermissions(destination, (short)mode);
+            await SetFolderModeAsync(destination, ModeOf(source) % PermissionMask).ConfigureAwait(false);
             Channel().SetLastWriteTimeUtc(destination, source.LastWriteTimeUtc);
             batch.ServerWritten.Add(destination);
         }
@@ -850,6 +847,13 @@ public sealed partial class CopyQueue
         {
             await RemoveRemoteFolderAsync(sourcePath, entry, batch).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>A new folder's mode; the setgid bit the server gave it stays.</summary>
+    private async Task SetFolderModeAsync(string path, int mode)
+    {
+        SftpFileAttributes made = await Channel().GetAttributesAsync(path, CancellationToken.None).ConfigureAwait(false);
+        Channel().ChangePermissions(path, (short)(made.IsGroupIDBitSet ? mode + SetGidBit : mode));
     }
 
     private async Task CopyServerFileAsync(CopyItem item, FileEntry entry, string sourcePath, string destination, Batch batch, CancellationToken askToken)
@@ -1178,8 +1182,10 @@ public sealed partial class CopyQueue
                     },
                     CancellationToken.None).ConfigureAwait(false);
             }
-            catch (SshException ex) when (ex.GetType() == typeof(SshException) && ex.Message == ShortWriteMessage)
+            catch (SshException ex) when (ex is SftpException { StatusCode: StatusCode.Eof } ||
+                (ex.GetType() == typeof(SshException) && ex.Message == ShortWriteMessage))
             {
+                // A source that got shorter ends a block with "end of file", or leaves it short.
                 SftpFileAttributes? now = await RemoteAttributesAsync(sourcePath).ConfigureAwait(false);
                 if (now is null || now.Size != source.Size || now.LastWriteTimeUtc != source.LastWriteTimeUtc)
                 {

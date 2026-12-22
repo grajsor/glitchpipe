@@ -48,8 +48,8 @@ internal static class LocalCopy
 
         int cancel = 0;
         bool done = CopyFileExW(
-            source,
-            destination,
+            Extended(source),
+            Extended(destination),
             routine,
             IntPtr.Zero,
             ref cancel,
@@ -76,7 +76,7 @@ internal static class LocalCopy
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(destination);
-        if (MoveFileExW(source, destination, replace ? MoveFileReplaceExisting : 0))
+        if (MoveFileExW(Extended(source), Extended(destination), replace ? MoveFileReplaceExisting : 0))
         {
             return true;
         }
@@ -97,7 +97,7 @@ internal static class LocalCopy
     {
         ArgumentNullException.ThrowIfNull(folder);
         using SafeFileHandle handle = CreateFileW(
-            folder,
+            Extended(folder),
             0,
             FileShareReadWriteDelete,
             IntPtr.Zero,
@@ -125,6 +125,22 @@ internal static class LocalCopy
 
             buffer = new char[(int)length + 1];
         }
+    }
+
+    /// <summary>
+    /// A long path in Windows' extended form, as .NET's own file calls make it: without it
+    /// a path over 260 characters fails where Windows' long-path setting is off.
+    /// </summary>
+    private static string Extended(string path)
+    {
+        // 248: a folder's limit is shorter than a file's.
+        if (path.Length < 248 || path.StartsWith(@"\\?\", StringComparison.Ordinal) || path.StartsWith(@"\\.\", StringComparison.Ordinal))
+        {
+            return path;
+        }
+
+        string full = Path.GetFullPath(path);
+        return full.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + full[2..] : @"\\?\" + full;
     }
 
     [UnmanagedFunctionPointer(CallingConvention.StdCall, CharSet = CharSet.Unicode)]

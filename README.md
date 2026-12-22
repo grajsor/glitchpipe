@@ -113,8 +113,8 @@ server from its drop-down (`this PC ▾` / host ` ▾`), or with `Alt+F1` and
 copy between this PC's folders stays here and carries on without the
 connection. F3 views a file, F4 edits a server file in your own editor and
 saves it back, F5 copies, F6 moves, and files drag to and from Explorer. A
-copy cut off by a dropped connection continues where it stopped, and a file
-never lands half-written. An `sftp`-style command line sits underneath.
+copy to or from the server that a dropped connection cut off continues where it
+stopped, and a file never lands half-written. An `sftp`-style command line sits underneath.
 
 </td>
 <td width="50%"><img src="documentation/images/files.png" alt="The file tab"></td>

@@ -23,6 +23,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     private FilePane? _lastLocalPane;
     private FilePane? _lastServerPane;
     private IFileSide? _nameSide;
+    private string? _promptShown;
     private RemoteFiles _files;
     private FilePane _activePane;
     private CopyQueue? _queue;
@@ -409,7 +410,16 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     private void StopCopies() => _queue?.Stop();
 
-    private void UpdatePrompt() => Console.Prompt = $"{_files.Name}:{SideFolder(local: false)}> ";
+    /// <summary>Set only when it changed: setting it draws the command line's row again, also under a running command.</summary>
+    private void UpdatePrompt()
+    {
+        string prompt = $"{_files.Name}:{SideFolder(local: false)}> ";
+        if (!string.Equals(prompt, _promptShown, StringComparison.Ordinal))
+        {
+            _promptShown = prompt;
+            Console.Prompt = prompt;
+        }
+    }
 
     private static bool IsSide(IFileSide side, bool local) => (side is LocalFiles) == local;
 
@@ -432,11 +442,16 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         UpdatePrompt();
     }
 
+    /// <summary>The pane that stands for a side: the one in use, else the last used, else any that shows it.</summary>
+    private FilePane? ShownPane(bool local) =>
+        new[] { _activePane, local ? _lastLocalPane : _lastServerPane, LeftPane, RightPane }
+            .FirstOrDefault(pane => pane?.Side is { } side && IsSide(side, local));
+
     private string SideFolder(bool local)
     {
-        if (_activePane is { } active && IsSide(active.Side, local))
+        if (ShownPane(local) is { } shown)
         {
-            return active.Folder;
+            return shown.Folder;
         }
 
         FilePane? last = local ? _lastLocalPane : _lastServerPane;
@@ -473,17 +488,9 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         return panes.Length > 0;
     }
 
-    private async Task<string?> GoSideAsync(bool local, string folder, bool rememberOnly = false)
+    private async Task<string?> GoSideAsync(bool local, string folder)
     {
-        FilePane? shown = _activePane is not null && IsSide(_activePane.Side, local)
-            ? _activePane
-            : (local ? _lastLocalPane : _lastServerPane);
-        if (shown is null || !IsSide(shown.Side, local))
-        {
-            shown = new[] { LeftPane, RightPane }.FirstOrDefault(pane => IsSide(pane.Side, local));
-        }
-
-        if (shown is not null && !rememberOnly)
+        if (ShownPane(local) is { } shown)
         {
             return await shown.GoAsync(folder).ConfigureAwait(true);
         }
@@ -536,19 +543,25 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             folder = IsSide(other.Side, local) ? other.Folder : local ? _local.Home : _files.Home;
         }
 
-        bool ok = local
+        bool? ok = local
             ? await pane.ShowSideAsync(_local, folder).ConfigureAwait(true)
             : await ShowRemoteSideAsync(pane, folder).ConfigureAwait(true);
-        if (!ok)
+        if (ok is null)
+        {
+            // A newer switch or folder took over: it decides what the pane shows.
+            return;
+        }
+
+        if (ok is false)
         {
             string home = local ? _local.Home : _files.Home;
             string? reason = pane.LastFailure;
             if (!string.Equals(folder, home, StringComparison.Ordinal))
             {
-                bool retried = local
+                bool? retried = local
                     ? await pane.ShowSideAsync(_local, home).ConfigureAwait(true)
                     : await ShowRemoteSideAsync(pane, home).ConfigureAwait(true);
-                if (retried)
+                if (retried is true)
                 {
                     ShowStatus($"{folder}: {reason ?? "it did not work"} · showing the home folder", "Warn");
                 }
@@ -564,13 +577,13 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         pane.FocusList();
     }
 
-    private async Task<bool> ShowRemoteSideAsync(FilePane pane, string folder)
+    private async Task<bool?> ShowRemoteSideAsync(FilePane pane, string folder)
     {
         while (true)
         {
             RemoteFiles target = _files;
-            bool ok = await pane.ShowSideAsync(target, folder).ConfigureAwait(true);
-            if (ReferenceEquals(target, _files))
+            bool? ok = await pane.ShowSideAsync(target, folder).ConfigureAwait(true);
+            if (ok is null || ReferenceEquals(target, _files))
             {
                 return ok;
             }
@@ -1399,6 +1412,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
                 await queue.ReattachAsync(files).ConfigureAwait(true);
             }
 
+            string? wentHome = null;
             foreach (FilePane pane in new[] { LeftPane, RightPane })
             {
                 if (pane.Side is not RemoteFiles)
@@ -1412,12 +1426,19 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
                 {
                     // The folder did not come back: really go home, rows and prompt with it.
                     await pane.GoAsync(files.Home).ConfigureAwait(true);
-                    ShowStatus($"{folder}: {gone} · showing the home folder", "Warn");
+                    wentHome = $"{folder}: {gone} · showing the home folder";
                 }
             }
 
             _ = Task.Run(async () => await old.DisposeAsync().ConfigureAwait(false));
-            UpdateStatus();
+            if (wentHome is null)
+            {
+                UpdateStatus();
+            }
+            else
+            {
+                ShowStatus(wentHome, "Warn");
+            }
         }
         finally
         {

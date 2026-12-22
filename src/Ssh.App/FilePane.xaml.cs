@@ -141,13 +141,16 @@ public partial class FilePane : UserControl
         AutomationProperties.SetName(SideLabel, $"side: {name}");
     }
 
-    /// <summary>Lists the folder on the new side first; only a working listing changes this pane.</summary>
-    public async Task<bool> ShowSideAsync(IFileSide side, string folder)
+    /// <summary>
+    /// Lists the folder on the new side first; only a working listing changes this pane.
+    /// Null when a newer switch or folder took over meanwhile: that one decides what is shown.
+    /// </summary>
+    public async Task<bool?> ShowSideAsync(IFileSide side, string folder)
     {
         ArgumentNullException.ThrowIfNull(side);
         if (_stopped)
         {
-            return false;
+            return null;
         }
 
         int generation = ++_generation;
@@ -157,7 +160,7 @@ public partial class FilePane : UserControl
             IReadOnlyList<FileEntry> entries = await side.ListAsync(folder).ConfigureAwait(true);
             if (generation != _generation || _stopped)
             {
-                return false;
+                return null;
             }
 
             _opening = false;
@@ -178,20 +181,21 @@ public partial class FilePane : UserControl
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SshException or InvalidOperationException or
             ArgumentException or NotSupportedException or System.Net.Sockets.SocketException)
         {
-            string reason = OneLine(ex.Message);
-            if (generation == _generation)
+            if (generation != _generation || _stopped)
             {
-                _opening = false;
-                LastFailure = reason;
-                if (_reloadAfter)
-                {
-                    _reloadAfter = false;
-                    _ = ReloadAsync();
-                }
-
-                Failed?.Invoke($"{folder}: {reason}");
+                return null;
             }
 
+            string reason = OneLine(ex.Message);
+            _opening = false;
+            LastFailure = reason;
+            if (_reloadAfter)
+            {
+                _reloadAfter = false;
+                _ = ReloadAsync();
+            }
+
+            Failed?.Invoke($"{folder}: {reason}");
             return false;
         }
     }
