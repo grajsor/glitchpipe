@@ -11,6 +11,8 @@ public enum CopyDirection
 {
     ToHere,
     ToServer,
+    OnServer,
+    OnThisPc,
 }
 
 public enum FileWork
@@ -39,7 +41,7 @@ public sealed record ExistingFile(string Name, string Folder, long SizeThere, Da
 /// <param name="Ask">Ask before replacing a file that is there (F5, F6 and drags).</param>
 public sealed record CopyItem(CopyDirection Direction, string FromFolder, FileEntry Entry, string ToFolder,
     string? ToName = null, bool Overwrite = false, FileWork Work = FileWork.Copy, bool Ask = false,
-    (long Size, DateTime Changed)? Expected = null);
+    (long Size, DateTime Changed)? Expected = null, bool ByCopy = false);
 
 public sealed record CopyProgress(
     string Name,
@@ -52,7 +54,8 @@ public sealed record CopyProgress(
     int? FileCount = null,
     long BatchDone = 0,
     long? BatchTotal = null,
-    double BatchBytesPerSecond = 0);
+    double BatchBytesPerSecond = 0,
+    string? Route = null);
 
 public sealed record CopyProblem(string Name, string Reason);
 
@@ -161,9 +164,12 @@ public sealed record CopyReport(int Copied, IReadOnlyList<CopyProblem> Skipped, 
     "Design",
     "CA1001:Types that own disposable fields should be disposable",
     Justification = "The queue lives as long as the tab; CloseAsync stops the copy and releases the channel.")]
-public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUploads? continued = null)
+public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUploads? continued = null)
 {
     private readonly ContinuedUploads _continued = continued ?? new();
+
+    /// <summary>A test seam: false always copies through this PC.</summary>
+    public bool CopyOnServer { get; init; } = true;
     /// <summary>The window a delete's Recycle Bin question belongs to.</summary>
     public IntPtr Owner { get; set; }
 
@@ -659,6 +665,11 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
                 return true;
             }
 
+            if (item.Direction == CopyDirection.OnServer && !await GuardOnServerAsync(item, batch).ConfigureAwait(false))
+            {
+                return true;
+            }
+
             if (item.Work == FileWork.Move)
             {
                 await MoveEntryAsync(item, batch, askToken).ConfigureAwait(false);
@@ -669,9 +680,17 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
             {
                 await CopyToHereAsync(item, batch, FileWork.Copy, item.Ask, askToken).ConfigureAwait(false);
             }
-            else
+            else if (item.Direction == CopyDirection.ToServer)
             {
                 await CopyToServerAsync(item, batch, FileWork.Copy, item.Ask, askToken).ConfigureAwait(false);
+            }
+            else if (item.Direction == CopyDirection.OnServer)
+            {
+                await CopyOnServerAsync(item, batch, askToken).ConfigureAwait(false);
+            }
+            else
+            {
+                await CopyOnThisPcAsync(item, batch, askToken).ConfigureAwait(false);
             }
 
             return true;
@@ -717,6 +736,18 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
 
     private async Task MoveEntryAsync(CopyItem item, Batch batch, CancellationToken askToken)
     {
+        if (item.Direction == CopyDirection.OnServer && !item.ByCopy)
+        {
+            await MoveOnServerAsync(item, batch, askToken).ConfigureAwait(false);
+            return;
+        }
+
+        if (item.Direction == CopyDirection.OnServer && item.ByCopy)
+        {
+            await CopyOnServerAsync(item, batch, askToken).ConfigureAwait(false);
+            return;
+        }
+
         if (await FreshKindAsync(item).ConfigureAwait(false) == FileKind.Link)
         {
             batch.Skipped.Add(new CopyProblem(item.Entry.Name, "a link"));
@@ -727,9 +758,13 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
         {
             await CopyToHereAsync(item, batch, FileWork.Move, item.Ask, askToken).ConfigureAwait(false);
         }
-        else
+        else if (item.Direction == CopyDirection.ToServer)
         {
             await CopyToServerAsync(item, batch, FileWork.Move, item.Ask, askToken).ConfigureAwait(false);
+        }
+        else
+        {
+            await CopyOnThisPcAsync(item with { Work = FileWork.Move }, batch, askToken).ConfigureAwait(false);
         }
     }
 
@@ -744,12 +779,25 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
                 : attributes.IsSymbolicLink ? FileKind.Link : attributes.IsDirectory ? FileKind.Folder : FileKind.File;
         }
 
+        if (item.Direction == CopyDirection.OnServer)
+        {
+            SftpFileAttributes? attributes = await RemoteAttributesAsync(server.Join(item.FromFolder, item.Entry.Name)).ConfigureAwait(false);
+            return attributes is null
+                ? item.Entry.Kind
+                : attributes.IsSymbolicLink ? FileKind.Link : attributes.IsDirectory ? FileKind.Folder : attributes.IsRegularFile ? FileKind.File : FileKind.Other;
+        }
+
         return LocalFiles.Entry(Path.Combine(item.FromFolder, item.Entry.Name))?.Kind ?? item.Entry.Kind;
     }
 
     private async Task DeleteEntryAsync(CopyItem item, Batch batch, CancellationToken stop)
     {
-        bool remote = item.Direction == CopyDirection.ToHere;
+        bool remote = item.Direction switch
+        {
+            CopyDirection.ToHere => true,
+            CopyDirection.ToServer => false,
+            _ => throw new NotSupportedException("a delete's direction names where the item is"),
+        };
         string path = remote ? server.Join(item.FromFolder, item.Entry.Name) : Path.Combine(item.FromFolder, item.Entry.Name);
         Recycled? earlier = !remote && _recycled is not null && _recycled.Remove(path, out Recycled found) ? found : null;
         if (earlier == Recycled.Counted)
@@ -1091,6 +1139,78 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
         }
     }
 
+    private readonly record struct ExistingDecision(bool Overwrite, bool Stop, string? SkipReason);
+
+    /// <summary>Today's existing-file rules: the Overwrite answers, Overwrite Older, and one question at a time.</summary>
+    private async Task<ExistingDecision> DecideExistingAsync(
+        string name,
+        string toFolder,
+        long sizeThere,
+        DateTime changedThere,
+        long size,
+        DateTime changed,
+        bool overwrite,
+        bool ask,
+        Batch batch,
+        CancellationToken askToken)
+    {
+        if (overwrite)
+        {
+            return new(true, false, null);
+        }
+
+        if (batch.SkipAll)
+        {
+            return new(false, false, "already there");
+        }
+
+        if (batch.OverwriteAll)
+        {
+            return new(true, false, null);
+        }
+
+        if (batch.OverwriteOlder)
+        {
+            return IsNewer(changed, changedThere)
+                ? new(true, false, null)
+                : new(false, false, "not newer");
+        }
+
+        if (ask && AskExisting is not null)
+        {
+            if (InLane.Value)
+            {
+                throw new AskInOrderException();
+            }
+
+            var existing = new ExistingFile(name, toFolder, sizeThere, changedThere, size, changed);
+            ExistingAnswer answer = await AskAsync(existing, batch, askToken).ConfigureAwait(false);
+            switch (answer)
+            {
+                case ExistingAnswer.Overwrite:
+                    return new(true, false, null);
+                case ExistingAnswer.OverwriteAll:
+                    batch.OverwriteAll = true;
+                    return new(true, false, null);
+                case ExistingAnswer.OverwriteOlder:
+                    batch.OverwriteOlder = true;
+                    return IsNewer(changed, changedThere)
+                        ? new(true, false, null)
+                        : new(false, false, "not newer");
+                case ExistingAnswer.SkipAll:
+                    batch.SkipAll = true;
+                    return new(false, false, "already there");
+                case ExistingAnswer.Stop:
+                    Stop();
+                    return new(false, true, null);
+                default:
+                    return new(false, false, "already there");
+            }
+        }
+
+        return new(false, false, "already there");
+    }
+
     private async Task CopyRemoteAsync(string remotePath, FileEntry entry, string toFolder, string? toName, bool overwrite, FileWork work, bool ask, Batch batch, CancellationToken askToken)
     {
         if (entry.Kind == FileKind.Folder)
@@ -1170,73 +1290,31 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
         }
 
         bool overwriteThis = overwrite;
-        if (File.Exists(destination) && !overwriteThis)
+        if (File.Exists(destination))
         {
-            if (batch.SkipAll)
+            ExistingDecision decision = await DecideExistingAsync(
+                entry.Name,
+                toFolder,
+                new FileInfo(destination).Length,
+                File.GetLastWriteTimeUtc(destination),
+                entry.Size,
+                entry.Changed,
+                overwrite,
+                ask,
+                batch,
+                askToken).ConfigureAwait(false);
+            if (decision.Stop)
             {
-                batch.Skipped.Add(new CopyProblem(entry.Name, "already there"));
                 return;
             }
 
-            if (batch.OverwriteAll)
+            if (decision.SkipReason is { } reason)
             {
-                overwriteThis = true;
-            }
-            else if (batch.OverwriteOlder)
-            {
-                if (!IsNewer(entry.Changed, File.GetLastWriteTimeUtc(destination)))
-                {
-                    batch.Skipped.Add(new CopyProblem(entry.Name, "not newer"));
-                    return;
-                }
-
-                overwriteThis = true;
-            }
-            else if (ask && AskExisting is not null)
-            {
-                if (InLane.Value)
-                {
-                    throw new AskInOrderException();
-                }
-
-                var existing = new ExistingFile(entry.Name, toFolder, new FileInfo(destination).Length, File.GetLastWriteTimeUtc(destination), entry.Size, entry.Changed);
-                ExistingAnswer answer = await AskAsync(existing, batch, askToken).ConfigureAwait(false);
-                switch (answer)
-                {
-                    case ExistingAnswer.Overwrite:
-                        overwriteThis = true;
-                        break;
-                    case ExistingAnswer.OverwriteAll:
-                        batch.OverwriteAll = true;
-                        overwriteThis = true;
-                        break;
-                    case ExistingAnswer.OverwriteOlder:
-                        batch.OverwriteOlder = true;
-                        if (!IsNewer(entry.Changed, File.GetLastWriteTimeUtc(destination)))
-                        {
-                            batch.Skipped.Add(new CopyProblem(entry.Name, "not newer"));
-                            return;
-                        }
-
-                        overwriteThis = true;
-                        break;
-                    case ExistingAnswer.SkipAll:
-                        batch.SkipAll = true;
-                        batch.Skipped.Add(new CopyProblem(entry.Name, "already there"));
-                        return;
-                    case ExistingAnswer.Stop:
-                        Stop();
-                        return;
-                    default:
-                        batch.Skipped.Add(new CopyProblem(entry.Name, "already there"));
-                        return;
-                }
-            }
-            else
-            {
-                batch.Skipped.Add(new CopyProblem(entry.Name, "already there"));
+                batch.Skipped.Add(new CopyProblem(entry.Name, reason));
                 return;
             }
+
+            overwriteThis = decision.Overwrite;
         }
 
         string part = destination + ".shh-part";
@@ -1555,75 +1633,29 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
                 return;
             }
 
-            bool overwriteThis = overwrite;
-            if (!overwriteThis)
+            ExistingDecision decision = await DecideExistingAsync(
+                entry.Name,
+                toFolder,
+                (long)there.Size,
+                there.LastWriteTimeUtc,
+                entry.Size,
+                entry.Changed,
+                overwrite,
+                ask,
+                batch,
+                askToken).ConfigureAwait(false);
+            if (decision.Stop)
             {
-                if (batch.SkipAll)
-                {
-                    batch.Skipped.Add(new CopyProblem(entry.Name, "already there"));
-                    return;
-                }
-
-                if (batch.OverwriteAll)
-                {
-                    overwriteThis = true;
-                }
-                else if (batch.OverwriteOlder)
-                {
-                    if (!IsNewer(entry.Changed, there.LastWriteTimeUtc))
-                    {
-                        batch.Skipped.Add(new CopyProblem(entry.Name, "not newer"));
-                        return;
-                    }
-
-                    overwriteThis = true;
-                }
-                else if (ask && AskExisting is not null)
-                {
-                    if (InLane.Value)
-                    {
-                        throw new AskInOrderException();
-                    }
-
-                    var existing = new ExistingFile(entry.Name, toFolder, (long)there.Size, there.LastWriteTimeUtc, entry.Size, entry.Changed);
-                    ExistingAnswer answer = await AskAsync(existing, batch, askToken).ConfigureAwait(false);
-                    switch (answer)
-                    {
-                        case ExistingAnswer.Overwrite:
-                            overwriteThis = true;
-                            break;
-                        case ExistingAnswer.OverwriteAll:
-                            batch.OverwriteAll = true;
-                            overwriteThis = true;
-                            break;
-                        case ExistingAnswer.OverwriteOlder:
-                            batch.OverwriteOlder = true;
-                            if (!IsNewer(entry.Changed, there.LastWriteTimeUtc))
-                            {
-                                batch.Skipped.Add(new CopyProblem(entry.Name, "not newer"));
-                                return;
-                            }
-
-                            overwriteThis = true;
-                            break;
-                        case ExistingAnswer.SkipAll:
-                            batch.SkipAll = true;
-                            batch.Skipped.Add(new CopyProblem(entry.Name, "already there"));
-                            return;
-                        case ExistingAnswer.Stop:
-                            Stop();
-                            return;
-                        default:
-                            batch.Skipped.Add(new CopyProblem(entry.Name, "already there"));
-                            return;
-                    }
-                }
-                else
-                {
-                    batch.Skipped.Add(new CopyProblem(entry.Name, "already there"));
-                    return;
-                }
+                return;
             }
+
+            if (decision.SkipReason is { } reason)
+            {
+                batch.Skipped.Add(new CopyProblem(entry.Name, reason));
+                return;
+            }
+
+            bool overwriteThis = decision.Overwrite;
 
             (long Size, DateTime Changed)? beforeUpload = LocalSource(localPath);
             if (!await ReplaceExistingAsync(localPath, destination, toFolder, entry, work, found, beforeUpload).ConfigureAwait(false))
@@ -2131,7 +2163,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
     private Task UploadPacedAsync(PacedStream paced, string destination, bool canOverride, IProgress<UploadFileProgressReport> progress) =>
         Channel().UploadFileAsync(paced, destination, canOverride, progress, CancellationToken.None);
 
-    private ConfirmingProgress ProgressFor(string name, string toFolder, long total, FileWork work)
+    private ConfirmingProgress ProgressFor(string name, string toFolder, long total, FileWork work, string? route = null)
     {
         // One clock per file: a file beside others must not be timed from its
         // neighbour's start (2026-12-10).
@@ -2139,7 +2171,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
         if (InLane.Value)
         {
             // A small file beside others: its bytes move the line, never the pace.
-            return new ConfirmingProgress(uploaded => Report(name, toFolder, uploaded, total, work, fileWatch));
+            return new ConfirmingProgress(uploaded => Report(name, toFolder, uploaded, total, work, fileWatch, route));
         }
 
         _confirmed = 0;
@@ -2153,7 +2185,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
 
             Interlocked.Exchange(ref _confirmed, uploaded);
             _confirmedSignal.Release();
-            Report(name, toFolder, uploaded, total, work, fileWatch);
+            Report(name, toFolder, uploaded, total, work, fileWatch, route);
         });
     }
 
@@ -2352,7 +2384,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
         }
     }
 
-    private void Report(string name, string toFolder, long done, long total, FileWork work, Stopwatch fileWatch)
+    private void Report(string name, string toFolder, long done, long total, FileWork work, Stopwatch fileWatch, string? route = null)
     {
         DateTime now = DateTime.UtcNow;
         bool last = total > 0 && done == total;
@@ -2393,7 +2425,8 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
             fileCount,
             batchDone,
             batchTotal,
-            batchSeconds > 0 ? batchDone / batchSeconds : 0);
+            batchSeconds > 0 ? batchDone / batchSeconds : 0,
+            route);
         if (_caller is { } caller)
         {
             caller.Post(_ => Progressed?.Invoke(progress), null);
@@ -2442,14 +2475,22 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
                     counted.Files++;
                     counted.Bytes += item.Entry.Size;
                 }
-                else if (item.Direction == CopyDirection.ToServer)
-                {
-                    await CountLocalAsync(Path.Combine(item.FromFolder, item.Entry.Name), counted, stop).ConfigureAwait(false);
-                }
                 else
                 {
-                    listing ??= ListingChannel();
-                    await CountRemoteAsync(listing, server.Join(item.FromFolder, item.Entry.Name), counted, stop).ConfigureAwait(false);
+                    switch (item.Direction)
+                    {
+                        case CopyDirection.ToHere:
+                        case CopyDirection.OnServer:
+                            listing ??= ListingChannel();
+                            await CountRemoteAsync(listing, server.Join(item.FromFolder, item.Entry.Name), counted, stop).ConfigureAwait(false);
+                            break;
+                        case CopyDirection.ToServer:
+                        case CopyDirection.OnThisPc:
+                            await CountLocalAsync(Path.Combine(item.FromFolder, item.Entry.Name), counted, stop).ConfigureAwait(false);
+                            break;
+                        default:
+                            throw new NotSupportedException("unknown copy direction");
+                    }
                 }
 
                 if (counted.Files >= ListingCap)
@@ -2654,9 +2695,15 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
 
         public Problems Failed { get; } = new();
 
-        public Names Written { get; } = new();
+        public Names Written { get; } = new(StringComparer.OrdinalIgnoreCase);
 
-        public Claims Claims { get; } = new();
+        public Claims Claims { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        public Names ServerWritten { get; } = new(StringComparer.Ordinal);
+
+        public Claims ServerClaims { get; } = new(StringComparer.Ordinal);
+
+        public System.Collections.Concurrent.ConcurrentDictionary<string, string> ResolvedFolders { get; } = new(StringComparer.Ordinal);
 
         public CopyReport Report() => new(Copied, Skipped.ToList(), Failed.ToList(), Stopped) { Moved = Moved, Deleted = Deleted };
     }
@@ -2686,9 +2733,9 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
     }
 
     /// <summary>The paths a batch has written, from several tasks at once.</summary>
-    private sealed class Names
+    private sealed class Names(StringComparer comparison)
     {
-        private readonly HashSet<string> _items = new(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<string> _items = new(comparison);
 
         public void Add(string path)
         {
@@ -2708,9 +2755,9 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server, ContinuedUplo
     }
 
     /// <summary>Local destinations by the server path copying to them; this PC's names ignore case.</summary>
-    private sealed class Claims
+    private sealed class Claims(StringComparer comparison)
     {
-        private readonly Dictionary<string, string> _owners = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, string> _owners = new(comparison);
 
         public bool TryClaim(string destination, string owner)
         {

@@ -126,13 +126,13 @@ public static class FileText
             string left = progress.BatchBytesPerSecond > 0 && total > done
                 ? TimeLeft(TimeSpan.FromSeconds((total - done) / progress.BatchBytesPerSecond))
                 : string.Empty;
-            return Drop($"{head} · file {fileNumber} of {fileCount} · {sizes} · {left}");
+            return WithRoute(Drop($"{head} · file {fileNumber} of {fileCount} · {sizes} · {left}"), progress.Route);
         }
 
         if (progress.FileCount is null && progress.BatchDone > 0)
         {
             string soFarSpeed = progress.BatchBytesPerSecond > 0 ? Speed(progress.BatchBytesPerSecond) : string.Empty;
-            return Drop($"{head} · file {progress.FileNumber} · {Size(progress.BatchDone)} so far · {soFarSpeed}");
+            return WithRoute(Drop($"{head} · file {progress.FileNumber} · {Size(progress.BatchDone)} so far · {soFarSpeed}"), progress.Route);
         }
 
         string percent = progress.Total > 0
@@ -141,8 +141,11 @@ public static class FileText
         string leftOne = progress.BytesPerSecond > 0 && progress.Total > progress.Done
             ? TimeLeft(TimeSpan.FromSeconds((progress.Total - progress.Done) / progress.BytesPerSecond))
             : string.Empty;
-        return Drop($"{head} · {percent} · {Speed(progress.BytesPerSecond)} · {leftOne}");
+        return WithRoute(Drop($"{head} · {percent} · {Speed(progress.BytesPerSecond)} · {leftOne}"), progress.Route);
     }
+
+    private static string WithRoute(string line, string? route) =>
+        string.IsNullOrEmpty(route) ? line : $"{line} · {route}";
 
     /// <summary>The first 20 problems as <c>name: reason</c> lines, escaped, then how many more.</summary>
     public static string ProblemList(IReadOnlyList<CopyProblem> problems)

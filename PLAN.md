@@ -2868,7 +2868,44 @@ file (a link to a folder is skipped `a link to a folder`), links inside a copied
 folder are skipped `a link`, and a device or pipe is `not a file`. The changed
 time is kept; a download stamps it on the open file before closing it, one round
 trip less a file on a slow share (a stamp by path cost 23 ms a file on Z: over
-VPN). After each queue both panes reload; nothing is selected in the receiving
+VPN). On the server, a copy goes from one folder to another of the same server:
+when the server offers `copy-data` (OpenSSH 9.0 and newer) the server copies the
+bytes itself in blocks of 16 MiB on the copy channel, so the progress moves and
+Stop works between blocks, and after every block the part's size is checked
+against the bytes asked for so far (OpenSSH can answer success when its last
+write failed on a full disk); otherwise the bytes go through this PC without
+being stored here. The progress row ends with ` · on the server` or
+` · through this PC`. Both write `<name>.shh-part` and rename it into place, so
+a failed or stopped copy leaves an old file whole; a new file's part is made
+with `FileMode.CreateNew` and mode 600 before its bytes go in, then the file
+takes the source's `rwx` bits and changed time, a new folder takes them after it
+is filled (the setgid bit the server gave it stays), and a replaced file keeps
+its permissions, owner and group. A file there that is a link to the source is
+skipped `the same file`; a destination written in place is never truncated
+first. A source that changes during the copy fails `it changed during the copy`
+and its part is removed; a part an earlier copy left is deleted, never
+continued. A move on the server is a rename (a folder in one step, a link as a
+link): an existing folder is continued into child by child with links included,
+then the source folder is removed if empty; an existing file asks as anywhere
+else, and `Overwrite` replaces it with posix rename, keeping the moved file's
+own permissions (where posix rename is not offered the move copies and deletes
+instead). When nothing is there, a plain rename refused for permission checks
+that the name is free and tries posix rename once; its refusal is the reason,
+or the first refusal when posix rename is not offered. The server's general
+failure (such as between two disks) copies the item and then deletes the
+original with the move check `copied, but it changed meanwhile: the original is
+kept`; links inside a folder copied this way are skipped `a link` and the folder
+stays. A move that has to copy over a file already there first checks through a
+part name that the two folders are not one folder under two names: it deletes a
+left-over part in the target, looks for that name in the source, and if it is
+not there makes the empty part in the target and looks again. When they are one
+folder the part goes and the item is skipped `the same file`; when no part can
+be made or the file there is a link, that cannot be told, the file is written
+in place, the original is kept and the item fails `copied, but the original is
+kept: it could be the same file`. Paths on the server are resolved first for
+`OnServer` items: both folders equal skips `the same folder`, and a target equal
+to the item's own path or under it (at `/` boundaries) skips `into itself`.
+Server names and destinations are compared with case. After each queue both panes reload; nothing is selected in the receiving
 pane. While copying the pill says `copying`, closing the tab asks `stop the copy
 and close <title>?`, and the window's close question counts running copies, unsent edits and
 terminal tabs. The local pane works throughout. A copy's folder names from the server are
