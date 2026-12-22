@@ -74,9 +74,25 @@ public sealed class KeyMapTests
         Assert.AreEqual(Chord("Ctrl+Shift+W"), partly[KeyCommand.CloseTab], "the unreadable key keeps its default");
         Assert.AreEqual(Chord("F9"), partly[KeyCommand.FileCopy], "the good one is kept");
 
-        // Keys that break a rule together: every change is dropped.
-        KeyMap clashing = KeyMap.Read(new Dictionary<string, string> { ["closeTab"] = "Ctrl+Shift+T" });
-        Assert.IsFalse(clashing.IsChanged(KeyCommand.CloseTab), "a clash with new tab keeps the defaults");
+        // A default gives way to a changed key; its command has no key.
+        KeyMap given = KeyMap.Read(new Dictionary<string, string> { ["closeTab"] = "Ctrl+Shift+T", ["find"] = "Ctrl+Shift+G" });
+        Assert.AreEqual(Chord("Ctrl+Shift+T"), given[KeyCommand.CloseTab], "the changed key wins over new tab's default");
+        Assert.IsTrue(given[KeyCommand.NewTab].IsNone, "new tab has no key");
+        Assert.AreEqual(Chord("Ctrl+Shift+G"), given[KeyCommand.Find], "the other changed key stays");
+
+        // Of two changed keys that meet, the one higher on the page goes back to its default.
+        KeyMap two = KeyMap.Read(new Dictionary<string, string>
+        {
+            ["closeTab"] = "Ctrl+Shift+Q", ["duplicateTab"] = "Ctrl+Shift+Q", ["find"] = "Ctrl+Shift+G",
+        });
+        Assert.IsFalse(two.IsChanged(KeyCommand.CloseTab), "close tab goes back to its default");
+        Assert.AreEqual(Chord("Ctrl+Shift+Q"), two[KeyCommand.DuplicateTab], "duplicate tab keeps the key");
+        Assert.AreEqual(Chord("Ctrl+Shift+G"), two[KeyCommand.Find], "the third is not touched");
+
+        // An entry that restates a default is not a change: the changed key still wins.
+        KeyMap stated = KeyMap.Read(new Dictionary<string, string> { ["closeTab"] = "F5", ["fileCopy"] = "F5" });
+        Assert.AreEqual(Chord("F5"), stated[KeyCommand.CloseTab], "a stated default gives way to the changed key");
+        Assert.IsTrue(stated[KeyCommand.FileCopy].IsNone, "the command stated at its default has no key");
 
         // The rules, each with its message.
         Assert.AreEqual("close tab: needs Ctrl or Alt, or it would take typing", KeyMap.Problem(Change((KeyCommand.CloseTab, "K"))));
