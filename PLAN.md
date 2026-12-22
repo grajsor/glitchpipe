@@ -599,8 +599,8 @@ its own original, never for another tab that is still asking. A typed tab is
 recorded as it is connected, not as an open `Edit Session…` form says, and
 Cancel there puts its fields back; a form that could not connect as it stands
 (a proxy with a password in it, say) is not recorded. `@host` is a target
-whose user is asked for: none was known, or the one typed had a `:` in it and
-may hold a password. A file tab is
+whose user is asked for: none was known, or a saved session could not have the
+one typed (a `:` in it may be a password; for ssh, an `@`). A file tab is
 still not recorded, and a group left with nothing to restore is dropped.
 `layout` is the groups and their sizes (7), `keyboard` the tab that had the
 keyboard. **Versions 1 and 2** read as one window with no placement of its
@@ -623,7 +623,9 @@ the nearest earlier entry of its session; with none it opens as a plain
 session tab on its own connection (a saved layout keeps today's rule: a lone
 Duplicate there opens no tab). A typed target connects again the way it was
 connected, and asks for what it needs; one that is not valid any more ends its
-tab with the reason (`cannot reopen <target>: <reason>`). An entry that can no
+tab with the reason (`cannot reopen <target>: <reason>`). Only what the entry
+holds comes back: forwards, after-login lines and the other advanced fields are
+kept by saving the session. An entry that can no
 longer open (a deleted session) leaves its place empty, and a crash's reopen
 (setting off) brings every window back as one strip each, without the layout.
 With the setting off the file is still kept but only one window is opened,

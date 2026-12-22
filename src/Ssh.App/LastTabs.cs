@@ -217,21 +217,36 @@ public static class LastTabs
             else if (target is { Length: > 0 })
             {
                 // An older build wrote the user as typed, `name:password`
-                // included: it is asked for instead, and written no more.
+                // included, and put the Windows user before a target it had not
+                // split (`me@you@host`): the user is asked for instead.
+                bool isRdp = string.Equals(entry.Protocol, "rdp", StringComparison.OrdinalIgnoreCase);
                 int at = target.LastIndexOf('@');
-                if (at > 0 && target.IndexOf(':', 0, at) >= 0)
+                if (at > 0 && target.IndexOf('[', 0, at) < 0 &&
+                    (target.IndexOf(':', 0, at) >= 0 || (!isRdp && target.IndexOf('@', 0, at) >= 0)))
                 {
                     target = target[at..];
                 }
 
-                tabs.Add(LastTab.OfTarget(target, string.Equals(entry.Protocol, "rdp", StringComparison.OrdinalIgnoreCase)) with
+                RdpSettings? switches;
+                try
+                {
+                    switches = entry.Rdp?.Deserialize<SavedSessionStore.RdpJson>(SavedSessionStore.JsonOptions) is { } rdp ? SavedSessionStore.RdpOf(rdp) : null;
+                }
+                catch (JsonException)
+                {
+                    // Never the defaults, which share the clipboard; and never the whole file.
+                    tabs.Add(LastTab.Missing);
+                    continue;
+                }
+
+                tabs.Add(LastTab.OfTarget(target, isRdp) with
                 {
                     Duplicate = entry.Duplicate == true,
                     Auth = entry.Auth?.Trim() ?? string.Empty,
                     KeyPath = entry.KeyPath?.Trim() ?? string.Empty,
                     Jump = entry.Jump?.Trim() ?? string.Empty,
                     Proxy = entry.Proxy?.Trim() ?? string.Empty,
-                    Rdp = entry.Rdp?.Deserialize<SavedSessionStore.RdpJson>(SavedSessionStore.JsonOptions) is { } rdp ? SavedSessionStore.RdpOf(rdp) : null,
+                    Rdp = switches,
                 });
             }
             else
