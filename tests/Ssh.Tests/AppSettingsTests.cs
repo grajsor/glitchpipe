@@ -221,7 +221,7 @@ public sealed class AppSettingsTests
             Assert.IsFalse(AppSettings.TryValidate(new AppSettings { LocalProgram = "pwsh\u0001" }, out string localError), "a control character in the local program is refused");
             Assert.AreEqual("local program must be 0–1024 characters and contain no control characters", localError, "the local program rule");
 
-            File.WriteAllText(path, """{ "keys": { "closeTab": "Ctrl+Shift+T" }, "terminalFont": "Consolas" }""");
+            File.WriteAllText(path, """{ "keys": { "closeTab": "Ctrl+Shift+Q", "duplicateTab": "Ctrl+Shift+Q", "find": "Ctrl+Shift+G" }, "terminalFont": "Consolas" }""");
             AppSettings clash = AppSettings.Load();
             Assert.AreEqual("Consolas", clash.TerminalFont, "a key clash keeps the rest of the file");
             Assert.IsFalse(clash.KeyMap.IsChanged(KeyCommand.CloseTab), "and the keys' defaults");
@@ -229,6 +229,18 @@ public sealed class AppSettingsTests
                 $"{name}: keys not read · its default is in use · the file is kept as {badName}",
                 AppSettings.LoadNotice,
                 "the start names the clashing keys");
+            Assert.IsTrue(clash.KeyMap.IsChanged(KeyCommand.Find), "the other changed keys stay");
+            File.WriteAllText(path, """{ "keys": { "files": "Alt+F1", "find": "Ctrl+Shift+G" } }""");
+            AppSettings update = AppSettings.Load();
+            Assert.AreEqual("Alt+F1", update.KeyMap.Text(KeyCommand.Files), "a new default does not take the user's key");
+            Assert.IsTrue(update.KeyMap[KeyCommand.FileLeftSide].IsNone, "the new command has no key");
+            Assert.IsTrue(update.KeyMap.IsChanged(KeyCommand.Find), "nor any other of theirs");
+            Assert.IsNull(AppSettings.LoadNotice, "nothing of the file was left out");
+            File.WriteAllText(path, """{ "keys": { "closeTab": "Ctrl+Shift+T", "newTab": "Ctrl+Shift+T" } }""");
+            AppSettings stated = AppSettings.Load();
+            Assert.AreEqual("Ctrl+Shift+T", stated.KeyMap.Text(KeyCommand.CloseTab), "a stated default gives way to the changed key");
+            Assert.IsTrue(stated.KeyMap[KeyCommand.NewTab].IsNone, "and its command has no key");
+            Assert.IsNull(AppSettings.LoadNotice, "not a key dropped: no notice");
             File.WriteAllText(path, """{ "keys": 7, "terminalFont": "Consolas" }""");
             Assert.AreEqual(new AppSettings { TerminalFont = "Consolas" }, AppSettings.Load(), "wrong-typed keys read as none");
             Assert.IsNull(AppSettings.LoadNotice, "the keys' converter reads any value: nothing to say");

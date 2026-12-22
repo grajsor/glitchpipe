@@ -92,8 +92,6 @@ public partial class MainWindow : Window, ITabDragSink
         bool HadKeyboard,
         TabGroup<IAppTab>? Group,
         int GroupIndex,
-        int Slot,
-        bool KeyboardGroup,
         int Index);
 
     /// <summary>What this window subscribed to each tab, so a move can hand it to the new window.</summary>
@@ -3019,8 +3017,6 @@ public partial class MainWindow : Window, ITabDragSink
         bool hadKeyboard = ReferenceEquals(view, _active);
         TabGroup<IAppTab>? group = TryGroupOf(view);
         int groupIndex = group is null ? 0 : GroupNumber(group) - 1;
-        int slot = group?.IndexOf(view) ?? -1;
-        bool keyboardGroup = _active is not null && group is not null && ReferenceEquals(TryGroupOf(_active), group);
         int index = Tabs.IndexOf(view);
         DropHooks(view);
         Tabs.Remove(view);
@@ -3051,7 +3047,7 @@ public partial class MainWindow : Window, ITabDragSink
         TabHostsGrid.Children.Remove(view.Element);
         Layout.Remove(view);
         TabGroupsPanel.SetBounds(view.Element, null);
-        return new TabPlace(hadKeyboard, group, groupIndex, slot, keyboardGroup, index);
+        return new TabPlace(hadKeyboard, group, groupIndex, index);
     }
 
     /// <summary>The session's own place, in session-windows.json, for the tab this window was opened for (PLAN.md 7.2).</summary>
@@ -3064,7 +3060,7 @@ public partial class MainWindow : Window, ITabDragSink
     }
 
     /// <summary>Strip layout, record, input marks, the empty state and the keyboard after a tab left.</summary>
-    private void AfterTabLeft(TabPlace place, bool closesEmptyWindow = false, bool moved = false)
+    private void AfterTabLeft(TabPlace place, bool closesEmptyWindow = false)
     {
         RequestStripLayout();
         RecordTabs();
@@ -3095,15 +3091,8 @@ public partial class MainWindow : Window, ITabDragSink
             return;
         }
 
-        // A tab of the keyboard's own group: its neighbour is selected, as
-        // closing a background tab always did. A tab of another group, or one
-        // moved to another window, leaves the keyboard where it is (PLAN.md 7, 7.2).
-        if (!moved && place.KeyboardGroup && place.Group is { Tabs.Count: > 0 } same && place.Slot >= 0)
-        {
-            SelectTab(same.Tabs[Math.Min(place.Slot, same.Tabs.Count - 1)]);
-            return;
-        }
-
+        // A tab that did not have the keyboard, in this group or another,
+        // closes without moving it (PLAN.md 7).
         SelectTab(_active is { } active && Tabs.Contains(active) ? active : Tabs[Math.Min(place.Index, Tabs.Count - 1)]);
     }
 

@@ -233,7 +233,10 @@ public sealed class KeyMap
 
     /// <summary>
     /// settings.json's <c>keys</c> read: an unknown name or an unreadable key is
-    /// dropped; keys that still break a rule together drop every change.
+    /// dropped; a default that meets a changed key gives way and has no key,
+    /// while a changed key that breaks a rule by itself or meets another changed
+    /// key goes back to its default (of two, the one higher on the page), and
+    /// the other changed keys stay.
     /// </summary>
     public static KeyMap Read(IReadOnlyDictionary<string, string>? keys)
     {
@@ -247,7 +250,42 @@ public sealed class KeyMap
             }
         }
 
-        return Problem(changed) is null ? new KeyMap(changed) : Defaults;
+        return new KeyMap(Settled(changed, out _));
+    }
+
+    /// <summary>
+    /// The changed keys with every rule break repaired: a default that meets a
+    /// changed key gives way and has no key, while a changed key that breaks a
+    /// rule by itself or meets another changed key goes back to its default (of
+    /// two, the one higher on the page), and the other changed keys stay.
+    /// <paramref name="dropped"/> says whether any changed key went back. Each
+    /// pass takes a key away; a removed key is never put back, and a command
+    /// without a key breaks no rule.
+    /// </summary>
+    public static IReadOnlyDictionary<KeyCommand, KeyChord> Settled(
+        IReadOnlyDictionary<KeyCommand, KeyChord> changed, out bool dropped)
+    {
+        ArgumentNullException.ThrowIfNull(changed);
+        // An entry equal to its own default is no change: the KeyMap constructor
+        // drops it, and it must not count as a changed key in a clash.
+        var keys = changed
+            .Where(entry => entry.Value != KeyCommands.Of(entry.Key).Default)
+            .ToDictionary(entry => entry.Key, entry => entry.Value);
+        dropped = false;
+        while (FirstBroken(keys) is { } broken)
+        {
+            if (broken.Other is { } other && !keys.ContainsKey(other))
+            {
+                keys[other] = KeyChord.None; // a default gives way to a changed key
+            }
+            else
+            {
+                _ = keys.Remove(broken.Command); // a changed key that breaks a rule: its default
+                dropped = true;
+            }
+        }
+
+        return keys;
     }
 
     /// <summary>
@@ -259,7 +297,16 @@ public sealed class KeyMap
         FirstProblem(changed)?.Message;
 
     /// <summary><see cref="Problem"/> with the command it is about, for the page to mark its row.</summary>
-    public static (KeyCommand Command, string Message)? FirstProblem(IReadOnlyDictionary<KeyCommand, KeyChord> changed)
+    public static (KeyCommand Command, string Message)? FirstProblem(IReadOnlyDictionary<KeyCommand, KeyChord> changed) =>
+        FirstBroken(changed) is { } broken ? (broken.Command, broken.Message) : null;
+
+    /// <summary>
+    /// The first rule the changed keys break: the command, its message, and the
+    /// command it met when a clash broke the rule; null when every key is fine.
+    /// Never-keys and typing have no other command.
+    /// </summary>
+    private static (KeyCommand Command, string Message, KeyCommand? Other)? FirstBroken(
+        IReadOnlyDictionary<KeyCommand, KeyChord> changed)
     {
         ArgumentNullException.ThrowIfNull(changed);
         var map = new KeyMap(changed);
@@ -279,12 +326,12 @@ public sealed class KeyMap
 
             if (Never(info, chord) is { } never)
             {
-                return (info.Command, $"{info.Label}: {never} is never a command's key");
+                return (info.Command, $"{info.Label}: {never} is never a command's key", null);
             }
 
             if (TakesTyping(info, chord))
             {
-                return (info.Command, $"{info.Label}: needs Ctrl or Alt, or it would take typing");
+                return (info.Command, $"{info.Label}: needs Ctrl or Alt, or it would take typing", null);
             }
 
             foreach (KeyCommandInfo other in KeyCommands.All)
@@ -299,7 +346,7 @@ public sealed class KeyMap
                 string where = other.Place != info.Place && other.Place != KeyPlace.Everywhere
                     ? $" in {KeyCommands.PlaceName(other.Place)}"
                     : string.Empty;
-                return (info.Command, $"{info.Label}: {key} is already {other.Label}{where}");
+                return (info.Command, $"{info.Label}: {key} is already {other.Label}{where}", other.Command);
             }
         }
 

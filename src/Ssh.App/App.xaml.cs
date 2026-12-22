@@ -86,6 +86,7 @@ public partial class App : Application, IDisposable
         DispatcherUnhandledException += (_, args) =>
         {
             FlushTabsBeforeCrash();
+            ListUnsentEditsBeforeCrash();
             try
             {
                 _ = CrashReport.Write(args.Exception);
@@ -101,6 +102,7 @@ public partial class App : Application, IDisposable
         AppDomain.CurrentDomain.UnhandledException += (_, args) =>
         {
             FlushTabsBeforeCrash();
+            ListUnsentEditsBeforeCrash();
             if (args.ExceptionObject is Exception exception)
             {
                 try
@@ -382,6 +384,30 @@ public partial class App : Application, IDisposable
         }
         catch (IOException)
         {
+        }
+    }
+
+    /// <summary>
+    /// Lists every open file tab's unsent edits for the next start (PLAN.md
+    /// 7.1), as logoff does. The AppDomain handler may run on another thread
+    /// while a window changes its tabs: only <c>TabInfos</c>, <c>TabInfo.View</c>
+    /// and <c>FileView.UnsentEdits</c> are read, and a lost race adds nothing.
+    /// </summary>
+    private static void ListUnsentEditsBeforeCrash()
+    {
+        try
+        {
+            UnsentEdit[] edits =
+            [
+                .. AppWindows.All
+                    .SelectMany(window => window.TabInfos.Select(info => info.View).OfType<FileView>())
+                    .SelectMany(view => view.UnsentEdits),
+            ];
+            UnsentEditStore.Add(edits);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
+        {
+            // A crash handler must never throw: the report is still written.
         }
     }
 

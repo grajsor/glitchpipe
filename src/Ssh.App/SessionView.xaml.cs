@@ -1972,7 +1972,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return;
         }
 
-        if (_login.IsAsking && _terminal is not null)
+        if (_terminal is not null && (_login.IsAsking || (!IsFormShown && !IsRdp)))
         {
             FocusTerminal();
             return;
@@ -2168,6 +2168,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         if (!IsConnected && HasConnected && (_terminal is not null || IsRdp))
         {
             ShowStatusLinks(true);
+            if (!IsRdp)
+            {
+                RefreshFocus(); // the terminal says press r: r works after Cancel too (PLAN.md 3.7)
+            }
         }
 
         FormCancelled?.Invoke();
@@ -3100,6 +3104,72 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
     }
 
+    /// <summary>
+    /// A saved session was renamed from <paramref name="from"/> to
+    /// <paramref name="to"/>: this tab's jump host, and, when it is linked to the
+    /// session, its name, form, title and record follow (PLAN.md 3.1). The tab's
+    /// other fields stay: they are its connection.
+    /// </summary>
+    internal void SessionRenamed(string from, SavedSession to)
+    {
+        ArgumentNullException.ThrowIfNull(from);
+        ArgumentNullException.ThrowIfNull(to);
+        if (from.Length == 0 || to.Name.Length == 0)
+        {
+            return;
+        }
+
+        // Every tab, linked or not: a jump host by the old name is the new name now.
+        if (string.Equals(FormJump(), from, StringComparison.OrdinalIgnoreCase))
+        {
+            ShowJumpChoices(FormName.Text.Trim(), to.Name);
+        }
+
+        if (_rdpSession is { } rdp && string.Equals(rdp.Jump, from, StringComparison.OrdinalIgnoreCase))
+        {
+            _rdpSession = rdp with { Jump = to.Name };
+        }
+
+        if (_formSnapshot is { } snapshot && string.Equals(snapshot.Form.Jump, from, StringComparison.OrdinalIgnoreCase))
+        {
+            _formSnapshot = snapshot with { Form = snapshot.Form with { Jump = to.Name } };
+        }
+
+        if (_linkedSession is not { Name.Length: > 0 } linked ||
+            !string.Equals(linked.Name, from, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        SetLinkedSession(to);
+        if (string.Equals(FormName.Text.Trim(), from, StringComparison.OrdinalIgnoreCase))
+        {
+            FormName.Text = to.Name;
+        }
+
+        if (_formSnapshot is { } before)
+        {
+            SavedSession form = string.Equals(before.Form.Name, from, StringComparison.OrdinalIgnoreCase)
+                ? before.Form with { Name = to.Name }
+                : before.Form;
+            SavedSession? linkedBefore = before.Linked is { Name.Length: > 0 } old &&
+                string.Equals(old.Name, from, StringComparison.OrdinalIgnoreCase)
+                ? to
+                : before.Linked;
+            _formSnapshot = (form, linkedBefore);
+        }
+
+        FormTitle.Text = to.CardName;
+        _dialog?.SetTitle(FormTitle.Text);
+        if (string.Equals(_titleName, from, StringComparison.OrdinalIgnoreCase))
+        {
+            _titleName = to.Name;
+        }
+
+        RefreshTitle();
+        RecordChanged?.Invoke();
+    }
+
     private string FormFont() => FontCombo.SelectedItem is string family && family != DefaultFontItem ? family : string.Empty;
 
     /// <summary>Empty is 0 (the default size); anything not a number is -1, which validation refuses.</summary>
@@ -3303,9 +3373,44 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return false;
         }
 
+        string? layoutsError = null;
         if (originalName is { } previousName && !string.Equals(previousName, session.Name, StringComparison.OrdinalIgnoreCase))
         {
             SessionWindows.Renamed(previousName, session.Name);
+
+            // The open tabs follow the new name: their jump hosts, forms, pills
+            // and records; a Duplicate has the link too, so it follows.
+            foreach (MainWindow window in AppWindows.All)
+            {
+                HashSet<SessionView> views = [];
+                foreach (IAppTab tab in window.Tabs.ToArray())
+                {
+                    if (tab is SessionView view)
+                    {
+                        views.Add(view);
+                    }
+                    else if (tab is FileView file)
+                    {
+                        // A file tab can outlive its terminal tab: the terminal is
+                        // then no longer in Tabs, so follow it through the file tab.
+                        views.Add(file.Terminal);
+                    }
+                }
+
+                foreach (SessionView view in views)
+                {
+                    view.SessionRenamed(previousName, session);
+                }
+            }
+
+            try
+            {
+                new SavedLayouts().SessionRenamed(previousName, session.Name);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                layoutsError = ex.Message;
+            }
         }
 
         string message = $"saved {session.Name}";
@@ -3325,6 +3430,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             _fontSize = FormFontSize();
             ApplyTerminalFont();
             message += " · the font changes now, the rest at the next connect";
+        }
+
+        if (layoutsError is not null)
+        {
+            // The session is saved all the same; only its layouts keep the old name.
+            message += message.Contains(", but ", StringComparison.Ordinal)
+                ? $" · the layouts keep the old name · {layoutsError}"
+                : $", but the layouts keep the old name · {layoutsError}";
         }
 
         SetLinkedSession(session);
@@ -5001,7 +5114,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             }
 
             _rdpLoginSave = save;
-            _ = ConnectRdpAsync(session with { User = user }, password);
+            // A login that waited through a rename still held the old jump host.
+            _ = ConnectRdpAsync(session with { User = user, Jump = _rdpSession?.Jump ?? session.Jump }, password);
         };
         dialog.ShowOver();
     }
@@ -8362,10 +8476,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
             if (text == "\u001b")
             {
-                StopReconnect();
-                SetBadge("closed", DimBrush);
-                ShowStatusLinks(true);
-                AfterFailure();
+                if (_retryTimer is null)
+                {
+                    return;
+                }
+
+                ShowNotice("[reconnect stopped · press r to retry]\r\n");
+                ShowEnded("reconnect stopped · press r to reconnect", "closed", DimBrush);
             }
             else if (text is "r" or "R")
             {

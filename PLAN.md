@@ -315,11 +315,15 @@ state: `no connections`, **New Connection** and **Saved Sessions**.
   `authentication failed: the server refused the saved password` and waits for
   a typed one.
 - **Save** writes the form as that session (renaming it if the name changed)
-  or, after New Connection, as a new one. `save password` ticked with a typed
-  password saves it; unticked forgets it (for every session with that target,
-  as `Forget saved password` does); ticked and empty keeps it. A changed
-  target moves a saved password, and switching away from password auth forgets
-  it (unless another session uses that target). The password row's state says
+  or, after New Connection, as a new one. A rename is followed everywhere the
+  session is used: the sessions and open tabs that have it as their jump host
+  (3.9), its own window's place (7.2), the saved layouts (4.5), and its own open
+  tabs, whose pills, forms and records take the new name. `save password`
+  ticked with a typed password saves it; unticked forgets it (for every session
+  with that target, as `Forget saved password` does); ticked and empty keeps
+  it. A changed target moves a saved password, and switching away from
+  password auth forgets it (unless another session uses that target). The
+  password row's state says
   `saved · leave empty to use it` with `Forget saved password`, which deletes
   the stored password at once (not on Save); `never offered` with `ask again`
   clears a save-offer Never mark. Both show when the password is saved and the
@@ -637,7 +641,11 @@ refusal should decide (7.1).
   failures: `[could not reconnect for 10 minutes: reason · press r to retry]`,
   and the tab waits with `Reconnect` and `Edit Session…`. `r` or Reconnect
   tries at once and starts the schedule and the give-up time again; Escape
-  gives up to the same ended tab.
+  gives up to the same ended tab: `[reconnect stopped · press r to retry]`, the
+  status line `disconnected · reconnect stopped · press r to reconnect`, and `r`
+  still works. A terminal that says `press r` has the keyboard whenever its tab
+  is selected, so `r` works after a tab switch, a closed drawer, a dismissed
+  question or a cancelled `Edit Session…` too.
 - **Off:** a loss writes `[connection lost: reason · press r to reconnect]`,
   the status line `disconnected · reason · press r to reconnect`, the pill
   says `closed`, and nothing retries until `r` or Reconnect.
@@ -1954,10 +1962,10 @@ A **layout** is a named copy of what `tabs.json` records at that moment (3.6):
 every terminal tab (saved sessions, Duplicates marked, typed targets), the
 groups and their sizes, and the keyboard tab. File tabs are left out, so a
 layout opens through the restart's own restore, with its rules: a session
-deleted since leaves its place empty, a Duplicate shares its original's
-connection once that is connected, a lone Duplicate still opens no tab (the
-across-windows restore rule does not apply to a layout), and a typed target
-comes back as a filled-in form.
+deleted since leaves its place empty (a renamed one keeps it), a Duplicate
+shares its original's connection once that is connected, a lone Duplicate still
+opens no tab (the across-windows restore rule does not apply to a layout), and
+a typed target comes back as a filled-in form.
 
 **Saving.** The tab menu's `Save Layout…` (`TabMenuSaveLayout`) sits after
 `Arrange Tabs…` and is greyed while no open tab could be recorded (only file
@@ -2142,7 +2150,7 @@ writes no sessions. The settings are written to `%APPDATA%\ssh\settings.json`:
 | `logTimestamps` | false | whether each log line starts with the time its first character arrived |
 | `logKeepDays` | 0 | logs older than this many days are moved to the Recycle Bin when the app starts and when a log starts; 0 keeps them all; only `.log` files whose first line (within its first 8 KiB) is the app's own log header, and only in a folder on a local fixed disk: elsewhere (a network share, a removable disk) there is no Recycle Bin, so nothing is removed |
 | `reopenTabs` | false | reopen the tabs recorded in `tabs.json` after the startup sessions (3.6); the file is kept either way |
-| `keys` | (empty) | the Keyboard page's changed keys only, setting name → key, e.g. `{ "closeTab": "Ctrl+Shift+Q" }`, so a default changed later still reaches everyone who did not change it; a key is written `Ctrl+Alt+Shift+Key` in that order (a digit as `1`, `Plus` and `Minus` for the main row's, `Enter`, `PageUp`/`PageDown`, `Backspace`, else WPF's key name; go to tab's is modifiers only, `Alt`; `none` is no key); an unknown name or an unreadable key is dropped, keys that still break a rule together are all dropped, and the rest of the file loads; a refused key on save says `keys: <the page's message>` |
+| `keys` | (empty) | the Keyboard page's changed keys only, setting name → key, e.g. `{ "closeTab": "Ctrl+Shift+Q" }`, so a default changed later still reaches everyone who did not change it; a key is written `Ctrl+Alt+Shift+Key` in that order (a digit as `1`, `Plus` and `Minus` for the main row's, `Enter`, `PageUp`/`PageDown`, `Backspace`, else WPF's key name; go to tab's is modifiers only, `Alt`; `none` is no key); an unknown name or an unreadable key is dropped, a default that meets a changed key gives way: its command has no key until it is given one, so a new version's default never takes a key you chose; a changed key that breaks a rule by itself, or meets another changed key, goes back to its default (of two, the one higher on the page); the other changed keys stay, and the rest of the file loads; a refused key on save says `keys: <the page's message>` |
 | `keepAliveSeconds` | 30 | 0–3600, 0 off |
 | `compression` | false | |
 | `reconnectAutomatically` | true | retry a lost SSH connection on its own (3.7); off leaves it waiting for `r` or `Reconnect` |
@@ -2468,8 +2476,8 @@ the defaults; a bad one, as above.
     takes the group with it and its neighbour takes the space; a split left
     with one child is replaced by it. If the closed tab had the keyboard, the
     keyboard goes to its group's next front tab, else to the front tab of the
-    group that took its place; a tab closed in another group leaves the
-    keyboard where it is.
+    group that took its place; a tab that did not have the keyboard, in this
+    group or another, closes without moving it to another tab.
   - **Shown is watched:** a shown tab gets no new-output or bell mark, and
     becoming shown clears them (`IsShown` replaces `IsActive` in
     `ResetActivity`, the output and bell paths and `ShowsBellMark`). A shown
@@ -3088,7 +3096,8 @@ ask: the unsent edits stay, and their list (host, server path, local copy) is
 written to `unsent-edits.json` beside the copies, after any the run already
 listed; the next start says `1 edit was not saved to the server` (or `<N> edits
 were not saved to the server`) with `Open Folder`, and deletes the list once
-shown. Edit copies older than a week are deleted at start,
+shown. A crash lists them the same way before the app ends. Edit copies older
+than a week are deleted at start,
 and closing the tab deletes each copy that still matches the server's file. An
 edit goes on after the tab reconnects: its next save goes to the new
 connection. The edit's line gives way when a pane's selection changes, and when
@@ -3519,7 +3528,8 @@ the copies no one has started for a day.
 An unhandled UI or AppDomain exception writes
 `%LOCALAPPDATA%\ssh\crash-<UTC stamp>.txt`: app version, OS, UTC time, exception
 type, message and stack (inner exceptions included), **nothing else** — no
-session options, environment, command line or window text. The app
+session options, environment, command line or window text.
+The unsent file edits are listed for the next start (7.1). The app
 then exits with code 3, with no dialog because the UI may be broken. An
 unobserved task writes `%LOCALAPPDATA%\ssh\fault-<UTC stamp>.txt` in the same
 folder and does not end the app; the next start's notice reads crash reports

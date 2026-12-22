@@ -250,6 +250,13 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         {
             PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(e.PropertyName));
         }
+        else if (e.PropertyName == nameof(TabTitle))
+        {
+            // The file tab's pill carries the terminal's title (PLAN.md 7.1):
+            // a rename of its session changes it, automation name and all.
+            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(TabTitle)));
+            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(TabAutomationName)));
+        }
     }
 
     /// <summary>Lets go of the tab it belongs to; its colour changes no longer matter.</summary>

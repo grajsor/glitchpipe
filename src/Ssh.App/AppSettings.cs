@@ -614,13 +614,40 @@ public sealed record AppSettings
         read = Fix(read.Commands is null || !SavedCommands.TryParse(read.Commands, out _, out _), "commands", s => s with { Commands = defaults.Commands });
         read = Fix(read.LogKeepDays is < 0 or > MaxLogKeepDays, "logKeepDays", s => s with { LogKeepDays = defaults.LogKeepDays });
         // An unknown command or an unreadable key drops that one entry, not every
-        // changed key (review F083); a clash among the rest still resets them.
-        if (read.Keys is { } keys && ReadableKeys(keys) is { } readable && readable.Count != keys.Count)
+        // changed key (review F083); the rest is settled rule by rule.
+        if (read.Keys is { } keys)
         {
-            read = Fix(true, "keys", s => s with { Keys = readable });
+            KeyList readable = ReadableKeys(keys);
+            if (readable.Count != keys.Count)
+            {
+                read = Fix(true, "keys", s => s with { Keys = readable });
+            }
+
+            if (KeyProblem(read.Keys) is not null)
+            {
+                var changed = new Dictionary<KeyCommand, KeyChord>();
+                foreach ((string name, string text) in read.Keys)
+                {
+                    if (KeyCommands.All.FirstOrDefault(info => string.Equals(info.Name, name, StringComparison.OrdinalIgnoreCase)) is { } info &&
+                        KeyChord.TryParse(text, out KeyChord chord))
+                    {
+                        changed[info.Command] = chord;
+                    }
+                }
+
+                IReadOnlyDictionary<KeyCommand, KeyChord> settled = KeyMap.Settled(changed, out bool dropped);
+                read = read with { Keys = new KeyList(new KeyMap(settled).Write()) };
+                if (dropped && !notRead.Contains("keys"))
+                {
+                    notRead.Add("keys");
+                }
+            }
+        }
+        else
+        {
+            read = Fix(true, "keys", s => s with { Keys = new KeyList() });
         }
 
-        read = Fix(read.Keys is null || KeyProblem(read.Keys) is not null, "keys", s => s with { Keys = new KeyList() });
         read = Fix(read.WakeProgram is null, "wakeProgram", s => s with { WakeProgram = defaults.WakeProgram });
         read = Fix(BadLocalProgram(read.LocalProgram), "localProgram", s => s with { LocalProgram = defaults.LocalProgram });
         read = Fix(read.LocalFont is null || (read.LocalFont.Length > 0 && !IsFontName(read.LocalFont)), "localFont", s => s with { LocalFont = defaults.LocalFont });
