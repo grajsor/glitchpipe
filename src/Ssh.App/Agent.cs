@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.IO;
 using System.IO.Pipes;
+using System.Security.Principal;
 using System.Text;
 using Renci.SshNet;
 using Renci.SshNet.Security;
@@ -39,6 +40,11 @@ public static class SshAgent
     {
     }
 
+    /// <summary>The pipe's owner is not trusted; an IOException for the forwarding Bind, as above.</summary>
+    internal sealed class UntrustedPipeException(string message) : IOException(message)
+    {
+    }
+
     private static string PipeName()
     {
         string name = PipePath[PipePrefix.Length..];
@@ -72,6 +78,11 @@ public static class SshAgent
         try
         {
             answer = ExchangeAsync([RequestIdentities], timeout ?? TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+        }
+        catch (UntrustedPipeException ex)
+        {
+            // There is a pipe, but not one to use: say whose it is.
+            throw new SshConnectException(ex.Message, ex);
         }
         catch (Exception ex) when (ex is IOException or TimeoutException or UnauthorizedAccessException)
         {
@@ -239,15 +250,32 @@ public static class SshAgent
     /// A connection to the agent for a forwarded agent channel: the server talks
     /// to the agent itself through it.
     /// </summary>
-    public static Stream OpenPipe()
+    public static Stream OpenPipe() => ConnectTrusted();
+
+    /// <summary>
+    /// The one way to the agent's pipe: connected, and its owner checked on the
+    /// handle that is then used, before a byte is sent. Any account can make a
+    /// pipe of this name while no agent runs, and would be given requests and
+    /// even private keys (AgentKeyring.Add).
+    /// </summary>
+    private static NamedPipeClientStream ConnectTrusted()
     {
         // Overlapped: one thread reads the agent's answers while another writes
         // the server's requests. On a synchronous handle Windows serialises the
         // two, and the write waits behind the read forever.
-        var pipe = new NamedPipeClientStream(".", PipeName(), PipeDirection.InOut, PipeOptions.Asynchronous);
+        // Identification: the agent sees who asks but cannot act as the user.
+        // The Windows agent and Pageant need no more: OpenSSH's own ssh-add
+        // connects the same way, and neither impersonates the pipe's client.
+        var pipe = new NamedPipeClientStream(".", PipeName(), PipeDirection.InOut, PipeOptions.Asynchronous, TokenImpersonationLevel.Identification);
         try
         {
             pipe.Connect(TimeoutMilliseconds);
+            SecurityIdentifier? owner = OwnerOf(pipe);
+            if (!IsTrustedOwner(owner))
+            {
+                throw new UntrustedPipeException($"the SSH agent's pipe belongs to {AccountName(owner)} · it is not used");
+            }
+
             return pipe;
         }
         catch
@@ -257,11 +285,66 @@ public static class SshAgent
         }
     }
 
+    /// <summary>The owner of the pipe behind the open handle; null when it cannot be read.</summary>
+    private static SecurityIdentifier? OwnerOf(NamedPipeClientStream pipe)
+    {
+        try
+        {
+            return pipe.GetAccessControl().GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier;
+        }
+        catch (Exception ex) when (ex is SystemException and not OutOfMemoryException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Whether a pipe of <paramref name="owner"/> may be the agent's: this user's,
+    /// the owner of what this process makes (an elevated one's objects belong to
+    /// the administrators), SYSTEM's or the administrators'. Unknown is not trusted.
+    /// </summary>
+    internal static bool IsTrustedOwner(SecurityIdentifier? owner)
+    {
+        if (owner is null)
+        {
+            return false;
+        }
+
+        using WindowsIdentity me = WindowsIdentity.GetCurrent();
+        return owner == me.User || owner == me.Owner ||
+            owner.IsWellKnown(WellKnownSidType.LocalSystemSid) ||
+            owner.IsWellKnown(WellKnownSidType.BuiltinAdministratorsSid);
+    }
+
+    /// <summary>
+    /// The account's name for the message, else its SID: a name nobody knows, or
+    /// one only an unreachable domain could tell, is not waited for.
+    /// </summary>
+    private static string AccountName(SecurityIdentifier? owner)
+    {
+        if (owner is null)
+        {
+            return "an unknown account";
+        }
+
+        Task<string> name = Task.Run(() =>
+        {
+            try
+            {
+                return owner.Translate(typeof(NTAccount)).Value;
+            }
+            catch (Exception ex) when (ex is SystemException and not OutOfMemoryException)
+            {
+                return owner.Value;
+            }
+        });
+        return name.Wait(TimeSpan.FromSeconds(1)) ? name.Result : owner.Value;
+    }
+
     /// <summary>One request, one answer, on a fresh connection.</summary>
     internal static async Task<byte[]> ExchangeAsync(byte[] message, TimeSpan timeout)
     {
-        using var pipe = new NamedPipeClientStream(".", PipeName(), PipeDirection.InOut, PipeOptions.Asynchronous);
-        pipe.Connect(TimeoutMilliseconds);
+        using NamedPipeClientStream pipe = ConnectTrusted();
         byte[] length = new byte[4];
         BinaryPrimitives.WriteUInt32BigEndian(length, (uint)message.Length);
         await WriteOrTimeoutAsync(pipe, length, timeout).ConfigureAwait(false);

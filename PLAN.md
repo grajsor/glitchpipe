@@ -147,7 +147,10 @@ The form's authentication `method` is one of:
   `the SSH agent did not answer within N s`. A signature of another kind than
   asked (`ssh-rsa` for `rsa-sha2-512`) is refused, a malformed
   answer is a message, and `SSH_AUTH_SOCK` must be `\\.\pipe\` and a plain
-  name.
+  name. The pipe must belong to this Windows user, to Windows (SYSTEM) or to
+  the administrators, as PuTTY asks of its agent's: else nothing is sent, and
+  the message is `the SSH agent's pipe belongs to <account> · it is not used`.
+  The agent can see who asks, but never act as the user.
 - **password:** the password is asked when the server asks for it, on the
   same connection and after the host-key check. A tab opened outside the
   connection dialog asks in its own terminal: `Please enter login information
