@@ -134,6 +134,20 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
         };
     }
 
+    /// <summary>Whether the resolved path is a folder that is there, including <c>/</c> (PLAN.md 7.1).</summary>
+    public async Task<bool> IsFolderAsync(string path)
+    {
+        try
+        {
+            SftpFileAttributes attributes = await _browsing.GetAttributesAsync(path, CancellationToken.None).ConfigureAwait(false);
+            return attributes.IsDirectory;
+        }
+        catch (SftpPathNotFoundException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>
     /// A selected link: its target's kind, size and time. A link to a folder, or
     /// to anything that is not a regular file, is skipped instead of followed.

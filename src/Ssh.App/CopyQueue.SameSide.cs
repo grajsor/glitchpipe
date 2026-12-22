@@ -29,18 +29,44 @@ public sealed partial class CopyQueue
         return resolved;
     }
 
+    /// <summary>
+    /// A new name whose part file has the item's own name: every route deletes
+    /// what has that name before it copies, so the original would go. Asked
+    /// whatever the two folders are, since one folder can have two names that do
+    /// not resolve to the same path (a bind mount, a share of this PC).
+    /// </summary>
+    private static bool IsOwnPartName(CopyItem item, Batch batch)
+    {
+        if (item.ToName is not { } newName ||
+            item.Entry.Kind == FileKind.Folder ||
+            !string.Equals(newName + ".shh-part", item.Entry.Name, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        batch.Skipped.Add(new CopyProblem(item.Entry.Name, "the copy itself uses that name"));
+        return true;
+    }
+
     private static bool GuardOnThisPc(CopyItem item, Batch batch)
     {
+        if (IsOwnPartName(item, batch))
+        {
+            return false;
+        }
+
         string from = ResolveLocalFolder(batch, item.FromFolder);
         string to = ResolveLocalFolder(batch, item.ToFolder);
-        if (string.Equals(from, to, StringComparison.OrdinalIgnoreCase))
+        string newName = item.ToName ?? item.Entry.Name;
+        if (string.Equals(from, to, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(newName, item.Entry.Name, StringComparison.OrdinalIgnoreCase))
         {
             batch.Skipped.Add(new CopyProblem(item.Entry.Name, "the same folder"));
             return false;
         }
 
         string source = Path.TrimEndingDirectorySeparator(Path.Combine(from, item.Entry.Name));
-        string target = Path.TrimEndingDirectorySeparator(Path.Combine(to, item.ToName ?? item.Entry.Name));
+        string target = Path.TrimEndingDirectorySeparator(Path.Combine(to, newName));
         if (string.Equals(target, source, StringComparison.OrdinalIgnoreCase) ||
             target.StartsWith(source + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
         {
@@ -318,6 +344,22 @@ public sealed partial class CopyQueue
                 return;
             }
 
+            if (!batch.Filter.IsEmpty)
+            {
+                Directory.CreateDirectory(destination);
+                IReadOnlyList<FileEntry> children = await here.ListAsync(sourcePath).ConfigureAwait(false);
+                if (!await CopyAllAsync(
+                    ChildItems(children, batch, child => new CopyItem(CopyDirection.OnThisPc, sourcePath, child, destination, null, item.Overwrite, FileWork.Move, item.Ask)),
+                    batch,
+                    askToken).ConfigureAwait(false) || _stopped)
+                {
+                    return;
+                }
+
+                RemoveLocalFolder(sourcePath, entry, batch);
+                return;
+            }
+
             if (LocalCopy.TryMove(sourcePath, destination, replace: false))
             {
                 batch.Written.Add(destination);
@@ -537,20 +579,34 @@ public sealed partial class CopyQueue
         return resolved;
     }
 
+    /// <summary>A server on Windows (<c>/C:/…</c>) ignores case in paths and may answer with the case that was typed.</summary>
+    private static StringComparison ServerPathCase(string path) =>
+        path.Length > 2 && path[0] == '/' && char.IsAsciiLetter(path[1]) && path[2] == ':'
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+
     private async Task<bool> GuardOnServerAsync(CopyItem item, Batch batch)
     {
+        if (IsOwnPartName(item, batch))
+        {
+            return false;
+        }
+
         string from = await ResolveServerFolderAsync(batch, item.FromFolder).ConfigureAwait(false);
         string to = await ResolveServerFolderAsync(batch, item.ToFolder).ConfigureAwait(false);
-        if (string.Equals(from, to, StringComparison.Ordinal))
+        string newName = item.ToName ?? item.Entry.Name;
+        StringComparison paths = ServerPathCase(from);
+        if (string.Equals(from, to, paths) &&
+            string.Equals(newName, item.Entry.Name, StringComparison.OrdinalIgnoreCase))
         {
             batch.Skipped.Add(new CopyProblem(item.Entry.Name, "the same folder"));
             return false;
         }
 
         string source = _server.Join(from, item.Entry.Name);
-        string target = _server.Join(to, item.ToName ?? item.Entry.Name);
-        if (string.Equals(target, source, StringComparison.Ordinal) ||
-            target.StartsWith(source + "/", StringComparison.Ordinal))
+        string target = _server.Join(to, newName);
+        if (string.Equals(target, source, paths) ||
+            target.StartsWith(source + "/", paths))
         {
             batch.Skipped.Add(new CopyProblem(item.Entry.Name, "into itself"));
             return false;
@@ -582,18 +638,30 @@ public sealed partial class CopyQueue
                     return;
                 }
 
-                IReadOnlyList<FileEntry> children = await _server.ListAsync(sourcePath).ConfigureAwait(false);
-                var childItems = new List<CopyItem>(children.Count);
-                foreach (FileEntry child in children)
-                {
-                    childItems.Add(new CopyItem(CopyDirection.OnServer, sourcePath, child, destination, null, item.Overwrite, FileWork.Move, item.Ask));
-                }
-
-                if (!await CopyAllAsync(childItems, batch, askToken).ConfigureAwait(false) || _stopped)
+                if (!await MoveServerFolderChildrenAsync(item, sourcePath, destination, batch, askToken).ConfigureAwait(false) || _stopped)
                 {
                     return;
                 }
 
+                await RemoveRemoteFolderAsync(sourcePath, item.Entry, batch).ConfigureAwait(false);
+                return;
+            }
+
+            if (!batch.Filter.IsEmpty)
+            {
+                if (_stopped)
+                {
+                    return;
+                }
+
+                SftpFileAttributes source = await Channel().GetAttributesAsync(sourcePath, CancellationToken.None).ConfigureAwait(false);
+                await CreateServerFolderAsync(destination, source).ConfigureAwait(false);
+                if (!await MoveServerFolderChildrenAsync(item, sourcePath, destination, batch, askToken).ConfigureAwait(false) || _stopped)
+                {
+                    return;
+                }
+
+                await FinishServerFolderAsync(destination, source, batch).ConfigureAwait(false);
                 await RemoveRemoteFolderAsync(sourcePath, item.Entry, batch).ConfigureAwait(false);
                 return;
             }
@@ -735,6 +803,24 @@ public sealed partial class CopyQueue
         batch.AddMoved();
     }
 
+    private async Task<bool> MoveServerFolderChildrenAsync(CopyItem item, string sourcePath, string destination, Batch batch, CancellationToken askToken)
+    {
+        IReadOnlyList<FileEntry> children = await _server.ListAsync(sourcePath).ConfigureAwait(false);
+        var childItems = new List<CopyItem>(children.Count);
+        foreach (FileEntry child in children)
+        {
+            if (!batch.Filter.Takes(child.Name, child.Kind == FileKind.Folder))
+            {
+                batch.AddLeftOut();
+                continue;
+            }
+
+            childItems.Add(new CopyItem(CopyDirection.OnServer, sourcePath, child, destination, null, item.Overwrite, FileWork.Move, item.Ask));
+        }
+
+        return await CopyAllAsync(childItems, batch, askToken).ConfigureAwait(false);
+    }
+
     /// <summary>One posix rename after a plain rename was refused for permission; false means the first refusal stands.</summary>
     private async Task<bool> RenameAfterPermissionDeniedAsync(string sourcePath, string destination, SftpPermissionDeniedException first)
     {
@@ -820,11 +906,7 @@ public sealed partial class CopyQueue
         bool created = existing is null;
         if (created)
         {
-            await Channel().CreateDirectoryAsync(destination, CancellationToken.None).ConfigureAwait(false);
-
-            // Before its files arrive, and also when the copy stops halfway: no more
-            // open than the source folder, but always open to its owner.
-            await SetFolderModeAsync(destination, (ModeOf(source) % 100) + 700).ConfigureAwait(false);
+            await CreateServerFolderAsync(destination, source).ConfigureAwait(false);
         }
 
         IReadOnlyList<FileEntry> children = await _server.ListAsync(sourcePath).ConfigureAwait(false);
@@ -838,15 +920,29 @@ public sealed partial class CopyQueue
 
         if (created)
         {
-            await SetFolderModeAsync(destination, ModeOf(source) % PermissionMask).ConfigureAwait(false);
-            Channel().SetLastWriteTimeUtc(destination, source.LastWriteTimeUtc);
-            batch.ServerWritten.Add(destination);
+            await FinishServerFolderAsync(destination, source, batch).ConfigureAwait(false);
         }
 
         if (moveByCopy)
         {
             await RemoveRemoteFolderAsync(sourcePath, entry, batch).ConfigureAwait(false);
         }
+    }
+
+    private async Task CreateServerFolderAsync(string destination, SftpFileAttributes source)
+    {
+        await Channel().CreateDirectoryAsync(destination, CancellationToken.None).ConfigureAwait(false);
+
+        // Before its files arrive, and also when a copy stops halfway: no more
+        // open than the source folder, but always open to its owner.
+        await SetFolderModeAsync(destination, (ModeOf(source) % 100) + 700).ConfigureAwait(false);
+    }
+
+    private async Task FinishServerFolderAsync(string destination, SftpFileAttributes source, Batch batch)
+    {
+        await SetFolderModeAsync(destination, ModeOf(source) % PermissionMask).ConfigureAwait(false);
+        Channel().SetLastWriteTimeUtc(destination, source.LastWriteTimeUtc);
+        batch.ServerWritten.Add(destination);
     }
 
     /// <summary>A new folder's mode; the setgid bit the server gave it stays.</summary>
@@ -886,15 +982,12 @@ public sealed partial class CopyQueue
                 return;
             }
 
-            if (!moveByCopy)
+            string resolvedSource = await Channel().ResolvePathAsync(sourcePath, CancellationToken.None).ConfigureAwait(false);
+            string resolvedDestination = await Channel().ResolvePathAsync(destination, CancellationToken.None).ConfigureAwait(false);
+            if (string.Equals(resolvedSource, resolvedDestination, StringComparison.Ordinal))
             {
-                string resolvedSource = await Channel().ResolvePathAsync(sourcePath, CancellationToken.None).ConfigureAwait(false);
-                string resolvedDestination = await Channel().ResolvePathAsync(destination, CancellationToken.None).ConfigureAwait(false);
-                if (string.Equals(resolvedSource, resolvedDestination, StringComparison.Ordinal))
-                {
-                    batch.Skipped.Add(new CopyProblem(entry.Name, "the same file"));
-                    return;
-                }
+                batch.Skipped.Add(new CopyProblem(entry.Name, "the same file"));
+                return;
             }
 
             ExistingDecision decision = await DecideExistingAsync(
@@ -1300,6 +1393,13 @@ public sealed partial class CopyQueue
 
     private async Task<SameFolderProbe> ProbeMoveOverExistingAsync(CopyItem item, FileEntry entry, string destination, Batch batch)
     {
+        if (!string.Equals(item.ToName ?? entry.Name, entry.Name, StringComparison.OrdinalIgnoreCase))
+        {
+            // Two names can still be one file on a Windows server (a short name, a
+            // trailing dot), and no part name can tell: the original is kept.
+            return SameFolderProbe.Unknown;
+        }
+
         string partName = (item.ToName ?? entry.Name) + ".shh-part";
         string targetPart = destination + ".shh-part";
         string sourcePart = _server.Join(item.FromFolder, partName);

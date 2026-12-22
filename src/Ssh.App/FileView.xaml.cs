@@ -20,6 +20,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     private readonly DispatcherTimer _watch = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private readonly LocalFiles _local = new();
     private readonly Dictionary<(FilePane Pane, bool Local), string> _remembered = [];
+    private readonly Dictionary<FilePane, SideSwitch> _sideSwitches = [];
     private FilePane? _lastLocalPane;
     private FilePane? _lastServerPane;
     private IFileSide? _nameSide;
@@ -74,6 +75,25 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     private FilePane? _namePane;
     private string _nameFolder = string.Empty;
     private FileEntry? _nameEntry;
+    private ModalDialog? _copyDialog;
+    private CopyDialogPage? _copyDialogPage;
+    private CopyRequest? _copyRequest;
+    private bool _copyDialogClosed;
+
+    private sealed record CopyRequest(
+        bool FromLocal,
+        string FromFolder,
+        bool ToLocal,
+        string ToFolder,
+        IReadOnlyList<FileEntry> Entries,
+        FileWork Work,
+        string PathAtOpen);
+
+    private sealed class SideSwitch
+    {
+        public bool Local;
+        public int Version;
+    }
 
     private enum NameMode
     {
@@ -531,7 +551,15 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             return;
         }
 
-        bool local = toRemote is { } remote ? !remote : pane.Side is RemoteFiles;
+        if (!_sideSwitches.TryGetValue(pane, out SideSwitch? state))
+        {
+            state = new SideSwitch { Local = pane.Side is LocalFiles };
+            _sideSwitches[pane] = state;
+        }
+
+        bool local = toRemote is { } remote ? !remote : !state.Local;
+        state.Local = local;
+        int version = ++state.Version;
         string folder;
         if (_remembered.TryGetValue((pane, local), out string? remembered) && remembered.Length > 0)
         {
@@ -549,6 +577,16 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         if (ok is null)
         {
             // A newer switch or folder took over: it decides what the pane shows.
+            if (state.Version == version)
+            {
+                _sideSwitches.Remove(pane);
+            }
+
+            return;
+        }
+
+        if (state.Version != version)
+        {
             return;
         }
 
@@ -561,6 +599,17 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
                 bool? retried = local
                     ? await pane.ShowSideAsync(_local, home).ConfigureAwait(true)
                     : await ShowRemoteSideAsync(pane, home).ConfigureAwait(true);
+                if (state.Version != version)
+                {
+                    return;
+                }
+
+                if (retried is null)
+                {
+                    _sideSwitches.Remove(pane);
+                    return;
+                }
+
                 if (retried is true)
                 {
                     ShowStatus($"{folder}: {reason ?? "it did not work"} · showing the home folder", "Warn");
@@ -569,10 +618,12 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
             if (!IsSide(pane.Side, local))
             {
+                _sideSwitches.Remove(pane);
                 return;
             }
         }
 
+        _sideSwitches.Remove(pane);
         ActivatePane(pane);
         pane.FocusList();
     }
@@ -653,6 +704,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     public void DisposeSession()
     {
         DetachTerminal();
+        CloseCopyDialog(focus: false);
         ViewerPopup.IsOpen = false;
         DetachViewerWindow();
         if (_viewerOpen)
@@ -845,7 +897,149 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     {
         FilePane from = _activePane;
         FilePane to = OtherPane(from);
-        StartCopy(from, to, from.Side, from.Folder, to.Side, to.Folder, from.Selected, work);
+        bool move = work == FileWork.Move;
+        bool fromLocal = from.Side is LocalFiles;
+        bool toLocal = to.Side is LocalFiles;
+        if (fromLocal && from.Folder.Length == 0)
+        {
+            ShowStatus(move ? "a drive cannot be moved" : "a drive cannot be copied", "Warn");
+            return;
+        }
+
+        if (toLocal && to.Folder.Length == 0)
+        {
+            ShowStatus(move ? "the drives cannot take a move" : "the drives cannot take a copy", "Warn");
+            return;
+        }
+
+        IReadOnlyList<FileEntry> selected = from.Selected;
+        if (selected.Count == 0)
+        {
+            ShowStatus("nothing selected", "Warn");
+            return;
+        }
+
+        OpenCopyDialog(fromLocal, from.Folder, toLocal, to.Folder, [.. selected], work);
+    }
+
+    private void OpenCopyDialog(bool fromLocal, string fromFolder, bool toLocal, string toFolder, IReadOnlyList<FileEntry> entries, FileWork work)
+    {
+        if (Window.GetWindow(this) is not Window owner)
+        {
+            return;
+        }
+
+        if (_copyDialog is not null)
+        {
+            CloseCopyDialog(focus: false);
+        }
+
+        char separator = toLocal ? '\\' : '/';
+        string folderPath = toFolder.EndsWith(separator) ? toFolder : toFolder + separator;
+        string initialPath = entries.Count == 1 ? folderPath + entries[0].Name : folderPath;
+        IFileSide targetSide = toLocal ? _local : _files;
+        var page = new CopyDialogPage(targetSide, entries, work, initialPath);
+        var dialog = new ModalDialog(owner, page, page.Title, "CopyDialog");
+        var request = new CopyRequest(fromLocal, fromFolder, toLocal, toFolder, entries, work, page.TypedPath);
+        _copyDialog = dialog;
+        _copyDialogPage = page;
+        _copyRequest = request;
+        _copyDialogClosed = false;
+        page.StartRequested += text => _ = StartCopyFromDialogAsync(text);
+        page.CancelRequested += () => CloseCopyDialog();
+        dialog.Cancelled += () => CloseCopyDialog();
+        dialog.ShowOver();
+    }
+
+    private async Task StartCopyFromDialogAsync(string text)
+    {
+        CopyRequest? request = _copyRequest;
+        CopyDialogPage? page = _copyDialogPage;
+        ModalDialog? dialog = _copyDialog;
+        if (request is null || page is null || dialog is null || _copyDialogClosed)
+        {
+            return;
+        }
+
+        if (!FileFilter.TryParse(page.Only, page.Skip, out FileFilter filter, out _))
+        {
+            return;
+        }
+
+        ExistingRule existing = page.Existing;
+        string folder;
+        string? toName;
+        if (string.Equals(text, request.PathAtOpen, StringComparison.Ordinal))
+        {
+            folder = request.ToFolder;
+            toName = null;
+        }
+        else
+        {
+            IFileSide target = request.ToLocal ? _local : _files;
+            CopyTargetResult result;
+            try
+            {
+                result = await CopyTarget.ReadAsync(
+                    target,
+                    text,
+                    request.ToFolder,
+                    request.Entries.Count == 1 ? request.Entries[0].Name : null).ConfigureAwait(true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SshException or InvalidOperationException or
+                ArgumentException or NotSupportedException or System.Net.Sockets.SocketException or TimeoutException)
+            {
+                result = new CopyTargetResult(string.Empty, null, OneLine(ex.Message));
+            }
+
+            if (_copyDialogClosed || !ReferenceEquals(_copyDialog, dialog) || !ReferenceEquals(_copyRequest, request))
+            {
+                return;
+            }
+
+            if (result.Problem is { } problem)
+            {
+                page.ShowProblem(problem);
+                return;
+            }
+
+            folder = result.Folder;
+            toName = result.ToName;
+        }
+
+        if (_copyDialogClosed || !ReferenceEquals(_copyDialog, dialog) || !ReferenceEquals(_copyRequest, request))
+        {
+            return;
+        }
+
+        CopyDirection direction = request.FromLocal
+            ? (request.ToLocal ? CopyDirection.OnThisPc : CopyDirection.ToServer)
+            : (request.ToLocal ? CopyDirection.ToHere : CopyDirection.OnServer);
+        var items = request.Entries
+            .Select(entry => new CopyItem(direction, request.FromFolder, entry, folder, toName, Work: request.Work, Ask: true))
+            .ToList();
+        int count = request.Entries.Count(entry => filter.Takes(entry.Name, entry.Kind == FileKind.Folder));
+        StartItems(items, count, request.Work, new CopyOptions(filter, existing));
+        CloseCopyDialog();
+    }
+
+    private void CloseCopyDialog(bool focus = true)
+    {
+        ModalDialog? dialog = _copyDialog;
+        if (dialog is null)
+        {
+            return;
+        }
+
+        _copyDialogClosed = true;
+        _copyDialog = null;
+        _copyDialogPage = null;
+        _copyRequest = null;
+        dialog.CloseForm();
+        if (focus)
+        {
+            RefreshFocus();
+        }
     }
 
     private void StartCopy(
@@ -886,7 +1080,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         StartItems(items, selected.Count, work);
     }
 
-    private void StartItems(List<CopyItem> items, int count, FileWork work)
+    private void StartItems(List<CopyItem> items, int count, FileWork work, CopyOptions? options = null)
     {
         if (items.Count == 0)
         {
@@ -903,7 +1097,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         StopButton.Visibility = Visibility.Visible;
         ProgressText.ToolTip = null;
         ProgressText.Text = $"{(work == FileWork.Move ? "moving" : "copying")} {count}…";
-        _ = Queue().Add(items);
+        _ = Queue().Add(items, options);
     }
 
     private void DropRows(

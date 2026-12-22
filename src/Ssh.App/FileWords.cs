@@ -98,6 +98,17 @@ public static class FileWords
         return Match(pattern, 0, name, 0, ignoreCase);
     }
 
+    /// <summary>
+    /// <c>*</c> and <c>?</c> over the whole name; a leading dot is an ordinary
+    /// character, as a copy filter takes names (PLAN.md 7.1).
+    /// </summary>
+    public static bool MatchesWhole(string pattern, string name, bool ignoreCase)
+    {
+        ArgumentNullException.ThrowIfNull(pattern);
+        ArgumentNullException.ThrowIfNull(name);
+        return Match(pattern, 0, name, 0, ignoreCase);
+    }
+
     /// <summary>The name as it may be typed: no quotes when it needs none, else <c>"</c> or <c>'</c>.</summary>
     public static string? Quote(string name)
     {

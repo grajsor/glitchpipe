@@ -105,6 +105,8 @@ public sealed record CopyReport(int Copied, IReadOnlyList<CopyProblem> Skipped, 
 
     public int Deleted { get; init; }
 
+    public int LeftOut { get; init; }
+
     /// <summary>What the progress line says when the queue is done (PLAN.md 7.1).</summary>
     public string Summary
     {
@@ -134,6 +136,11 @@ public sealed record CopyReport(int Copied, IReadOnlyList<CopyProblem> Skipped, 
                     : $"{Skipped.Count} skipped");
             }
 
+            if (LeftOut > 0)
+            {
+                parts.Add($"{LeftOut} left out");
+            }
+
             if (Failed.Count > 0)
             {
                 parts.Add($"{Failed.Count} failed: {FileWords.Visible(Failed[0].Name)}: {FileWords.Visible(Failed[0].Reason)}");
@@ -144,7 +151,14 @@ public sealed record CopyReport(int Copied, IReadOnlyList<CopyProblem> Skipped, 
                 parts.Add("stopped");
             }
 
-            return parts.Count == 0 ? "nothing copied" : string.Join(" · ", parts);
+            if (parts.Count == 0)
+            {
+                return "nothing copied";
+            }
+
+            return Copied == 0 && Moved == 0 && Deleted == 0 && Skipped.Count == 0 && Failed.Count == 0 && !Stopped
+                ? $"nothing copied · {string.Join(" · ", parts)}"
+                : string.Join(" · ", parts);
         }
     }
 }
@@ -286,10 +300,10 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
     public event Action<CopyReport>? Finished;
 
     /// <summary>Joins the queue; the task is done when these items are.</summary>
-    public Task<CopyReport> Add(IReadOnlyList<CopyItem> items)
+    public Task<CopyReport> Add(IReadOnlyList<CopyItem> items, CopyOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(items);
-        var batch = new Batch(items);
+        var batch = new Batch(items, options ?? CopyOptions.None);
         lock (_gate)
         {
             _queue.Enqueue(batch);
@@ -761,6 +775,12 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
     {
         foreach (FileEntry child in children)
         {
+            if (!batch.Filter.Takes(child.Name, child.Kind == FileKind.Folder))
+            {
+                batch.AddLeftOut();
+                continue;
+            }
+
             if (child.Kind == FileKind.Link)
             {
                 batch.Skipped.Add(new CopyProblem(child.Name, "a link"));
@@ -2660,11 +2680,11 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
                         case CopyDirection.ToHere:
                         case CopyDirection.OnServer:
                             listing ??= ListingChannel();
-                            await CountRemoteAsync(listing, _server.Join(item.FromFolder, item.Entry.Name), counted, stop).ConfigureAwait(false);
+                            await CountRemoteAsync(listing, _server.Join(item.FromFolder, item.Entry.Name), batch.Filter, counted, stop).ConfigureAwait(false);
                             break;
                         case CopyDirection.ToServer:
                         case CopyDirection.OnThisPc:
-                            await CountLocalAsync(Path.Combine(item.FromFolder, item.Entry.Name), counted, stop).ConfigureAwait(false);
+                            await CountLocalAsync(Path.Combine(item.FromFolder, item.Entry.Name), batch.Filter, counted, stop).ConfigureAwait(false);
                             break;
                         default:
                             throw new NotSupportedException("unknown copy direction");
@@ -2709,7 +2729,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         return listing;
     }
 
-    private async Task CountLocalAsync(string path, Counted counted, CancellationToken stop)
+    private async Task CountLocalAsync(string path, FileFilter filter, Counted counted, CancellationToken stop)
     {
         IReadOnlyList<FileEntry> entries;
         try
@@ -2729,11 +2749,11 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
                 return;
             }
 
-            if (entry.Kind == FileKind.Folder)
+            if (entry.Kind == FileKind.Folder && filter.Takes(entry.Name, folder: true))
             {
-                await CountLocalAsync(Path.Combine(path, entry.Name), counted, stop).ConfigureAwait(false);
+                await CountLocalAsync(Path.Combine(path, entry.Name), filter, counted, stop).ConfigureAwait(false);
             }
-            else if (entry.Kind == FileKind.File)
+            else if (entry.Kind == FileKind.File && filter.Takes(entry.Name, folder: false))
             {
                 // A link inside a copied folder is skipped by the copy, so it is not counted.
                 counted.Files++;
@@ -2742,7 +2762,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         }
     }
 
-    private async Task CountRemoteAsync(SftpClient listing, string path, Counted counted, CancellationToken stop)
+    private async Task CountRemoteAsync(SftpClient listing, string path, FileFilter filter, Counted counted, CancellationToken stop)
     {
         var children = new List<ISftpFile>();
         try
@@ -2772,11 +2792,11 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             {
                 // Skipped by the copy, so not counted (and never followed).
             }
-            else if (child.IsDirectory)
+            else if (child.IsDirectory && filter.Takes(child.Name, folder: true))
             {
-                await CountRemoteAsync(listing, _server.Join(path, child.Name), counted, stop).ConfigureAwait(false);
+                await CountRemoteAsync(listing, _server.Join(path, child.Name), filter, counted, stop).ConfigureAwait(false);
             }
-            else if (child.IsRegularFile)
+            else if (child.IsRegularFile && filter.Takes(child.Name, folder: false))
             {
                 counted.Files++;
                 counted.Bytes += child.Length;
@@ -2787,9 +2807,49 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
     private sealed class IncompleteCopyException(Exception inner)
         : Exception("incomplete on the server", inner);
 
-    private sealed class Batch(IReadOnlyList<CopyItem> items)
+    private sealed class Batch
     {
-        public IReadOnlyList<CopyItem> Items { get; } = items;
+        private int _leftOut;
+
+        public Batch(IReadOnlyList<CopyItem> items, CopyOptions options)
+        {
+            Filter = options.Filter;
+            switch (options.Existing)
+            {
+                case ExistingRule.Ask:
+                    break;
+                case ExistingRule.Overwrite:
+                    OverwriteAll = true;
+                    break;
+                case ExistingRule.Skip:
+                    SkipAll = true;
+                    break;
+                case ExistingRule.OverwriteOlder:
+                    OverwriteOlder = true;
+                    break;
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(options), options.Existing, "unknown existing-file rule");
+            }
+
+            var kept = new List<CopyItem>(items.Count);
+            foreach (CopyItem item in items)
+            {
+                if (Filter.Takes(item.Entry.Name, item.Entry.Kind == FileKind.Folder))
+                {
+                    kept.Add(item);
+                }
+                else
+                {
+                    AddLeftOut();
+                }
+            }
+
+            Items = kept;
+        }
+
+        public List<CopyItem> Items { get; }
+
+        public FileFilter Filter { get; }
 
         public TaskCompletionSource<CopyReport> Done { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -2806,6 +2866,8 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         public int Moved => Volatile.Read(ref _moved);
 
         public int Deleted => Volatile.Read(ref _deleted);
+
+        public int LeftOut => Volatile.Read(ref _leftOut);
 
         public volatile bool OverwriteAll;
 
@@ -2863,6 +2925,8 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
         public void AddDeleted() => Interlocked.Increment(ref _deleted);
 
+        public void AddLeftOut() => Interlocked.Increment(ref _leftOut);
+
         public void NextFile() => Interlocked.Increment(ref _fileNumber);
 
         public void PreviousFile() => Interlocked.Decrement(ref _fileNumber);
@@ -2888,7 +2952,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
         public System.Collections.Concurrent.ConcurrentDictionary<string, string> ResolvedLocalFolders { get; } = new(StringComparer.OrdinalIgnoreCase);
 
-        public CopyReport Report() => new(Copied, Skipped.ToList(), Failed.ToList(), Stopped) { Moved = Moved, Deleted = Deleted };
+        public CopyReport Report() => new(Copied, Skipped.ToList(), Failed.ToList(), Stopped) { Moved = Moved, Deleted = Deleted, LeftOut = LeftOut };
     }
 
     /// <summary>A batch's skipped or failed names, added to from several tasks at once.</summary>
@@ -2959,6 +3023,8 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
         public int Deleted { get; set; }
 
+        public int LeftOut { get; set; }
+
         public bool Stopped { get; set; }
 
         public List<CopyProblem> Skipped { get; } = [];
@@ -2970,11 +3036,12 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             Copied += report.Copied;
             Moved += report.Moved;
             Deleted += report.Deleted;
+            LeftOut += report.LeftOut;
             Stopped |= report.Stopped;
             Skipped.AddRange(report.Skipped);
             Failed.AddRange(report.Failed);
         }
 
-        public CopyReport ToReport() => new(Copied, Skipped, Failed, Stopped) { Moved = Moved, Deleted = Deleted };
+        public CopyReport ToReport() => new(Copied, Skipped, Failed, Stopped) { Moved = Moved, Deleted = Deleted, LeftOut = LeftOut };
     }
 }

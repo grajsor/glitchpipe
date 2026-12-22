@@ -1064,6 +1064,20 @@ tree is listed, then the batch form
 `files · <title>`; its badge says `copying`, `moving` or `deleting` (and
 `asks` while a question waits for the tab).
 
+**The copy dialog.** F5, F6, their buttons and the row menu's `Copy`/`Move` (and F5/F6 on the
+command line) open the modal `CopyDialog` with page `CopyDialogPage`, on the
+same `144 + 500` form grid: title `copy <name>` or `copy 3 files and 2
+folders` (a move says `move`), a `CopyDialogTo` path field (500) labeled `to`
+for one item or `to folder` for several, with `CopyDialogProblem` in
+`FieldWarning` under it; for several items or a folder a row with the `only`
+(`CopyDialogOnly`) and `skip` (`CopyDialogSkip`) fields sharing the 500
+equally beside their tooltips; `if it exists` with the `CopyDialogExisting`
+combo (`ask`, `overwrite`, `skip`, `overwrite older`); an information
+`FieldNote` (`CopyDialogInfo`); and right-aligned `Copy`/`Move`
+(`CopyDialogStart`, default) and `Cancel` (`CopyDialogCancel`). Enter starts
+with the path as shown; Escape, Cancel and the dialog's × leave every file
+alone.
+
 ### 7.14 The viewer
 
 `F3 View` (or `View` in a row menu) covers grid rows 0–2 in a `Popup` the

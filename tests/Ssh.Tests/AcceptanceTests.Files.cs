@@ -347,6 +347,7 @@ public sealed partial class AcceptanceTests
             SelectRow(app, "RemoteFiles", "up.txt");
             console2.Element.SetFocus();
             await app.KeyAsync(0x74);
+            await StartCopyDialogAsync(app);
             await AppDriver.WaitAsync(() => app.Text("FilesProgress") == "1 copied", TimeSpan.FromSeconds(30), "F5 from the command line");
 
             console2.Element.SetFocus();
@@ -528,10 +529,12 @@ public sealed partial class AcceptanceTests
             await NavigateAsync(app, "RemotePath", remote, "up.txt");
             SelectRow(app, "RemoteFiles", "up.txt");
             await app.KeyAsync(0x74);
+            await StartCopyDialogAsync(app);
             await AppDriver.WaitAsync(() => app.Text("FilesProgress") == "1 copied", TimeSpan.FromSeconds(30), "the copy here");
             File.Delete(Path.Combine(paneFolder, "up.txt"));
 
             await app.KeyAsync(0x74);
+            await StartCopyDialogAsync(app);
             await AppDriver.WaitAsync(() => File.Exists(Path.Combine(paneFolder, "up.txt")), TimeSpan.FromSeconds(30), "the file is back");
             Assert.AreEqual("up-copy", File.ReadAllText(Path.Combine(paneFolder, "up.txt")), "the bytes are back");
         }
@@ -1105,6 +1108,7 @@ public sealed partial class AcceptanceTests
 
             SelectRow(app, "RemoteFiles", "up.txt");
             await app.KeyAsync(0x74); // VK_F5
+            await StartCopyDialogAsync(app);
             await AppDriver.WaitAsync(() => app.Text("FilesProgress") == "1 copied", TimeSpan.FromSeconds(30), "the copy here");
             Assert.AreEqual("up-copy", File.ReadAllText(Path.Combine(local, "up.txt")), "the bytes on this PC");
             // The positive control: the row the copy added is listed. Then a
@@ -1117,6 +1121,7 @@ public sealed partial class AcceptanceTests
             await app.KeyAsync(0x09); // Tab to this PC
             SelectRow(app, "LocalFiles", "down.txt");
             await app.KeyAsync(0x74);
+            await StartCopyDialogAsync(app);
             await AppDriver.WaitAsync(() => app.Text("FilesProgress") == "1 copied", TimeSpan.FromSeconds(30), "the copy to the server");
 
             // The panes notice changes on their own: a file another program makes
@@ -1135,6 +1140,7 @@ public sealed partial class AcceptanceTests
             await WaitRowAsync(app, "RemoteFiles", "up.txt");
             SelectRow(app, "RemoteFiles", "up.txt");
             await app.KeyAsync(0x74);
+            await StartCopyDialogAsync(app);
             string question = await app.WaitConfirmAsync();
             StringAssert.StartsWith(question, $"up.txt is already in {local}", question);
             string[] ids = ["ConfirmYesButton", "ConfirmMore1", "ConfirmMore2", "ConfirmMore3", "ConfirmMore4", "ConfirmCancelButton"];
@@ -1167,6 +1173,7 @@ public sealed partial class AcceptanceTests
 
             SelectRow(app, "RemoteFiles", "up.txt");
             await app.KeyAsync(0x74);
+            await StartCopyDialogAsync(app);
             await app.WaitConfirmAsync();
             AppDriver.Click(app.Pills()[0]);
             await page.RunAsync($"printf newer > '{remote}/up.txt' && printf 'upda%s\\n' ted");
@@ -1182,6 +1189,7 @@ public sealed partial class AcceptanceTests
             await WaitRowAsync(app, "RemoteFiles", "sync/");
             SelectRow(app, "RemoteFiles", "sync/");
             await app.KeyAsync(0x74);
+            await StartCopyDialogAsync(app);
             await app.WaitConfirmAsync();
             AppDriver.Click(app.Get("ConfirmMore4"));
             await AppDriver.WaitAsync(
@@ -1333,6 +1341,7 @@ public sealed partial class AcceptanceTests
 
             SelectRow(app, "RemoteFiles", "move.txt");
             await app.KeyAsync(0x75);
+            await StartCopyDialogAsync(app);
             await AppDriver.WaitAsync(() => app.Text("FilesProgress") == "1 moved", Short, "the move");
             await AppDriver.WaitAsync(() => HasRow(app, "LocalFiles", "move.txt"), Short, "the moved file is here");
             Assert.AreEqual("move", File.ReadAllText(Path.Combine(local, "move.txt")), "the moved bytes");
@@ -1973,6 +1982,7 @@ public sealed partial class AcceptanceTests
             await NavigateAsync(app, "RemotePath", remote, "big.bin");
             SelectRow(app, "RemoteFiles", "big.bin");
             await app.KeyAsync(0x74);
+            await StartCopyDialogAsync(app);
             await AppDriver.WaitAsync(() => AppDriver.PillText(app.Pills()[1]).Contains("copying", StringComparison.Ordinal), Short, "the copying badge");
 
             AppDriver.Click(app.Pills()[0]);
@@ -2038,6 +2048,13 @@ public sealed partial class AcceptanceTests
             throw new AssertFailedException($"the file tab: exited={app.HasExited} notice='{app.Text("ConfirmText")}'");
         }
         await AppDriver.WaitAsync(() => app.IsShown("RemoteFiles"), Short, "the server's pane");
+    }
+
+    private static async Task StartCopyDialogAsync(AppDriver app)
+    {
+        await app.WaitFocusAsync("CopyDialogTo", "the copy dialog's path");
+        await app.KeyAsync(0x0D);
+        await AppDriver.WaitAsync(() => app.Find("CopyDialog") is null, Short, "the copy dialog closes");
     }
 
     private static void SelectRow(AppDriver app, string listId, string name)
