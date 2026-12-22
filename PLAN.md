@@ -2839,9 +2839,11 @@ pane's folder and `~` is home. The folder must exist, else `<folder>: there is
 no such folder` is shown under the field and the dialog stays; a name Windows
 cannot hold is refused in the dialog when the target is this PC. A copy or
 move in the same folder under a new name works; under the same name, also in
-another case, it is skipped `the same folder`, and `x.shh-part` to `x` in its
-own folder is skipped `the same file` because that is the part name the copy
-writes.
+another case, it is skipped `the same folder`. A file `x.shh-part` copied or
+moved to `x` on the same side is skipped `the copy itself uses that name`,
+whatever the folders: that is the part name the copy writes, and one folder can
+have two names (F2 renames such a file). On this PC a path such as `D:sub` or
+`\sub` is refused with `type the whole path`, and `D:` is the drive's root.
 
 Filters are lists separated by `;` with `*` and `?`, ignoring case on this PC
 and the server (a leading dot is an ordinary character). `only`: a file must
@@ -2960,14 +2962,15 @@ kept: it could be the same file`. Paths on the server are resolved first for
 `OnServer` items: both folders equal skips `the same folder` only when the new
 name equals the old one ignoring case; with another name a copy or move in the
 same folder works. A target equal to the item's own path or under it (at `/`
-boundaries) skips `into itself`, and a target whose `<new name>.shh-part` is
-the source's own name ignoring case skips `the same file` before anything is
-touched. The move-over-existing part probe calls one folder under two names
-`the same file` only when the new name equals the old one ignoring case; with
-another name its answer is `Different`, so a move over an existing file with
-another name still replaces it where the server has no posix rename. Server
-folder paths and destinations are compared with case; the new name against
-the source's name ignores case on both sides. A non-empty filter makes a
+boundaries) skips `into itself`, and a file whose own name is `<new
+name>.shh-part`, ignoring case, is skipped before anything is touched. The
+move-over-existing part probe is for equal names, ignoring case; with another
+name nothing can tell whether the two are one file (a Windows server's short
+names), so where the server has no posix rename the file there is written in
+place and the original kept with `copied, but the original is kept: it could be
+the same file`. Server folder paths and destinations are compared with case,
+except on a Windows server (`/C:/…`); the new name against the source's name
+ignores case on both sides. A non-empty filter makes a
 folder move to a folder that is not there also create the folder, move its
 matching entries one by one (links included), and remove the source folder
 if empty. Between two folders on this PC, a copy uses Windows' `CopyFileEx` to
@@ -2994,8 +2997,7 @@ read-only file is read-only, so its attribute is cleared before deleting the
 part. Both folders' final paths (links, junctions and subst drives resolved by
 `GetFinalPathNameByHandle`) are compared ignoring case; equal folders skip
 `the same folder` only when the new name equals the old one ignoring case, and
-a target whose `<new name>.shh-part` is the source's own name ignoring case
-skips `the same file` before anything is touched. A target equal to or under
+a file whose own name is `<new name>.shh-part` is skipped as on the server. A target equal to or under
 the item's own path at a path boundary is `into itself`. Work between two PC folders needs no connection: its batches do not
 ping, pace, open a server channel or treat an error as the connection gone; ping
 and pace begin at the first batch that uses the server, once per run, and always

@@ -40,12 +40,7 @@ public partial class CopyDialogPage : UserControl
         }
         else
         {
-            int files = selected.Count(entry => entry.Kind != FileKind.Folder);
-            int folders = selected.Count(entry => entry.Kind == FileKind.Folder);
-            string items = files > 0 && folders > 0
-                ? $"{CountText(files, "file", "files")} and {CountText(folders, "folder", "folders")}"
-                : files > 0 ? CountText(files, "file", "files") : CountText(folders, "folder", "folders");
-            Title = $"{verb} {items}";
+            Title = $"{verb} {ItemsText(size: false)}";
         }
 
         StartButton.Content = move ? "Move" : "Copy";
@@ -156,15 +151,7 @@ public partial class CopyDialogPage : UserControl
         UpdateStart();
     }
 
-    private string UnfilteredInfo()
-    {
-        if (_oneItem && _selected[0].Kind != FileKind.Folder)
-        {
-            return $"1 file, {FileText.Size(_selected[0].Size)} · on {_sideName}";
-        }
-
-        return $"{ItemsText()} · on {_sideName}";
-    }
+    private string UnfilteredInfo() => $"{ItemsText(size: true)} · on {_sideName}";
 
     private string FilteredInfo(FileFilter filter)
     {
@@ -184,22 +171,25 @@ public partial class CopyDialogPage : UserControl
         return string.Join(" · ", parts);
     }
 
-    private string ItemsText()
+    /// <summary><c>3 files, 1.2 MB and 2 folders</c>; a link counts as a file.</summary>
+    private string ItemsText(bool size)
     {
-        int files = _selected.Count(entry => entry.Kind != FileKind.Folder);
-        int folders = _selected.Count(entry => entry.Kind == FileKind.Folder);
-        if (files > 0 && folders > 0)
+        FileEntry[] files = [.. _selected.Where(entry => entry.Kind != FileKind.Folder)];
+        int folders = _selected.Count - files.Length;
+        var parts = new List<string>();
+        if (files.Length > 0)
         {
-            return $"{CountText(files, "file", "files", includeZero: true)} and {CountText(folders, "folder", "folders", includeZero: true)}";
+            string count = files.Length == 1 ? "1 file" : $"{files.Length} files";
+            parts.Add(size ? $"{count}, {FileText.Size(FileEntry.TotalSize(files))}" : count);
         }
 
-        return files > 0
-            ? CountText(files, "file", "files", includeZero: true)
-            : CountText(folders, "folder", "folders", includeZero: true);
-    }
+        if (folders > 0)
+        {
+            parts.Add(folders == 1 ? "1 folder" : $"{folders} folders");
+        }
 
-    private static string CountText(int count, string one, string many, bool includeZero = true) =>
-        count == 0 && !includeZero ? string.Empty : $"{count} {(count == 1 ? one : many)}";
+        return string.Join(" and ", parts);
+    }
 
     private void UpdateStart()
     {

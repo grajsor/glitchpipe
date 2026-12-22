@@ -21,10 +21,27 @@ public static class CopyTarget
         bool local = side is LocalFiles;
         try
         {
-            string text = typed.Trim();
+            // An item's own name may end with a space: only what follows it is trimmed.
+            string text = typed.TrimStart();
+            if (itemName is null || !text.EndsWith(itemName, StringComparison.Ordinal))
+            {
+                text = text.TrimEnd();
+            }
+
             if (text.Length == 0)
             {
                 return new(current, null, "type where to");
+            }
+
+            bool bareDrive = local && text.Length == 2 && char.IsAsciiLetter(text[0]) && text[1] == ':';
+            if (bareDrive)
+            {
+                text += "\\";
+            }
+            else if (local && Path.IsPathRooted(text) && !Path.IsPathFullyQualified(text))
+            {
+                // D:sub and \sub depend on the app's own working folder.
+                return new(current, null, "type the whole path");
             }
 
             string folderText = text;
@@ -33,13 +50,7 @@ public static class CopyTarget
             {
                 int slash = text.LastIndexOfAny(local ? ['\\', '/'] : ['/']);
                 string last = slash < 0 ? text : text[(slash + 1)..];
-                bool bareDrive = local && text.Length == 2 && char.IsAsciiLetter(text[0]) && text[1] == ':';
-                bool namesFolder = last is "." or ".." or "~" || bareDrive;
-                if (bareDrive)
-                {
-                    folderText = text + "\\";
-                }
-                else if (!namesFolder)
+                if (last is not ("." or ".." or "~"))
                 {
                     if (!string.Equals(last, itemName, StringComparison.OrdinalIgnoreCase) &&
                         await ExistingFolderAsync(side, text, current).ConfigureAwait(false) is { } wholeFolder)
@@ -69,19 +80,9 @@ public static class CopyTarget
                 return new(folder, null, $"{folder}: there is no such folder");
             }
 
-            if (name is not null)
+            if (local && name is not null && FileNames.WindowsProblem(name) is { } reason)
             {
-                if (local)
-                {
-                    if (FileNames.WindowsProblem(name) is { } reason)
-                    {
-                        return new(folder, null, $"{name}: {reason}");
-                    }
-                }
-                else if (name.Length == 0)
-                {
-                    return new(folder, null, $"{name}: not a name");
-                }
+                return new(folder, null, $"{name}: {reason}");
             }
 
             return new(folder, name is not null && !string.Equals(name, itemName, StringComparison.Ordinal) ? name : null, null);

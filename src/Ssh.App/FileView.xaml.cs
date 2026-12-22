@@ -935,8 +935,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         }
 
         char separator = toLocal ? '\\' : '/';
-        bool hasSeparator = toFolder.Length > 0 && toFolder[^1] is '\\' or '/';
-        string folderPath = hasSeparator ? toFolder : toFolder + separator;
+        string folderPath = toFolder.EndsWith(separator) ? toFolder : toFolder + separator;
         string initialPath = entries.Count == 1 ? folderPath + entries[0].Name : folderPath;
         IFileSide targetSide = toLocal ? _local : _files;
         var page = new CopyDialogPage(targetSide, entries, work, initialPath);

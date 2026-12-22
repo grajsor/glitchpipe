@@ -29,8 +29,32 @@ public sealed partial class CopyQueue
         return resolved;
     }
 
+    /// <summary>
+    /// A new name whose part file has the item's own name: every route deletes
+    /// what has that name before it copies, so the original would go. Asked
+    /// whatever the two folders are, since one folder can have two names that do
+    /// not resolve to the same path (a bind mount, a share of this PC).
+    /// </summary>
+    private static bool IsOwnPartName(CopyItem item, Batch batch)
+    {
+        if (item.ToName is not { } newName ||
+            item.Entry.Kind == FileKind.Folder ||
+            !string.Equals(newName + ".shh-part", item.Entry.Name, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        batch.Skipped.Add(new CopyProblem(item.Entry.Name, "the copy itself uses that name"));
+        return true;
+    }
+
     private static bool GuardOnThisPc(CopyItem item, Batch batch)
     {
+        if (IsOwnPartName(item, batch))
+        {
+            return false;
+        }
+
         string from = ResolveLocalFolder(batch, item.FromFolder);
         string to = ResolveLocalFolder(batch, item.ToFolder);
         string newName = item.ToName ?? item.Entry.Name;
@@ -43,12 +67,6 @@ public sealed partial class CopyQueue
 
         string source = Path.TrimEndingDirectorySeparator(Path.Combine(from, item.Entry.Name));
         string target = Path.TrimEndingDirectorySeparator(Path.Combine(to, newName));
-        if (string.Equals(target + ".shh-part", source, StringComparison.OrdinalIgnoreCase))
-        {
-            batch.Skipped.Add(new CopyProblem(item.Entry.Name, "the same file"));
-            return false;
-        }
-
         if (string.Equals(target, source, StringComparison.OrdinalIgnoreCase) ||
             target.StartsWith(source + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
         {
@@ -561,12 +579,24 @@ public sealed partial class CopyQueue
         return resolved;
     }
 
+    /// <summary>A server on Windows (<c>/C:/…</c>) ignores case in paths and may answer with the case that was typed.</summary>
+    private static StringComparison ServerPathCase(string path) =>
+        path.Length > 2 && path[0] == '/' && char.IsAsciiLetter(path[1]) && path[2] == ':'
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+
     private async Task<bool> GuardOnServerAsync(CopyItem item, Batch batch)
     {
+        if (IsOwnPartName(item, batch))
+        {
+            return false;
+        }
+
         string from = await ResolveServerFolderAsync(batch, item.FromFolder).ConfigureAwait(false);
         string to = await ResolveServerFolderAsync(batch, item.ToFolder).ConfigureAwait(false);
         string newName = item.ToName ?? item.Entry.Name;
-        if (string.Equals(from, to, StringComparison.Ordinal) &&
+        StringComparison paths = ServerPathCase(from);
+        if (string.Equals(from, to, paths) &&
             string.Equals(newName, item.Entry.Name, StringComparison.OrdinalIgnoreCase))
         {
             batch.Skipped.Add(new CopyProblem(item.Entry.Name, "the same folder"));
@@ -575,14 +605,8 @@ public sealed partial class CopyQueue
 
         string source = _server.Join(from, item.Entry.Name);
         string target = _server.Join(to, newName);
-        if (string.Equals(target + ".shh-part", source, StringComparison.OrdinalIgnoreCase))
-        {
-            batch.Skipped.Add(new CopyProblem(item.Entry.Name, "the same file"));
-            return false;
-        }
-
-        if (string.Equals(target, source, StringComparison.Ordinal) ||
-            target.StartsWith(source + "/", StringComparison.Ordinal))
+        if (string.Equals(target, source, paths) ||
+            target.StartsWith(source + "/", paths))
         {
             batch.Skipped.Add(new CopyProblem(item.Entry.Name, "into itself"));
             return false;
@@ -1371,7 +1395,9 @@ public sealed partial class CopyQueue
     {
         if (!string.Equals(item.ToName ?? entry.Name, entry.Name, StringComparison.OrdinalIgnoreCase))
         {
-            return SameFolderProbe.Different;
+            // Two names can still be one file on a Windows server (a short name, a
+            // trailing dot), and no part name can tell: the original is kept.
+            return SameFolderProbe.Unknown;
         }
 
         string partName = (item.ToName ?? entry.Name) + ".shh-part";
