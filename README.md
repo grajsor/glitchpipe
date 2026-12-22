@@ -22,6 +22,9 @@
 - **It keeps up.** Output goes straight from SSH into the Windows Terminal
   renderer, in one process: about 25× faster than PuTTY and 11× faster than
   SecureCRT, and level with Windows Terminal itself ([How fast](#how-fast)).
+- **Tabs go where you want them.** Drag a tab out of the window, onto another
+  monitor or into another window, and it moves live: the session never
+  reconnects.
 - **One exe.** No installer, no .NET to install, no settings in the registry.
   Copy it anywhere and run it. It keeps itself up to date, and runs only
   updates signed with the author's own key.
@@ -40,6 +43,22 @@
 
 <table>
 <tr>
+<td>
+
+### As many windows as you like
+
+Drag a tab's pill out of its window and let go, on any monitor: it opens as a
+window of its own right there. Drop it on another window, into its strip or
+one of its groups, and it joins that window. The tab moves live, with no
+reconnect: its scrollback, file pane, forwards and any open question go with
+it, and an RDP tab takes its remote screen along. **New Window**
+(`Ctrl+Shift+N`) opens an empty one, every window comes back in its place at
+the next start, and a saved session can be marked `open in its own window`.
+
+</td>
+<td width="50%"><img src="documentation/images/windows.png" alt="Two windows of the app, one overlapping the other, each with its own tabs"></td>
+</tr>
+<tr>
 <td width="50%"><img src="documentation/images/send-to-all.png" alt="Input sent to every tab"></td>
 <td>
 
@@ -49,22 +68,10 @@ Each tab reconnects on its own and keeps its scrollback; one that ended says
 so and comes back with `r`, and **Reconnect All** brings every tab back at
 once. Give a session or a folder a colour and its tabs carry it, so
 production looks like production. A background tab shows when it has new
-output or rang its bell. **Duplicate** opens a second shell on the same
-connection, without logging in again. **Send Input to All Tabs** types into
-every server at once, and any tab can sit it out; **Send Command** types one
-of your saved commands. Tabs can sit in **groups**, several on screen at
-once, side by side or stacked, and a new tab's drawer (`+`) opens right in
-the group you're in.
-
-**As many windows as you like.** **New Window** (`Ctrl+Shift+N`, or the tab
-menu `≡`) opens another one. Drag a tab's pill onto another window, into its
-strip or one of its groups, or let go of it anywhere outside the app, on any
-monitor, and it opens as a window of its own right there. The tab moves live,
-with no reconnect: its scrollback, file pane, forwards and any open question go
-with it, and an RDP tab takes its remote screen along. Every window comes back
-in its place at the next start, and **Exit** in `≡` closes them all at once.
-A saved session marked `open in its own window` opens in a window of its own
-and comes back where it was closed.
+output or rang its bell. Tabs can sit in **groups**, several on screen at
+once, side by side or stacked. **Duplicate** opens a second shell on the same
+connection, without logging in again; **Send Input to All Tabs** types into
+every server at once; **Send Command** types one of your saved commands.
 
 </td>
 </tr>
@@ -76,8 +83,7 @@ and comes back where it was closed.
 The sessions drawer starts with a launch card: one click opens a local tab
 with PowerShell, Command Prompt or any program you name, through Windows'
 own ConPTY, as Windows Terminal does. It looks, copies, pastes and finds like
-every other tab,
-and when the program exits, `r` starts it again.
+every other tab, and when the program exits, `r` starts it again.
 
 </td>
 <td width="50%"><img src="documentation/images/local.png" alt="A local PowerShell tab beside three SSH tabs"></td>
@@ -116,13 +122,11 @@ An `sftp`-style command line sits underneath.
 
 ### Saved sessions, one keystroke away
 
-`Shift+Tab` slides out your sessions over whatever you're doing (that key,
-like every other, is yours to change on Settings → Keyboard). Folders,
+`Shift+Tab` slides out your sessions over whatever you're doing. Folders,
 drag to reorder, a filter that matches name, host and user. Passwords live in
 Windows Credential Manager, never in a file. Import from `~/.ssh/config`,
 PuTTY or SecureCRT; export sessions to share with a colleague, or your whole
-profile — settings, keys, commands and layouts too — to move to another PC;
-tick what goes in; every export is encrypted under a passphrase. **New key…**
+profile to move to another PC, encrypted under a passphrase. **New key…**
 makes an ed25519 key, and **Install Public Key…** puts it on the server you're
 logged in to.
 
@@ -148,15 +152,12 @@ delegation are all per session.
 
 ### Yours to tune
 
-Five colour schemes, a dark or light window (or as Windows is, following it,
-and Windows' high contrast honoured), the dark one's background in grey,
-blue-grey or dark blue,
-your fonts, the cursor's shape and blink, the bell (a
-flash, a tone you pick, or both), scrollback, the words to highlight, session
-logs to plain text (old ones can go to the Recycle Bin after a number of days),
-and the sessions that open at startup, in their order,
-with the one to land on. Reopen last time's tabs if you like. The agent's
-keys are listed and changed in one place.
+Five colour schemes; a dark or light window, or as Windows is; your fonts,
+the cursor's shape and blink, the bell, scrollback, the words to highlight
+and every keyboard shortcut. Session logs go to plain text if you want them.
+The sessions that open at startup come in their order, with the one to land
+on, or last time's tabs reopen. The agent's keys are listed and changed in
+one place.
 
 </td>
 </tr>

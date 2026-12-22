@@ -1,6 +1,7 @@
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using System.Windows;
 using System.Windows.Automation;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -11,7 +12,7 @@ namespace Ssh.Tests;
 /// made-up saved sessions (no real hosts): three connected tabs, htop, input
 /// sent to every tab, the drawer, the file tab, the Forwards card, the session
 /// form, Settings' keyword highlighting, highlighted output, a local PowerShell
-/// tab and the update card (a second start that is offered the real latest
+/// tab, two windows and the update card (a second start that is offered the real latest
 /// release, so it needs scm.safehex.se). Runs with SSH_SCREENSHOTS=1 (writes documentation/images)
 /// or with SSH_CATALOGUE_OUT set (writes there, so a focused run on the build VM
 /// returns them: <c>ci\focus.ps1 -Filter TestCategory=Screenshots -Catalogue</c>).
@@ -227,6 +228,23 @@ public sealed class Screenshots
                 await local.WaitForAsync("Major");
                 await Task.Delay(700);
                 Catalogue.CatalogueShot(app, Path.Combine(images, "local.png"));
+
+                // 9a. Two windows: a second one from the tab menu, lower right
+                // over the first, with db-primary opened in it from its drawer (web-01
+                // has forwards, and a second copy of it could not listen on them).
+                IntPtr[] before = app.AppWindowHandles();
+                await MenuAsync(app, "New Window");
+                AppDriver second = await app.WaitNewAppWindowAsync(before, "New Window");
+                Rect first = app.WindowRect();
+                second.Place(new Rect(first.Left + (first.Width * 0.3), first.Top + (first.Height * 0.3), first.Width * 0.8, first.Height * 0.8));
+                await second.OpenSavedInNewTabAsync("db-primary");
+                await AppDriver.WaitAsync(() => second.Pills().Length == 1 && Connected(second.Pills()[0].Current.ItemStatus), Wait, "db-primary connected in the second window");
+                Term moved = await second.ActiveTerminalAsync();
+                await moved.WaitForAsync("sshtest@");
+                await moved.RunAsync("clear; ls -l --color=always ~/site");
+                await moved.WaitForAsync("index.html");
+                await Task.Delay(700);
+                Catalogue.CatalogueShot(app, Path.Combine(images, "windows.png"), all: true);
             }
 
             // 10. The update card: a second start that says it is 261215.1, so

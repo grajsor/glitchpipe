@@ -311,9 +311,11 @@ public sealed class Catalogue
     /// The main window and every other visible window of the app (menus, the
     /// drawer and cards are popup windows), each captured with PrintWindow and
     /// laid out where it sits on screen, as one bitmap whose 0,0 is the main
-    /// window's top-left, in physical pixels.
+    /// window's top-left, in physical pixels. With <paramref name="all"/> the
+    /// bitmap holds every window whole, on a transparent ground, with 0,0 at
+    /// their common top-left: for a picture of two of the app's windows.
     /// </summary>
-    internal static BitmapSource CaptureWindow(AppDriver app)
+    internal static BitmapSource CaptureWindow(AppDriver app, bool all = false)
     {
         var main = new IntPtr(app.Window.Current.NativeWindowHandle);
         uint process = (uint)app.Window.Current.ProcessId;
@@ -332,10 +334,22 @@ public sealed class Catalogue
             IntPtr.Zero);
 
         _ = GetWindowRect(main, out NativeRect origin);
+        if (all)
+        {
+            foreach (IntPtr window in windows)
+            {
+                _ = GetWindowRect(window, out NativeRect at);
+                origin.Left = Math.Min(origin.Left, at.Left);
+                origin.Top = Math.Min(origin.Top, at.Top);
+                origin.Right = Math.Max(origin.Right, at.Right);
+                origin.Bottom = Math.Max(origin.Bottom, at.Bottom);
+            }
+        }
+
         var visual = new DrawingVisual();
         using (DrawingContext drawing = visual.RenderOpen())
         {
-            drawing.DrawRectangle(Brushes.Black, null, new Rect(0, 0, origin.Right - origin.Left, origin.Bottom - origin.Top));
+            drawing.DrawRectangle(all ? Brushes.Transparent : Brushes.Black, null, new Rect(0, 0, origin.Right - origin.Left, origin.Bottom - origin.Top));
             foreach (IntPtr window in windows)
             {
                 if (Print(window) is not { } image)
@@ -355,9 +369,9 @@ public sealed class Catalogue
     }
 
     /// <summary>The capture above, saved as a PNG at <paramref name="path"/>.</summary>
-    internal static void CatalogueShot(AppDriver app, string path)
+    internal static void CatalogueShot(AppDriver app, string path, bool all = false)
     {
-        BitmapSource bitmap = CaptureWindow(app);
+        BitmapSource bitmap = CaptureWindow(app, all);
         var encoder = new PngBitmapEncoder();
         encoder.Frames.Add(BitmapFrame.Create(bitmap));
         using FileStream file = File.Create(path);
