@@ -716,10 +716,11 @@ on).
 Each test gets its own folder, and the app is pointed at it, so nothing of
 yours is read or written: `SSH_KNOWN_HOSTS`, `SSH_SESSIONS`, `SSH_SETTINGS`,
 `SSH_RECENT`, `SSH_RECENT_SESSIONS`, `SSH_CONFIG`, `SSH_KEY_DIR`, `SSH_WINDOW`,
-`SSH_CRASH_DIR`, `SSH_CREDENTIAL_PREFIX` (Credential Manager entries are
-stored as `ssh-test-<folder>:` and deleted when the test's app is disposed),
-and `SSH_AUTH_SOCK` (its own `TestAgent` pipe, or none); `SSH_OPEN_URI` makes a
-link open append its URI to a file instead of launching a browser.
+`SSH_CRASH_DIR`, `SSH_EDIT_DIR`, `SSH_VIEW_DIR`, `SSH_CREDENTIAL_PREFIX`
+(Credential Manager entries are stored as `ssh-test-<folder>:` and deleted
+when the test's app is disposed), and `SSH_AUTH_SOCK` (its own `TestAgent`
+pipe, or none); `SSH_OPEN_URI` makes a link open append its URI to a file
+instead of launching a browser.
 The clipboard is snapshotted around the tests that use it. A copy test first
 puts a sentinel on the clipboard and waits for text that is neither that
 sentinel nor empty (`WaitCopiedAsync`): the app never copies empty text, so an

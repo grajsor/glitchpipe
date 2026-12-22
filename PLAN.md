@@ -3088,7 +3088,8 @@ ask: the unsent edits stay, and their list (host, server path, local copy) is
 written to `unsent-edits.json` beside the copies, after any the run already
 listed; the next start says `1 edit was not saved to the server` (or `<N> edits
 were not saved to the server`) with `Open Folder`, and deletes the list once
-shown. Edit copies older than a week are deleted at start,
+shown. A crash lists them the same way before the app ends. Edit copies older
+than a week are deleted at start,
 and closing the tab deletes each copy that still matches the server's file. An
 edit goes on after the tab reconnects: its next save goes to the new
 connection. The edit's line gives way when a pane's selection changes, and when
@@ -3519,7 +3520,8 @@ the copies no one has started for a day.
 An unhandled UI or AppDomain exception writes
 `%LOCALAPPDATA%\ssh\crash-<UTC stamp>.txt`: app version, OS, UTC time, exception
 type, message and stack (inner exceptions included), **nothing else** — no
-session options, environment, command line or window text. The app
+session options, environment, command line or window text.
+The unsent file edits are listed for the next start (7.1). The app
 then exits with code 3, with no dialog because the UI may be broken. An
 unobserved task writes `%LOCALAPPDATA%\ssh\fault-<UTC stamp>.txt` in the same
 folder and does not end the app; the next start's notice reads crash reports
