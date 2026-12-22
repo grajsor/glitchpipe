@@ -2100,10 +2100,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             parent.Children.Remove(ConnectScreen);
         }
 
-        // A tab that has connected reconnects from the form's fields: Cancel must
-        // leave them as they were, not as half typed.
-        _formSnapshot = HasConnected && TryReadForm(FormName.Text.Trim(), out SavedSession before, out _)
-            ? (before, _linkedSession)
+        // A tab reconnects from the form's fields: Cancel must leave them as they
+        // were, not as half typed. A typed tab has no name, and the check wants one.
+        string name = FormName.Text.Trim();
+        _formSnapshot = !IsPending && TryReadForm(name.Length > 0 ? name : "tab", out SavedSession before, out _)
+            ? (before with { Name = name }, _linkedSession)
             : null;
         ConnectScreen.Visibility = Visibility.Visible;
         FormTitle.Visibility = Visibility.Collapsed;
@@ -2157,8 +2158,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         HideForm();
         if (snapshot is { } before)
         {
-            ApplySavedSession(before.Form);
-            SetLinkedSession(before.Linked);
+            PutFormBack(before);
+            RecordChanged?.Invoke(); // the one it raised came before the fields were back
         }
 
         // Nothing typed before Cancel is sent later, and no passphrase question stays open.
@@ -2175,6 +2176,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         FormCancelled?.Invoke();
+    }
+
+    /// <summary>The form as Edit Session… opened it: what the tab connects with.</summary>
+    private void PutFormBack((SavedSession Form, SavedSession? Linked) before)
+    {
+        ApplySavedSession(before.Form);
+        SetLinkedSession(before.Linked);
     }
 
     private void CancelDialog_Click(object sender, RoutedEventArgs e) => _dialog?.RequestCancel();
@@ -2809,11 +2817,17 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return false;
         }
 
-        // The user as typed: an empty one is saved empty (PLAN.md 3.2).
         (_, string host, int port) = Session.ParseTarget("user" + target[target.LastIndexOf('@')..]);
+        session = FormSession(name, host, port);
+        return SavedSession.TryValidate(session, _savedSessions.ToList(), out error);
+    }
+
+    /// <summary>The form's fields as they stand, unchecked; the user as typed: an empty one is saved empty (PLAN.md 3.2).</summary>
+    private SavedSession FormSession(string name, string host, int port)
+    {
         bool rdp = IsRdp;
         var auth = rdp ? SavedSessionAuth.Password : (SavedSessionAuth)AuthCombo.SelectedIndex;
-        session = new SavedSession
+        return new SavedSession
         {
             Name = name,
             Folder = FormFolder.Text,
@@ -2847,7 +2861,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             DelegateKerberos = !rdp && DelegateKerberosCheck.IsChecked == true,
             Log = !rdp && LogCheck.IsChecked == true,
         }.Normalized();
-        return SavedSession.TryValidate(session, _savedSessions.ToList(), out error);
     }
 
     private RdpSettings FormRdpSettings() => new()
@@ -3120,7 +3133,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         // Every tab, linked or not: a jump host by the old name is the new name now.
-        if (string.Equals(FormJump(), from, StringComparison.OrdinalIgnoreCase))
+        bool jumps = string.Equals(FormJump(), from, StringComparison.OrdinalIgnoreCase);
+        if (jumps)
         {
             ShowJumpChoices(FormName.Text.Trim(), to.Name);
         }
@@ -3128,16 +3142,23 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         if (_rdpSession is { } rdp && string.Equals(rdp.Jump, from, StringComparison.OrdinalIgnoreCase))
         {
             _rdpSession = rdp with { Jump = to.Name };
+            jumps = true;
         }
 
         if (_formSnapshot is { } snapshot && string.Equals(snapshot.Form.Jump, from, StringComparison.OrdinalIgnoreCase))
         {
             _formSnapshot = snapshot with { Form = snapshot.Form with { Jump = to.Name } };
+            jumps = true;
         }
 
         if (_linkedSession is not { Name.Length: > 0 } linked ||
             !string.Equals(linked.Name, from, StringComparison.OrdinalIgnoreCase))
         {
+            if (jumps)
+            {
+                RecordChanged?.Invoke(); // a typed tab records its jump host
+            }
+
             return;
         }
 
@@ -3441,6 +3462,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         SetLinkedSession(session);
+        if (_formSnapshot is not null)
+        {
+            _formSnapshot = (session, session); // Cancel after Save keeps what was saved
+        }
+
         RecordChanged?.Invoke();
         LoadSavedSessions();
         if (!keepPassword && _savedSessions.FirstOrDefault(item => string.Equals(item.Name, session.Name, StringComparison.OrdinalIgnoreCase)) is { } fresh)
@@ -4807,6 +4833,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         PasswordField.Clear();
         _passphraseMode = false;
         ApplyAuthVisibility();
+        if (!_connectFromForm && _formSnapshot is { } opened)
+        {
+            // Opened while a reconnect ran: what was typed in it was not used.
+            PutFormBack(opened);
+        }
+
+        _formSnapshot = null; // the form is what the tab is connected with now
         SetTitleParts(session.User, session.Host);
         RecordChanged?.Invoke();
         ClearBadge();
@@ -5617,6 +5650,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         _rdpSession = session;
+        RecordChanged?.Invoke(); // with the user its login asked for
         _rdpSaveTarget = session.Name.Length > 0 && user.Length > 0
             ? SavedRdpPasswordTarget(session.User, session.Host, session.Port)
             : null;
@@ -8609,43 +8643,34 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     internal string LinkedSessionName =>
         _linkedSession is { Name.Length: > 0 } linked ? linked.Name : string.Empty;
 
-    /// <summary>A typed tab's target for tabs.json; empty for a saved session, a shared shell or an empty form.</summary>
-    public string RecordTarget
+    /// <summary>
+    /// A typed tab's entry for tabs.json; null for a saved session, a shared
+    /// shell, or a form that could not connect as it stands. While Edit Session…
+    /// is open the tab is still what it was before.
+    /// </summary>
+    public LastTab? RecordTyped
     {
         get
         {
             if (RecordSessionName.Length > 0 || IsSharedShell)
             {
-                return string.Empty;
+                return null;
             }
 
-            string host = TargetField.Text.Trim();
-            if (host.Length == 0)
-            {
-                return string.Empty;
-            }
+            _ = int.TryParse(PortField.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int port);
+            SavedSession tab = _formSnapshot?.Form ?? FormSession(string.Empty, TargetField.Text, port);
 
-            int port = int.TryParse(PortField.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int parsed) &&
-                parsed is >= 1 and <= 65535
-                ? parsed
-                : 22;
-            string user = SavedSession.EffectiveUserOf(UserField.Text, UserModeCombo.SelectedIndex == 1);
-            return SavedSession.TargetOf(user, host, port);
+            // An RDP tab reconnects with what it connected with last, the user
+            // its login dialog asked for included, not with the form.
+            return LastTab.OfTyped(tab.Protocol == SessionProtocol.Rdp && _rdpSession is { } rdp ? rdp : tab);
         }
     }
 
-    /// <summary>Whether a typed tab is RDP, for tabs.json.</summary>
+    /// <summary>Whether the tab is RDP.</summary>
     public bool RecordRdp => IsRdp;
 
     /// <summary>Whether this tab's record is the local program (PLAN.md 3.15).</summary>
     public bool RecordLocal => IsLocal;
-
-    /// <summary>Fills a reopened typed tab's form without connecting.</summary>
-    public void PrefillTarget(string target, bool rdp)
-    {
-        TargetField.Text = target;
-        ProtocolCombo.SelectedIndex = rdp ? 1 : 0;
-    }
 
     /// <summary>The tab menu's Log to File.</summary>
     public void ToggleLog()

@@ -579,14 +579,21 @@ its tabs, layout and keyboard tab; `active` is the window activated last. The
 top-level `tabs`/`layout`/`keyboard` are a copy of `windows[0]` for older
 builds; a version 3 reader ignores them unless `windows` is missing or empty.
 Each tab is `{ "session": "<name>" }` or, for a typed target,
-`{ "target": "<user@host[:port]>", "protocol": "ssh" | "rdp" }` or, for a
+`{ "target": "<user@host[:port]>", "protocol": "ssh" | "rdp" }`, with `auth`,
+`keyPath`, `jump` and `proxy` as `sessions.json` writes them where they are not
+the default; never a password. Or, for a
 local program (3.15), `{ "protocol": "local" }`, which reopens started with
 the current `localProgram` (there is nothing to ask); the same session may
 appear more than once, and a **Duplicate**'s second shell is recorded where it
 sits with `"duplicate": true` (it comes back sharing its original's
 connection, or connecting anew when the server refuses another shell); it
 follows its original's reconnect rule, typed secret or not, and waits only for
-its own original, never for another tab that is still asking. A file tab is
+its own original, never for another tab that is still asking. A typed tab is
+recorded as it is connected, not as an open `Edit Session…` form says, and
+Cancel there puts its fields back; a form that could not connect as it stands
+(a proxy with a password in it, say) is not recorded. `@host` is a target
+whose user is asked for: none was known, or the one typed had a `:` in it and
+may hold a password. A file tab is
 still not recorded, and a group left with nothing to restore is dropped.
 `layout` is the groups and their sizes (7), `keyboard` the tab that had the
 keyboard. **Versions 1 and 2** read as one window with no placement of its
@@ -607,11 +614,13 @@ connections start, together. A restored window shows no start notice of its
 own. A Duplicate looks back across all restored windows in reading order for
 the nearest earlier entry of its session; with none it opens as a plain
 session tab on its own connection (a saved layout keeps today's rule: a lone
-Duplicate there opens no tab). Typed targets come back as their prefilled
-forms, an entry that can no longer open (a deleted session) leaves its place
-empty, and a crash's reopen (setting off) brings every window back as one
-strip each, without the layout. With the setting off the file is still kept
-but only one window is opened, beside the own windows of startup sessions (7.2).
+Duplicate there opens no tab). A typed target connects again the way it was
+connected, and asks for what it needs; one that is not valid any more ends its
+tab with the reason (`cannot reopen <target>: <reason>`). An entry that can no
+longer open (a deleted session) leaves its place empty, and a crash's reopen
+(setting off) brings every window back as one strip each, without the layout.
+With the setting off the file is still kept but only one window is opened,
+beside the own windows of startup sessions (7.2).
 
 Every `ConnectionInfo` the app makes sets SSH.NET's `MaxSessions` to 100: its
 default of 10 makes the 11th channel wait for ever, while the server's own
@@ -1965,7 +1974,8 @@ layout opens through the restart's own restore, with its rules: a session
 deleted since leaves its place empty (a renamed one keeps it), a Duplicate
 shares its original's connection once that is connected, a lone Duplicate still
 opens no tab (the across-windows restore rule does not apply to a layout), and
-a typed target comes back as a filled-in form.
+a typed target connects again too. A renamed session's new name follows into a
+typed tab's jump host as well.
 
 **Saving.** The tab menu's `Save Layout…` (`TabMenuSaveLayout`) sits after
 `Arrange Tabs…` and is greyed while no open tab could be recorded (only file

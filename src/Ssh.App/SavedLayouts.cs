@@ -163,9 +163,9 @@ public sealed class SavedLayouts
 
     /// <summary>
     /// Follows a renamed saved session: every tab in every layout that names
-    /// <paramref name="from"/> as its session names <paramref name="to"/> instead,
-    /// case ignored. Only a changed file is written; a file that is not layouts
-    /// is left as it is, with no bad copy made.
+    /// <paramref name="from"/> as its session, or as a typed tab's jump host,
+    /// names <paramref name="to"/> instead, case ignored. Only a changed file is
+    /// written; a file that is not layouts is left as it is, with no bad copy made.
     /// </summary>
     public void SessionRenamed(string from, string to)
     {
@@ -193,17 +193,9 @@ public sealed class SavedLayouts
             List<LastTab> tabs = [];
             foreach (LastTab tab in layout.Tabs.Tabs)
             {
-                if (tab.Session.Length > 0 &&
-                    string.Equals(tab.Session, from, StringComparison.OrdinalIgnoreCase) &&
-                    !string.Equals(tab.Session, to, StringComparison.Ordinal))
-                {
-                    tabs.Add(tab with { Session = to });
-                    layoutChanged = true;
-                }
-                else
-                {
-                    tabs.Add(tab);
-                }
+                LastTab followed = tab with { Session = Follow(tab.Session), Jump = Follow(tab.Jump) };
+                layoutChanged |= followed != tab;
+                tabs.Add(followed);
             }
 
             changed |= layoutChanged;
@@ -214,6 +206,8 @@ public sealed class SavedLayouts
         {
             Write(updated);
         }
+
+        string Follow(string name) => string.Equals(name, from, StringComparison.OrdinalIgnoreCase) ? to : name;
     }
 
     /// <summary>Deletes the layout named <paramref name="name"/>, case ignored.</summary>
