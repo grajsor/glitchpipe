@@ -8,6 +8,7 @@ using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using Renci.SshNet;
 using Renci.SshNet.Common;
+using Renci.SshNet.Messages.Transport;
 using Renci.SshNet.Security;
 
 namespace Ssh.App;
@@ -1007,6 +1008,10 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                     throw new SshConnectException(message, ex);
                 }
             }
+            catch (Exception ex) when (ex is SshException or UnauthorizedAccessException)
+            {
+                throw new SshConnectException($"cannot read the key {DisplayKey(keyPath)}: {OneLine(ex.Message)}", ex);
+            }
         }
     }
 
@@ -1065,8 +1070,10 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     /// caller handles: an encrypted PKCS#8 key without a passphrase is
     /// <see cref="SshPassPhraseNullOrEmptyException"/>, with a wrong one a
     /// <see cref="CryptographicException"/>, and a file it cannot read
-    /// (DSA, damaged base64, …) an <see cref="SshConnectException"/>; nothing
-    /// else reaches an async void caller and ends the app.
+    /// (DSA, damaged base64, …) an <see cref="SshConnectException"/>; an
+    /// <see cref="ArgumentException"/> from a cut-short key is damaged too
+    /// unless a certificate was passed, where OpenKey names the certificate
+    /// mismatch. Nothing else reaches an async void caller and ends the app.
     /// </summary>
     internal static PrivateKeyFile ReadKey(string path, string? passphrase, string? certificate = null)
     {
@@ -1083,9 +1090,21 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
 
             throw new CryptographicException("wrong passphrase", ex);
         }
-        catch (Exception ex) when (ex is not (SshException or CryptographicException or IOException or UnauthorizedAccessException or ArgumentException))
+        catch (SshException ex) when (!string.IsNullOrEmpty(passphrase) &&
+            (ex is SshConnectionException { DisconnectReason: DisconnectReason.MacError } ||
+             ex.Message.StartsWith("MAC verification failed", StringComparison.Ordinal) ||
+             ex.Message.StartsWith("Invalid passphrase", StringComparison.Ordinal)))
         {
-            throw new SshConnectException($"cannot read the key {DisplayKey(path)}: {OneLine(ex.Message)}", ex);
+            // AES-GCM and ChaCha20-Poly1305 (MAC error), PuTTY (MAC
+            // verification failed) and ssh.com (Invalid passphrase) keys all
+            // mean a wrong passphrase here, as PKCS#8 above does.
+            throw new CryptographicException("wrong passphrase", ex);
+        }
+        catch (Exception ex) when ((ex is not (SshException or CryptographicException or IOException or UnauthorizedAccessException or ArgumentException)) ||
+            (ex is ArgumentException && certificate is null))
+        {
+            string reason = ex is ArgumentException ? "the file is damaged" : OneLine(ex.Message);
+            throw new SshConnectException($"cannot read the key {DisplayKey(path)}: {reason}", ex);
         }
     }
 

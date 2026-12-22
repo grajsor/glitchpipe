@@ -86,7 +86,9 @@ The form's authentication `method` is one of:
   for its passphrase in the tab's terminal (`Enter passphrase for <name>: `,
   hidden; `Bad passphrase, try again for <name>: ` after a wrong one, at most
   three; Escape or Ctrl+C prints `^C` and ends the tab with Reconnect), where
-  `<name>` is the `.pub` comment else the file name. A key path on a network share
+  `<name>` is the `.pub` comment else the file name. A key file cut short ends
+  the tab with `cannot read the key <file>: the file is damaged`; another one
+  SSH.NET cannot read says why. A key path on a network share
   (`\\server\…`, `//server/…`) asks in the header bar first:
   `the key is on a network share (…) · open it?`, Cancel the default; a
   device path (`\\?\`, `\\.\`) is refused with
