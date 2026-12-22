@@ -106,12 +106,15 @@ switch away from off.
 
 ### Files on the same connection
 
-**Files (SFTP)** opens this PC and the server side by side, over the
-connection the tab already has: no second login, no second 2FA prompt. F3
-views a file, F4 edits a server file in your own editor and saves it back,
-F5 copies, and files drag to and from Explorer. A copy cut off by a dropped
-connection continues where it stopped, and a file never lands half-written.
-An `sftp`-style command line sits underneath.
+**Files (SFTP)** opens two file panes over the connection the tab already has:
+no second login, no second 2FA prompt. Either side can show this PC or the
+server from its drop-down (`this PC ▾` / host ` ▾`), or with `Alt+F1` and
+`Alt+F2`. A copy on the server is done by the server itself where it can; a
+copy between this PC's folders stays here and carries on without the
+connection. F3 views a file, F4 edits a server file in your own editor and
+saves it back, F5 copies, F6 moves, and files drag to and from Explorer. A
+copy cut off by a dropped connection continues where it stopped, and a file
+never lands half-written. An `sftp`-style command line sits underneath.
 
 </td>
 <td width="50%"><img src="documentation/images/files.png" alt="The file tab"></td>
@@ -273,5 +276,5 @@ cd shh
 | [FUTURE.md](FUTURE.md) | ideas not planned yet |
 | [BENCHMARKS.md](documentation/BENCHMARKS.md) | the speed measurements |
 
-1,185 tests (974 unit and live, 194 acceptance, 17 against a real Windows
+1,187 tests (976 unit and live, 194 acceptance, 17 against a real Windows
 host) drive the real exe against a test server with SSH, RDP and Kerberos.

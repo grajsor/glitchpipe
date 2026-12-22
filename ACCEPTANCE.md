@@ -31,7 +31,7 @@ that never starts (a locked desktop does not pass posted mouse input) is
 Inconclusive, with the reason; once it starts, it is checked in full. The drags
 are on the "By hand" list either way.
 
-The whole suite is 1,185 tests (974 unit and live, 194 acceptance, 17 Windows
+The whole suite is 1,187 tests (976 unit and live, 194 acceptance, 17 Windows
 RDP); `-Full` runs the 194 acceptance ones.
 
 Without `SSH_ACCEPTANCE=1` they are skipped, so a plain `dotnet test` never
@@ -405,7 +405,7 @@ WSL or write `%TEMP%` (a Low integrity label): [TOOLING.md](TOOLING.md#tests).
 | Export and import through the dialogs: jump note, passphrase rules (always asked), a wrong passphrase writes nothing, passwords land in Credential Manager, a second import is all `already saved`; version 1/2 files, with passwords or plain, still import; the import passwords label sits in the label column; a Save As or Browse dialog opened from a sheet is above it | `Export_and_import_a_file_with_its_passwords` |
 | The import's 2,000 limit (the method keeps its old name) | `Import_limit_refuses_over_100` |
 | `settings.json` round-trips; a bad value is its default and the rest is kept, a file that is not JSON means the defaults, and either way `LoadNotice` names what was not read and the file is copied to `settings.json.bad`; font, size and keepalive limits; only monospace families; the tab title, tab font and width default, round-trip as words, and an unknown one means the defaults; `keys` round-trips and a clashing `keys` loads the rest with the default keys; `localProgram` defaults to empty, round-trips, and refuses control characters | `AppSettingsTests` |
-| Every command's default key (51 commands, unique names; 12 have none, such as Settings, Full Screen and Select All); `keys` read with unknown names and unreadable keys dropped and a clash dropping every change; each rule's message (never, typing, a clash, another place's, a swap allowed, go to tab's modifiers, Backspace alone never); `Plus` and `Backspace` written and read; `none` read in any case and written, allowed for every command, clashing with nothing, never matching (a cleared Shift+Tab is not everywhere any more, a digit never goes to a tab) and shown as nothing | `KeyMapTests` |
+| Every command's default key (53 commands, unique names; 12 have none, such as Settings, Full Screen and Select All); `keys` read with unknown names and unreadable keys dropped and a clash dropping every change; each rule's message (never, typing, a clash, another place's, a swap allowed, go to tab's modifiers, Backspace alone never); `Plus` and `Backspace` written and read; `none` read in any case and written, allowed for every command, clashing with nothing, never matching (a cleared Shift+Tab is not everywhere any more, a digit never goes to a tab) and shown as nothing | `KeyMapTests` |
 | The settings message after Save is on its own row, above the action row, not over the form | `Settings_keeps_its_actions_and_is_one_dialog` |
 
 ## Terminal
@@ -662,7 +662,7 @@ under `tests\sshd\out\` (not in the `~/.ssh/id_*` list). To keep your own
 - [ ] **Reduced motion, the other state:** flip Windows' animation effects and
       reconnect: the cursor blinks or stays steady, the busy line sweeps or
       not.
-- [ ] **The file tab's look:** two equal cards, `this PC` and the server's host in `Dim`, a `BarField` path, `changed`/`size`/`name` headings, 24-high rows (folders first, `..` on top), the active card's `Acc` border, the `F2 Rename`/`F4 Edit`/`F5 Copy`/`F6 Move`/`F7 New Folder`/`F8 Delete` row, the name row, the row menu, the `copying`/`moving`/`deleting`/`asks` badge, the progress line with its ×.
+- [ ] **The file tab's look:** two equal cards, each with a side drop-down at the top left (`this PC ▾` or the server's host ` ▾`), its menu listing `this PC` and the host with the current side ticked, and a `BarField` path, `changed`/`size`/`name` headings, 24-high rows (folders first, `..` on top), the active card's `Acc` border, the `F2 Rename`/`F4 Edit`/`F5 Copy`/`F6 Move`/`F7 New Folder`/`F8 Delete` row, the name row, the row menu, the `copying`/`moving`/`deleting`/`asks` badge, the progress line with its ×.
 - [ ] **Dragging in from a real Explorer window:** a file dropped on the server's pane copies; with Shift it still copies, and the original stays.
 - [ ] **Dragging a folder out to the desktop:** it arrives whole; Cancel in Explorer's progress window stops it and leaves no half file.
 - [ ] **Dropping on a folder that already has the file:** Explorer asks its own overwrite question.
