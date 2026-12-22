@@ -2820,7 +2820,46 @@ drives list and a folder Windows cannot watch are read only by Ctrl+R. The
 server's folder is read again each time the file tab is shown, while it is
 connected.
 
-**Copying:** F5 (or `F5 Copy`) copies the pane in use's selection to the other
+**Copying:** F5, F6, their buttons, the row menu's `Copy` and `Move`, and
+F5/F6 on the command line open the copy or move dialog; drags, drops from
+Explorer and typed commands start at once. The dialog is a page in the app's
+one modal dialog: title `copy <name>` for one item (else `copy 3 files and 2
+folders`, `copy 3 files`, `copy 2 folders`; `move` for a move), a `to` field
+for one item or `to folder` for several, `only` and `skip` filter fields for
+several items or a folder, `if it exists` with `ask`, `overwrite`, `skip`,
+`overwrite older` (`ask` at opening), an information line, and `Copy`/`Move`
+and `Cancel` buttons. The path field has the keyboard; for one item its name
+is selected (a file's without the extension, as F2 does), for several the
+whole path. Enter copies; Escape, `Cancel` and `×` do nothing to any file. The
+path is on the target pane's side: for one item its last part is the new name,
+or, when the path ends with a separator or names a folder that is there and is
+not the item's own name, the item goes into that folder under its own name;
+for several it is the folder. A path that is not absolute starts at the target
+pane's folder and `~` is home. The folder must exist, else `<folder>: there is
+no such folder` is shown under the field and the dialog stays; a name Windows
+cannot hold is refused in the dialog when the target is this PC. A copy or
+move in the same folder under a new name works; under the same name, also in
+another case, it is skipped `the same folder`, and `x.shh-part` to `x` in its
+own folder is skipped `the same file` because that is the part name the copy
+writes.
+
+Filters are lists separated by `;` with `*` and `?`, ignoring case on this PC
+and the server (a leading dot is an ordinary character). `only`: a file must
+match one pattern; folders are always entered. `skip`: a file that matches is
+left out; a pattern ending in `/` or `\` is for folders, and a matching folder
+is left out with everything in it. Both apply to the selected items and at
+every depth. A folder with no matching file is still made; a move leaves the
+left-out files where they are and so the folders that hold them. What a filter
+leaves out is not a problem and is not listed one by one: the report says
+` · 5 left out` after the skipped part and before the failed part, with
+nothing else to say `nothing copied · 5 left out`; a folder left out counts as
+one (not its contents), and the progress count and total count only what
+matches. `if it exists` holds for the whole batch: `overwrite` replaces the
+files there with no question, `skip` leaves them with no question, and
+`overwrite older` replaces only one more than 2 s older without asking, else
+skips it `not newer`.
+
+**The copy itself:** when confirmed, F5 (or `F5 Copy`) copies the pane in use's selection to the other
 pane's folder in the background, one file at a time except small ones: files
 of 1 MiB or less go six at a time on the copy channel, since their time is
 round trips, not bytes, while a folder, a link or a bigger file waits for them
@@ -2918,9 +2957,20 @@ folder the part goes and the item is skipped `the same file`; when no part can
 be made or the file there is a link, that cannot be told, the file is written
 in place, the original is kept and the item fails `copied, but the original is
 kept: it could be the same file`. Paths on the server are resolved first for
-`OnServer` items: both folders equal skips `the same folder`, and a target equal
-to the item's own path or under it (at `/` boundaries) skips `into itself`.
-Server names and destinations are compared with case. Between two folders on this PC, a copy uses Windows' `CopyFileEx` to
+`OnServer` items: both folders equal skips `the same folder` only when the new
+name equals the old one ignoring case; with another name a copy or move in the
+same folder works. A target equal to the item's own path or under it (at `/`
+boundaries) skips `into itself`, and a target whose `<new name>.shh-part` is
+the source's own name ignoring case skips `the same file` before anything is
+touched. The move-over-existing part probe calls one folder under two names
+`the same file` only when the new name equals the old one ignoring case; with
+another name its answer is `Different`, so a move over an existing file with
+another name still replaces it where the server has no posix rename. Server
+folder paths and destinations are compared with case; the new name against
+the source's name ignores case on both sides. A non-empty filter makes a
+folder move to a folder that is not there also create the folder, move its
+matching entries one by one (links included), and remove the source folder
+if empty. Between two folders on this PC, a copy uses Windows' `CopyFileEx` to
 write `<name>.shh-part` (attributes and extra streams stay with the file;
 progress and Stop work), compares the source's size and time before and after,
 then puts the part in place with `File.Move`. A move uses `MoveFileEx` without
@@ -2928,7 +2978,9 @@ copy-allowed: a same-drive move is one rename, and when the rename refuses
 another drive (error 17) the item is copied child by child, the source checked
 against the copy, and the original deleted; a read-only original on another
 drive stays, with the copy kept and `copied, but the original could not be
-removed: …`. Before a move that has to copy over a file already there, it opens
+removed: …`. A non-empty filter makes a folder move on this PC walk matching
+children in the same way instead of one rename; each child is moved on its
+own so left-out files stay in place and keep their folders. Before a move that has to copy over a file already there, it opens
 the original for reading and closes it, holds the file there open with
 `FileShare.None`, then opens the original again: a sharing violation means they
 are one file, skipped `the same file`; when one of the first two opens fails
@@ -2940,9 +2992,11 @@ skipped `a link to a folder`, links inside copied or child-walked folders are
 skipped `a link`, and Windows names are refused as before. A part copied from a
 read-only file is read-only, so its attribute is cleared before deleting the
 part. Both folders' final paths (links, junctions and subst drives resolved by
-`GetFinalPathNameByHandle`) are compared ignoring case for `the same folder`,
-and a target equal to or under the item's own path at a path boundary is `into
-itself`. Work between two PC folders needs no connection: its batches do not
+`GetFinalPathNameByHandle`) are compared ignoring case; equal folders skip
+`the same folder` only when the new name equals the old one ignoring case, and
+a target whose `<new name>.shh-part` is the source's own name ignoring case
+skips `the same file` before anything is touched. A target equal to or under
+the item's own path at a path boundary is `into itself`. Work between two PC folders needs no connection: its batches do not
 ping, pace, open a server channel or treat an error as the connection gone; ping
 and pace begin at the first batch that uses the server, once per run, and always
 ask the current connection. When the connection goes only waiting batches that
