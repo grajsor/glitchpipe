@@ -107,9 +107,11 @@ switch away from off.
 ### Files on the same connection
 
 **Files (SFTP)** opens two file panes over the connection the tab already has:
-no second login, no second 2FA prompt. Either side can show this PC or the
-server from its drop-down (`this PC ▾` / host ` ▾`), or with `Alt+F1` and
-`Alt+F2`. A copy on the server is done by the server itself where it can; a
+no second login, no second 2FA prompt. Either side can show any of this PC's
+drives or the server from its drop-down (`this PC ▾` / host ` ▾`); `Alt+F1` and
+`Alt+F2` switch between this PC and the server. As in Total Commander, the right
+mouse button marks files (click, or drag over several) and opens the menu when
+held; Insert marks too. A copy on the server is done by the server itself where it can; a
 copy between this PC's folders stays here and carries on without the
 connection. F3 views a file and finds text in it, a log of several gigabytes
 too, F4 edits a server file in your own editor and saves it back (a save that
