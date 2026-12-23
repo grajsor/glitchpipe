@@ -64,7 +64,9 @@ public partial class FileView
         menu.PreviewKeyDown += FavouritesKey;
         menu.Closed += (_, _) =>
         {
-            if (!_disposed)
+            // Not when another tab took the keyboard, which closes the menu too.
+            _closingKeyHeld = true;
+            if (!_disposed && IsActive && !_viewerOpen)
             {
                 pane.KeepKeyboard();
             }

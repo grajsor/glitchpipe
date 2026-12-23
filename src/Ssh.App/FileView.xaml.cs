@@ -1250,6 +1250,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         _copyDialog = null;
         _copyDialogPage = null;
         _copyRequest = null;
+        _closingKeyHeld = true;
         dialog.CloseForm();
         if (focus)
         {
@@ -2817,7 +2818,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             return;
         }
 
-        if (StillClosesPattern(e))
+        if (StillCloses(e))
         {
             e.Handled = true;
             return;

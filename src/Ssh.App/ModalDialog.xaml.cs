@@ -311,10 +311,11 @@ public partial class ModalDialog : Window
     {
         if (!_closingForm)
         {
-            // Alt+F4 and the window manager close it like the ×: the owner
-            // decides, then calls CloseForm.
+            // Alt+F4 and the window manager close it like the ×: the owner decides,
+            // then calls CloseForm. After this: WPF lets no window close or hide
+            // while it is closing, and the exception ended the app.
             e.Cancel = true;
-            RequestCancel();
+            _ = Dispatcher.BeginInvoke(RequestCancel);
             return;
         }
 

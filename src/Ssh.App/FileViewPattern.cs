@@ -9,8 +9,8 @@ public partial class FileView
     /// <summary>The pattern's window while it is open, and what it was opened for.</summary>
     private PatternWindow? _pattern;
 
-    /// <summary>The key that closed the pattern's window may still be held.</summary>
-    private bool _patternKeyHeld;
+    /// <summary>The key that closed a dialog or the favourites may still be held.</summary>
+    private bool _closingKeyHeld;
 
     /// <summary>The status <see cref="UpdateStatus"/> wrote last; a count renews only that, never a message.</summary>
     private string _selectionStatus = string.Empty;
@@ -91,7 +91,7 @@ public partial class FileView
         }
 
         _pattern = null;
-        _patternKeyHeld = true;
+        _closingKeyHeld = true;
         window.Dialog.CloseForm();
         if (!focus || !IsActive)
         {
@@ -109,13 +109,13 @@ public partial class FileView
     }
 
     /// <summary>
-    /// The Enter or Escape that closed the pattern's window, still held: it neither
+    /// The Enter or Escape that closed a dialog or the favourites, still held: it neither
     /// opens the row's file nor stops a copy.
     /// </summary>
-    private bool StillClosesPattern(KeyEventArgs e)
+    private bool StillCloses(KeyEventArgs e)
     {
-        _patternKeyHeld &= e.IsRepeat;
-        return _patternKeyHeld;
+        _closingKeyHeld &= e.IsRepeat;
+        return _closingKeyHeld;
     }
 
     private void OnFolderCounted()

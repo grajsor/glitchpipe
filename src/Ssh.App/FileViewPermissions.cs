@@ -75,6 +75,7 @@ public partial class FileView
         }
 
         _permissionsDialog = null;
+        _closingKeyHeld = true;
         dialog.CloseForm();
         if (focus)
         {
