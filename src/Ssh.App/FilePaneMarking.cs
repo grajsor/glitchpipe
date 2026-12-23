@@ -288,6 +288,7 @@ public partial class FilePane
         e.Handled = true;
         if (_markRow is not { } row)
         {
+            CloseEmptyFilter();
             return;
         }
 
@@ -301,6 +302,8 @@ public partial class FilePane
         {
             FocusMark(_markLast);
         }
+
+        CloseEmptyFilter();
     }
 
     private void List_LostMouseCapture(object sender, MouseEventArgs e)

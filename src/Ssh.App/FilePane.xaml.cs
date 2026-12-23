@@ -487,7 +487,14 @@ public partial class FilePane : UserControl
     }
 
     /// <summary>Selects this name after the next reload (a rename or a new folder).</summary>
-    public void SelectAfterReload(string name) => _selectAfter = name;
+    public void SelectAfterReload(string name)
+    {
+        _selectAfter = name;
+        HiddenAfter = null;
+    }
+
+    /// <summary>The name that was to be selected after the last read, when it is there and the filter hides it.</summary>
+    internal string? HiddenAfter { get; private set; }
 
     public async Task GoUpAsync()
     {
@@ -526,7 +533,6 @@ public partial class FilePane : UserControl
         // The strip goes with its folder, and the keyboard from its field to the list.
         bool hadFocus = List.IsKeyboardFocusWithin || (!sameFolder && FilterHasKeyboard);
         bool navigated = _selectAfter is not null;
-        string? hiddenAfter;
         FileRowList before = _every;
         FileRow? cursorWas = sameFolder ? _cursor : null;
         FileRow? hiddenWas = sameFolder ? _hiddenCursor : null;
@@ -585,18 +591,26 @@ public partial class FilePane : UserControl
             _rows = Fitting(_every);
             List.ItemsSource = _rows;
             _resting = [];
+            bool back = false;
             foreach (FileRow row in _every)
             {
                 if (marked.Contains(row.Entry.Name))
                 {
                     // A name can come back as a folder, which fits another pattern than a file.
-                    _ = Fits(row) ? selected.Add(row.Entry.Name) : _resting.Add(row);
+                    back |= Fits(row) ? selected.Add(row.Entry.Name) : !_resting.Add(row);
                 }
+            }
+
+            if (back)
+            {
+                // It is a mark again, and a row that was only reached beside it is none.
+                selected = marked;
+                _marking = true;
             }
 
             _hiddenCursor = SameRow(hiddenWas, before, _every);
             FileRow? after = null;
-            hiddenAfter = null;
+            HiddenAfter = null;
             if (_selectAfter is { } afterName)
             {
                 _selectAfter = null;
@@ -607,7 +621,7 @@ public partial class FilePane : UserControl
                 }
                 else if (_every.Exists(row => !row.IsUp && string.Equals(row.Entry.Name, afterName, NameComparison)))
                 {
-                    hiddenAfter = afterName;
+                    HiddenAfter = afterName;
                 }
             }
 
@@ -666,10 +680,6 @@ public partial class FilePane : UserControl
         UpdateNameWidth();
         RowsBuilt?.Invoke(this);
         SelectionChanged?.Invoke(this);
-        if (hiddenAfter is not null)
-        {
-            Warned?.Invoke($"{FileWords.Visible(hiddenAfter)} is there · the filter hides it");
-        }
     }
 
     /// <summary>The row of this name among the new ones, else the one in its place.</summary>
@@ -890,6 +900,12 @@ public partial class FilePane : UserControl
             case Key.Enter when (Keyboard.Modifiers & ModifierKeys.Control) == 0:
                 // Ctrl+Enter is another command's, or no one's when its key was changed.
                 e.Handled = true;
+                if (e.IsRepeat)
+                {
+                    // Held on from a field or a folder just opened: one press opens one thing.
+                    return;
+                }
+
                 FileRow? row = Keyboard.FocusedElement is ListViewItem { DataContext: FileRow focused } ? focused
                     : _marking || _picked ? _cursor // the list has the keyboard, not a row: the first mark is not the keyboard's row
                     : List.SelectedItem as FileRow;
@@ -913,8 +929,12 @@ public partial class FilePane : UserControl
 
     private void List_PreviewGotKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
     {
-        // From here on the row that stood in for a hidden one is the keyboard's own.
-        _hiddenCursor = null;
+        // From here on the row that stood in for a hidden one is the keyboard's own; none did when nothing fits.
+        if (_rows.Count > 0)
+        {
+            _hiddenCursor = null;
+        }
+
         if (_syncing || _focusing)
         {
             return;

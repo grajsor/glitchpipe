@@ -76,7 +76,12 @@ public partial class FilePane
 
         if (e.Key == Key.Escape)
         {
-            CloseFilter();
+            // Not held on from the press that closed something else: one press does one thing.
+            if (!e.IsRepeat)
+            {
+                CloseFilter();
+            }
+
             return true;
         }
 

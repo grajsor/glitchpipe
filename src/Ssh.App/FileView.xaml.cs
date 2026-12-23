@@ -604,6 +604,12 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
         FilePane[] panes = [.. new[] { LeftPane, RightPane }.Where(pane => IsSide(pane.Side, local))];
         await Task.WhenAll(panes.Select(pane => pane.ReloadAsync())).ConfigureAwait(true);
+        if (newName is not null && selecting?.HiddenAfter is { } hidden)
+        {
+            // Now that both panes have written their selection in the status.
+            ShowStatus($"{FileWords.Visible(hidden)} is there · the filter hides it", "Warn");
+        }
+
         return panes.Length > 0;
     }
 
@@ -2739,6 +2745,8 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             return;
         }
 
+        // At once, not when the server has answered: the user may be typing in the filter by then.
+        pane.FocusList();
         try
         {
             if (mode == NameMode.Rename)
@@ -2756,10 +2764,6 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SshException or ObjectDisposedException or InvalidOperationException)
         {
             ShowStatus($"{FileWords.Visible(newName)}: {OneLine(ex.Message)}", "Bad");
-        }
-        finally
-        {
-            pane.FocusList();
         }
     }
 
