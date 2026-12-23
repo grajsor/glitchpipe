@@ -3256,6 +3256,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         if (font != _appliedFont || scheme != _appliedScheme)
         {
             _terminal.SetTheme(MakeTheme(scheme), font.Family, (short)font.Size, ThemeBackground(scheme));
+            _cellPixelsKey = default; // a new font can leave the pixels, rows and columns as they were
             TerminalSurface.Background = ThemeBackgroundBrush(scheme);
             _appliedFont = font;
             _appliedScheme = scheme;
@@ -7319,6 +7320,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return;
         }
 
+        // What the tip says, not what the cell held when the pointer came onto
+        // it: a program may have written another link there since.
+        _hoverTipAddress = address;
         string text = $"{address} · Ctrl+click to open";
         LinkTipText.Text = text;
         AutomationProperties.SetName(LinkTipText, text);
@@ -7329,12 +7333,18 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         double width = Math.Min(560, LinkTipText.DesiredSize.Width) + 16 + 2;
         double height = LinkTipText.DesiredSize.Height + 16 + 2;
         double left = Math.Clamp(pointerX, 0, Math.Max(0, TerminalHost.ActualWidth - width));
-        double top = pointerY + 20;
-        if (top + height > TerminalHost.ActualHeight)
+
+        // Never over the link's own row: the pointer moves along it, and the
+        // tip is a window of its own that would take the mouse.
+        double below = pointerY + 20;
+        double above = pointerY - 8;
+        if (_cellPixels is { } size)
         {
-            top = pointerY - height - 8;
+            below = Math.Max(below, (cell.Row + 1) * size.Height / scale);
+            above = Math.Min(above, cell.Row * size.Height / scale);
         }
 
+        double top = below + height > TerminalHost.ActualHeight ? above - height : below;
         LinkTip.HorizontalOffset = left;
         LinkTip.VerticalOffset = Math.Max(0, top);
         LinkTip.IsOpen = true;
@@ -7538,18 +7548,19 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 // The tip is the link's, not the cell's: open or on its way, it
                 // stays while the pointer is on the same link in the same row.
                 // On the link's next row it would lie over what is pointed at.
+                // With a button held the pointer selects: no tip then.
                 string? tip = _hoverLink == HoveredLink.Osc8 && _hoverOpenable ? address : null;
                 if (tip is null || !sameRow || tip != _hoverTipAddress || !(LinkTip.IsOpen || _linkTipTimer.IsEnabled))
                 {
                     HideLinkTip();
-                    if (tip is not null)
+                    if (tip is not null && ((long)msg.wParam & MkAnyButton) == 0)
                     {
                         _linkTipTimer.Start();
                     }
                 }
 
                 _hoverTipAddress = tip;
-                if (_hoverLink != HoveredLink.None && _hoverOpenable && PointerOverTerminal())
+                if (_hoverLink != HoveredLink.None && PointerOverTerminal())
                 {
                     var track = new TrackMouseEventStruct
                     {
@@ -7968,6 +7979,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private const int MkLButton = 0x1;
     private const int MkShift = 0x4;
     private const int MkControl = 0x8;
+    private const int MkAnyButton = 0x1 | 0x2 | 0x10;
     private const int VkTab = 0x09;
     private const int VkPrior = 0x21;
     private const int VkDown = 0x28;

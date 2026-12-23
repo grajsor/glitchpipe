@@ -2338,7 +2338,8 @@ the defaults; a bad one, as above.
   becomes a hand; an OSC 8 link also shows
   `<address> · Ctrl+click to open` half a second after the pointer came onto it,
   moving or not, and the tip stays where it opened while the pointer is on that
-  link in that row; on another of its rows it starts again. A link that cannot
+  link in that row; on another of its rows it starts again. It never lies over
+  the link's row, and none opens while a button is held. A link that cannot
   open (`file:`, `mailto:` and the rest above) is underlined but gets no hand
   and no tip. The underline and the tip go when the pointer leaves, a key other
   than a modifier is pressed, the view scrolls, or the tab changes. The

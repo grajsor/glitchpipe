@@ -1017,7 +1017,8 @@ An OSC 8 link's text may not say where it goes, so after half a second under
 the pointer it shows `<address> · Ctrl+click to open` in a card like the paste
 box's (`Panel` fill, `Line` edge, the same corner radius): 12 px `Fg`, its
 text at most 560 wide, 20 px below the pointer, or 8 px above it when the
-bottom edge would be crossed. A detected plain URL gets no tip: its text is
+bottom edge would be crossed, and in both cases clear of the link's own row.
+It stays there while the pointer moves along the link. A detected plain URL gets no tip: its text is
 its address. A link that cannot open (`file:`, `mailto:`) is underlined but
 gets neither the hand nor the tip, which would promise an open.
 
