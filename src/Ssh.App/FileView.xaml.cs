@@ -645,6 +645,18 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     private FilePane OtherPane(FilePane pane) => ReferenceEquals(pane, LeftPane) ? RightPane : LeftPane;
 
+    /// <summary>The switch on its way in this pane, or a new one from the side it shows.</summary>
+    private SideSwitch SwitchOf(FilePane pane)
+    {
+        if (!_sideSwitches.TryGetValue(pane, out SideSwitch? state))
+        {
+            state = new SideSwitch { Local = pane.Side is LocalFiles };
+            _sideSwitches[pane] = state;
+        }
+
+        return state;
+    }
+
     /// <summary>
     /// Shows a side in the pane: in <paramref name="folder"/>, else the one it last had
     /// there. If that does not open, <paramref name="fallback"/> does, else home.
@@ -656,12 +668,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             return;
         }
 
-        if (!_sideSwitches.TryGetValue(pane, out SideSwitch? state))
-        {
-            state = new SideSwitch { Local = pane.Side is LocalFiles };
-            _sideSwitches[pane] = state;
-        }
-
+        SideSwitch state = SwitchOf(pane);
         bool local = toRemote is { } remote ? !remote : !state.Local;
         state.Local = local;
         int version = ++state.Version;
@@ -740,12 +747,12 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         }
     }
 
-    private async Task<bool?> ShowRemoteSideAsync(FilePane pane, string folder)
+    private async Task<bool?> ShowRemoteSideAsync(FilePane pane, string folder, FolderPlace? place = null)
     {
         while (true)
         {
             RemoteFiles target = _files;
-            bool? ok = await pane.ShowSideAsync(target, folder).ConfigureAwait(true);
+            bool? ok = await pane.ShowSideAsync(target, folder, place).ConfigureAwait(true);
             if (ok is null || ReferenceEquals(target, _files))
             {
                 return ok;
@@ -2024,7 +2031,8 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
                 string folder = pane.Folder;
                 pane.Reattach(files);
-                if (await pane.GoAsync(folder, quiet: true).ConfigureAwait(true) is { } gone)
+                if (await pane.GoAsync(folder, quiet: true).ConfigureAwait(true) is { } gone &&
+                    ReferenceEquals(pane.Side, files) && string.Equals(pane.Folder, folder, StringComparison.Ordinal))
                 {
                     // The folder did not come back: really go home, rows and prompt with it.
                     await pane.GoAsync(files.Home).ConfigureAwait(true);
