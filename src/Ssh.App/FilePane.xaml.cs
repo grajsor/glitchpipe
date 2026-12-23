@@ -111,6 +111,15 @@ public partial class FilePane : UserControl
     /// <summary>The pane moved to another folder.</summary>
     public event Action? FolderChanged;
 
+    /// <summary>The rows were made anew: another folder, or this one read again and found changed.</summary>
+    public event Action<FilePane>? RowsBuilt;
+
+    /// <summary>The star beside the drop-down was clicked (PLAN.md 7.1).</summary>
+    public event Action<FilePane>? StarClicked;
+
+    /// <summary>The folder's rows, <c>..</c> among them.</summary>
+    internal IReadOnlyList<FileRow> EveryRow => _rows;
+
     /// <summary>The row menu asked for a key; the tab runs it as if it were pressed.</summary>
     public event Action<KeyCommand>? KeyRequested;
 
@@ -619,6 +628,7 @@ public partial class FilePane : UserControl
         }
 
         UpdateNameWidth();
+        RowsBuilt?.Invoke(this);
         SelectionChanged?.Invoke(this);
     }
 
@@ -1194,6 +1204,13 @@ public partial class FilePane : UserControl
         SideMenu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
         SideMenu.IsOpen = true;
         e.Handled = true;
+    }
+
+    private void StarButton_Click(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        Activated?.Invoke(this);
+        StarClicked?.Invoke(this);
     }
 
     private void SideMenu_Opened(object sender, RoutedEventArgs e)

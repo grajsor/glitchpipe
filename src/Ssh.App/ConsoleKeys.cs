@@ -37,6 +37,8 @@ public static class ConsoleKeys
         KeyCommand.FileCopyPath,
         KeyCommand.FileNameToLine,
         KeyCommand.FileNewFile,
+        KeyCommand.FileFavourites,
+        KeyCommand.FileCompare,
     ];
 
     /// <summary>

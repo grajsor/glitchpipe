@@ -1986,6 +1986,7 @@ password(s)]`; under it the file's name and, for a profile, its pieces.
 | never | `neverOfferSave` | about this PC's Credential Manager |
 | never | `tabs.json`, `window.json`, `session-windows.json` | what was open, and where on this PC's screens; a layout is the portable form |
 | never | `recent.json`, `recent-sessions.json` | history, not choices |
+| never | `favourites.json` | folders of this PC and of servers, one place each |
 | never | `%LOCALAPPDATA%\\ssh\\updates`, logs, crash reports and `.bad` / `.bak` copies | machine state and history |
 
 A new setting travels when it is a look or behaviour choice and goes in
@@ -2101,7 +2102,7 @@ place's own key), `sessions drawer`, `file tab`, `find bar` and `paste box`:
 |---|---|
 | everywhere | sessions (`sessions`, Shift+Tab), new tab (`newTab`, Ctrl+Shift+T), new window (`newWindow`, Ctrl+Shift+N), close tab (`closeTab`, Ctrl+Shift+W), duplicate tab (`duplicateTab`, Ctrl+Shift+D), next tab (`nextTab`, Ctrl+Tab), previous tab (`previousTab`, Ctrl+Shift+Tab), go to tab 1–9 (`goToTab`, Alt), move tab left / right (`moveTabLeft`, `moveTabRight`, Ctrl+Shift+PageUp / PageDown), find (`find`, Ctrl+Shift+F), copy (`copy`, Ctrl+Shift+C), paste (`paste`, Ctrl+Shift+V), second paste (`pasteAlso`, Shift+Insert), zoom in (`zoomIn`, Ctrl+Plus; Shift may be added), zoom in, numpad (`zoomInNumpad`, Ctrl+Add), zoom out (`zoomOut`, Ctrl+Minus), zoom out, numpad (`zoomOutNumpad`, Ctrl+Subtract), zoom back (`zoomReset`, Ctrl+0; with Ctrl+0 the numpad's 0 too), select all (`selectAll`, no key), forwards (`forwards`, no key), files (sftp) (`files`, no key), log to file (`logToFile`, no key), reset screen (`resetTerminal`, no key), edit session (`editSession`, no key), send to all tabs (`inputToAllTabs`, no key), focus group (`focusGroup`, Ctrl+Alt with the arrows), move tab to group (`moveTabToGroup`, Ctrl+Alt+Shift with the arrows), join all tabs (`joinAllTabs`, no key), full screen (`fullScreen`, no key), settings (`settings`, no key) |
 | sessions drawer | filter (`drawerFilter`, Ctrl+F), edit or rename (`drawerEdit`, F2), delete (`drawerDelete`, Delete) |
-| file tab | rename (`fileRename`, F2), view (`fileView`, F3), edit (`fileEdit`, F4), copy (`fileCopy`, F5), move (`fileMove`, F6), new folder (`fileNewFolder`, F7), delete (`fileDelete`, F8), read again (`fileReload`, Ctrl+R), mark a row (`fileMark`, Insert), other pane (`fileOtherPane`, Tab), to the panes (`filePanes`, Ctrl+Up), to command line (`fileCommandLine`, Ctrl+Down), left pane's side (`fileLeftSide`, Alt+F1), right pane's side (`fileRightSide`, Alt+F2), swap the panes (`fileSwapSides`, Ctrl+U), same folder in both panes (`fileSameFolder`, Alt+I), folder back / forward (`fileBack`, `fileForward`, Alt+Left / Right), mark / unmark by pattern (`fileMarkPattern`, `fileUnmarkPattern`, Add / Subtract: the number pad's + and -), turn the marks around (`fileInvertMarks`, Multiply: the number pad's *), mark and count a folder (`fileFolderSize`, Space), copy name / path (`fileCopyName`, `fileCopyPath`, Alt+C / P), name to command line (`fileNameToLine`, Ctrl+Enter), new file (`fileNewFile`, Shift+F4) |
+| file tab | rename (`fileRename`, F2), view (`fileView`, F3), edit (`fileEdit`, F4), copy (`fileCopy`, F5), move (`fileMove`, F6), new folder (`fileNewFolder`, F7), delete (`fileDelete`, F8), read again (`fileReload`, Ctrl+R), mark a row (`fileMark`, Insert), other pane (`fileOtherPane`, Tab), to the panes (`filePanes`, Ctrl+Up), to command line (`fileCommandLine`, Ctrl+Down), left pane's side (`fileLeftSide`, Alt+F1), right pane's side (`fileRightSide`, Alt+F2), swap the panes (`fileSwapSides`, Ctrl+U), same folder in both panes (`fileSameFolder`, Alt+I), folder back / forward (`fileBack`, `fileForward`, Alt+Left / Right), mark / unmark by pattern (`fileMarkPattern`, `fileUnmarkPattern`, Add / Subtract: the number pad's + and -), turn the marks around (`fileInvertMarks`, Multiply: the number pad's *), mark and count a folder (`fileFolderSize`, Space), copy name / path (`fileCopyName`, `fileCopyPath`, Alt+C / P), name to command line (`fileNameToLine`, Ctrl+Enter), new file (`fileNewFile`, Shift+F4), favourite folders (`fileFavourites`, Ctrl+D), compare the panes (`fileCompare`, Shift+F2) |
 | find bar | find next (`findNext`, Enter), find previous (`findPrevious`, Shift+Enter) |
 | paste box | paste it (`pasteBoxPaste`, Ctrl+Enter) |
 
@@ -2954,6 +2955,42 @@ menu, as it did.
   there already is never emptied: it opens as it is. Whoever has gone to another
   folder meanwhile gets the file but no editor. A copy still open in the editor from
   a file of that name that is gone stays watched, and a save of it asks first.
+
+**Favourites and compare** (2026-12-23; drawn first and picked by the user; the keys are
+the Keyboard page's, 5).
+
+**Favourite folders:** a star beside the pane's drop-down, `☆`, and `★` in `Warn` in
+a folder that is one. A click on it, or Ctrl+D for the pane in use, opens a menu:
+this PC's favourites under `this PC`, then those of the server connected under its
+name, in the order they were added, the first nine with the keys `1` to `9`
+through both; a line; and last `Add <folder>` (`A`), or `Remove <folder>` (`R`)
+when the pane's folder is a favourite. A long path keeps its start and its end with
+`…` between, the whole one in its tooltip. Picking one shows that side and folder
+in that pane, with the keyboard; one that does not open says why and the pane stays as it was,
+and the favourite stays too. The list of drives cannot be one (the item is greyed: `Add this folder`).
+They are kept in `favourites.json` beside `settings.json`: this PC's, and a server's by
+`user@host:port`, so two sessions to the same place share them; paths only, never a
+secret. The file is read each time the menu opens and written at once, through `SafeFile`,
+so two windows or two builds see each other's; one that cannot be read is kept as
+`favourites.json.bad`, the menu starts empty and the status says so. It is not in an export (5).
+
+**Compare the panes:** Shift+F2 compares the two folders shown, by name, size and
+changed time, without opening the folders in them. In each list a sign stands before
+the name: `+` in `Ok`, only on this side; `›` in `Warn`, newer than the other one; `≠`
+in `Bad`, the same time and another size, on both sides. The older of two gets no sign; what is
+the same is in `Dim`. Times within 2 s are the same (as `overwrite older` has it).
+Names are matched ignoring case when one of the sides is this PC. A folder
+on both sides is neither the same nor different and gets no sign; one on a single side gets
+`+`. What has a sign is marked in its pane, in place of the marks there were, ready for F5.
+- A row over the key row, as a copy has, says `compared`, `+ 2 on one side only`, `›
+  1 newer`, `≠ 1 differs, same time`, each left out when it is none, and `1 the
+  same`; `compared · the folders are the same` when nothing differs; and `×`.
+- The signs follow: when either folder is read again (a copy has ended, a file was
+  written) they are worked out anew, but no mark is set or taken. `×`, or another
+  folder or side in either pane, takes the signs and the row away; swapping the
+  panes keeps them. Shift+F2 again compares and marks afresh.
+- Both panes in one folder say `both panes show the same folder` in `Warn`, the list
+  of drives `the drives cannot be compared`.
 
 A re-read of the same folder keeps the selection (by name), the keyboard row and
 the scroll; when the keyboard's row is gone (deleted, moved, or removed by another program) the next

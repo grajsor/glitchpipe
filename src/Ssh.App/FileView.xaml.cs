@@ -173,6 +173,8 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         RightPane.Failed += message => ShowStatus(message, "Bad");
         LeftPane.Warned += message => ShowStatus(message, "Warn");
         RightPane.Warned += message => ShowStatus(message, "Warn");
+        LeftPane.StarClicked += OpenFavourites;
+        RightPane.StarClicked += OpenFavourites;
         LeftPane.FolderCounted += OnFolderCounted;
         RightPane.FolderCounted += OnFolderCounted;
         PreviewKeyDown += OnPreviewKeyDown;
@@ -2587,6 +2589,12 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             case KeyCommand.FileNewFile:
                 BeginName(NameMode.NewFile);
                 return;
+            case KeyCommand.FileFavourites:
+                OpenFavourites(_activePane);
+                return;
+            case KeyCommand.FileCompare:
+                Compare();
+                return;
         }
     }
 
@@ -2601,6 +2609,8 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         KeyCommand.FileCopyPath,
         KeyCommand.FileNameToLine,
         KeyCommand.FileNewFile,
+        KeyCommand.FileFavourites,
+        KeyCommand.FileCompare,
     ];
 
     /// <summary>
