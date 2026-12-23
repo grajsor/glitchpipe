@@ -102,14 +102,15 @@
                 Background="Transparent"
                 Cursor="SizeNS" />
 
-        <Popup x:Name="ViewerPopup"
-               StaysOpen="True"
-               AllowsTransparency="False"
-               PopupAnimation="None"
-               IsOpen="False">
+        <!-- Over the panes and the command line, which is hidden meanwhile: its
+             terminal is a window of its own that nothing here can cover. -->
         <Grid x:Name="ViewerArea"
+              Grid.Row="0"
+              Grid.RowSpan="3"
+              Margin="0,4,0,0"
               Background="{StaticResource Bg}"
-              PreviewKeyDown="Viewer_PreviewKeyDown">
+              KeyboardNavigation.TabNavigation="Cycle"
+              Visibility="Collapsed">
             <Grid.RowDefinitions>
                 <RowDefinition Height="*" />
                 <RowDefinition Height="24" />
@@ -132,6 +133,7 @@
             <ContentControl x:Name="ViewerKeys"
                             Grid.Row="1"
                             Margin="6,0,6,0"
+                            Focusable="False"
                             HorizontalContentAlignment="Left"
                             VerticalContentAlignment="Center"
                             automation:AutomationProperties.AutomationId="ViewerKeys">
@@ -167,7 +169,6 @@
             </ContentControl>
             <local:ViewerFindBar x:Name="FindBar" Grid.Row="1" Margin="6,0,6,0" />
         </Grid>
-        </Popup>
 
         <TextBlock x:Name="StatusLine"
                    Grid.Row="3"

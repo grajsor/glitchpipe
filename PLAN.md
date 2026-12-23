@@ -3268,12 +3268,12 @@ the connection is lost or comes back.
 pane; a link to a file shows the file it points to; a folder, a link to
 anything else or `..` says `only a file can be viewed` in `Warn`.
 With `viewer` empty in Settings (5) the file opens in the app's own viewer,
-which covers the panes and the console: `Esc`, `q` or F3 closes it and the
-panes are as they were; the arrows, PgUp/PgDn, Home/End and the wheel scroll,
+which covers the panes and the command line, in a window of any size (a part of the tab
+since 2026-12-23: WPF cuts a popup at 75 % of the screen, and in a maximised
+window the viewer's keys were gone), and has the keyboard, also when it was opened from the
+command line: `Esc`, `q` or F3 closes it and the panes are as they were; the arrows, PgUp/PgDn, Home/End and the wheel scroll,
 left and right too when wrap is off; PgUp and PgDn move a screen less a row,
-End puts the last line at the bottom, and the viewer stays with its window:
-another app brought to the front is in front of both, and the viewer is
-never above another app. `F Find` (`f`, Ctrl+F or the `find` key) opens the terminal's find bar in place
+End puts the last line at the bottom. `F Find` (`f`, Ctrl+F or the `find` key) opens the terminal's find bar in place
 of the viewer's keys: a field, `Aa` (match case, Alt+C), `↑`, `↓`, the result
 and `×`. Typing searches from the top row shown when the bar opened, Enter (the
 `find next` key) goes to the next one down the file, Shift+Enter (`find

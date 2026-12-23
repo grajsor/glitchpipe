@@ -189,13 +189,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         // bar wider than the tab is laid out at its own width, so the row
         // would never go on two rows once its keys made it wide.
         SizeChanged += (_, e) =>
-        {
             KeyRow.Width = Math.Max(0, e.NewSize.Width - KeyBar.Margin.Left - KeyBar.Margin.Right);
-            if (_viewerOpen)
-            {
-                ShowOrHideViewerPopup();
-            }
-        };
         NameField.KeyDown += NameField_KeyDown;
         NameField.LostKeyboardFocus += NameField_LostKeyboardFocus;
         FindBar.Attach(Viewer);
@@ -786,17 +780,9 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         }
     }
 
-    /// <summary>The tab moved to another window: a viewer that is open follows it, with its panes kept.</summary>
     public void MovedTo(Window window)
     {
-        ArgumentNullException.ThrowIfNull(window);
-        if (_viewerOpen)
-        {
-            DetachViewerWindow();
-            IsVisibleChanged += ViewerVisibleChanged;
-            AttachViewerWindow(window);
-            ShowOrHideViewerPopup();
-        }
+        // Everything of a file tab is inside it, an open viewer too.
     }
 
     public void SettingsChanged(AppSettings before, AppSettings after)
@@ -829,8 +815,6 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     {
         DetachTerminal();
         CloseCopyDialog(focus: false);
-        ViewerPopup.IsOpen = false;
-        DetachViewerWindow();
         if (_viewerOpen)
         {
             // The tab closes with a file viewed: its file or SFTP channel goes too.
@@ -2270,16 +2254,15 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         _viewerOpening = false;
         _viewerOpen = true;
         _viewerPane = pane;
-        if (Window.GetWindow(this) is { } window)
-        {
-            AttachViewerWindow(window);
-        }
-
-        IsVisibleChanged += ViewerVisibleChanged;
-        ShowOrHideViewerPopup();
+        ViewerArea.Visibility = Visibility.Visible;
+        UpdateLayout(); // the viewer reads as many rows as it has room for
         Viewer.StatusChanged += OnViewerStatus;
         Viewer.Failed += OnViewerFailed;
+
+        // The keyboard first: from the command line it is in the terminal's own
+        // window, which would go on typing, and running, behind the file.
         _ = Viewer.Focus();
+        Console.Visibility = Visibility.Hidden;
         _viewerScrollShown = 0;
         try
         {
@@ -2367,31 +2350,15 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             return;
         }
 
-
         _viewerOpen = false;
         Viewer.StatusChanged -= OnViewerStatus;
         Viewer.Failed -= OnViewerFailed;
         FindBar.Close();
         Viewer.Close();
-        ViewerPopup.IsOpen = false;
-        ViewerArea.Visibility = Visibility.Visible;
-        DetachViewerWindow();
-        FilePane? pane = _viewerPane;
+        Console.Visibility = Visibility.Visible;
+        _viewerPane?.FocusList();
         _viewerPane = null;
-        void RestoreFocus(object? sender, EventArgs args)
-        {
-            ViewerPopup.Closed -= RestoreFocus;
-            var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(80) };
-            timer.Tick += (_, _) =>
-            {
-                timer.Stop();
-                Window.GetWindow(this)?.Activate();
-                pane?.FocusList();
-            };
-            timer.Start();
-        }
-
-        ViewerPopup.Closed += RestoreFocus;
+        ViewerArea.Visibility = Visibility.Collapsed;
         UpdateStatus();
     }
 
@@ -2454,89 +2421,8 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         ShowStatus($"viewing {entry.Name} in {program}", "Dim");
     }
 
-    private Window? _viewerWindow;
-
-    /// <summary>Attaches the viewer popup to <paramref name="window"/>, so it follows it and hides with it.</summary>
-    private void AttachViewerWindow(Window window)
-    {
-        _viewerWindow = window;
-        window.LocationChanged += ViewerWindowChanged;
-        window.SizeChanged += ViewerWindowChanged;
-        window.Activated += ViewerWindowActivated;
-        window.Deactivated += ViewerWindowChanged;
-        window.StateChanged += ViewerWindowChanged;
-    }
-
-    private void DetachViewerWindow()
-    {
-        IsVisibleChanged -= ViewerVisibleChanged;
-        if (_viewerWindow is { } window)
-        {
-            window.LocationChanged -= ViewerWindowChanged;
-            window.SizeChanged -= ViewerWindowChanged;
-            window.Activated -= ViewerWindowActivated;
-            window.Deactivated -= ViewerWindowChanged;
-            window.StateChanged -= ViewerWindowChanged;
-            _viewerWindow = null;
-        }
-    }
-
-    private void ViewerWindowChanged(object? sender, EventArgs e) => ShowOrHideViewerPopup();
-
-    private void ViewerVisibleChanged(object sender, DependencyPropertyChangedEventArgs e) => ShowOrHideViewerPopup();
-
-    private void ShowOrHideViewerPopup()
-    {
-        if (!_viewerOpen)
-        {
-            return;
-        }
-
-        Window? window = _viewerWindow ?? Window.GetWindow(this);
-        if (!IsVisible || window is null || window.WindowState == WindowState.Minimized)
-        {
-            ViewerPopup.IsOpen = false;
-            return;
-        }
-
-        ShowViewerPopup();
-
-        // A WPF Popup is topmost by design, which would put the viewer above
-        // other apps. It is owned by the window and placed just above it
-        // instead, so it goes behind and comes forward with its window.
-        if (PresentationSource.FromVisual(ViewerArea) is System.Windows.Interop.HwndSource source && source.Handle != IntPtr.Zero)
-        {
-            Overlay.PlaceAboveApp(source.Handle, new System.Windows.Interop.WindowInteropHelper(window).Handle);
-        }
-    }
-
-    private void ShowViewerPopup()
-    {
-        Point status = StatusLine.TranslatePoint(new Point(0, 0), this);
-        double scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
-        Point screen = PointToScreen(new Point(0, 0));
-        ViewerPopup.PlacementTarget = this;
-        ViewerPopup.Placement = System.Windows.Controls.Primitives.PlacementMode.Absolute;
-        // The tab's whole width: the 6 px at each side are inside the popup, on
-        // its own background, so the command line's black never shows beside it.
-        ViewerPopup.HorizontalOffset = screen.X / scale;
-        ViewerPopup.VerticalOffset = (screen.Y / scale) + 4;
-        ViewerPopup.Width = Math.Max(0, ActualWidth);
-        ViewerPopup.Height = Math.Max(0, status.Y - 4);
-        ViewerPopup.IsOpen = true;
-    }
-
-    private void Viewer_PreviewKeyDown(object sender, KeyEventArgs e)
-    {
-        if (ViewerKey(e))
-        {
-            e.Handled = true;
-        }
-    }
-
     /// <summary>
-    /// The viewer's keys, for its popup and for the tab, which sees the popup's
-    /// keys first: the find bar's, then the letters typed into its field, which
+    /// The viewer's keys, wherever in the tab the keyboard is: the find bar's, then the letters typed into its field, which
     /// are nobody else's (q closes the viewer, w and e change it).
     /// </summary>
     private bool ViewerKey(KeyEventArgs e)
@@ -2571,39 +2457,9 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     private bool CoveredHasKeyboard =>
         LeftPane.IsKeyboardFocusWithin || RightPane.IsKeyboardFocusWithin || Console.IsKeyboardFocusWithin;
 
-    /// <summary>The keyboard goes to the open find bar's field, else to the viewer's text; tried again when the popup is only now coming back.</summary>
-    private void FocusViewer(bool again = true)
-    {
-        bool taken = FindBar.IsOpen ? FindBar.FocusField() : Viewer.Focus();
-        if (!taken && again)
-        {
-            _ = Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
-            {
-                if (_viewerOpen && IsActive)
-                {
-                    FocusViewer(again: false);
-                }
-            });
-        }
-    }
+    /// <summary>The keyboard goes to the open find bar's field, else to the viewer's text.</summary>
+    private void FocusViewer() => _ = FindBar.IsOpen ? FindBar.FocusField() : Viewer.Focus();
 
-    /// <summary>
-    /// The window is in front again. Windows gives the keyboard to the window,
-    /// which hands it to the pane that had it before the viewer opened.
-    /// </summary>
-    private void ViewerWindowActivated(object? sender, EventArgs e)
-    {
-        ShowOrHideViewerPopup();
-        _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
-        {
-            if (_viewerOpen && IsActive && CoveredHasKeyboard)
-            {
-                FocusViewer();
-            }
-        });
-    }
-
-    /// <summary>The window's find key: the viewer's bar while a file is viewed; the panes have nothing to search.</summary>
     internal void OpenFind()
     {
         if (_viewerOpen)
