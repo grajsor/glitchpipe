@@ -1650,6 +1650,14 @@
             <DataTrigger Binding="{Binding Hidden}" Value="True">
                 <Setter Property="Foreground" Value="{StaticResource Dim}" />
             </DataTrigger>
+            <!-- A hidden name is not dimmed on a selected row (PLAN.md 7.1). -->
+            <MultiDataTrigger>
+                <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding Hidden}" Value="True" />
+                    <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource Self}}" Value="True" />
+                </MultiDataTrigger.Conditions>
+                <Setter Property="Foreground" Value="{StaticResource SelFg}" />
+            </MultiDataTrigger>
             <!-- High contrast: a selected row's text takes SelFg, last so it wins over the folder and hidden colours. -->
             <MultiDataTrigger>
                 <MultiDataTrigger.Conditions>

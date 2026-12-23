@@ -62,6 +62,7 @@ public partial class FilePane : UserControl
     public FilePane()
     {
         InitializeComponent();
+        InitMarking();
         _changed.Tick += async (_, _) => await OnChangedAsync().ConfigureAwait(true);
         AddHandler(GridViewColumnHeader.ClickEvent, new RoutedEventHandler(Heading_Click));
     }
@@ -309,6 +310,7 @@ public partial class FilePane : UserControl
     public void StopWatching()
     {
         _stopped = true;
+        EndMark();
         _changed.Stop();
         _watcher?.Dispose();
         _watcher = null;
@@ -409,7 +411,7 @@ public partial class FilePane : UserControl
 
         // Not under the user's hands: a folder on its way, a pressed row or a drag,
         // the path being typed, a name being typed. The timer tries again.
-        if (_opening || Reloading || _drag is not null ||
+        if (_opening || Reloading || _drag is not null || _markRow is not null ||
             (_dragStart is not null && Mouse.LeftButton == MouseButtonState.Pressed) ||
             PathField.IsKeyboardFocusWithin || Owner is { IsNaming: true })
         {
@@ -452,6 +454,7 @@ public partial class FilePane : UserControl
 
     private void Build(IReadOnlyList<FileEntry> entries, bool sameFolder)
     {
+        EndMark();
         _builtSide = Side;
         _builtSort = _sort;
         _builtDescending = _descending;
@@ -640,6 +643,12 @@ public partial class FilePane : UserControl
             _focusing = false;
         }
 
+        if (List.SelectedItems.OfType<object>().SequenceEqual(selected))
+        {
+            // Focusing after a mouse press changes nothing, and putting 20,000 rows back takes a second.
+            return;
+        }
+
         _syncing = true;
         try
         {
@@ -775,7 +784,8 @@ public partial class FilePane : UserControl
 
     private void List_PreviewMouseDown(object sender, MouseButtonEventArgs e)
     {
-        if (RowAt(e.OriginalSource) is not null)
+        // The right button marks (PLAN.md 7.1); any other clears the marks.
+        if (e.ChangedButton != MouseButton.Right && RowAt(e.OriginalSource) is not null)
         {
             _marking = false;
         }
@@ -798,6 +808,14 @@ public partial class FilePane : UserControl
 
     private void List_PreviewMouseMove(object sender, MouseEventArgs e)
     {
+        if (_markRow is not null)
+        {
+            // Handled, or the list would let go of a capture that is not the left button's.
+            e.Handled = true;
+            MoveMark(e.GetPosition(List));
+            return;
+        }
+
         if (_dragStart is not { } start || _dragRow is null || e.LeftButton != MouseButtonState.Pressed || _dragSelected.Length == 0)
         {
             return;
@@ -989,29 +1007,6 @@ public partial class FilePane : UserControl
     }
 
     private sealed record FileDrag(FilePane Source, IFileSide Side, string Folder, IReadOnlyList<FileEntry> Entries);
-
-    private void List_PreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e)
-    {
-        Activated?.Invoke(this);
-        if (RowAt(e.OriginalSource) is not { } row)
-        {
-            if (!InHeaderOrScrollBar(e.OriginalSource))
-            {
-                List.SelectedItems.Clear();
-            }
-
-            return;
-        }
-
-        if (!List.SelectedItems.Contains(row))
-        {
-            List.SelectedItems.Clear();
-            List.SelectedItems.Add(row);
-        }
-
-        _cursor = row;
-        _cursorIndex = _rows.IndexOf(row);
-    }
 
     /// <summary>A right press on a heading or the scroll bar is not a press on the empty list.</summary>
     private static bool InHeaderOrScrollBar(object source)
@@ -1268,12 +1263,16 @@ public partial class FilePane : UserControl
             _marking = false;
         }
 
-        SelectionChanged?.Invoke(this);
+        if (!_painting)
+        {
+            SelectionChanged?.Invoke(this);
+        }
     }
 
     private async void List_MouseDoubleClick(object sender, MouseButtonEventArgs e)
     {
-        if (RowAt(e.OriginalSource) is { } row)
+        // WPF raises this for two quick right clicks too.
+        if (e.ChangedButton == MouseButton.Left && RowAt(e.OriginalSource) is { } row)
         {
             await OpenAsync(row).ConfigureAwait(true);
         }
