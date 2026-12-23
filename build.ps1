@@ -287,6 +287,16 @@ if ($ReuseBuild -and -not $Version -and $headCommit -and (Test-Path $builtMarker
 }
 if (-not $reuse) { Remove-Item $builtMarker -ErrorAction SilentlyContinue }
 
+# Builds put aside to look at (artifacts\look*, artifacts\publish-*) go after a week.
+# An open one cannot be deleted and stays; artifacts\publish is not one of them.
+Get-ChildItem (Join-Path $PSScriptRoot 'artifacts') -Directory -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -match '^(look|look-.+|publish-.+)$' } |
+    Where-Object { -not (Get-ChildItem $_.FullName -File -Recurse | Where-Object LastWriteTime -gt (Get-Date).AddDays(-7)) } |
+    ForEach-Object {
+        Write-Host "removing the old build $($_.FullName)"
+        Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue
+    }
+
 try {
 Invoke-Phase 'ssh.net' {
     if ($reuse) { Write-Host "reusing the build of $headCommit"; return }

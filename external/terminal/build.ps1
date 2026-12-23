@@ -219,3 +219,17 @@ $sums = foreach ($name in 'Microsoft.Terminal.Control.dll', 'Microsoft.Terminal.
 Set-Content -LiteralPath (Join-Path $bin 'SHA256SUMS') -Value ($sums -join "`n") -Encoding ascii
 Write-Output "built microsoft/terminal $Tag with fkshh.patch into $bin"
 $sums | ForEach-Object { Write-Output "  $_" }
+
+# --- the source goes, the symbols stay ----------------------------------------------
+# The build leaves over 12 GB, fetched and built anew every time; after a failed one
+# it stays, to look into. A crash dump of these files can be read only with their .pdb.
+$symbols = Join-Path $repo 'artifacts\terminal-symbols'
+$pdbs = $native, $managed, $conpty, $openConsole | ForEach-Object { [IO.Path]::ChangeExtension($_, '.pdb') }
+try {
+    New-Item -ItemType Directory $symbols -Force | Out-Null
+    Copy-Item -LiteralPath $pdbs $symbols -Force -ErrorAction Stop
+    Copy-Item (Join-Path $bin 'SHA256SUMS') $symbols -Force -ErrorAction Stop
+    Remove-Item -LiteralPath $source -Recurse -Force -ErrorAction Stop
+    Write-Output "their symbols: $symbols"
+}
+catch { Write-Warning "could not save the symbols to $symbols and remove $source ($($_.Exception.Message))" }
