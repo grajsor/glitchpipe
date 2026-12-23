@@ -7012,6 +7012,7 @@ public partial class MainWindow : Window, ITabDragSink
                 ForgetAtStart = current?.ForgetAtStart,
                 RdpStripPinned = current?.RdpStripPinned ?? false,
                 ImportOffered = current?.ImportOffered ?? false,
+                FilesLineShare = current?.FilesLineShare ?? 0,
             });
             if (FocusTracePath is not null)
             {

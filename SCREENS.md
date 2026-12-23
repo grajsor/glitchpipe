@@ -1027,7 +1027,9 @@ gets neither the hand nor the tip, which would promise an open.
 Two `Card`s side by side (`Margin="6,4,6,0"`), 8 apart and equally wide, `3*` of
 the height (at least 150), above a 40 px key row, then the command line, `1*`
 (at least 108): black, 6 px wider than the panes on each side, a 1 px `Line`
-border on top and 12/8 px inside, the terminal control filling it. Its prompt is
+border on top and 12/8 px inside, the terminal control filling it. The border is
+held 4 px above to 7 px below it (cursor `SizeNS`, no look of its
+own, as between groups) and moves the two rows' shares. Its prompt is
 `<host>:<folder>>` in `Acc`, the line in the default foreground; the line stays
 on one row and scrolls sideways. The 24 px status is below, `Margin="12,0"`.
 Either pane may show `this PC` or the server (at start left is `this PC`, right
@@ -1052,12 +1054,12 @@ the scroll bar, `size` 68 right-aligned in `Dim`, `permissions` 92, `owner` 76,
 time); nothing scrolls
 sideways. A folder ends with `\` here and `/` on the server, a link with ` →`;
 the first row is `..` except at the top. The pane in use has its card's border
-in `Acc`. The key row holds `Button.FileKey`s (`F2 Rename`, `F3 View`, `F4 Edit`, `F5 Copy`, `F6 Move`, `F7 New Folder`, `F8 Delete`) in a `FileKeyRow`: 8 px apart, together as wide as the two cards, equally wide while every text fits, else each its own width and an equal share of the rest; where that does not fit, on two rows 4 px apart, spread evenly; F2/F7 replace it with the
+in `Acc`. The key row holds `Button.FileKey`s (`F2 Rename`, `F3 View`, `F4 Edit`, `F5 Copy`, `F6 Move`, `F7 New Folder`, `F8 Delete`) in a `FileKeyRow`: 8 px apart, together as wide as the two cards, equally wide while every text fits, else each its own width and an equal share of the rest; where that does not fit, on two rows 4 px apart, spread evenly; F2/F7, a new file and marking by pattern replace it with the
 24 px name row: a `Status` label (`rename <name> to`, at most 300 with an
-ellipsis, or `new folder in
-<folder>`) and a `BarField` at most 400 (`FilesName`). The right button held for
-half a second (or the menu key) opens `View`, `Edit`, `Copy`, `Move`, `Rename`, `Delete`, a separator and
-`New Folder`. Two rows can stand between
+ellipsis, `new folder in
+<folder>`, `new file in <folder>`, `mark` or `unmark`) and a `BarField` at most 400 (`FilesName`). The right button held for
+half a second (or the menu key) opens `View`, `Edit`, `Copy`, `Move`, `Rename`, `Delete`, a separator,
+`Copy Name`, `Copy Path`, a separator, `New Folder` and `New File`. Two rows can stand between
 the cards and the key row, inside the cards' `3*` so the command line never
 moves: `NotSavedNotice` over `ProgressNotice`, each a `Card` (`Margin="6,6,6,0"`,
 at least 32 high, 10 px before the text and 6 after the last button, buttons

@@ -29,6 +29,14 @@ public static class ConsoleKeys
         KeyCommand.FileDelete,
         KeyCommand.FileLeftSide,
         KeyCommand.FileRightSide,
+        KeyCommand.FileSwapSides,
+        KeyCommand.FileSameFolder,
+        KeyCommand.FileBack,
+        KeyCommand.FileForward,
+        KeyCommand.FileCopyName,
+        KeyCommand.FileCopyPath,
+        KeyCommand.FileNameToLine,
+        KeyCommand.FileNewFile,
     ];
 
     /// <summary>
@@ -61,6 +69,9 @@ public static class ConsoleKeys
             (0x09, ModifierKeys.None) => ConsoleAction.Complete,
             (0x0D, ModifierKeys.None or ModifierKeys.Shift) => ConsoleAction.Enter,
             (0x25 or 0x26 or 0x27 or 0x28 or 0x23 or 0x24 or 0x2E, ModifierKeys.None) => ConsoleAction.Edit,
+
+            // Ctrl+U empties the line, as in a shell; in the panes it swaps them.
+            (0x55, ModifierKeys.Control) => ConsoleAction.Edit,
             _ => ConsoleAction.None,
         };
         if (own != ConsoleAction.None)

@@ -127,11 +127,15 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     {
         Rename,
         NewFolder,
+        NewFile,
+        Mark,
+        Unmark,
     }
 
     public FileView(SessionView terminal, RemoteFiles files)
     {
         InitializeComponent();
+        InitDivider();
         Terminal = terminal;
         Terminal.PropertyChanged += Terminal_PropertyChanged;
         _files = files;
@@ -167,6 +171,10 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         Console.PaneKey += RunKey;
         LeftPane.Failed += message => ShowStatus(message, "Bad");
         RightPane.Failed += message => ShowStatus(message, "Bad");
+        LeftPane.Warned += message => ShowStatus(message, "Warn");
+        RightPane.Warned += message => ShowStatus(message, "Warn");
+        LeftPane.FolderCounted += OnFolderCounted;
+        RightPane.FolderCounted += OnFolderCounted;
         PreviewKeyDown += OnPreviewKeyDown;
         RenameButton.Click += (_, _) => RunKey(KeyCommand.FileRename);
         ViewButton.Click += (_, _) => RunKey(KeyCommand.FileView);
@@ -638,6 +646,18 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     private FilePane OtherPane(FilePane pane) => ReferenceEquals(pane, LeftPane) ? RightPane : LeftPane;
 
+    /// <summary>The switch on its way in this pane, or a new one from the side it shows.</summary>
+    private SideSwitch SwitchOf(FilePane pane)
+    {
+        if (!_sideSwitches.TryGetValue(pane, out SideSwitch? state))
+        {
+            state = new SideSwitch { Local = pane.Side is LocalFiles };
+            _sideSwitches[pane] = state;
+        }
+
+        return state;
+    }
+
     /// <summary>
     /// Shows a side in the pane: in <paramref name="folder"/>, else the one it last had
     /// there. If that does not open, <paramref name="fallback"/> does, else home.
@@ -649,12 +669,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             return;
         }
 
-        if (!_sideSwitches.TryGetValue(pane, out SideSwitch? state))
-        {
-            state = new SideSwitch { Local = pane.Side is LocalFiles };
-            _sideSwitches[pane] = state;
-        }
-
+        SideSwitch state = SwitchOf(pane);
         bool local = toRemote is { } remote ? !remote : !state.Local;
         state.Local = local;
         int version = ++state.Version;
@@ -733,12 +748,12 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         }
     }
 
-    private async Task<bool?> ShowRemoteSideAsync(FilePane pane, string folder)
+    private async Task<bool?> ShowRemoteSideAsync(FilePane pane, string folder, FolderPlace? place = null)
     {
         while (true)
         {
             RemoteFiles target = _files;
-            bool? ok = await pane.ShowSideAsync(target, folder).ConfigureAwait(true);
+            bool? ok = await pane.ShowSideAsync(target, folder, place).ConfigureAwait(true);
             if (ok is null || ReferenceEquals(target, _files))
             {
                 return ok;
@@ -1017,9 +1032,12 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             return;
         }
 
-        IFileSide side = pane.Side;
-        string folder = pane.Folder;
-        FileEntry entry = selected[0];
+        await EditAsync(pane.Side, pane.Folder, selected[0]).ConfigureAwait(true);
+    }
+
+    /// <summary>F4's work on one entry, which a new file goes through too.</summary>
+    private async Task EditAsync(IFileSide side, string folder, FileEntry entry, bool madeNow = false)
+    {
         if (entry.Kind == FileKind.Link)
         {
             (string Folder, FileEntry Entry)? target;
@@ -1050,7 +1068,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
         if (side is RemoteFiles)
         {
-            _ = Edits().OpenAsync(folder, entry);
+            _ = Edits().OpenAsync(folder, entry, madeNow);
             return;
         }
 
@@ -1924,6 +1942,17 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             _terminalClosed,
             Terminal.IsConnected,
             string.Equals(_files.Server, Terminal.ServerIdentity, StringComparison.Ordinal));
+        if (state != FilesState.Connected && _lastState == FilesState.Connected)
+        {
+            foreach (FilePane pane in new[] { LeftPane, RightPane })
+            {
+                if (pane.Side is RemoteFiles)
+                {
+                    pane.FolderSizes.Stop();
+                }
+            }
+        }
+
         switch (state)
         {
             case FilesState.Connected:
@@ -2006,7 +2035,8 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
                 string folder = pane.Folder;
                 pane.Reattach(files);
-                if (await pane.GoAsync(folder, quiet: true).ConfigureAwait(true) is { } gone)
+                if (await pane.GoAsync(folder, quiet: true).ConfigureAwait(true) is { } gone &&
+                    ReferenceEquals(pane.Side, files) && string.Equals(pane.Folder, folder, StringComparison.Ordinal))
                 {
                     // The folder did not come back: really go home, rows and prompt with it.
                     await pane.GoAsync(files.Home).ConfigureAwait(true);
@@ -2612,7 +2642,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         IReadOnlyList<FileEntry> selected = _activePane.Selected;
         if (selected.Count > 0)
         {
-            long size = FileEntry.TotalSize(selected);
+            long size = _activePane.SizeOf(selected);
             status += $" · {selected.Count} selected, {FileText.Size(size)}";
             // From the listing: a lookup here froze the window on a slow share (vetting G-7).
             if (selected.Count == 1 && selected[0].LinkTarget is { } target)
@@ -2622,6 +2652,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         }
 
         ShowStatus(status, "Dim");
+        _selectionStatus = StatusLine.Text;
     }
 
     private void ShowStatus(string text, string brush)
@@ -2667,8 +2698,61 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             case KeyCommand.FileRightSide:
                 _ = SwitchSideAsync(RightPane);
                 return;
+            case KeyCommand.FileSwapSides:
+                SwapSides();
+                return;
+            case KeyCommand.FileSameFolder:
+                _ = ShowSameFolderAsync();
+                return;
+            case KeyCommand.FileBack:
+                _ = GoInHistoryAsync(_activePane, back: true);
+                return;
+            case KeyCommand.FileForward:
+                _ = GoInHistoryAsync(_activePane, back: false);
+                return;
+            case KeyCommand.FileMarkPattern:
+                BeginName(NameMode.Mark);
+                return;
+            case KeyCommand.FileUnmarkPattern:
+                BeginName(NameMode.Unmark);
+                return;
+            case KeyCommand.FileInvertMarks:
+                _activePane.InvertMarks();
+                return;
+            case KeyCommand.FileCopyName:
+                CopyNames(paths: false);
+                return;
+            case KeyCommand.FileCopyPath:
+                CopyNames(paths: true);
+                return;
+            case KeyCommand.FileNameToLine:
+                NamesToLine();
+                return;
+            case KeyCommand.FileNewFile:
+                BeginName(NameMode.NewFile);
+                return;
         }
     }
+
+    /// <summary>The tab's keys that have no button, wherever its keyboard is.</summary>
+    private static readonly KeyCommand[] MoreCommands =
+    [
+        KeyCommand.FileSwapSides,
+        KeyCommand.FileSameFolder,
+        KeyCommand.FileBack,
+        KeyCommand.FileForward,
+        KeyCommand.FileCopyName,
+        KeyCommand.FileCopyPath,
+        KeyCommand.FileNameToLine,
+        KeyCommand.FileNewFile,
+    ];
+
+    /// <summary>
+    /// Done once however long the key is held: repeated, a swap would end on either
+    /// side and a name would land on the command line several times.
+    /// </summary>
+    internal static bool OncePerPress(KeyCommand command) =>
+        MoreCommands.Contains(command) && command is not (KeyCommand.FileBack or KeyCommand.FileForward);
 
     /// <summary>The commands the key row shows, in its order.</summary>
     private static readonly KeyCommand[] RowCommands =
@@ -2687,7 +2771,15 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         FilePane pane = _activePane;
         if (pane.Side is LocalFiles && pane.Folder.Length == 0)
         {
-            ShowStatus(mode == NameMode.Rename ? "a drive cannot be renamed" : "the drives cannot take a folder", "Warn");
+            ShowStatus(
+                mode switch
+                {
+                    NameMode.Rename => "a drive cannot be renamed",
+                    NameMode.NewFolder => "the drives cannot take a folder",
+                    NameMode.NewFile => "the drives cannot take a file",
+                    _ => "a drive cannot be marked",
+                },
+                "Warn");
             return;
         }
 
@@ -2732,9 +2824,15 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
                 NameField.Select(0, dot);
             }
         }
+        else if (mode is NameMode.Mark or NameMode.Unmark)
+        {
+            NameLabel.Text = mode == NameMode.Mark ? "mark" : "unmark";
+            NameField.Text = _lastPattern;
+            NameField.SelectAll();
+        }
         else
         {
-            NameLabel.Text = $"new folder in {FileWords.Visible(pane.Folder)}";
+            NameLabel.Text = $"new {(mode == NameMode.NewFile ? "file" : "folder")} in {FileWords.Visible(pane.Folder)}";
             NameField.Text = string.Empty;
         }
 
@@ -2757,6 +2855,19 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         _naming = false;
         NameRow.Visibility = Visibility.Collapsed;
         KeyRow.Visibility = Visibility.Visible;
+        if (mode is NameMode.Mark or NameMode.Unmark)
+        {
+            pane.FocusList();
+            MarkPattern(pane, newName, mark: mode == NameMode.Mark);
+            return;
+        }
+
+        if (mode == NameMode.NewFile)
+        {
+            await MakeAndEditAsync(pane, side, folder, newName).ConfigureAwait(true);
+            return;
+        }
+
         try
         {
             if (mode == NameMode.Rename)
@@ -2768,7 +2879,8 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
                 await side.MakeFolderAsync(folder, newName).ConfigureAwait(true);
             }
 
-            await ReloadSideAsync(local: side is LocalFiles, pane, newName).ConfigureAwait(true);
+            // The name is selected only where it is: by now the pane may show, or be opening, another folder.
+            await ReloadSideAsync(local: side is LocalFiles, pane.Shows(side is LocalFiles, folder) ? pane : null, newName).ConfigureAwait(true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SshException or ObjectDisposedException or InvalidOperationException)
         {
@@ -2826,6 +2938,10 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         if (_naming)
         {
             // The name field owns the keyboard: Escape cancels the name, not a copy.
+            // The + that opened a pattern's field, still held, does not type over it.
+            KeyMap held = AppSettings.Current.KeyMap;
+            e.Handled = e.IsRepeat && _nameMode is NameMode.Mark or NameMode.Unmark &&
+                (held.Matches(KeyCommand.FileMarkPattern, e) || held.Matches(KeyCommand.FileUnmarkPattern, e));
             return;
         }
 
@@ -2875,12 +2991,16 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             return;
         }
 
-        foreach (KeyCommand command in RowCommands)
+        foreach (KeyCommand command in RowCommands.Concat(MoreCommands))
         {
             if (keys.Matches(command, e))
             {
                 e.Handled = true;
-                RunKey(command);
+                if (!(e.IsRepeat && OncePerPress(command)))
+                {
+                    RunKey(command);
+                }
+
                 return;
             }
         }

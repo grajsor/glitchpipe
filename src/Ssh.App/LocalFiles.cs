@@ -135,4 +135,37 @@ public sealed class LocalFiles : IFileSide
 
         _ = Directory.CreateDirectory(path);
     });
+
+    public Task<(FileEntry Entry, bool Made)> MakeFileAsync(string folder, string name) => Task.Run(() =>
+    {
+        if (FileNames.WindowsProblem(name) is { } problem)
+        {
+            throw new IOException(problem);
+        }
+
+        string path = Join(folder, name);
+
+        bool made = false;
+
+        // Looked at first: making a file through a link that leads nowhere would make the link's target.
+        if (Entry(path) is null)
+        {
+            try
+            {
+                new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None).Dispose();
+                made = true;
+            }
+            catch (IOException) when (Entry(path) is not null)
+            {
+                // Another program made it in between: that one is taken as it is.
+            }
+        }
+
+        return Entry(path) switch
+        {
+            { Kind: FileKind.File or FileKind.Link } entry => (entry, made),
+            null => throw new IOException("the file is gone again"),
+            _ => throw new IOException("already there"),
+        };
+    });
 }

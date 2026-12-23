@@ -98,6 +98,15 @@ public partial class FileConsole : UserControl
         }
     });
 
+    /// <summary>Quoted names at the line's caret; the keyboard stays where it is.</summary>
+    public void InsertNames(IReadOnlyCollection<string> quoted)
+    {
+        if (!_closed)
+        {
+            _editor?.InsertNames(quoted);
+        }
+    }
+
     public void FocusConsole()
     {
         if (_terminal is not null)
@@ -334,7 +343,12 @@ public partial class FileConsole : UserControl
                 FocusConsole();
                 return;
             case ConsoleAction.PaneKey:
-                PaneKey?.Invoke(command!.Value);
+                bool repeated = ((long)msg.lParam & (1L << 30)) != 0;
+                if (!(repeated && FileView.OncePerPress(command!.Value)))
+                {
+                    PaneKey?.Invoke(command!.Value);
+                }
+
                 return;
             case ConsoleAction.Paste:
                 Paste();
@@ -349,6 +363,7 @@ public partial class FileConsole : UserControl
                     0x2E => "\u001b[3~",
                     0x26 => "\u001b[A",
                     0x28 => "\u001b[B",
+                    0x55 => "\u0015",
                     _ => null,
                 };
                 if (feed is not null)

@@ -19,7 +19,8 @@ public sealed record WindowPlacement(
     bool RdpClipboardNoticed = false,
     string? ForgetAtStart = null,
     bool RdpStripPinned = false,
-    bool ImportOffered = false)
+    bool ImportOffered = false,
+    double FilesLineShare = 0)
 {
     public const double DefaultWidth = 1280;
     public const double DefaultHeight = 840;

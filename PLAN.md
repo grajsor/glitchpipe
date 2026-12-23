@@ -2101,7 +2101,7 @@ place's own key), `sessions drawer`, `file tab`, `find bar` and `paste box`:
 |---|---|
 | everywhere | sessions (`sessions`, Shift+Tab), new tab (`newTab`, Ctrl+Shift+T), new window (`newWindow`, Ctrl+Shift+N), close tab (`closeTab`, Ctrl+Shift+W), duplicate tab (`duplicateTab`, Ctrl+Shift+D), next tab (`nextTab`, Ctrl+Tab), previous tab (`previousTab`, Ctrl+Shift+Tab), go to tab 1–9 (`goToTab`, Alt), move tab left / right (`moveTabLeft`, `moveTabRight`, Ctrl+Shift+PageUp / PageDown), find (`find`, Ctrl+Shift+F), copy (`copy`, Ctrl+Shift+C), paste (`paste`, Ctrl+Shift+V), second paste (`pasteAlso`, Shift+Insert), zoom in (`zoomIn`, Ctrl+Plus; Shift may be added), zoom in, numpad (`zoomInNumpad`, Ctrl+Add), zoom out (`zoomOut`, Ctrl+Minus), zoom out, numpad (`zoomOutNumpad`, Ctrl+Subtract), zoom back (`zoomReset`, Ctrl+0; with Ctrl+0 the numpad's 0 too), select all (`selectAll`, no key), forwards (`forwards`, no key), files (sftp) (`files`, no key), log to file (`logToFile`, no key), reset screen (`resetTerminal`, no key), edit session (`editSession`, no key), send to all tabs (`inputToAllTabs`, no key), focus group (`focusGroup`, Ctrl+Alt with the arrows), move tab to group (`moveTabToGroup`, Ctrl+Alt+Shift with the arrows), join all tabs (`joinAllTabs`, no key), full screen (`fullScreen`, no key), settings (`settings`, no key) |
 | sessions drawer | filter (`drawerFilter`, Ctrl+F), edit or rename (`drawerEdit`, F2), delete (`drawerDelete`, Delete) |
-| file tab | rename (`fileRename`, F2), view (`fileView`, F3), edit (`fileEdit`, F4), copy (`fileCopy`, F5), move (`fileMove`, F6), new folder (`fileNewFolder`, F7), delete (`fileDelete`, F8), read again (`fileReload`, Ctrl+R), mark a row (`fileMark`, Insert), other pane (`fileOtherPane`, Tab), to the panes (`filePanes`, Ctrl+Up), to command line (`fileCommandLine`, Ctrl+Down), left pane's side (`fileLeftSide`, Alt+F1), right pane's side (`fileRightSide`, Alt+F2) |
+| file tab | rename (`fileRename`, F2), view (`fileView`, F3), edit (`fileEdit`, F4), copy (`fileCopy`, F5), move (`fileMove`, F6), new folder (`fileNewFolder`, F7), delete (`fileDelete`, F8), read again (`fileReload`, Ctrl+R), mark a row (`fileMark`, Insert), other pane (`fileOtherPane`, Tab), to the panes (`filePanes`, Ctrl+Up), to command line (`fileCommandLine`, Ctrl+Down), left pane's side (`fileLeftSide`, Alt+F1), right pane's side (`fileRightSide`, Alt+F2), swap the panes (`fileSwapSides`, Ctrl+U), same folder in both panes (`fileSameFolder`, Alt+I), folder back / forward (`fileBack`, `fileForward`, Alt+Left / Right), mark / unmark by pattern (`fileMarkPattern`, `fileUnmarkPattern`, Add / Subtract: the number pad's + and -), turn the marks around (`fileInvertMarks`, Multiply: the number pad's *), mark and count a folder (`fileFolderSize`, Space), copy name / path (`fileCopyName`, `fileCopyPath`, Alt+C / P), name to command line (`fileNameToLine`, Ctrl+Enter), new file (`fileNewFile`, Shift+F4) |
 | find bar | find next (`findNext`, Enter), find previous (`findPrevious`, Shift+Enter) |
 | paste box | paste it (`pasteBoxPaste`, Ctrl+Enter) |
 
@@ -2893,6 +2893,68 @@ second opens the row menu, for the selected rows when the row is one of them, el
 for that row alone; the menu key opens it too, and a right click below the last row
 opens it at once, with nothing selected. A pen's or finger's long press opens the
 menu, as it did.
+**More of Total Commander's keys** (2026-12-23), each the Keyboard page's (5):
+- **Mark by pattern:** `+` and `-` on the number pad put a pattern field in the key
+  row's place, as F2 does its name field: `mark` or `unmark`, and in it the last
+  pattern used in this tab, else `*`, all of it selected. Enter marks, or
+  unmarks, every row that fits and leaves the other marks as they are; Escape or
+  losing the keyboard cancels. The patterns are written as a copy filter's (below):
+  several with `;` between, `*` and `?`, ignoring case. Here a plain one fits files
+  and folders (2026-12-23: `*ive` has to mark `archive`), and one that ends in `/` or
+  `\` folders alone, so `*` is everything and `-` with `*/` then leaves the files.
+  When none fits the
+  status says `nothing fits <pattern>` in `Warn`. `*` on the number pad turns the
+  marks around: what was marked is not, everything else is, folders too. An empty
+  pattern says `the pattern is empty`, and in the list of drives all of these and
+  Space say `a drive cannot be marked`.
+- **Space** marks the keyboard's row, or unmarks a marked one, without moving
+  down. A folder it marks is also counted: its `size` shows what has been found so
+  far and then the whole, everything in it at every depth with links not
+  followed, and the status's `N selected, <size>` counts it too. The count runs in the
+  background, the server's on a channel of its own, one folder at a time;
+  unmarking the folder, opening another one or closing the tab stops it. Folders
+  that cannot be read are left out and the status says `<name>: 2 folders could
+  not be read` in `Warn`. The size stays, also over a re-read, until the pane opens
+  another folder or the folder is counted again; the list's order does not change
+  by it. While a name is being typed Space belongs to the name.
+- These four keys act only while a list has the keyboard: in a path field and on
+  the command line they type. Of all the keys here only back and forward repeat
+  while they are held.
+- **Swap the panes:** Ctrl+U shows in each pane what the other showed: side,
+  folder, rows, sorting, marks, the keyboard's row and the counted sizes. Nothing is
+  listed again, and the keyboard stays where it was: left stays left. On the
+  command line Ctrl+U takes away what is before the caret, as it did. A folder still opening in either
+  pane is given up, a count goes on, and nothing happens while a mouse button
+  holds a row.
+- **Same folder in both panes:** Alt+I shows the pane in use's side and folder in the
+  other pane; the keyboard stays.
+- **Folder back and forward:** each pane remembers the last 50 folders it showed,
+  with their side, and Alt+Left and Alt+Right go through them; the keyboard's row
+  is the one it was on there. Opening a folder in any other way forgets the ones
+  forward, and a swap counts as opening one. A folder that does not open any more says
+  why, leaves the pane as it is and is forgotten, but a server's folder not while the
+  connection is lost. Two fast presses go two folders. At the end the status says `no folder to go back to` or `no
+  folder to go forward to`.
+- **Copy name, copy path:** Alt+C and Alt+P, and `Copy Name` and `Copy Path` in the
+  row menu, put the selected rows' names or whole paths on the clipboard as text, one
+  a line, exactly as they are. With nothing selected copy path takes the pane's
+  folder (in the list of drives it says `select a drive to copy its path`) and copy
+  name says `select a file to copy its name`. The status says
+  `copied the name of <name>` or `copied 3 names`, and the same with `path`; when
+  another program keeps the clipboard, `another program holds the clipboard ·
+  nothing was copied` in `Warn`.
+- **Name to command line:** Ctrl+Enter puts the selected names at the command
+  line's caret, each quoted as the line needs it, with a space after each. The keyboard
+  stays where it was, so several can follow each other; Ctrl+Down goes to the
+  line. Enter with Ctrl never opens a row. A name the line cannot quote is left out and the status says
+  `<name>: cannot be typed on the command line`; with nothing selected it says
+  `select a file to put its name on the command line`.
+- **New file:** Shift+F4, or `New File` in the row menu, asks for a name as F7 does
+  (`new file in <folder>`), makes an empty file and opens it as F4 does. A file that is
+  there already is never emptied: it opens as it is. Whoever has gone to another
+  folder meanwhile gets the file but no editor. A copy still open in the editor from
+  a file of that name that is gone stays watched, and a save of it asks first.
+
 A re-read of the same folder keeps the selection (by name), the keyboard row and
 the scroll; when the keyboard's row is gone (deleted, moved, or removed by another program) the next
 row still there takes its place, or the nearest one above, and when everything selected is gone the
@@ -3324,7 +3386,11 @@ no more channels on this connection`; a refusal opens no tab and shows
 
 **The command line:** under the panes and the progress row, in the app's terminal
 control, black with a `Line` border on top and 8 px inside: a row of `1*`, at
-least 108 px. The prompt is `<host>:<folder>> ` and follows the server's folder:
+least 108 px. That border drags (2026-12-23): the panes and the line share the
+height as it is put, neither under its smallest (150 and 108 px), and a window
+that grows or shrinks keeps the shares. A double-click puts it back to `3*` and
+`1*`. The share is kept in `window.json` (`FilesLineShare`) when it is let go,
+for the file tabs opened after that; the ones already open keep their own. The prompt is `<host>:<folder>> ` and follows the server's folder:
 the pane in use's when it shows the server, else the server folder of the pane
 that last showed it, else its remembered folder. `cd` and `lcd` move that side's
 pane when one shows the side; when none does they check the folder can be
