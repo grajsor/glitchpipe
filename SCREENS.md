@@ -117,7 +117,7 @@ table header and the version; a tab title is 12 px in the tab font, `Dim` /
   `agent forwarding`, `agent keys`, `connect at startup`, `everywhere`, `sessions drawer`,
   `file tab`, `find bar`, `paste box`, `commands`.
 - **Glyphs that are controls:** `×` close, `≡` the tab menu, `▾` a drop-down, `+` new tab, `⚡` connect
-  at startup, `★` a favorite mark (not a control), `⤒` no folder, `↑`/`↓` find, `·` separators, `…` for something
+  at startup, `★` a favorite mark (not a control; in the file tab, with `☆`, the button of the favourite folders), `⤒` no folder, `↑`/`↓` find, `·` separators, `…` for something
   that opens or truncates.
 - **Status parts joined by `·`:** `pi · closed`, `connected · 192.0.2.12`.
 - **Items that open something:** `Find…`, `Forwards…`, `Import…`, `Export…`,
@@ -1039,7 +1039,13 @@ or the host) ellipsized, then ` ▾` never clipped — opening a `ContextMenu` u
 it, at least 340 wide: a row per drive (its letter `C:` in 32 px, its name in
 `MenuNote` — `Dim`, `SelFg` while highlighted — at most 220 with an ellipsis, its
 free space where a menu's shortcut stands), a separator and the host, the current
-one ticked; Escape closes it and the list keeps the keyboard. Beside it a `FilePath` path fills the rest — text on
+one ticked; Escape closes it and the list keeps the keyboard. 4 px on, a star `Button.Bar`
+at 12 px, not a tab stop: `☆`, or `★` in `Warn` in a folder that is a favourite, tooltip `favourite
+folders · Ctrl+D`. It opens a `ContextMenu` under it, at least 340 wide: `this PC` and the
+host as headings in `MenuNote` (not selectable, not faded), each over its folders, 16 px
+in, with `1` to `9` where a shortcut stands; a separator between the two and before the last
+item, `Add <folder>` (`A`) or `Remove <folder>` (`R`). A path over 48 characters is cut in its
+middle with `…`, the whole one in its tooltip. Beside it a `FilePath` path fills the rest — text on
 the card's top
 line, a `Line` border on hover, `Input` behind it while it has the keyboard —
 above a 1 px `Line`; then a `ListView` on the `FileRow` style (24 high, no
@@ -1059,21 +1065,29 @@ in `Acc`. The key row holds `Button.FileKey`s (`F2 Rename`, `F3 View`, `F4 Edit`
 ellipsis, `new folder in
 <folder>`, `new file in <folder>`, `mark` or `unmark`) and a `BarField` at most 400 (`FilesName`). The right button held for
 half a second (or the menu key) opens `View`, `Edit`, `Copy`, `Move`, `Rename`, `Delete`, a separator,
-`Copy Name`, `Copy Path`, a separator, `New Folder` and `New File`. Two rows can stand between
+`Copy Name`, `Copy Path`, a separator, `New Folder` and `New File`. Three rows can stand between
 the cards and the key row, inside the cards' `3*` so the command line never
-moves: `NotSavedNotice` over `ProgressNotice`, each a `Card` (`Margin="6,6,6,0"`,
+moves: `NotSavedNotice` over `ProgressNotice` over `ComparedNotice`, each a `Card` (`Margin="6,6,6,0"`,
 at least 32 high, 10 px before the text and 6 after the last button, buttons
 `Button.Bar` 8 apart), collapsed until needed. The progress row: the name in `Bright`, ` → <folder>`
 and the right part (11 px) in `Dim` with the percentage in `Fg`, a 3 px `Acc` line on the
 card's bottom edge as long as the share done; done, a `✓` in `Ok` or, when a file
 failed, `!`, the words and the card's border in `Bad`, then `Show`/`Hide` when there are names. The not-saved row: the border
 in `Bad`, a bold `!`, the file name in `Bright`, the reason in `Bad`, wrapping to a second
-line when the tab is narrow (under 560 px without `Open Folder`). A row's list
+line when the tab is narrow (under 560 px without `Open Folder`). The compared row: `compared` in
+`Bright`, then three spaces apart `+ 2 on one side only`, `› 1 newer` and `≠ 1 differs, same time`, each
+sign in its colour and the words in `Fg`, and `1 the same` in `Dim`; or `compared · the files are the
+same`; on one line with an ellipsis, all of it in the tooltip. With all three rows the cards' part is
+at least 188 high. A row's list
 opens under its text, 11 px, scrolling, at most a third of the cards' height.
 `FilesProgress` carries the name part while a copy runs and the summary after it (`FilesProgressDetail` the right
 part), `FilesNotSaved` the not-saved line. The tab's pill is
 `files · <title>`; its badge says `copying` (`copying 61 %` once the share is known), `moving` or `deleting`,
 and its mark is the `Warn` `!` while a question waits, else the same in `Bad` while a save is not done.
+While the panes are compared every name starts 14 px further in, behind a bold sign: `+` in
+`Ok`, `›` in `Warn`, `≠` in `Bad` (`SelFg` on a selected row in high contrast); a name that is
+the same is in `Dim` (`SelFg` when selected), and a hidden name only then. The row's HelpText says
+it in words.
 
 **The copy dialog.** F5, F6, their buttons and the row menu's `Copy`/`Move` (and F5/F6 on the
 command line) open the modal `CopyDialog` with page `CopyDialogPage`, on the
