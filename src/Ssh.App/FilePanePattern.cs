@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+using System.Windows.Controls;
 using System.Windows.Input;
 
 namespace Ssh.App;
@@ -13,12 +15,258 @@ public partial class FilePane
         KeyCommand.FileInvertMarks,
     ];
 
+    private FolderSizes _folderSizes = new();
+
+    /// <summary>A look for unmarked folders is on its way (<see cref="StopUnmarkedCounts"/>).</summary>
+    private bool _checkingCounts;
+
+    /// <summary>When the last character of a name to jump to was typed; null when none is.</summary>
+    private long? _typedAt;
+
+    /// <summary>
+    /// The counted sizes of the folder shown. They belong to the rows: a pane that
+    /// takes another pane's rows takes this too, and a running count goes on.
+    /// </summary>
+    internal FolderSizes FolderSizes
+    {
+        get => _folderSizes;
+        set
+        {
+            _folderSizes = value;
+            value.Changed = OnFolderSize;
+            value.Warned = message => Warned?.Invoke(message);
+            value.Failed = message => Failed?.Invoke(message);
+        }
+    }
+
+    /// <summary>A counted folder's size has changed.</summary>
+    public event Action? FolderCounted;
+
+    /// <summary>Something to say in <c>Warn</c>.</summary>
+    public event Action<string>? Warned;
+
+    private void InitPattern()
+    {
+        FolderSizes = _folderSizes;
+        List.PreviewTextInput += (_, e) => NoteTyped(e.Text);
+
+        // Any key that goes somewhere ends the name; the marks' arrows are handled before this.
+        List.AddHandler(
+            PreviewKeyDownEvent,
+            new KeyEventHandler((_, e) =>
+            {
+                if (e.Key is Key.Up or Key.Down or Key.Left or Key.Right or Key.Home or Key.End or Key.PageUp or Key.PageDown or
+                    Key.Enter or Key.Back)
+                {
+                    _typedAt = null;
+                }
+            }),
+            handledEventsToo: true);
+    }
+
+    /// <summary>
+    /// Follows WPF's search by typing (TextSearch), which does not say whether it is
+    /// on: it starts with a character some name starts with, and forgets the name
+    /// twice the double-click time after the last one.
+    /// </summary>
+    private void NoteTyped(string text)
+    {
+        if (text.Length > 0 &&
+            (NameIsTyped || _rows.Exists(row => row.Entry.Name.StartsWith(text, StringComparison.CurrentCultureIgnoreCase))))
+        {
+            _typedAt = Environment.TickCount64;
+        }
+    }
+
+    private bool NameIsTyped => _typedAt is { } at && Environment.TickCount64 - at < 2 * GetDoubleClickTime();
+
+    [DllImport("user32.dll")]
+    private static extern uint GetDoubleClickTime();
+
     /// <summary>True while a name is being typed to jump to: its Space is part of the name.</summary>
-    private bool SpaceTypes(KeyEventArgs e) => e.Key == Key.Space && _stopped;
+    private bool SpaceTypes(KeyEventArgs e) => e.Key == Key.Space && Keyboard.Modifiers == ModifierKeys.None && NameIsTyped;
+
+    /// <summary>The one selected row was only reached by the arrows or a click: it is no mark.</summary>
+    private bool OnlyReached => !_marking && !_picked && List.SelectedItems.Count == 1;
+
+    private bool ShowsDrives => Side is LocalFiles && Folder.Length == 0;
 
     /// <summary>Marks the keyboard's row, or unmarks it, without moving down; a folder it marks is counted.</summary>
-    private void ToggleAndCount() => Failed?.Invoke("not built yet");
+    private void ToggleAndCount()
+    {
+        if (_cursor is not { IsUp: false } row)
+        {
+            return;
+        }
+
+        if (ShowsDrives)
+        {
+            Warned?.Invoke("a drive cannot be marked");
+            return;
+        }
+
+        FocusCursor();
+        bool reached = OnlyReached;
+        bool selected = List.SelectedItems.Contains(row);
+        bool mark = reached || !selected;
+        _syncing = true;
+        try
+        {
+            if (!mark)
+            {
+                List.SelectedItems.Remove(row);
+            }
+            else if (!selected)
+            {
+                if (reached)
+                {
+                    List.SelectedItems.Clear();
+                }
+
+                List.SelectedItems.Add(row);
+            }
+            else
+            {
+                // No change of the selection, but the status is this row's now.
+                SelectionChanged?.Invoke(this);
+            }
+        }
+        finally
+        {
+            _syncing = false;
+        }
+
+        _marking = List.SelectedItems.Count > 0;
+        if (mark && row.Entry.Kind == FileKind.Folder)
+        {
+            _folderSizes.Count(Side, Folder, row.Entry.Name);
+        }
+    }
+
+    /// <summary>
+    /// Marks, or unmarks, every row the filter leaves out: a pattern under its
+    /// <c>skip</c> says the same. False when there is no such row.
+    /// </summary>
+    internal bool MarkLeftOut(FileFilter filter, bool mark)
+    {
+        HashSet<FileRow> fit = [.. _rows.Where(row => !row.IsUp && !filter.Takes(row.Entry.Name, row.Entry.Kind == FileKind.Folder))];
+        if (fit.Count > 0)
+        {
+            HashSet<FileRow> marks = Marks();
+            SetMarks(marks, row => fit.Contains(row) ? mark : marks.Contains(row));
+        }
+
+        return fit.Count > 0;
+    }
 
     /// <summary>What was marked is not, and everything else is; never <c>..</c>.</summary>
-    public void InvertMarks() => Failed?.Invoke("not built yet");
+    public void InvertMarks()
+    {
+        if (ShowsDrives)
+        {
+            Warned?.Invoke("a drive cannot be marked");
+            return;
+        }
+
+        HashSet<FileRow> marks = Marks();
+        SetMarks(marks, row => !marks.Contains(row));
+    }
+
+    private HashSet<FileRow> Marks() =>
+        OnlyReached ? [] : [.. List.SelectedItems.OfType<FileRow>().Where(row => !row.IsUp)];
+
+    /// <summary>Changes many marks at once; the keyboard's row stays.</summary>
+    private void SetMarks(HashSet<FileRow> before, Func<FileRow, bool> marked)
+    {
+        FocusCursor();
+        List<FileRow> now = [.. _rows.Where(row => !row.IsUp && marked(row))];
+        _marking = now.Count > 0;
+        if (before.SetEquals(now))
+        {
+            // Nothing to do, and a row that is only reached stays as it is.
+            return;
+        }
+
+        // Cleared first: WPF searches its list for each row that stays selected,
+        // 2.8 s for 18,000 of 20,000. The tab hears of the two changes as one.
+        _syncing = true;
+        _painting = true;
+        try
+        {
+            List.SelectedItems.Clear();
+            List.SelectRows(now);
+        }
+        finally
+        {
+            _syncing = false;
+            _painting = false;
+        }
+
+        SelectionChanged?.Invoke(this);
+    }
+
+    /// <summary>These rows' sizes added up, a counted folder with what was counted.</summary>
+    internal long SizeOf(IEnumerable<FileEntry> entries) =>
+        FileEntry.TotalSize(entries.Select(entry =>
+            entry.Kind == FileKind.Folder && _folderSizes.SizeOf(entry.Name) is { } size ? entry with { Size = size } : entry));
+
+    private void OnFolderSize(string name)
+    {
+        if (_rows.Find(row => !row.IsUp && row.Entry.Name == name) is { } row)
+        {
+            row.Counted = _folderSizes.SizeOf(name);
+        }
+
+        FolderCounted?.Invoke();
+    }
+
+    /// <summary>A re-read of the same folder: its new rows get their sizes, a folder that is gone loses its own.</summary>
+    private void KeepFolderSizes(List<FileRow> rows)
+    {
+        HashSet<string> left = [.. _folderSizes.Names];
+        if (left.Count == 0)
+        {
+            return;
+        }
+
+        foreach (FileRow row in rows)
+        {
+            if (!row.IsUp && row.Entry.Kind == FileKind.Folder && left.Remove(row.Entry.Name))
+            {
+                row.Counted = _folderSizes.SizeOf(row.Entry.Name);
+            }
+        }
+
+        foreach (string name in left)
+        {
+            _folderSizes.Drop(name);
+        }
+    }
+
+    /// <summary>
+    /// The selection changed: a folder that is not marked any more is not counted on.
+    /// Looked at once the change is over, as moving the keyboard and a re-read
+    /// clear the selection and put it back.
+    /// </summary>
+    private void StopUnmarkedCounts()
+    {
+        if (_checkingCounts || _folderSizes.Unfinished.Count == 0)
+        {
+            return;
+        }
+
+        _checkingCounts = true;
+        _ = Dispatcher.BeginInvoke(() =>
+        {
+            _checkingCounts = false;
+            HashSet<string> marked = [.. Selected.Select(entry => entry.Name)];
+            foreach (string name in _folderSizes.Unfinished)
+            {
+                if (!marked.Contains(name))
+                {
+                    _folderSizes.Drop(name);
+                }
+            }
+        });
+    }
 }

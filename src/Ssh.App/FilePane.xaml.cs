@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -66,6 +67,7 @@ public partial class FilePane : UserControl
     {
         InitializeComponent();
         InitMarking();
+        InitPattern();
         _changed.Tick += async (_, _) => await OnChangedAsync().ConfigureAwait(true);
         AddHandler(GridViewColumnHeader.ClickEvent, new RoutedEventHandler(Heading_Click));
     }
@@ -135,6 +137,7 @@ public partial class FilePane : UserControl
     public void Reattach(IFileSide side)
     {
         Side = side;
+        _folderSizes.Stop();
         UpdateSideHeading();
     }
 
@@ -314,6 +317,7 @@ public partial class FilePane : UserControl
     {
         _stopped = true;
         EndMark();
+        _folderSizes.Stop();
         _changed.Stop();
         _watcher?.Dispose();
         _watcher = null;
@@ -474,6 +478,7 @@ public partial class FilePane : UserControl
         {
             _marking = false;
             _picked = false;
+            _folderSizes.Clear();
         }
 
         _syncing = true;
@@ -511,6 +516,7 @@ public partial class FilePane : UserControl
                     : new FileRow(entry, up: false, local: Side is LocalFiles, now));
             }
 
+            KeepFolderSizes(rows);
             _rows = new FileRowList(rows);
             List.ItemsSource = _rows;
             FileRow? after = null;
@@ -1299,6 +1305,7 @@ public partial class FilePane : UserControl
             _picked = (Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Shift)) != 0;
         }
 
+        StopUnmarkedCounts();
         if (!_painting)
         {
             SelectionChanged?.Invoke(this);
@@ -1374,8 +1381,10 @@ public partial class FilePane : UserControl
     }
 
     /// <summary>One row: <c>..</c> or a file, with the words the columns show.</summary>
-    public sealed class FileRow
+    public sealed class FileRow : INotifyPropertyChanged
     {
+        private long? _counted;
+
         public FileRow(FileEntry entry, bool up, bool local, DateTime now)
         {
             Entry = entry;
@@ -1411,7 +1420,24 @@ public partial class FilePane : UserControl
 
         public string Display { get; }
 
-        public string SizeText { get; }
+        public string SizeText { get; private set; }
+
+        /// <summary>What was counted in this folder, null when nothing was: the one thing of a row that changes.</summary>
+        public long? Counted
+        {
+            get => _counted;
+            set
+            {
+                if (_counted != value)
+                {
+                    _counted = value;
+                    SizeText = value is { } size ? FileText.Size(size) : string.Empty;
+                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SizeText)));
+                }
+            }
+        }
+
+        public event PropertyChangedEventHandler? PropertyChanged;
 
         public string ChangedText { get; }
 

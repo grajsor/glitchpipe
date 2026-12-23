@@ -170,6 +170,10 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         Console.PaneKey += RunKey;
         LeftPane.Failed += message => ShowStatus(message, "Bad");
         RightPane.Failed += message => ShowStatus(message, "Bad");
+        LeftPane.Warned += message => ShowStatus(message, "Warn");
+        RightPane.Warned += message => ShowStatus(message, "Warn");
+        LeftPane.FolderCounted += OnFolderCounted;
+        RightPane.FolderCounted += OnFolderCounted;
         PreviewKeyDown += OnPreviewKeyDown;
         RenameButton.Click += (_, _) => RunKey(KeyCommand.FileRename);
         ViewButton.Click += (_, _) => RunKey(KeyCommand.FileView);
@@ -1927,6 +1931,17 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             _terminalClosed,
             Terminal.IsConnected,
             string.Equals(_files.Server, Terminal.ServerIdentity, StringComparison.Ordinal));
+        if (state != FilesState.Connected && _lastState == FilesState.Connected)
+        {
+            foreach (FilePane pane in new[] { LeftPane, RightPane })
+            {
+                if (pane.Side is RemoteFiles)
+                {
+                    pane.FolderSizes.Stop();
+                }
+            }
+        }
+
         switch (state)
         {
             case FilesState.Connected:
@@ -2615,7 +2630,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         IReadOnlyList<FileEntry> selected = _activePane.Selected;
         if (selected.Count > 0)
         {
-            long size = FileEntry.TotalSize(selected);
+            long size = _activePane.SizeOf(selected);
             status += $" · {selected.Count} selected, {FileText.Size(size)}";
             // From the listing: a lookup here froze the window on a slow share (vetting G-7).
             if (selected.Count == 1 && selected[0].LinkTarget is { } target)
@@ -2625,6 +2640,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         }
 
         ShowStatus(status, "Dim");
+        _selectionStatus = StatusLine.Text;
     }
 
     private void ShowStatus(string text, string brush)
