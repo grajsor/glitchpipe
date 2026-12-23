@@ -1136,6 +1136,19 @@ start, less only where the main window is low, and its first row is selected whe
 `Bad`, on two lines when it is long, said to a screen reader when the search ends; and right-aligned `Go There`
 (`SearchGoThere`), `F3 View` (`SearchView`), both off while they have no row, and `Close` (`SearchClose`).
 
+**The rename window.** F2, `F2 Rename` or the row menu's `Rename` with several files marked opens the modal
+`RenameDialog` with page `RenamePage`, 860 wide, titled `rename 4 files in <folder>`. Two rows of `Card`s 8 px apart, padding
+`10,6,10,4`, each with its name in `Status` and, beside that, what is wrong in its fields in `Warn` (`RenameNewNameProblem`,
+`RenameEndingProblem`, `RenameNumberProblem`, `RenameSearchProblem`): `new name` (`RenameNewName`, the keyboard first) and `ending`
+(`RenameEnding`, 232), under each its codes as `Button.Bar`s with the code in `Acc` (`RenameCode…`); `number [C]` (150) with three
+`BarField`s 56 wide (`RenameNumberStart`, `…Step`, `…Digits`); `search and replace` (`RenameSearch`, `RenameReplace`, and the boxes
+`RenameExpression`, `RenameOnlyFirst`, `RenameMatchCase`, `RenameInEnding` in 11 px); `letters` (210, `RenameLetters`); `saved` (150, `RenameSaved`,
+in its place `RenameSaveName` while a name is typed, `RenameSave`, which says `Save…` and then `Save`, `RenameDelete`, and the reason under them,
+`RenameSaveProblem`). Then the list (`RenameList`), framed and as high as the search window's: `old name` 242 in `Dim`, `new name` 376 with its new parts in `Acc`
+(`RowNewName`) and the reason 14 px behind it in `Bad` (`RowProblem`, at most 250), `size` 68 and `changed` 124 with the whole time. Last the line
+(`RenameCount`, `Status`, what is wrong in `Bad`), said to a screen reader when a renaming ends or Enter cannot start one, and right-aligned `Undo` (`RenameUndo`), `Rename`
+(`RenameStart`, at least 96 wide, `Stop` while it runs, when the fields are greyed) and `Close` (`RenameClose`).
+
 **The pattern's window.** `+` and `-` on the number pad open the modal `PatternDialog` with page
 `PatternPage`, 320 wide and centred over the pane in use, kept inside the main window: the title `mark by
 pattern` or `unmark by pattern`, a field (`PatternDialogField`), a `FieldWarning` 2 px under it

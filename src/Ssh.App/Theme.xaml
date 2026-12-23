@@ -179,6 +179,28 @@
         <Setter Property="Foreground" Value="{StaticResource Warn}" />
     </Style>
 
+    <!-- The rename window's new name (PLAN.md 7.1): what is new in it in its own
+         colour, and why it cannot be used behind it. The first by an effect over the
+         row's colour, which on a high-contrast selection is SelFg and stays alone. -->
+    <Style x:Key="RowNewName" TargetType="TextBlock">
+        <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        <Setter Property="TextEffects" Value="{Binding NewParts}" />
+        <Style.Triggers>
+            <MultiDataTrigger>
+                <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True" />
+                    <Condition Binding="{Binding IsHighContrast, Source={x:Static local:Palette.Current}}" Value="True" />
+                </MultiDataTrigger.Conditions>
+                <Setter Property="TextEffects" Value="{x:Null}" />
+            </MultiDataTrigger>
+        </Style.Triggers>
+    </Style>
+
+    <Style x:Key="RowProblem" TargetType="TextBlock" BasedOn="{StaticResource RowText}">
+        <Setter Property="Foreground" Value="{StaticResource Bad}" />
+        <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    </Style>
+
     <!-- A compared file's sign, two characters wide before every name while the
          panes are compared and gone otherwise (PLAN.md 7.1). -->
     <Style x:Key="RowSign" TargetType="TextBlock" BasedOn="{StaticResource RowText}">

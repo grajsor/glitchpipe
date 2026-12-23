@@ -1366,7 +1366,7 @@ public sealed partial class AcceptanceTests
             AutomationElement rename = await app.WaitMenuItemAsync("Rename", Short);
             AutomationElement edit = await app.WaitMenuItemAsync("Edit", Short);
             AutomationElement delete = await app.WaitMenuItemAsync("Delete", Short);
-            Assert.IsFalse(rename.Current.IsEnabled, "Rename needs exactly one row");
+            Assert.IsTrue(rename.Current.IsEnabled, "Rename takes several");
             Assert.IsFalse(edit.Current.IsEnabled, "Edit needs exactly one file");
             Assert.IsTrue(delete.Current.IsEnabled, "Delete takes several");
             await app.KeyAsync(0x1B);

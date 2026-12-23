@@ -94,6 +94,7 @@ public sealed record AppSettings
         "serverSetsClipboard",
         "scrollbackLines",
         "scrollToBottomOnInput",
+        "renames",
     ];
 
     internal static IReadOnlyList<string> ProfileLeftOut { get; } =
@@ -342,6 +343,10 @@ public sealed record AppSettings
 
     /// <summary>The app's saved commands, one <c>name = text</c> a line (PLAN.md 5); empty is none.</summary>
     public string Commands { get; init; } = string.Empty;
+
+    /// <summary>What the rename window keeps under a name (PLAN.md 7.1).</summary>
+    [JsonConverter(typeof(SavedRenamesConverter))]
+    public SavedRenames Renames { get; init; } = [];
 
     /// <summary>Whether each log line starts with the time its first character arrived.</summary>
     public bool LogTimestamps { get; init; }

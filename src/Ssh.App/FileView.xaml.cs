@@ -829,6 +829,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         ClosePattern(focus: false);
         StopPermissions();
         DropSearch();
+        DropRenames();
         if (_viewerOpen)
         {
             // The tab closes with a file viewed: its file or SFTP channel goes too.
@@ -867,6 +868,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         }
 
         RemoteFiles files = _files;
+        Task renaming = _renameWork;
         _edits?.Dispose();
         _edits = null;
         _ = Task.Run(async () =>
@@ -876,6 +878,8 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
                 await queue.CloseAsync().ConfigureAwait(false);
             }
 
+            // The name it is at, and one that stepped aside for the others, still need the connection.
+            await renaming.ConfigureAwait(false);
             await files.DisposeAsync().ConfigureAwait(false);
         });
     }
@@ -2699,7 +2703,13 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         if (mode == NameMode.Rename)
         {
             IReadOnlyList<FileEntry> selected = pane.Selected;
-            if (selected.Count != 1)
+            if (selected.Count > 1)
+            {
+                OpenRenames(pane);
+                return;
+            }
+
+            if (selected.Count == 0)
             {
                 ShowStatus("select one file to rename", "Warn");
                 return;

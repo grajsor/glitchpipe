@@ -264,7 +264,7 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
         }
         catch (SshException ex)
         {
-            throw new IOException(OneLine(ex.Message));
+            throw new IOException(OneLine(ex.Message), ex);
         }
     }
 
@@ -340,8 +340,14 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
         return (entry, Made: refused is null);
     }
 
-    private static bool ServerName(string name) =>
-        name.Length > 0 && name is not "." and not ".." && !name.Contains('/');
+    private static bool ServerName(string name) => NameProblem(name) is null;
+
+    /// <summary>Why no server can hold this name in a folder; null when it can.</summary>
+    internal static string? NameProblem(string name) =>
+        name.Length == 0 ? "the name is empty"
+        : name is "." or ".." ? "the name is a folder"
+        : name.Contains('/') ? "the name has a /"
+        : null;
 
     private static string OneLine(string message)
     {
