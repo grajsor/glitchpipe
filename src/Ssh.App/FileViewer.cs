@@ -388,7 +388,6 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         }
 
         Rebuild();
-        Focus();
         FindAgain(); // typed while the file opened: its encoding was not known yet
         await DrainPendingMovesAsync().ConfigureAwait(true);
     }

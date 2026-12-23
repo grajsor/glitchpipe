@@ -187,6 +187,8 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         };
         NameField.KeyDown += NameField_KeyDown;
         NameField.LostKeyboardFocus += NameField_LostKeyboardFocus;
+        FindBar.Attach(Viewer);
+        FindBar.OpenChanged += () => ViewerKeys.Visibility = FindBar.IsOpen ? Visibility.Collapsed : Visibility.Visible;
         CopyRow.CloseRequested += StopOrClear;
         NotSaved.RetryRequested += () => _ = RetryFailedSavesAsync();
         NotSaved.CloseRequested += () => _edits?.DismissFailed();
@@ -2217,7 +2219,11 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         }
 
         OnViewerStatus();
-        _ = Viewer.Focus();
+        if (!FindBar.FieldHasKeyboard)
+        {
+            // Not from a find bar opened while the file was coming.
+            _ = Viewer.Focus();
+        }
     }
 
     private void OnViewerStatus()
@@ -2292,6 +2298,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         _viewerOpen = false;
         Viewer.StatusChanged -= OnViewerStatus;
         Viewer.Failed -= OnViewerFailed;
+        FindBar.Close();
         Viewer.Close();
         ViewerPopup.IsOpen = false;
         ViewerArea.Visibility = Visibility.Visible;
@@ -2448,18 +2455,55 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     private void Viewer_PreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key is Key.Escape or Key.Q || AppSettings.Current.KeyMap.Matches(KeyCommand.FileView, e))
-        {
-            e.Handled = true;
-            CloseViewer();
-            return;
-        }
-
-        if (Viewer.HandleKey(e))
+        if (ViewerKey(e))
         {
             e.Handled = true;
         }
     }
+
+    /// <summary>
+    /// The viewer's keys, for its popup and for the tab, which sees the popup's
+    /// keys first: the find bar's, then the letters typed into its field, which
+    /// are nobody else's (q closes the viewer, w and e change it).
+    /// </summary>
+    private bool ViewerKey(KeyEventArgs e)
+    {
+        if (FindBar.HandleKey(e))
+        {
+            return true;
+        }
+
+        if (FindBar.FieldHasKeyboard && e.Key is < Key.F1 or > Key.F24)
+        {
+            return false;
+        }
+
+        KeyMap keys = AppSettings.Current.KeyMap;
+        if (e.Key is Key.Escape or Key.Q || keys.Matches(KeyCommand.FileView, e))
+        {
+            CloseViewer();
+            return true;
+        }
+
+        if ((e.Key == Key.F && Keyboard.Modifiers is ModifierKeys.None or ModifierKeys.Control) || keys.Matches(KeyCommand.Find, e))
+        {
+            FindBar.Open();
+            return true;
+        }
+
+        return Viewer.HandleKey(e);
+    }
+
+    /// <summary>The window's find key: the viewer's bar while a file is viewed; the panes have nothing to search.</summary>
+    internal void OpenFind()
+    {
+        if (_viewerOpen)
+        {
+            FindBar.Open();
+        }
+    }
+
+    private void ViewerFindOpen_Click(object sender, RoutedEventArgs e) => FindBar.Open();
 
     private void ViewerClose_Click(object sender, RoutedEventArgs e) => CloseViewer();
 
@@ -2708,11 +2752,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
         if (_viewerOpen)
         {
-            if (e.Key is Key.Escape or Key.Q || AppSettings.Current.KeyMap.Matches(KeyCommand.FileView, e))
-            {
-                CloseViewer();
-            }
-            else if (!Viewer.HandleKey(e))
+            if (!ViewerKey(e))
             {
                 return;
             }

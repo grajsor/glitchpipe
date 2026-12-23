@@ -139,6 +139,13 @@
                         Click="ViewerClose_Click"
                         automation:AutomationProperties.Name="Esc Close"
                         automation:AutomationProperties.AutomationId="ViewerClose" />
+                <Button x:Name="ViewerFindOpen"
+                        Content="F Find"
+                        Style="{StaticResource Button.FileKey}"
+                        Margin="0,0,8,0"
+                        Click="ViewerFindOpen_Click"
+                        automation:AutomationProperties.Name="F Find"
+                        automation:AutomationProperties.AutomationId="ViewerFindOpen" />
                 <Button x:Name="ViewerWrap"
                         Content="W Wrap"
                         Style="{StaticResource Button.FileKey}"
@@ -154,6 +161,7 @@
                         automation:AutomationProperties.AutomationId="ViewerEncoding" />
                 </StackPanel>
             </ContentControl>
+            <local:ViewerFindBar x:Name="FindBar" Grid.Row="1" Margin="6,0,6,0" />
         </Grid>
         </Popup>
 
