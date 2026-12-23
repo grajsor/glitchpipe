@@ -1836,6 +1836,35 @@ public sealed partial class LiveTests
                     Assert.IsFalse(Directory.Exists(junction), "the junction is gone");
                     Assert.AreEqual("keep", File.ReadAllText(Path.Combine(kept, "keep.txt")), "the kept folder stays");
 
+                    // Synchronising makes the server like this PC (PLAN.md 7.1): what changed there
+                    // since the list was made is neither replaced nor deleted.
+                    async Task<SyncList> ReadAsync(string folder)
+                    {
+                        SyncList list = await FolderSync.ReadAsync(
+                            new SyncSide(Local: true, Path.Combine(_directory, folder), "this PC"),
+                            new SyncSide(Local: false, $"{remote}/{folder}", "the server"),
+                            inside: true, files, new Progress<int>(), CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(60));
+                        list.Follow(SyncWay.RightLikeLeft);
+                        return list;
+                    }
+
+                    Directory.CreateDirectory(Path.Combine(_directory, "copies"));
+                    Directory.CreateDirectory(Path.Combine(_directory, "deletes"));
+                    File.WriteAllText(Path.Combine(_directory, "copies", "a.txt"), "mine");
+                    File.WriteAllText(Path.Combine(_directory, "copies", "new.txt"), "mine");
+                    RemoteRun($"mkdir -p '{remote}/copies' '{remote}/deletes/old/deep' && cd '{remote}' && printf theirs > copies/a.txt && printf old > deletes/file.txt && printf old > deletes/old/deep/file.txt");
+                    SyncList copies = await ReadAsync("copies");
+                    SyncList deletes = await ReadAsync("deletes");
+                    Assert.AreEqual((2, 2), (copies.Count().Copies, deletes.Count().Deletes), "two to copy, two to delete");
+                    RemoteRun($"cd '{remote}' && printf changed > copies/a.txt && printf came > copies/new.txt && printf changed > deletes/file.txt && printf came > deletes/old/deep/new.txt");
+                    CopyReport notCopied = await RunCopyAsync(queue, copies.Items(), TimeSpan.FromSeconds(60));
+                    CopyReport notDeleted = await RunCopyAsync(queue, deletes.Items(), TimeSpan.FromSeconds(60));
+                    Assert.AreEqual(
+                        "changed came changed old came",
+                        RemoteRun($"cd '{remote}'; for f in copies/a.txt copies/new.txt deletes/file.txt deletes/old/deep/file.txt deletes/old/deep/new.txt; do cat $f 2>/dev/null || printf gone; echo; done").Trim().ReplaceLineEndings(" "),
+                        "nothing on the server was replaced or deleted");
+                    Assert.AreEqual((2, 2), (notCopied.Failed.Count, notDeleted.Failed.Count), $"each one is said: {notCopied.Summary} / {notDeleted.Summary}");
+
                     // Plain files in the same delete batch go to the Recycle Bin in one
                     // chunk; the names the per-item path refuses must not ride along
                     // (the shell would take foo. for the unselected foo) (vetting R3-1).

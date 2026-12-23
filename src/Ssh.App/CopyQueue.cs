@@ -1277,7 +1277,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
     }
 
     /// <summary>What the per-item path would send to the Recycle Bin (vetting R3-1).</summary>
-    private static bool Recyclable(CopyItem item, string path)
+    internal static bool Recyclable(CopyItem item, string path)
     {
         if (FileNames.WindowsProblem(item.Entry.Name) is not null)
         {
