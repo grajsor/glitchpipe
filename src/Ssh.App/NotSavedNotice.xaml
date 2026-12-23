@@ -1,0 +1,97 @@
+<UserControl x:Class="Ssh.App.NotSavedNotice"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:automation="clr-namespace:System.Windows.Automation;assembly=PresentationCore"
+             FontFamily="{DynamicResource Mono}"
+             FontSize="12"
+             Visibility="Collapsed"
+             SizeChanged="Notice_SizeChanged">
+    <!-- SCREENS.md 7.13, the not-saved row. The AutomationIds are on the elements that are
+         read, not on the control. -->
+    <Border Style="{StaticResource Card}"
+            BorderBrush="{StaticResource Bad}"
+            Margin="6,6,6,0"
+            Padding="10,4,6,4"
+            MinHeight="32">
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- A mark for the eye, not colour alone (high contrast); the line's own words say it to a screen reader. -->
+            <TextBlock Text="!"
+                       Foreground="{StaticResource Bad}"
+                       FontWeight="Bold"
+                       Margin="0,0,8,0"
+                       VerticalAlignment="Center" />
+
+            <!-- It wraps so that a narrow tab still shows the reason. A server can
+                 answer with a whole paragraph: four lines, the rest is the tooltip's. -->
+            <TextBlock x:Name="Line"
+                       Grid.Column="1"
+                       Foreground="{StaticResource Fg}"
+                       LineHeight="16"
+                       LineStackingStrategy="BlockLineHeight"
+                       MaxHeight="64"
+                       TextWrapping="Wrap"
+                       TextTrimming="CharacterEllipsis"
+                       VerticalAlignment="Center"
+                       automation:AutomationProperties.LiveSetting="Polite"
+                       automation:AutomationProperties.AutomationId="FilesNotSaved" />
+
+            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button x:Name="RetryButton"
+                        Content="Try Again"
+                        Style="{StaticResource Button.Bar}"
+                        Margin="8,0,0,0"
+                        Click="Retry_Click"
+                        automation:AutomationProperties.AutomationId="FilesNotSavedRetry" />
+                <Button x:Name="FolderButton"
+                        Content="Open Folder"
+                        Style="{StaticResource Button.Bar}"
+                        Margin="8,0,0,0"
+                        Click="Folder_Click"
+                        automation:AutomationProperties.AutomationId="FilesNotSavedFolder" />
+                <Button x:Name="ShowButton"
+                        Content="Show"
+                        Style="{StaticResource Button.Bar}"
+                        Margin="8,0,0,0"
+                        Visibility="Collapsed"
+                        Click="Show_Click"
+                        automation:AutomationProperties.AutomationId="FilesNotSavedShow" />
+                <Button x:Name="CloseButton"
+                        Content="×"
+                        Style="{StaticResource Button.Bar}"
+                        Margin="8,0,0,0"
+                        ToolTip="hides this row; the edited copy stays"
+                        Click="Close_Click"
+                        automation:AutomationProperties.Name="Close"
+                        automation:AutomationProperties.AutomationId="FilesNotSavedClose" />
+            </StackPanel>
+
+            <ScrollViewer x:Name="ListScroll"
+                          Grid.Row="1"
+                          Grid.Column="1"
+                          Grid.ColumnSpan="2"
+                          Margin="0,4,0,2"
+                          MaxHeight="96"
+                          Visibility="Collapsed"
+                          VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled"
+                          FocusVisualStyle="{x:Null}"
+                          automation:AutomationProperties.Name="Edits not saved">
+                <TextBlock x:Name="List"
+                           FontSize="11"
+                           Foreground="{StaticResource Fg}"
+                           TextWrapping="Wrap"
+                           automation:AutomationProperties.AutomationId="FilesNotSavedList" />
+            </ScrollViewer>
+        </Grid>
+    </Border>
+</UserControl>
