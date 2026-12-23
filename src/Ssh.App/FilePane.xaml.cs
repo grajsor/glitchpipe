@@ -56,6 +56,9 @@ public partial class FilePane : UserControl
     /// <summary>The side menu asked for the other side: true means the server.</summary>
     public event Action<FilePane, bool>? SideRequested;
 
+    /// <summary>The side menu asked for one of this PC's drives, by its top: <c>D:\</c>.</summary>
+    public event Action<FilePane, string>? DriveRequested;
+
     public FilePane()
     {
         InitializeComponent();
@@ -1120,10 +1123,61 @@ public partial class FilePane : UserControl
 
     private void SideMenu_Opened(object sender, RoutedEventArgs e)
     {
-        SideMenuLocal.Header = "this PC";
-        SideMenuRemote.Header = RemoteName;
-        SideMenuLocal.IsChecked = Side is LocalFiles;
+        SideMenuRemote.Header = RemoteName.Replace("_", "__", StringComparison.Ordinal);
         SideMenuRemote.IsChecked = Side is RemoteFiles;
+        while (SideMenu.Items[0] is MenuItem)
+        {
+            SideMenu.Items.RemoveAt(0);
+        }
+
+        // The menu opens at once with what is known; each drive's words come when it answers (PLAN.md 7.1).
+        string? shown = Side is LocalFiles ? Path.GetPathRoot(Folder) : null;
+        int index = 0;
+        foreach (string root in LocalDrives.Roots())
+        {
+            string letter = root.TrimEnd('\\');
+            var name = new TextBlock { MaxWidth = 220, Style = (Style)FindResource("MenuNote") };
+            var item = new MenuItem
+            {
+                Header = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Children = { new AccessText { Text = "_" + letter, Width = 32 }, name },
+                },
+                IsCheckable = true,
+                IsChecked = string.Equals(root, shown, StringComparison.OrdinalIgnoreCase),
+            };
+
+            // The room stands where a key does, but it is none.
+            AutomationProperties.SetAcceleratorKey(item, string.Empty);
+            item.Click += (_, _) =>
+            {
+                SideMenu.IsOpen = false;
+                DriveRequested?.Invoke(this, root);
+            };
+            SideMenu.Items.Insert(index++, item);
+            ShowDrive(item, name, letter, LocalDrives.Known(root) ?? new DriveNote(string.Empty, string.Empty));
+            _ = AskDriveAsync(item, name, letter, root);
+        }
+    }
+
+    private async Task AskDriveAsync(MenuItem item, TextBlock name, string letter, string root)
+    {
+        DriveNote note = await LocalDrives.AskAsync(root).ConfigureAwait(true);
+        if (SideMenu.Items.Contains(item))
+        {
+            ShowDrive(item, name, letter, note);
+        }
+    }
+
+    /// <summary>A drive's words, and what a screen reader says: <c>D: data, 1.1 TB free</c>.</summary>
+    private static void ShowDrive(MenuItem item, TextBlock name, string letter, DriveNote note)
+    {
+        name.Text = note.Name;
+        item.InputGestureText = note.Room;
+        AutomationProperties.SetName(
+            item,
+            letter + (note.Name.Length > 0 ? $" {note.Name}" : string.Empty) + (note.Room.Length > 0 ? $", {note.Room}" : string.Empty));
     }
 
     private void SideMenu_Closed(object sender, RoutedEventArgs e)
@@ -1134,13 +1188,12 @@ public partial class FilePane : UserControl
         }
     }
 
-    private void SideMenu_Click(object sender, RoutedEventArgs e)
+    private void SideMenuRemote_Click(object sender, RoutedEventArgs e)
     {
-        bool remote = sender is MenuItem { Tag: "remote" };
         SideMenu.IsOpen = false;
-        if ((Side is RemoteFiles) != remote)
+        if (Side is not RemoteFiles)
         {
-            SideRequested?.Invoke(this, remote);
+            SideRequested?.Invoke(this, true);
         }
         else
         {
@@ -1291,7 +1344,9 @@ public partial class FilePane : UserControl
             IsUp = up;
             BuiltOn = now.Date;
             Hidden = !up && entry.Hidden;
-            string suffix = up ? string.Empty
+
+            // A drive's name ends with its own backslash: C:\ (PLAN.md 7.1).
+            string suffix = up || (local && entry.Name.EndsWith('\\')) ? string.Empty
                 : entry.Kind == FileKind.Folder ? (local ? "\\" : "/")
                 : entry.Kind == FileKind.Link ? " →"
                 : string.Empty;

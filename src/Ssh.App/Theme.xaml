@@ -1829,6 +1829,18 @@
         </Setter>
     </Style>
 
+    <!-- A quieter word in a menu row: a drive's name (SCREENS.md). SelFg on the highlighted row in every theme. -->
+    <Style x:Key="MenuNote" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{StaticResource Dim}" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding IsHighlighted, RelativeSource={RelativeSource AncestorType=MenuItem}}" Value="True">
+                <Setter Property="Foreground" Value="{StaticResource SelFg}" />
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+
     <!-- The key a menu looks its separators up by; it never uses an implicit Separator style. -->
     <Style x:Key="{x:Static MenuItem.SeparatorStyleKey}" TargetType="{x:Type Separator}">
         <Setter Property="Background" Value="{StaticResource Line}" />
