@@ -296,7 +296,7 @@
                                     </DataTemplate>
                                 </GridViewColumn.CellTemplate>
                             </GridViewColumn>
-                            <GridViewColumn Header="new name" Width="376">
+                            <GridViewColumn Header="new name" Width="364">
                                 <GridViewColumn.CellTemplate>
                                     <DataTemplate>
                                         <!-- As wide as the two texts, so that the reason stands right behind the name. -->
@@ -314,7 +314,7 @@
                                     </DataTemplate>
                                 </GridViewColumn.CellTemplate>
                             </GridViewColumn>
-                            <GridViewColumn Header="changed" Width="124" HeaderContainerStyle="{StaticResource FileHeadingLast}">
+                            <GridViewColumn Header="changed" Width="136" HeaderContainerStyle="{StaticResource FileHeadingLast}">
                                 <GridViewColumn.CellTemplate>
                                     <DataTemplate>
                                         <TextBlock Text="{Binding ChangedText}" Style="{StaticResource RowNote}" TextAlignment="Right" />

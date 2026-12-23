@@ -1161,8 +1161,8 @@ start, less only where the main window is low, and its first row is selected whe
 `BarField`s 56 wide (`RenameNumberStart`, `…Step`, `…Digits`); `search and replace` (`RenameSearch`, `RenameReplace`, and the boxes
 `RenameExpression`, `RenameOnlyFirst`, `RenameMatchCase`, `RenameInEnding` in 11 px); `letters` (210, `RenameLetters`); `saved` (150, `RenameSaved`,
 in its place `RenameSaveName` while a name is typed, `RenameSave`, which says `Save…` and then `Save`, `RenameDelete`, and the reason under them,
-`RenameSaveProblem`). Then the list (`RenameList`), framed and as high as the search window's: `old name` 242 in `Dim`, `new name` 376 with its new parts in `Acc`
-(`RowNewName`) and the reason 14 px behind it in `Bad` (`RowProblem`, at most 250), `size` 68 and `changed` 124 with the whole time. Last the line
+`RenameSaveProblem`). Then the list (`RenameList`), framed and as high as the search window's: `old name` 242 in `Dim`, `new name` 364 with its new parts in `Acc`
+(`RowNewName`) and the reason 14 px behind it in `Bad` (`RowProblem`, at most 250), `size` 68 and `changed` 136 with the whole time. Last the line
 (`RenameCount`, `Status`, what is wrong in `Bad`), said to a screen reader when a renaming ends or Enter cannot start one, and right-aligned `Undo` (`RenameUndo`), `Rename`
 (`RenameStart`, at least 96 wide, `Stop` while it runs, when the fields are greyed) and `Close` (`RenameClose`).
 

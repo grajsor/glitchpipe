@@ -2083,7 +2083,7 @@ public sealed partial class AcceptanceTests
             return true;
         }
 
-        return list.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem))
+        return list.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.DataItem))
             .Cast<AutomationElement>()
             .Any(row => row.Current.HasKeyboardFocus);
     }
