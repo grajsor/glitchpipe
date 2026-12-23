@@ -2941,9 +2941,13 @@ file too, which has the old file's permissions from the moment it is made (and
 owner and group, where the server allows; the permissions are set again after
 the upload, since an owner change and the writes clear setuid and setgid), and
 renamed over the old one, so a failed or stopped copy leaves the old file
-whole. A download takes the server file's size when it starts and again when it
-ends; when the bytes written differ from either, the copy fails as `it changed
-during the copy` and its part file is removed. A copied file of
+whole. A download takes the server file's size and time when it starts and
+again when it ends, and reads no further than the size it started with. A file
+that is larger at the end has grown (a log): the copy is kept, with what the
+file held at the start, and the result line says `<name> grew during the copy`
+(several: `<N> grew during the copy`; its tooltip, and a typed copy's list,
+name each). Any other difference fails the copy as `it changed during the copy`
+and its part file is removed. A copied file of
 1 MiB or less, with no part file here, takes its start from the listing it was
 chosen from, one request a file less; when its end differs from that listing (an
 old listing, or a change during the copy), its part is removed and it is copied

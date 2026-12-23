@@ -105,6 +105,10 @@ public sealed record CopyReport(int Copied, IReadOnlyList<CopyProblem> Skipped, 
 
     public int Deleted { get; init; }
 
+    /// <summary>Files that grew during their copy: the copy holds what each held at
+    /// the start (PLAN.md 7.1, 2026-12-23).</summary>
+    public IReadOnlyList<CopyProblem> Grew { get; init; } = [];
+
     public int LeftOut { get; init; }
 
     /// <summary>What the progress line says when the queue is done (PLAN.md 7.1).</summary>
@@ -126,6 +130,13 @@ public sealed record CopyReport(int Copied, IReadOnlyList<CopyProblem> Skipped, 
             if (Deleted > 0)
             {
                 parts.Add($"{Deleted} deleted");
+            }
+
+            if (Grew.Count > 0)
+            {
+                parts.Add(Grew.Count == 1
+                    ? $"{FileWords.Visible(Grew[0].Name)} grew during the copy"
+                    : $"{Grew.Count} grew during the copy");
             }
 
             if (Skipped.Count > 0)
@@ -1496,6 +1507,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
         string part = destination + ".shh-part";
         (long Size, DateTime Changed)? before;
+        bool grew = false;
 
         // The listing is older than the open, so the check after the copy covers
         // at least today's window; a mismatch is an old listing or a change, and
@@ -1504,6 +1516,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             entry.Changed != DateTime.MinValue && !File.Exists(part); ; listed = false)
         {
             before = listed ? (entry.Size, entry.Changed) : await RemoteSourceAsync(remotePath).ConfigureAwait(false);
+            grew = false;
 
             // A part left by a connection or server failure continues when the
             // server's file is the one it was cut from: the same size and time, a
@@ -1553,12 +1566,19 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
                 await using (source)
                 {
                     byte[] buffer = new byte[ReadBlock];
-                    while (!_stopped)
+
+                    // Reads stop at the size the file had at the start: what was
+                    // written is what the file held then. A size of 0 is no known
+                    // size (files under /proc say 0) and is read to its end as
+                    // before (PLAN.md 7.1, 2026-12-23).
+                    long limit = before is { Size: > 0 } held ? held.Size : 0;
+                    while (!_stopped && (limit == 0 || done < limit))
                     {
+                        int wanted = limit > 0 && limit - done < buffer.Length ? (int)(limit - done) : buffer.Length;
                         int read;
                         try
                         {
-                            read = await source.ReadAsync(buffer, CancellationToken.None).ConfigureAwait(false);
+                            read = await source.ReadAsync(buffer.AsMemory(0, wanted), CancellationToken.None).ConfigureAwait(false);
                         }
                         catch
                         {
@@ -1587,7 +1607,6 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
                         }
 
                         done += read;
-                        if (listed && done > entry.Size) break;
                         Report(entry.Name, toFolder, done, total, work, fileWatch);
                         source.MaxReadAhead = Math.Max(2, _pace.Limit / ReadBlock);
                     }
@@ -1626,17 +1645,28 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
             // The server's file must be the one the copy started with: a file that
             // shrank or grew, or was replaced, is a copy that changed under us, and
-            // its part is not a whole file (2026-12-10). A move keeps its own check
-            // after the rename, which keeps the copy and reports the original.
+            // its part is not a whole file (2026-12-10). A file larger at the end
+            // than at the start, with every byte of that size written, has grown (a
+            // log): what was written is what it held at the start, and the copy is
+            // kept (2026-12-23). A move keeps its own check after the rename, which
+            // keeps the copy and reports the original.
             if (work != FileWork.Move)
             {
                 (long Size, DateTime Changed)? after = await RemoteSourceAsync(remotePath).ConfigureAwait(false);
-                if (before is not { } from || after is not { } to || done != from.Size || done != to.Size || from.Changed != to.Changed)
+                bool same = before is { } from && after is { } to &&
+                    done == from.Size && done == to.Size && from.Changed == to.Changed;
+                if (!same)
                 {
-                    DeleteLocal(part);
-                    if (listed) continue;
-                    batch.Failed.Add(new CopyProblem(entry.Name, "it changed during the copy"));
-                    return;
+                    bool grown = before is { Size: > 0 } start && after is { } end && end.Size > start.Size && done == start.Size;
+                    if (listed || !grown)
+                    {
+                        DeleteLocal(part);
+                        if (listed) continue;
+                        batch.Failed.Add(new CopyProblem(entry.Name, "it changed during the copy"));
+                        return;
+                    }
+
+                    grew = true;
                 }
             }
 
@@ -1661,6 +1691,10 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             else
             {
                 batch.AddCopied();
+                if (grew)
+                {
+                    batch.Grew.Add(new CopyProblem(entry.Name, "grew during the copy"));
+                }
             }
         }
         catch
@@ -2945,6 +2979,8 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
         public Problems Failed { get; } = new();
 
+        public Problems Grew { get; } = new();
+
         public Names Written { get; } = new(StringComparer.OrdinalIgnoreCase);
 
         public Claims Claims { get; } = new(StringComparer.OrdinalIgnoreCase);
@@ -2957,7 +2993,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
         public System.Collections.Concurrent.ConcurrentDictionary<string, string> ResolvedLocalFolders { get; } = new(StringComparer.OrdinalIgnoreCase);
 
-        public CopyReport Report() => new(Copied, Skipped.ToList(), Failed.ToList(), Stopped) { Moved = Moved, Deleted = Deleted, LeftOut = LeftOut };
+        public CopyReport Report() => new(Copied, Skipped.ToList(), Failed.ToList(), Stopped) { Moved = Moved, Deleted = Deleted, Grew = Grew.ToList(), LeftOut = LeftOut };
     }
 
     /// <summary>A batch's skipped or failed names, added to from several tasks at once.</summary>
@@ -3036,6 +3072,8 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
         public List<CopyProblem> Failed { get; } = [];
 
+        public List<CopyProblem> Grew { get; } = [];
+
         public void Add(CopyReport report)
         {
             Copied += report.Copied;
@@ -3045,8 +3083,9 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             Stopped |= report.Stopped;
             Skipped.AddRange(report.Skipped);
             Failed.AddRange(report.Failed);
+            Grew.AddRange(report.Grew);
         }
 
-        public CopyReport ToReport() => new(Copied, Skipped, Failed, Stopped) { Moved = Moved, Deleted = Deleted, LeftOut = LeftOut };
+        public CopyReport ToReport() => new(Copied, Skipped, Failed, Stopped) { Moved = Moved, Deleted = Deleted, Grew = Grew, LeftOut = LeftOut };
     }
 }

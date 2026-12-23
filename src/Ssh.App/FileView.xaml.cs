@@ -1534,7 +1534,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         StopButton.Visibility = _copying ? Visibility.Visible : Visibility.Collapsed;
         ProgressRow.Visibility = Visibility.Visible;
         ProgressText.Text = report.Summary;
-        var details = report.Skipped.Concat(report.Failed).ToList();
+        var details = report.Grew.Concat(report.Skipped).Concat(report.Failed).ToList();
         string tooltip = FileText.ProblemList(details);
         ProgressText.ToolTip = tooltip.Length > 0 ? tooltip : null;
         _ = Task.WhenAll(LeftPane.ReloadAsync(), RightPane.ReloadAsync());
