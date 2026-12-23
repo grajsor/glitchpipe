@@ -2980,6 +2980,12 @@ between, all ignoring case on both sides. Files and folders are both filtered, a
 - **What is not shown is never acted on.** A mark on a row the filter hides rests:
   it is not in the selection, the status or any command, and it is back, still a
   mark, when its row is.
+  A plain click clears the marks shown, not those at rest.
+- With no mark shown the keyboard's row, or the first that fits, is selected as an arrow does it. In the field
+  the keys for files (F2 to F8, new file, copy name and path, name to the command line, permissions)
+  do nothing: Enter first. Escape held does not go on to stop a copy.
+- A file made or renamed to a name that does not fit is not shown, and the status says `<name> is there ·
+  the filter hides it` in `Warn`.
 - A re-read keeps the filter and what fits it, a new file that fits appears; opening another
   folder in any way closes it. Swapping the panes takes the strip along with its
   rows. Marking by pattern, turning the marks around, compare's marks and copy name

@@ -32,13 +32,15 @@ public partial class FilePane
 
     /// <summary>
     /// What has a sign is marked, and nothing else: the keyboard stays where it is, and
-    /// its row is not selected either, as F5 would take it when there is no mark.
+    /// its row is not selected either, as F5 would take it when there is no mark. A mark
+    /// the filter hides goes too, and what it hides gets none.
     /// </summary>
     internal void MarkSigned()
     {
         List<FileRow> now = [.. _rows.Where(row => row.SignText.Length > 0)];
         _marking = now.Count > 0;
         _picked = false;
+        _resting = [];
         ReplaceMarks(now);
     }
 }

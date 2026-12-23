@@ -10,6 +10,7 @@
             <Grid.RowDefinitions>
                 <RowDefinition Height="31" />
                 <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
             <Border Grid.Row="0" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1">
@@ -142,6 +143,22 @@
                     </GridView>
                 </ListView.View>
             </local:FileList>
+
+            <!-- The filter (PLAN.md 7.1), there while it is open. -->
+            <Border x:Name="FilterStrip" Grid.Row="2" Height="31" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0"
+                    Visibility="Collapsed">
+                <DockPanel Margin="8,0,4,0">
+                    <TextBlock DockPanel.Dock="Left" Text="filter" VerticalAlignment="Center" Style="{StaticResource Status}" />
+                    <Button x:Name="FilterClose" DockPanel.Dock="Right" Margin="8,0,0,0" Content="×"
+                            VerticalAlignment="Center" Style="{StaticResource Button.Bar}"
+                            Focusable="False" IsTabStop="False"
+                            automation:AutomationProperties.Name="Close filter" />
+                    <TextBlock x:Name="FilterCount" DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Center"
+                               Style="{StaticResource Status}" />
+                    <TextBox x:Name="FilterField" Margin="8,0,0,0" VerticalAlignment="Center" Style="{StaticResource BarField}"
+                             automation:AutomationProperties.Name="Filter" />
+                </DockPanel>
+            </Border>
         </Grid>
     </Border>
 </UserControl>

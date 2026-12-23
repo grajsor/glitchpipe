@@ -349,6 +349,7 @@ One modal window serves every dialog (`ModalDialog`):
   644 (the form grid) + the scroll bar's gutter;
 - height as tall as its content, capped at the owner's height − 48, with the
   content's own `MaxHeight` following;
+- a question of one field about one part of the window may be narrower and centred over that part;
 - centred over the main window, no resize, no taskbar entry, the main window
   disabled while it shows.
 
@@ -532,7 +533,8 @@ always lists the same items for the same kind of thing; one that can't be used
 now is shown greyed, and only items that never apply to that kind are hidden. A
 checked item shows a checkmark (below); unchecked items reserve no space. An
 item that turns something on or off is checkable and keeps its name; no item
-changes its name to show its state. Escape closes a menu and returns the
+changes its name to show its state. An item that puts a thing on a list or takes
+it off names the one it will do (`Add …`, `Remove …`). Escape closes a menu and returns the
 keyboard to where it was.
 
 The theme templates every menu (`ContextMenu`, `MenuItem`, `Separator`):
