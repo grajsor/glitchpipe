@@ -1,0 +1,48 @@
+<UserControl x:Class="Ssh.App.ViewerFindBar"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:automation="clr-namespace:System.Windows.Automation;assembly=PresentationCore"
+             xmlns:local="clr-namespace:Ssh.App"
+             Focusable="False"
+             Visibility="Collapsed">
+    <!-- The terminal's find bar (SessionView's FindBar) for the viewer's text. -->
+    <local:ViewerFindRow VerticalAlignment="Center">
+        <TextBox x:Name="Field"
+                 Style="{StaticResource BarField}"
+                 automation:AutomationProperties.Name="Find"
+                 automation:AutomationProperties.AutomationId="ViewerFindField"
+                 TextChanged="Field_TextChanged" />
+        <ToggleButton x:Name="CaseToggle"
+                      Content="Aa"
+                      Style="{StaticResource Toggle.Bar}"
+                      Margin="4,0,0,0"
+                      ToolTip="match case · Alt+C"
+                      automation:AutomationProperties.Name="Match case"
+                      automation:AutomationProperties.AutomationId="ViewerFindCase"
+                      Checked="CaseToggle_Changed"
+                      Unchecked="CaseToggle_Changed" />
+        <Button Content="↑"
+                Style="{StaticResource Button.Bar}"
+                Margin="4,0,0,0"
+                automation:AutomationProperties.Name="Previous match"
+                automation:AutomationProperties.AutomationId="ViewerFindPrev"
+                Click="Previous_Click" />
+        <Button Content="↓"
+                Style="{StaticResource Button.Bar}"
+                Margin="4,0,0,0"
+                automation:AutomationProperties.Name="Next match"
+                automation:AutomationProperties.AutomationId="ViewerFindNext"
+                Click="Next_Click" />
+        <TextBlock x:Name="Result"
+                   Style="{StaticResource Status}"
+                   Margin="8,0,0,0"
+                   VerticalAlignment="Center"
+                   automation:AutomationProperties.AutomationId="ViewerFindResult" />
+        <Button Content="×"
+                Style="{StaticResource Button.Bar}"
+                Margin="6,0,0,0"
+                automation:AutomationProperties.Name="Close find"
+                automation:AutomationProperties.AutomationId="ViewerFindClose"
+                Click="Close_Click" />
+    </local:ViewerFindRow>
+</UserControl>

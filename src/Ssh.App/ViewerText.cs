@@ -14,7 +14,8 @@ public enum ViewerEncoding
 }
 
 /// <param name="EndsLine">The row ends with the file's line end; false for a row that only wrapped or was cut.</param>
-public readonly record struct ViewerLine(long Offset, int Bytes, string Text, bool EndsLine = false);
+/// <param name="Lead">The spaces the row starts with that are the rest of a tab the row before it holds.</param>
+public readonly record struct ViewerLine(long Offset, int Bytes, string Text, bool EndsLine = false, int Lead = 0);
 
 /// <summary>How a file is read as text in the viewer (PLAN.md 7.1).</summary>
 public static class ViewerText
@@ -102,18 +103,20 @@ public static class ViewerText
 
     public static string Decode(ReadOnlySpan<byte> bytes, ViewerEncoding encoding)
     {
-        int skip = encoding switch
-        {
-            ViewerEncoding.Utf16Le when HasPrefix(bytes, 0xFF, 0xFE) => 2,
-            ViewerEncoding.Utf16Be when HasPrefix(bytes, 0xFE, 0xFF) => 2,
-            ViewerEncoding.Utf8 when HasPrefix(bytes, 0xEF, 0xBB, 0xBF) => 3,
-            _ => 0,
-        };
-        return DecodeUnits(bytes[skip..], encoding);
+        return DecodeUnits(bytes[MarkLength(bytes, encoding)..], encoding);
     }
 
+    /// <summary>The bytes of the byte-order mark a file starts with; it is not text.</summary>
+    internal static int MarkLength(ReadOnlySpan<byte> head, ViewerEncoding encoding) => encoding switch
+    {
+        ViewerEncoding.Utf16Le when HasPrefix(head, 0xFF, 0xFE) => 2,
+        ViewerEncoding.Utf16Be when HasPrefix(head, 0xFE, 0xFF) => 2,
+        ViewerEncoding.Utf8 when HasPrefix(head, 0xEF, 0xBB, 0xBF) => 3,
+        _ => 0,
+    };
+
     /// <summary>The text as it is, a BOM included: U+FEFF past the file's start is a character.</summary>
-    private static string DecodeUnits(ReadOnlySpan<byte> bytes, ViewerEncoding encoding)
+    internal static string DecodeUnits(ReadOnlySpan<byte> bytes, ViewerEncoding encoding)
     {
         switch (encoding)
         {
@@ -193,37 +196,16 @@ public static class ViewerText
         }
 
         // The BOM is the file's only at its start.
-        int skip = offset != 0 ? 0 : encoding switch
-        {
-            ViewerEncoding.Utf8 when HasPrefix(bytes, 0xEF, 0xBB, 0xBF) => 3,
-            ViewerEncoding.Utf16Le when HasPrefix(bytes, 0xFF, 0xFE) => 2,
-            ViewerEncoding.Utf16Be when HasPrefix(bytes, 0xFE, 0xFF) => 2,
-            _ => 0,
-        };
-        string text;
-        int[] byteAt;
-        if (encoding == ViewerEncoding.Utf8)
-        {
-            (text, byteAt) = Utf8WithOffsets(bytes, skip);
-        }
-        else
-        {
-            text = DecodeUnits(bytes[skip..], encoding);
-            byteAt = new int[text.Length + 1];
-            byteAt[0] = skip;
-            int unit = encoding is ViewerEncoding.Utf16Le or ViewerEncoding.Utf16Be ? 2 : 1;
-            for (int i = 0; i < text.Length; i++)
-            {
-                byteAt[i + 1] = Math.Min(byteAt[i] + unit, bytes.Length);
-            }
-        }
+        int skip = offset == 0 ? MarkLength(bytes, encoding) : 0;
+        (string text, int[] byteAt) = WithOffsets(bytes, skip, encoding);
 
         List<ViewerLine> lines = [];
         var lineText = new StringBuilder();
         int lineStart = 0;
         int columns = 0;
+        int lead = 0;
 
-        void Emit(int endChar, int terminator)
+        void Emit(int endChar, int terminator, int nextLead = 0)
         {
             if (endChar > lineStart || terminator > 0)
             {
@@ -231,12 +213,14 @@ public static class ViewerText
                     offset + byteAt[lineStart],
                     byteAt[endChar] - byteAt[lineStart],
                     lineText.ToString(),
-                    terminator > 0));
+                    terminator > 0,
+                    lead));
             }
 
             lineStart = endChar;
             lineText.Clear();
             columns = 0;
+            lead = nextLead;
         }
 
         for (int i = 0; i < text.Length;)
@@ -279,7 +263,7 @@ public static class ViewerText
                 columns++;
                 if ((wrapColumns > 0 && columns >= wrapColumns) || lineText.Length >= MaxLine)
                 {
-                    Emit(i, 0);
+                    Emit(i, 0, added - at - 1);
                 }
             }
         }
@@ -303,7 +287,57 @@ public static class ViewerText
         return (start, (int)Math.Min(int.MaxValue, count));
     }
 
-    private static (string Text, int[] ByteAt) Utf8WithOffsets(ReadOnlySpan<byte> bytes, int skip)
+    /// <summary>The text of <paramref name="bytes"/> past the first <paramref name="skip"/>, and the byte each of its characters starts at, the end last.</summary>
+    private static (string Text, int[] ByteAt) WithOffsets(ReadOnlySpan<byte> bytes, int skip, ViewerEncoding encoding)
+    {
+        if (encoding == ViewerEncoding.Utf8)
+        {
+            return Utf8WithOffsets(bytes, skip);
+        }
+
+        string text = DecodeUnits(bytes[skip..], encoding);
+        int[] byteAt = new int[text.Length + 1];
+        byteAt[0] = skip;
+        int unit = encoding is ViewerEncoding.Utf16Le or ViewerEncoding.Utf16Be ? 2 : 1;
+        for (int i = 0; i < text.Length; i++)
+        {
+            byteAt[i + 1] = Math.Min(byteAt[i] + unit, bytes.Length);
+        }
+
+        return (text, byteAt);
+    }
+
+    /// <summary>
+    /// Where the bytes of a row are in its text: for each character of
+    /// <paramref name="bytes"/> (the row's own) the byte it starts at and its
+    /// place in <paramref name="row"/>'s text, the end last. A tab takes up to
+    /// eight places, counted as <see cref="Lines"/> counts them.
+    /// </summary>
+    internal static (int[] ByteAt, int[] ColumnAt) Columns(ReadOnlySpan<byte> bytes, ViewerLine row, ViewerEncoding encoding)
+    {
+        (string text, int[] byteAt) = WithOffsets(bytes, 0, encoding);
+        int[] columnAt = new int[text.Length + 1];
+        int at = row.Lead;
+        int columns = row.Lead;
+        for (int i = 0; i < text.Length; i++)
+        {
+            columnAt[i] = Math.Min(at, row.Text.Length);
+            int added = text[i] == '\t' ? TabWidth - (columns % TabWidth) : 1;
+            at += added;
+
+            // A surrogate pair is two places in the text and one column for the tabs.
+            if (!(char.IsLowSurrogate(text[i]) && i > 0 && char.IsHighSurrogate(text[i - 1])))
+            {
+                columns += added;
+            }
+        }
+
+        columnAt[^1] = Math.Min(at, row.Text.Length);
+        return (byteAt[..columnAt.Length], columnAt);
+    }
+
+    /// <summary>UTF-8 as the viewer shows it, a broken byte as one U+FFFD, and the byte each character starts at; the array may be longer than the text.</summary>
+    internal static (string Text, int[] ByteAt) Utf8WithOffsets(ReadOnlySpan<byte> bytes, int skip)
     {
         // The characters and their byte offsets are written into buffers: one
         // string per character was most of the viewer's work a step (G-5). A
