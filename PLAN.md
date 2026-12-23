@@ -3075,7 +3075,8 @@ keyboard starts in `name`. Enter in a field, or `Search`, starts; the button is 
   or a text`.
 - What is found comes into the list at once, in the order it is found, while the search goes on in the background, the server's on a
   channel of its own; the window, the lists and a copy stay usable. No link is followed, a link's own name can be found. A folder that cannot be read, or a file when there is a
-  text, is counted: ` · 2 could not be read` in `Warn`. After 10,000 it stops and says `10,000 found, and there may be more`.
+  text, is counted: ` · 2 could not be read` in `Warn`. For a text only ordinary files are opened, and none the list gives 0 bytes (the server's `/proc`
+  has some that never end); a file that is only in the cloud is not fetched, it counts as not read. After 10,000 it stops and says `10,000 found, and there may be more`.
 - `Go There`, Enter in the list or a double click closes the window and shows the folder in the pane it was opened for, on that
   file. `F3 View` (F3) shows a file in the viewer or the program Settings names; when the app's viewer closes, the window is back as it was.
 - Closing the window (Escape, `Close`, `×`) stops a search and keeps what was found: opened again while that side is in the folder
@@ -3090,18 +3091,20 @@ pane's file, the arrow and the right pane's, each with size and time; a line tha
   newer replaces the older, and what is on one side goes to the other. Only to a side: the same, but nothing goes the other way, and what is newer
   there is left alone. Exactly like: whatever differs is replaced, also by an older one, and what the other does not have is deleted there.
 - **What differs** is decided as compare does (2 s, sizes, names ignoring case when a side is this PC), by names in the same folder
-  on both sides at every depth. A folder that only one side has is one line, and goes with everything in it. Links are left out and counted
-  (`3 links left out`); a file on one side with the name of a folder on the other is shown and always left alone.
+  on both sides at every depth. A folder that only one side has is one line, `img\ · 12 files`, and goes with everything in it; it is read to the
+  bottom all the same. Names that differ only in case keep the spelling of the side that is written to. Links are left out and counted
+  (`3 links left out`), and a folder with a link in it is never deleted; a file on one side with the name of a folder on the other is shown and always left alone.
 - **The arrow:** `→` in `Ok`, `←` in `Warn`, `?` in `Bad` (the same time and another size, so nothing says which is right), `–` in `Dim` for left alone, `×` in
   `Bad` on the side where it is deleted. A click on it, or Space on the line, goes to the next one that is possible there. A line changed by hand stays so until
-  `which way` or the box changes. The line counts `→ 3 to web-01`, `← 1 to this PC`, `× 2 to delete on web-01`, `? 1 to choose` and `212 the same`, each left out when none.
+  `which way` or the box changes. The line counts `→ 3 to web-01`, `← 1 to this PC`, `× 2 to delete on web-01`, `? 1 to choose` and `212 the same`, each left out when none. Every number is of files, those in whole folders too; a folder with no file in it counts as one.
 - Both folders are read in the background, `reading · 120 folders`; `Start` is off until then and when there is nothing to do. What is still `?` is left alone. A
   folder that could not be read is said, and nothing in it is copied or deleted, on either side.
 - **Start** closes the window. With files to delete it asks first, in the header bar: `copy 3 and delete 2 on web-01? it cannot be undone` (on this PC: `… move 2 to the Recycle Bin?`),
   Cancel the default. Then it is a copy like any other: its row, its stopping, its list of failures. Copies come first; the deletes only when every copy is done
-  and none has failed or was stopped.
+  and none has failed, was skipped or was stopped, and then the status says `nothing deleted: not everything was copied`.
 - **Nothing is replaced or deleted that is not as the list showed it:** a file whose size or time has changed since, on the side that is written to, is left alone and counted as a failure, `<name>: changed
-  meanwhile`. A copy keeps the changed time, so the same two folders synchronised again have nothing to do.
+  meanwhile`; so is a file that has come where the list had none, and a folder to delete in which anything is new or changed. This is looked at right before
+  each file, in every direction. A copy keeps the changed time, so the same two folders synchronised again have nothing to do.
 - Both panes in one folder say `both panes show the same folder`, one inside the other `one folder is inside the other`, and a folder being
   read or a lost connection say what compare says.
 
