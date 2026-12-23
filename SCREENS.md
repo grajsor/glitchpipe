@@ -1123,6 +1123,19 @@ selected the row `folders` with `also everything inside` (`PermissionsInside`) a
 right-aligned `Change` (`PermissionsChange`, default, off while the number is wrong or nothing would
 change) and `Cancel` (`PermissionsCancel`).
 
+**The search window.** Alt+F7 or the `≡` menu's `Search…` opens the modal `SearchDialog` with page
+`SearchPage` on the same `144 + 500` form grid, titled `search`: `in` with the folder in `Fg` (`SearchIn`,
+ellipsized, the whole in a tooltip); `name` (`SearchName`, 336, the keyboard first) and `with this text`
+(`SearchText`, 336), the hint `may be left empty` beside it, in whose place `type a name or a text`
+stands in `Warn` (`SearchProblem`); the box `also in the folders inside` (`SearchInside`) and, right-aligned
+on its row, `Search` (`SearchStart`, at least 96 wide, `Stop` while it runs). Under them the list
+(`SearchFound`) in a 1 px `Line` frame, radius 5, with the file panes' headings and 24 px rows: `name` 206,
+`folder` 284 in `Dim`, `size` 68, `changed` 68, long ones ellipsized with a tooltip. It is 264 high from the
+start, less only where the main window is low, and its first row is selected when it comes. Last the line
+`4 found · looked at 1,240 files` in `Status` (`SearchCount`), what went wrong in `Warn`, a file that does not open in
+`Bad`, on two lines when it is long, said to a screen reader when the search ends; and right-aligned `Go There`
+(`SearchGoThere`), `F3 View` (`SearchView`), both off while they have no row, and `Close` (`SearchClose`).
+
 **The pattern's window.** `+` and `-` on the number pad open the modal `PatternDialog` with page
 `PatternPage`, 320 wide and centred over the pane in use, kept inside the main window: the title `mark by
 pattern` or `unmark by pattern`, a field (`PatternDialogField`), a `FieldWarning` 2 px under it
