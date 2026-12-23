@@ -2967,7 +2967,7 @@ user; the keys are the Keyboard page's, 5).
 
 **The `≡` menu** (2026-12-23, drawn and picked: a key nothing on the screen shows does not exist for the
 user): at the right end of each pane's heading, `≡` opens a menu of what has a key and stands nowhere else, each
-with its key as the Keyboard page has it: `Filter`, `Compare With the Other Side`; `Mark by Pattern…`, `Unmark by
+with its key as the Keyboard page has it (the number pad's signs as `Num +`): `Filter`, `Compare With the Other Side`; `Mark by Pattern…`, `Unmark by
 Pattern…`, `Turn the Marks Around`; `Back`, `Forward`, `Same Folder on Both Sides`, `Swap the Sides`, `Read
 Again`. It acts on its own pane, which is then the one in use; what cannot be done now is grey (back and forward
 at the end, marks and compare in the list of drives). `Name to Command Line` is in the row menu, after `Copy

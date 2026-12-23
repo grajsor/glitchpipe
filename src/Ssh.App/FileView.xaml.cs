@@ -2603,6 +2603,9 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             case KeyCommand.FileNewFile:
                 BeginName(NameMode.NewFile);
                 return;
+            case KeyCommand.FileReload:
+                _ = Task.WhenAll(LeftPane.ReloadAsync(), RightPane.ReloadAsync());
+                return;
             case KeyCommand.FileFilter:
                 _activePane.OpenFilter();
                 return;
@@ -2935,7 +2938,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         if (keys.Matches(KeyCommand.FileReload, e))
         {
             e.Handled = true;
-            _ = Task.WhenAll(LeftPane.ReloadAsync(), RightPane.ReloadAsync());
+            RunKey(KeyCommand.FileReload);
         }
     }
 }

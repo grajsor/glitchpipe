@@ -211,7 +211,7 @@ public sealed class KeyMap
         this[command].IsNone ? string.Empty
         : command == KeyCommand.GoToTab ? $"{this[command]}+1…9"
         : command is KeyCommand.FocusGroup or KeyCommand.MoveTabToGroup ? $"{this[command]}+arrows"
-        : this[command].ToString();
+        : this[command].Shown;
 
     /// <summary>A WPF key press is this command's (go to tab: its modifiers with a digit).</summary>
     public bool Matches(KeyCommand command, KeyEventArgs e)
@@ -422,7 +422,7 @@ public sealed class KeyMap
             }
         }
 
-        return a == b ? a.ToString() : null;
+        return a == b ? a.Shown : null;
     }
 
     private static string? Never(KeyCommandInfo info, KeyChord chord)

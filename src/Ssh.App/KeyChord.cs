@@ -127,6 +127,21 @@ public sealed record KeyChord(ModifierKeys Modifiers, Key Key)
         return string.Join('+', parts);
     }
 
+    /// <summary>
+    /// As the app shows it: a number pad's sign as it is printed on the key, <c>Num +</c>.
+    /// <see cref="ToString"/> is what settings.json has.
+    /// </summary>
+    public string Shown => Key switch
+    {
+        Key.Add => WithSign('+'),
+        Key.Subtract => WithSign('-'),
+        Key.Multiply => WithSign('*'),
+        Key.Divide => WithSign('/'),
+        _ => ToString(),
+    };
+
+    private string WithSign(char sign) => $"{ToString()[..^NameOf(Key).Length]}Num {sign}";
+
     private static ModifierKeys ModifierOf(string part) => part.ToUpperInvariant() switch
     {
         "CTRL" => ModifierKeys.Control,
