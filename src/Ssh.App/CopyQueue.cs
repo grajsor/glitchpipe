@@ -2996,7 +2996,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         public CopyReport Report() => new(Copied, Skipped.ToList(), Failed.ToList(), Stopped) { Moved = Moved, Deleted = Deleted, Grew = Grew.ToList(), LeftOut = LeftOut };
     }
 
-    /// <summary>A batch's skipped or failed names, added to from several tasks at once.</summary>
+    /// <summary>A batch's skipped, failed or grown names, added to from several tasks at once.</summary>
     private sealed class Problems : IEnumerable<CopyProblem>
     {
         private readonly List<CopyProblem> _items = [];

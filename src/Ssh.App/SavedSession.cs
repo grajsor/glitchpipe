@@ -1919,12 +1919,7 @@ public sealed class SavedSessionStore
     /// <summary>A session's place in the file and its name for a load's message: <c>session 3 (web-1): </c>.</summary>
     private static string SessionPlace(int place, string name)
     {
-        string shown = FileWords.Visible(name);
-        if (shown.Length > 40)
-        {
-            shown = shown[..40] + "…";
-        }
-
+        string shown = FileWords.Visible(name.Length > 40 ? name[..40] + "…" : name);
         return shown.Length == 0 ? $"session {place}: " : $"session {place} ({shown}): ";
     }
 

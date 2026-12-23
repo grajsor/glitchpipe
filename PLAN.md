@@ -2927,8 +2927,8 @@ done, those are asked about one at a time, in the order of the files, and an
 `… All` answer settles the rest; so a new small file after a question answered
 `Cancel` may already be copied. The progress row shows
 `<name> → <folder> · 61 % · 11 MB/s · 4 s left` with a × (Escape in a list also
-stops it), and when done `CopyReport.Summary`, with every skipped and failed
-name in its tooltip. A batch of files counts the whole batch:
+stops it), and when done `CopyReport.Summary`, with the skipped, the failed and
+then the grown names in its tooltip, at most 20. A batch of files counts the whole batch:
 `<name> → <folder> · file 12 of 340 · 1.2 of 4 GB · 3 min left`. A batch with
 a folder in it walks the whole tree alongside the copy (the copy starts at
 once) and, once the listing ends, counts from then on as a batch of files:
@@ -3262,7 +3262,7 @@ Every typed path keeps its root and is made absolute without resolving a link;
 options combine, an unknown one is refused, and a quoted word is never an
 option; the listings are sorted, `-l` has aligned details, a link to a folder
 lists the folder. Typed copies overwrite, join the tab's queue and print
-`<line>: <summary>` when done, then up to 20 skipped or failed names; `put`
+`<line>: <summary>` when done, then up to 20 skipped, failed or grown names; `put`
 over a file you may not write keeps its reason. `rm`, `rmdir`, `chmod`, `chown`
 and `chgrp` record a failed name and go on, `stopped` is printed once, and only
 the side a command changed is read again. A missing match is
