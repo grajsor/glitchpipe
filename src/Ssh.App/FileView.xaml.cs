@@ -135,6 +135,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     public FileView(SessionView terminal, RemoteFiles files)
     {
         InitializeComponent();
+        InitDivider();
         Terminal = terminal;
         Terminal.PropertyChanged += Terminal_PropertyChanged;
         _files = files;

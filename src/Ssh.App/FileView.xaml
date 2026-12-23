@@ -9,9 +9,9 @@
              automation:AutomationProperties.AutomationId="TabSurface">
     <Grid>
         <Grid.RowDefinitions>
-            <RowDefinition Height="3*" MinHeight="150" />
+            <RowDefinition x:Name="PanesRow" Height="3*" MinHeight="150" />
             <RowDefinition Height="Auto" MinHeight="40" />
-            <RowDefinition Height="1*" MinHeight="108" />
+            <RowDefinition x:Name="LineRow" Height="1*" MinHeight="108" />
             <RowDefinition Height="24" />
         </Grid.RowDefinitions>
 
@@ -91,6 +91,16 @@
         <local:FileConsole x:Name="Console"
                            Grid.Row="2"
                            automation:AutomationProperties.AutomationId="FilesConsole" />
+
+        <!-- The command line's top edge, taken hold of in the empty strip around
+             it: the terminal's own window starts 9 px down and would cover it. -->
+        <Border x:Name="Divider"
+                Grid.Row="2"
+                Height="12"
+                Margin="0,-4,0,0"
+                VerticalAlignment="Top"
+                Background="Transparent"
+                Cursor="SizeNS" />
 
         <Popup x:Name="ViewerPopup"
                StaysOpen="True"

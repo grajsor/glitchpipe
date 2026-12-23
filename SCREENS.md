@@ -1027,7 +1027,9 @@ gets neither the hand nor the tip, which would promise an open.
 Two `Card`s side by side (`Margin="6,4,6,0"`), 8 apart and equally wide, `3*` of
 the height (at least 150), above a 40 px key row, then the command line, `1*`
 (at least 108): black, 6 px wider than the panes on each side, a 1 px `Line`
-border on top and 12/8 px inside, the terminal control filling it. Its prompt is
+border on top and 12/8 px inside, the terminal control filling it. The border is
+held 4 px above to 7 px below it (cursor `SizeNS`, no look of its
+own, as between groups) and moves the two rows' shares. Its prompt is
 `<host>:<folder>>` in `Acc`, the line in the default foreground; the line stays
 on one row and scrolls sideways. The 24 px status is below, `Margin="12,0"`.
 Either pane may show `this PC` or the server (at start left is `this PC`, right

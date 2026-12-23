@@ -2898,9 +2898,11 @@ menu, as it did.
   row's place, as F2 does its name field: `mark` or `unmark`, and in it the last
   pattern used in this tab, else `*`, all of it selected. Enter marks, or
   unmarks, every row that fits and leaves the other marks as they are; Escape or
-  losing the keyboard cancels. The patterns are a copy filter's (below): several
-  with `;` between, `*` and `?`, ignoring case, and one that ends in `/` or `\` is
-  for folders, so `*` is every file and `*;*/` everything. When none fits the
+  losing the keyboard cancels. The patterns are written as a copy filter's (below):
+  several with `;` between, `*` and `?`, ignoring case. Here a plain one fits files
+  and folders (2026-12-23: `*ive` has to mark `archive`), and one that ends in `/` or
+  `\` folders alone, so `*` is everything and `-` with `*/` then leaves the files.
+  When none fits the
   status says `nothing fits <pattern>` in `Warn`. `*` on the number pad turns the
   marks around: what was marked is not, everything else is, folders too. An empty
   pattern says `the pattern is empty`, and in the list of drives all of these and
@@ -3384,7 +3386,11 @@ no more channels on this connection`; a refusal opens no tab and shows
 
 **The command line:** under the panes and the progress row, in the app's terminal
 control, black with a `Line` border on top and 8 px inside: a row of `1*`, at
-least 108 px. The prompt is `<host>:<folder>> ` and follows the server's folder:
+least 108 px. That border drags (2026-12-23): the panes and the line share the
+height as it is put, neither under its smallest (150 and 108 px), and a window
+that grows or shrinks keeps the shares. A double-click puts it back to `3*` and
+`1*`. The share is kept in `window.json` (`FilesLineShare`) when it is let go,
+for the file tabs opened after that; the ones already open keep their own. The prompt is `<host>:<folder>> ` and follows the server's folder:
 the pane in use's when it shows the server, else the server folder of the pane
 that last showed it, else its remembered folder. `cd` and `lcd` move that side's
 pane when one shows the side; when none does they check the folder can be
