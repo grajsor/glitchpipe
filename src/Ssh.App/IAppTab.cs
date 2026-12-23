@@ -35,6 +35,9 @@ public interface IAppTab : INotifyPropertyChanged
     /// <summary>The tab asks (a question waits for it): the pill shows a Warn "!" instead of a badge (PLAN.md 7).</summary>
     bool ShowsAsksMark { get; }
 
+    /// <summary>An edit's save failed and waits for the user: a Bad "!" in the same place (PLAN.md 7.1).</summary>
+    bool ShowsFailedMark { get; }
+
     /// <summary>
     /// The status marks the pill binds. Each tab must expose them publicly:
     /// WPF shows a mark whose property the tab lacks.

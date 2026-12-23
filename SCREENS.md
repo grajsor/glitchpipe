@@ -1055,15 +1055,21 @@ in `Acc`. The key row holds `Button.FileKey`s (`F2 Rename`, `F3 View`, `F4 Edit`
 ellipsis, or `new folder in
 <folder>`) and a `BarField` at most 400 (`FilesName`). A right press (or the
 menu key) opens `View`, `Edit`, `Copy`, `Move`, `Rename`, `Delete`, a separator and
-`New Folder`. The progress row shares the key row's first 40 px, right-aligned,
-collapsed until a copy, then `<name> →
-<folder> · 61 % · 11 MB/s · 4 s left` with a `×` 8 px after it; a batch with a
-folder says `<name> → <folder> · file 12 · 1.2 GB so far · 11 MB/s` until its
-tree is listed, then the batch form
-`<name> → <folder> · file 37 of 412 · 1.2 GB of 3.4 GB · 2 min left`.
-`FilesProgress` carries the summary and its tooltip. The tab's pill is
-`files · <title>`; its badge says `copying`, `moving` or `deleting` (and
-`asks` while a question waits for the tab).
+`New Folder`. Two rows can stand between
+the cards and the key row, inside the cards' `3*` so the command line never
+moves: `NotSavedNotice` over `ProgressNotice`, each a `Card` (`Margin="6,6,6,0"`,
+at least 32 high, 10 px before the text and 6 after the last button, buttons
+`Button.Bar` 8 apart), collapsed until needed. The progress row: the name in `Bright`, ` → <folder>`
+and the right part (11 px) in `Dim` with the percentage in `Fg`, a 3 px `Acc` line on the
+card's bottom edge as long as the share done; done, a `✓` in `Ok` or, when a file
+failed, `!`, the words and the card's border in `Bad`, then `Show`/`Hide` when there are names. The not-saved row: the border
+in `Bad`, a bold `!`, the file name in `Bright`, the reason in `Bad`, wrapping to a second
+line when the tab is narrow (under 560 px without `Open Folder`). A row's list
+opens under its text, 11 px, scrolling, at most a third of the cards' height.
+`FilesProgress` carries the name part while a copy runs and the summary after it (`FilesProgressDetail` the right
+part), `FilesNotSaved` the not-saved line. The tab's pill is
+`files · <title>`; its badge says `copying` (`copying 61 %` once the share is known), `moving` or `deleting`,
+and its mark is the `Warn` `!` while a question waits, else the same in `Bad` while a save is not done.
 
 **The copy dialog.** F5, F6, their buttons and the row menu's `Copy`/`Move` (and F5/F6 on the
 command line) open the modal `CopyDialog` with page `CopyDialogPage`, on the
@@ -1083,8 +1089,11 @@ alone.
 
 `F3 View` (or `View` in a row menu) covers grid rows 0–2 in a `Popup` the
 tab's width less 12 px: a `Grid` on `Bg`, a `*` row for the `FileViewer` and a
-24 px row of `Button.FileKey`s (`Esc Close`, `W Wrap`, `E Encoding`, 8 px
-apart, at the tab's left). A `Popup` and not a grid child because the command
+24 px row of `Button.FileKey`s (`Esc Close`, `F Find`, `W Wrap`, `E Encoding`, 8 px
+apart, at the tab's left), which the find bar replaces while it is open: the terminal's
+(PLAN.md 5: a 220 px field, `Aa`, `↑`, `↓`, the result, `×`), its field shrinking to 80 px in a
+narrow tab. The current find is on `Acc` with its letters in `Bg`, the others on `TextSel`; a
+find's tick is 9 × 2 px in `Warn` under the scroll bar. A `Popup` and not a grid child because the command
 line's terminal is a native window WPF cannot draw over. It follows the
 window as it moves or resizes and stays just above it in the z-order (owned
 by it, not topmost), so another app in front covers both; a 11 px

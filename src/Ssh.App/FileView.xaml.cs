@@ -316,6 +316,8 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     /// <summary>A question waits for this tab: the Warn "!" mark, not a badge (PLAN.md 7).</summary>
     public bool ShowsAsksMark => _asks > 0;
 
+    public bool ShowsFailedMark => false;
+
     public string BadgeText => _copying
             ? _work switch
             {

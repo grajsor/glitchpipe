@@ -2933,16 +2933,28 @@ and keeps its place. Reads from the server are 64 KiB each. A small file
 that meets one already there steps aside: when the small files in flight are
 done, those are asked about one at a time, in the order of the files, and an
 `… All` answer settles the rest; so a new small file after a question answered
-`Cancel` may already be copied. The progress row shows
-`<name> → <folder> · 61 % · 11 MB/s · 4 s left` with a × (Escape in a list also
-stops it), and when done `CopyReport.Summary`, with the skipped, the failed and
-then the grown names in its tooltip, at most 20. A batch of files counts the whole batch:
-`<name> → <folder> · file 12 of 340 · 1.2 of 4 GB · 3 min left`. A batch with
-a folder in it walks the whole tree alongside the copy (the copy starts at
-once) and, once the listing ends, counts from then on as a batch of files:
-`<name> → <folder> · file 37 of 412 · 1.2 GB of 3.4 GB · 2 min left`; until
-then it says `<name> → <folder> · file 12 · 1.2 GB so far · 11.0 MB/s` rather
-than inventing a total. Only files are counted: a link, which the copy skips, is
+`Cancel` may already be copied. A copy, move or delete
+shows in a row of its own between the panes and the keys (2026-12-23): on the
+left `<name> → <folder>`, on the right `61 % · 1.9 of 3.2 GB · 11.0 MB/s · 2 min
+left`, along the bottom edge an `Acc` line as long as the share done, and a `×`
+that stops it (Escape in a list also stops it). Where the tab is too narrow for
+all of it the parts go in this order: the speed, the route, the sizes, the file
+count, the folder, the time left; the name (cut with `…` at the end), the
+percentage and the `×` always stay. When done the row says
+`CopyReport.Summary` after a `✓` in `Ok`, or after a `!` in `Bad` with the
+row's border and the words in `Bad` when a file failed; it stays until its `×`
+or the next copy. The skipped, the failed and then the grown names are in its
+tooltip, at most 20, and under the row after `Show` (`Hide` closes the list
+again). While the share is known the tab's badge says it: `copying 61 %`. A
+batch of files counts the whole batch: `<name> → <folder>`, `37 % · file 12 of
+340 · 1.2 of 4 GB · 11.0 MB/s · 3 min left`. A batch with a folder in it walks
+the whole tree alongside the copy (the copy starts at once) and, once the
+listing ends, counts from then on as a batch of files; until then it says
+`file 12 · 1.2 GB so far · 11.0 MB/s`, with no percentage and no line, rather
+than inventing a total. A server file's edit (F4 and its saves) goes through the
+same queue but is not a copy to the user: its progress shows only once it has
+taken half a second, and its result is the edit's own line or row (below), never
+this one. Only files are counted: a link, which the copy skips, is
 not. A folder that cannot be listed is left out of the
 count, as the copy will report it; the listing stops at 200,000 files and
 leaves the so-far line. If the count is smaller than what is already copied,
@@ -3109,9 +3121,18 @@ asks `<name> is no longer on <host> · put your copy there?`; Cancel uploads
 nothing, the line says `<name> was not saved to <host> · the save was
 cancelled`, and the next change to the copy (or a Save and Close) asks
 again; the watcher does not ask again about the same bytes. After an upload the
-line says `<name> saved to <host> · HH:mm:ss`; a failed one `<name> was not
-saved to <host> · <reason>` in `Bad`, the copy stays and the next save tries
-again; a copy the editor still holds is tried every 500 ms for up to 10 s, then
+line says `<name> saved to <host> · HH:mm:ss`; a failed one
+shows in a row of its own between the panes and the keys (above a copy's, when
+both are there; 2026-12-23), with a `Bad` border and a `!`: `<name> was not saved
+to <host> · <reason>`, `Try Again`, `Open Folder` (Explorer on the copy) and `×`.
+It stays until that file is saved or the `×`, whatever is selected and whatever
+the connection does; `×` only hides it, the copy stays and closing the tab still
+asks. Several say `<N> edits were not saved to <host>` with `Show` (the names
+and reasons under the row) in place of `Open Folder`. While the row is there the
+tab's pill shows a `Bad` `!` (a question's `Warn` one goes first) and its
+`ItemStatus` says ` · not saved`; when the window is not in front the taskbar
+button flashes until it is, whatever the bell setting. The next save, or `Try
+Again`, tries again; a copy the editor still holds is tried every 500 ms for up to 10 s, then
 the line says `the file is in use`. F4 on a file already being edited opens the
 same copy again and downloads nothing; F4 in this PC's pane opens that file
 where it is, copying and watching nothing. A link to a file is edited as the
@@ -3162,7 +3183,23 @@ panes are as they were; the arrows, PgUp/PgDn, Home/End and the wheel scroll,
 left and right too when wrap is off; PgUp and PgDn move a screen less a row,
 End puts the last line at the bottom, and the viewer stays with its window:
 another app brought to the front is in front of both, and the viewer is
-never above another app. A scroll bar at its right edge shows where in
+never above another app. `F Find` (`f`, Ctrl+F or the `find` key) opens the terminal's find bar in place
+of the viewer's keys: a field, `Aa` (match case, Alt+C), `↑`, `↓`, the result
+and `×`. Typing searches from the top row shown when the bar opened, Enter (the
+`find next` key) goes to the next one down the file, Shift+Enter (`find
+previous`) to the one before, both going round at the end; the text moves only when the find is not
+on screen, and then puts it a third of the way down. Every find on screen is on `TextSel`,
+the current one on `Acc`. Escape stops a running search, else closes the bar;
+the next one closes the viewer. The search reads the file on its own, in 1 MiB
+pieces, and stops at the first find, so a huge log needs no full read: after
+300 ms the result says `searching · 240 MB of 3.1 GB`. A file up to 64 MB is then
+counted to its end in the background: the result goes from `found at 37 %` to
+`2 of 6` (`more than 100,000` past that) and `Warn` ticks beside the scroll bar
+show where the finds are; a bigger one keeps `found at 37 %` and has no ticks. Nothing
+found says `no match` in `Bad`, a read that failed `find failed`, a stopped one
+`stopped`. The search is over the file's text in the viewer's encoding, so
+changing that searches again; capitals and small letters are the same, Å and å
+too, unless `Aa` is on. A scroll bar at its right edge shows where in
 the file the screen is and can be dragged or clicked. Dragging over the text
 selects it and Shift+click extends the selection; Ctrl+C, Ctrl+Insert, the
 `copy` key or `Copy` in the right-click menu copies it, lines joined with
