@@ -1975,7 +1975,7 @@ password(s)]`; under it the file's name and, for a profile, its pieces.
 |---|---|---|
 | sessions | the ticked sessions (`sessions.json` objects) and `folderColours` for the folders those sessions are in | empty folders do not travel; a folder travels with its sessions |
 | passwords | Credential Manager passwords of the ticked password sessions and of their proxies (`SavedPasswords.CredentialTargetOf`, `ParsedProxy.CredentialTarget`) | needs `sessions`; a saved password stays in Credential Manager |
-| settings | `AppSettings.ProfileSettingNames` (the 39 settings.json names plus `theme`, a look choice that travels with the shade) | behaviour and look choices |
+| settings | `AppSettings.ProfileSettingNames` (the 40 settings.json names plus `theme`, a look choice that travels with the shade) | behaviour and look choices |
 | keys | the settings.json name `keys` | key bindings |
 | commands | the settings.json name `commands` | saved commands |
 | layouts | every layout in `layouts.json`, in its entries' shape | a layout is the portable form of tabs |
@@ -3083,6 +3083,32 @@ keyboard starts in `name`. Enter in a field, or `Search`, starts; the button is 
   searched or one inside it, the window is as it was; elsewhere `in` is the new folder, the other fields stay and the list is empty. Nothing is kept when the tab closes.
   A lost connection says `stopped: connection lost`, and what was found stays.
 
+**Rename many** (2026-12-23; drawn and picked, everything on one screen as in Total Commander): F2, `F2 Rename` or the row menu's `Rename`
+with more than one marked opens a window `rename 4 files in <folder>` (`3 files and 2 folders`), on this PC and on the server. It has `new name`, `ending`,
+`number [C]` (`start at` 1, `step` 1, `digits` 3), `search and replace`, `letters` and `saved`; a list with `old name`, `new name`,
+`size` and `changed` in the pane's order; a line that counts; and `Undo`, `Rename`, `Close`. The keyboard starts in `new name`, all of it selected.
+- **Codes,** Total Commander's: `[N]` the old name without its ending, `[N3]` its third character, `[N2-5]` the second to the fifth, `[N2-]` from the
+  second on; `[E]` the same for the ending; `[C]` the number; `[Y]` the year (`[y]` two digits), `[M]`, `[D]`, `[h]`, `[m]`, `[s]` of the changed time here, two digits each,
+  and any of them together, `[YMD]`, `[hms]`; `[[]` and `[]]` are the brackets themselves. Anything else in brackets says `[X] is not a code`. The buttons `[N] old name`,
+  `[N1-3] part of it`, `[C] number`, `[YMD] date`, `[hms] time`, and `[E] old ending`, `[E1-3] part`, `[C] number`, put theirs where the caret was, with the
+  numbers of a part selected. The ending is what follows the last dot; a folder, and a name whose only dot is its first character, has none, and a folder never gets one.
+  An empty ending leaves the dot out.
+- **In this order:** the codes, search and replace, the letters. `search for` is plain text, or with `regular expression` .NET's, where `$1` in `replace with` is
+  the first group; `only the first`; `Aa match case`, off; `also in the ending`, on: the name with its ending is searched as one. An expression that is not one, or takes too long, is said beside it.
+  `letters`: `unchanged`, `all small`, `ALL CAPITALS`, `First big`, `Every Word`; the last two make the ending small.
+- **The list** changes while something is typed. What is new in a name is in the accent colour, a name that stays is in `Dim`, and what is wrong stands behind it in `Bad`: `is there already`
+  (a name in the folder that is not itself being renamed to another), `two get this name`, or why the side cannot hold it. The line says `3 names will change · 1 stays`, or
+  `1 name is taken` (`2 names cannot be used`) ` · nothing is renamed until it is put right`; `Rename` is off then, and when nothing would change.
+- **Rename** (Enter in a field too) reads the folder again first and starts only when every name is still free and every old one there. Names that take each other's places, or move up one, work: what is in
+  the way goes first, a circle by way of a name of its own that nothing has. It runs in the background, `renaming · 120 of 1,000`, and the button is `Stop`. A name that fails is said in its row,
+  the others go on; nothing is ever replaced, and none is left with the name in between. Then the line says `4 renamed`, the window stays, the list has the new names as the old ones, and
+  `Rename` stays off until something in the window is changed, so that a second press does not do it twice.
+- **Undo** gives the names back that the last `Rename` changed, as far as they are still there and the old names free, and says what it could not; again for the one before, to the names
+  the window opened with. `Close`, Escape or `×` closes, a rename that runs is stopped after the name it is at. The panes are read again and the marks follow to the new names. There is no undo once it is closed.
+- **Saved:** `Save…` asks a name in the place of the list of saved ones: Enter keeps all the fields under it, one of the same name is replaced, Escape leaves it. Picking one fills the
+  fields, `none` puts them back as at first, `Delete` takes the picked one away. They are in `settings.json` (`renames`), at most 50, and travel with the settings (4.4).
+- A tab whose connection is lost meanwhile says `stopped: connection lost`, and what was renamed is listed so.
+
 **Synchronise** (2026-12-23; drawn and picked): `Synchronise…` in the `≡` menu, and in the row a compare shows, opens a window
 for the two folders shown: `synchronise <folder> and <folder>`, a server's with its host before it; `which way`; the box `also the folders inside`, on; one list of what differs, the left
 pane's file, the arrow and the right pane's, each with size and time; a line that counts; `Start` and `Cancel`.
@@ -3481,7 +3507,7 @@ current key. The buttons fill the tab's width and follow it (2026-12-23), equall
 wide while every text fits. F2 and F7 replace it with a name
 field (`rename <name> to`, `new folder in <folder>`): Enter does it, Escape or
 losing the keyboard cancels, and the pane reloads with the new name selected.
-A refused name says `<name>: <reason>` in `Bad`.
+A refused name says `<name>: <reason>` in `Bad`. With more than one marked, F2 opens the window below.
 F6 moves (a copy, then the original goes, file by file) and F8, or Delete in a
 list, asks first:
 on the server `delete <name> from <host>? it cannot be undone` (a folder:
