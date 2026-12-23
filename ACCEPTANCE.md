@@ -636,7 +636,9 @@ under `tests\sshd\out\` (not in the `~/.ssh/id_*` list). To keep your own
       it (the text is already copied) and sends nothing; the next pastes.
 - [ ] **Link hover with a real pointer:** resting on a plain URL or an OSC 8
       link underlines the whole link and shows a hand; an OSC 8 link shows its
-      address tip after half a second; moving the pointer off the terminal
+      address tip after half a second, which stays while the pointer moves along
+      the link; in the strip right of the last column nothing is underlined;
+      moving the pointer off the terminal
       (onto the tab strip or out of the window), a non-modifier key or a
       scroll takes both away.
 - [ ] **Keyboard only:** Tab order through the form and the drawer (filter,
