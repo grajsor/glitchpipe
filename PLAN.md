@@ -2911,7 +2911,8 @@ menu, as it did.
   status says `nothing fits <pattern>` in `Warn`. `*` on the number pad turns the
   marks around: what was marked is not, everything else is, folders too. An empty
   pattern says `the pattern is empty` under the field, one that cannot be read says why, and
-  the window stays; in the list of drives all of these and
+  the window stays. When the pane shows another folder by then nothing is marked and the status says
+  so; in the list of drives all of these and
   Space say `a drive cannot be marked`.
 - **Space** marks the keyboard's row, or unmarks a marked one, without moving
   down. A folder it marks is also counted: its `size` shows what has been found so

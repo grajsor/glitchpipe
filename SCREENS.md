@@ -1060,10 +1060,10 @@ the scroll bar, `size` 68 right-aligned in `Dim`, `permissions` 92, `owner` 76,
 time); nothing scrolls
 sideways. A folder ends with `\` here and `/` on the server, a link with ` →`;
 the first row is `..` except at the top. The pane in use has its card's border
-in `Acc`. The key row holds `Button.FileKey`s (`F2 Rename`, `F3 View`, `F4 Edit`, `F5 Copy`, `F6 Move`, `F7 New Folder`, `F8 Delete`) in a `FileKeyRow`: 8 px apart, together as wide as the two cards, equally wide while every text fits, else each its own width and an equal share of the rest; where that does not fit, on two rows 4 px apart, spread evenly; F2/F7, a new file and marking by pattern replace it with the
+in `Acc`. The key row holds `Button.FileKey`s (`F2 Rename`, `F3 View`, `F4 Edit`, `F5 Copy`, `F6 Move`, `F7 New Folder`, `F8 Delete`) in a `FileKeyRow`: 8 px apart, together as wide as the two cards, equally wide while every text fits, else each its own width and an equal share of the rest; where that does not fit, on two rows 4 px apart, spread evenly; F2/F7 and a new file replace it with the
 24 px name row: a `Status` label (`rename <name> to`, at most 300 with an
 ellipsis, `new folder in
-<folder>`, `new file in <folder>`, `mark` or `unmark`) and a `BarField` at most 400 (`FilesName`). The right button held for
+<folder>`, `new file in <folder>`) and a `BarField` at most 400 (`FilesName`). The right button held for
 half a second (or the menu key) opens `View`, `Edit`, `Copy`, `Move`, `Rename`, `Delete`, a separator,
 `Copy Name`, `Copy Path`, a separator, `New Folder` and `New File`. Three rows can stand between
 the cards and the key row, inside the cards' `3*` so the command line never
@@ -1102,6 +1102,14 @@ combo (`ask`, `overwrite`, `skip`, `overwrite older`); an information
 (`CopyDialogStart`, default) and `Cancel` (`CopyDialogCancel`). Enter starts
 with the path as shown; Escape, Cancel and the dialog's × leave every file
 alone.
+
+**The pattern's window.** `+` and `-` on the number pad open the modal `PatternDialog` with page
+`PatternPage`, 320 wide and centred over the pane in use, kept inside the main window: the title `mark by
+pattern` or `unmark by pattern`, a field (`PatternDialogField`), a `FieldWarning` 2 px under it
+when there is a problem, a `FieldNote` 6 px under that, the last patterns (at most five, `PatternDialogLast`)
+8 px lower in a 1 px `Line` frame, radius 5, rows 24 high (`RowHover`, the one stepped to in `RowSel`), no
+tab stop, left out while there are none; `Mark` or `Unmark` (at least 96 wide) and `Cancel` 12 px
+below, right-aligned.
 
 ### 7.14 The viewer
 
