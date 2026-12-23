@@ -128,8 +128,6 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         Rename,
         NewFolder,
         NewFile,
-        Mark,
-        Unmark,
     }
 
     public FileView(SessionView terminal, RemoteFiles files)
@@ -820,6 +818,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     {
         DetachTerminal();
         CloseCopyDialog(focus: false);
+        ClosePattern(focus: false);
         if (_viewerOpen)
         {
             // The tab closes with a file viewed: its file or SFTP channel goes too.
@@ -2574,10 +2573,10 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
                 _ = GoInHistoryAsync(_activePane, back: false);
                 return;
             case KeyCommand.FileMarkPattern:
-                BeginName(NameMode.Mark);
+                OpenPattern(mark: true);
                 return;
             case KeyCommand.FileUnmarkPattern:
-                BeginName(NameMode.Unmark);
+                OpenPattern(mark: false);
                 return;
             case KeyCommand.FileInvertMarks:
                 _activePane.InvertMarks();
@@ -2655,8 +2654,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
                 {
                     NameMode.Rename => "a drive cannot be renamed",
                     NameMode.NewFolder => "the drives cannot take a folder",
-                    NameMode.NewFile => "the drives cannot take a file",
-                    _ => "a drive cannot be marked",
+                    _ => "the drives cannot take a file",
                 },
                 "Warn");
             return;
@@ -2703,12 +2701,6 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
                 NameField.Select(0, dot);
             }
         }
-        else if (mode is NameMode.Mark or NameMode.Unmark)
-        {
-            NameLabel.Text = mode == NameMode.Mark ? "mark" : "unmark";
-            NameField.Text = _lastPattern;
-            NameField.SelectAll();
-        }
         else
         {
             NameLabel.Text = $"new {(mode == NameMode.NewFile ? "file" : "folder")} in {FileWords.Visible(pane.Folder)}";
@@ -2734,13 +2726,6 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         _naming = false;
         NameRow.Visibility = Visibility.Collapsed;
         KeyRow.Visibility = Visibility.Visible;
-        if (mode is NameMode.Mark or NameMode.Unmark)
-        {
-            pane.FocusList();
-            MarkPattern(pane, newName, mark: mode == NameMode.Mark);
-            return;
-        }
-
         if (mode == NameMode.NewFile)
         {
             await MakeAndEditAsync(pane, side, folder, newName).ConfigureAwait(true);
@@ -2823,10 +2808,12 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         if (_naming)
         {
             // The name field owns the keyboard: Escape cancels the name, not a copy.
-            // The + that opened a pattern's field, still held, does not type over it.
-            KeyMap held = AppSettings.Current.KeyMap;
-            e.Handled = e.IsRepeat && _nameMode is NameMode.Mark or NameMode.Unmark &&
-                (held.Matches(KeyCommand.FileMarkPattern, e) || held.Matches(KeyCommand.FileUnmarkPattern, e));
+            return;
+        }
+
+        if (StillClosesPattern(e))
+        {
+            e.Handled = true;
             return;
         }
 
