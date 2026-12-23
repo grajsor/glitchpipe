@@ -17,6 +17,7 @@ public partial class ViewerFindBar : UserControl
     {
         InitializeComponent();
         _typed.Tick += (_, _) => FindTyped();
+        Live.ReadWhenShown(this);
     }
 
     /// <summary>It opened or closed: the file tab shows the bar or the viewer's keys.</summary>
@@ -46,6 +47,7 @@ public partial class ViewerFindBar : UserControl
         if (opened)
         {
             OpenChanged?.Invoke(); // first: the field cannot take the keyboard where it is not shown
+            UpdateLayout(); // and the first time, WPF makes the field only here
         }
 
         _ = Field.Focus();

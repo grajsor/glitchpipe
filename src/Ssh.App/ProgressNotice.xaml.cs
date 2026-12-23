@@ -29,6 +29,8 @@ public partial class ProgressNotice : UserControl
     {
         InitializeComponent();
         ShareLine.Clip = _shareClip;
+        Live.ReadWhenShown(this);
+        Live.ReadWhenShown(ListArea);
     }
 
     /// <summary>The ×: <see cref="CanStop"/> says whether it stops the work or closes the row.</summary>

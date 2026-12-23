@@ -18,7 +18,12 @@ public partial class NotSavedNotice : UserControl
     private bool _listOpen;
     private bool _busy;
 
-    public NotSavedNotice() => InitializeComponent();
+    public NotSavedNotice()
+    {
+        InitializeComponent();
+        Live.ReadWhenShown(this);
+        Live.ReadWhenShown(ListScroll);
+    }
 
     /// <summary>Try Again was pressed.</summary>
     public event Action? RetryRequested;
