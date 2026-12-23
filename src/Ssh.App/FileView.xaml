@@ -133,6 +133,7 @@
             <ContentControl x:Name="ViewerKeys"
                             Grid.Row="1"
                             Margin="6,0,6,0"
+                            Focusable="False"
                             HorizontalContentAlignment="Left"
                             VerticalContentAlignment="Center"
                             automation:AutomationProperties.AutomationId="ViewerKeys">
