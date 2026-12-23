@@ -189,6 +189,12 @@ public partial class FilePane
             return;
         }
 
+        ReplaceMarks(now);
+    }
+
+    /// <summary>Makes these rows the selection in place of what it was, wherever the keyboard is.</summary>
+    private void ReplaceMarks(List<FileRow> now)
+    {
         // Cleared first: WPF searches its list for each row that stays selected,
         // 2.8 s for 18,000 of 20,000. The tab hears of the two changes as one.
         _syncing = true;

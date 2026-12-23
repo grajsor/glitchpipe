@@ -1456,6 +1456,7 @@ public partial class FilePane : UserControl
     public sealed class FileRow : INotifyPropertyChanged
     {
         private long? _counted;
+        private PaneSign? _sign;
 
         public FileRow(FileEntry entry, bool up, bool local, DateTime now)
         {
@@ -1494,7 +1495,7 @@ public partial class FilePane : UserControl
 
         public string SizeText { get; private set; }
 
-        /// <summary>What was counted in this folder, null when nothing was: the one thing of a row that changes.</summary>
+        /// <summary>What was counted in this folder, null when nothing was. Only this and <see cref="Sign"/> change in a row.</summary>
         public long? Counted
         {
             get => _counted;
@@ -1508,6 +1509,42 @@ public partial class FilePane : UserControl
                 }
             }
         }
+
+        /// <summary>What comparing the panes said of this row; null when nothing is compared (PLAN.md 7.1).</summary>
+        public PaneSign? Sign
+        {
+            get => _sign;
+            set
+            {
+                if (_sign != value)
+                {
+                    _sign = value;
+                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(string.Empty));
+                }
+            }
+        }
+
+        public string SignText => _sign switch
+        {
+            PaneSign.OnlyHere => "+",
+            PaneSign.Newer => "›",
+            PaneSign.Differs => "≠",
+            _ => string.Empty,
+        };
+
+        /// <summary>The sign, or the colour that stands for one, in a screen reader's words.</summary>
+        public string SignWords => _sign switch
+        {
+            PaneSign.OnlyHere => "only on this side",
+            PaneSign.Newer => "newer than the other one",
+            PaneSign.Older => "older than the other one",
+            PaneSign.Differs => "differs, same time",
+            PaneSign.Same => "the same on both sides",
+            _ => string.Empty,
+        };
+
+        /// <summary>The name is in <c>Dim</c>: a hidden one, or while the panes are compared only what is the same.</summary>
+        public bool Faint => _sign is { } sign ? sign == PaneSign.Same : Hidden;
 
         public event PropertyChangedEventHandler? PropertyChanged;
 

@@ -87,6 +87,7 @@
                 <ListView.ItemContainerStyle>
                     <Style TargetType="ListViewItem" BasedOn="{StaticResource FileRow}">
                         <Setter Property="automation:AutomationProperties.Name" Value="{Binding Display}" />
+                        <Setter Property="automation:AutomationProperties.HelpText" Value="{Binding SignWords}" />
                     </Style>
                 </ListView.ItemContainerStyle>
                 <ListView.View>
@@ -94,7 +95,10 @@
                         <GridViewColumn x:Name="NameColumn" Header="name" Width="200">
                             <GridViewColumn.CellTemplate>
                                 <DataTemplate>
-                                    <TextBlock Text="{Binding Display}" TextTrimming="CharacterEllipsis" />
+                                    <DockPanel>
+                                        <local:SignText Text="{Binding SignText}" Style="{StaticResource RowSign}" />
+                                        <TextBlock Text="{Binding Display}" TextTrimming="CharacterEllipsis" />
+                                    </DockPanel>
                                 </DataTemplate>
                             </GridViewColumn.CellTemplate>
                         </GridViewColumn>
