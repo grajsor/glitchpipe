@@ -33,7 +33,8 @@
                     </Button>
                     <Button x:Name="StarButton" DockPanel.Dock="Left" Margin="0,0,4,0" Content="☆"
                             VerticalAlignment="Center" Style="{StaticResource Button.Bar}" FontSize="12"
-                            Focusable="False" IsTabStop="False" Click="StarButton_Click" />
+                            Focusable="False" IsTabStop="False" Click="StarButton_Click"
+                            ToolTip="favourite folders" ToolTipOpening="StarButton_ToolTipOpening" />
                     <TextBox x:Name="PathField" VerticalAlignment="Center" Style="{StaticResource FilePath}"
                              KeyDown="PathField_KeyDown" PreviewMouseDown="PathField_PreviewMouseDown" />
                 </DockPanel>

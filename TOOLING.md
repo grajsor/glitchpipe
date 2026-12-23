@@ -732,7 +732,7 @@ on).
 
 Each test gets its own folder, and the app is pointed at it, so nothing of
 yours is read or written: `SSH_KNOWN_HOSTS`, `SSH_SESSIONS`, `SSH_SETTINGS`,
-`SSH_RECENT`, `SSH_RECENT_SESSIONS`, `SSH_CONFIG`, `SSH_KEY_DIR`, `SSH_WINDOW`,
+`SSH_RECENT`, `SSH_RECENT_SESSIONS`, `SSH_FAVOURITES`, `SSH_CONFIG`, `SSH_KEY_DIR`, `SSH_WINDOW`,
 `SSH_CRASH_DIR`, `SSH_EDIT_DIR`, `SSH_VIEW_DIR`, `SSH_CREDENTIAL_PREFIX`
 (Credential Manager entries are stored as `ssh-test-<folder>:` and deleted
 when the test's app is disposed), and `SSH_AUTH_SOCK` (its own `TestAgent`
@@ -913,6 +913,7 @@ code can already read or replace those files.
 | `SSH_RECONNECT_INTERVAL`, `SSH_RECONNECT_GIVEUP` | for tests, in seconds: replace every retry delay and the give-up time (the settings otherwise: 5, 15, 30, then every 60 s, for 10 minutes) |
 | `SSH_RECENT` | the path of `recent.json`, the connection dialog's recent targets (`%APPDATA%\ssh\recent.json` otherwise) |
 | `SSH_RECENT_SESSIONS` | the path of `recent-sessions.json`; it holds the last 20 connected saved sessions, and the names removed in Windows' menu (`%APPDATA%\ssh\recent-sessions.json` otherwise) |
+| `SSH_FAVOURITES` | the path of `favourites.json`, the file tab's favourite folders (`%APPDATA%\ssh\favourites.json` otherwise) |
 | `SSH_INSTANCE_NAME` | the single-instance name (otherwise a hash of the exe's path, so each exe file is its own instance): the mutex is `Local\shh-<name>` and the handoff pipe `shh-<session>-<name>` |
 | `SSH_MAX_SHARED_SHELLS` | the most shells one connection may carry in the test seam (unlimited otherwise); `1` forces Duplicate's fallback |
 | `SSH_FILES_HOME` | the local file pane's home folder (`%USERPROFILE%` otherwise); the acceptance tests point it at their own `files` folder |
