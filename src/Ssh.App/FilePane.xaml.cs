@@ -1,4 +1,5 @@
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation;
@@ -43,6 +44,9 @@ public partial class FilePane : UserControl
     // This PC's folder is watched; a change reads it again at most every 500 ms (PLAN.md 7.1).
     private readonly DispatcherTimer _changed = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private FileSystemWatcher? _watcher;
+
+    /// <summary>The pane the watcher reports to: it changes when the panes swap.</summary>
+    private StrongBox<FilePane>? _watchedBy;
     private bool _changedWhileHidden;
 
     // The tab has closed: no re-list and no watcher may start again (G-1).
@@ -151,8 +155,9 @@ public partial class FilePane : UserControl
     /// <summary>
     /// Lists the folder on the new side first; only a working listing changes this pane.
     /// Null when a newer switch or folder took over meanwhile: that one decides what is shown.
+    /// Back and forward give their <paramref name="place"/>, for its row.
     /// </summary>
-    public async Task<bool?> ShowSideAsync(IFileSide side, string folder)
+    public async Task<bool?> ShowSideAsync(IFileSide side, string folder, FolderPlace? place = null)
     {
         ArgumentNullException.ThrowIfNull(side);
         if (_stopped)
@@ -162,6 +167,8 @@ public partial class FilePane : UserControl
 
         int generation = ++_generation;
         _opening = true;
+        _listing = true;
+        _going = place;
         try
         {
             IReadOnlyList<FileEntry> entries = await side.ListAsync(folder).ConfigureAwait(true);
@@ -171,17 +178,21 @@ public partial class FilePane : UserControl
             }
 
             _opening = false;
+            _listing = false;
+            _going = null;
             _reloadAfter = false;
             LastFailure = null;
             _watcher?.Dispose();
             _watcher = null;
+            LeavePlace();
             Side = side;
             Folder = folder;
             PathField.Text = folder;
-            _selectAfter = null;
+            _selectAfter = place?.Row;
             UpdateSideHeading();
             Build(entries, sameFolder: false);
             Watch();
+            ReachPlace(place);
             FolderChanged?.Invoke();
             return true;
         }
@@ -195,6 +206,8 @@ public partial class FilePane : UserControl
 
             string reason = OneLine(ex.Message);
             _opening = false;
+            _listing = false;
+            _going = null;
             LastFailure = reason;
             if (_reloadAfter)
             {
@@ -216,6 +229,8 @@ public partial class FilePane : UserControl
 
         int generation = ++_generation;
         _opening = !string.Equals(folder, Folder, StringComparison.Ordinal);
+        _listing = true;
+        _going = null;
         try
         {
             IReadOnlyList<FileEntry> entries = await Side.ListAsync(folder).ConfigureAwait(true);
@@ -225,9 +240,15 @@ public partial class FilePane : UserControl
             }
 
             _opening = false;
+            _listing = false;
             _reloadAfter = false;
             LastFailure = null;
             bool same = string.Equals(Folder, folder, StringComparison.Ordinal) && SameSide(_builtSide, Side);
+            if (!same)
+            {
+                LeavePlace();
+            }
+
             Folder = folder;
 
             // A path being typed for this folder is not erased by a reload (review F096).
@@ -247,6 +268,7 @@ public partial class FilePane : UserControl
 
             Build(entries, same);
             Watch();
+            ReachPlace(null);
             FolderChanged?.Invoke();
             return null;
         }
@@ -257,6 +279,7 @@ public partial class FilePane : UserControl
             if (generation == _generation)
             {
                 _opening = false;
+                _listing = false;
                 LastFailure = reason;
                 if (_reloadAfter)
                 {
@@ -348,24 +371,27 @@ public partial class FilePane : UserControl
                 IncludeSubdirectories = false,
                 InternalBufferSize = 64 * 1024,
             };
-            watcher.Created += (_, _) => Changed();
-            watcher.Deleted += (_, _) => Changed();
-            watcher.Changed += (_, _) => Changed();
-            watcher.Renamed += (_, _) => Changed();
+            var watchedBy = new StrongBox<FilePane>(this);
+            watcher.Created += (_, _) => Changed(watchedBy);
+            watcher.Deleted += (_, _) => Changed(watchedBy);
+            watcher.Changed += (_, _) => Changed(watchedBy);
+            watcher.Renamed += (_, _) => Changed(watchedBy);
             // Too many changes at once, or the folder went away: read it all
             // again, with a new watcher, since this one has stopped (review F097).
             watcher.Error += (_, _) => Dispatcher.InvokeAsync(() =>
             {
-                if (ReferenceEquals(_watcher, watcher))
+                FilePane pane = watchedBy.Value!;
+                if (ReferenceEquals(pane._watcher, watcher))
                 {
-                    _watcher = null;
+                    pane._watcher = null;
                     watcher.Dispose();
                 }
 
-                Changed();
+                pane.StartChanged();
             });
             watcher.EnableRaisingEvents = true;
             _watcher = watcher;
+            _watchedBy = watchedBy;
         }
         catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException or PlatformNotSupportedException)
         {
@@ -374,7 +400,9 @@ public partial class FilePane : UserControl
     }
 
     /// <summary>On the watcher's thread: the first change of a burst starts the 500 ms timer.</summary>
-    private void Changed() => Dispatcher.InvokeAsync(() =>
+    private void Changed(StrongBox<FilePane> watchedBy) => Dispatcher.InvokeAsync(() => watchedBy.Value!.StartChanged());
+
+    private void StartChanged()
     {
         if (_stopped)
         {
@@ -395,7 +423,7 @@ public partial class FilePane : UserControl
 
             _changed.Start();
         }
-    });
+    }
 
     private async Task OnChangedAsync()
     {
@@ -414,9 +442,7 @@ public partial class FilePane : UserControl
 
         // Not under the user's hands: a folder on its way, a pressed row or a drag,
         // the path being typed, a name being typed. The timer tries again.
-        if (_opening || Reloading || _drag is not null || _markRow is not null ||
-            (_dragStart is not null && Mouse.LeftButton == MouseButtonState.Pressed) ||
-            PathField.IsKeyboardFocusWithin || Owner is { IsNaming: true })
+        if (_opening || Reloading || HoldsRow || PathField.IsKeyboardFocusWithin || Owner is { IsNaming: true })
         {
             return;
         }
@@ -1357,8 +1383,13 @@ public partial class FilePane : UserControl
         string typed = PathField.Text;
         try
         {
-            string folder = await Side.ResolveAsync(typed, Folder).ConfigureAwait(true);
-            await GoAsync(folder).ConfigureAwait(true);
+            IFileSide side = Side;
+            string folder = await side.ResolveAsync(typed, Folder).ConfigureAwait(true);
+            if (ReferenceEquals(side, Side))
+            {
+                // Else the panes swapped meanwhile, and the path is not one of this side.
+                await GoAsync(folder).ConfigureAwait(true);
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SshException or InvalidOperationException or
             ArgumentException or NotSupportedException or System.Net.Sockets.SocketException)
