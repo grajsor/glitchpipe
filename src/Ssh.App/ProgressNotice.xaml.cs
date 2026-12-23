@@ -80,6 +80,11 @@ public partial class ProgressNotice : UserControl
         ArgumentNullException.ThrowIfNull(report);
         bool failed = report.Failed.Count > 0;
         ShowDone(report.Summary, [.. report.Skipped, .. report.Failed, .. report.Grew], failed);
+        if (!failed && (report.Stopped || report.Copied + report.Moved + report.Deleted == 0))
+        {
+            return; // stopped, all skipped or left out: neither a tick nor a failure
+        }
+
         Mark.Text = failed ? "!" : "✓";
         Mark.Foreground = Brush(failed ? "Bad" : "Ok");
         Mark.Visibility = Visibility.Visible;

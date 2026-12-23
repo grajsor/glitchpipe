@@ -2942,7 +2942,8 @@ all of it the parts go in this order: the speed, the route, the sizes, the file
 count, the folder, the time left; the name (cut with `…` at the end), the
 percentage and the `×` always stay. When done the row says
 `CopyReport.Summary` after a `✓` in `Ok`, or after a `!` in `Bad` with the
-row's border and the words in `Bad` when a file failed; it stays until its `×`
+row's border and the words in `Bad` when a file failed (no mark when it was
+stopped or nothing was copied, moved or deleted); it stays until its `×`
 or the next copy. The skipped, the failed and then the grown names are in its
 tooltip, at most 20, and under the row after `Show` (`Hide` closes the list
 again). While the share is known the tab's badge says it: `copying 61 %`. A
@@ -3146,8 +3147,8 @@ not saved to <host> yet · save it and close the tab?` (several: `<N> edits are
 not saved to <host> yet · save them and close the tab?`) with `Save and Close`,
 which stops a running copy first and then uploads each unsent edit (the conflict
 question still applies). If an upload fails or a conflict question is answered
-Cancel, the tab stays open and its line says `<name> was not saved to <host> ·
-<reason>`; closing again asks again. With a running copy the copy's question
+Cancel, the tab stays open and says `<name> was not saved to <host> ·
+<reason>` (in the row above, a cancelled one in its line); closing again asks again. With a running copy the copy's question
 comes first and the edit line follows it. The window's close question and Open
 Layout count unsent edits across file tabs (edits, not tabs): `1 edit not
 saved`, or `<N> edits not saved`, joins the other parts with `, `, and the

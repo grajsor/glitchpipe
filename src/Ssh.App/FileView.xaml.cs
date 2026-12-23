@@ -81,6 +81,9 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     private readonly Dictionary<FilePane, FilePane.FileRow> _cursors = [];
 
     private int _asks;
+
+    /// <summary>The not-saved row is there (PLAN.md 7.1).</summary>
+    private bool _notSaved;
     private TaskCompletionSource _active = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private volatile bool _isActive;
 
@@ -185,6 +188,8 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         NameField.KeyDown += NameField_KeyDown;
         NameField.LostKeyboardFocus += NameField_LostKeyboardFocus;
         CopyRow.CloseRequested += StopOrClear;
+        NotSaved.RetryRequested += () => _ = RetryFailedSavesAsync();
+        NotSaved.CloseRequested += () => _edits?.DismissFailed();
         foreach (FilePane pane in new[] { LeftPane, RightPane })
         {
             pane.AddHandler(Keyboard.GotKeyboardFocusEvent, new KeyboardFocusChangedEventHandler((_, e) =>
@@ -276,8 +281,8 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     public string PillLook => IsActive ? "on" : IsShown ? "shown" : "off";
 
-    /// <summary>on/shown/off, and " · asks" while a question waits for the tab (its "!" mark).</summary>
-    public string PillStatus => _asks > 0 ? $"{PillLook} · asks" : PillLook;
+    /// <summary>on/shown/off, and " · asks" while a question waits for the tab, or " · not saved" (its "!" mark).</summary>
+    public string PillStatus => _asks > 0 ? $"{PillLook} · asks" : ShowsFailedMark ? $"{PillLook} · not saved" : PillLook;
 
 
     private void Terminal_PropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
@@ -352,7 +357,8 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     /// <summary>A question waits for this tab: the Warn "!" mark, not a badge (PLAN.md 7).</summary>
     public bool ShowsAsksMark => _asks > 0;
 
-    public bool ShowsFailedMark => false;
+    /// <summary>A save failed and is not dealt with; a question, which the user can answer now, goes first.</summary>
+    public bool ShowsFailedMark => _notSaved && _asks == 0;
 
     public string BadgeText => _copying
             ? _work switch
@@ -865,7 +871,75 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         {
             Ask = AskEditAsync,
             Status = OnEditStatus,
+            FailedSavesChanged = failed => _ = Dispatcher.BeginInvoke(() => ShowFailedSaves(failed)),
         };
+
+    /// <summary>
+    /// The row, the pill's mark and, when a save just failed, the taskbar: the
+    /// user is in the editor then and not looking here (PLAN.md 7.1).
+    /// </summary>
+    private void ShowFailedSaves(bool failed)
+    {
+        if (_disposed || _edits is not { } edits)
+        {
+            return;
+        }
+
+        IReadOnlyList<FailedSave> saves = edits.FailedSaves;
+        bool hadKeyboard = NotSaved.IsKeyboardFocusWithin;
+        NotSaved.Show(_files.Name, saves);
+        if (hadKeyboard && saves.Count == 0)
+        {
+            RefreshFocus();
+        }
+
+        if (_notSaved != saves.Count > 0)
+        {
+            _notSaved = saves.Count > 0;
+            RaiseCopyState();
+        }
+
+        if (!failed || saves.Count == 0)
+        {
+            return;
+        }
+
+        if (_editStatus is not null && _lastState == FilesState.Connected)
+        {
+            // An older save's "saved to" under this row would contradict it.
+            _editStatus = null;
+            UpdateStatus();
+        }
+
+        if (AppWindows.Holding(this) is { } window)
+        {
+            BellSignal.Attention(window);
+        }
+    }
+
+    private async Task RetryFailedSavesAsync()
+    {
+        if (_edits is not { } edits || NotSaved.Busy)
+        {
+            return;
+        }
+
+        if (NotSaved.IsKeyboardFocusWithin)
+        {
+            // The button is about to be disabled under it.
+            RefreshFocus();
+        }
+
+        NotSaved.Busy = true;
+        try
+        {
+            await edits.RetryFailedAsync().ConfigureAwait(true);
+        }
+        finally
+        {
+            NotSaved.Busy = false;
+        }
+    }
 
     /// <summary>An edit's line: the tab's status belongs to it until the selection or the connection moves.</summary>
     private void OnEditStatus(string text, string? brush)
@@ -1716,8 +1790,12 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         ClearRow();
     }
 
-    private void PanesArea_SizeChanged(object sender, SizeChangedEventArgs e) =>
-        CopyRow.ListMaxHeight = Math.Floor(e.NewSize.Height / 3);
+    private void PanesArea_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        double most = Math.Floor(e.NewSize.Height / 3);
+        NotSaved.ListMaxHeight = most;
+        CopyRow.ListMaxHeight = most;
+    }
 
     private void Notices_SizeChanged(object sender, SizeChangedEventArgs e)
     {
@@ -1776,7 +1854,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     private void RaiseCopyState()
     {
-        foreach (string name in new[] { nameof(HasBadge), nameof(BadgeText), nameof(BadgeBrush), nameof(CloseQuestion), nameof(PillStatus), nameof(ShowsAsksMark) })
+        foreach (string name in new[] { nameof(HasBadge), nameof(BadgeText), nameof(BadgeBrush), nameof(CloseQuestion), nameof(PillStatus), nameof(ShowsAsksMark), nameof(ShowsFailedMark) })
         {
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
         }

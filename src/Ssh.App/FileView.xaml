@@ -32,12 +32,13 @@
                 <local:FilePane x:Name="RightPane" Grid.Column="2" />
             </Grid>
             <StackPanel x:Name="Notices" Grid.Row="1" SizeChanged="Notices_SizeChanged">
+                <local:NotSavedNotice x:Name="NotSaved" />
                 <local:ProgressNotice x:Name="CopyRow" />
             </StackPanel>
         </Grid>
 
         <Grid x:Name="KeyBar" Grid.Row="1" Margin="6,0">
-            <Grid x:Name="KeysArea" HorizontalAlignment="Left" VerticalAlignment="Center">
+            <Grid x:Name="KeysArea" Margin="0,4" HorizontalAlignment="Left" VerticalAlignment="Center">
                 <!-- The buttons name their keys (the Keyboard page's, PLAN.md 5);
                      long keys wrap the row inside the bar rather than leave the
                      window (its width is set from the tab's, FileView.xaml.cs). -->
