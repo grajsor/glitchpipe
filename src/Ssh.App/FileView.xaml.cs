@@ -177,12 +177,12 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         DeleteButton.Click += (_, _) => RunKey(KeyCommand.FileDelete);
         ShowKeys();
 
-        // The key row wraps at the tab's width. Not bound to the bar's width:
-        // a bar wider than the tab is laid out at its own width, so the row
-        // would never wrap once its keys made it wide.
+        // The key row is as wide as the tab. Not bound to the bar's width: a
+        // bar wider than the tab is laid out at its own width, so the row
+        // would never go on two rows once its keys made it wide.
         SizeChanged += (_, e) =>
         {
-            KeyRow.MaxWidth = Math.Max(0, e.NewSize.Width - KeyBar.Margin.Left - KeyBar.Margin.Right);
+            KeyRow.Width = Math.Max(0, e.NewSize.Width - KeyBar.Margin.Left - KeyBar.Margin.Right);
             if (_viewerOpen)
             {
                 ShowOrHideViewerPopup();

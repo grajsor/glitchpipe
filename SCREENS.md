@@ -1052,7 +1052,7 @@ the scroll bar, `size` 68 right-aligned in `Dim`, `permissions` 92, `owner` 76,
 time); nothing scrolls
 sideways. A folder ends with `\` here and `/` on the server, a link with ` →`;
 the first row is `..` except at the top. The pane in use has its card's border
-in `Acc`. The key row holds `Button.FileKey`s (`F2 Rename`, `F3 View`, `F4 Edit`, `F5 Copy`, `F6 Move`, `F7 New Folder`, `F8 Delete`, 8 px apart); F2/F7 replace it with the
+in `Acc`. The key row holds `Button.FileKey`s (`F2 Rename`, `F3 View`, `F4 Edit`, `F5 Copy`, `F6 Move`, `F7 New Folder`, `F8 Delete`) in a `FileKeyRow`: 8 px apart, together as wide as the two cards, equally wide while every text fits, else each its own width and an equal share of the rest; where that does not fit, on two rows 4 px apart, spread evenly; F2/F7 replace it with the
 24 px name row: a `Status` label (`rename <name> to`, at most 300 with an
 ellipsis, or `new folder in
 <folder>`) and a `BarField` at most 400 (`FilesName`). The right button held for

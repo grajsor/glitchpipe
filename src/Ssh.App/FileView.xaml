@@ -39,45 +39,39 @@
 
         <Grid x:Name="KeyBar" Grid.Row="1" Margin="6,0">
             <Grid x:Name="KeysArea" Margin="0,4" HorizontalAlignment="Left" VerticalAlignment="Center">
-                <!-- The buttons name their keys (the Keyboard page's, PLAN.md 5);
-                     long keys wrap the row inside the bar rather than leave the
-                     window (its width is set from the tab's, FileView.xaml.cs). -->
-                <WrapPanel x:Name="KeyRow" Orientation="Horizontal">
+                <!-- The buttons name their keys (the Keyboard page's, PLAN.md 5) and
+                     fill the tab's width; long keys take a second row rather
+                     than leave the window (the width is set in FileView.xaml.cs). -->
+                <local:FileKeyRow x:Name="KeyRow">
                     <Button x:Name="RenameButton"
                             Content="F2 Rename"
                             Style="{StaticResource Button.FileKey}"
-                            Margin="0,0,8,0"
                             automation:AutomationProperties.AutomationId="FilesRename" />
                     <Button x:Name="ViewButton"
                             Content="F3 View"
                             Style="{StaticResource Button.FileKey}"
-                            Margin="0,0,8,0"
                             automation:AutomationProperties.AutomationId="FilesView" />
                     <Button x:Name="EditButton"
                             Content="F4 Edit"
                             Style="{StaticResource Button.FileKey}"
-                            Margin="0,0,8,0"
                             automation:AutomationProperties.AutomationId="FilesEdit" />
                     <Button x:Name="CopyButton"
                             Content="F5 Copy"
                             Style="{StaticResource Button.FileKey}"
-                            Margin="0,0,8,0"
                             automation:AutomationProperties.AutomationId="FilesCopy" />
                     <Button x:Name="MoveButton"
                             Content="F6 Move"
                             Style="{StaticResource Button.FileKey}"
-                            Margin="0,0,8,0"
                             automation:AutomationProperties.AutomationId="FilesMove" />
                     <Button x:Name="NewFolderButton"
                             Content="F7 New Folder"
                             Style="{StaticResource Button.FileKey}"
-                            Margin="0,0,8,0"
                             automation:AutomationProperties.AutomationId="FilesNewFolder" />
                     <Button x:Name="DeleteButton"
                             Content="F8 Delete"
                             Style="{StaticResource Button.FileKey}"
                             automation:AutomationProperties.AutomationId="FilesDelete" />
-                </WrapPanel>
+                </local:FileKeyRow>
                 <StackPanel x:Name="NameRow" Orientation="Horizontal" Visibility="Collapsed">
                     <TextBlock x:Name="NameLabel"
                                Style="{StaticResource Status}"
