@@ -906,6 +906,9 @@
                                                                                 <DataTrigger Binding="{Binding ShowMark}" Value="True">
                                                                                     <Setter Property="Visibility" Value="Visible" />
                                                                                 </DataTrigger>
+                                                                                <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                                                                                    <Setter Property="Foreground" Value="{StaticResource SelFg}" />
+                                                                                </DataTrigger>
                                                                                 <DataTrigger Binding="{Binding Chosen}" Value="True">
                                                                                     <Setter Property="Foreground" Value="{StaticResource Acc}" />
                                                                                 </DataTrigger>

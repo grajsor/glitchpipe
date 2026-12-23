@@ -781,7 +781,7 @@ Catalogue: `07-drawer.png`.
   and `Cancel`, `Button.Small`, 6 px apart), the section's own message line under it (margin `8,0,8,6`: the
   text wraps, `Warn` for a question with `Button.Small` answers at its right,
   `Bad` for an error, `Dim` otherwise), then the list: 28 px rows, `RowHover`/`RowSel`, the name in `Fg`
-  trimmed, its tab count in `Dim` at 11 px at the row's right; `MaxHeight` 140
+  trimmed, its tab count in `Dim` (`SelFg` while selected) at 11 px at the row's right; `MaxHeight` 140
   (five rows, then it scrolls), and a 1 px `Line` under it. The section shows
   only while a layout shows, the name field is open or its line has text.
 - A dragged row shows a `RowSel` ghost; the drop target is lit `RowSel`. A

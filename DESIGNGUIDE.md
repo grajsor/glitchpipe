@@ -169,7 +169,6 @@ shade and for light:
 | `Bad` on `Bg` | 6.22:1 | 5.22:1 |
 | `Bright` on `BtnBg` | 13.03:1 | 15.40:1 |
 | `Fg` on `RowSel` | 9.54:1 | 11.82:1 |
-| `Dim` on `RowSel` | 4.28:1 | 5.22:1 |
 | `Acc` on `RowSel` (the update pill, `New key…`) | 5.48:1 | 4.90:1 |
 | `Acc` on `HotBg` (`New key…` highlighted) | 5.39:1 | 5.13:1 |
 | `Fg` on `TextSel` | 6.12:1 | 10.12:1 |
@@ -188,9 +187,10 @@ by design: light 1.45 and 1.88, dark 1.35 and 1.80), dark's `Thumb` (1.81) and
 dark's check (2.42); light's `Thumb` meets 3:1.
 
 Every body pair passes AA in all three shades; the lowest on `Bg` or `Panel` is
-`Dim` on the lightest shade's `Panel`, 5.39:1. The one that does not pass is
-`Dim` on a selected row (4.28:1): its labels are readable and no body copy uses
-it. Re-check any new pair before shipping.
+`Dim` on the lightest shade's `Panel`, 5.39:1. **`Dim` is never drawn on `RowSel`
+or `HotBg`** (4.28:1 and 4.21:1 in dark): on a selected row, a drop target or a
+highlighted menu item, `Dim` text takes `SelFg` in every theme. Re-check any new
+pair before shipping.
 
 ### High contrast
 
@@ -219,7 +219,7 @@ outline on its three sides instead).
 in Windows' contrast themes (Aquatic 1.46:1 and 1.03:1, Desert 1.44:1 and
 1.05:1; HighlightText on Highlight 7.89 and 7.27), so every text or glyph
 drawn on a `RowSel`, `HotBg` or `TextSel` fill takes `SelFg` in high contrast.
-Dark and light keep their colours exactly.
+In dark and light only `Dim` text changes there (Contrast, above).
 
 **Known:** the launch card's `▶` (`Acc`, decoration beside its text) on a
 focused or pressed part may not read.
@@ -539,7 +539,7 @@ The theme templates every menu (`ContextMenu`, `MenuItem`, `Separator`):
 - the menu: `Panel` fill, 1 px `BtnLine` border, radius 5, padding 3, no drop
   shadow, 13 px monospace;
 - an item: `Fg` text, padding `10,4`, the shortcut in `Dim` on the right, a
-  submenu arrow where it has items, the check 16 px after the text (14 px,
+  submenu arrow where it has items (both `SelFg` while highlighted), the check 16 px after the text (14 px,
   `Acc`, the checkbox's glyph, collapsed while unchecked); highlighted
   `HotBg`; disabled opacity 0.5;
 - a separator: a 1 px `Line` with 4 px above and below;
@@ -634,8 +634,7 @@ in the app, never in a system dialog, with Cancel the default.
 ### Accessibility
 
 - **Contrast:** every body pair on `Bg` and `Panel` passes AA in dark and light
-  (section 2); the exception is `Dim` on `RowSel` (4.28:1 dark, 5.22:1 light),
-  a selected row's labels only.
+  (section 2), and `Dim` text turns `SelFg` on a selected or highlighted row.
 - **High contrast:** Windows' high contrast replaces every token with a system
   colour (section 2) and is followed live.
 - **Focus:** every keyboard-focusable control has a visible 1 px `Acc` focus
