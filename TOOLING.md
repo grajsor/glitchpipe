@@ -309,6 +309,10 @@ dotnet publish src\Ssh.App\Ssh.App.csproj -c Release -r win-x64 --self-contained
 icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
 ```
 
+- What cleans up `artifacts`: `build.ps1` removes builds put aside there (`look`,
+  `look-*`, `publish-*`) once they are a week old; the SSH.NET and terminal builds
+  remove their source folders after a successful build (a failed one stays, to look
+  into), and the terminal's symbols are kept in `artifacts\terminal-symbols`.
 - `BuildTime` is the publish's UTC time; the About box shows it as local time
   (`AppVersion.BuildTime`).
 - **Not precompiled (ReadyToRun):** rejected. On the build VM's nightly gate a
@@ -1498,7 +1502,7 @@ the run, its log and its timings stay in Forgejo's run list, with the zip
   30 s, for at most 50 minutes (the run may first wait up to 20 for the
   fixture lock). It unpacks `focus-<id>.zip` (`focus.log`,
   TRX files, `catalogue\*.png`) into `artifacts\focus-<id>` and prints the
-  result lines and the verdict.
+  result lines and the verdict. Only the newest ten of these folders stay.
 - **`ci\vm.ps1 '<PowerShell>'`** runs one command there. Example: check
   `(Get-ScheduledTask -TaskName shh-gate).State` before starting anything by
   hand.

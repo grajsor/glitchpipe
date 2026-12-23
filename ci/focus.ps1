@@ -96,7 +96,13 @@ do {
 } until ($last -match "^$id focus done" -or (Get-Date) -gt $deadline)
 if ($last -notmatch "^$id focus done") { throw "no verdict for $id after 50 minutes (last: '$last')" }
 
-if (-not $Out) { $Out = Join-Path $repo "artifacts\focus-$id" }
+if (-not $Out) {
+    $Out = Join-Path $repo "artifacts\focus-$id"
+    # The newest ten stay, this one included; a folder given with -Out is left alone.
+    Get-ChildItem (Join-Path $repo 'artifacts') -Directory -Filter 'focus-f*' |
+        Where-Object Name -match '^focus-f\d{14}$' | Sort-Object Name -Descending | Select-Object -Skip 9 |
+        Remove-Item -Recurse -Force -ErrorAction Continue
+}
 New-Item -ItemType Directory -Force $Out | Out-Null
 $zip = "$buildVmHome\repos\shh\artifacts\focus-$id.zip"
 $bytes = (Invoke-Vm "if (Test-Path '$zip') { [Convert]::ToBase64String([IO.File]::ReadAllBytes('$zip')) }") -join ''

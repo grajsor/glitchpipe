@@ -95,3 +95,7 @@ if (-not (Test-Path (Join-Path $packages "SSH.NET.$Version.nupkg"))) {
     throw "SSH.NET.$Version.nupkg was not produced; check version.json in fkshh.patch"
 }
 Set-Content -LiteralPath $stamp -Value $patchHash -Encoding ascii
+
+# Fetched anew by every build; after a failed one it stays, to look into.
+try { Remove-Item -LiteralPath $source -Recurse -Force -ErrorAction Stop }
+catch { Write-Warning "could not remove $source ($($_.Exception.Message)); it is not needed any more" }
