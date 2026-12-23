@@ -283,8 +283,13 @@ ssh.slnx -c Release` works too.
   crashed the line feed on a processor without AVX (microsoft/terminal#21082).
   So the patch keeps `ROW::_init` out of line (`__declspec(noinline)` in
   `Row.cpp`), and the script disassembles the three native files and fails when
-  AVX stands in a function not known to check for it. Both can go once a Visual
-  Studio update has the fix: the check then passes without the `noinline`.
+  AVX stands in a function not known to check for it. The check trusts those
+  functions by name, so with a new compiler or terminal version look at them
+  again. Once a Visual Studio update has the fix, take both out together; the
+  check cannot tell you when: without the `noinline`, `_init`'s own guarded AVX
+  stands in the line feed (`_DoLineFeed`) and is reported too. The bug is still
+  there when the reported instruction comes before the `__isa_available`
+  comparison.
 - **COM interop** with the Remote Desktop control is declared by hand (no
   `COMReference`, `tlbimp` or `aximp`); its values are read from the type
   library, see [Reading the RDP control's type library](#reading-the-rdp-controls-type-library).
