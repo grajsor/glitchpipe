@@ -1817,6 +1817,10 @@
                         <Trigger Property="HasItems" Value="True">
                             <Setter TargetName="Arrow" Property="Visibility" Value="Visible" />
                         </Trigger>
+                        <!-- A menu whose rows line up at the right keeps the check's room in every row. -->
+                        <Trigger Property="Tag" Value="lined up">
+                            <Setter TargetName="Check" Property="Visibility" Value="Hidden" />
+                        </Trigger>
                         <Trigger Property="IsChecked" Value="True">
                             <Setter TargetName="Check" Property="Visibility" Value="Visible" />
                         </Trigger>
@@ -1827,6 +1831,18 @@
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
+    </Style>
+
+    <!-- A quieter word in a menu row: a drive's name (SCREENS.md). SelFg on the highlighted row in every theme. -->
+    <Style x:Key="MenuNote" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{StaticResource Dim}" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding IsHighlighted, RelativeSource={RelativeSource AncestorType=MenuItem}}" Value="True">
+                <Setter Property="Foreground" Value="{StaticResource SelFg}" />
+            </DataTrigger>
+        </Style.Triggers>
     </Style>
 
     <!-- The key a menu looks its separators up by; it never uses an implicit Separator style. -->

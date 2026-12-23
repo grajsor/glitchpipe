@@ -19,9 +19,10 @@
                             Focusable="False" IsTabStop="False" HorizontalContentAlignment="Stretch"
                             Click="SideLabel_Click">
                         <Button.ContextMenu>
-                            <ContextMenu x:Name="SideMenu" Opened="SideMenu_Opened" Closed="SideMenu_Closed">
-                                <MenuItem x:Name="SideMenuLocal" Header="this PC" Tag="local" IsCheckable="True" Click="SideMenu_Click" />
-                                <MenuItem x:Name="SideMenuRemote" Header="server" Tag="remote" IsCheckable="True" Click="SideMenu_Click" />
+                            <ContextMenu x:Name="SideMenu" MinWidth="340" Opened="SideMenu_Opened" Closed="SideMenu_Closed">
+                                <!-- This PC's drives go above the line each time it opens (PLAN.md 7.1). -->
+                                <Separator />
+                                <MenuItem x:Name="SideMenuRemote" Header="server" IsCheckable="True" Click="SideMenuRemote_Click" />
                             </ContextMenu>
                         </Button.ContextMenu>
                         <StackPanel Orientation="Horizontal">
