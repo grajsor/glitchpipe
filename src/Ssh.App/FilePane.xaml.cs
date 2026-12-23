@@ -1146,6 +1146,7 @@ public partial class FilePane : UserControl
                 },
                 IsCheckable = true,
                 IsChecked = string.Equals(root, shown, StringComparison.OrdinalIgnoreCase),
+                Tag = "lined up",
             };
 
             // The room stands where a key does, but it is none.
@@ -1191,7 +1192,9 @@ public partial class FilePane : UserControl
     private void SideMenuRemote_Click(object sender, RoutedEventArgs e)
     {
         SideMenu.IsOpen = false;
-        if (Side is not RemoteFiles)
+
+        // Also while a drive that is slow to open is on its way: the server takes over.
+        if (Side is not RemoteFiles || _opening)
         {
             SideRequested?.Invoke(this, true);
         }
