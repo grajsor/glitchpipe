@@ -17,6 +17,8 @@ public partial class ComparedNotice : UserControl
     /// <summary>The × was pressed.</summary>
     public event Action? CloseRequested;
 
+    public event Action? SynchroniseRequested;
+
     /// <summary>
     /// The signs take their colour from effects over one Text and not from Runs: a
     /// TextBlock made of Runs has an empty Text, and the announcement reads that.
@@ -80,6 +82,8 @@ public partial class ComparedNotice : UserControl
 
         Live.Announce(Line);
     }
+
+    private void Synchronise_Click(object sender, RoutedEventArgs e) => SynchroniseRequested?.Invoke();
 
     private void Close_Click(object sender, RoutedEventArgs e) => CloseRequested?.Invoke();
 }

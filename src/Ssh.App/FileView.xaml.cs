@@ -2603,6 +2603,12 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             case KeyCommand.FileNewFile:
                 BeginName(NameMode.NewFile);
                 return;
+            case KeyCommand.FileSearch:
+                OpenSearch(_activePane);
+                return;
+            case KeyCommand.FileSynchronise:
+                OpenSynchronise();
+                return;
             case KeyCommand.FileReload:
                 _ = Task.WhenAll(LeftPane.ReloadAsync(), RightPane.ReloadAsync());
                 return;
@@ -2636,6 +2642,8 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         KeyCommand.FileFavourites,
         KeyCommand.FileCompare,
         KeyCommand.FilePermissions,
+        KeyCommand.FileSearch,
+        KeyCommand.FileSynchronise,
     ];
 
     /// <summary>

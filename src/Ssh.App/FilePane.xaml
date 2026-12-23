@@ -44,7 +44,9 @@
                         <Button.ContextMenu>
                             <ContextMenu x:Name="PaneMenu" Opened="PaneMenu_Opened" Closed="PaneMenu_Closed">
                                 <MenuItem Header="Filter" Tag="FileFilter" Click="PaneMenu_Click" />
+                                <MenuItem Header="Search…" Tag="FileSearch" Click="PaneMenu_Click" />
                                 <MenuItem Header="Compare With the Other Side" Tag="FileCompare" Click="PaneMenu_Click" />
+                                <MenuItem Header="Synchronise…" Tag="FileSynchronise" Click="PaneMenu_Click" />
                                 <Separator />
                                 <MenuItem Header="Mark by Pattern…" Tag="FileMarkPattern" Click="PaneMenu_Click" />
                                 <MenuItem Header="Unmark by Pattern…" Tag="FileUnmarkPattern" Click="PaneMenu_Click" />

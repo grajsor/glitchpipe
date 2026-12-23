@@ -39,7 +39,8 @@ public partial class FilePane
             item.InputGestureText = keys.Text(command);
             item.IsEnabled = command switch
             {
-                KeyCommand.FileCompare or KeyCommand.FileMarkPattern or KeyCommand.FileUnmarkPattern or KeyCommand.FileInvertMarks => !drives,
+                KeyCommand.FileCompare or KeyCommand.FileSearch or KeyCommand.FileSynchronise or
+                    KeyCommand.FileMarkPattern or KeyCommand.FileUnmarkPattern or KeyCommand.FileInvertMarks => !drives,
                 KeyCommand.FileBack => History.Beside(History.Current, back: true) is not null,
                 KeyCommand.FileForward => History.Beside(History.Current, back: false) is not null,
                 _ => true,
