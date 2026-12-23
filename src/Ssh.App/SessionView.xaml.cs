@@ -272,6 +272,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private (int Column, int Row)? _hoverCell;
     private HoveredLink _hoverLink;
     private bool _hoverOpenable;
+    private string? _hoverTipAddress;
     private IntPtr _hoverPoint;
 
     /// <summary>The waits and attempts since the loss, added up (PLAN.md 3.7): not the clock's time, which runs on while the PC sleeps.</summary>
@@ -3255,6 +3256,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         if (font != _appliedFont || scheme != _appliedScheme)
         {
             _terminal.SetTheme(MakeTheme(scheme), font.Family, (short)font.Size, ThemeBackground(scheme));
+            _cellPixelsKey = default; // a new font can leave the pixels, rows and columns as they were
             TerminalSurface.Background = ThemeBackgroundBrush(scheme);
             _appliedFont = font;
             _appliedScheme = scheme;
@@ -7318,6 +7320,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return;
         }
 
+        // What the tip says, not what the cell held when the pointer came onto
+        // it: a program may have written another link there since.
+        _hoverTipAddress = address;
         string text = $"{address} · Ctrl+click to open";
         LinkTipText.Text = text;
         AutomationProperties.SetName(LinkTipText, text);
@@ -7328,12 +7333,19 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         double width = Math.Min(560, LinkTipText.DesiredSize.Width) + 16 + 2;
         double height = LinkTipText.DesiredSize.Height + 16 + 2;
         double left = Math.Clamp(pointerX, 0, Math.Max(0, TerminalHost.ActualWidth - width));
-        double top = pointerY + 20;
-        if (top + height > TerminalHost.ActualHeight)
+
+        // Never over the link's own row: the pointer moves along it, and the
+        // tip is a window of its own that would take the mouse. 2 clear of it,
+        // since the tip's size is rounded up to whole pixels.
+        double below = pointerY + 20;
+        double above = pointerY - 8;
+        if (_cellPixels is { } size)
         {
-            top = pointerY - height - 8;
+            below = Math.Max(below, ((cell.Row + 1) * size.Height / scale) + 2);
+            above = Math.Min(above, (cell.Row * size.Height / scale) - 2);
         }
 
+        double top = below + height > TerminalHost.ActualHeight ? above - height : below;
         LinkTip.HorizontalOffset = left;
         LinkTip.VerticalOffset = Math.Max(0, top);
         LinkTip.IsOpen = true;
@@ -7520,21 +7532,36 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         // or a program that tracks the mouse still gets it.
         if (msg.message == WmMouseMove && _terminal is not null)
         {
-            (int column, int row) = CellAt(msg);
+            (int column, int row) = CellAt(msg, out bool inGrid);
             _hoverPoint = msg.lParam;
-            if (_hoverCell != (column, row))
+            if (!inGrid)
             {
-                HideLinkTip();
+                ClearHover();
+            }
+            else if (_hoverCell != (column, row))
+            {
+                bool sameRow = _hoverCell?.Row == row;
                 _hoverCell = (column, row);
                 _hoverLink = TerminalNative.SetHoveredCell(_terminal, column, row);
-                _hoverOpenable = _hoverLink != HoveredLink.None &&
-                    LinkOpener.IsOpenable(TerminalNative.HyperlinkAt(_terminal, column, row));
-                if (_hoverLink == HoveredLink.Osc8 && _hoverOpenable)
+                string? address = _hoverLink == HoveredLink.None ? null : TerminalNative.HyperlinkAt(_terminal, column, row);
+                _hoverOpenable = LinkOpener.IsOpenable(address);
+
+                // The tip is the link's, not the cell's: open or on its way, it
+                // stays while the pointer is on the same link in the same row.
+                // On the link's next row it would lie over what is pointed at.
+                // With a button held the pointer selects: no tip then.
+                string? tip = _hoverLink == HoveredLink.Osc8 && _hoverOpenable ? address : null;
+                if (tip is null || !sameRow || tip != _hoverTipAddress || !(LinkTip.IsOpen || _linkTipTimer.IsEnabled))
                 {
-                    _linkTipTimer.Start();
+                    HideLinkTip();
+                    if (tip is not null && ((long)msg.wParam & MkAnyButton) == 0)
+                    {
+                        _linkTipTimer.Start();
+                    }
                 }
 
-                if (_hoverLink != HoveredLink.None && _hoverOpenable && PointerOverTerminal())
+                _hoverTipAddress = tip;
+                if (_hoverLink != HoveredLink.None && PointerOverTerminal())
                 {
                     var track = new TrackMouseEventStruct
                     {
@@ -7602,8 +7629,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         // click is the program's, as before.
         if (msg.message == WmLButtonDown && (keys & MkControl) != 0 && !shift && _terminal is not null)
         {
-            (int column, int row) = CellAt(msg);
-            string? link = TerminalNative.HyperlinkAt(_terminal, column, row);
+            (int column, int row) = CellAt(msg, out bool inGrid);
+            string? link = inGrid ? TerminalNative.HyperlinkAt(_terminal, column, row) : null;
             if (LinkOpener.IsOpenable(link))
             {
                 handled = true;
@@ -7781,7 +7808,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     {
         bool control = (keys & MkControl) != 0;
         bool alt = (Keyboard.Modifiers & ModifierKeys.Alt) != 0;
-        (int column, int row) = CellAt(msg);
+        (int column, int row) = CellAt(msg, out _);
         bool sgr = _bridge.Modes.SgrMouse;
         string? report = null;
 
@@ -7847,8 +7874,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _ => MouseReport.Right,
     };
 
-    /// <summary>The zero-based cell under the pointer, clamped to the grid.</summary>
-    private (int Column, int Row) CellAt(MSG msg)
+    /// <summary>
+    /// The zero-based cell under the pointer, clamped to the grid;
+    /// <paramref name="inGrid"/> is false when the pointer is beside the grid.
+    /// </summary>
+    private (int Column, int Row) CellAt(MSG msg, out bool inGrid)
     {
         var point = new NativePoint { X = (short)((long)msg.lParam & 0xFFFF), Y = (short)(((long)msg.lParam >> 16) & 0xFFFF) };
         if (msg.message == WmMouseWheel)
@@ -7862,14 +7892,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         int height = Math.Max(client.Bottom - client.Top, 1);
         int columns = (int)Math.Max(_columns, 1);
         int rows = (int)Math.Max(_rows, 1);
-        if (CellPixels(width, height) is { } cell)
-        {
-            // The renderer's own cell (PLAN.md, Links): the strip under the
-            // last row holds no whole cell and is not spread over the rows.
-            return (Math.Clamp(point.X / cell.Width, 0, columns - 1), Math.Clamp(point.Y / cell.Height, 0, rows - 1));
-        }
 
-        return (Math.Clamp(point.X * columns / width, 0, columns - 1), Math.Clamp(point.Y * rows / height, 0, rows - 1));
+        // The renderer's own cell (PLAN.md, Links): the strip under the
+        // last row holds no whole cell and is not spread over the rows.
+        (int column, int row) = CellPixels(width, height) is { } cell
+            ? (point.X / cell.Width, point.Y / cell.Height)
+            : (point.X * columns / width, point.Y * rows / height);
+        inGrid = point.X >= 0 && point.Y >= 0 && column < columns && row < rows;
+        return (Math.Clamp(column, 0, columns - 1), Math.Clamp(row, 0, rows - 1));
     }
 
     /// <summary>
@@ -7950,6 +7980,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private const int MkLButton = 0x1;
     private const int MkShift = 0x4;
     private const int MkControl = 0x8;
+    private const int MkAnyButton = 0x1 | 0x2 | 0x10;
     private const int VkTab = 0x09;
     private const int VkPrior = 0x21;
     private const int VkDown = 0x28;
