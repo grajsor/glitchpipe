@@ -1454,7 +1454,11 @@ starts, named as a new log is, whose second line is `== continued from <file>
 - A file larger than 8 MiB is refused before it is read
   (`sessions.json is too large (over 8 MiB)`), and a `null` entry in
   `sessions` is refused with one line (`sessions.json: session N is not a
-  session`); neither is a crash and neither allows a save over the file.
+  session`); neither is a crash and neither allows a save over the file. A
+  session that breaks a rule is named by its place in the file and its name:
+  `sessions.json: session 12 (web-1): port must be 1–65535`; a file that is
+  not JSON, or has a value of the wrong type, names the line:
+  `sessions.json is not valid saved-session JSON · line 214`.
 - At most 2,000 sessions. A folder stays when its last session leaves it.
   Each of these is one write: creating a folder, renaming a folder (merging
   into an existing one and rewriting its sessions), moving a session to a

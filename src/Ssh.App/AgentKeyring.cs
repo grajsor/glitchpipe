@@ -52,6 +52,7 @@ public static class AgentKeyring
     /// <summary>The agent's keys in its order; <see cref="SshConnectException"/> with <see cref="NoAgentText"/> when there is none.</summary>
     public static IReadOnlyList<AgentIdentity> List()
     {
+        RequirePipeName();
         if (!SshAgent.PipeExists())
         {
             // At once: a missing pipe would cost the connect timeout.
@@ -86,6 +87,7 @@ public static class AgentKeyring
     public static void Add(string keyPath, string? passphrase)
     {
         ArgumentNullException.ThrowIfNull(keyPath);
+        RequirePipeName();
         using var file = Session.ReadKey(keyPath, string.IsNullOrEmpty(passphrase) ? null : passphrase);
         byte[] answer = Exchange(AddMessage(file.Key, CommentFor(keyPath)));
         if (answer.Length != 1 || answer[0] != Success)
@@ -98,6 +100,7 @@ public static class AgentKeyring
     public static void Remove(byte[] blob)
     {
         ArgumentNullException.ThrowIfNull(blob);
+        RequirePipeName();
         var message = new MemoryStream();
         message.WriteByte(RemoveIdentity);
         PutString(message, blob);
@@ -212,6 +215,11 @@ public static class AgentKeyring
         {
             return SshAgent.ExchangeAsync(message, Timeout).GetAwaiter().GetResult();
         }
+        catch (SshAgent.BadPipeNameException ex)
+        {
+            // The name itself is wrong: say that, not "no agent".
+            throw new SshConnectException(ex.Message, ex);
+        }
         catch (SshAgent.UntrustedPipeException ex)
         {
             // Not "no agent": the message says whose pipe it is.
@@ -221,6 +229,19 @@ public static class AgentKeyring
                                    (ex is IOException && ex is not EndOfStreamException))
         {
             throw new SshConnectException(NoAgentText, ex);
+        }
+    }
+
+    /// <summary>A malformed SSH_AUTH_SOCK names itself, as <see cref="SshAgent.Keys"/> says it.</summary>
+    private static void RequirePipeName()
+    {
+        try
+        {
+            _ = SshAgent.PipeName();
+        }
+        catch (SshAgent.BadPipeNameException ex)
+        {
+            throw new SshConnectException(ex.Message, ex);
         }
     }
 

@@ -36,7 +36,7 @@ public static class SshAgent
             : PipePrefix + "openssh-ssh-agent";
 
     /// <summary>A malformed SSH_AUTH_SOCK; it stays an IOException for the forwarding Bind (D-10).</summary>
-    private sealed class BadPipeNameException(string message) : IOException(message)
+    internal sealed class BadPipeNameException(string message) : IOException(message)
     {
     }
 
@@ -45,7 +45,7 @@ public static class SshAgent
     {
     }
 
-    private static string PipeName()
+    internal static string PipeName()
     {
         string name = PipePath[PipePrefix.Length..];
         if (name.Length is 0 or > 256 || name.IndexOfAny(['\\', '/']) >= 0 || name.Contains("..", StringComparison.Ordinal) ||

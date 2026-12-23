@@ -36,7 +36,7 @@ public sealed class SessionValidationTests
         {
             File.WriteAllText(path, """{ "version": 5, "sessions": [ { "name": "web", "host": "web.lan", "auth": 7 } ] }""");
             SavedSessionLoadResult loaded = new SavedSessionStore(path).Load();
-            Assert.AreEqual(Path.GetFileName(path) + ": auth must be key, password, kerberos or agent", loaded.Error, "a number is not a value");
+            Assert.AreEqual(Path.GetFileName(path) + ": session 1 (web): auth must be key, password, kerberos or agent", loaded.Error, "a number is not a value");
             Assert.AreEqual(0, loaded.Sessions.Count);
         }
         finally
