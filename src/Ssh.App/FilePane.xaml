@@ -58,9 +58,14 @@
                       PreviewKeyDown="List_PreviewKeyDown"
                       PreviewMouseDown="List_PreviewMouseDown"
                       PreviewMouseRightButtonDown="List_PreviewMouseRightButtonDown"
+                      PreviewMouseRightButtonUp="List_PreviewMouseRightButtonUp"
+                      LostMouseCapture="List_LostMouseCapture"
+                      IsVisibleChanged="List_IsVisibleChanged"
                       SizeChanged="List_SizeChanged">
                 <ListView.ContextMenu>
-                    <ContextMenu x:Name="RowMenu" Opened="RowMenu_Opened">
+                    <ContextMenu x:Name="RowMenu" Opened="RowMenu_Opened" Closed="RowMenu_Closed"
+                                 PreviewMouseRightButtonDown="RowMenu_PreviewMouseRightButtonDown"
+                                 PreviewMouseRightButtonUp="RowMenu_PreviewMouseRightButtonUp">
                         <MenuItem x:Name="RowMenuView" Header="View" Tag="FileView" Click="RowMenu_Click" />
                         <MenuItem x:Name="RowMenuEdit" Header="Edit" Tag="FileEdit" Click="RowMenu_Click" />
                         <MenuItem x:Name="RowMenuCopy" Header="Copy" Tag="FileCopy" Click="RowMenu_Click" />
