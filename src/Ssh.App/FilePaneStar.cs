@@ -21,12 +21,13 @@ public partial class FilePane
         }
     }
 
-    /// <summary>The keyboard on this pane's list; a row that has it keeps it.</summary>
+    /// <summary>The keyboard on this pane's row, which keeps it when it has it.</summary>
     internal void KeepKeyboard()
     {
         if (!List.IsKeyboardFocusWithin)
         {
-            TakeKeyboard();
+            FocusRow();
+            Activated?.Invoke(this);
         }
     }
 
