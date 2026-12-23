@@ -29,6 +29,9 @@ public partial class FilePane : UserControl
     private bool _syncing;
     private bool _focusing;
     private bool _marking;
+
+    /// <summary>The last change of the selection came with Ctrl or Shift: even one row is then a mark (PLAN.md 7.1).</summary>
+    private bool _picked;
     private bool _opening;
     private bool _reloadAfter;
     private IFileSide? _builtSide;
@@ -470,6 +473,7 @@ public partial class FilePane : UserControl
         if (!sameFolder)
         {
             _marking = false;
+            _picked = false;
         }
 
         _syncing = true;
@@ -542,6 +546,7 @@ public partial class FilePane : UserControl
                     // All of it is gone (deleted, moved): the keyboard's row is
                     // selected, as if an arrow had reached it (PLAN.md 7.1).
                     _marking = false;
+                    _picked = false;
                     if (_cursor is { IsUp: false } here)
                     {
                         List.SelectRows([here]);
@@ -1118,6 +1123,8 @@ public partial class FilePane : UserControl
 
     private void SideMenu_Opened(object sender, RoutedEventArgs e)
     {
+        // The list has the keyboard when the menu closes, so its pane is the one the keys act on.
+        Activated?.Invoke(this);
         SideMenuRemote.Header = RemoteName.Replace("_", "__", StringComparison.Ordinal);
         SideMenuRemote.IsChecked = Side is RemoteFiles;
         while (SideMenu.Items[0] is MenuItem)
@@ -1149,6 +1156,7 @@ public partial class FilePane : UserControl
             item.Click += (_, _) =>
             {
                 SideMenu.IsOpen = false;
+                FocusList();
                 DriveRequested?.Invoke(this, root);
             };
             SideMenu.Items.Insert(index++, item);
@@ -1261,6 +1269,7 @@ public partial class FilePane : UserControl
         if (!_syncing && !_focusing)
         {
             _marking = false;
+            _picked = (Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Shift)) != 0;
         }
 
         if (!_painting)

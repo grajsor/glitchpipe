@@ -519,6 +519,12 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     {
         bool local = pane.Side is LocalFiles;
         _remembered[(pane, local)] = pane.Folder;
+        if (_sideSwitches.TryGetValue(pane, out SideSwitch? state))
+        {
+            // This folder overtook a switch still on its way: the next key goes from the side shown.
+            state.Local = local;
+        }
+
         if (local)
         {
             _lastLocalPane = pane;
@@ -718,8 +724,13 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         }
 
         _sideSwitches.Remove(pane);
-        ActivatePane(pane);
-        pane.FocusList();
+
+        // A drive can take many seconds to open: whoever has gone on elsewhere keeps the keyboard.
+        if (fallback is null || pane.IsKeyboardFocusWithin)
+        {
+            ActivatePane(pane);
+            pane.FocusList();
+        }
     }
 
     private async Task<bool?> ShowRemoteSideAsync(FilePane pane, string folder)

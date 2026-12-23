@@ -124,12 +124,14 @@ public partial class FilePane
         _cursorIndex = index;
         if (List.ItemContainerGenerator.ContainerFromItem(_cursor) is ListViewItem { IsKeyboardFocused: true })
         {
+            List.StartRangeAt(_cursor);
             return;
         }
 
         ScrollViewer? scroller = FindScroller(List);
         double offset = scroller?.VerticalOffset ?? 0;
         FocusCursor();
+        List.StartRangeAt(_cursor);
         List.UpdateLayout();
         if (scroller is not null && scroller.VerticalOffset != offset)
         {
@@ -234,7 +236,7 @@ public partial class FilePane
                 // A row only the arrows or a click reached is not a mark (PLAN.md 7.1).
                 bool selected = List.SelectedItems.Contains(_rows[_markFrom]);
                 bool up = _rows[_markFrom].IsUp;
-                if (!_marking && List.SelectedItems.Count == 1 && (!selected || up))
+                if (!_marking && !_picked && List.SelectedItems.Count == 1 && (!selected || up))
                 {
                     List.SelectedItems.Clear();
                 }
