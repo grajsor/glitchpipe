@@ -369,7 +369,7 @@ public static class UpdateCheck
     /// bytes (review F017). A test key (<c>SSH_UPDATE_KEY</c>) signs dev builds,
     /// which carry no release version; whoever sets it picks the key anyway.
     /// </summary>
-    private static bool IsTag(string path, string tag) =>
+    internal static bool IsTag(string path, string tag) =>
         Environment.GetEnvironmentVariable("SSH_UPDATE_KEY") is { Length: > 0 } ||
         string.Equals(System.Diagnostics.FileVersionInfo.GetVersionInfo(path).ProductVersion, tag, StringComparison.Ordinal);
 

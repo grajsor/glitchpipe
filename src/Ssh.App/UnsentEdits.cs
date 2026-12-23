@@ -70,8 +70,25 @@ public static class UnsentEditStore
         }
     }
 
-    public static void Clear()
+    /// <summary>
+    /// The start tells about them: the list goes, and each copy is kept for a week from
+    /// now, however long ago it was made (<see cref="ServerEdits.CleanOld"/> goes by its folder's time).
+    /// </summary>
+    public static void Told(IEnumerable<UnsentEdit> edits)
     {
+        ArgumentNullException.ThrowIfNull(edits);
+        foreach (UnsentEdit edit in edits)
+        {
+            try
+            {
+                Directory.SetLastWriteTimeUtc(Path.GetDirectoryName(edit.Copy)!, DateTime.UtcNow);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            {
+                // A copy that is gone, or a damaged entry: the others still get their week.
+            }
+        }
+
         try
         {
             File.Delete(FilePath);

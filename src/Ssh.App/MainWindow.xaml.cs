@@ -4915,7 +4915,7 @@ public partial class MainWindow : Window, ITabDragSink
             return;
         }
 
-        UnsentEditStore.Clear();
+        UnsentEditStore.Told(edits);
         string text = edits.Count == 1
             ? "1 edit was not saved to the server"
             : $"{edits.Count} edits were not saved to the server";

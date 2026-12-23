@@ -48,6 +48,13 @@ public sealed class KeyMakerTests
             Assert.AreEqual(PublicBase64(plainLine), PublicBase64(KeygenPublic(keygen, plain, string.Empty)), "ssh-keygen reads the plain key");
             Assert.AreEqual(PublicBase64(lockedLine), PublicBase64(KeygenPublic(keygen, locked, "right horse")), "ssh-keygen opens the encrypted key");
 
+            // Other ciphers fail in other ways: each must still ask again, and a damaged file must say so.
+            _ = KeygenRun(keygen, "-p", "-q", "-Z", "aes256-gcm@openssh.com", "-P", "right horse", "-N", "right horse", "-f", locked);
+            Assert.IsTrue(Ssh.App.Session.IsWrongPassphrase(Assert.Throws<Exception>(() => Ssh.App.Session.ReadKey(locked, "wrong"))), "a wrong passphrase on an AES-GCM key asks again");
+            string damaged = Path.Combine(folder, "damaged");
+            File.WriteAllText(damaged, File.ReadAllText(plain).Remove(60, 40));
+            Assert.ThrowsExactly<SshConnectException>(() => Ssh.App.Session.ReadKey(damaged, null), "a damaged key is named, not a crash");
+
             string before = File.ReadAllText(plain);
             IOException exists = Assert.ThrowsExactly<IOException>(() => KeyMaker.Write(plain, null, "me@pc"));
             Assert.AreEqual("id_ed25519 exists", exists.Message);
@@ -124,10 +131,13 @@ public sealed class KeyMakerTests
     private static string PublicBase64(string line) => line.Split(' ')[1];
 
     /// <summary><c>ssh-keygen -y</c>: the public line OpenSSH reads from a key file.</summary>
-    private static string KeygenPublic(string keygen, string key, string passphrase)
+    private static string KeygenPublic(string keygen, string key, string passphrase) =>
+        KeygenRun(keygen, "-y", "-P", passphrase, "-f", key);
+
+    private static string KeygenRun(string keygen, params string[] arguments)
     {
         var start = new System.Diagnostics.ProcessStartInfo(keygen) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true };
-        foreach (string argument in new[] { "-y", "-P", passphrase, "-f", key })
+        foreach (string argument in arguments)
         {
             start.ArgumentList.Add(argument);
         }

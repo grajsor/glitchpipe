@@ -33,6 +33,9 @@ public sealed class EditorLauncherTests
     [TestMethod]
     public void A_viewer_is_started_with_the_file_as_its_argument()
     {
+        Assert.AreEqual("\"C:\\a&b.txt\"", EditorLauncher.ViewerStart(@"C:\v.cmd", @"C:\a&b.txt").Arguments, "quoted: cmd.exe never reads a server's & as a command");
+        Assert.ThrowsExactly<InvalidOperationException>(() => EditorLauncher.ViewerStart(@"C:\v.cmd", @"C:\%PATH%.txt"), "nor expands a server's %");
+
         string seam = Path.Combine(Path.GetTempPath(), "ssh-view-seam-" + Guid.NewGuid().ToString("N") + ".txt");
         string? previous = Environment.GetEnvironmentVariable(EditorLauncher.SeamVariable);
         try

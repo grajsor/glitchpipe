@@ -3437,8 +3437,9 @@ ask: the unsent edits stay, and their list (host, server path, local copy) is
 written to `unsent-edits.json` beside the copies, after any the run already
 listed; the next start says `1 edit was not saved to the server` (or `<N> edits
 were not saved to the server`) with `Open Folder`, and deletes the list once
-shown. A crash lists them the same way before the app ends. Edit copies older
-than a week are deleted at start,
+shown; from then each copy is kept for another week, however old it is. A crash
+lists them the same way before the app ends. Edit copies older than a week are
+deleted at start, except those on the list,
 and closing the tab deletes each copy that still matches the server's file. An
 edit goes on after the tab reconnects: its next save goes to the new
 connection. The edit's line gives way when a pane's selection changes, and when

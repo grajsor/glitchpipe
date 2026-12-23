@@ -87,15 +87,22 @@ public static class EditorLauncher
         }
     }
 
+    /// <summary>
+    /// The viewer with the file as its one argument, quoted as the editor's is: a batch
+    /// viewer runs through cmd.exe, where a server's `&amp;` in a bare name was a command (review F013).
+    /// </summary>
+    internal static ProcessStartInfo ViewerStart(string program, string path)
+    {
+        RefuseForBatch(program, path);
+        return new ProcessStartInfo(program, $"\"{path}\"") { UseShellExecute = false };
+    }
+
     private static void StartViewer(string program, string path, Action<string>? failed)
     {
         string? failure = null;
         try
         {
-            // Quoted as the editor's is: a batch viewer runs through cmd.exe,
-            // where a server's `&` in a bare name was a command (review F013).
-            RefuseForBatch(program, path);
-            using Process? started = Process.Start(new ProcessStartInfo(program, $"\"{path}\"") { UseShellExecute = false });
+            using Process? started = Process.Start(ViewerStart(program, path));
         }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or FileNotFoundException or System.ComponentModel.Win32Exception)
         {

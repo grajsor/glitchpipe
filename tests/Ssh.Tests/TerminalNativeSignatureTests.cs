@@ -23,6 +23,10 @@ public sealed class TerminalNativeSignatureTests
             .GetMethods(BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Static)
             .Where(method => method.GetCustomAttribute<DllImportAttribute>() is not null)];
         Assert.IsTrue(imports.Length > 0, "TerminalNative has its imports");
+        Assert.AreEqual(
+            DllImportSearchPath.System32,
+            typeof(TerminalNative).Assembly.GetCustomAttribute<DefaultDllImportSearchPathsAttribute>()?.Paths,
+            "Windows' libraries come from System32, never from the exe's own folder");
 
         var wrong = new List<string>();
         foreach (MethodInfo method in imports)

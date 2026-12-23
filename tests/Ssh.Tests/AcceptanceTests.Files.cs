@@ -1506,6 +1506,16 @@ public sealed partial class AcceptanceTests
             File.WriteAllText(logoffCopy, "logoff");
             await app.EndWindowsSessionAsync();
 
+            // Eight days pass: the start's clean-up takes an old copy, never one it still has to tell about.
+            string sentCopy = Path.Combine(edits, "zz-sent", "sent.txt");
+            Directory.CreateDirectory(Path.GetDirectoryName(sentCopy)!);
+            File.WriteAllText(sentCopy, "sent");
+            foreach (string aged in new[] { sentCopy, leftCopy, logoffCopy })
+            {
+                File.SetLastWriteTimeUtc(aged, DateTime.UtcNow.AddDays(-8));
+                Directory.SetLastWriteTimeUtc(Path.GetDirectoryName(aged)!, DateTime.UtcNow.AddDays(-8));
+            }
+
             await using AppDriver reopened = await StartAsync(new Dictionary<string, string>
             {
                 ["SSH_OPEN_EDITOR"] = opened,
@@ -1516,6 +1526,11 @@ public sealed partial class AcceptanceTests
             await reopened.KeyAsync(0x1B);
             await AppDriver.WaitAsync(() => !reopened.IsShown("ConfirmText"), Short, "the logoff notice is dismissed");
             Assert.IsFalse(File.Exists(unsentList), "the list is gone after it is shown");
+            await AppDriver.WaitAsync(() => !File.Exists(sentCopy), Short, "the clean-up ran");
+            Assert.AreEqual("left logoff", $"{File.ReadAllText(leftCopy)} {File.ReadAllText(logoffCopy)}", "the unsent edits are still there");
+            Assert.IsTrue(
+                new[] { leftCopy, logoffCopy }.All(copy => Directory.GetLastWriteTimeUtc(Path.GetDirectoryName(copy)!) > DateTime.UtcNow.AddDays(-1)),
+                "and the next start keeps them too: a week from the notice");
 
             // The window's close question counts the unsent edit; Save and
             // Close uploads it before the window closes (T67-7). The watcher's
