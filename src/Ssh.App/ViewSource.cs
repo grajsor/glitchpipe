@@ -13,6 +13,13 @@ public interface IViewSource : IDisposable
     long Length { get; }
 
     Task<int> ReadAsync(long offset, Memory<byte> buffer, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// A second stream of the file, for one search: <see cref="ReadAsync"/> does
+    /// one read at a time, and scrolling must not wait for a search. May wait
+    /// for the server; the caller disposes it, before this source.
+    /// </summary>
+    Stream OpenForFind();
 }
 
 /// <summary>A file on this PC; a network share is read as Windows reads it (PLAN.md 7.1).</summary>
@@ -24,8 +31,11 @@ public sealed class LocalViewSource : IViewSource
     private LocalViewSource(string path)
     {
         _path = path;
-        _stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        _stream = Open(path);
     }
+
+    private static FileStream Open(string path) =>
+        new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
 
     /// <summary>Opens it off the UI thread; a failure throws from the task.</summary>
     public static Task<IViewSource> OpenAsync(string path) => Task.Run<IViewSource>(() => new LocalViewSource(path));
@@ -40,6 +50,8 @@ public sealed class LocalViewSource : IViewSource
         return _stream.ReadAsync(buffer, cancellationToken).AsTask();
     }
 
+    public Stream OpenForFind() => Open(_path);
+
     public void Dispose() => _stream.Dispose();
 }
 
@@ -48,10 +60,12 @@ public sealed class RemoteViewSource : IViewSource
 {
     private readonly SftpClient _channel;
     private readonly SftpFileStream _stream;
+    private readonly string _path;
 
     private RemoteViewSource(RemoteFiles files, string path)
     {
         ArgumentNullException.ThrowIfNull(files);
+        _path = path;
         Name = path[(path.LastIndexOf('/') + 1)..];
         _channel = files.OpenCopyChannel();
         try
@@ -93,6 +107,9 @@ public sealed class RemoteViewSource : IViewSource
             throw new IOException($"{Name}: {ex.Message}", ex);
         }
     }
+
+    /// <summary>On the same channel, with SSH.NET's own read-ahead: a search reads on and on.</summary>
+    public Stream OpenForFind() => _channel.OpenRead(_path);
 
     public void Dispose()
     {
