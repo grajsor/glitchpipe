@@ -2980,8 +2980,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
         foreach (KeyCommand command in RowCommands.Concat(MoreCommands))
         {
-            // On the command line Ctrl+U empties the line, as in a shell.
-            if (keys.Matches(command, e) && !(inConsole && command == KeyCommand.FileSwapSides))
+            if (keys.Matches(command, e))
             {
                 e.Handled = true;
                 RunKey(command);

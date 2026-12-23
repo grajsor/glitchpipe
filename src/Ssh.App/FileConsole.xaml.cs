@@ -358,6 +358,7 @@ public partial class FileConsole : UserControl
                     0x2E => "\u001b[3~",
                     0x26 => "\u001b[A",
                     0x28 => "\u001b[B",
+                    0x55 => "\u0015",
                     _ => null,
                 };
                 if (feed is not null)
