@@ -472,6 +472,7 @@ internal sealed class AppDriver : IAsyncDisposable
         info.Environment["SSH_KEY_DIR"] = Path.Combine(Directory_, "keys");
         info.Environment["SSH_RECENT"] = Path.Combine(Directory_, "recent.json");
         info.Environment["SSH_RECENT_SESSIONS"] = Path.Combine(Directory_, "recent-sessions.json");
+        info.Environment["SSH_FAVOURITES"] = Path.Combine(Directory_, "favourites.json");
         info.Environment["SSH_CREDENTIAL_PREFIX"] = PrefixFor(Directory_);
         info.Environment["SSH_CRASH_DIR"] = Path.Combine(Directory_, "crash");
         string filesHome = Path.Combine(Directory_, "files");
@@ -541,6 +542,7 @@ internal sealed class AppDriver : IAsyncDisposable
         info.Environment["SSH_KEY_DIR"] = Path.Combine(directory, "keys");
         info.Environment["SSH_RECENT"] = Path.Combine(directory, "recent.json");
         info.Environment["SSH_RECENT_SESSIONS"] = Path.Combine(directory, "recent-sessions.json");
+        info.Environment["SSH_FAVOURITES"] = Path.Combine(directory, "favourites.json");
         info.Environment["SSH_CREDENTIAL_PREFIX"] = PrefixFor(directory);
         string filesHome = Path.Combine(directory, "files");
         System.IO.Directory.CreateDirectory(filesHome);

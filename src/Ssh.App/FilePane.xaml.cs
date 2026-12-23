@@ -137,6 +137,7 @@ public partial class FilePane : UserControl
         AutomationProperties.SetAutomationId(PathField, automationPrefix + "Path");
         AutomationProperties.SetAutomationId(List, automationPrefix + "Files");
         AutomationProperties.SetAutomationId(SideLabel, automationPrefix + "Side");
+        AutomationProperties.SetAutomationId(StarButton, automationPrefix + "Star");
         UpdateSideHeading();
         Folder = side.Home;
         PathField.Text = Folder;

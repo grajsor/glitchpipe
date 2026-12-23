@@ -15,7 +15,7 @@ $userHome = $env:USERPROFILE.Replace('\', '\\')
 [IO.File]::WriteAllText($sessionsPath, [IO.File]::ReadAllText($sessionsPath).Replace('FIXTURE_HOST', $fixtureHost).Replace('C:\\Users\\test', $userHome))
 $env:SSH_SESSIONS = "$dir\sessions.json"; $env:SSH_SETTINGS = "$dir\settings.json"; $env:SSH_WINDOW = "$dir\window.json"
 $env:SSH_KNOWN_HOSTS = "$dir\known_hosts"; $env:SSH_RDP_KNOWN_HOSTS = "$dir\rdp_known_hosts"; $env:SSH_RECENT = "$dir\recent.json"
-$env:SSH_RECENT_SESSIONS = "$dir\recent-sessions.json"; $env:SSH_CONFIG = "$dir\config"; $env:SSH_KEY_DIR = "$dir\keys"
+$env:SSH_RECENT_SESSIONS = "$dir\recent-sessions.json"; $env:SSH_FAVOURITES = "$dir\favourites.json"; $env:SSH_CONFIG = "$dir\config"; $env:SSH_KEY_DIR = "$dir\keys"
 $env:SSH_AUTH_SOCK = '\\.\pipe\glitchpipe-shot-no-agent'; $env:SSH_INSTANCE_NAME = 'readme-shot'; $env:SSH_CREDENTIAL_PREFIX = 'readme-shot'
 $env:SSH_PUTTY_SESSIONS = 'Software\GlitchPipeTests\NoPutty-shot'; $env:SSH_SECURECRT_CONFIG = "$dir\securecrt-none"; $env:SSH_CRASH_DIR = "$dir\crash"
 # Pixels, not scaled points: at 150% an unaware script's sizes and capture are scaled by Windows.

@@ -175,6 +175,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         RightPane.Warned += message => ShowStatus(message, "Warn");
         LeftPane.StarClicked += OpenFavourites;
         RightPane.StarClicked += OpenFavourites;
+        InitFavourites();
         LeftPane.FolderCounted += OnFolderCounted;
         RightPane.FolderCounted += OnFolderCounted;
         PreviewKeyDown += OnPreviewKeyDown;
@@ -542,6 +543,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             _lastServerPane = pane;
         }
 
+        ShowStar(pane);
         UpdatePrompt();
     }
 
@@ -832,6 +834,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         }
 
         _disposed = true;
+        FavouriteFolders.Shared.Changed -= ShowStars;
         _watch.Stop();
         DropHeldProgress();
         LeftPane.StopWatching();
@@ -2801,6 +2804,12 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     private void OnPreviewKeyDown(object sender, KeyEventArgs e)
     {
+        if (_favourites is { IsOpen: true })
+        {
+            // An open menu's keys come through the tab first: Escape closes the menu and stops no copy.
+            return;
+        }
+
         if (_naming)
         {
             // The name field owns the keyboard: Escape cancels the name, not a copy.
