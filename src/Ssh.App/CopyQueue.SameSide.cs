@@ -270,6 +270,12 @@ public sealed partial class CopyQueue
                 return;
             }
 
+            if (moveByCopy && !keepOriginal)
+            {
+                // On the disk before the original is removed (PLAN.md 7.1).
+                LocalCopy.FlushToDisk(part);
+            }
+
             File.Move(part, destination, overwriteThis);
             batch.Written.Add(destination);
         }

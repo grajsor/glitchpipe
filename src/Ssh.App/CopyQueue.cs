@@ -1602,6 +1602,11 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
                             await partStream.FlushAsync(CancellationToken.None).ConfigureAwait(false);
                             // The time of the bytes read, not of the old listing (review F091).
                             File.SetLastWriteTimeUtc(partStream.SafeFileHandle, before?.Changed ?? entry.Changed);
+                            if (work == FileWork.Move)
+                            {
+                                // On the disk before the original is removed (PLAN.md 7.1).
+                                LocalCopy.FlushToDisk(partStream);
+                            }
                         }
                         catch
                         {

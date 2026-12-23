@@ -2950,7 +2950,10 @@ old listing, or a change during the copy), its part is removed and it is copied
 once more with the server's size and time taken at the start, and only that copy
 can fail as `it changed during the copy`. A move keeps its own
 check: it keeps the copy and reports `copied, but it changed meanwhile: the
-original is kept`. When a copy fails because the connection or the
+original is kept`. A move to this PC, or between two drives here, writes the
+copy to the disk before the original is removed; when that fails the item
+fails with the reason and the original stays.
+When a copy fails because the connection or the
 server failed, its part file is kept. The next copy of the same file to the same
 place continues from the part's length when the source's size and time are what
 they were; otherwise it starts again and replaces the part. Stop, Cancel and a
