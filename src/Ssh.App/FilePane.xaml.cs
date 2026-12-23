@@ -1145,6 +1145,7 @@ public partial class FilePane : UserControl
                 item.IsEnabled = item.Header switch
                 {
                     "Copy" or "Move" or "Delete" or "Copy Name" => selected,
+                    "Permissions" => selected && Side is RemoteFiles,
                     "Rename" => one,
                     "Edit" => one && Selected[0].Kind is (FileKind.File or FileKind.Link),
                     "New Folder" or "New File" => !drives,

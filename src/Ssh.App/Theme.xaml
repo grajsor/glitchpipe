@@ -1240,6 +1240,7 @@
                                       HorizontalAlignment="Center"
                                       VerticalAlignment="Center" />
                             </Border>
+                            <Rectangle x:Name="Dash" Width="8" Height="2" Fill="{StaticResource Fg}" Visibility="Collapsed" />
                         </Grid>
                         <ContentPresenter Margin="8,0,0,0" VerticalAlignment="Center" />
                     </StackPanel>
@@ -1248,6 +1249,10 @@
                             <Setter TargetName="Well" Property="Background" Value="{StaticResource Acc}" />
                             <Setter TargetName="Well" Property="BorderBrush" Value="{StaticResource Acc}" />
                             <Setter TargetName="Check" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                        <!-- Neither on nor off: a line in the empty well (PLAN.md 7.1, permissions). -->
+                        <Trigger Property="IsChecked" Value="{x:Null}">
+                            <Setter TargetName="Dash" Property="Visibility" Value="Visible" />
                         </Trigger>
                         <Trigger Property="IsKeyboardFocused" Value="True">
                             <Setter TargetName="Well" Property="BorderBrush" Value="{StaticResource Acc}" />

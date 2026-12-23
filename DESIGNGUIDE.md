@@ -462,6 +462,7 @@ takes `BtnDown` as its fill and an `Acc` border.
 
 - 14 × 14 well, radius 3, `Input` fill, 1 px `FieldLine` border.
 - Checked: `Acc` fill and border, a white 1.8 px check.
+- Neither on nor off: an 8 × 2 `Fg` line in the unchecked well.
 - Label to the right, 8 px gap, `Dim` 13 px; the whole label is the hit area.
 - Focus: `Acc` border on the well; checked and focused (the well already `Acc`):
   a 1 px `Acc` ring 2 px outside the well, radius 5; disabled: opacity 0.45.
