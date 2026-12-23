@@ -95,13 +95,38 @@ public static class BellSignal
             Trace(tab, $"beep {hertz} Hz {milliseconds} ms");
         }
 
-        if (!IsForeground(window) && !TaskbarStillFlashing(window, now) && FlashTaskbar(window))
+        if (CallFromTaskbar(window, now))
         {
-            TaskbarFlashing[window] = now + (long)Math.Min((double)TaskbarFlashCount * GetCaretBlinkTime(), long.MaxValue / 4.0);
-            window.Activated -= TaskbarFlashStopped;
-            window.Activated += TaskbarFlashStopped;
             Trace(tab, "taskbar");
         }
+    }
+
+    /// <summary>
+    /// Something waits for the user (PLAN.md 7.1: a save that failed): the
+    /// taskbar button flashes until the window comes forward, whatever the bell
+    /// setting. Nothing when the window is in front or its button still flashes.
+    /// </summary>
+    public static void Attention(Window window)
+    {
+        ArgumentNullException.ThrowIfNull(window);
+        if (CallFromTaskbar(window, Environment.TickCount64))
+        {
+            AppendTrace("attention · taskbar");
+        }
+    }
+
+    /// <summary>Sets the taskbar button flashing; false when the window is in front, has no handle yet or flashes already.</summary>
+    private static bool CallFromTaskbar(Window window, long now)
+    {
+        if (IsForeground(window) || TaskbarStillFlashing(window, now) || !FlashTaskbar(window))
+        {
+            return false;
+        }
+
+        TaskbarFlashing[window] = now + (long)Math.Min((double)TaskbarFlashCount * GetCaretBlinkTime(), long.MaxValue / 4.0);
+        window.Activated -= TaskbarFlashStopped;
+        window.Activated += TaskbarFlashStopped;
+        return true;
     }
 
     private static bool TaskbarStillFlashing(Window window, long now) =>
