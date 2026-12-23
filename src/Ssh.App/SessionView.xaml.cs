@@ -7335,13 +7335,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         double left = Math.Clamp(pointerX, 0, Math.Max(0, TerminalHost.ActualWidth - width));
 
         // Never over the link's own row: the pointer moves along it, and the
-        // tip is a window of its own that would take the mouse.
+        // tip is a window of its own that would take the mouse. 2 clear of it,
+        // since the tip's size is rounded up to whole pixels.
         double below = pointerY + 20;
         double above = pointerY - 8;
         if (_cellPixels is { } size)
         {
-            below = Math.Max(below, (cell.Row + 1) * size.Height / scale);
-            above = Math.Min(above, cell.Row * size.Height / scale);
+            below = Math.Max(below, ((cell.Row + 1) * size.Height / scale) + 2);
+            above = Math.Min(above, (cell.Row * size.Height / scale) - 2);
         }
 
         double top = below + height > TerminalHost.ActualHeight ? above - height : below;
