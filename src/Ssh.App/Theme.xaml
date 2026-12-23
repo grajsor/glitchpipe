@@ -162,8 +162,17 @@
         </Style.Triggers>
     </Style>
 
+    <!-- Dim is too faint on RowSel (DESIGNGUIDE 2): SelFg there in every theme. -->
     <Style x:Key="RowNote" TargetType="TextBlock" BasedOn="{StaticResource RowText}">
         <Setter Property="Foreground" Value="{StaticResource Dim}" />
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                <Setter Property="Foreground" Value="{StaticResource SelFg}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="drop">
+                <Setter Property="Foreground" Value="{StaticResource SelFg}" />
+            </DataTrigger>
+        </Style.Triggers>
     </Style>
 
     <Style x:Key="RowMark" TargetType="TextBlock" BasedOn="{StaticResource RowText}">
@@ -241,21 +250,13 @@
                             <Setter TargetName="Chevron" Property="Text" Value="▾" />
                             <Setter Property="Foreground" Value="{StaticResource Fg}" />
                         </Trigger>
-                        <!-- High contrast: SelFg while its row is selected or is the drop target. -->
-                        <MultiDataTrigger>
-                            <MultiDataTrigger.Conditions>
-                                <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True" />
-                                <Condition Binding="{Binding IsHighContrast, Source={x:Static local:Palette.Current}}" Value="True" />
-                            </MultiDataTrigger.Conditions>
+                        <!-- SelFg while its row is selected or is the drop target. -->
+                        <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
                             <Setter Property="Foreground" Value="{StaticResource SelFg}" />
-                        </MultiDataTrigger>
-                        <MultiDataTrigger>
-                            <MultiDataTrigger.Conditions>
-                                <Condition Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="drop" />
-                                <Condition Binding="{Binding IsHighContrast, Source={x:Static local:Palette.Current}}" Value="True" />
-                            </MultiDataTrigger.Conditions>
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="drop">
                             <Setter Property="Foreground" Value="{StaticResource SelFg}" />
-                        </MultiDataTrigger>
+                        </DataTrigger>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="Bd" Property="Background" Value="{StaticResource BtnHover}" />
                         </Trigger>
@@ -1802,15 +1803,15 @@
                         <Trigger Property="IsHighlighted" Value="True">
                             <Setter TargetName="Bd" Property="Background" Value="{StaticResource HotBg}" />
                             <Setter Property="Foreground" Value="{StaticResource SelFg}" />
+                            <Setter TargetName="Gesture" Property="Foreground" Value="{StaticResource SelFg}" />
+                            <Setter TargetName="Arrow" Property="Foreground" Value="{StaticResource SelFg}" />
                         </Trigger>
-                        <!-- High contrast: the gesture, arrow and check on a highlighted row take SelFg. -->
+                        <!-- High contrast: the check on a highlighted row takes SelFg too. -->
                         <MultiDataTrigger>
                             <MultiDataTrigger.Conditions>
                                 <Condition Binding="{Binding IsHighlighted, RelativeSource={RelativeSource TemplatedParent}}" Value="True" />
                                 <Condition Binding="{Binding IsHighContrast, Source={x:Static local:Palette.Current}}" Value="True" />
                             </MultiDataTrigger.Conditions>
-                            <Setter TargetName="Gesture" Property="Foreground" Value="{StaticResource SelFg}" />
-                            <Setter TargetName="Arrow" Property="Foreground" Value="{StaticResource SelFg}" />
                             <Setter TargetName="Check" Property="Stroke" Value="{StaticResource SelFg}" />
                         </MultiDataTrigger>
                         <Trigger Property="HasItems" Value="True">
