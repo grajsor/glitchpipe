@@ -5883,6 +5883,7 @@ public partial class MainWindow : Window, ITabDragSink
         SetTabItemKey(menu, "TabMenuEditSession", keys.Text(KeyCommand.EditSession));
         SetTabItemKey(menu, "TabMenuSendInput", keys.Text(KeyCommand.InputToAllTabs));
         SetTabItemKey(menu, "TabMenuJoin", keys.Text(KeyCommand.JoinAllTabs));
+        SetTabItemKey(menu, "TabMenuArrange", keys.Text(KeyCommand.ArrangeTabs));
         SetTabItemKey(menu, "TabMenuNewWindow", keys.Text(KeyCommand.NewWindow));
         SetTabItemKey(menu, "TabMenuSettings", keys.Text(KeyCommand.Settings));
         SetTabItemKey(menu, "TabMenuFullScreen", keys.Text(KeyCommand.FullScreen));

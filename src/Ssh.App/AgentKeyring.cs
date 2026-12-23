@@ -49,9 +49,19 @@ public static class AgentKeyring
     public static string NoAgentText =>
         $"no SSH agent at {SshAgent.PipePath} · start the OpenSSH Authentication Agent service (Windows' Services, as an administrator)";
 
-    /// <summary>The agent's keys in its order; <see cref="SshConnectException"/> with <see cref="NoAgentText"/> when there is none.</summary>
+    /// <summary>The agent's keys in its order; <see cref="SshConnectException"/> with <see cref="NoAgentText"/> when there is none, or with what is wrong with its name.</summary>
     public static IReadOnlyList<AgentIdentity> List()
     {
+        try
+        {
+            _ = SshAgent.PipeName();
+        }
+        catch (SshAgent.BadPipeNameException ex)
+        {
+            // Said here: a pipe of that name does not exist either.
+            throw new SshConnectException(ex.Message, ex);
+        }
+
         if (!SshAgent.PipeExists())
         {
             // At once: a missing pipe would cost the connect timeout.
@@ -211,6 +221,11 @@ public static class AgentKeyring
         try
         {
             return SshAgent.ExchangeAsync(message, Timeout).GetAwaiter().GetResult();
+        }
+        catch (SshAgent.BadPipeNameException ex)
+        {
+            // The name itself is wrong: say that, not "no agent".
+            throw new SshConnectException(ex.Message, ex);
         }
         catch (SshAgent.UntrustedPipeException ex)
         {

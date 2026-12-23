@@ -221,7 +221,7 @@ forwarding (`SshClient.ForwardAgent` and `ForwardX11`, the
 `auth-agent@openssh.com` and `x11` channels bound to a stream); and the
 channel, window, forward, bcrypt, password and keepalive changes the app relies
 on (the list of patch versions is in TOOLING.md). It ships as package
-`SSH.NET 2026.0.1-fkshh.23`, the only source for SSH.NET (`nuget.config`). The
+`SSH.NET 2026.0.1-fkshh.24`, the only source for SSH.NET (`nuget.config`). The
 patch is written to be offered upstream; what upstream takes leaves it.
 
 ### 2.4 Secrets
@@ -496,6 +496,11 @@ One forward per line, as OpenSSH writes them; IPv6 in brackets; at most 32:
   The signal is SSH.NET's: `RequestReceived` comes before the channel opens, so
   it clears, and (patch `fkshh.5`) an open failure raises `Exception` with
   the server's reason, so it sets again at once. No timer.
+- **A local program that stops reading** holds up its own connection only: at most 2 MiB waits for it here (OpenSSH's
+  window for a forwarded connection), then the server waits, and the tab, its other forwards and its files go on. The
+  same holds for a program behind a remote forward. When the far side has sent everything,
+  the program is told so after its last byte, and what the server sent before it closed still arrives. Removing the
+  forward or closing the tab ends the connection at once.
 - **The Forwards editor** is one control with one look, live and saved: each
   row is its sentence and, under it, its OpenSSH line in 11 px, with `Remove` at the right and vertically centred on the pair,
   a 1 px rule between rows, and the list never scrolls sideways. Live rows add
@@ -1449,7 +1454,11 @@ starts, named as a new log is, whose second line is `== continued from <file>
 - A file larger than 8 MiB is refused before it is read
   (`sessions.json is too large (over 8 MiB)`), and a `null` entry in
   `sessions` is refused with one line (`sessions.json: session N is not a
-  session`); neither is a crash and neither allows a save over the file.
+  session`); neither is a crash and neither allows a save over the file. A
+  session that breaks a rule is named by its place in the file and its name:
+  `sessions.json: session 12 (web-1): port must be 1–65535`; a file that is
+  not JSON, or has a value of the wrong type, names the line:
+  `sessions.json is not valid saved-session JSON · line 214`.
 - At most 2,000 sessions. A folder stays when its last session leaves it.
   Each of these is one write: creating a folder, renaming a folder (merging
   into an existing one and rewriting its sessions), moving a session to a
@@ -2918,8 +2927,8 @@ done, those are asked about one at a time, in the order of the files, and an
 `… All` answer settles the rest; so a new small file after a question answered
 `Cancel` may already be copied. The progress row shows
 `<name> → <folder> · 61 % · 11 MB/s · 4 s left` with a × (Escape in a list also
-stops it), and when done `CopyReport.Summary`, with every skipped and failed
-name in its tooltip. A batch of files counts the whole batch:
+stops it), and when done `CopyReport.Summary`, with the skipped, the failed and
+then the grown names in its tooltip, at most 20. A batch of files counts the whole batch:
 `<name> → <folder> · file 12 of 340 · 1.2 of 4 GB · 3 min left`. A batch with
 a folder in it walks the whole tree alongside the copy (the copy starts at
 once) and, once the listing ends, counts from then on as a batch of files:
@@ -2936,16 +2945,23 @@ file too, which has the old file's permissions from the moment it is made (and
 owner and group, where the server allows; the permissions are set again after
 the upload, since an owner change and the writes clear setuid and setgid), and
 renamed over the old one, so a failed or stopped copy leaves the old file
-whole. A download takes the server file's size when it starts and again when it
-ends; when the bytes written differ from either, the copy fails as `it changed
-during the copy` and its part file is removed. A copied file of
+whole. A download takes the server file's size and time when it starts and
+again when it ends, and reads no further than the size it started with. A file
+that is larger at the end has grown (a log): the copy is kept, with what the
+file held at the start, and the result line says `<name> grew during the copy`
+(several: `<N> grew during the copy`; its tooltip, and a typed copy's list,
+name each). Any other difference fails the copy as `it changed during the copy`
+and its part file is removed. A copied file of
 1 MiB or less, with no part file here, takes its start from the listing it was
 chosen from, one request a file less; when its end differs from that listing (an
 old listing, or a change during the copy), its part is removed and it is copied
 once more with the server's size and time taken at the start, and only that copy
 can fail as `it changed during the copy`. A move keeps its own
 check: it keeps the copy and reports `copied, but it changed meanwhile: the
-original is kept`. When a copy fails because the connection or the
+original is kept`. A move to this PC, or between two drives here, writes the
+copy to the disk before the original is removed; when that fails the item
+fails with the reason and the original stays.
+When a copy fails because the connection or the
 server failed, its part file is kept. The next copy of the same file to the same
 place continues from the part's length when the source's size and time are what
 they were; otherwise it starts again and replaces the part. Stop, Cancel and a
@@ -3090,8 +3106,10 @@ saved to <host> · <reason>` in `Bad`, the copy stays and the next save tries
 again; a copy the editor still holds is tried every 500 ms for up to 10 s, then
 the line says `the file is in use`. F4 on a file already being edited opens the
 same copy again and downloads nothing; F4 in this PC's pane opens that file
-where it is, copying and watching nothing. A folder, a link or `..` says `only a
-file can be edited` in `Warn`; a file of 64 MB or more says `<name>: 64 MB or
+where it is, copying and watching nothing. A link to a file is edited as the
+file it points to, under that file's name, so a save leaves the link a link; a
+folder, a link to anything else or `..` says `only a file can be edited` in
+`Warn`; a file of 64 MB or more says `<name>: 64 MB or
 more · too big to edit here` in `Bad`; an editor that did not start says `the
 editor did not start: <reason>` in `Bad`. An edit whose copy was written after
 its last upload or download is not saved yet: closing the tab asks `<name> is
@@ -3128,7 +3146,8 @@ connection. The edit's line gives way when a pane's selection changes, and when
 the connection is lost or comes back.
 
 **Viewing:** `F3 View` (or `View` in the row menu) shows a file, from either
-pane; a folder, a link or `..` says `only a file can be viewed` in `Warn`.
+pane; a link to a file shows the file it points to; a folder, a link to
+anything else or `..` says `only a file can be viewed` in `Warn`.
 With `viewer` empty in Settings (5) the file opens in the app's own viewer,
 which covers the panes and the console: `Esc`, `q` or F3 closes it and the
 panes are as they were; the arrows, PgUp/PgDn, Home/End and the wheel scroll,
@@ -3243,7 +3262,7 @@ Every typed path keeps its root and is made absolute without resolving a link;
 options combine, an unknown one is refused, and a quoted word is never an
 option; the listings are sorted, `-l` has aligned details, a link to a folder
 lists the folder. Typed copies overwrite, join the tab's queue and print
-`<line>: <summary>` when done, then up to 20 skipped or failed names; `put`
+`<line>: <summary>` when done, then up to 20 skipped, failed or grown names; `put`
 over a file you may not write keeps its reason. `rm`, `rmdir`, `chmod`, `chown`
 and `chgrp` record a failed name and go on, `stopped` is printed once, and only
 the side a command changed is read again. A missing match is

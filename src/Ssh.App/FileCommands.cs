@@ -847,7 +847,7 @@ public sealed class FileCommands(IFileDesk desk)
     {
         CopyReport report = await copy.ConfigureAwait(false);
         Say(label, report.Summary);
-        foreach (CopyProblem problem in report.Skipped.Concat(report.Failed).Take(20))
+        foreach (CopyProblem problem in report.Skipped.Concat(report.Failed).Concat(report.Grew).Take(20))
         {
             Say(problem.Name, problem.Reason);
         }

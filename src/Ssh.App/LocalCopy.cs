@@ -11,6 +11,8 @@ internal static class LocalCopy
     private const uint CopyFileAllowDecryptedDestination = 0x00000008;
     private const uint MoveFileReplaceExisting = 0x00000001;
     private const int ErrorNotSameDevice = 17;
+    private const int HResultInvalidFunction = unchecked((int)0x80070001);
+    private const int HResultNotSupported = unchecked((int)0x80070032);
     private const uint CreateFileFlagBackupSemantics = 0x02000000;
     private const uint OpenExisting = 3;
     private const uint FileShareReadWriteDelete = 0x1 | 0x2 | 0x4;
@@ -124,6 +126,53 @@ internal static class LocalCopy
             }
 
             buffer = new char[(int)length + 1];
+        }
+    }
+
+    /// <summary>
+    /// Flushes <paramref name="stream"/>'s bytes to the disk. A drive that cannot flush
+    /// (invalid function or not supported) counts as done; any other failure throws.
+    /// </summary>
+    public static void FlushToDisk(FileStream stream)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        try
+        {
+            stream.Flush(flushToDisk: true);
+        }
+        catch (IOException ex) when (ex.HResult is HResultInvalidFunction or HResultNotSupported)
+        {
+            // The drive has no flush to offer; the bytes it took are as far as they go.
+        }
+    }
+
+    /// <summary>
+    /// Flushes the file at <paramref name="path"/> to the disk. It is opened for writing
+    /// with read, write and delete sharing, so that a program that shares it (a scanner,
+    /// a sync client) does not stop a move that works today; a read-only file has the
+    /// attribute taken off for the flush and put back, whatever happens.
+    /// </summary>
+    public static void FlushToDisk(string path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        FileAttributes attributes = File.GetAttributes(path);
+        bool readOnly = (attributes & FileAttributes.ReadOnly) != 0;
+        if (readOnly)
+        {
+            File.SetAttributes(path, attributes & ~FileAttributes.ReadOnly);
+        }
+
+        try
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
+            FlushToDisk(stream);
+        }
+        finally
+        {
+            if (readOnly)
+            {
+                File.SetAttributes(path, attributes);
+            }
         }
     }
 

@@ -1260,9 +1260,14 @@ public sealed class SavedSessionStore
         {
             file = JsonSerializer.Deserialize<SessionFile>(text, JsonOptions);
         }
-        catch (JsonException)
+        catch (JsonException ex)
         {
             string message = $"{FileName} is not valid saved-session JSON";
+            if (ex.LineNumber is { } line)
+            {
+                message += $" · line {line + 1}";
+            }
+
             ResetState(_loaded, message);
             return new SavedSessionLoadResult([], message, FileExists: true, _loadedVersion);
         }
@@ -1289,7 +1294,9 @@ public sealed class SavedSessionStore
             declared = folders;
         }
 
-        var sessions = new List<SavedSession>(file.Sessions.Count);
+        // Each session with its place in the file, counted from 1: an older
+        // version is sorted below, but a message still names the file's place.
+        var read = new List<(SavedSession Session, int Place)>(file.Sessions.Count);
         for (int index = 0; index < file.Sessions.Count; index++)
         {
             SessionJson? session = file.Sessions[index];
@@ -1302,28 +1309,30 @@ public sealed class SavedSessionStore
 
             if (!TryFromJson(session, file.Version, out SavedSession? converted, out string? reason))
             {
-                string message = $"{FileName}: {reason}";
+                string message = $"{FileName}: {SessionPlace(index + 1, (session.Name ?? string.Empty).Trim())}{reason}";
                 ResetState(_loaded, message);
                 return new SavedSessionLoadResult([], message, FileExists: true, file.Version);
             }
 
-            sessions.Add(converted!);
+            read.Add((converted!, index + 1));
         }
 
         if (file.Version < 5)
         {
             // An older file showed its rows sorted; keep that order as its v5
             // order. Without a folders list, its folders are the sessions' names.
-            sessions = [.. sessions.OrderBy(session => session.Name, StringComparer.OrdinalIgnoreCase)];
+            read = [.. read.OrderBy(item => item.Session.Name, StringComparer.OrdinalIgnoreCase)];
             declared = declared is null
-                ? [.. sessions.Where(session => session.Folder.Length > 0)
+                ? [.. read.Select(item => item.Session).Where(session => session.Folder.Length > 0)
                     .Select(session => session.Folder)
                     .Distinct(StringComparer.OrdinalIgnoreCase)
                     .OrderBy(folder => folder, StringComparer.OrdinalIgnoreCase)]
                 : [.. declared.OrderBy(folder => folder, StringComparer.OrdinalIgnoreCase)];
         }
 
-        if (!TryPrepare(sessions, declared, strictFolders: declared is not null, out IReadOnlyList<SavedSession> prepared, out IReadOnlyList<string> known, out string? error))
+        List<SavedSession> sessions = [.. read.Select(item => item.Session)];
+        int[] filePlaces = [.. read.Select(item => item.Place)];
+        if (!TryPrepare(sessions, declared, strictFolders: declared is not null, filePlaces, out IReadOnlyList<SavedSession> prepared, out IReadOnlyList<string> known, out string? error))
         {
             string message = $"{FileName}: {error}";
             ResetState(_loaded, message);
@@ -1907,6 +1916,13 @@ public sealed class SavedSessionStore
 
     private static string FolderDisplay(string folder) => folder.Length > 40 ? folder[..40] + "…" : folder;
 
+    /// <summary>A session's place in the file and its name for a load's message: <c>session 3 (web-1): </c>.</summary>
+    private static string SessionPlace(int place, string name)
+    {
+        string shown = FileWords.Visible(name.Length > 40 ? name[..40] + "…" : name);
+        return shown.Length == 0 ? $"session {place}: " : $"session {place} ({shown}): ";
+    }
+
     private void Write(
         IReadOnlyList<SavedSession> sessions,
         IReadOnlyList<string> folders,
@@ -2031,6 +2047,20 @@ public sealed class SavedSessionStore
         bool strictFolders,
         out IReadOnlyList<SavedSession> prepared,
         out IReadOnlyList<string> folders,
+        out string? error) =>
+        TryPrepare(sessions, knownFolders, strictFolders, null, out prepared, out folders, out error);
+
+    /// <summary>
+    /// The same checks; <paramref name="filePlaces"/> gives each session's place
+    /// in the file, so a load names a session that breaks a rule (PLAN.md 4.1).
+    /// </summary>
+    private static bool TryPrepare(
+        IReadOnlyList<SavedSession> sessions,
+        IReadOnlyList<string>? knownFolders,
+        bool strictFolders,
+        int[]? filePlaces,
+        out IReadOnlyList<SavedSession> prepared,
+        out IReadOnlyList<string> folders,
         out string? error)
     {
         var result = new List<SavedSession>(sessions.Count);
@@ -2048,14 +2078,14 @@ public sealed class SavedSessionStore
             }
         }
 
-        foreach (SavedSession session in sessions)
+        for (int index = 0; index < sessions.Count; index++)
         {
-            SavedSession normalized = session.Normalized();
+            SavedSession normalized = sessions[index].Normalized();
             if (!TryValidate(normalized, sessions, out string reason))
             {
                 prepared = [];
                 folders = [];
-                error = reason;
+                error = filePlaces is null ? reason : SessionPlace(filePlaces[index], normalized.Name) + reason;
                 return false;
             }
 
