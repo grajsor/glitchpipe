@@ -5,6 +5,24 @@ namespace Ssh.App;
 /// <summary>The file panes' words: a size and the time a copy has left (PLAN.md 7.1).</summary>
 public static class FileText
 {
+    /// <summary>A path longer than <paramref name="most"/> with its start, its end and … between: the end says which folder it is.</summary>
+    public static string Shortened(string path, int most)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        if (path.Length <= most)
+        {
+            return path;
+        }
+
+        int start = most / 3;
+        int end = path.Length - (most - start - 1);
+
+        // Never half of a character that takes two.
+        start -= char.IsLowSurrogate(path[start]) ? 1 : 0;
+        end += char.IsLowSurrogate(path[end]) ? 1 : 0;
+        return $"{path[..start]}…{path[end..]}";
+    }
+
     /// <summary>1024-based, one decimal below 10, none from 10 up.</summary>
     public static string Size(long bytes)
     {

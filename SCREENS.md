@@ -1099,7 +1099,7 @@ it in words.
 
 **The synchronise window.** `Synchronise…` opens the modal `SynchroniseDialog` with page
 `SynchronisePage`, 960 wide (at most the main window's width less 48) and 480 high inside, whatever is in
-it: `which way` with the combo `SynchroniseWay` (336 to 500 wide, as its longest text needs; it has the
+it; its title has both folders, a long one with `…` in its middle: `which way` with the combo `SynchroniseWay` (336 to 500 wide, as its longest text needs; it has the
 keyboard first) and 24 px on the box `also the folders inside` (`SynchroniseInside`); a `Card` with the
 list `SynchroniseList` on the `FileRow` style, 12 px, its `FileHeadingPlain`s the two sides' names; and
 the line that counts (`SynchroniseCounts`, wrapping; three spaces between its parts, the signs in their
@@ -1147,7 +1147,7 @@ ellipsized, the whole in a tooltip); `name` (`SearchName`, 336, the keyboard fir
 stands in `Warn` (`SearchProblem`); the box `also in the folders inside` (`SearchInside`) and, right-aligned
 on its row, `Search` (`SearchStart`, at least 96 wide, `Stop` while it runs). Under them the list
 (`SearchFound`) in a 1 px `Line` frame, radius 5, with the file panes' headings and 24 px rows: `name` 206,
-`folder` 284 in `Dim`, `size` 68, `changed` 68, long ones ellipsized with a tooltip. It is 264 high from the
+`folder` 284 in `Dim` (a long one with `…` in its middle), `size` 68, `changed` 68, long ones with a tooltip. It is 264 high from the
 start, less only where the main window is low, and its first row is selected when it comes. Last the line
 `4 found · looked at 1,240 files` in `Status` (`SearchCount`), what went wrong in `Warn`, a file that does not open in
 `Bad`, on two lines when it is long, said to a screen reader when the search ends; and right-aligned `Go There`

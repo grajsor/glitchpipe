@@ -212,6 +212,8 @@ public partial class SearchPage : UserControl
             }
         }
 
+        // The text too, for the Tab: what is typed takes the place of what was kept.
+        TextField.SelectAll();
         _ = NameField.Focus();
         NameField.SelectAll();
     }
@@ -329,7 +331,10 @@ public partial class SearchPage : UserControl
 
         public FoundFile Found { get; } = found;
 
-        public string FolderText { get; } = FileWords.Visible(found.Folder);
+        public string FolderFull { get; } = FileWords.Visible(found.Folder);
+
+        /// <summary>As much as the column holds: the end is what tells two folders apart.</summary>
+        public string FolderText => FileText.Shortened(FolderFull, 38);
 
         public string Display => _row.Display;
 

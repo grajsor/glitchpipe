@@ -787,7 +787,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         }
         else
         {
-            _activePane.FocusList();
+            _activePane.FocusRow();
         }
     }
 

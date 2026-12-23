@@ -36,8 +36,12 @@ public partial class FileView
         }
 
         var page = new SynchronisePage(left, right);
-        string title = $"synchronise {FileWords.Visible(TitleOf(left))} and {FileWords.Visible(TitleOf(right))}";
-        var dialog = new ModalDialog(owner, page, title, "SynchroniseDialog") { Width = Math.Min(SynchroniseWidth, owner.ActualWidth - 48) };
+        double width = Math.Min(SynchroniseWidth, owner.ActualWidth - 48);
+
+        // Both must be seen, whatever their length: 8 px a character, less the words between them and the ×.
+        int each = Math.Max(20, ((int)((width - 70) / 8) - "synchronise  and ".Length) / 2);
+        string title = $"synchronise {TitleOf(left, each)} and {TitleOf(right, each)}";
+        var dialog = new ModalDialog(owner, page, title, "SynchroniseDialog") { Width = width };
         _synchroniseDialog = dialog;
         page.ReadRequested += () => _ = ReadToSynchroniseAsync(page, left, right);
         page.StartRequested += list =>
@@ -61,7 +65,8 @@ public partial class FileView
             new SyncSide(rightLocal, RightPane.Folder, Name(rightLocal, "the right side")));
     }
 
-    private string TitleOf(SyncSide side) => side.Local ? side.Folder : $"{_files.Name}:{side.Folder}";
+    private string TitleOf(SyncSide side, int most) =>
+        FileText.Shortened(FileWords.Visible(side.Local ? side.Folder : $"{_files.Name}:{side.Folder}"), most);
 
     /// <summary>Reads both folders for the window, from the start; a reading that still runs is stopped.</summary>
     private async Task ReadToSynchroniseAsync(SynchronisePage page, SyncSide left, SyncSide right)

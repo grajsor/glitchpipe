@@ -102,7 +102,7 @@
                     <ListView.ItemContainerStyle>
                         <Style TargetType="ListViewItem" BasedOn="{StaticResource FileRow}">
                             <Setter Property="automation:AutomationProperties.Name" Value="{Binding Display}" />
-                            <Setter Property="automation:AutomationProperties.HelpText" Value="{Binding FolderText}" />
+                            <Setter Property="automation:AutomationProperties.HelpText" Value="{Binding FolderFull}" />
                         </Style>
                     </ListView.ItemContainerStyle>
                     <ListView.View>
@@ -117,7 +117,7 @@
                             <GridViewColumn Header="folder" Width="284">
                                 <GridViewColumn.CellTemplate>
                                     <DataTemplate>
-                                        <TextBlock Text="{Binding FolderText}" Style="{StaticResource RowNote}" TextTrimming="CharacterEllipsis" ToolTip="{Binding FolderText}" />
+                                        <TextBlock Text="{Binding FolderText}" Style="{StaticResource RowNote}" TextTrimming="CharacterEllipsis" ToolTip="{Binding FolderFull}" />
                                     </DataTemplate>
                                 </GridViewColumn.CellTemplate>
                             </GridViewColumn>
