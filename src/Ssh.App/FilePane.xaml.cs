@@ -143,6 +143,7 @@ public partial class FilePane : UserControl
         AutomationProperties.SetAutomationId(List, automationPrefix + "Files");
         AutomationProperties.SetAutomationId(SideLabel, automationPrefix + "Side");
         AutomationProperties.SetAutomationId(StarButton, automationPrefix + "Star");
+        AutomationProperties.SetAutomationId(MenuButton, automationPrefix + "Menu");
         AutomationProperties.SetAutomationId(FilterField, automationPrefix + "FilterField");
         AutomationProperties.SetAutomationId(FilterCount, automationPrefix + "FilterCount");
         AutomationProperties.SetAutomationId(FilterClose, automationPrefix + "FilterClose");
@@ -1221,7 +1222,7 @@ public partial class FilePane : UserControl
 
                 item.IsEnabled = item.Header switch
                 {
-                    "Copy" or "Move" or "Delete" or "Copy Name" => selected,
+                    "Copy" or "Move" or "Delete" or "Copy Name" or "Name to Command Line" => selected,
                     "Permissions" => selected && Side is RemoteFiles,
                     "Rename" => one,
                     "Edit" => one && Selected[0].Kind is (FileKind.File or FileKind.Link),

@@ -36,6 +36,28 @@
                             VerticalAlignment="Center" Style="{StaticResource Button.Bar}" FontSize="12"
                             Focusable="False" IsTabStop="False" Click="StarButton_Click"
                             ToolTip="favourite folders" ToolTipOpening="StarButton_ToolTipOpening" />
+                    <Button x:Name="MenuButton" DockPanel.Dock="Right" Margin="4,0,0,0" Content="≡"
+                            VerticalAlignment="Center" Style="{StaticResource Button.Bar}" FontSize="12"
+                            Focusable="False" IsTabStop="False" Click="MenuButton_Click"
+                            ToolTip="filter, compare, marks and more"
+                            automation:AutomationProperties.Name="filter, compare, marks and more">
+                        <Button.ContextMenu>
+                            <ContextMenu x:Name="PaneMenu" Opened="PaneMenu_Opened" Closed="PaneMenu_Closed">
+                                <MenuItem Header="Filter" Tag="FileFilter" Click="PaneMenu_Click" />
+                                <MenuItem Header="Compare With the Other Side" Tag="FileCompare" Click="PaneMenu_Click" />
+                                <Separator />
+                                <MenuItem Header="Mark by Pattern…" Tag="FileMarkPattern" Click="PaneMenu_Click" />
+                                <MenuItem Header="Unmark by Pattern…" Tag="FileUnmarkPattern" Click="PaneMenu_Click" />
+                                <MenuItem Header="Turn the Marks Around" Tag="FileInvertMarks" Click="PaneMenu_Click" />
+                                <Separator />
+                                <MenuItem Header="Back" Tag="FileBack" Click="PaneMenu_Click" />
+                                <MenuItem Header="Forward" Tag="FileForward" Click="PaneMenu_Click" />
+                                <MenuItem Header="Same Folder on Both Sides" Tag="FileSameFolder" Click="PaneMenu_Click" />
+                                <MenuItem Header="Swap the Sides" Tag="FileSwapSides" Click="PaneMenu_Click" />
+                                <MenuItem Header="Read Again" Tag="FileReload" Click="PaneMenu_Click" />
+                            </ContextMenu>
+                        </Button.ContextMenu>
+                    </Button>
                     <TextBox x:Name="PathField" VerticalAlignment="Center" Style="{StaticResource FilePath}"
                              KeyDown="PathField_KeyDown" PreviewMouseDown="PathField_PreviewMouseDown" />
                 </DockPanel>
@@ -81,6 +103,7 @@
                         <Separator />
                         <MenuItem x:Name="RowMenuCopyName" Header="Copy Name" Tag="FileCopyName" Click="RowMenu_Click" />
                         <MenuItem x:Name="RowMenuCopyPath" Header="Copy Path" Tag="FileCopyPath" Click="RowMenu_Click" />
+                        <MenuItem x:Name="RowMenuNameToLine" Header="Name to Command Line" Tag="FileNameToLine" Click="RowMenu_Click" />
                         <MenuItem x:Name="RowMenuPermissions" Header="Permissions" Tag="FilePermissions" Click="RowMenu_Click" />
                         <Separator />
                         <MenuItem x:Name="RowMenuNewFolder" Header="New Folder" Tag="FileNewFolder" Click="RowMenu_Click" />

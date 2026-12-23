@@ -2965,6 +2965,15 @@ menu, as it did.
 **Filter, favourites, compare and permissions** (2026-12-23; drawn first and picked by the
 user; the keys are the Keyboard page's, 5).
 
+**The `≡` menu** (2026-12-23, drawn and picked: a key nothing on the screen shows does not exist for the
+user): at the right end of each pane's heading, `≡` opens a menu of what has a key and stands nowhere else, each
+with its key as the Keyboard page has it: `Filter`, `Compare With the Other Side`; `Mark by Pattern…`, `Unmark by
+Pattern…`, `Turn the Marks Around`; `Back`, `Forward`, `Same Folder on Both Sides`, `Swap the Sides`, `Read
+Again`. It acts on its own pane, which is then the one in use; what cannot be done now is grey (back and forward
+at the end, marks and compare in the list of drives). `Name to Command Line` is in the row menu, after `Copy
+Path`. A new command of the file tab gets a button or a place in one of the two menus, never only a key. While one of a pane's
+menus is open the tab's keys do nothing, so Escape closes it and stops no copy.
+
 **Filter:** Ctrl+S (Ctrl+F only means find) opens a strip at the bottom of the pane in use, `filter`, a
 field, `3 of 14` and `×`, and the list shows only what fits as it is typed. Plain
 text fits anywhere in a name; a word with `*` or `?` in it is a pattern for the whole

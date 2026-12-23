@@ -162,6 +162,8 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         RightPane.DragListing += OnDragListing;
         LeftPane.KeyRequested += RunKey;
         RightPane.KeyRequested += RunKey;
+        LeftPane.MenuClosed += () => _closingKeyHeld = true;
+        RightPane.MenuClosed += () => _closingKeyHeld = true;
         LeftPane.FolderChanged += () => OnPaneFolderChanged(LeftPane);
         RightPane.FolderChanged += () => OnPaneFolderChanged(RightPane);
         Console.Init(this, StopCopies);
@@ -2810,7 +2812,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     private void OnPreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if (_favourites is { IsOpen: true })
+        if (_favourites is { IsOpen: true } || LeftPane.MenuIsOpen || RightPane.MenuIsOpen)
         {
             // An open menu's keys come through the tab first: Escape closes the menu and stops no copy.
             return;

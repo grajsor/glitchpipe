@@ -116,7 +116,7 @@ table header and the version; a tab title is 12 px in the tab font, `Dim` /
   `scrollback`, `bell`, `highlight`, `logs`, `defaults`, `reconnect`, `wake`,
   `agent forwarding`, `agent keys`, `connect at startup`, `everywhere`, `sessions drawer`,
   `file tab`, `find bar`, `paste box`, `commands`.
-- **Glyphs that are controls:** `×` close, `≡` the tab menu, `▾` a drop-down, `+` new tab, `⚡` connect
+- **Glyphs that are controls:** `×` close, `≡` the tab menu (and in the file tab a pane's menu), `▾` a drop-down, `+` new tab, `⚡` connect
   at startup, `★` a favorite mark (not a control; in the file tab, with `☆`, the button of the favourite folders), `⤒` no folder, `↑`/`↓` find, `·` separators, `…` for something
   that opens or truncates.
 - **Status parts joined by `·`:** `pi · closed`, `connected · 192.0.2.12`.
@@ -1045,7 +1045,11 @@ folders · Ctrl+D`. It opens a `ContextMenu` under it, at least 340 wide: `this 
 host as headings in `MenuNote` (not selectable, not faded), each over its folders, 16 px
 in, with `1` to `9` where a shortcut stands; a separator between the two and before the last
 item, `Add <folder>` (`A`) or `Remove <folder>` (`R`). A path over 48 characters is cut in its
-middle with `…`, the whole one in its tooltip. Beside it a `FilePath` path fills the rest — text on
+middle with `…`, the whole one in its tooltip. At the heading's right end a `≡` `Button.Bar` at 12 px, not a
+tab stop, tooltip `filter, compare, marks and more` (`LocalMenu`, `RemoteMenu`), opens a `ContextMenu` under it, their
+right edges in line: `Filter`, `Compare With the Other Side`, a separator, `Mark by Pattern…`, `Unmark by
+Pattern…`, `Turn the Marks Around`, a separator, `Back`, `Forward`, `Same Folder on Both Sides`, `Swap the Sides`,
+`Read Again`, each with its key. Between the star and it a `FilePath` path fills the rest — text on
 the card's top
 line, a `Line` border on hover, `Input` behind it while it has the keyboard —
 above a 1 px `Line`; then a `ListView` on the `FileRow` style (24 high, no
@@ -1069,7 +1073,7 @@ in `Acc`. The key row holds `Button.FileKey`s (`F2 Rename`, `F3 View`, `F4 Edit`
 ellipsis, `new folder in
 <folder>`, `new file in <folder>`) and a `BarField` at most 400 (`FilesName`). The right button held for
 half a second (or the menu key) opens `View`, `Edit`, `Copy`, `Move`, `Rename`, `Delete`, a separator,
-`Copy Name`, `Copy Path`, `Permissions`, a separator, `New Folder` and `New File`. Three rows can stand between
+`Copy Name`, `Copy Path`, `Name to Command Line`, `Permissions`, a separator, `New Folder` and `New File`. Three rows can stand between
 the cards and the key row, inside the cards' `3*` so the command line never
 moves: `NotSavedNotice` over `ProgressNotice` over `ComparedNotice`, each a `Card` (`Margin="6,6,6,0"`,
 at least 32 high, 10 px before the text and 6 after the last button, buttons
