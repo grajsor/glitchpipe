@@ -1034,13 +1034,15 @@ Either pane may show `this PC` or the server (at start left is `this PC`, right
 the server): its 31 px heading has a side drop-down `Button.Bar` at 12 px, at
 most 160 wide, 4 px before the path, not a tab stop — the side's name (`this PC`
 or the host) ellipsized, then ` ▾` never clipped — opening a `ContextMenu` under
-it with `this PC` and the host, the current one ticked; Escape closes it and the
-list keeps the keyboard. Beside it a `FilePath` path fills the rest — text on
+it, at least 340 wide: a row per drive (its letter `C:` in 32 px, its name in
+`MenuNote` — `Dim`, `SelFg` while highlighted — at most 220 with an ellipsis, its
+free space where a menu's shortcut stands), a separator and the host, the current
+one ticked; Escape closes it and the list keeps the keyboard. Beside it a `FilePath` path fills the rest — text on
 the card's top
 line, a `Line` border on hover, `Input` behind it while it has the keyboard —
 above a 1 px `Line`; then a `ListView` on the `FileRow` style (24 high, no
 `SessionsListItem`, the selected row in `RowSel` and its name in `Bright`, a
-folder or `..` in `Acc`, a hidden name in `Dim`, the keyboard's 1 px `Acc`
+folder or `..` in `Acc`, a hidden name in `Dim` (`SelFg` on a selected row), the keyboard's 1 px `Acc`
 frame laid over the row so it moves nothing) with `FileHeading`s (24 high, on
 the card's colour, with a gripper). Columns, in this order: `name` the rest less
 the scroll bar, `size` 68 right-aligned in `Dim`, `permissions` 92, `owner` 76,
@@ -1050,11 +1052,11 @@ the scroll bar, `size` 68 right-aligned in `Dim`, `permissions` 92, `owner` 76,
 time); nothing scrolls
 sideways. A folder ends with `\` here and `/` on the server, a link with ` →`;
 the first row is `..` except at the top. The pane in use has its card's border
-in `Acc`. The key row holds `Button.FileKey`s (`F2 Rename`, `F3 View`, `F4 Edit`, `F5 Copy`, `F6 Move`, `F7 New Folder`, `F8 Delete`, 8 px apart); F2/F7 replace it with the
+in `Acc`. The key row holds `Button.FileKey`s (`F2 Rename`, `F3 View`, `F4 Edit`, `F5 Copy`, `F6 Move`, `F7 New Folder`, `F8 Delete`) in a `FileKeyRow`: 8 px apart, together as wide as the two cards, equally wide while every text fits, else each its own width and an equal share of the rest; where that does not fit, on two rows 4 px apart, spread evenly; F2/F7 replace it with the
 24 px name row: a `Status` label (`rename <name> to`, at most 300 with an
 ellipsis, or `new folder in
-<folder>`) and a `BarField` at most 400 (`FilesName`). A right press (or the
-menu key) opens `View`, `Edit`, `Copy`, `Move`, `Rename`, `Delete`, a separator and
+<folder>`) and a `BarField` at most 400 (`FilesName`). The right button held for
+half a second (or the menu key) opens `View`, `Edit`, `Copy`, `Move`, `Rename`, `Delete`, a separator and
 `New Folder`. Two rows can stand between
 the cards and the key row, inside the cards' `3*` so the command line never
 moves: `NotSavedNotice` over `ProgressNotice`, each a `Card` (`Margin="6,6,6,0"`,

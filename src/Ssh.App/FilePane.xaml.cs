@@ -29,6 +29,9 @@ public partial class FilePane : UserControl
     private bool _syncing;
     private bool _focusing;
     private bool _marking;
+
+    /// <summary>The last change of the selection came with Ctrl or Shift: even one row is then a mark (PLAN.md 7.1).</summary>
+    private bool _picked;
     private bool _opening;
     private bool _reloadAfter;
     private IFileSide? _builtSide;
@@ -56,9 +59,13 @@ public partial class FilePane : UserControl
     /// <summary>The side menu asked for the other side: true means the server.</summary>
     public event Action<FilePane, bool>? SideRequested;
 
+    /// <summary>The side menu asked for one of this PC's drives, by its top: <c>D:\</c>.</summary>
+    public event Action<FilePane, string>? DriveRequested;
+
     public FilePane()
     {
         InitializeComponent();
+        InitMarking();
         _changed.Tick += async (_, _) => await OnChangedAsync().ConfigureAwait(true);
         AddHandler(GridViewColumnHeader.ClickEvent, new RoutedEventHandler(Heading_Click));
     }
@@ -306,6 +313,7 @@ public partial class FilePane : UserControl
     public void StopWatching()
     {
         _stopped = true;
+        EndMark();
         _changed.Stop();
         _watcher?.Dispose();
         _watcher = null;
@@ -406,7 +414,7 @@ public partial class FilePane : UserControl
 
         // Not under the user's hands: a folder on its way, a pressed row or a drag,
         // the path being typed, a name being typed. The timer tries again.
-        if (_opening || Reloading || _drag is not null ||
+        if (_opening || Reloading || _drag is not null || _markRow is not null ||
             (_dragStart is not null && Mouse.LeftButton == MouseButtonState.Pressed) ||
             PathField.IsKeyboardFocusWithin || Owner is { IsNaming: true })
         {
@@ -449,6 +457,7 @@ public partial class FilePane : UserControl
 
     private void Build(IReadOnlyList<FileEntry> entries, bool sameFolder)
     {
+        EndMark();
         _builtSide = Side;
         _builtSort = _sort;
         _builtDescending = _descending;
@@ -464,6 +473,7 @@ public partial class FilePane : UserControl
         if (!sameFolder)
         {
             _marking = false;
+            _picked = false;
         }
 
         _syncing = true;
@@ -536,6 +546,7 @@ public partial class FilePane : UserControl
                     // All of it is gone (deleted, moved): the keyboard's row is
                     // selected, as if an arrow had reached it (PLAN.md 7.1).
                     _marking = false;
+                    _picked = false;
                     if (_cursor is { IsUp: false } here)
                     {
                         List.SelectRows([here]);
@@ -635,6 +646,12 @@ public partial class FilePane : UserControl
         finally
         {
             _focusing = false;
+        }
+
+        if (List.SelectedItems.OfType<object>().SequenceEqual(selected))
+        {
+            // Focusing after a mouse press changes nothing, and putting 20,000 rows back takes a second.
+            return;
         }
 
         _syncing = true;
@@ -772,7 +789,8 @@ public partial class FilePane : UserControl
 
     private void List_PreviewMouseDown(object sender, MouseButtonEventArgs e)
     {
-        if (RowAt(e.OriginalSource) is not null)
+        // The right button marks (PLAN.md 7.1); any other clears the marks.
+        if (e.ChangedButton != MouseButton.Right && RowAt(e.OriginalSource) is not null)
         {
             _marking = false;
         }
@@ -795,6 +813,14 @@ public partial class FilePane : UserControl
 
     private void List_PreviewMouseMove(object sender, MouseEventArgs e)
     {
+        if (_markRow is not null)
+        {
+            // Handled, or the list would let go of a capture that is not the left button's.
+            e.Handled = true;
+            MoveMark(e.GetPosition(List));
+            return;
+        }
+
         if (_dragStart is not { } start || _dragRow is null || e.LeftButton != MouseButtonState.Pressed || _dragSelected.Length == 0)
         {
             return;
@@ -987,29 +1013,6 @@ public partial class FilePane : UserControl
 
     private sealed record FileDrag(FilePane Source, IFileSide Side, string Folder, IReadOnlyList<FileEntry> Entries);
 
-    private void List_PreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e)
-    {
-        Activated?.Invoke(this);
-        if (RowAt(e.OriginalSource) is not { } row)
-        {
-            if (!InHeaderOrScrollBar(e.OriginalSource))
-            {
-                List.SelectedItems.Clear();
-            }
-
-            return;
-        }
-
-        if (!List.SelectedItems.Contains(row))
-        {
-            List.SelectedItems.Clear();
-            List.SelectedItems.Add(row);
-        }
-
-        _cursor = row;
-        _cursorIndex = _rows.IndexOf(row);
-    }
-
     /// <summary>A right press on a heading or the scroll bar is not a press on the empty list.</summary>
     private static bool InHeaderOrScrollBar(object source)
     {
@@ -1120,27 +1123,91 @@ public partial class FilePane : UserControl
 
     private void SideMenu_Opened(object sender, RoutedEventArgs e)
     {
-        SideMenuLocal.Header = "this PC";
-        SideMenuRemote.Header = RemoteName;
-        SideMenuLocal.IsChecked = Side is LocalFiles;
+        SideMenuRemote.Header = RemoteName.Replace("_", "__", StringComparison.Ordinal);
         SideMenuRemote.IsChecked = Side is RemoteFiles;
+        while (SideMenu.Items[0] is MenuItem)
+        {
+            SideMenu.Items.RemoveAt(0);
+        }
+
+        // The menu opens at once with what is known; each drive's words come when it answers (PLAN.md 7.1).
+        string? shown = Side is LocalFiles ? Path.GetPathRoot(Folder) : null;
+        int index = 0;
+        foreach (string root in LocalDrives.Roots())
+        {
+            string letter = root.TrimEnd('\\');
+            var name = new TextBlock { MaxWidth = 220, Style = (Style)FindResource("MenuNote") };
+            var item = new MenuItem
+            {
+                Header = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Children = { new AccessText { Text = "_" + letter, Width = 32 }, name },
+                },
+                IsCheckable = true,
+                IsChecked = string.Equals(root, shown, StringComparison.OrdinalIgnoreCase),
+                Tag = "lined up",
+            };
+
+            // The room stands where a key does, but it is none.
+            AutomationProperties.SetAcceleratorKey(item, string.Empty);
+            item.Click += (_, _) =>
+            {
+                SideMenu.IsOpen = false;
+                TakeKeyboard();
+                DriveRequested?.Invoke(this, root);
+            };
+            SideMenu.Items.Insert(index++, item);
+            ShowDrive(item, name, letter, LocalDrives.Known(root) ?? new DriveNote(string.Empty, string.Empty));
+            _ = AskDriveAsync(item, name, letter, root);
+        }
+    }
+
+    private async Task AskDriveAsync(MenuItem item, TextBlock name, string letter, string root)
+    {
+        DriveNote note = await LocalDrives.AskAsync(root).ConfigureAwait(true);
+        if (SideMenu.Items.Contains(item))
+        {
+            ShowDrive(item, name, letter, note);
+        }
+    }
+
+    /// <summary>A drive's words, and what a screen reader says: <c>D: data, 1.1 TB free</c>.</summary>
+    private static void ShowDrive(MenuItem item, TextBlock name, string letter, DriveNote note)
+    {
+        name.Text = note.Name;
+        item.InputGestureText = note.Room;
+        AutomationProperties.SetName(
+            item,
+            letter + (note.Name.Length > 0 ? $" {note.Name}" : string.Empty) + (note.Room.Length > 0 ? $", {note.Room}" : string.Empty));
     }
 
     private void SideMenu_Closed(object sender, RoutedEventArgs e)
     {
         if (!_stopped)
         {
-            List.Focus();
+            TakeKeyboard();
         }
     }
 
-    private void SideMenu_Click(object sender, RoutedEventArgs e)
+    /// <summary>
+    /// The keys act on this pane now. A closing menu first gives the keyboard back to
+    /// where it was, maybe the other pane's row, and that made the other pane the one in use.
+    /// </summary>
+    private void TakeKeyboard()
     {
-        bool remote = sender is MenuItem { Tag: "remote" };
+        FocusList();
+        Activated?.Invoke(this);
+    }
+
+    private void SideMenuRemote_Click(object sender, RoutedEventArgs e)
+    {
         SideMenu.IsOpen = false;
-        if ((Side is RemoteFiles) != remote)
+
+        // Also while a drive that is slow to open is on its way: the server takes over.
+        if (Side is not RemoteFiles || _opening)
         {
-            SideRequested?.Invoke(this, remote);
+            SideRequested?.Invoke(this, true);
         }
         else
         {
@@ -1210,14 +1277,19 @@ public partial class FilePane : UserControl
         if (!_syncing && !_focusing)
         {
             _marking = false;
+            _picked = (Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Shift)) != 0;
         }
 
-        SelectionChanged?.Invoke(this);
+        if (!_painting)
+        {
+            SelectionChanged?.Invoke(this);
+        }
     }
 
     private async void List_MouseDoubleClick(object sender, MouseButtonEventArgs e)
     {
-        if (RowAt(e.OriginalSource) is { } row)
+        // WPF raises this for two quick right clicks too.
+        if (e.ChangedButton == MouseButton.Left && RowAt(e.OriginalSource) is { } row)
         {
             await OpenAsync(row).ConfigureAwait(true);
         }
@@ -1291,7 +1363,9 @@ public partial class FilePane : UserControl
             IsUp = up;
             BuiltOn = now.Date;
             Hidden = !up && entry.Hidden;
-            string suffix = up ? string.Empty
+
+            // A drive's name ends with its own backslash: C:\ (PLAN.md 7.1).
+            string suffix = up || (local && entry.Name.EndsWith('\\')) ? string.Empty
                 : entry.Kind == FileKind.Folder ? (local ? "\\" : "/")
                 : entry.Kind == FileKind.Link ? " →"
                 : string.Empty;

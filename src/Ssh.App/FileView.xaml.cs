@@ -20,6 +20,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     private readonly DispatcherTimer _watch = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private readonly LocalFiles _local = new();
     private readonly Dictionary<(FilePane Pane, bool Local), string> _remembered = [];
+    private readonly Dictionary<(FilePane Pane, string Root), string> _driveFolders = [];
     private readonly Dictionary<FilePane, SideSwitch> _sideSwitches = [];
     private FilePane? _lastLocalPane;
     private FilePane? _lastServerPane;
@@ -146,6 +147,8 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         RightPane.PathsDropped += DropPaths;
         LeftPane.SideRequested += (pane, remote) => _ = SwitchSideAsync(pane, remote);
         RightPane.SideRequested += (pane, remote) => _ = SwitchSideAsync(pane, remote);
+        LeftPane.DriveRequested += (pane, root) => _ = OpenDriveAsync(pane, root);
+        RightPane.DriveRequested += (pane, root) => _ = OpenDriveAsync(pane, root);
         LeftPane.SelectionChanged += _ => OnPaneChanged(LeftPane);
         RightPane.SelectionChanged += _ => OnPaneChanged(RightPane);
         LeftPane.Activated += OnPaneActivated;
@@ -174,12 +177,12 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         DeleteButton.Click += (_, _) => RunKey(KeyCommand.FileDelete);
         ShowKeys();
 
-        // The key row wraps at the tab's width. Not bound to the bar's width:
-        // a bar wider than the tab is laid out at its own width, so the row
-        // would never wrap once its keys made it wide.
+        // The key row is as wide as the tab. Not bound to the bar's width: a
+        // bar wider than the tab is laid out at its own width, so the row
+        // would never go on two rows once its keys made it wide.
         SizeChanged += (_, e) =>
         {
-            KeyRow.MaxWidth = Math.Max(0, e.NewSize.Width - KeyBar.Margin.Left - KeyBar.Margin.Right);
+            KeyRow.Width = Math.Max(0, e.NewSize.Width - KeyBar.Margin.Left - KeyBar.Margin.Right);
             if (_viewerOpen)
             {
                 ShowOrHideViewerPopup();
@@ -516,9 +519,19 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     {
         bool local = pane.Side is LocalFiles;
         _remembered[(pane, local)] = pane.Folder;
+        if (_sideSwitches.TryGetValue(pane, out SideSwitch? state))
+        {
+            // This folder overtook a switch still on its way: the next key goes from the side shown.
+            state.Local = local;
+        }
+
         if (local)
         {
             _lastLocalPane = pane;
+            if (DriveOf(pane.Folder) is { Length: > 0 } root)
+            {
+                _driveFolders[(pane, root)] = pane.Folder;
+            }
         }
         else
         {
@@ -526,6 +539,21 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         }
 
         UpdatePrompt();
+    }
+
+    /// <summary>The top of a folder's drive in upper case, <c>D:\</c>; null for the list of drives.</summary>
+    private static string? DriveOf(string folder) => Path.GetPathRoot(folder)?.ToUpperInvariant();
+
+    /// <summary>
+    /// A drive picked in the pane's menu (PLAN.md 7.1): the folder the pane last had
+    /// there, else the drive's top; the drive it shows already goes to its top.
+    /// </summary>
+    private Task OpenDriveAsync(FilePane pane, string root)
+    {
+        string drive = root.ToUpperInvariant();
+        bool shown = pane.Side is LocalFiles && DriveOf(pane.Folder) == drive;
+        string folder = !shown && _driveFolders.TryGetValue((pane, drive), out string? last) ? last : root;
+        return SwitchSideAsync(pane, toRemote: false, folder, fallback: root);
     }
 
     /// <summary>The pane that stands for a side: the one in use, else the last used, else any that shows it.</summary>
@@ -610,7 +638,11 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     private FilePane OtherPane(FilePane pane) => ReferenceEquals(pane, LeftPane) ? RightPane : LeftPane;
 
-    private async Task SwitchSideAsync(FilePane pane, bool? toRemote = null)
+    /// <summary>
+    /// Shows a side in the pane: in <paramref name="folder"/>, else the one it last had
+    /// there. If that does not open, <paramref name="fallback"/> does, else home.
+    /// </summary>
+    private async Task SwitchSideAsync(FilePane pane, bool? toRemote = null, string? folder = null, string? fallback = null)
     {
         if (_disposed)
         {
@@ -626,12 +658,11 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         bool local = toRemote is { } remote ? !remote : !state.Local;
         state.Local = local;
         int version = ++state.Version;
-        string folder;
-        if (_remembered.TryGetValue((pane, local), out string? remembered) && remembered.Length > 0)
+        if (folder is null && _remembered.TryGetValue((pane, local), out string? remembered) && remembered.Length > 0)
         {
             folder = remembered;
         }
-        else
+        else if (folder is null)
         {
             FilePane other = OtherPane(pane);
             folder = IsSide(other.Side, local) ? other.Folder : local ? _local.Home : _files.Home;
@@ -658,8 +689,9 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
         if (ok is false)
         {
-            string home = local ? _local.Home : _files.Home;
+            string home = fallback ?? (local ? _local.Home : _files.Home);
             string? reason = pane.LastFailure;
+            bool opened = false;
             if (!string.Equals(folder, home, StringComparison.Ordinal))
             {
                 bool? retried = local
@@ -678,11 +710,13 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
                 if (retried is true)
                 {
-                    ShowStatus($"{folder}: {reason ?? "it did not work"} · showing the home folder", "Warn");
+                    opened = true;
+                    ShowStatus($"{folder}: {reason ?? "it did not work"} · showing {fallback ?? "the home folder"}", "Warn");
                 }
             }
 
-            if (!IsSide(pane.Side, local))
+            // A drive that did not open, maybe after many seconds, leaves the keyboard where it is too.
+            if (!IsSide(pane.Side, local) || (fallback is not null && !opened))
             {
                 _sideSwitches.Remove(pane);
                 return;
@@ -690,8 +724,13 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         }
 
         _sideSwitches.Remove(pane);
-        ActivatePane(pane);
-        pane.FocusList();
+
+        // A drive can take many seconds to open: whoever has gone on elsewhere keeps the keyboard.
+        if (fallback is null || pane.IsKeyboardFocusWithin)
+        {
+            ActivatePane(pane);
+            pane.FocusList();
+        }
     }
 
     private async Task<bool?> ShowRemoteSideAsync(FilePane pane, string folder)

@@ -12,6 +12,16 @@ public sealed class FileList : ListView
 {
     /// <summary>Makes exactly these rows the selection, in one change.</summary>
     public void SelectRows(IEnumerable<object> rows) => SetSelectedItems(rows.ToList());
+
+    /// <summary>The next Shift+click or Shift+arrow selects from this row, as after a click on it.</summary>
+    public void StartRangeAt(object row)
+    {
+        // WPF takes only a row that is on screen as the start.
+        if (ItemContainerGenerator.ContainerFromItem(row) is not null)
+        {
+            AnchorItem = row;
+        }
+    }
 }
 
 /// <summary>

@@ -768,8 +768,9 @@ public partial class MainWindow : Window, ITabDragSink
         // decision that shows them (VM run 265: the two states each chose the
         // other and the strip re-laid itself out ~100 times a second).
         // + always follows the pills (4 px after them), so it is not room for pills.
-        double arrowSpace = strip.Left.Width + strip.Right.Width;
-        double plus = strip.Plus.ActualWidth > 0 ? strip.Plus.ActualWidth : strip.Plus.DesiredSize.Width;
+        // Each button's own margin counts too, or the strip's edge cuts + off.
+        double arrowSpace = strip.Left.Width + MarginOf(strip.Left) + strip.Right.Width + MarginOf(strip.Right);
+        double plus = (strip.Plus.ActualWidth > 0 ? strip.Plus.ActualWidth : strip.Plus.Width) + MarginOf(strip.Plus);
         double withoutArrows = Math.Max(0, available - plus - 4);
 
         var chrome = new List<double>(strip.Infos.Count);
@@ -814,6 +815,8 @@ public partial class MainWindow : Window, ITabDragSink
 
         return StripFit.Fits;
     }
+
+    private static double MarginOf(Button button) => button.Margin.Left + button.Margin.Right;
 
     /// <summary>
     /// The title text in a pill. It is looked up by its automation id: the

@@ -2833,8 +2833,19 @@ begins as this PC (left) or the server (right) and the server's pane has the
 keyboard. Each has a 31 px heading on the card's top line: a drop-down button
 (`this PC ▾` or `<host> ▾`, on `Button.Bar` at 12 px, at most 160 wide, 4 px
 before the path, not a tab stop, the name ellipsized while ` ▾` never clips)
-and its path. A click opens the menu under it with `this PC` and the host, the
-current side ticked; Escape closes it and gives the list the keyboard.
+and its path. A click opens the menu under it (2026-12-23): this PC's drives,
+each with its letter (`C:`), its name and its free space (`212 GB free`), then a
+line and the host. The drive or host the pane shows is ticked, a drive's letter
+picks it, and Escape closes the menu and gives the list the keyboard. A network
+drive's name is its share (`\\nas\media`); instead of the space a network drive
+that does not answer says `not connected`, an empty disc drive `empty`, any other
+`not ready`. The menu opens at once and each drive's words come when it answers,
+asked off the window's thread, since a network drive that is gone takes many
+seconds. Picking a drive shows this PC in that pane, in the folder the pane last
+had open on that drive in this tab, else at its top; the ticked drive goes to its
+top. If that folder does not open, the drive's top does, and the status says
+`<folder>: <reason> · showing D:\`; if the drive does not open, the pane stays as
+it was and the status says why.
 Switching a pane lists the new side's folder first and only when that worked
 changes its side, label, watcher, folder, columns and rows together, with
 nothing selected; a failed listing leaves the pane as it was and says why. Each
@@ -2847,11 +2858,11 @@ and `changed`. A server list also shows `permissions`, and in a wide
 window `owner` and `group` between `size` and `changed`; `owner` and `group`
 go first as the window narrows, then `permissions`. Folders come
 first, then the column, ties by name. `..` is the first row except at the top;
-a folder ends with `\` here and `/` on the server, a link with ` →`; a name's
+a folder ends with `\` here (a drive is `C:\`) and `/` on the server, a link with ` →`; a name's
 control characters and direction marks are shown as `\xNN` and `\uXXXX`, never
 obeyed, wherever a name or a server's message is shown (the lists, the progress
 line and its tooltip, the status line, the command line); the path field keeps
-the path as it is. Hidden names are dimmed, and a folder's name is in `Acc`.
+the path as it is. Hidden names are dimmed (not on a selected row), and a folder's name is in `Acc`.
 The pane in use has an `Acc` border, and a pane is the one in use only after a
 key or a click. The server's pane has the keyboard. Enter
 or a double-click opens a folder (or a link to one), Backspace
@@ -2860,7 +2871,8 @@ pane's side`) and Alt+F2 (`right pane's side`) switch their pane and give its
 list the keyboard, Ctrl+R reads
 both again, Insert marks a row and moves down (also from a row the arrows or a click
 selected; on a marked row it unmarks; marks survive the arrows, a click or
-another folder clears them, a new folder starts fresh) (these and the F keys are the Keyboard page's
+another folder clears them, a new folder starts fresh), the right mouse button marks as
+Insert does (below) (these and the F keys are the Keyboard page's
 defaults, 5), typing jumps to a name (searching as Windows does), Ctrl and Shift select
 as in Explorer, and a heading sorts (again reverses). A path field's Enter goes
 there and Escape puts the old path back. A folder that cannot be opened says
@@ -2868,6 +2880,19 @@ there and Escape puts the old path back. A folder that cannot be opened says
 overtaken by a newer one is dropped. One selected link shows where it points; a local listing asks for a link
 target only on a reparse point.
 The status is `connected · <host>`, then ` · N selected, <size>`.
+**The right mouse button marks,** as in Total Commander (2026-12-23). A right
+click on a row marks it, or unmarks it when it was selected, and gives it the
+keyboard without moving down. Dragging with the right button does to every row
+from the pressed one to the pointer what the click would do to the first: all are
+marked, or all unmarked; past the list's top or bottom edge it scrolls. The marks
+are Insert's: they survive the arrows, and a left click clears them. A row that is
+selected only because the arrows or a left click reached it is not a mark: a right
+click on another row starts with that one alone. Rows selected with Ctrl or Shift
+count as marks. `..` is never marked. Holding the button still on a row for half a
+second opens the row menu, for the selected rows when the row is one of them, else
+for that row alone; the menu key opens it too, and a right click below the last row
+opens it at once, with nothing selected. A pen's or finger's long press opens the
+menu, as it did.
 A re-read of the same folder keeps the selection (by name), the keyboard row and
 the scroll; when the keyboard's row is gone (deleted, moved, or removed by another program) the next
 row still there takes its place, or the nearest one above, and when everything selected is gone the
@@ -3237,7 +3262,8 @@ kept.
 
 **Renaming, moving and deleting:** the key row is `F2 Rename`, `F4 Edit`,
 `F5 Copy`, `F6 Move`, `F7 New Folder`, `F8 Delete`, each naming its command's
-current key. F2 and F7 replace it with a name
+current key. The buttons fill the tab's width and follow it (2026-12-23), equally
+wide while every text fits. F2 and F7 replace it with a name
 field (`rename <name> to`, `new folder in <folder>`): Enter does it, Escape or
 losing the keyboard cancels, and the pane reloads with the new name selected.
 A refused name says `<name>: <reason>` in `Bad`.
@@ -3254,8 +3280,8 @@ A name that is a link by now is skipped `a link` by a move and removed as the
 link by a delete, at any depth; its target stays.
 A file already there is skipped `already there` when the move or copy would
 replace it unless the question answered `Overwrite`/`Overwrite All` (or
-`Overwrite Older`, which replaces only a file more than 2 s older). A
-right-click in a list opens `Edit`, `Copy`, `Move`, `Rename`, `Delete` and
+`Overwrite Older`, which replaces only a file more than 2 s older). The
+row menu (the right button held, or the menu key) has `View`, `Edit`, `Copy`, `Move`, `Rename`, `Delete` and
 `New Folder` with its key; dragging between the panes copies, with Shift
 moves, and a drop from Explorer onto the server's pane copies. While moving or
 deleting the pill says `moving`/`deleting` and the close question says

@@ -613,17 +613,16 @@ public sealed partial class AcceptanceTests
             await page.WaitForAsync("grad-6");
             shot = await PixelsAsync(
                 () => page.CaptureAsync("grad-6", 0, 2).GetAwaiter().GetResult(),
-                s => s.Cell(79, 0) == $"#{79 * 3:X2}{255 - (79 * 3):X2}80",
-                "the gradient is painted");
+                s => s.Cell(79, 0) == $"#{79 * 3:X2}{255 - (79 * 3):X2}80" && HasOrange(s), // two lines, sometimes painted one after the other (nightly 892)
+                "the gradient and TRUE's orange are painted");
             for (int i = 0; i < 80; i++)
             {
                 Assert.AreEqual($"#{i * 3:X2}{255 - (i * 3):X2}80", shot.Cell(i, 0), $"24-bit cell {i}");
             }
 
             // Glyph strokes of TRUE (row 1) are drawn in the exact 24-bit colour.
-            Assert.IsTrue(
-                Enumerable.Range(0, 4).SelectMany(c => shot.CellPixels(c, 1)).Contains("#FF6400"),
-                "TRUE is pure orange");
+            Assert.IsTrue(HasOrange(shot), "TRUE is pure orange");
+            static bool HasOrange(TerminalPixels pixels) => Enumerable.Range(0, 4).SelectMany(c => pixels.CellPixels(c, 1)).Contains("#FF6400");
             }
 
             // Part 2: A_double_click_leaves_the_word_selected
