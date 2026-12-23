@@ -285,6 +285,54 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
         }
     }
 
+    public async Task<FileEntry> MakeFileAsync(string folder, string name)
+    {
+        if (!ServerName(name))
+        {
+            throw new IOException("not a name");
+        }
+
+        string path = Join(folder, name);
+        string? refused = null;
+        try
+        {
+            // The server makes the file or refuses, in one step: one that is there is never opened.
+            await using SftpFileStream made = await _browsing.OpenAsync(path, FileMode.CreateNew, FileAccess.Write, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (SshException ex)
+        {
+            // Many servers only say "Failure" for a name that is taken: what is there tells.
+            refused = ex.Message;
+        }
+
+        SftpFileAttributes attributes;
+        try
+        {
+            attributes = await _browsing.GetAttributesAsync(path, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (SshException ex)
+        {
+            throw new IOException(OneLine(refused ?? ex.Message));
+        }
+
+        // The link itself, not where it leads.
+        if (!attributes.IsRegularFile && !attributes.IsSymbolicLink)
+        {
+            throw new IOException("already there");
+        }
+
+        return new FileEntry(
+            name,
+            attributes.IsSymbolicLink ? FileKind.Link : FileKind.File,
+            attributes.IsRegularFile ? attributes.Size : 0,
+            attributes.LastWriteTimeUtc,
+            name.StartsWith('.'))
+        {
+            Details = Details(attributes),
+            Permissions = Permissions(attributes),
+        };
+    }
+
     private static bool ServerName(string name) =>
         name.Length > 0 && name is not "." and not ".." && !name.Contains('/');
 

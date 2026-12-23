@@ -222,6 +222,24 @@ public sealed class LineEditor(Action<string> show)
         Draw();
     }
 
+    /// <summary>
+    /// Quoted names at the cursor (<see cref="FileWords.Quote"/>), with a space after
+    /// each and one before where a word would touch them. Never read as keys; while a
+    /// command runs they go into the line at once, as a paste does.
+    /// </summary>
+    public void InsertNames(IReadOnlyCollection<string> quoted)
+    {
+        ArgumentNullException.ThrowIfNull(quoted);
+        if (quoted.Count == 0)
+        {
+            return;
+        }
+
+        string before = _cursor > 0 && _line[_cursor - 1] != ' ' ? " " : string.Empty;
+        Insert(before + string.Join(' ', quoted) + " ");
+        Draw();
+    }
+
     /// <summary>Completion: replaces a range and leaves the cursor after it.</summary>
     public void Replace(int start, int length, string text)
     {
