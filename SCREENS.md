@@ -1047,7 +1047,7 @@ in, with `1` to `9` where a shortcut stands; a separator between the two and bef
 item, `Add <folder>` (`A`) or `Remove <folder>` (`R`). A path over 48 characters is cut in its
 middle with `…`, the whole one in its tooltip. At the heading's right end a `≡` `Button.Bar` at 12 px, not a
 tab stop, tooltip `filter, compare, marks and more` (`LocalMenu`, `RemoteMenu`), opens a `ContextMenu` under it, their
-right edges in line: `Filter`, `Compare With the Other Side`, a separator, `Mark by Pattern…`, `Unmark by
+right edges in line: `Filter`, `Compare With the Other Side`, `Synchronise…`, a separator, `Mark by Pattern…`, `Unmark by
 Pattern…`, `Turn the Marks Around`, a separator, `Back`, `Forward`, `Same Folder on Both Sides`, `Swap the Sides`,
 `Read Again`, each with its key. Between the star and it a `FilePath` path fills the rest — text on
 the card's top
@@ -1085,7 +1085,7 @@ in `Bad`, a bold `!`, the file name in `Bright`, the reason in `Bad`, wrapping t
 line when the tab is narrow (under 560 px without `Open Folder`). The compared row: `compared` in
 `Bright`, then three spaces apart `+ 2 on one side only`, `› 1 newer` and `≠ 1 differs, same time`, each
 sign in its colour and the words in `Fg`, and `1 the same` in `Dim`; or `compared · the files are the
-same`; on one line with an ellipsis, all of it in the tooltip. With all three rows the cards' part is
+same`; on one line with an ellipsis, all of it in the tooltip; `Synchronise…` (`FilesComparedSynchronise`) and `×` at its right. With all three rows the cards' part is
 at least 188 high. A row's list
 opens under its text, 11 px, scrolling, at most a third of the cards' height.
 `FilesProgress` carries the name part while a copy runs and the summary after it (`FilesProgressDetail` the right
@@ -1096,6 +1096,23 @@ While the panes are compared every name starts 14 px further in, behind a bold s
 `Ok`, `›` in `Warn`, `≠` in `Bad` (`SelFg` on a selected row in high contrast); a name that is
 the same is in `Dim` (`SelFg` when selected), and a hidden name only then. The row's HelpText says
 it in words.
+
+**The synchronise window.** `Synchronise…` opens the modal `SynchroniseDialog` with page
+`SynchronisePage`, 960 wide (at most the main window's width less 48) and 480 high inside, whatever is in
+it: `which way` with the combo `SynchroniseWay` (336 to 500 wide, as its longest text needs; it has the
+keyboard first) and 24 px on the box `also the folders inside` (`SynchroniseInside`); a `Card` with the
+list `SynchroniseList` on the `FileRow` style, 12 px, its `FileHeadingPlain`s the two sides' names; and
+the line that counts (`SynchroniseCounts`, wrapping; three spaces between its parts, the signs in their
+colours, `the same` and what is left out in `Dim`, what could not be read in `Warn`, a reading that
+stopped in `Bad`) beside `Start` (`SynchroniseStart`, default) and `Cancel` (`SynchroniseCancel`). The
+columns are the left name, `4.2 KB · 20:14` in `Dim` (132, right-aligned, the whole time with its seconds in the
+tooltip), the arrow (44), the right name and its size and time; the two names share the rest. A side that
+has nothing there shows `–` in `Dim`, a folder is in `Acc`, a line that is always left alone is in
+`Dim`, and `could not be read` stands where the size would. The arrow is a bold `RowArrow` button
+(`SynchroniseArrow`, no tab stop, `BtnHover` under the pointer): `→` in `Ok`, `←` in `Warn`, `?` in
+`Bad`, `–` in `Dim`, and `×` in `Bad`, moved towards the side where the file is deleted (`SelFg` on a selected row
+in high contrast). Its tooltip, its name and the row's name say it in words: `index.html, newer here,
+goes to web-01`.
 
 **The copy dialog.** F5, F6, their buttons and the row menu's `Copy`/`Move` (and F5/F6 on the
 command line) open the modal `CopyDialog` with page `CopyDialogPage`, on the

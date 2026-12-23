@@ -1,0 +1,241 @@
+using System.ComponentModel;
+using System.Globalization;
+
+namespace Ssh.App;
+
+/// <summary>Which way the files go, in the order of the window's list (PLAN.md 7.1, synchronise).</summary>
+internal enum SyncWay
+{
+    /// <summary>Both ways, the newest wins.</summary>
+    Newest,
+    ToRight,
+    ToLeft,
+    RightLikeLeft,
+    LeftLikeRight,
+}
+
+/// <summary>What happens to one line's file.</summary>
+internal enum SyncChoice
+{
+    /// <summary>The same time and another size: the user has to say which one is right.</summary>
+    Unsure,
+    ToRight,
+    ToLeft,
+    DeleteLeft,
+    DeleteRight,
+    Leave,
+}
+
+/// <summary>One of the two folders, and what its side is called: <c>this PC</c>, the host, or <c>the left side</c>.</summary>
+internal sealed record SyncSide(bool Local, string Folder, string Name);
+
+/// <summary>A line's half: what is there, or where it would go.</summary>
+/// <param name="Folder">The folder it is in or is written to, as that side spells it.</param>
+/// <param name="Shown">The name with the folders before it, as that side writes them.</param>
+/// <param name="Entry">Null when the side has nothing there.</param>
+/// <param name="Unread">A folder that could not be read.</param>
+internal sealed record SyncPart(SyncSide Side, string Folder, string Shown, FileEntry? Entry, bool Unread = false);
+
+/// <summary>One line of the synchronise window: a file that differs, or a folder only one side has (PLAN.md 7.1).</summary>
+/// <param name="sign">What comparing said of the left one.</param>
+/// <param name="inside">What the folder holds that only one side has; null for a file.</param>
+/// <param name="held">Why the line is always left alone; null when it is not.</param>
+/// <param name="noCopy">Why the other side cannot take it, which does not keep it from being deleted.</param>
+internal sealed class SyncLine(
+    SyncPart left,
+    SyncPart right,
+    PaneSign sign,
+    SeenFolder? inside = null,
+    string? held = null,
+    string? noCopy = null) : INotifyPropertyChanged
+{
+    private SyncWay _way;
+    private SyncChoice _choice = SyncChoice.Leave;
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    public SyncPart Left => left;
+
+    public SyncPart Right => right;
+
+    public SeenFolder? Inside => inside;
+
+    /// <summary>How many files the line stands for: a folder with none counts as one.</summary>
+    public int Files => Math.Max(1, inside?.FileCount ?? 1);
+
+    public SyncChoice Choice
+    {
+        get => _choice;
+        private set
+        {
+            if (_choice != value)
+            {
+                _choice = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(string.Empty));
+            }
+        }
+    }
+
+    /// <summary>A name in <c>Acc</c>, as in the panes.</summary>
+    public bool IsFolder => (left.Entry ?? right.Entry)?.Kind == FileKind.Folder;
+
+    /// <summary>A name in <c>Dim</c>: nothing can be done with it here.</summary>
+    public bool Faint => held is not null;
+
+    public bool CanTurn => held is null;
+
+    public string LeftName => NameOf(left);
+
+    public string RightName => NameOf(right);
+
+    public string LeftNote => NoteOf(left);
+
+    public string RightNote => NoteOf(right);
+
+    public string? LeftChanged => ChangedOf(left);
+
+    public string? RightChanged => ChangedOf(right);
+
+    public string Arrow => _choice switch
+    {
+        SyncChoice.Unsure => "?",
+        SyncChoice.ToRight => "→",
+        SyncChoice.ToLeft => "←",
+        SyncChoice.DeleteLeft or SyncChoice.DeleteRight => "×",
+        _ => "–",
+    };
+
+    /// <summary>The line for a screen reader, and the arrow's tooltip: what differs and what will happen.</summary>
+    public string Words => $"{NameOf(left.Entry is null ? right : left)}, {Difference}, {What}";
+
+    /// <summary>Starts anew with what this way does; what the user changed is forgotten.</summary>
+    public void Follow(SyncWay way)
+    {
+        _way = way;
+        SyncChoice wanted = Wanted(way);
+        Choice = wanted == SyncChoice.Unsure || Can(wanted) ? wanted : SyncChoice.Leave;
+    }
+
+    /// <summary>The next thing that is possible for this line.</summary>
+    public void Turn()
+    {
+        for (int step = 1; step <= Turns.Length; step++)
+        {
+            // An Unsure is not among them: the first one follows it.
+            SyncChoice next = Turns[(Array.IndexOf(Turns, _choice) + step) % Turns.Length];
+            if (Can(next))
+            {
+                Choice = next;
+                return;
+            }
+        }
+    }
+
+    private static readonly SyncChoice[] Turns =
+        [SyncChoice.ToRight, SyncChoice.ToLeft, SyncChoice.DeleteLeft, SyncChoice.DeleteRight, SyncChoice.Leave];
+
+    private SyncChoice Wanted(SyncWay way)
+    {
+        if (held is not null)
+        {
+            return SyncChoice.Leave;
+        }
+
+        if (right.Entry is null)
+        {
+            return way switch
+            {
+                SyncWay.ToLeft => SyncChoice.Leave,
+                SyncWay.LeftLikeRight => SyncChoice.DeleteLeft,
+                _ => SyncChoice.ToRight,
+            };
+        }
+
+        if (left.Entry is null)
+        {
+            return way switch
+            {
+                SyncWay.ToRight => SyncChoice.Leave,
+                SyncWay.RightLikeLeft => SyncChoice.DeleteRight,
+                _ => SyncChoice.ToLeft,
+            };
+        }
+
+        return (way, sign) switch
+        {
+            (SyncWay.RightLikeLeft, _) => SyncChoice.ToRight,
+            (SyncWay.LeftLikeRight, _) => SyncChoice.ToLeft,
+            (not SyncWay.ToLeft, PaneSign.Newer) => SyncChoice.ToRight,
+            (not SyncWay.ToRight, PaneSign.Older) => SyncChoice.ToLeft,
+            (_, PaneSign.Differs) => SyncChoice.Unsure,
+            _ => SyncChoice.Leave,
+        };
+    }
+
+    /// <summary>A file is deleted only by the way that says so, and only on the side it names.</summary>
+    private bool Can(SyncChoice choice) => choice switch
+    {
+        SyncChoice.Leave => true,
+        _ when held is not null => false,
+        SyncChoice.ToRight => left.Entry is not null && noCopy is null,
+        SyncChoice.ToLeft => right.Entry is not null && noCopy is null,
+        SyncChoice.DeleteLeft => _way == SyncWay.LeftLikeRight && right.Entry is null && MayGo,
+        SyncChoice.DeleteRight => _way == SyncWay.RightLikeLeft && left.Entry is null && MayGo,
+        _ => false,
+    };
+
+    /// <summary>A folder with a link in it, or with something nobody could read, is never deleted.</summary>
+    private bool MayGo => inside is null || inside.Whole;
+
+    private string Difference => held ?? (left.Entry, right.Entry, sign) switch
+    {
+        (not null, null, _) => $"only {At(left.Side)}",
+        (null, not null, _) => $"only {At(right.Side)}",
+        (_, _, PaneSign.Newer) => $"newer {At(left.Side)}",
+        (_, _, PaneSign.Older) => $"newer {At(right.Side)}",
+        _ => "the same time and another size",
+    };
+
+    private string What => _choice switch
+    {
+        SyncChoice.Unsure => "choose which way it goes",
+        SyncChoice.ToRight => $"goes to {right.Side.Name}",
+        SyncChoice.ToLeft => $"goes to {left.Side.Name}",
+        SyncChoice.DeleteLeft => Gone(left.Side),
+        SyncChoice.DeleteRight => Gone(right.Side),
+        _ when held is null && noCopy is not null => $"left alone: {noCopy}",
+        _ when held is null && !MayGo && Wanted(_way) is SyncChoice.DeleteLeft or SyncChoice.DeleteRight =>
+            "left alone: a link or something that could not be read is in it",
+        _ => "left alone",
+    };
+
+    private static string Gone(SyncSide side) => side.Local ? "goes to the Recycle Bin" : $"is deleted {At(side)}";
+
+    private static string At(SyncSide side) => side.Name == "this PC" ? "here" : $"on {side.Name}";
+
+    private string NameOf(SyncPart part)
+    {
+        if (part.Entry is null)
+        {
+            return "–";
+        }
+
+        string files = inside switch
+        {
+            null => string.Empty,
+            { FileCount: 0 } => " · no files",
+            { FileCount: 1 } => " · 1 file",
+            _ => string.Create(CultureInfo.InvariantCulture, $" · {inside.FileCount:N0} files"),
+        };
+        return FileWords.Visible(part.Shown) + files;
+    }
+
+    private static string NoteOf(SyncPart part) => part.Unread ? "could not be read" : part.Entry is { Kind: FileKind.File } entry
+        ? $"{FileText.Size(entry.Size)} · {FileText.Changed(entry.Changed.ToLocalTime(), DateTime.Now)}"
+        : string.Empty;
+
+    /// <summary>With the seconds: two files can differ by three.</summary>
+    private static string? ChangedOf(SyncPart part) => part.Entry is { Kind: FileKind.File } entry
+        ? entry.Changed.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)
+        : null;
+}

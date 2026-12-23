@@ -1,9 +1,14 @@
+using System.IO;
 using Renci.SshNet;
 using Renci.SshNet.Sftp;
 
 namespace Ssh.App;
 
-/// <summary>Deletes a name on the server. A link is removed, never followed, at any depth.</summary>
+/// <summary>
+/// Deletes a name on the server. A link is removed, never followed, at any depth. A folder of a
+/// synchronise (<c>seen</c>) goes only as its list showed it: each one inside is looked at once
+/// more, right before what is in it goes.
+/// </summary>
 internal static class RemoteDelete
 {
     public static async Task RunAsync(
@@ -13,7 +18,8 @@ internal static class RemoteDelete
         bool folder,
         Func<Exception, bool> gone,
         Action<string, Exception> failed,
-        CancellationToken stop)
+        CancellationToken stop,
+        SeenFolder? seen = null)
     {
         try
         {
@@ -27,6 +33,11 @@ internal static class RemoteDelete
             // walking into it, so a folder that is a link by now is removed as
             // the link it is.
             SftpFileAttributes attributes = await channel.GetAttributesAsync(path, stop).ConfigureAwait(false);
+            if (seen is not null && !attributes.IsDirectory)
+            {
+                throw new IOException(CopyQueue.ChangedMeanwhile);
+            }
+
             if (attributes.IsSymbolicLink)
             {
                 await channel.DeleteFileAsync(path, stop).ConfigureAwait(false);
@@ -34,11 +45,24 @@ internal static class RemoteDelete
             }
 
             var children = new List<Child>();
-            await foreach (ISftpFile child in channel.ListDirectoryAsync(path, stop).ConfigureAwait(false))
+            if (seen is not null)
             {
-                if (child.Name is not ("." or ".."))
+                IReadOnlyList<FileEntry> now = await SeenFolder.ListAsync(channel, path, stop).ConfigureAwait(false);
+                if (!seen.Holds(now))
                 {
-                    children.Add(new Child(Join(path, child.Name), child.Name, child.IsDirectory && !child.IsSymbolicLink));
+                    throw new IOException(CopyQueue.ChangedMeanwhile);
+                }
+
+                children.AddRange(now.Select(entry => new Child(Join(path, entry.Name), entry.Name, entry.Kind == FileKind.Folder)));
+            }
+            else
+            {
+                await foreach (ISftpFile child in channel.ListDirectoryAsync(path, stop).ConfigureAwait(false))
+                {
+                    if (child.Name is not ("." or ".."))
+                    {
+                        children.Add(new Child(Join(path, child.Name), child.Name, child.IsDirectory && !child.IsSymbolicLink));
+                    }
                 }
             }
 
@@ -52,7 +76,7 @@ internal static class RemoteDelete
                 stop.ThrowIfCancellationRequested();
                 if (children[at].Folder)
                 {
-                    await RunAsync(channel, children[at].Path, children[at].Name, folder: true, gone, failed, stop).ConfigureAwait(false);
+                    await RunAsync(channel, children[at].Path, children[at].Name, folder: true, gone, failed, stop, seen?.Folders[children[at].Name]).ConfigureAwait(false);
                     at++;
                     continue;
                 }

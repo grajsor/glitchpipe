@@ -828,6 +828,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         CloseCopyDialog(focus: false);
         ClosePattern(focus: false);
         StopPermissions();
+        StopSynchronise();
         if (_viewerOpen)
         {
             // The tab closes with a file viewed: its file or SFTP channel goes too.
@@ -1831,7 +1832,17 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             }
         }
 
-        _ = Task.WhenAll(LeftPane.ReloadAsync(), RightPane.ReloadAsync());
+        _ = ReadAfterWorkAsync(report.NothingDeleted);
+    }
+
+    private async Task ReadAfterWorkAsync(bool nothingDeleted)
+    {
+        await Task.WhenAll(LeftPane.ReloadAsync(), RightPane.ReloadAsync()).ConfigureAwait(true);
+        if (nothingDeleted && !_disposed)
+        {
+            // Last: a pane that is read again says its selection in the status.
+            ShowStatus("nothing deleted: not everything was copied", "Warn");
+        }
     }
 
     /// <summary>

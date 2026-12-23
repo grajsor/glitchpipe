@@ -208,6 +208,86 @@
         </Style.Triggers>
     </Style>
 
+    <!-- A name in the synchronise window in its row's colour, but the – where a side has nothing is quiet. -->
+    <Style x:Key="RowHalf" TargetType="TextBlock">
+        <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        <Style.Triggers>
+            <Trigger Property="Text" Value="–">
+                <Setter Property="Foreground" Value="{StaticResource Dim}" />
+            </Trigger>
+            <!-- Dim is too faint on RowSel (DESIGNGUIDE 2). -->
+            <MultiDataTrigger>
+                <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding Text, RelativeSource={RelativeSource Self}}" Value="–" />
+                    <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True" />
+                </MultiDataTrigger.Conditions>
+                <Setter Property="Foreground" Value="{StaticResource SelFg}" />
+            </MultiDataTrigger>
+        </Style.Triggers>
+    </Style>
+
+    <!-- The synchronise window's arrow (PLAN.md 7.1): a click turns it. A × stands
+         towards the side where the file is deleted. Not a tab stop: Space on the line. -->
+    <Style x:Key="RowArrow" TargetType="Button">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{StaticResource Dim}" />
+        <Setter Property="FontWeight" Value="Bold" />
+        <Setter Property="Height" Value="22" />
+        <Setter Property="Padding" Value="4,0" />
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="HorizontalContentAlignment" Value="Center" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="3">
+                        <ContentPresenter Margin="{TemplateBinding Padding}"
+                                          HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                          VerticalAlignment="Center" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource BtnHover}" />
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource BtnDown}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+        <Style.Triggers>
+            <!-- Dim is too faint on RowSel (DESIGNGUIDE 2). -->
+            <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                <Setter Property="Foreground" Value="{StaticResource SelFg}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Choice}" Value="ToRight">
+                <Setter Property="Foreground" Value="{StaticResource Ok}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Choice}" Value="ToLeft">
+                <Setter Property="Foreground" Value="{StaticResource Warn}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Choice}" Value="Unsure">
+                <Setter Property="Foreground" Value="{StaticResource Bad}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Choice}" Value="DeleteLeft">
+                <Setter Property="Foreground" Value="{StaticResource Bad}" />
+                <Setter Property="HorizontalContentAlignment" Value="Left" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Choice}" Value="DeleteRight">
+                <Setter Property="Foreground" Value="{StaticResource Bad}" />
+                <Setter Property="HorizontalContentAlignment" Value="Right" />
+            </DataTrigger>
+            <!-- Last, so that it wins over the arrows' colours. -->
+            <MultiDataTrigger>
+                <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True" />
+                    <Condition Binding="{Binding IsHighContrast, Source={x:Static local:Palette.Current}}" Value="True" />
+                </MultiDataTrigger.Conditions>
+                <Setter Property="Foreground" Value="{StaticResource SelFg}" />
+            </MultiDataTrigger>
+        </Style.Triggers>
+    </Style>
 
     <!-- 16.1: the app's icon in the header's corner is the saved-sessions button. -->
     <Style x:Key="BrandButton" TargetType="Button">
@@ -1737,6 +1817,11 @@
                 <Setter Property="BorderThickness" Value="0,0,0,1" />
             </Trigger>
         </Style.Triggers>
+    </Style>
+
+    <!-- A heading with no line to its right. -->
+    <Style x:Key="FileHeadingPlain" TargetType="GridViewColumnHeader" BasedOn="{StaticResource FileHeading}">
+        <Setter Property="BorderThickness" Value="0,0,0,1" />
     </Style>
 
     <Style x:Key="FileHeadingRight" TargetType="GridViewColumnHeader" BasedOn="{StaticResource FileHeading}">
