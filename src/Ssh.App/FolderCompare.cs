@@ -59,7 +59,7 @@ public static class FolderCompare
         return (leftSigns, rightSigns, new FolderCounts(left.Count + right.Count - (2 * pairs), newer, differs, same));
     }
 
-    private static (PaneSign Left, PaneSign Right) Signs(FileEntry left, FileEntry right)
+    internal static (PaneSign Left, PaneSign Right) Signs(FileEntry left, FileEntry right)
     {
         if (left.Kind == FileKind.Folder)
         {
@@ -97,7 +97,7 @@ public static class FolderCompare
     /// <c>a</c> and <c>A</c>: the name spelled alike comes first, then the first one
     /// by its letters, so that the order of the rows changes nothing.
     /// </summary>
-    private static List<(int Left, int Right)> Pairs(IReadOnlyList<FileEntry> left, IReadOnlyList<FileEntry> right, bool ignoreCase)
+    internal static List<(int Left, int Right)> Pairs(IReadOnlyList<FileEntry> left, IReadOnlyList<FileEntry> right, bool ignoreCase)
     {
         var pairs = new List<(int, int)>();
         var alike = new Dictionary<string, int>(right.Count, StringComparer.Ordinal);

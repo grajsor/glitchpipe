@@ -3121,7 +3121,7 @@ pane's file, the arrow and the right pane's, each with size and time; a line tha
   bottom all the same. Names that differ only in case keep the spelling of the side that is written to. Links are left out and counted
   (`3 links left out`), and a folder with a link in it is never deleted; a file on one side with the name of a folder on the other is shown and always left alone.
 - **The arrow:** `→` in `Ok`, `←` in `Warn`, `?` in `Bad` (the same time and another size, so nothing says which is right), `–` in `Dim` for left alone, `×` in
-  `Bad` on the side where it is deleted. A click on it, or Space on the line, goes to the next one that is possible there. A line changed by hand stays so until
+  `Bad` on the side where it is deleted. A click on it, or Space on the line, goes to the next one that is possible there; Enter on a line does nothing. A line changed by hand stays so until
   `which way` or the box changes. The line counts `→ 3 to web-01`, `← 1 to this PC`, `× 2 to delete on web-01`, `? 1 to choose` and `212 the same`, each left out when none. Every number is of files, those in whole folders too; a folder with no file in it counts as one.
 - Both folders are read in the background, `reading · 120 folders`; `Start` is off until then and when there is nothing to do. What is still `?` is left alone. A
   folder that could not be read is said, and nothing in it is copied or deleted, on either side.

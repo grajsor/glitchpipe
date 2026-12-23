@@ -153,7 +153,7 @@ public sealed partial class CopyQueue
 
             IReadOnlyList<FileEntry> children = await here.ListAsync(sourcePath).ConfigureAwait(false);
             if (!await CopyAllAsync(
-                ChildItems(children, batch, child => new CopyItem(CopyDirection.OnThisPc, sourcePath, child, target, null, item.Overwrite, item.Work, item.Ask)),
+                ChildItems(children, batch, item.Seen, child => new CopyItem(CopyDirection.OnThisPc, sourcePath, child, target, null, item.Overwrite, item.Work, item.Ask)),
                 batch,
                 askToken).ConfigureAwait(false) || _stopped)
             {
@@ -263,6 +263,8 @@ public sealed partial class CopyQueue
 
         try
         {
+            // The copy took its time: once more, right before it is put in place.
+            await EnsureAsSeenAsync(item.Seen, remote: false, destination, askToken).ConfigureAwait(false);
             if (Directory.Exists(destination) || (!overwriteThis && File.Exists(destination)))
             {
                 DeleteLocalPart(part);
@@ -328,7 +330,7 @@ public sealed partial class CopyQueue
             {
                 IReadOnlyList<FileEntry> children = await here.ListAsync(sourcePath).ConfigureAwait(false);
                 if (!await CopyAllAsync(
-                    ChildItems(children, batch, child => new CopyItem(CopyDirection.OnThisPc, sourcePath, child, destination, null, item.Overwrite, FileWork.Move, item.Ask)),
+                    ChildItems(children, batch, item.Seen, child => new CopyItem(CopyDirection.OnThisPc, sourcePath, child, destination, null, item.Overwrite, FileWork.Move, item.Ask)),
                     batch,
                     askToken).ConfigureAwait(false) || _stopped)
                 {
@@ -355,7 +357,7 @@ public sealed partial class CopyQueue
                 Directory.CreateDirectory(destination);
                 IReadOnlyList<FileEntry> children = await here.ListAsync(sourcePath).ConfigureAwait(false);
                 if (!await CopyAllAsync(
-                    ChildItems(children, batch, child => new CopyItem(CopyDirection.OnThisPc, sourcePath, child, destination, null, item.Overwrite, FileWork.Move, item.Ask)),
+                    ChildItems(children, batch, item.Seen, child => new CopyItem(CopyDirection.OnThisPc, sourcePath, child, destination, null, item.Overwrite, FileWork.Move, item.Ask)),
                     batch,
                     askToken).ConfigureAwait(false) || _stopped)
                 {
@@ -586,7 +588,7 @@ public sealed partial class CopyQueue
     }
 
     /// <summary>A server on Windows (<c>/C:/…</c>) ignores case in paths and may answer with the case that was typed.</summary>
-    private static StringComparison ServerPathCase(string path) =>
+    internal static StringComparison ServerPathCase(string path) =>
         path.Length > 2 && path[0] == '/' && char.IsAsciiLetter(path[1]) && path[2] == ':'
             ? StringComparison.OrdinalIgnoreCase
             : StringComparison.Ordinal;
@@ -917,7 +919,7 @@ public sealed partial class CopyQueue
 
         IReadOnlyList<FileEntry> children = await _server.ListAsync(sourcePath).ConfigureAwait(false);
         if (!await CopyAllAsync(
-            ChildItems(children, batch, child => new CopyItem(CopyDirection.OnServer, sourcePath, child, destination, null, item.Overwrite, item.Work, item.Ask, null, moveByCopy)),
+            ChildItems(children, batch, item.Seen, child => new CopyItem(CopyDirection.OnServer, sourcePath, child, destination, null, item.Overwrite, item.Work, item.Ask, null, moveByCopy)),
             batch,
             askToken).ConfigureAwait(false) || _stopped)
         {
@@ -1099,6 +1101,7 @@ public sealed partial class CopyQueue
 
             Channel().ChangePermissions(part, (short)(ModeOf(source) % PermissionMask));
             Channel().SetLastWriteTimeUtc(part, source.LastWriteTimeUtc);
+            await EnsureAsSeenAsync(item.Seen, remote: true, destination, CancellationToken.None).ConfigureAwait(false);
             await Channel().RenameFileAsync(part, destination, CancellationToken.None).ConfigureAwait(false);
             return true;
         }
@@ -1199,6 +1202,7 @@ public sealed partial class CopyQueue
 
             Channel().ChangePermissions(part, ModeOf(found));
             Channel().SetLastWriteTimeUtc(part, source.LastWriteTimeUtc);
+            await EnsureAsSeenAsync(item.Seen, remote: true, destination, CancellationToken.None).ConfigureAwait(false);
             try
             {
                 Channel().RenameFile(part, destination, isPosix: true);
