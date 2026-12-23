@@ -1123,8 +1123,6 @@ public partial class FilePane : UserControl
 
     private void SideMenu_Opened(object sender, RoutedEventArgs e)
     {
-        // The list has the keyboard when the menu closes, so its pane is the one the keys act on.
-        Activated?.Invoke(this);
         SideMenuRemote.Header = RemoteName.Replace("_", "__", StringComparison.Ordinal);
         SideMenuRemote.IsChecked = Side is RemoteFiles;
         while (SideMenu.Items[0] is MenuItem)
@@ -1156,7 +1154,7 @@ public partial class FilePane : UserControl
             item.Click += (_, _) =>
             {
                 SideMenu.IsOpen = false;
-                FocusList();
+                TakeKeyboard();
                 DriveRequested?.Invoke(this, root);
             };
             SideMenu.Items.Insert(index++, item);
@@ -1188,8 +1186,18 @@ public partial class FilePane : UserControl
     {
         if (!_stopped)
         {
-            List.Focus();
+            TakeKeyboard();
         }
+    }
+
+    /// <summary>
+    /// The keys act on this pane now. A closing menu first gives the keyboard back to
+    /// where it was, maybe the other pane's row, and that made the other pane the one in use.
+    /// </summary>
+    private void TakeKeyboard()
+    {
+        FocusList();
+        Activated?.Invoke(this);
     }
 
     private void SideMenuRemote_Click(object sender, RoutedEventArgs e)
