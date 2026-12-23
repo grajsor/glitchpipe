@@ -455,6 +455,8 @@ public partial class FilePane : UserControl
         bool hadFocus = List.IsKeyboardFocusWithin;
         bool navigated = _selectAfter is not null;
         string? cursorName = sameFolder && _cursor is not null ? _cursor.IsUp ? ".." : _cursor.Entry.Name : null;
+        List<FileRow> before = _rows;
+        int cursorIndex = cursorName is null ? -1 : IndexOfCursor();
         HashSet<string> selected = sameFolder ? SelectedNames() : [];
         ScrollViewer? scroller = sameFolder ? FindScroller(List) : null;
         double offset = scroller?.VerticalOffset ?? 0;
@@ -519,6 +521,7 @@ public partial class FilePane : UserControl
                     : _rows.FirstOrDefault(row => row.IsUp
                         ? cursorName == ".."
                         : string.Equals(row.Entry.Name, cursorName, NameComparison));
+                _cursor ??= RowInPlaceOf(before, cursorIndex);
             }
 
             if (after is not null)
@@ -528,6 +531,16 @@ public partial class FilePane : UserControl
             else if (!navigated && selected.Count > 0)
             {
                 List.SelectRows(_rows.Where(row => !row.IsUp && selected.Contains(row.Entry.Name)));
+                if (List.SelectedItems.Count == 0)
+                {
+                    // All of it is gone (deleted, moved): the keyboard's row is
+                    // selected, as if an arrow had reached it (PLAN.md 7.1).
+                    _marking = false;
+                    if (_cursor is { IsUp: false } here)
+                    {
+                        List.SelectRows([here]);
+                    }
+                }
             }
 
             _cursor ??= _rows.FirstOrDefault();
@@ -551,6 +564,46 @@ public partial class FilePane : UserControl
 
         UpdateNameWidth();
         SelectionChanged?.Invoke(this);
+    }
+
+    /// <summary>
+    /// The row that takes the place of one that is gone: the next one of the
+    /// rows shown before that is still there, else the nearest one above it.
+    /// Null: only <c>..</c> is left, or there was no such row.
+    /// </summary>
+    private FileRow? RowInPlaceOf(List<FileRow> before, int index)
+    {
+        if (index < 0)
+        {
+            return null;
+        }
+
+        var now = new Dictionary<string, FileRow>(_rows.Count, NameComparer);
+        foreach (FileRow row in _rows)
+        {
+            if (!row.IsUp)
+            {
+                now.TryAdd(row.Entry.Name, row);
+            }
+        }
+
+        for (int i = index + 1; i < before.Count; i++)
+        {
+            if (now.TryGetValue(before[i].Entry.Name, out FileRow? next))
+            {
+                return next;
+            }
+        }
+
+        for (int i = index - 1; i >= 0; i--)
+        {
+            if (!before[i].IsUp && now.TryGetValue(before[i].Entry.Name, out FileRow? above))
+            {
+                return above;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>True while it reads its own folder again: the selection change is the reload's, not the user's.</summary>
@@ -654,6 +707,15 @@ public partial class FilePane : UserControl
     private async void List_PreviewKeyDown(object sender, KeyEventArgs e)
     {
         Activated?.Invoke(this);
+        if (List.IsKeyboardFocused &&
+            e.Key is Key.Up or Key.Down or Key.Left or Key.Right or Key.Home or Key.End or Key.PageUp or Key.PageDown)
+        {
+            // The list has the keyboard and none of its rows (after a tab switch,
+            // Tab or a closed viewer): WPF would go on from the list's edge, up to
+            // the path field. The keyboard's row takes it, and the key starts there.
+            FocusCursor();
+        }
+
         if (_marking && Keyboard.Modifiers == ModifierKeys.None &&
             e.Key is Key.Up or Key.Down or Key.Left or Key.Right or Key.Home or Key.End or Key.PageUp or Key.PageDown)
         {

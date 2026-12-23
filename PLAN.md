@@ -2869,7 +2869,9 @@ overtaken by a newer one is dropped. One selected link shows where it points; a 
 target only on a reparse point.
 The status is `connected · <host>`, then ` · N selected, <size>`.
 A re-read of the same folder keeps the selection (by name), the keyboard row and
-the scroll; the rows are built in one go and the selection put back in one
+the scroll; when the keyboard's row is gone (deleted, moved, or removed by another program) the next
+row still there takes its place, or the nearest one above, and when everything selected is gone the
+keyboard's row is selected (2026-12-23); the rows are built in one go and the selection put back in one
 change, so a folder of 20,000 entries with every row selected re-reads without
 the window stalling. A re-read that finds the folder as it was (the same names,
 sizes, times and kinds, the same sort) leaves the rows, selection and keyboard
