@@ -3128,7 +3128,7 @@ both are there; 2026-12-23), with a `Bad` border and a `!`: `<name> was not save
 to <host> · <reason>`, `Try Again`, `Open Folder` (Explorer on the copy) and `×`.
 It stays until that file is saved or the `×`, whatever is selected and whatever
 the connection does; `×` only hides it, the copy stays and closing the tab still
-asks. Several say `<N> edits were not saved to <host>` with `Show` (the names
+asks; `Try Again` says `Trying…` while it does (behind a running copy that can take a while). Several say `<N> edits were not saved to <host>` with `Show` (the names
 and reasons under the row) in place of `Open Folder`. While the row is there the
 tab's pill shows a `Bad` `!` (a question's `Warn` one goes first) and its
 `ItemStatus` says ` · not saved`; when the window is not in front the taskbar
@@ -3189,8 +3189,11 @@ of the viewer's keys: a field, `Aa` (match case, Alt+C), `↑`, `↓`, the resul
 and `×`. Typing searches from the top row shown when the bar opened, Enter (the
 `find next` key) goes to the next one down the file, Shift+Enter (`find
 previous`) to the one before, both going round at the end; the text moves only when the find is not
-on screen, and then puts it a third of the way down. Every find on screen is on `TextSel`,
-the current one on `Acc`. Escape stops a running search, else closes the bar;
+on screen, and then puts it a third of the way down (turning wrap on or off keeps one that was on screen). Every find on screen is on `TextSel`,
+the current one on `Acc` (in high contrast a box in the text's colour). The keyboard stays with the
+field, or with the viewer's text, after a switch to another tab or program and back: the panes
+behind the viewer take no key. The search reads the file that is open here; on a server, which can only
+be asked by name, one that has become shorter since (a rotated log) says `find failed`. Escape stops a running search, else closes the bar;
 the next one closes the viewer. The search reads the file on its own, in 1 MiB
 pieces, and stops at the first find, so a huge log needs no full read: after
 300 ms the result says `searching · 240 MB of 3.1 GB`. A file up to 64 MB is then

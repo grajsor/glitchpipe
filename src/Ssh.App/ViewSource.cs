@@ -1,4 +1,6 @@
 using System.IO;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
 using Renci.SshNet;
 using Renci.SshNet.Common;
 using Renci.SshNet.Sftp;
@@ -31,11 +33,8 @@ public sealed class LocalViewSource : IViewSource
     private LocalViewSource(string path)
     {
         _path = path;
-        _stream = Open(path);
+        _stream = new FileStream(path, FileMode.Open, FileAccess.Read, Shared);
     }
-
-    private static FileStream Open(string path) =>
-        new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
 
     /// <summary>Opens it off the UI thread; a failure throws from the task.</summary>
     public static Task<IViewSource> OpenAsync(string path) => Task.Run<IViewSource>(() => new LocalViewSource(path));
@@ -50,7 +49,26 @@ public sealed class LocalViewSource : IViewSource
         return _stream.ReadAsync(buffer, cancellationToken).AsTask();
     }
 
-    public Stream OpenForFind() => Open(_path);
+    /// <summary>The file that is open, not its path again: a log rotated since then has another file there.</summary>
+    public Stream OpenForFind()
+    {
+        SafeFileHandle same = ReOpenFile(_stream.SafeFileHandle, GenericRead, Shared, 0);
+        if (!same.IsInvalid)
+        {
+            return new FileStream(same, FileAccess.Read);
+        }
+
+        // A file system that cannot do that: what is at the path.
+        same.Dispose();
+        return new FileStream(_path, FileMode.Open, FileAccess.Read, Shared);
+    }
+
+    private const FileShare Shared = FileShare.ReadWrite | FileShare.Delete;
+
+    private const uint GenericRead = 0x80000000;
+
+    [DllImport("kernel32.dll")]
+    private static extern SafeFileHandle ReOpenFile(SafeFileHandle original, uint access, FileShare share, uint flags);
 
     public void Dispose() => _stream.Dispose();
 }
@@ -108,8 +126,22 @@ public sealed class RemoteViewSource : IViewSource
         }
     }
 
-    /// <summary>On the same channel, with SSH.NET's own read-ahead: a search reads on and on.</summary>
-    public Stream OpenForFind() => _channel.OpenRead(_path);
+    /// <summary>
+    /// On the same channel, with SSH.NET's own read-ahead: a search reads on and
+    /// on. SFTP can open only the path again, and a log rotated since then has
+    /// another file there: one shorter than the viewer's is not searched.
+    /// </summary>
+    public Stream OpenForFind()
+    {
+        SftpFileStream stream = _channel.OpenRead(_path);
+        if (stream.Length < Length)
+        {
+            stream.Dispose();
+            throw new IOException($"{Name}: another file is there now");
+        }
+
+        return stream;
+    }
 
     public void Dispose()
     {

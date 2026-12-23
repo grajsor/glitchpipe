@@ -31,7 +31,7 @@ public partial class NotSavedNotice : UserControl
     /// <summary>The × was pressed.</summary>
     public event Action? CloseRequested;
 
-    /// <summary>A retry runs: Try Again and × wait for it.</summary>
+    /// <summary>A retry runs, perhaps behind a long copy: Try Again says so and waits; × still hides the row.</summary>
     public bool Busy
     {
         get => _busy;
@@ -39,7 +39,7 @@ public partial class NotSavedNotice : UserControl
         {
             _busy = value;
             RetryButton.IsEnabled = !value;
-            CloseButton.IsEnabled = !value;
+            RetryButton.Content = value ? "Trying…" : "Try Again";
             if (value)
             {
                 // The same words after this retry are news again: say them again.

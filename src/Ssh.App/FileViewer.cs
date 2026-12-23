@@ -138,6 +138,9 @@ public sealed class FileViewer : FrameworkElement, IDisposable
 
     private long? _pendingGoTo;
 
+    /// <summary>The loaded part ends before the file's length at open: the file was cut short, and this is its end.</summary>
+    private bool _cutShort;
+
     /// <param name="offset">The place to show, in the top row.</param>
     /// <param name="find">It is the current find's: a third of the rows go above it, and it is in sight sideways too.</param>
     private async Task GoToAsync(long offset, bool find = false)
@@ -299,10 +302,15 @@ public sealed class FileViewer : FrameworkElement, IDisposable
                 return;
             }
 
+            bool seen = FindIsSeen();
             _wrap = value;
             _left = 0;
             ClearSelection();
             Rebuild();
+            if (seen)
+            {
+                ShowFind();
+            }
         }
     }
 
@@ -388,8 +396,11 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         }
 
         Rebuild();
-        FindAgain(); // typed while the file opened: its encoding was not known yet
         await DrainPendingMovesAsync().ConfigureAwait(true);
+        if (generation == _generation)
+        {
+            FindAgain(); // typed while the file opened, after the keys before it: its encoding was not known yet
+        }
     }
 
     public void Dispose() => Close();
@@ -609,6 +620,17 @@ public sealed class FileViewer : FrameworkElement, IDisposable
 
             foreach (Rect rect in Cells(_currentFind, index + row, y, columns, cellWidth, cellHeight))
             {
+                if (Palette.Current.IsHighContrast)
+                {
+                    // Not by colour, which can be the same there: the current one is a box, the others are filled.
+                    drawingContext.DrawRectangle(foreground, null, rect);
+                    drawingContext.DrawRectangle(currentText, null, new Rect(rect.X + (1 / dpi), rect.Y + (1 / dpi), Math.Max(0, rect.Width - (2 / dpi)), Math.Max(0, rect.Height - (2 / dpi))));
+                    drawingContext.PushClip(new RectangleGeometry(rect));
+                    DrawRow(text, row, y, cellWidth, cellHeight, typeface, size, dpi, foreground, drawingContext);
+                    drawingContext.Pop();
+                    continue;
+                }
+
                 drawingContext.DrawRectangle(current, null, rect);
                 drawingContext.PushClip(new RectangleGeometry(rect));
                 DrawRow(text, row, y, cellWidth, cellHeight, typeface, size, dpi, currentText, drawingContext);
@@ -993,7 +1015,7 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         long first = _start + skip;
 
         int wrap = _wrap ? Columns() : 0;
-        bool atEnd = _start + _count >= _length;
+        bool atEnd = _cutShort || _start + _count >= _length;
         if (_linesFor is { } built &&
             built.Start == _start && built.Count == _count && built.First == first && built.Encoding == _encoding &&
             built.Wrap == wrap && built.AtEnd == atEnd)
@@ -1100,7 +1122,8 @@ public sealed class FileViewer : FrameworkElement, IDisposable
 
         (long start, int count) = ViewerText.Window(Math.Max(0, top), _length);
         long windowStart = Math.Clamp(start, 0, Math.Max(0, _length));
-        (int read, bool failed) = await ReadAsync(windowStart, Math.Min(count, (int)Math.Min(Piece, Math.Max(0, _length - windowStart)))).ConfigureAwait(true);
+        int wanted = Math.Min(count, (int)Math.Min(Piece, Math.Max(0, _length - windowStart)));
+        (int read, bool failed) = await ReadAsync(windowStart, wanted).ConfigureAwait(true);
         if (generation != _generation || failed)
         {
             // A newer file is loading: this read belongs to the one that was
@@ -1111,6 +1134,7 @@ public sealed class FileViewer : FrameworkElement, IDisposable
 
         (_buffer, _spare) = (_spare, _buffer);
         _failed = false;
+        _cutShort = read < wanted;
         _start = windowStart;
         _count = read;
     }
@@ -1613,6 +1637,15 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         }
     }
 
+    /// <summary>The current find is on one of the rows shown, whole unless it is too long for that.</summary>
+    private bool FindIsSeen()
+    {
+        int top = IndexAtTop();
+        int bottom = top + Rows();
+        return _currentFind.Count > 0 && _currentFind[0].Row >= top && _currentFind[0].Row < bottom &&
+            (_currentFind[^1].Row < bottom || _currentFind.Count > Rows() - (Rows() / 3));
+    }
+
     /// <summary>Moves the text to the current find, only when it is not on screen.</summary>
     private void ShowFind()
     {
@@ -1627,11 +1660,7 @@ public sealed class FileViewer : FrameworkElement, IDisposable
             return;
         }
 
-        int top = IndexAtTop();
-        int bottom = top + Rows();
-        bool seen = _currentFind.Count > 0 && _currentFind[0].Row >= top && _currentFind[0].Row < bottom &&
-            (_currentFind[^1].Row < bottom || _currentFind.Count > Rows() - (Rows() / 3));
-        if (seen)
+        if (FindIsSeen())
         {
             FindInSight();
             InvalidateVisual();

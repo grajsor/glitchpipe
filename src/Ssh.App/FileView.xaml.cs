@@ -718,7 +718,11 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         }
 
         UpdateLayout();
-        if (_consoleHadFocus)
+        if (_viewerOpen)
+        {
+            FocusViewer();
+        }
+        else if (_consoleHadFocus)
         {
             Console.FocusConsole();
         }
@@ -2389,7 +2393,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         _viewerWindow = window;
         window.LocationChanged += ViewerWindowChanged;
         window.SizeChanged += ViewerWindowChanged;
-        window.Activated += ViewerWindowChanged;
+        window.Activated += ViewerWindowActivated;
         window.Deactivated += ViewerWindowChanged;
         window.StateChanged += ViewerWindowChanged;
     }
@@ -2401,7 +2405,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         {
             window.LocationChanged -= ViewerWindowChanged;
             window.SizeChanged -= ViewerWindowChanged;
-            window.Activated -= ViewerWindowChanged;
+            window.Activated -= ViewerWindowActivated;
             window.Deactivated -= ViewerWindowChanged;
             window.StateChanged -= ViewerWindowChanged;
             _viewerWindow = null;
@@ -2492,6 +2496,42 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         }
 
         return Viewer.HandleKey(e);
+    }
+
+    /// <summary>The keyboard is on something the open viewer covers: a pane or the command line.</summary>
+    private bool CoveredHasKeyboard =>
+        LeftPane.IsKeyboardFocusWithin || RightPane.IsKeyboardFocusWithin || Console.IsKeyboardFocusWithin;
+
+    /// <summary>The keyboard goes to the open find bar's field, else to the viewer's text; tried again when the popup is only now coming back.</summary>
+    private void FocusViewer(bool again = true)
+    {
+        bool taken = FindBar.IsOpen ? FindBar.FocusField() : Viewer.Focus();
+        if (!taken && again)
+        {
+            _ = Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+            {
+                if (_viewerOpen && IsActive)
+                {
+                    FocusViewer(again: false);
+                }
+            });
+        }
+    }
+
+    /// <summary>
+    /// The window is in front again. Windows gives the keyboard to the window,
+    /// which hands it to the pane that had it before the viewer opened.
+    /// </summary>
+    private void ViewerWindowActivated(object? sender, EventArgs e)
+    {
+        ShowOrHideViewerPopup();
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+        {
+            if (_viewerOpen && IsActive && CoveredHasKeyboard)
+            {
+                FocusViewer();
+            }
+        });
     }
 
     /// <summary>The window's find key: the viewer's bar while a file is viewed; the panes have nothing to search.</summary>
@@ -2752,10 +2792,13 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
         if (_viewerOpen)
         {
-            if (!ViewerKey(e))
+            if (!ViewerKey(e) && (e.Key == Key.System || !CoveredHasKeyboard))
             {
                 return;
             }
+
+            // Taken also when it is nobody's: a pane behind the viewer that still
+            // has the keyboard must not go up a folder on Backspace.
 
             e.Handled = true;
             return;

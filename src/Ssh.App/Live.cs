@@ -27,10 +27,11 @@ public static class Live
         {
             if (e.NewValue is true)
             {
-                // After the layout that makes the content.
-                _ = control.Dispatcher.BeginInvoke(
-                    DispatcherPriority.Loaded,
-                    () => UIElementAutomationPeer.FromElement(control)?.ResetChildrenCache());
+                _ = control.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+                {
+                    control.UpdateLayout(); // makes the content, when a busy screen has put that off
+                    UIElementAutomationPeer.FromElement(control)?.ResetChildrenCache();
+                });
             }
         };
     }

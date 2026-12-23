@@ -13,6 +13,9 @@ public partial class ViewerFindBar : UserControl
     private readonly DispatcherTimer _typed = new() { Interval = TimeSpan.FromMilliseconds(150) };
     private FileViewer? _viewer;
 
+    /// <summary>What the viewer was last asked for: Escape can stop the search for what was typed before it began.</summary>
+    private (string Text, bool Case) _asked = (string.Empty, false);
+
     public ViewerFindBar()
     {
         InitializeComponent();
@@ -58,6 +61,9 @@ public partial class ViewerFindBar : UserControl
             FindTyped();
         }
     }
+
+    /// <summary>Gives the field the keyboard back, its text as it was; false when it cannot take it now.</summary>
+    public bool FocusField() => Field.Focus();
 
     public void Close()
     {
@@ -125,13 +131,16 @@ public partial class ViewerFindBar : UserControl
     private void FindTyped()
     {
         _typed.Stop();
-        _viewer?.Find(Field.Text, CaseToggle.IsChecked == true);
+        _asked = InField;
+        _viewer?.Find(_asked.Text, _asked.Case);
     }
+
+    private (string Text, bool Case) InField => (Field.Text, CaseToggle.IsChecked == true);
 
     /// <summary>One press is one search: what was just typed, or else the next find of it.</summary>
     private void Step(bool forward)
     {
-        if (_typed.IsEnabled)
+        if (_asked != InField)
         {
             FindTyped();
         }
