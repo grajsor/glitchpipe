@@ -514,6 +514,27 @@ public sealed partial class LiveTests
                     Assert.AreEqual("not a file", report.Skipped.Single(problem => problem.Name == "pipe").Reason);
                     Assert.AreEqual("mine", File.ReadAllText(Path.Combine(target, "ok.txt")), "the existing file is untouched");
                     Assert.AreEqual("ok.txt", string.Join(",", Directory.GetFiles(target, "*", SearchOption.AllDirectories).Select(Path.GetFileName).Order()), "no other file was made");
+
+                    // Between two folders of this PC, copied and moved: nothing there is replaced, and no
+                    // original goes, one with the name of the copy's own part file neither.
+                    string from = Path.Combine(_directory, "from");
+                    Directory.CreateDirectory(from);
+                    File.WriteAllText(Path.Combine(from, "ok.txt"), "other");
+                    File.WriteAllText(Path.Combine(from, "x.shh-part"), "part");
+                    foreach (FileWork work in new[] { FileWork.Copy, FileWork.Move })
+                    {
+                        CopyReport here = await RunCopyAsync(
+                            queue,
+                            [
+                                new CopyItem(CopyDirection.OnThisPc, from, LocalFiles.Entry(Path.Combine(from, "ok.txt"))!, target, Work: work),
+                                new CopyItem(CopyDirection.OnThisPc, from, LocalFiles.Entry(Path.Combine(from, "x.shh-part"))!, target, "x", Work: work),
+                            ],
+                            TimeSpan.FromSeconds(20));
+                        Assert.AreEqual(2, here.Skipped.Count, $"{work}: {here.Summary}");
+                        Assert.AreEqual("mine", File.ReadAllText(Path.Combine(target, "ok.txt")), $"{work}: the file there stays");
+                        Assert.AreEqual("other", File.ReadAllText(Path.Combine(from, "ok.txt")), $"{work}: and so does the original");
+                        Assert.AreEqual("part", File.ReadAllText(Path.Combine(from, "x.shh-part")), $"{work}: and the one named as a part");
+                    }
                 }
             }
         }
@@ -2552,6 +2573,11 @@ public sealed partial class LiveTests
                     await commands.RunAsync("rename link link2", 80, CancellationToken.None);
                     Assert.AreEqual("keep.txt", RemoteRun($"readlink '{remote}/link2'").Trim(), $"the link is renamed: {desk.Printed}");
                     Assert.AreEqual("k", RemoteRun($"cat '{remote}/keep.txt'").Trim(), "its target stays");
+
+                    // A new file never empties one that is there, on either side.
+                    File.WriteAllText(Path.Combine(_directory, "keep.txt"), "mine");
+                    Assert.IsFalse((await files.MakeFileAsync(remote, "keep.txt")).Made || (await new LocalFiles().MakeFileAsync(_directory, "keep.txt")).Made, "it was there");
+                    Assert.AreEqual("k mine", $"{RemoteRun($"cat '{remote}/keep.txt'").Trim()} {File.ReadAllText(Path.Combine(_directory, "keep.txt"))}", "what is there stays");
 
                     await commands.RunAsync("chmod 640 a.txt", 80, CancellationToken.None);
                     Assert.AreEqual("640", RemoteRun($"stat -c %a '{remote}/a.txt'").Trim());

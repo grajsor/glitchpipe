@@ -164,7 +164,7 @@ public sealed class AppSettingsTests
                 ReconnectGiveUpMinutes = 0,
                 Keys = new KeyList { ["closeTab"] = "Ctrl+Shift+Q" },
             };
-            AppSettings.Save(chosen);
+            _ = AppSettings.Update(_ => chosen, out _);
             Assert.AreEqual(chosen, AppSettings.Load());
             Assert.IsNull(AppSettings.LoadNotice, "a saved file is read whole");
             StringAssert.Contains(File.ReadAllText(path), "\"terminalFontSize\": 14");
@@ -188,6 +188,14 @@ public sealed class AppSettingsTests
             Assert.AreEqual(0, AppSettings.Load().LogKeepDays, "a refused keep-logs value reads as 0");
             StringAssert.Contains(AppSettings.LoadNotice, "logKeepDays", "the notice names it");
 
+            // Another build saved meanwhile: a save writes only what it changed.
+            File.WriteAllText(path, """{ "terminalFont": "Consolas" }""");
+            _ = AppSettings.Load();
+            File.WriteAllText(path, """{ "terminalFont": "Consolas", "terminalFontSize": 14, "aNewerBuilds": 7 }""");
+            Assert.IsTrue(AppSettings.Update(settings => settings with { LogKeepDays = 30 }, out _), "the save is written");
+            JsonNode kept = JsonNode.Parse(File.ReadAllText(path))!;
+            Assert.AreEqual("30 14 7", $"{kept["logKeepDays"]} {kept["terminalFontSize"]} {kept["aNewerBuilds"]}", "this save's change, the other build's change and its unknown setting");
+
             // Another program holds settings.json without read sharing: the
             // run uses defaults, and a save after the hold is released still
             // never replaces the file with them, but does apply in memory
@@ -200,7 +208,7 @@ public sealed class AppSettingsTests
                 Assert.IsNotNull(AppSettings.LoadNotice, "the notice says the file could not be read");
             }
 
-            AppSettings.Save(chosen);
+            _ = AppSettings.Update(_ => chosen, out _);
             Assert.AreEqual(held, File.ReadAllText(path), "an unreadable settings file is never overwritten with defaults");
             Assert.AreEqual(chosen, AppSettings.Current, "the saved settings apply in memory");
 
@@ -312,7 +320,7 @@ public sealed class AppSettingsTests
         try
         {
             var chosen = new AppSettings { TabTitle = TabTitleMode.Host, TabFont = "Arial", TabFontWidth = TabFontWidth.SemiCondensed, DrawerPlacement = DrawerPlacement.Plus };
-            AppSettings.Save(chosen);
+            _ = AppSettings.Update(_ => chosen, out _);
             Assert.AreEqual(chosen, AppSettings.Load());
             string json = File.ReadAllText(path);
             StringAssert.Contains(json, "\"tabTitle\": \"host\"", "written as a word, not a number");
@@ -358,7 +366,7 @@ public sealed class AppSettingsTests
         try
         {
             var chosen = new AppSettings { CursorShape = CursorShape.Bar, CursorBlink = false, Bell = Bell.FlashAndBeep, BellToneHertz = 440, BellToneMilliseconds = 300 };
-            AppSettings.Save(chosen);
+            _ = AppSettings.Update(_ => chosen, out _);
             Assert.AreEqual(chosen, AppSettings.Load());
             string json = File.ReadAllText(path);
             StringAssert.Contains(json, @"""bell"": ""flashAndBeep""", "the bell is written as a word");

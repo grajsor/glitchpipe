@@ -75,6 +75,34 @@ public sealed class FolderSyncTests
         Assert.AreEqual("extra.txt=theirs open.txt=mine", Files(@"failed\right", "extra.txt", "open.txt"));
         Assert.AreEqual("locked.txt", string.Join(", ", report.Failed.Select(problem => problem.Name)));
         Assert.IsTrue(report.NothingDeleted, "it says that nothing was deleted");
+
+        // What it picks: never the older of two files, and never a folder it could not see all of, or with a link in it.
+        list = await FolderSync.ReadAsync(
+            new SyncSide(Local: true, "left", "the left side"),
+            new SyncSide(Local: false, "right", "the right side"),
+            inside: true,
+            (_, folder) => folder switch
+            {
+                "left" => Listed(("newer", FileKind.File, 1), ("older", FileKind.File, 0), ("alone", FileKind.File, 0)),
+                "right" => Listed(("newer", FileKind.File, 0), ("older", FileKind.File, 1), ("extra", FileKind.File, 0), ("linked", FileKind.Folder, 0), ("shut", FileKind.Folder, 0)),
+                "right/linked" => Listed(("file", FileKind.File, 0), ("link", FileKind.Link, 0)),
+                _ => Task.FromException<IReadOnlyList<FileEntry>>(new IOException("no")),
+            },
+            new Progress<int>(),
+            CancellationToken.None);
+        Assert.AreEqual("alone newer older", Chosen(list, SyncWay.RightLikeLeft, FileWork.Copy));
+        Assert.AreEqual("extra", Chosen(list, SyncWay.RightLikeLeft, FileWork.Delete));
+        Assert.AreEqual("alone newer", Chosen(list, SyncWay.ToRight, FileWork.Copy));
+        Assert.AreEqual(string.Empty, Chosen(list, SyncWay.ToRight, FileWork.Delete));
+    }
+
+    private static Task<IReadOnlyList<FileEntry>> Listed(params (string Name, FileKind Kind, int Hour)[] entries) => Task.FromResult<IReadOnlyList<FileEntry>>(
+        [.. entries.Select(entry => new FileEntry(entry.Name, entry.Kind, 1, new DateTime(2026, 12, 1, 10 + entry.Hour, 0, 0, DateTimeKind.Utc), Hidden: false))]);
+
+    private static string Chosen(SyncList list, SyncWay way, FileWork work)
+    {
+        list.Follow(way);
+        return string.Join(' ', list.Items().Where(item => item.Work == work).Select(item => item.Entry.Name));
     }
 
     private async Task<SyncList> ReadAsync(string pair)

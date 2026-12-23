@@ -27,6 +27,19 @@ public sealed class LocalShellTests
         Assert.AreEqual("cmd", LocalShell.ProgramNameOf("cmd"));
         Assert.AreEqual("", LocalShell.ProgramNameOf("   "));
         Assert.AreEqual("3", LocalShell.ExitCodeText(3));
+
+        // A bare name is Windows' or PATH's program, never one planted beside the app.
+        string planted = Path.Combine(AppContext.BaseDirectory, $"planted-{Guid.NewGuid():N}.exe");
+        File.WriteAllBytes(planted, []);
+        try
+        {
+            Assert.IsNull(LocalShell.Resolve(Path.GetFileName(planted)), "a program that is only beside the app is not run");
+        }
+        finally
+        {
+            File.Delete(planted);
+        }
+
         Assert.AreEqual("0xC000013A", LocalShell.ExitCodeText(unchecked((int)0xC000013A)));
     }
 

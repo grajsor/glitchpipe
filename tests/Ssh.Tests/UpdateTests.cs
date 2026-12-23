@@ -103,6 +103,12 @@ public sealed class UpdateTests
         Assert.AreEqual(NotOfferedKind.NotSigned, unsigned.Kind, "an unsigned release's kind");
         Assert.AreEqual("261299.1", unsigned.Tag, "an unsigned release keeps its tag");
 
+        // An older signed exe put up under a newer tag: its signature is good, its own version is not the tag.
+        string signedOlder = typeof(UpdateKey).Assembly.Location;
+        string itsVersion = FileVersionInfo.GetVersionInfo(signedOlder).ProductVersion!;
+        Assert.IsFalse(UpdateCheck.IsTag(signedOlder, "261299.1"), "another version under this tag is refused");
+        Assert.IsTrue(UpdateCheck.IsTag(signedOlder, itsVersion), "the tag's own version is taken");
+
         UpdateOffer versioned = UpdateCheck.Choose(Latest("v1.2", withSignature: true), "261213.2");
         Assert.IsNull(versioned.Tag, "v1.2 is not offered");
         Assert.AreEqual("no release", versioned.Reason, "a non-YYMMDD.N tag is no release");

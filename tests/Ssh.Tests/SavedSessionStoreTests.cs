@@ -658,6 +658,19 @@ public sealed class SavedSessionStoreTests
         StringAssert.Contains(new SavedSessionStore(_path).Load().Error, "folder colour: prod must be a folder with one of red, amber, green, blue, violet");
         File.WriteAllText(_path, """{ "version": 5, "folders": ["prod"], "folderColours": { "nowhere": "red" }, "sessions": [] }""");
         StringAssert.Contains(new SavedSessionStore(_path).Load().Error, "folder colour: nowhere must be a folder with one of red, amber, green, blue, violet");
+        // What a newer build wrote stays when this one saves: at the top, on a session and in its rdp.
+        File.WriteAllText(_path, """
+            { "version": 5, "newTop": 1, "folders": [],
+              "sessions": [ { "name": "w", "folder": "", "host": "h", "port": 3389, "user": "u", "auth": "password", "protocol": "rdp", "newField": 2, "rdp": { "newSwitch": 3 } } ] }
+            """);
+        var newer = new SavedSessionStore(_path);
+        newer.Save([.. newer.Load().Sessions.Select(session => session with { Host = "h2" })]);
+        string kept = File.ReadAllText(_path);
+        StringAssert.Contains(kept, "\"h2\"", "the save is written");
+        StringAssert.Contains(kept, "\"newTop\": 1", "the file's own unknown field");
+        StringAssert.Contains(kept, "\"newField\": 2", "the session's");
+        StringAssert.Contains(kept, "\"newSwitch\": 3", "its rdp's");
+
         string[] secondNames = document.RootElement
             .GetProperty("sessions")[1]
             .EnumerateObject()

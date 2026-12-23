@@ -2330,6 +2330,27 @@ public sealed partial class LiveTests
             Assert.IsTrue(session.IsConnected, "the connection is still up");
         }
 
+        // A program on this PC that does not read what a forward brings it holds
+        // up its own channel only, and closing it ends nothing else (fkshh.24).
+        int source = Random.Shared.Next(20000, 30000);
+        int here = FreePort();
+        Assert.IsTrue(PortForward.TryParse($"L {here}:127.0.0.1:{source}", out PortForward? forward));
+        (Session tab, ShellCapture shown) = await OpenWithOptionsAsync(new ConnectOptions { Forwards = [forward] });
+        await using (tab)
+        {
+            await WriteAsync(tab, $"python3 -c 'import socket; socket.create_server((\"127.0.0.1\", {source})).accept()[0].sendall(bytes(64000000))' 2>/dev/null & sleep 1; echo up-$((1+2))\r");
+            Assert.IsTrue(await shown.WaitForAsync("up-3", TimeSpan.FromSeconds(10)), shown.Text);
+            using (var stuck = new TcpClient())
+            {
+                await stuck.ConnectAsync(System.Net.IPAddress.Loopback, here);
+                await WriteAsync(tab, "sleep 2; echo stuck-$((3+4))\r");
+                Assert.IsTrue(await shown.WaitForAsync("stuck-7", TimeSpan.FromSeconds(10)), "the tab answers while the program does not read");
+            }
+
+            await WriteAsync(tab, "sleep 1; echo closed-$((4+4))\r");
+            Assert.IsTrue(await shown.WaitForAsync("closed-8", TimeSpan.FromSeconds(10)), "and after the program has gone");
+        }
+
         // Closing a Duplicate whose send waits for the window: its connection
         // stays up for the first tab, so only the channel's close can end the
         // wait, and the writer must end, not wait for ever (fkshh.17/18).

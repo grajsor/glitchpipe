@@ -30,7 +30,22 @@ public sealed class LastTabsTests
         Assert.AreEqual(1, old.Windows.Count, "version 2 reads as one window");
         Assert.IsNull(old.Windows[0].Placement, "with no placement of its own");
         Assert.AreEqual(0, LastTabs.Parse(json.Replace("\"active\": 1", "\"active\": 5", StringComparison.Ordinal)).Active, "an active index past the windows is the first");
+
+        // A typed tab comes back the way it was connected, and never with a password in the file.
+        SavedSession bastion = new() { Name = "bastion", Host = "b", User = "u" };
+        SavedSession typed = new() { Host = "10.0.0.5", User = "me", Jump = "bastion", Auth = SavedSessionAuth.Password };
+        SavedSession? again = Reopened(LastTab.OfTyped(typed)!, bastion);
+        Assert.AreEqual("me@10.0.0.5 bastion Password", $"{again?.Target} {again?.Jump} {again?.Auth}", "through its jump host, not directly");
+        SavedSession rdp = new() { Host = "win", User = "me", Protocol = SessionProtocol.Rdp, Auth = SavedSessionAuth.Password, Rdp = new RdpSettings { Clipboard = false } };
+        Assert.IsFalse(Reopened(LastTab.OfTyped(rdp)!, bastion)!.Rdp.Clipboard, "a clipboard turned off stays off");
+        Assert.AreEqual("@h", LastTab.OfTyped(new SavedSession { Host = "h", User = "me:secret" })?.Target, "a password typed with the user is not written");
+        Assert.IsNull(LastTab.OfTyped(typed with { Jump = string.Empty, Proxy = "http://me:secret@proxy:8080" }), "nor a proxy's");
     }
+
+    /// <summary>The session <paramref name="tab"/> connects with after a write and a read of the file.</summary>
+    private static SavedSession? Reopened(LastTab tab, SavedSession saved) =>
+        LastTabs.Parse(LastTabs.Serialize(new LastWindowsFile([new LastWindow(new LastTabsFile([tab], null, 0), null)], 0)))
+            .Windows[0].Tabs.Tabs[0].ToSession([saved], out _);
 
     private static string Names(LastTabsFile file) => string.Join('|', file.Tabs.Select(tab => tab.Duplicate ? tab.Session + "*" : tab.Session));
 }
