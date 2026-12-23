@@ -127,6 +127,9 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     {
         Rename,
         NewFolder,
+        NewFile,
+        Mark,
+        Unmark,
     }
 
     public FileView(SessionView terminal, RemoteFiles files)
@@ -2667,8 +2670,54 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             case KeyCommand.FileRightSide:
                 _ = SwitchSideAsync(RightPane);
                 return;
+            case KeyCommand.FileSwapSides:
+                SwapSides();
+                return;
+            case KeyCommand.FileSameFolder:
+                _ = ShowSameFolderAsync();
+                return;
+            case KeyCommand.FileBack:
+                _ = GoInHistoryAsync(_activePane, back: true);
+                return;
+            case KeyCommand.FileForward:
+                _ = GoInHistoryAsync(_activePane, back: false);
+                return;
+            case KeyCommand.FileMarkPattern:
+                BeginName(NameMode.Mark);
+                return;
+            case KeyCommand.FileUnmarkPattern:
+                BeginName(NameMode.Unmark);
+                return;
+            case KeyCommand.FileInvertMarks:
+                _activePane.InvertMarks();
+                return;
+            case KeyCommand.FileCopyName:
+                CopyNames(paths: false);
+                return;
+            case KeyCommand.FileCopyPath:
+                CopyNames(paths: true);
+                return;
+            case KeyCommand.FileNameToLine:
+                NamesToLine();
+                return;
+            case KeyCommand.FileNewFile:
+                BeginName(NameMode.NewFile);
+                return;
         }
     }
+
+    /// <summary>The tab's keys that have no button, wherever its keyboard is.</summary>
+    private static readonly KeyCommand[] MoreCommands =
+    [
+        KeyCommand.FileSwapSides,
+        KeyCommand.FileSameFolder,
+        KeyCommand.FileBack,
+        KeyCommand.FileForward,
+        KeyCommand.FileCopyName,
+        KeyCommand.FileCopyPath,
+        KeyCommand.FileNameToLine,
+        KeyCommand.FileNewFile,
+    ];
 
     /// <summary>The commands the key row shows, in its order.</summary>
     private static readonly KeyCommand[] RowCommands =
@@ -2687,7 +2736,15 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         FilePane pane = _activePane;
         if (pane.Side is LocalFiles && pane.Folder.Length == 0)
         {
-            ShowStatus(mode == NameMode.Rename ? "a drive cannot be renamed" : "the drives cannot take a folder", "Warn");
+            ShowStatus(
+                mode switch
+                {
+                    NameMode.Rename => "a drive cannot be renamed",
+                    NameMode.NewFolder => "the drives cannot take a folder",
+                    NameMode.NewFile => "the drives cannot take a file",
+                    _ => "a drive cannot be marked",
+                },
+                "Warn");
             return;
         }
 
@@ -2732,9 +2789,15 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
                 NameField.Select(0, dot);
             }
         }
+        else if (mode is NameMode.Mark or NameMode.Unmark)
+        {
+            NameLabel.Text = mode == NameMode.Mark ? "mark" : "unmark";
+            NameField.Text = _lastPattern;
+            NameField.SelectAll();
+        }
         else
         {
-            NameLabel.Text = $"new folder in {FileWords.Visible(pane.Folder)}";
+            NameLabel.Text = $"new {(mode == NameMode.NewFile ? "file" : "folder")} in {FileWords.Visible(pane.Folder)}";
             NameField.Text = string.Empty;
         }
 
@@ -2757,6 +2820,19 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         _naming = false;
         NameRow.Visibility = Visibility.Collapsed;
         KeyRow.Visibility = Visibility.Visible;
+        if (mode is NameMode.Mark or NameMode.Unmark)
+        {
+            pane.FocusList();
+            MarkPattern(pane, newName, mark: mode == NameMode.Mark);
+            return;
+        }
+
+        if (mode == NameMode.NewFile)
+        {
+            await MakeAndEditAsync(pane, side, folder, newName).ConfigureAwait(true);
+            return;
+        }
+
         try
         {
             if (mode == NameMode.Rename)
@@ -2875,9 +2951,10 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             return;
         }
 
-        foreach (KeyCommand command in RowCommands)
+        foreach (KeyCommand command in RowCommands.Concat(MoreCommands))
         {
-            if (keys.Matches(command, e))
+            // On the command line Ctrl+U empties the line, as in a shell.
+            if (keys.Matches(command, e) && !(inConsole && command == KeyCommand.FileSwapSides))
             {
                 e.Handled = true;
                 RunKey(command);

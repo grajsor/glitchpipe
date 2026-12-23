@@ -749,6 +749,25 @@ public partial class FilePane : UserControl
             return;
         }
 
+        // These four only here, where nothing types: in the path field they are text.
+        KeyMap keys = AppSettings.Current.KeyMap;
+        if (keys.Matches(KeyCommand.FileFolderSize, e) && !SpaceTypes(e))
+        {
+            e.Handled = true;
+            ToggleAndCount();
+            return;
+        }
+
+        foreach (KeyCommand command in PatternCommands)
+        {
+            if (keys.Matches(command, e))
+            {
+                e.Handled = true;
+                KeyRequested?.Invoke(command);
+                return;
+            }
+        }
+
         switch (e.Key)
         {
             case Key.Enter:
@@ -1059,10 +1078,10 @@ public partial class FilePane : UserControl
 
                 item.IsEnabled = item.Header switch
                 {
-                    "Copy" or "Move" or "Delete" => selected,
+                    "Copy" or "Move" or "Delete" or "Copy Name" => selected,
                     "Rename" => one,
                     "Edit" => one && Selected[0].Kind is (FileKind.File or FileKind.Link),
-                    "New Folder" => !drives,
+                    "New Folder" or "New File" => !drives,
                     _ => item.IsEnabled,
                 };
             }

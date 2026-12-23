@@ -29,6 +29,13 @@ public static class ConsoleKeys
         KeyCommand.FileDelete,
         KeyCommand.FileLeftSide,
         KeyCommand.FileRightSide,
+        KeyCommand.FileSameFolder,
+        KeyCommand.FileBack,
+        KeyCommand.FileForward,
+        KeyCommand.FileCopyName,
+        KeyCommand.FileCopyPath,
+        KeyCommand.FileNameToLine,
+        KeyCommand.FileNewFile,
     ];
 
     /// <summary>

@@ -111,7 +111,12 @@ no second login, no second 2FA prompt. Either side can show any of this PC's
 drives or the server from its drop-down (`this PC ▾` / host ` ▾`); `Alt+F1` and
 `Alt+F2` switch between this PC and the server. As in Total Commander, the right
 mouse button marks files (click, or drag over several) and opens the menu when
-held; Insert marks too. A copy on the server is done by the server itself where it can; a
+held; Insert and Space mark too, and Space on a folder also shows how much is in it.
+`+` and `-` on the number pad mark and unmark by pattern (`*.log`) and `*` turns
+the marks around. `Ctrl+U` swaps the panes, `Alt+I` opens the same folder in both,
+`Alt+Left` and `Alt+Right` go back and forward, `Alt+C` and `Alt+P` copy a name or a
+path, `Ctrl+Enter` puts the name on the command line and `Shift+F4` makes a new
+file. A copy on the server is done by the server itself where it can; a
 copy between this PC's folders stays here and carries on without the
 connection. F3 views a file and finds text in it, a log of several gigabytes
 too, F4 edits a server file in your own editor and saves it back (a save that
