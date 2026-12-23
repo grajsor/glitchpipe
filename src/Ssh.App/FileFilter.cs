@@ -13,6 +13,11 @@ public enum ExistingRule
 public sealed record CopyOptions(FileFilter Filter, ExistingRule Existing)
 {
     public static CopyOptions None { get; } = new(FileFilter.None, ExistingRule.Ask);
+
+    /// <summary>A server file's edit copy or save: its result is the edit's own line or row, not the copy's (PLAN.md 7.1).</summary>
+    public static CopyOptions Edit { get; } = None with { ForEdit = true };
+
+    public bool ForEdit { get; init; }
 }
 
 /// <summary>

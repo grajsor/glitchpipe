@@ -1,4 +1,6 @@
 using System.IO;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
 using Renci.SshNet;
 using Renci.SshNet.Common;
 using Renci.SshNet.Sftp;
@@ -13,6 +15,13 @@ public interface IViewSource : IDisposable
     long Length { get; }
 
     Task<int> ReadAsync(long offset, Memory<byte> buffer, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// A second stream of the file, for one search: <see cref="ReadAsync"/> does
+    /// one read at a time, and scrolling must not wait for a search. May wait
+    /// for the server; the caller disposes it, before this source.
+    /// </summary>
+    Stream OpenForFind();
 }
 
 /// <summary>A file on this PC; a network share is read as Windows reads it (PLAN.md 7.1).</summary>
@@ -24,7 +33,7 @@ public sealed class LocalViewSource : IViewSource
     private LocalViewSource(string path)
     {
         _path = path;
-        _stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        _stream = new FileStream(path, FileMode.Open, FileAccess.Read, Shared);
     }
 
     /// <summary>Opens it off the UI thread; a failure throws from the task.</summary>
@@ -40,6 +49,27 @@ public sealed class LocalViewSource : IViewSource
         return _stream.ReadAsync(buffer, cancellationToken).AsTask();
     }
 
+    /// <summary>The file that is open, not its path again: a log rotated since then has another file there.</summary>
+    public Stream OpenForFind()
+    {
+        SafeFileHandle same = ReOpenFile(_stream.SafeFileHandle, GenericRead, Shared, 0);
+        if (!same.IsInvalid)
+        {
+            return new FileStream(same, FileAccess.Read);
+        }
+
+        // A file system that cannot do that: what is at the path.
+        same.Dispose();
+        return new FileStream(_path, FileMode.Open, FileAccess.Read, Shared);
+    }
+
+    private const FileShare Shared = FileShare.ReadWrite | FileShare.Delete;
+
+    private const uint GenericRead = 0x80000000;
+
+    [DllImport("kernel32.dll")]
+    private static extern SafeFileHandle ReOpenFile(SafeFileHandle original, uint access, FileShare share, uint flags);
+
     public void Dispose() => _stream.Dispose();
 }
 
@@ -48,10 +78,12 @@ public sealed class RemoteViewSource : IViewSource
 {
     private readonly SftpClient _channel;
     private readonly SftpFileStream _stream;
+    private readonly string _path;
 
     private RemoteViewSource(RemoteFiles files, string path)
     {
         ArgumentNullException.ThrowIfNull(files);
+        _path = path;
         Name = path[(path.LastIndexOf('/') + 1)..];
         _channel = files.OpenCopyChannel();
         try
@@ -92,6 +124,23 @@ public sealed class RemoteViewSource : IViewSource
         {
             throw new IOException($"{Name}: {ex.Message}", ex);
         }
+    }
+
+    /// <summary>
+    /// On the same channel, with SSH.NET's own read-ahead: a search reads on and
+    /// on. SFTP can open only the path again, and a log rotated since then has
+    /// another file there: one shorter than the viewer's is not searched.
+    /// </summary>
+    public Stream OpenForFind()
+    {
+        SftpFileStream stream = _channel.OpenRead(_path);
+        if (stream.Length < Length)
+        {
+            stream.Dispose();
+            throw new IOException($"{Name}: another file is there now");
+        }
+
+        return stream;
     }
 
     public void Dispose()

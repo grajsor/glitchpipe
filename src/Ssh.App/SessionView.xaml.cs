@@ -1190,6 +1190,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>The tab asks: a Warn "!" in the mark's slot, over the other marks, and no badge (PLAN.md 7).</summary>
     public bool ShowsAsksMark => _stateWord == "asks";
 
+    public bool ShowsFailedMark => false;
+
     private string _colourName = string.Empty;
 
     public string ColourName => _colourName;

@@ -6551,6 +6551,7 @@ public partial class MainWindow : Window, ITabDragSink
         if (_active is not null && keys.Matches(KeyCommand.Find, e))
         {
             (_active as SessionView)?.OpenFind();
+            (_active as FileView)?.OpenFind();
             e.Handled = true;
             return true;
         }

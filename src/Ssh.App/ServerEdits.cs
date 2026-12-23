@@ -3,6 +3,9 @@ using System.Security.Cryptography;
 
 namespace Ssh.App;
 
+/// <summary>A save that failed and waits for the user (PLAN.md 7.1): the names and the reason as they came, not yet made visible.</summary>
+public sealed record FailedSave(string Name, string Copy, string Reason);
+
 /// <summary>
 /// A server file edited in a local editor (PLAN.md 7.1): F4 copies it to
 /// <c>&lt;root&gt;\&lt;8 hex&gt;\&lt;name&gt;</c>, opens it, and every save is uploaded back
@@ -20,7 +23,8 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
     /// <summary>How long the copy may stay locked by the editor before a save gives up.</summary>
     private static readonly TimeSpan InUseWait = TimeSpan.FromSeconds(10);
 
-    // _edits, _pending and _disposed are touched only under lock (_edits); _disposed is read elsewhere with Volatile.Read.
+    // _edits, _pending, _disposed and each edit's Failure are touched only under lock (_edits);
+    // _disposed is read elsewhere with Volatile.Read.
     private readonly Dictionary<string, Edit> _edits = new(StringComparer.Ordinal);
 
     // Paths whose download is on its way: a second F4 before it lands must not
@@ -54,6 +58,25 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
 
     /// <summary>A line for the tab's status; the second word is its style.</summary>
     public Action<string, string?>? Status { get; set; }
+
+    /// <summary>
+    /// <see cref="FailedSaves"/> changed: true when a save just failed, false
+    /// when one was saved, cancelled or dismissed. Called on any thread, after
+    /// the change and never under the lock.
+    /// </summary>
+    public Action<bool>? FailedSavesChanged { get; set; }
+
+    /// <summary>The saves that failed and are not dismissed, in the order the files were opened (PLAN.md 7.1).</summary>
+    public IReadOnlyList<FailedSave> FailedSaves
+    {
+        get
+        {
+            lock (_edits)
+            {
+                return [.. _edits.Values.Select(edit => edit.Failure).OfType<FailedSave>()];
+            }
+        }
+    }
 
     /// <summary>F4 on a server file: the copy in a new folder, opened in the editor; the same copy when it is already open.</summary>
     public async Task OpenAsync(string folder, FileEntry entry)
@@ -115,7 +138,7 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
             CopyReport report;
             try
             {
-                report = await queue.Add([new CopyItem(CopyDirection.ToHere, folder, entry, editFolder, Overwrite: true)]).ConfigureAwait(true);
+                report = await queue.Add([new CopyItem(CopyDirection.ToHere, folder, entry, editFolder, Overwrite: true)], CopyOptions.Edit).ConfigureAwait(true);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Renci.SshNet.Common.SshException or ObjectDisposedException or InvalidOperationException)
             {
@@ -349,18 +372,55 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
                 continue;
             }
 
-            try
-            {
-                saved &= await UploadAsync(edit).ConfigureAwait(true);
-            }
-            catch (Exception ex) when (ex is not (OutOfMemoryException or StackOverflowException))
-            {
-                Fail(edit, $"{FileWords.Visible(edit.Name)} was not saved to {host} · {OneLine(ex.Message)}");
-                saved = false;
-            }
+            saved &= await UploadAsync(edit, SaveBy.Close).ConfigureAwait(true);
         }
 
         return saved;
+    }
+
+    /// <summary>
+    /// The row's Try Again: every save in <see cref="FailedSaves"/> once more,
+    /// one after the other. Runs off the UI thread, as the watcher's saves do;
+    /// never throws.
+    /// </summary>
+    public Task RetryFailedAsync() => Task.Run(async () =>
+    {
+        Edit[] failed;
+        lock (_edits)
+        {
+            failed = [.. _edits.Values.Where(edit => edit.Failure is not null)];
+        }
+
+        foreach (Edit edit in failed)
+        {
+            try
+            {
+                _ = await UploadAsync(edit, SaveBy.Retry).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                Fail(edit, ex.Message);
+            }
+        }
+    });
+
+    /// <summary>The row's ×: hides the failures. The copies stay unsent, so closing the tab still asks.</summary>
+    public void DismissFailed()
+    {
+        bool any = false;
+        lock (_edits)
+        {
+            foreach (Edit edit in _edits.Values)
+            {
+                any |= edit.Failure is not null;
+                edit.Failure = null;
+            }
+        }
+
+        if (any)
+        {
+            FailedSavesChanged?.Invoke(false);
+        }
     }
 
     /// <summary>A change was seen: the worker wakes, and returns here for each further change.</summary>
@@ -422,16 +482,17 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
             // next save tries again (PLAN.md 7.1).
             try
             {
-                await UploadAsync(edit, watcher: true).ConfigureAwait(false);
+                _ = await UploadAsync(edit, SaveBy.Watcher).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
-                Fail(edit, $"{FileWords.Visible(edit.Name)} was not saved to {host} · {OneLine(ex.Message)}");
+                Fail(edit, ex.Message);
             }
         }
     }
 
-    private async Task<bool> UploadAsync(Edit edit, bool watcher = false)
+    /// <summary>One save of this edit, once no other one runs; false when its work is still only here.</summary>
+    private async Task<bool> UploadAsync(Edit edit, SaveBy by)
     {
         await edit.UploadGate.WaitAsync().ConfigureAwait(false);
         try
@@ -446,18 +507,34 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
 
             if (!IsUnsent(edit))
             {
+                ClearFailure(edit);
                 return true;
+            }
+
+            // The failure this retry was for went while it waited: the user
+            // answered Cancel to the other upload's question about this file,
+            // and is not asked the same again.
+            if (by == SaveBy.Retry && !HasFailure(edit))
+            {
+                return false;
             }
 
             // The user answered Cancel for these very bytes: the watcher does
             // not ask again (one write often fires the watcher twice); a new
             // change or Save and Close does (PLAN.md 7.1).
-            if (watcher && edit.Declined is { } declined && declined == StampOrNone(edit.Copy))
+            if (by == SaveBy.Watcher && edit.Declined is { } declined && declined == StampOrNone(edit.Copy))
             {
                 return false;
             }
 
             return await UploadCoreAsync(edit).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not (OutOfMemoryException or StackOverflowException))
+        {
+            // Told before the gate opens: after it, another upload may already
+            // have saved these bytes, and this would put its failure back.
+            Fail(edit, ex.Message);
+            return false;
         }
         finally
         {
@@ -472,7 +549,7 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
         FileEntry? copy = await ReadableCopyAsync(edit).ConfigureAwait(false);
         if (copy is null)
         {
-            Fail(edit, $"{name} was not saved to {host} · the file is in use");
+            Fail(edit, "the file is in use");
             return false;
         }
 
@@ -483,7 +560,7 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
         }
         catch (Exception ex) when (ex is IOException or Renci.SshNet.Common.SshException or ObjectDisposedException or InvalidOperationException)
         {
-            Fail(edit, $"{name} was not saved to {host} · {OneLine(ex.Message)}");
+            Fail(edit, ex.Message);
             return false;
         }
 
@@ -499,7 +576,7 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
             if (!yes)
             {
                 edit.Declined = asked;
-                Fail(edit, $"{name} was not saved to {host} · the save was cancelled");
+                Cancelled(edit);
                 return false;
             }
         }
@@ -510,18 +587,19 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
         {
             report = await queue.Add(
                 [new CopyItem(CopyDirection.ToServer, edit.Folder, copy, edit.ServerFolder, Overwrite: true,
-                    Expected: there is null ? null : (there.Size, there.Changed))]).ConfigureAwait(true);
+                    Expected: there is null ? null : (there.Size, there.Changed))],
+                CopyOptions.Edit).ConfigureAwait(true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Renci.SshNet.Common.SshException or ObjectDisposedException or InvalidOperationException)
         {
-            Fail(edit, $"{name} was not saved to {host} · {OneLine(ex.Message)}");
+            Fail(edit, ex.Message);
             return false;
         }
 
         if (report.Copied == 0 || report.Failed.Count > 0)
         {
             string why = report.Failed.Count > 0 ? report.Failed[0].Reason : "the upload did not happen";
-            Fail(edit, $"{name} was not saved to {host} · {OneLine(why)}");
+            Fail(edit, why);
             return false;
         }
 
@@ -535,6 +613,7 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
             edit.Known = copy;
         }
 
+        ClearFailure(edit);
         Say($"{name} saved to {host} · {DateTime.Now.ToString("HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture)}", "Ok");
         return true;
     }
@@ -568,14 +647,68 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
     private void Say(string text, string? brush) => Status?.Invoke(text, brush);
 
     /// <summary>
-    /// A save of this edit failed or was cancelled: marked before the line is
-    /// shown, so a close question asked after the line offers Close Without
-    /// Saving (F6-1).
+    /// A save of this edit failed: marked before anyone is told, so a close
+    /// question asked after it offers Close Without Saving (F6-1). A copy that is
+    /// gone meanwhile has nothing to send, so nothing failed. (A Save and Close
+    /// still counts it as not saved: an editor replacing its file is without one
+    /// for a moment.)
     /// </summary>
-    private void Fail(Edit edit, string text)
+    private void Fail(Edit edit, string reason)
+    {
+        if (!File.Exists(edit.Copy))
+        {
+            ClearFailure(edit);
+            return;
+        }
+
+        edit.SaveFailed = true;
+        lock (_edits)
+        {
+            if (_disposed)
+            {
+                // The tab closed during the save: no row to show it in, and no window to call for.
+                return;
+            }
+
+            edit.Failure = new FailedSave(edit.Name, edit.Copy, OneLine(reason));
+        }
+
+        FailedSavesChanged?.Invoke(true);
+    }
+
+    /// <summary>
+    /// The user answered Cancel to this save's question: the status line's news,
+    /// not the row's, and a failure that stood there is answered too (PLAN.md
+    /// 7.1). Marked first, as in <see cref="Fail"/>.
+    /// </summary>
+    private void Cancelled(Edit edit)
     {
         edit.SaveFailed = true;
-        Say(text, "Bad");
+        ClearFailure(edit);
+        Say($"{FileWords.Visible(edit.Name)} was not saved to {host} · the save was cancelled", "Bad");
+    }
+
+    private bool HasFailure(Edit edit)
+    {
+        lock (_edits)
+        {
+            return edit.Failure is not null;
+        }
+    }
+
+    private void ClearFailure(Edit edit)
+    {
+        lock (_edits)
+        {
+            if (edit.Failure is null)
+            {
+                return;
+            }
+
+            edit.Failure = null;
+        }
+
+        FailedSavesChanged?.Invoke(false);
     }
 
     /// <summary>This tab's line, and only this tab's: the editor could not start.</summary>
@@ -605,6 +738,19 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
     {
         string line = message.Replace('\r', ' ').Replace('\n', ' ').Trim();
         return line.Length == 0 ? "it did not work" : line;
+    }
+
+    /// <summary>What started an upload.</summary>
+    private enum SaveBy
+    {
+        /// <summary>The copy changed.</summary>
+        Watcher,
+
+        /// <summary>The row's Try Again.</summary>
+        Retry,
+
+        /// <summary>Save and Close.</summary>
+        Close,
     }
 
     /// <summary>One server file's edit: its copy, where, the server's entry, and its wake-up.</summary>
@@ -641,6 +787,9 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
 
         /// <summary>True once a save of this edit failed or was cancelled in this run (F6-1).</summary>
         public volatile bool SaveFailed;
+
+        /// <summary>The failure the row shows, until a save, a Cancel or the row's × (PLAN.md 7.1); under the owner's lock.</summary>
+        public FailedSave? Failure { get; set; }
 
         /// <summary>The copy's stamp when its save was answered Cancel: the watcher leaves those bytes alone.</summary>
         public (long Length, DateTime LastWriteUtc)? Declined;

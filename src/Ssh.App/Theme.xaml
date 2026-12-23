@@ -544,6 +544,31 @@
         <Setter Property="Source" Value="{StaticResource TabAsks}" />
     </Style>
 
+    <!-- A file tab with a save that failed (PLAN.md 7.1): the same mark in Bad, in the same slot. -->
+    <DrawingImage x:Key="TabFailed">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Brush="Transparent" Geometry="M0,0 L10,0 L10,10 L0,10 Z" />
+                <GeometryDrawing Brush="{StaticResource Bad}">
+                    <GeometryDrawing.Geometry>
+                        <GeometryGroup>
+                            <RectangleGeometry Rect="3.9,1.25,2.2,5.4" RadiusX="1.1" RadiusY="1.1" />
+                            <EllipseGeometry Center="5,8.7" RadiusX="1.15" RadiusY="1.15" />
+                        </GeometryGroup>
+                    </GeometryDrawing.Geometry>
+                </GeometryDrawing>
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
+    <Style x:Key="TabFailedMark" TargetType="Image">
+        <Setter Property="Width" Value="10" />
+        <Setter Property="Height" Value="10" />
+        <Setter Property="Margin" Value="0,0,4,0" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="Source" Value="{StaticResource TabFailed}" />
+    </Style>
+
     <DrawingImage x:Key="TabBell">
         <DrawingImage.Drawing>
             <DrawingGroup>

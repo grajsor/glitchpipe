@@ -184,6 +184,9 @@
                                     <Image Style="{StaticResource TabAsksMark}"
                                            Visibility="{Binding View.ShowsAsksMark, Converter={StaticResource BoolToVis}}"
                                            automation:AutomationProperties.AutomationId="TabAsksMark" />
+                                    <Image Style="{StaticResource TabFailedMark}"
+                                           Visibility="{Binding View.ShowsFailedMark, Converter={StaticResource BoolToVis}}"
+                                           automation:AutomationProperties.AutomationId="TabFailedMark" />
                                     <Image Style="{StaticResource TabBellMark}"
                                            Visibility="{Binding View.ShowsBellMark, Converter={StaticResource BoolToVis}}"
                                            automation:AutomationProperties.AutomationId="TabBellMark" />

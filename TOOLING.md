@@ -920,7 +920,7 @@ code can already read or replace those files.
 | `SSH_CLIPBOARD_TRACE=<file>` | every clipboard write's length and reason, never the text |
 | `SSH_KEY_TRACE=<file>` | the key, chord, focus, stall, `ssh-connect`, `startup` and `ui-load` lines (above) |
 | `SSH_KEY_TRACE_DIR=<dir>` | each app's key trace as `<dir>\<test>-<n>.txt`, and the driver's `driver-waits.txt` (above) |
-| `SSH_BELL_TRACE=<file>` | appends one line per bell action (`bell <tab> · mark`, `· flash <ms> ms`, `· beep <hz> Hz <ms> ms`, `· taskbar`) and per Settings `Play` (`bell settings · play …`), and sounds nothing |
+| `SSH_BELL_TRACE=<file>` | appends one line per bell action (`bell <tab> · mark`, `· flash <ms> ms`, `· beep <hz> Hz <ms> ms`, `· taskbar`) per Settings `Play` (`bell settings · play …`) and per taskbar call for a failed save (`attention · taskbar`), and sounds nothing |
 | `SSH_CREDENTIAL_TRACE=<file>` | appends one line per Credential Manager call, naming only the target and the result, never a secret |
 | `SSH_EDIT_DIR=<dir>` | where F4's copies of server files go (`%LOCALAPPDATA%\ssh\edit` otherwise) |
 | `SSH_VIEW_DIR=<dir>` | where F3's copies of server files go for an outside viewer (`%LOCALAPPDATA%\ssh\view` otherwise) |

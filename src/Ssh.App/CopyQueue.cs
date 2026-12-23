@@ -55,7 +55,8 @@ public sealed record CopyProgress(
     long BatchDone = 0,
     long? BatchTotal = null,
     double BatchBytesPerSecond = 0,
-    string? Route = null);
+    string? Route = null,
+    bool ForEdit = false);
 
 public sealed record CopyProblem(string Name, string Reason);
 
@@ -110,6 +111,12 @@ public sealed record CopyReport(int Copied, IReadOnlyList<CopyProblem> Skipped, 
     public IReadOnlyList<CopyProblem> Grew { get; init; } = [];
 
     public int LeftOut { get; init; }
+
+    /// <summary>
+    /// True on <see cref="CopyQueue.Finished"/> when every batch of the run was a
+    /// server file's edit: there is no copy to tell the user of (PLAN.md 7.1).
+    /// </summary>
+    public bool Nothing { get; init; }
 
     /// <summary>What the progress line says when the queue is done (PLAN.md 7.1).</summary>
     public string Summary
@@ -307,7 +314,10 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
     /// <summary>At most five a second, on the caller's thread when there is one.</summary>
     public event Action<CopyProgress>? Progressed;
 
-    /// <summary>Once, when the queue is empty: every batch since it was last empty.</summary>
+    /// <summary>
+    /// Once, when the queue is empty: every batch since it was last empty but an
+    /// edit's, which only <see cref="Add"/>'s caller hears of.
+    /// </summary>
     public event Action<CopyReport>? Finished;
 
     /// <summary>Joins the queue; the task is done when these items are.</summary>
@@ -805,9 +815,12 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
     private void Complete(Batch batch)
     {
         CopyReport report = batch.Report();
-        lock (_gate)
+        if (!batch.ForEdit)
         {
-            _totals.Add(report);
+            lock (_gate)
+            {
+                _totals.Add(report);
+            }
         }
 
         batch.Done.TrySetResult(report);
@@ -2647,7 +2660,8 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             batchDone,
             batchTotal,
             batchSeconds > 0 ? batchDone / batchSeconds : 0,
-            route);
+            route,
+            batch?.ForEdit == true);
         if (_caller is { } caller)
         {
             caller.Post(_ => Progressed?.Invoke(progress), null);
@@ -2853,6 +2867,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         public Batch(IReadOnlyList<CopyItem> items, CopyOptions options)
         {
             Filter = options.Filter;
+            ForEdit = options.ForEdit;
             switch (options.Existing)
             {
                 case ExistingRule.Ask:
@@ -2889,6 +2904,9 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         public List<CopyItem> Items { get; }
 
         public FileFilter Filter { get; }
+
+        /// <summary>A server file's edit copy or save (<see cref="CopyOptions.Edit"/>).</summary>
+        public bool ForEdit { get; }
 
         public TaskCompletionSource<CopyReport> Done { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -3058,6 +3076,9 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
     private sealed class RunTotals
     {
+        /// <summary>No batch but edits' so far: they are never added.</summary>
+        private bool _nothing = true;
+
         public int Copied { get; set; }
 
         public int Moved { get; set; }
@@ -3076,6 +3097,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
         public void Add(CopyReport report)
         {
+            _nothing = false;
             Copied += report.Copied;
             Moved += report.Moved;
             Deleted += report.Deleted;
@@ -3086,6 +3108,6 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             Grew.AddRange(report.Grew);
         }
 
-        public CopyReport ToReport() => new(Copied, Skipped, Failed, Stopped) { Moved = Moved, Deleted = Deleted, Grew = Grew, LeftOut = LeftOut };
+        public CopyReport ToReport() => new(Copied, Skipped, Failed, Stopped) { Moved = Moved, Deleted = Deleted, Grew = Grew, LeftOut = LeftOut, Nothing = _nothing };
     }
 }

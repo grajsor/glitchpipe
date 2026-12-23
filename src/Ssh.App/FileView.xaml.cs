@@ -56,7 +56,34 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     private CopyProgress? _heldProgress;
 
     private DispatcherTimer? _heldPaint;
+
+    /// <summary>An edit's transfer shows only once it has run this long: a quick save moves nothing (PLAN.md 7.1).</summary>
+    private static readonly TimeSpan EditShownAfter = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>An edit's transfer that is not old enough to show; painted when it is, unless it ends first.</summary>
+    private CopyProgress? _youngEdit;
+
+    private DispatcherTimer? _youngEditPaint;
+
+    /// <summary>The row shows an edit's transfer: when that ends the row goes, or shows <see cref="_result"/> again.</summary>
+    private bool _editRow;
+
+    /// <summary>Shows the last result again; null once its × was pressed or the next copy began.</summary>
+    private Action? _result;
+
+    /// <summary>The whole percentage the badge says; null while the share is not known.</summary>
+    private int? _percent;
+
+    /// <summary>The notices just took height from the panes (<see cref="KeepCursorInSight"/>).</summary>
+    private bool _noticesGrew;
+
+    /// <summary>The row each pane's keyboard was on last: its cursor.</summary>
+    private readonly Dictionary<FilePane, FilePane.FileRow> _cursors = [];
+
     private int _asks;
+
+    /// <summary>The not-saved row is there (PLAN.md 7.1).</summary>
+    private bool _notSaved;
     private TaskCompletionSource _active = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private volatile bool _isActive;
 
@@ -160,7 +187,23 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         };
         NameField.KeyDown += NameField_KeyDown;
         NameField.LostKeyboardFocus += NameField_LostKeyboardFocus;
-        StopButton.Click += (_, _) => StopOrClear();
+        FindBar.Attach(Viewer);
+        FindBar.OpenChanged += () => ViewerKeys.Visibility = FindBar.IsOpen ? Visibility.Collapsed : Visibility.Visible;
+        CopyRow.CloseRequested += StopOrClear;
+        NotSaved.RetryRequested += () => _ = RetryFailedSavesAsync();
+        NotSaved.CloseRequested += () => _edits?.DismissFailed();
+        foreach (FilePane pane in new[] { LeftPane, RightPane })
+        {
+            pane.AddHandler(Keyboard.GotKeyboardFocusEvent, new KeyboardFocusChangedEventHandler((_, e) =>
+            {
+                if (e.NewFocus is ListViewItem { DataContext: FilePane.FileRow row })
+                {
+                    _cursors[pane] = row;
+                }
+            }), handledEventsToo: true);
+            pane.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler((_, e) => KeepCursorInSight(pane, e)));
+        }
+
         _activePane = RightPane;
         _watch.Tick += async (_, _) => await WatchAsync().ConfigureAwait(true);
         _watch.Start();
@@ -240,8 +283,8 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     public string PillLook => IsActive ? "on" : IsShown ? "shown" : "off";
 
-    /// <summary>on/shown/off, and " · asks" while a question waits for the tab (its "!" mark).</summary>
-    public string PillStatus => _asks > 0 ? $"{PillLook} · asks" : PillLook;
+    /// <summary>on/shown/off, and " · asks" while a question waits for the tab, or " · not saved" (its "!" mark).</summary>
+    public string PillStatus => _asks > 0 ? $"{PillLook} · asks" : ShowsFailedMark ? $"{PillLook} · not saved" : PillLook;
 
 
     private void Terminal_PropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
@@ -316,14 +359,21 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     /// <summary>A question waits for this tab: the Warn "!" mark, not a badge (PLAN.md 7).</summary>
     public bool ShowsAsksMark => _asks > 0;
 
+    /// <summary>A save failed and is not dealt with; a question, which the user can answer now, goes first.</summary>
+    public bool ShowsFailedMark => _notSaved && _asks == 0;
+
     public string BadgeText => _copying
             ? _work switch
             {
-                FileWork.Move => "moving",
+                FileWork.Move => WithPercent("moving"),
                 FileWork.Delete => "deleting",
-                _ => "copying",
+                _ => WithPercent("copying"),
             }
             : "copying";
+
+    private string WithPercent(string word) => _percent is { } percent
+        ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{word} {percent} %")
+        : word;
 
     public Brush BadgeBrush => _copying || _drags.Count > 0 ? (Brush)(TryFindResource("Acc") ?? Brushes.Gray) : Brushes.Gray;
 
@@ -411,6 +461,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         if (_queue?.IsRunning != true)
         {
             _work = FileWork.Copy;
+            _percent = null;
         }
 
         _copying = true;
@@ -667,7 +718,11 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         }
 
         UpdateLayout();
-        if (_consoleHadFocus)
+        if (_viewerOpen)
+        {
+            FocusViewer();
+        }
+        else if (_consoleHadFocus)
         {
             Console.FocusConsole();
         }
@@ -738,8 +793,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
         _disposed = true;
         _watch.Stop();
-        _heldPaint?.Stop();
-        _heldProgress = null;
+        DropHeldProgress();
         LeftPane.StopWatching();
         RightPane.StopWatching();
         Console.Close();
@@ -823,7 +877,75 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         {
             Ask = AskEditAsync,
             Status = OnEditStatus,
+            FailedSavesChanged = failed => _ = Dispatcher.BeginInvoke(() => ShowFailedSaves(failed)),
         };
+
+    /// <summary>
+    /// The row, the pill's mark and, when a save just failed, the taskbar: the
+    /// user is in the editor then and not looking here (PLAN.md 7.1).
+    /// </summary>
+    private void ShowFailedSaves(bool failed)
+    {
+        if (_disposed || _edits is not { } edits)
+        {
+            return;
+        }
+
+        IReadOnlyList<FailedSave> saves = edits.FailedSaves;
+        bool hadKeyboard = NotSaved.IsKeyboardFocusWithin;
+        NotSaved.Show(_files.Name, saves);
+        if (hadKeyboard && saves.Count == 0)
+        {
+            RefreshFocus();
+        }
+
+        if (_notSaved != saves.Count > 0)
+        {
+            _notSaved = saves.Count > 0;
+            RaiseCopyState();
+        }
+
+        if (!failed || saves.Count == 0)
+        {
+            return;
+        }
+
+        if (_editStatus is not null && _lastState == FilesState.Connected)
+        {
+            // An older save's "saved to" under this row would contradict it.
+            _editStatus = null;
+            UpdateStatus();
+        }
+
+        if (AppWindows.Holding(this) is { } window)
+        {
+            BellSignal.Attention(window);
+        }
+    }
+
+    private async Task RetryFailedSavesAsync()
+    {
+        if (_edits is not { } edits || NotSaved.Busy)
+        {
+            return;
+        }
+
+        if (NotSaved.IsKeyboardFocusWithin)
+        {
+            // The button is about to be disabled under it.
+            RefreshFocus();
+        }
+
+        NotSaved.Busy = true;
+        try
+        {
+            await edits.RetryFailedAsync().ConfigureAwait(true);
+        }
+        finally
+        {
+            NotSaved.Busy = false;
+        }
+    }
 
     /// <summary>An edit's line: the tab's status belongs to it until the selection or the connection moves.</summary>
     private void OnEditStatus(string text, string? brush)
@@ -1136,14 +1258,21 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         // The folder a download goes into: its pane re-lists less often while
         // the file grows (vetting G-6).
         _copyTargetFolder = items[0].Direction is CopyDirection.ToHere or CopyDirection.OnThisPc ? items[0].ToFolder : null;
+        BeginWork(work, $"{(work == FileWork.Move ? "moving" : "copying")} {count}…");
+        _ = Queue().Add(items, options);
+    }
+
+    /// <summary>The user's own work begins: the badge, and the row says what was asked until the first report.</summary>
+    private void BeginWork(FileWork work, string text)
+    {
         _work = work;
         _copying = true;
+        _percent = null;
+        _result = null;
+        _editRow = false;
+        _readingRow = false;
         RaiseCopyState();
-        ProgressRow.Visibility = Visibility.Visible;
-        StopButton.Visibility = Visibility.Visible;
-        ProgressText.ToolTip = null;
-        ProgressText.Text = $"{(work == FileWork.Move ? "moving" : "copying")} {count}…";
-        _ = Queue().Add(items, options);
+        CopyRow.ShowText(text, canStop: true);
     }
 
     private void DropRows(
@@ -1249,13 +1378,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
         CopyDirection direction = side is LocalFiles ? CopyDirection.ToServer : CopyDirection.ToHere;
         var items = selected.Select(entry => new CopyItem(direction, folder, entry, string.Empty, Work: FileWork.Delete)).ToList();
-        _work = FileWork.Delete;
-        _copying = true;
-        RaiseCopyState();
-        ProgressRow.Visibility = Visibility.Visible;
-        StopButton.Visibility = Visibility.Visible;
-        ProgressText.ToolTip = null;
-        ProgressText.Text = $"deleting {selected.Count}…";
+        BeginWork(FileWork.Delete, $"deleting {selected.Count}…");
         _ = Queue().Add(items);
     }
 
@@ -1359,10 +1482,29 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             return;
         }
 
-        if (_work != progress.Work)
+        if (progress.ForEdit)
         {
-            _work = progress.Work;
-            RaiseCopyState();
+            // Not a copy to the user: the badge and its words stay as they are.
+            if (HoldYoungEdit(progress))
+            {
+                return;
+            }
+        }
+        else
+        {
+            DropYoungEdit();
+            int? percent = FileText.CopyPercent(progress);
+            if (_work != progress.Work)
+            {
+                _work = progress.Work;
+                _percent = percent;
+                RaiseCopyState();
+            }
+            else if (_percent != percent)
+            {
+                _percent = percent;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(BadgeText)));
+            }
         }
 
         // The reports of a small-file batch come thousands a second and the
@@ -1405,21 +1547,83 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     {
         _heldProgress = null;
         _lastProgressPaint = now;
-        ProgressRow.Visibility = Visibility.Visible;
-        StopButton.Visibility = Visibility.Visible;
+        _readingRow = false;
+        _editRow = progress.ForEdit;
+        if (!progress.ForEdit)
+        {
+            _result = null;
+        }
+
         if (progress.Work == FileWork.Delete)
         {
-            ProgressText.Text = $"deleting {FileWords.Visible(progress.Name)}";
+            CopyRow.ShowText($"deleting {FileWords.Visible(progress.Name)}", canStop: true);
             return;
         }
 
-        ProgressText.Text = FileText.CopyLine(progress);
+        CopyRow.ShowProgress(progress);
+    }
+
+    /// <summary>
+    /// True when an edit's transfer has not run long enough to show. How long it
+    /// has run is in the report itself, so one save after another never adds up.
+    /// </summary>
+    private bool HoldYoungEdit(CopyProgress progress)
+    {
+        DropYoungEdit();
+        TimeSpan ran = progress.BytesPerSecond > 0
+            ? TimeSpan.FromSeconds(Math.Min(progress.Done / progress.BytesPerSecond, EditShownAfter.TotalSeconds))
+            : TimeSpan.Zero;
+        if (ran >= EditShownAfter)
+        {
+            return false;
+        }
+
+        if (progress.Total > 0 && progress.Done >= progress.Total)
+        {
+            // It is over, and was quick.
+            return true;
+        }
+
+        // Painted when it is old enough even if no report comes: a transfer
+        // that hangs is one to show.
+        _youngEdit = progress;
+        if (_youngEditPaint is null)
+        {
+            _youngEditPaint = new DispatcherTimer(DispatcherPriority.Normal, Dispatcher);
+            _youngEditPaint.Tick += (_, _) =>
+            {
+                CopyProgress? young = _youngEdit;
+                DropYoungEdit();
+                if (young is not null && !_disposed)
+                {
+                    PaintProgress(young, DateTime.UtcNow);
+                }
+            };
+        }
+
+        _youngEditPaint.Interval = EditShownAfter - ran;
+        _youngEditPaint.Start();
+        return true;
+    }
+
+    private void DropYoungEdit()
+    {
+        _youngEditPaint?.Stop();
+        _youngEdit = null;
+    }
+
+    /// <summary>What is on the row now is the last word: no report still held back is painted over it.</summary>
+    private void DropHeldProgress()
+    {
+        _heldPaint?.Stop();
+        _heldProgress = null;
+        DropYoungEdit();
     }
 
     /// <summary>The drag's walk says which server folder it is listing, or that it is done.</summary>
     private void OnDragListing(string? folder)
     {
-        if (_copying)
+        if (_copying || _editRow)
         {
             return;
         }
@@ -1430,19 +1634,15 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             // still be reading (the drag is in _drags then).
             if (_readingRow)
             {
-                _readingRow = false;
-                ProgressRow.Visibility = Visibility.Collapsed;
-                ProgressText.Text = string.Empty;
-                ProgressText.ToolTip = null;
+                ClearRow();
             }
 
             return;
         }
 
         _readingRow = true;
-        ProgressRow.Visibility = Visibility.Visible;
-        StopButton.Visibility = Visibility.Collapsed;
-        ProgressText.Text = $"reading {FileWords.Visible(folder)}…";
+        _result = null;
+        CopyRow.ShowText($"reading {FileWords.Visible(folder)}…", canStop: false);
     }
 
     /// <summary>Explorer started reading a drag: the tab counts as copying until it ends.</summary>
@@ -1479,7 +1679,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     }
 
     /// <summary>
-    /// A drag's skipped names, unless the queue is working and has its own
+    /// A drag's skipped names, unless a copy is running and has its own
     /// words. A drag over the cap copied nothing: the status line says so in
     /// Bad, whatever the queue is doing (vetting R45-8).
     /// </summary>
@@ -1495,7 +1695,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             return;
         }
 
-        if (_queue?.IsRunning == true)
+        if (_copying)
         {
             return;
         }
@@ -1507,11 +1707,36 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         }
 
         string? reason = skipped[0].Reason;
-        ProgressRow.Visibility = Visibility.Visible;
-        ProgressText.Text = skipped.All(problem => problem.Reason == reason)
+        string text = skipped.All(problem => problem.Reason == reason)
             ? $"{skipped.Count} skipped ({FileWords.Visible(reason ?? string.Empty)})"
             : $"{skipped.Count} skipped";
-        ProgressText.ToolTip = FileText.ProblemList(skipped);
+        _result = () => CopyRow.ShowSkipped(text, skipped);
+        if (!_editRow)
+        {
+            // Else it shows when the edit's transfer is done.
+            ShowLastResult();
+        }
+    }
+
+    private void ShowLastResult()
+    {
+        _readingRow = false;
+        _editRow = false;
+        _result?.Invoke();
+    }
+
+    /// <summary>The row goes; the keyboard, if it was on one of its buttons, goes back to the panes.</summary>
+    private void ClearRow()
+    {
+        bool hadKeyboard = CopyRow.IsKeyboardFocusWithin;
+        _readingRow = false;
+        _editRow = false;
+        _result = null;
+        CopyRow.Clear();
+        if (hadKeyboard)
+        {
+            RefreshFocus();
+        }
     }
 
     private void OnFinished(CopyReport report)
@@ -1522,40 +1747,120 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         }
 
         // The summary is the last word: a report still held back is not painted over it.
-        _heldProgress = null;
-        _heldPaint?.Stop();
+        DropHeldProgress();
         _copying = _queue?.IsRunning == true;
         if (!_copying)
         {
             _copyTargetFolder = null;
         }
 
+        _percent = null;
         RaiseCopyState();
-        StopButton.Visibility = _copying ? Visibility.Visible : Visibility.Collapsed;
-        ProgressRow.Visibility = Visibility.Visible;
-        ProgressText.Text = report.Summary;
-        var details = report.Skipped.Concat(report.Failed).Concat(report.Grew).ToList();
-        string tooltip = FileText.ProblemList(details);
-        ProgressText.ToolTip = tooltip.Length > 0 ? tooltip : null;
+        if (!report.Nothing)
+        {
+            _result = () => CopyRow.ShowResult(report);
+            ShowLastResult();
+        }
+        else if (_editRow)
+        {
+            // Only edits ran, and theirs is not this row's result: it says again
+            // what it said before their progress, or goes.
+            if (_result is null)
+            {
+                ClearRow();
+            }
+            else
+            {
+                ShowLastResult();
+            }
+        }
+
         _ = Task.WhenAll(LeftPane.ReloadAsync(), RightPane.ReloadAsync());
     }
 
+    /// <summary>
+    /// The row's ×. It does what the row says: work it shows is stopped, an
+    /// edit's transfer too; a result is put away, and a save that runs unseen
+    /// behind it goes on.
+    /// </summary>
     private void StopOrClear()
     {
-        if (_copying)
+        if (CopyRow.CanStop && _queue?.IsRunning == true)
         {
-            _queue?.Stop();
+            _queue.Stop();
             return;
         }
 
-        ProgressRow.Visibility = Visibility.Collapsed;
-        ProgressText.Text = string.Empty;
-        ProgressText.ToolTip = null;
+        _heldPaint?.Stop();
+        _heldProgress = null;
+        ClearRow();
+    }
+
+    private void PanesArea_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        double most = Math.Floor(e.NewSize.Height / 3);
+        NotSaved.ListMaxHeight = most;
+        CopyRow.ListMaxHeight = most;
+    }
+
+    private void Notices_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (e.NewSize.Height > e.PreviousSize.Height)
+        {
+            // The panes' lists report their new height at the end of this same layout.
+            _noticesGrew = true;
+            _ = Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => _noticesGrew = false);
+        }
+    }
+
+    /// <summary>
+    /// A notice that appears takes the pane's last rows: when the cursor's row
+    /// was in sight and is one of them, the list scrolls just enough to keep it.
+    /// </summary>
+    private void KeepCursorInSight(FilePane pane, ScrollChangedEventArgs e)
+    {
+        if (!_noticesGrew || !ReferenceEquals(pane, _activePane) || e.ViewportHeightChange >= 0 || e.OriginalSource is not ScrollViewer scroller)
+        {
+            return;
+        }
+
+        int at = CursorIndex(pane);
+        double top = e.VerticalOffset - e.VerticalChange;
+
+        // The list scrolls by whole rows, so its offset and its height count rows.
+        if (at >= top && at < top + e.ViewportHeight - e.ViewportHeightChange && at + 1 > e.VerticalOffset + e.ViewportHeight)
+        {
+            scroller.ScrollToVerticalOffset(Math.Ceiling(at + 1 - e.ViewportHeight));
+        }
+    }
+
+    /// <summary>The pane's cursor: the row its keyboard was on last, by name when the folder was read again since; else the selected one.</summary>
+    private int CursorIndex(FilePane pane)
+    {
+        ItemCollection rows = pane.List.Items;
+        if (_cursors.TryGetValue(pane, out FilePane.FileRow? cursor))
+        {
+            int at = rows.IndexOf(cursor);
+            for (int i = 0; at < 0 && i < rows.Count; i++)
+            {
+                if (rows[i] is FilePane.FileRow row && string.Equals(row.Entry.Name, cursor.Entry.Name, StringComparison.Ordinal))
+                {
+                    at = i;
+                }
+            }
+
+            if (at >= 0)
+            {
+                return at;
+            }
+        }
+
+        return pane.List.SelectedIndex;
     }
 
     private void RaiseCopyState()
     {
-        foreach (string name in new[] { nameof(HasBadge), nameof(BadgeText), nameof(BadgeBrush), nameof(CloseQuestion), nameof(PillStatus), nameof(ShowsAsksMark) })
+        foreach (string name in new[] { nameof(HasBadge), nameof(BadgeText), nameof(BadgeBrush), nameof(CloseQuestion), nameof(PillStatus), nameof(ShowsAsksMark), nameof(ShowsFailedMark) })
         {
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
         }
@@ -1918,7 +2223,11 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         }
 
         OnViewerStatus();
-        _ = Viewer.Focus();
+        if (!FindBar.FieldHasKeyboard)
+        {
+            // Not from a find bar opened while the file was coming.
+            _ = Viewer.Focus();
+        }
     }
 
     private void OnViewerStatus()
@@ -1993,6 +2302,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         _viewerOpen = false;
         Viewer.StatusChanged -= OnViewerStatus;
         Viewer.Failed -= OnViewerFailed;
+        FindBar.Close();
         Viewer.Close();
         ViewerPopup.IsOpen = false;
         ViewerArea.Visibility = Visibility.Visible;
@@ -2083,7 +2393,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         _viewerWindow = window;
         window.LocationChanged += ViewerWindowChanged;
         window.SizeChanged += ViewerWindowChanged;
-        window.Activated += ViewerWindowChanged;
+        window.Activated += ViewerWindowActivated;
         window.Deactivated += ViewerWindowChanged;
         window.StateChanged += ViewerWindowChanged;
     }
@@ -2095,7 +2405,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         {
             window.LocationChanged -= ViewerWindowChanged;
             window.SizeChanged -= ViewerWindowChanged;
-            window.Activated -= ViewerWindowChanged;
+            window.Activated -= ViewerWindowActivated;
             window.Deactivated -= ViewerWindowChanged;
             window.StateChanged -= ViewerWindowChanged;
             _viewerWindow = null;
@@ -2149,18 +2459,91 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     private void Viewer_PreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key is Key.Escape or Key.Q || AppSettings.Current.KeyMap.Matches(KeyCommand.FileView, e))
-        {
-            e.Handled = true;
-            CloseViewer();
-            return;
-        }
-
-        if (Viewer.HandleKey(e))
+        if (ViewerKey(e))
         {
             e.Handled = true;
         }
     }
+
+    /// <summary>
+    /// The viewer's keys, for its popup and for the tab, which sees the popup's
+    /// keys first: the find bar's, then the letters typed into its field, which
+    /// are nobody else's (q closes the viewer, w and e change it).
+    /// </summary>
+    private bool ViewerKey(KeyEventArgs e)
+    {
+        if (FindBar.HandleKey(e))
+        {
+            return true;
+        }
+
+        if (FindBar.FieldHasKeyboard && e.Key is < Key.F1 or > Key.F24)
+        {
+            return false;
+        }
+
+        KeyMap keys = AppSettings.Current.KeyMap;
+        if (e.Key is Key.Escape or Key.Q || keys.Matches(KeyCommand.FileView, e))
+        {
+            CloseViewer();
+            return true;
+        }
+
+        if ((e.Key == Key.F && Keyboard.Modifiers is ModifierKeys.None or ModifierKeys.Control) || keys.Matches(KeyCommand.Find, e))
+        {
+            FindBar.Open();
+            return true;
+        }
+
+        return Viewer.HandleKey(e);
+    }
+
+    /// <summary>The keyboard is on something the open viewer covers: a pane or the command line.</summary>
+    private bool CoveredHasKeyboard =>
+        LeftPane.IsKeyboardFocusWithin || RightPane.IsKeyboardFocusWithin || Console.IsKeyboardFocusWithin;
+
+    /// <summary>The keyboard goes to the open find bar's field, else to the viewer's text; tried again when the popup is only now coming back.</summary>
+    private void FocusViewer(bool again = true)
+    {
+        bool taken = FindBar.IsOpen ? FindBar.FocusField() : Viewer.Focus();
+        if (!taken && again)
+        {
+            _ = Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+            {
+                if (_viewerOpen && IsActive)
+                {
+                    FocusViewer(again: false);
+                }
+            });
+        }
+    }
+
+    /// <summary>
+    /// The window is in front again. Windows gives the keyboard to the window,
+    /// which hands it to the pane that had it before the viewer opened.
+    /// </summary>
+    private void ViewerWindowActivated(object? sender, EventArgs e)
+    {
+        ShowOrHideViewerPopup();
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+        {
+            if (_viewerOpen && IsActive && CoveredHasKeyboard)
+            {
+                FocusViewer();
+            }
+        });
+    }
+
+    /// <summary>The window's find key: the viewer's bar while a file is viewed; the panes have nothing to search.</summary>
+    internal void OpenFind()
+    {
+        if (_viewerOpen)
+        {
+            FindBar.Open();
+        }
+    }
+
+    private void ViewerFindOpen_Click(object sender, RoutedEventArgs e) => FindBar.Open();
 
     private void ViewerClose_Click(object sender, RoutedEventArgs e) => CloseViewer();
 
@@ -2409,14 +2792,13 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
         if (_viewerOpen)
         {
-            if (e.Key is Key.Escape or Key.Q || AppSettings.Current.KeyMap.Matches(KeyCommand.FileView, e))
-            {
-                CloseViewer();
-            }
-            else if (!Viewer.HandleKey(e))
+            if (!ViewerKey(e) && (e.Key == Key.System || !CoveredHasKeyboard))
             {
                 return;
             }
+
+            // Taken also when it is nobody's: a pane behind the viewer that still
+            // has the keyboard must not go up a folder on Backspace.
 
             e.Handled = true;
             return;
