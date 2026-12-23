@@ -1290,7 +1290,10 @@ used first; Windows' own (kernel32) is the fallback when the bundled copy
 cannot load or its `CreatePseudoConsole` fails — a policy that blocks
 `OpenConsole.exe`, for example — and the tab works, saying which it uses. The
 bundled copy passes a program's output through; Windows' own redraws on a
-resize, reorders OSC 52 and mode changes, and drops the underline colour.
+resize, reorders OSC 52 and mode changes, and drops the underline colour. A
+program that asks for another window size (`CSI 8 ; rows ; columns t`, since
+1.25.3551 also with one of the two left out) changes the pseudo console's size
+only: the tab keeps its own, and the next resize of the tab sets both again.
 Output and input are UTF-8.
 
 ConPTY asks for win32-input-mode and the control honours it, so a program gets

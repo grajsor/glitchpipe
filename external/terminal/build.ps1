@@ -14,6 +14,10 @@
 # when) or to change fkshh.patch; then run the suite and commit bin/ with the
 # new $Tag/$Commit here.
 #
+# Apart from what it adds, the patch changes upstream's code in one place:
+# ROW::_init is kept out of line, because MSVC 14.52 otherwise puts AVX outside
+# its check (see "no AVX outside its check" below).
+#
 # What the patch adds to the native DLL (fourteen exports; nothing upstream
 # changes behaviour), and the FkshhPgd link option below:
 #   FkshhSetHistorySize(lines)            history for terminals created after the call (was a literal 9001)
@@ -49,8 +53,8 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
 # The pin: Microsoft's latest stable release when this was built.
-$Tag = 'v1.25.3521.0'
-$Commit = '7468f07ea7f310be20757d4f6b16975c69800d3e'   # tag v1.25.3521.0
+$Tag = 'v1.25.3551.0'
+$Commit = 'b0ed9a1e1dbf715edf6f9188882cea3901037a51'   # tag v1.25.3551.0
 
 # Microsoft's profile-guided optimisation data for that release branch: the
 # same .pgd its official build links Microsoft.Terminal.Control.dll with, from
@@ -179,6 +183,30 @@ $conpty = Join-Path $source 'bin\x64\Release\conpty.dll'
 $openConsole = Join-Path $source 'bin\x64\Release\OpenConsole.exe'
 foreach ($file in $native, $managed, $conpty, $openConsole) {
     if (-not (Test-Path $file)) { Fail "the build produced no $file" }
+}
+
+# --- no AVX outside its check ----------------------------------------------------
+# MSVC 14.52 zeroes the variables of a function that inlines AVX2 code with AVX
+# too, before the check of the processor (microsoft/terminal#21082): the line
+# feed crashed on a processor without AVX until the patch kept ROW::_init out of
+# line. So AVX (a VEX or EVEX prefix) may stand only in the functions below, which
+# check first or are called behind a check. Code after a function's closing int 3
+# may be another function's cold part, which dumpbin does not name. memcpy always
+# has AVX: not seeing it there means no names (no .pdb), not a clean file.
+$dumpbin = Get-Item "$vs\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Select-Object -Last 1
+$checked = '^(\?_init@ROW@@AEAAXXZ|memcpy|memset|wmemchr|wmemcmp|__std_\w+|`anonymous namespace''::_[A-Z].*)$'
+foreach ($file in $native, $conpty, $openConsole) {
+    $function = 'code without a name'
+    $named = $false
+    switch -Regex -CaseSensitive (& $dumpbin /nologo /disasm $file) {
+        '^(\S.*):$' { $function = $Matches[1] }
+        '^  [0-9A-F]{16}: CC ' { $function = $function -replace '^(?!code )', 'code after ' }
+        '^  [0-9A-F]{16}: ((26|2E|36|3E|64|65|67) )*(C4|C5|62) ' {
+            if ($function -ceq 'memcpy') { $named = $true }
+            if ($function -cnotmatch $checked) { Fail "$(Split-Path $file -Leaf) has AVX outside the functions known to check for it, in ${function}: $($_.Trim())" }
+        }
+    }
+    if ($LASTEXITCODE -ne 0 -or -not $named) { Fail "dumpbin did not name the functions of $file (exit $LASTEXITCODE; is its .pdb there?)" }
 }
 
 # --- into the repository ---------------------------------------------------------
