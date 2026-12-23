@@ -3098,8 +3098,10 @@ saved to <host> · <reason>` in `Bad`, the copy stays and the next save tries
 again; a copy the editor still holds is tried every 500 ms for up to 10 s, then
 the line says `the file is in use`. F4 on a file already being edited opens the
 same copy again and downloads nothing; F4 in this PC's pane opens that file
-where it is, copying and watching nothing. A folder, a link or `..` says `only a
-file can be edited` in `Warn`; a file of 64 MB or more says `<name>: 64 MB or
+where it is, copying and watching nothing. A link to a file is edited as the
+file it points to, under that file's name, so a save leaves the link a link; a
+folder, a link to anything else or `..` says `only a file can be edited` in
+`Warn`; a file of 64 MB or more says `<name>: 64 MB or
 more · too big to edit here` in `Bad`; an editor that did not start says `the
 editor did not start: <reason>` in `Bad`. An edit whose copy was written after
 its last upload or download is not saved yet: closing the tab asks `<name> is
@@ -3136,7 +3138,8 @@ connection. The edit's line gives way when a pane's selection changes, and when
 the connection is lost or comes back.
 
 **Viewing:** `F3 View` (or `View` in the row menu) shows a file, from either
-pane; a folder, a link or `..` says `only a file can be viewed` in `Warn`.
+pane; a link to a file shows the file it points to; a folder, a link to
+anything else or `..` says `only a file can be viewed` in `Warn`.
 With `viewer` empty in Settings (5) the file opens in the app's own viewer,
 which covers the panes and the console: `Esc`, `q` or F3 closes it and the
 panes are as they were; the arrows, PgUp/PgDn, Home/End and the wheel scroll,

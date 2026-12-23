@@ -846,7 +846,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             : string.Empty;
 
     /// <summary>F4: a server file opens in the editor here from its copy; a file here opens where it is.</summary>
-    private void EditSelection()
+    private async Task EditSelectionAsync()
     {
         FilePane pane = _activePane;
         IReadOnlyList<FileEntry> selected = pane.Selected;
@@ -856,19 +856,50 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             return;
         }
 
-        if (pane.Side is RemoteFiles)
+        IFileSide side = pane.Side;
+        string folder = pane.Folder;
+        FileEntry entry = selected[0];
+        if (entry.Kind == FileKind.Link)
         {
-            _ = Edits().OpenAsync(pane.Folder, selected[0]);
+            (string Folder, FileEntry Entry)? target;
+            try
+            {
+                target = await FollowLinkAsync(side, folder, entry).ConfigureAwait(true);
+            }
+            catch (Exception ex) when (ex is SshException or IOException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                ShowStatus($"{entry.Name}: {ex.Message}", "Bad");
+                return;
+            }
+
+            if (_disposed)
+            {
+                // The tab closed while the link was followed: nothing opens.
+                return;
+            }
+
+            if (target is not { } followed)
+            {
+                ShowStatus("only a file can be edited", "Warn");
+                return;
+            }
+
+            (folder, entry) = followed;
+        }
+
+        if (side is RemoteFiles)
+        {
+            _ = Edits().OpenAsync(folder, entry);
             return;
         }
 
-        if (selected[0].Kind is not FileKind.File)
+        if (entry.Kind is not FileKind.File)
         {
             ShowStatus("only a file can be edited", "Warn");
             return;
         }
 
-        EditorLauncher.Open(Path.Combine(pane.Folder, selected[0].Name), OnEditorFailed);
+        EditorLauncher.Open(Path.Combine(folder, entry.Name), OnEditorFailed);
     }
 
     /// <summary>The edit's two questions, in the tab's card: the action or Cancel.</summary>
@@ -1701,8 +1732,49 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     private bool _viewerOpening;
     private FilePane? _viewerPane;
 
+    /// <summary>
+    /// Where a link leads: the target's folder and entry, when it is a file, or
+    /// null when it is not. A link that cannot be read throws.
+    /// </summary>
+    private static async Task<(string Folder, FileEntry Entry)?> FollowLinkAsync(IFileSide side, string folder, FileEntry link)
+    {
+        if (side is RemoteFiles remote)
+        {
+            string path = remote.Join(folder, link.Name);
+            if (await remote.ResolveLinkAsync(path, link, _ => { }).ConfigureAwait(true) is not { } resolved)
+            {
+                return null;
+            }
+
+            // The resolved path is the target's, even when its folder cannot be read.
+            string target = resolved.Path;
+            int slash = target.LastIndexOf('/');
+            string name = slash >= 0 ? target[(slash + 1)..] : target;
+            string parent = slash <= 0 ? "/" : target[..slash];
+            return (parent, resolved.Entry with { Name = name });
+        }
+
+        return await Task.Run<(string Folder, FileEntry Entry)?>(() =>
+        {
+            // A link here may point to a share: the lookup waits off the UI thread.
+            string final = LocalCopy.FinalPath(Path.Combine(folder, link.Name));
+            if (final.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase))
+            {
+                final = @"\\" + final[8..];
+            }
+            else if (final.StartsWith(@"\\?\", StringComparison.Ordinal))
+            {
+                final = final[4..];
+            }
+
+            return LocalFiles.Entry(final) is { Kind: FileKind.File } entry
+                ? (Path.GetDirectoryName(final) ?? string.Empty, entry)
+                : null;
+        }).ConfigureAwait(true);
+    }
+
     /// <summary>F3 View: the selected file, in this PC's pane for now (PLAN.md 7.1).</summary>
-    private void ViewSelection()
+    private async Task ViewSelectionAsync()
     {
         if (_viewerOpen || _viewerOpening)
         {
@@ -1713,32 +1785,76 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             : RightPane.IsKeyboardFocusWithin ? RightPane
             : _activePane;
         IReadOnlyList<FileEntry> selected = pane.Selected;
-        if (selected.Count != 1 || selected[0].Kind != FileKind.File)
+        if (selected.Count != 1 || selected[0].Kind is not (FileKind.File or FileKind.Link))
         {
             ShowStatus("only a file can be viewed", "Warn");
             return;
         }
 
+        IFileSide side = pane.Side;
+        string folder = pane.Folder;
+        FileEntry entry = selected[0];
+        if (entry.Kind == FileKind.Link)
+        {
+            // The follow can wait on the server or a share: a second F3
+            // meanwhile does nothing.
+            (string Folder, FileEntry Entry)? target;
+            _viewerOpening = true;
+            try
+            {
+                target = await FollowLinkAsync(side, folder, entry).ConfigureAwait(true);
+            }
+            catch (Exception ex) when (ex is SshException or IOException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                ShowStatus($"{entry.Name}: {ex.Message}", "Bad");
+                return;
+            }
+            finally
+            {
+                _viewerOpening = false;
+            }
+
+            if (_disposed)
+            {
+                // The tab closed while the link was followed: nothing opens.
+                return;
+            }
+
+            if (target is not { } followed)
+            {
+                ShowStatus("only a file can be viewed", "Warn");
+                return;
+            }
+
+            (folder, entry) = followed;
+        }
+
+        OpenSelected(pane, side, folder, entry);
+    }
+
+    /// <summary>A file opens in the app's viewer, or in the program Settings names.</summary>
+    private void OpenSelected(FilePane pane, IFileSide side, string folder, FileEntry entry)
+    {
         if (AppSettings.Current.Viewer.Trim() is { Length: > 0 } viewer)
         {
-            _ = OpenWithViewerAsync(pane, selected[0], viewer);
+            _ = OpenWithViewerAsync(side, folder, entry, viewer);
             return;
         }
 
         // The open waits on the server: a second F3 during it must not open the
         // viewer twice and leave one of every window handler behind (G-3).
         _viewerOpening = true;
-        _ = OpenSourceAsync(pane, selected[0]);
+        _ = OpenSourceAsync(pane, side, folder, entry);
     }
 
-    private async Task OpenSourceAsync(FilePane pane, FileEntry entry)
+    private async Task OpenSourceAsync(FilePane pane, IFileSide side, string folder, FileEntry entry)
     {
         IViewSource source;
         try
         {
-            source = pane.Side is LocalFiles
-                ? await LocalViewSource.OpenAsync(Path.Combine(pane.Folder, entry.Name)).ConfigureAwait(true)
-                : await RemoteViewSource.OpenAsync(pane.Side as RemoteFiles ?? _files, _files.Join(pane.Folder, entry.Name)).ConfigureAwait(true);
+            source = side is LocalFiles
+                ? await LocalViewSource.OpenAsync(Path.Combine(folder, entry.Name)).ConfigureAwait(true)
+                : await RemoteViewSource.OpenAsync(side as RemoteFiles ?? _files, side.Join(folder, entry.Name)).ConfigureAwait(true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Renci.SshNet.Common.SshException)
         {
@@ -1907,18 +2023,18 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ssh", "view");
 
     /// <summary>F3 with a viewer set: hand the file to that program (PLAN.md 5, 7.1).</summary>
-    private async Task OpenWithViewerAsync(FilePane pane, FileEntry entry, string viewer)
+    private async Task OpenWithViewerAsync(IFileSide side, string folder, FileEntry entry, string viewer)
     {
         string program = Path.GetFileName(viewer);
-        if (pane.Side is not LocalFiles && FileNames.WindowsProblem(entry.Name) is { } problem)
+        if (side is not LocalFiles && FileNames.WindowsProblem(entry.Name) is { } problem)
         {
             ShowStatus($"{entry.Name}: {problem}", "Bad");
             return;
         }
 
-        if (pane.Side is LocalFiles)
+        if (side is LocalFiles)
         {
-            EditorLauncher.OpenViewer(viewer, Path.Combine(pane.Folder, entry.Name), OnViewerFailed);
+            EditorLauncher.OpenViewer(viewer, Path.Combine(folder, entry.Name), OnViewerFailed);
             ShowStatus($"viewing {entry.Name} in {program}", "Dim");
             return;
         }
@@ -1929,11 +2045,11 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             return;
         }
 
-        string folder = Path.Combine(ViewRoot, Guid.NewGuid().ToString("N")[..8]);
-        Directory.CreateDirectory(folder);
-        string target = Path.Combine(folder, entry.Name);
-        RemoteFiles remote = pane.Side as RemoteFiles ?? _files;
-        string remotePath = remote.Join(pane.Folder, entry.Name);
+        string viewFolder = Path.Combine(ViewRoot, Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(viewFolder);
+        string target = Path.Combine(viewFolder, entry.Name);
+        RemoteFiles remote = side as RemoteFiles ?? _files;
+        string remotePath = remote.Join(folder, entry.Name);
         try
         {
             await Task.Run(() =>
@@ -1946,6 +2062,12 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or Renci.SshNet.Common.SshException)
         {
             ShowStatus($"{entry.Name}: {ex.Message}", "Bad");
+            return;
+        }
+
+        if (_disposed)
+        {
+            // The tab closed while the copy came: nothing opens.
             return;
         }
 
@@ -2100,10 +2222,10 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
                 BeginName(NameMode.Rename);
                 return;
             case KeyCommand.FileView:
-                ViewSelection();
+                _ = ViewSelectionAsync();
                 return;
             case KeyCommand.FileEdit:
-                EditSelection();
+                _ = EditSelectionAsync();
                 return;
             case KeyCommand.FileCopy:
                 CopySelection(FileWork.Copy);

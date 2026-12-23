@@ -996,7 +996,7 @@ public partial class FilePane : UserControl
                 {
                     "Copy" or "Move" or "Delete" => selected,
                     "Rename" => one,
-                    "Edit" => one && Selected[0].Kind is FileKind.File,
+                    "Edit" => one && Selected[0].Kind is (FileKind.File or FileKind.Link),
                     "New Folder" => !drives,
                     _ => item.IsEnabled,
                 };
