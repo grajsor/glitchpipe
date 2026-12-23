@@ -1,5 +1,5 @@
 diff --git a/src/cascadia/TerminalControl/HwndTerminal.cpp b/src/cascadia/TerminalControl/HwndTerminal.cpp
-index 2b32d77..98df5bc 100644
+index 2b32d77..57a3750 100644
 --- a/src/cascadia/TerminalControl/HwndTerminal.cpp
 +++ b/src/cascadia/TerminalControl/HwndTerminal.cpp
 @@ -39,6 +39,10 @@
@@ -286,8 +286,7 @@ index 2b32d77..98df5bc 100644
 +    }
 +
 +    const auto lock = publicTerminal->_terminal->LockForWriting();
-+    uint16_t id{ 0 };
-+    decltype(publicTerminal->_terminal->GetHyperlinkIntervalFromViewportPosition({})) interval{ std::nullopt };
++    ::Microsoft::Terminal::Core::Terminal::HyperlinkInfo link;
 +    if (column >= 0 && row >= 0)
 +    {
 +        if (publicTerminal->_terminal->FkshhDetectsUrls())
@@ -295,10 +294,11 @@ index 2b32d77..98df5bc 100644
 +            publicTerminal->_fkshhUpdatePatternsUnderLock();
 +        }
 +
-+        id = publicTerminal->_terminal->GetHyperlinkIdAtViewportPosition({ column, row });
-+        interval = publicTerminal->_terminal->GetHyperlinkIntervalFromViewportPosition({ column, row });
++        link = publicTerminal->_terminal->GetHyperlinkInfoAtViewportPosition({ column, row });
 +    }
 +
++    const auto id = link.id;
++    const auto& interval = link.interval;
 +    const auto sameRange = interval.has_value() == publicTerminal->_fkshhHoveredHasRange &&
 +                           (!interval.has_value() ||
 +                            (interval->start == publicTerminal->_fkshhHoveredStart && interval->stop == publicTerminal->_fkshhHoveredStop));
@@ -579,10 +579,10 @@ index 2af748b..a5611fe 100644
        <Reference>
          <!-- Do not propagate microsoft.ui.xaml upwards as a private dependency. -->
 diff --git a/src/cascadia/TerminalCore/Terminal.cpp b/src/cascadia/TerminalCore/Terminal.cpp
-index b2d8cd8..97c1b0d 100644
+index 81c944e..0ad23f0 100644
 --- a/src/cascadia/TerminalCore/Terminal.cpp
 +++ b/src/cascadia/TerminalCore/Terminal.cpp
-@@ -1446,6 +1446,404 @@
+@@ -1460,6 +1460,404 @@
      return PointTree{ std::move(intervals) };
  }
  
@@ -988,7 +988,7 @@ index b2d8cd8..97c1b0d 100644
  void Terminal::AddMarkFromUI(ScrollbarData mark,
                               til::CoordType y)
 diff --git a/src/cascadia/TerminalCore/Terminal.hpp b/src/cascadia/TerminalCore/Terminal.hpp
-index f333054..d9a6b24 100644
+index 2c8ca83..db7f025 100644
 --- a/src/cascadia/TerminalCore/Terminal.hpp
 +++ b/src/cascadia/TerminalCore/Terminal.hpp
 @@ -41,6 +41,9 @@
@@ -1001,7 +1001,7 @@ index f333054..d9a6b24 100644
  // fwdecl unittest classes
  #ifdef UNIT_TESTING
  namespace TerminalCoreUnitTests
-@@ -216,6 +219,26 @@
+@@ -226,6 +229,26 @@
      bool IsSelectionActive() const noexcept override;
      bool IsBlockSelection() const noexcept override;
      void ClearSelection() override;
@@ -1028,7 +1028,7 @@ index f333054..d9a6b24 100644
      void SelectNewRegion(const til::point coordStart, const til::point coordEnd) override;
      til::point GetSelectionAnchor() const noexcept override;
      til::point GetSelectionEnd() const noexcept override;
-@@ -435,6 +458,56 @@
+@@ -445,6 +468,56 @@
      void _InvalidatePatternTree();
      void _InvalidateFromCoords(const til::point start, const til::point end);
  

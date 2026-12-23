@@ -1495,7 +1495,7 @@ the run, its log and its timings stay in Forgejo's run list, with the zip
 
 **The terminal is the Windows Terminal control.** Microsoft.Terminal.Wpf, the
 WPF control from the Windows Terminal codebase, with its native VT parser and
-renderer, built from microsoft/terminal at the stable release `v1.25.3521.0`
+renderer, built from microsoft/terminal at the stable release `v1.25.3551.0`
 with a small patch (`external/terminal/fkshh.patch`). Its four files (the managed
 wrapper, the native control, and `conpty.dll` and `OpenConsole.exe` for local
 tabs) are committed in `external/terminal/bin` with
