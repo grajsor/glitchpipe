@@ -73,6 +73,9 @@ public partial class FilePane
 
         public required bool Picked { get; init; }
 
+        /// <summary>The counted folders; a count still running goes on for the pane that gets it.</summary>
+        public required FolderSizes Sizes { get; init; }
+
         public required double Offset { get; init; }
 
         public required (FileSort By, bool Descending) Sort { get; init; }
@@ -105,6 +108,7 @@ public partial class FilePane
         SelectedRows = [.. List.SelectedItems.OfType<FileRow>()],
         Marking = _marking,
         Picked = _picked,
+        Sizes = _folderSizes,
         Offset = FindScroller(List)?.VerticalOffset ?? 0,
         Sort = (_sort, _descending),
         BuiltSort = (_builtSort, _builtDescending),
@@ -144,6 +148,7 @@ public partial class FilePane
         (_sort, _descending) = shown.Sort;
         (_builtSort, _builtDescending) = shown.BuiltSort;
         UpdateSideHeading();
+        FolderSizes = shown.Sizes;
 
         // The watcher itself moves: starting one on a share that is gone would hold the window.
         _watcher = shown.Watcher;

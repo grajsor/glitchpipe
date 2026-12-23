@@ -2896,13 +2896,15 @@ menu, as it did.
 **More of Total Commander's keys** (2026-12-23), each the Keyboard page's (5):
 - **Mark by pattern:** `+` and `-` on the number pad put a pattern field in the key
   row's place, as F2 does its name field: `mark` or `unmark`, and in it the last
-  pattern used in this window, else `*`, all of it selected. Enter marks, or
+  pattern used in this tab, else `*`, all of it selected. Enter marks, or
   unmarks, every row that fits and leaves the other marks as they are; Escape or
   losing the keyboard cancels. The patterns are a copy filter's (below): several
   with `;` between, `*` and `?`, ignoring case, and one that ends in `/` or `\` is
   for folders, so `*` is every file and `*;*/` everything. When none fits the
   status says `nothing fits <pattern>` in `Warn`. `*` on the number pad turns the
-  marks around: what was marked is not, everything else is, folders too.
+  marks around: what was marked is not, everything else is, folders too. An empty
+  pattern says `the pattern is empty`, and in the list of drives all of these and
+  Space say `a drive cannot be marked`.
 - **Space** marks the keyboard's row, or unmarks a marked one, without moving
   down. A folder it marks is also counted: its `size` shows what has been found so
   far and then the whole, everything in it at every depth with links not
@@ -2918,28 +2920,34 @@ menu, as it did.
 - **Swap the panes:** Ctrl+U shows in each pane what the other showed: side,
   folder, rows, sorting, marks, the keyboard's row and the counted sizes. Nothing is
   listed again, and the keyboard stays where it was: left stays left. On the
-  command line Ctrl+U empties the line, as it did.
+  command line Ctrl+U empties the line, as it did. A folder still opening in either
+  pane is given up, a count goes on, and nothing happens while a mouse button
+  holds a row.
 - **Same folder in both panes:** Alt+I shows the pane in use's side and folder in the
   other pane; the keyboard stays.
 - **Folder back and forward:** each pane remembers the last 50 folders it showed,
   with their side, and Alt+Left and Alt+Right go through them; the keyboard's row
   is the one it was on there. Opening a folder in any other way forgets the ones
-  forward. A folder that does not open any more says why, leaves the pane as it is and
-  is forgotten. At the end the status says `no folder to go back to` or `no
+  forward, and a swap counts as opening one. A folder that does not open any more says
+  why, leaves the pane as it is and is forgotten, but a server's folder not while the
+  connection is lost. Two fast presses go two folders. At the end the status says `no folder to go back to` or `no
   folder to go forward to`.
 - **Copy name, copy path:** Alt+C and Alt+P, and `Copy Name` and `Copy Path` in the
   row menu, put the selected rows' names or whole paths on the clipboard as text, one
   a line, exactly as they are. With nothing selected copy path takes the pane's
   folder and copy name says `select a file to copy its name`. The status says
-  `copied the name of <name>` or `copied 3 names`, and the same with `path`.
+  `copied the name of <name>` or `copied 3 names`, and the same with `path`; when
+  another program keeps the clipboard, `another program holds the clipboard ·
+  nothing was copied` in `Warn`.
 - **Name to command line:** Ctrl+Enter puts the selected names at the command
   line's caret, each quoted as the line needs it, with a space after each. The keyboard
   stays where it was, so several can follow each other; Ctrl+Down goes to the
-  line. A name the line cannot quote is left out and the status says
+  line. Enter with Ctrl never opens a row. A name the line cannot quote is left out and the status says
   `<name>: cannot be typed on the command line`.
 - **New file:** Shift+F4, or `New File` in the row menu, asks for a name as F7 does
   (`new file in <folder>`), makes an empty file and opens it as F4 does. A file that is
-  there already is never emptied: it opens as it is.
+  there already is never emptied: it opens as it is. Whoever has gone to another
+  folder meanwhile gets the file but no editor.
 
 A re-read of the same folder keeps the selection (by name), the keyboard row and
 the scroll; when the keyboard's row is gone (deleted, moved, or removed by another program) the next

@@ -802,7 +802,8 @@ public partial class FilePane : UserControl
 
         switch (e.Key)
         {
-            case Key.Enter:
+            case Key.Enter when (Keyboard.Modifiers & ModifierKeys.Control) == 0:
+                // Ctrl+Enter is another command's, or no one's when its key was changed.
                 e.Handled = true;
                 FileRow? row = Keyboard.FocusedElement is ListViewItem { DataContext: FileRow focused } ? focused : List.SelectedItem as FileRow;
                 if (row is not null)

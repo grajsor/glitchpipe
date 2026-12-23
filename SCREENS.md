@@ -1054,10 +1054,10 @@ sideways. A folder ends with `\` here and `/` on the server, a link with ` →`;
 the first row is `..` except at the top. The pane in use has its card's border
 in `Acc`. The key row holds `Button.FileKey`s (`F2 Rename`, `F3 View`, `F4 Edit`, `F5 Copy`, `F6 Move`, `F7 New Folder`, `F8 Delete`) in a `FileKeyRow`: 8 px apart, together as wide as the two cards, equally wide while every text fits, else each its own width and an equal share of the rest; where that does not fit, on two rows 4 px apart, spread evenly; F2/F7, a new file and marking by pattern replace it with the
 24 px name row: a `Status` label (`rename <name> to`, at most 300 with an
-ellipsis, or `new folder in
-<folder>`) and a `BarField` at most 400 (`FilesName`). The right button held for
-half a second (or the menu key) opens `View`, `Edit`, `Copy`, `Move`, `Rename`, `Delete`, a separator and
-`New Folder`. Two rows can stand between
+ellipsis, `new folder in
+<folder>`, `new file in <folder>`, `mark` or `unmark`) and a `BarField` at most 400 (`FilesName`). The right button held for
+half a second (or the menu key) opens `View`, `Edit`, `Copy`, `Move`, `Rename`, `Delete`, a separator,
+`Copy Name`, `Copy Path`, a separator, `New Folder` and `New File`. Two rows can stand between
 the cards and the key row, inside the cards' `3*` so the command line never
 moves: `NotSavedNotice` over `ProgressNotice`, each a `Card` (`Margin="6,6,6,0"`,
 at least 32 high, 10 px before the text and 6 after the last button, buttons
