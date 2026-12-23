@@ -34,6 +34,7 @@
             <StackPanel x:Name="Notices" Grid.Row="1" SizeChanged="Notices_SizeChanged">
                 <local:NotSavedNotice x:Name="NotSaved" />
                 <local:ProgressNotice x:Name="CopyRow" />
+                <local:ComparedNotice x:Name="Compared" />
             </StackPanel>
         </Grid>
 

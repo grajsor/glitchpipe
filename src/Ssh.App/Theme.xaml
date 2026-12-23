@@ -179,6 +179,35 @@
         <Setter Property="Foreground" Value="{StaticResource Warn}" />
     </Style>
 
+    <!-- A compared file's sign, two characters wide before every name while the
+         panes are compared and gone otherwise (PLAN.md 7.1). -->
+    <Style x:Key="RowSign" TargetType="TextBlock" BasedOn="{StaticResource RowText}">
+        <Setter Property="Width" Value="14" />
+        <Setter Property="FontWeight" Value="Bold" />
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding Sign}" Value="{x:Null}">
+                <Setter Property="Visibility" Value="Collapsed" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Sign}" Value="OnlyHere">
+                <Setter Property="Foreground" Value="{StaticResource Ok}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Sign}" Value="Newer">
+                <Setter Property="Foreground" Value="{StaticResource Warn}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Sign}" Value="Differs">
+                <Setter Property="Foreground" Value="{StaticResource Bad}" />
+            </DataTrigger>
+            <!-- Again and last, so that it wins over the signs' colours. -->
+            <MultiDataTrigger>
+                <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True" />
+                    <Condition Binding="{Binding IsHighContrast, Source={x:Static local:Palette.Current}}" Value="True" />
+                </MultiDataTrigger.Conditions>
+                <Setter Property="Foreground" Value="{StaticResource SelFg}" />
+            </MultiDataTrigger>
+        </Style.Triggers>
+    </Style>
+
 
     <!-- 16.1: the app's icon in the header's corner is the saved-sessions button. -->
     <Style x:Key="BrandButton" TargetType="Button">
@@ -1647,18 +1676,18 @@
             <DataTrigger Binding="{Binding IsFolder}" Value="True">
                 <Setter Property="Foreground" Value="{StaticResource Acc}" />
             </DataTrigger>
-            <DataTrigger Binding="{Binding Hidden}" Value="True">
+            <DataTrigger Binding="{Binding Faint}" Value="True">
                 <Setter Property="Foreground" Value="{StaticResource Dim}" />
             </DataTrigger>
-            <!-- A hidden name is not dimmed on a selected row (PLAN.md 7.1). -->
+            <!-- A faint name is not dimmed on a selected row (PLAN.md 7.1). -->
             <MultiDataTrigger>
                 <MultiDataTrigger.Conditions>
-                    <Condition Binding="{Binding Hidden}" Value="True" />
+                    <Condition Binding="{Binding Faint}" Value="True" />
                     <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource Self}}" Value="True" />
                 </MultiDataTrigger.Conditions>
                 <Setter Property="Foreground" Value="{StaticResource SelFg}" />
             </MultiDataTrigger>
-            <!-- High contrast: a selected row's text takes SelFg, last so it wins over the folder and hidden colours. -->
+            <!-- High contrast: a selected row's text takes SelFg, last so it wins over the folder and faint colours. -->
             <MultiDataTrigger>
                 <MultiDataTrigger.Conditions>
                     <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource Self}}" Value="True" />

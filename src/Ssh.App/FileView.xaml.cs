@@ -136,6 +136,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     {
         InitializeComponent();
         InitDivider();
+        InitCompare();
         Terminal = terminal;
         Terminal.PropertyChanged += Terminal_PropertyChanged;
         _files = files;
@@ -1851,6 +1852,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     private void Notices_SizeChanged(object sender, SizeChangedEventArgs e)
     {
+        KeepPanesInSight();
         if (e.NewSize.Height > e.PreviousSize.Height)
         {
             // The panes' lists report their new height at the end of this same layout.
