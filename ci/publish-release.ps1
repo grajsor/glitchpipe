@@ -6,8 +6,10 @@
 #
 # The tag must already be pushed. An existing release is never overwritten:
 # delete it in Forgejo first if a tag really has to be published again.
+# The release's text is the tag's, which must sum up every change since the last
+# release (ci/runner/release-notes.sh).
 # build.ps1 -Release calls this after a green run; the CI runner does the same
-# two calls in ci/runner/gate.sh (it publishes from the container, so the token
+# in ci/runner/gate.sh (it publishes from the container, so the token
 # never reaches the build VM).
 [CmdletBinding()]
 param(
@@ -34,8 +36,16 @@ $existing = Invoke-WebRequest -Uri "$api/releases/tags/$Tag" -Headers $headers -
 if ($existing.StatusCode -eq 200) { throw "release $Tag already exists; not overwriting it" }
 if ($existing.StatusCode -ne 404) { throw "could not check for release $Tag (HTTP $($existing.StatusCode))" }
 
-$body = @{ tag_name = $Tag; name = $Tag; draft = $false; prerelease = $false } | ConvertTo-Json
-$release = Invoke-RestMethod -Method Post -Uri "$api/releases" -Headers $headers -ContentType 'application/json' -Body $body
+# Git's own bash, not the WSL one a plain "bash" can be.
+$bash = Join-Path (git --exec-path) '..\..\..\bin\bash.exe'
+$encoding = [Console]::OutputEncoding
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+Push-Location (Split-Path $PSScriptRoot)
+try { $text = & $bash ci/runner/release-notes.sh page $Tag } finally { Pop-Location; [Console]::OutputEncoding = $encoding }
+if ($LASTEXITCODE -ne 0) { throw "release $Tag has no complete text (TOOLING.md `"To publish a release`")" }
+
+$body = @{ tag_name = $Tag; name = $Tag; body = ($text -join "`n"); draft = $false; prerelease = $false } | ConvertTo-Json
+$release = Invoke-RestMethod -Method Post -Uri "$api/releases" -Headers $headers -ContentType 'application/json; charset=utf-8' -Body $body
 
 $name = "Ssh.App-$Tag.exe"
 $asset = Invoke-RestMethod -Method Post -Uri "$api/releases/$($release.id)/assets?name=$name" -Headers $headers `
