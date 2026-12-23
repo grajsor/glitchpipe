@@ -1065,7 +1065,7 @@ in `Acc`. The key row holds `Button.FileKey`s (`F2 Rename`, `F3 View`, `F4 Edit`
 ellipsis, `new folder in
 <folder>`, `new file in <folder>`) and a `BarField` at most 400 (`FilesName`). The right button held for
 half a second (or the menu key) opens `View`, `Edit`, `Copy`, `Move`, `Rename`, `Delete`, a separator,
-`Copy Name`, `Copy Path`, a separator, `New Folder` and `New File`. Three rows can stand between
+`Copy Name`, `Copy Path`, `Permissions`, a separator, `New Folder` and `New File`. Three rows can stand between
 the cards and the key row, inside the cards' `3*` so the command line never
 moves: `NotSavedNotice` over `ProgressNotice` over `ComparedNotice`, each a `Card` (`Margin="6,6,6,0"`,
 at least 32 high, 10 px before the text and 6 after the last button, buttons
@@ -1102,6 +1102,18 @@ combo (`ask`, `overwrite`, `skip`, `overwrite older`); an information
 (`CopyDialogStart`, default) and `Cancel` (`CopyDialogCancel`). Enter starts
 with the path as shown; Escape, Cancel and the dialog's × leave every file
 alone.
+
+**The permissions dialog.** Alt+Enter or the row menu's `Permissions` opens the modal
+`PermissionsDialog` with page `PermissionsPage` on the same `144 + 500` form grid: title `permissions
+of <name>` or `permissions of 3 files and 2 folders`; the rows `owner · <name>`, `group · <name>`
+(ellipsized, the whole in a tooltip) and `everyone else`, each with the check boxes `read`, `write` and
+`run` 112 px apart (`PermissionsOwnerRead` … `PermissionsElseRun`, named `owner read` and so on), a line
+in the box where the selected names differ; `as a number` with a 72 px field (`PermissionsNumber`),
+which has the keyboard first, and `rwxr-xr-x · was rw-r--r--` beside it (`PermissionsLetters`, `?` where
+they differ), under it `PermissionsProblem` in `FieldWarning`, its line always kept free; with a folder
+selected the row `folders` with `also everything inside` (`PermissionsInside`) and a `FieldNote`;
+right-aligned `Change` (`PermissionsChange`, default, off while the number is wrong or nothing would
+change) and `Cancel` (`PermissionsCancel`).
 
 **The pattern's window.** `+` and `-` on the number pad open the modal `PatternDialog` with page
 `PatternPage`, 320 wide and centred over the pane in use, kept inside the main window: the title `mark by

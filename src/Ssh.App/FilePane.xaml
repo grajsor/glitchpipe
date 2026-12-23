@@ -80,6 +80,7 @@
                         <Separator />
                         <MenuItem x:Name="RowMenuCopyName" Header="Copy Name" Tag="FileCopyName" Click="RowMenu_Click" />
                         <MenuItem x:Name="RowMenuCopyPath" Header="Copy Path" Tag="FileCopyPath" Click="RowMenu_Click" />
+                        <MenuItem x:Name="RowMenuPermissions" Header="Permissions" Tag="FilePermissions" Click="RowMenu_Click" />
                         <Separator />
                         <MenuItem x:Name="RowMenuNewFolder" Header="New Folder" Tag="FileNewFolder" Click="RowMenu_Click" />
                         <MenuItem x:Name="RowMenuNewFile" Header="New File" Tag="FileNewFile" Click="RowMenu_Click" />

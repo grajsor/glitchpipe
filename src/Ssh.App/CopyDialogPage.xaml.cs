@@ -40,7 +40,7 @@ public partial class CopyDialogPage : UserControl
         }
         else
         {
-            Title = $"{verb} {ItemsText(size: false)}";
+            Title = $"{verb} {ItemsText(selected, size: false)}";
         }
 
         StartButton.Content = move ? "Move" : "Copy";
@@ -151,7 +151,7 @@ public partial class CopyDialogPage : UserControl
         UpdateStart();
     }
 
-    private string UnfilteredInfo() => $"{ItemsText(size: true)} · on {_sideName}";
+    private string UnfilteredInfo() => $"{ItemsText(_selected, size: true)} · on {_sideName}";
 
     private string FilteredInfo(FileFilter filter)
     {
@@ -172,10 +172,10 @@ public partial class CopyDialogPage : UserControl
     }
 
     /// <summary><c>3 files, 1.2 MB and 2 folders</c>; a link counts as a file.</summary>
-    private string ItemsText(bool size)
+    internal static string ItemsText(IReadOnlyList<FileEntry> entries, bool size)
     {
-        FileEntry[] files = [.. _selected.Where(entry => entry.Kind != FileKind.Folder)];
-        int folders = _selected.Count - files.Length;
+        FileEntry[] files = [.. entries.Where(entry => entry.Kind != FileKind.Folder)];
+        int folders = entries.Count - files.Length;
         var parts = new List<string>();
         if (files.Length > 0)
         {

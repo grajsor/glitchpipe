@@ -1,0 +1,112 @@
+<UserControl x:Class="Ssh.App.PermissionsPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:automation="clr-namespace:System.Windows.Automation;assembly=PresentationCore"
+             FontFamily="{DynamicResource Mono}"
+             FontSize="13"
+             Focusable="True"
+             automation:AutomationProperties.Name="permissions"
+             automation:AutomationProperties.AutomationId="PermissionsPage">
+    <!-- PLAN.md 7.1: the permissions dialog is a page in the app's one modal
+         dialog, on the form's 144 + 500 grid like CopyDialogPage. A box's Tag is
+         its bit, in octal. -->
+    <StackPanel Width="{StaticResource FormGridWidth}" HorizontalAlignment="Left">
+        <DockPanel Style="{StaticResource FormRow}">
+            <TextBlock x:Name="OwnerLabel" Text="owner" Style="{StaticResource FormLabel}" Padding="0,0,8,0" TextTrimming="CharacterEllipsis" />
+            <UniformGrid x:Name="OwnerBoxes" Columns="3" Width="{StaticResource NameWidth}" MinHeight="22">
+                <CheckBox Content="read" Tag="400" HorizontalAlignment="Left" Checked="Box_Changed" Unchecked="Box_Changed"
+                          automation:AutomationProperties.Name="owner read"
+                          automation:AutomationProperties.AutomationId="PermissionsOwnerRead" />
+                <CheckBox Content="write" Tag="200" HorizontalAlignment="Left" Checked="Box_Changed" Unchecked="Box_Changed"
+                          automation:AutomationProperties.Name="owner write"
+                          automation:AutomationProperties.AutomationId="PermissionsOwnerWrite" />
+                <CheckBox Content="run" Tag="100" HorizontalAlignment="Left" Checked="Box_Changed" Unchecked="Box_Changed"
+                          automation:AutomationProperties.Name="owner run"
+                          automation:AutomationProperties.AutomationId="PermissionsOwnerRun" />
+            </UniformGrid>
+        </DockPanel>
+
+        <DockPanel Style="{StaticResource FormRow}">
+            <TextBlock x:Name="GroupLabel" Text="group" Style="{StaticResource FormLabel}" Padding="0,0,8,0" TextTrimming="CharacterEllipsis" />
+            <UniformGrid x:Name="GroupBoxes" Columns="3" Width="{StaticResource NameWidth}" MinHeight="22">
+                <CheckBox Content="read" Tag="40" HorizontalAlignment="Left" Checked="Box_Changed" Unchecked="Box_Changed"
+                          automation:AutomationProperties.Name="group read"
+                          automation:AutomationProperties.AutomationId="PermissionsGroupRead" />
+                <CheckBox Content="write" Tag="20" HorizontalAlignment="Left" Checked="Box_Changed" Unchecked="Box_Changed"
+                          automation:AutomationProperties.Name="group write"
+                          automation:AutomationProperties.AutomationId="PermissionsGroupWrite" />
+                <CheckBox Content="run" Tag="10" HorizontalAlignment="Left" Checked="Box_Changed" Unchecked="Box_Changed"
+                          automation:AutomationProperties.Name="group run"
+                          automation:AutomationProperties.AutomationId="PermissionsGroupRun" />
+            </UniformGrid>
+        </DockPanel>
+
+        <DockPanel Style="{StaticResource FormRow}">
+            <TextBlock Text="everyone else" Style="{StaticResource FormLabel}" />
+            <UniformGrid x:Name="ElseBoxes" Columns="3" Width="{StaticResource NameWidth}" MinHeight="22">
+                <CheckBox Content="read" Tag="4" HorizontalAlignment="Left" Checked="Box_Changed" Unchecked="Box_Changed"
+                          automation:AutomationProperties.Name="everyone else read"
+                          automation:AutomationProperties.AutomationId="PermissionsElseRead" />
+                <CheckBox Content="write" Tag="2" HorizontalAlignment="Left" Checked="Box_Changed" Unchecked="Box_Changed"
+                          automation:AutomationProperties.Name="everyone else write"
+                          automation:AutomationProperties.AutomationId="PermissionsElseWrite" />
+                <CheckBox Content="run" Tag="1" HorizontalAlignment="Left" Checked="Box_Changed" Unchecked="Box_Changed"
+                          automation:AutomationProperties.Name="everyone else run"
+                          automation:AutomationProperties.AutomationId="PermissionsElseRun" />
+            </UniformGrid>
+        </DockPanel>
+
+        <DockPanel Style="{StaticResource FormRow}">
+            <TextBlock Text="as a number" Style="{StaticResource FormLabel}" VerticalAlignment="Top" Margin="0,5,0,0" />
+            <StackPanel Width="{StaticResource FormValueWidth}" HorizontalAlignment="Left">
+                <StackPanel Orientation="Horizontal">
+                    <TextBox x:Name="NumberField"
+                             Width="{StaticResource NumberWidth}"
+                             automation:AutomationProperties.Name="as a number"
+                             automation:AutomationProperties.AutomationId="PermissionsNumber"
+                             TextChanged="NumberField_TextChanged" />
+                    <TextBlock x:Name="LettersText"
+                               Style="{StaticResource FieldLabel}"
+                               Margin="12,0,0,0"
+                               automation:AutomationProperties.AutomationId="PermissionsLetters" />
+                </StackPanel>
+                <!-- Hidden, not collapsed: a number is wrong at every digit but the last, and the dialog would jump. -->
+                <TextBlock x:Name="ProblemText"
+                           Text="three digits from 0 to 7, or four"
+                           Style="{StaticResource FieldWarning}"
+                           Margin="0,2,0,0"
+                           Visibility="Hidden"
+                           automation:AutomationProperties.AutomationId="PermissionsProblem" />
+            </StackPanel>
+        </DockPanel>
+
+        <StackPanel x:Name="FoldersRow" Visibility="Collapsed">
+            <DockPanel Style="{StaticResource FormRow}">
+                <TextBlock Text="folders" Style="{StaticResource FormLabel}" />
+                <CheckBox x:Name="InsideBox"
+                          Content="also everything inside"
+                          MinHeight="22"
+                          VerticalContentAlignment="Center"
+                          Checked="InsideBox_Changed"
+                          Unchecked="InsideBox_Changed"
+                          automation:AutomationProperties.AutomationId="PermissionsInside" />
+            </DockPanel>
+            <TextBlock Text="a typed number goes inside as a whole, a box only when you change it; run goes only to folders: a file there keeps its own"
+                       Style="{StaticResource FieldNote}" />
+        </StackPanel>
+
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+            <Button x:Name="ChangeButton"
+                    Content="Change"
+                    MinWidth="96"
+                    Padding="18,5"
+                    IsDefault="True"
+                    Click="Change_Click"
+                    automation:AutomationProperties.AutomationId="PermissionsChange" />
+            <Button Content="Cancel"
+                    Margin="8,0,0,0"
+                    Click="Cancel_Click"
+                    automation:AutomationProperties.AutomationId="PermissionsCancel" />
+        </StackPanel>
+    </StackPanel>
+</UserControl>

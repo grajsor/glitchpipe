@@ -3038,8 +3038,9 @@ then `as a number`, a field that follows the boxes and they it, and after it
 - With a folder among them a row `folders` has the box `also everything inside`, off.
   Inside, `read` and `write` go to files and folders as they are set, `run` to folders only:
   a file keeps its own, so that no text file becomes a program; a `FieldNote` under the box says
-  so. Only the bits that were changed in the dialog go inside: what was left alone there is left
-  alone here. A link is never followed and never changed, at any depth; a selected one is left
+  so. A typed number goes inside as a whole (`600` has to mean that nobody else reads what is
+  there, whatever the folder had), also when it is the folder's own; of the boxes only those that were
+  changed: what was left alone there is left alone here. The first of four digits never goes inside. A link is never followed and never changed, at any depth; a selected one is left
   out and the status says `<name>: a link has no permissions of its own`.
 - `Change` (Enter) closes the dialog and the work runs in the background on a channel of its own,
   the folder before what is in it when it gains `read` or `run` for its owner, after it when it loses them.

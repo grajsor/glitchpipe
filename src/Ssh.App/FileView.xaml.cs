@@ -819,6 +819,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         DetachTerminal();
         CloseCopyDialog(focus: false);
         ClosePattern(focus: false);
+        StopPermissions();
         if (_viewerOpen)
         {
             // The tab closes with a file viewed: its file or SFTP channel goes too.
