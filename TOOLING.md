@@ -1257,16 +1257,36 @@ drawer's edit, row menu and filter, the in-place passphrase, the session drag,
 There is no `pull_request` trigger, and there must never be one: the
 repository is public, and the runner reaches the VM and the fixture.
 
-**To publish a release:** push the tag (`git tag 261201.2 && git push origin
-261201.2`). That one run gates the tag and, if green, creates the release with
-`Ssh.App-<tag>.exe` attached. To retry a release whose run failed (a flaky
+**To publish a release:** write its text, make the tag with it, push the tag.
+The text sums up **every change since the last release**: it is the release
+page, which the app's `What's New` opens, so it is written for someone who uses
+the app. In Git Bash, on `master`:
+1. `sh ci/runner/release-notes.sh draft > artifacts/release-261201.2.md` lists
+   every change: each merge into `master` and each commit made there, with its
+   commit in square brackets.
+2. Rewrite each `- ? ` line as what a user notices. One line may take several
+   changes (`[1e1e63ee, 5d94a697]`), and a merge that did several things gets
+   several lines. What needs an action or can surprise (changed default keys, a
+   crash that is fixed) comes first. Changes nobody sees in the app (tests,
+   plans, build scripts) share one last line. The brackets stay: the check goes
+   by them, and the page leaves them out.
+3. `sh ci/runner/release-notes.sh tag 261201.2 artifacts/release-261201.2.md`
+   refuses a text that leaves out a change, then makes the tag.
+4. The user reads the text. Then `git push origin 261201.2`.
+
+A plain `git tag` has no text: its run fails in its first step, before anything
+is built. A wrong text on a tag that is not released yet: `git tag -d`, make it
+again, and push it with `--force` (which starts a new run).
+
+The pushed tag's one run gates the tag and, if green, creates the release with
+the text and `Ssh.App-<tag>.exe` attached. To retry a release whose run failed (a flaky
 test), Run workflow with the tag as `ref` and **publish** ticked: it gates the
 tag again and publishes if green. An existing release is never overwritten. The
 nightly and a by-hand run without **publish** never publish.
 
 **An untested release** (your call, when the code was already seen green
 elsewhere):
-1. Push the tag. It starts the release gate (the 45 release tests, about 6
+1. Make the tag with its text (above) and push it. It starts the release gate (the 45 release tests, about 6
    minutes with the build), which holds the `gate` concurrency slot for that long.
 2. Cancel that run: Cancel in Forgejo, or `POST
    /api/v1/repos/bmr/shh/actions/runs/<run number>/cancel` with the release
@@ -1277,10 +1297,10 @@ elsewhere):
 
 A gate of a tag whose release already exists says so at publish and stays
 green, so it can also be run afterwards as the tag's test check. That gate is
-the release set only; the release's own text says
+the release set only; the release's own text ends with
 `Gated: built and passed the release tests on the build VM. The nightly runs all tests.`
 `.\build.ps1 -Version <tag> -Acceptance -Full -Release` publishes from any machine,
-without that text and without waking the signer, whose hourly check signs it
+with the tag's text but without that line and without waking the signer, whose hourly check signs it
 ([Publish](#publish)).
 
 **After changing `ci/runner/*.sh`, reinstall them on the runner**
@@ -1292,7 +1312,8 @@ at a time) is on the container `FIXTURE_HOST`. Each step calls its installed
 `/usr/local/lib/shh-ci/gate.sh` (from `ci/runner/gate.sh`):
 
 1. `resolve` works out the ref, version, mode and whether to publish. A
-   malformed tag or a publish of a non-tag fails here.
+   malformed tag, a publish of a non-tag or a release without its text
+   (`ci/runner/release-notes.sh`) fails here.
 2. `start` fails at once when the VM is unreachable. When `shh-gate` is
    already running (a gate or probe started by hand on the VM), it waits for it
    to finish, for at most 20 minutes. Runs started through Forgejo never meet
@@ -1605,13 +1626,15 @@ set -as terminal-features 'xterm*:RGB'
 
 1. `dotnet build ssh.slnx -c Release`: 0 warnings, 0 errors.
 2. `dotnet test ssh.slnx -c Release`: no failures.
-3. A green gate on the build machine for the `YYMMDD.N` tag: push the tag, and its
-   CI run is that gate — the release set ([CI](#ci)). The nightly runs the
-   rest.
+3. The release's text: every change since the last release, in the tag
+   ([CI](#ci), "To publish a release"). A green gate on the build machine for the
+   `YYMMDD.N` tag: push the tag, and its CI run is that gate — the release set.
+   The nightly runs the rest.
 4. When the RDP code changed: the Windows host tests against a real host.
 5. The **By hand** list in ACCEPTANCE.md, for what the change touches.
 6. Update the test counts in README.md, ACCEPTANCE.md and `build.ps1`'s
    header, and the exe size under [Publish](#publish). The version comes from
    the tag; `Directory.Build.props` keeps `0.1.0` for untagged builds.
 7. Stage files by name; commit; push. Rebuild after committing.
-8. To publish: Run workflow with the tag and **publish** ticked.
+8. Pushing the tag publishes it when green. To retry a run that failed on a flaky
+   test: Run workflow with the tag and **publish** ticked.

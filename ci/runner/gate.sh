@@ -2,7 +2,7 @@
 # gate.sh - the CI job's steps, run by the runner on the CI container as user
 # "runner" (installed to /usr/local/lib/shh-ci/gate.sh by install.sh).
 #
-#   gate.sh resolve   what to run: ref, version, mode, release, skip, id
+#   gate.sh resolve   what to run: ref, version, mode, release, skip, id; a release's text is checked here
 #   gate.sh start     fail fast if the VM is away or busy; write the request; start shh-gate
 #   gate.sh stage P   print the log until phase P of build.ps1 ends; fail if it fails
 #   gate.sh wait      print the log until "<id> gate done"; the whole run has at most 80 minutes (20 of them for the fixture lock)
@@ -86,6 +86,19 @@ is_release_tag() {
     [ "$(date -d "20${d%????}-$(echo "$d" | cut -c3-4)-${d#????}" +%y%m%d 2>/dev/null)" = "$d" ]
 }
 
+# The text of release $1, checked: its tag must sum up every change since the
+# last release (release-notes.sh). Only the history is fetched, no files.
+release_text() {
+    lib=$(cd "$(dirname "$0")" && pwd)
+    history=$(mktemp -d)
+    rc=0
+    { git init -q --bare "$history" \
+        && git -C "$history" fetch -q --filter=tree:0 "$SERVER/$REPO.git" '+refs/tags/*:refs/tags/*' \
+        && GIT_DIR=$history "$lib/release-notes.sh" page "$1"; } || rc=1
+    rm -rf "$history"
+    return $rc
+}
+
 resolve() {
     event=${GITHUB_EVENT_NAME:-workflow_dispatch}
     mode=full; release=false; skip=false
@@ -114,6 +127,14 @@ resolve() {
         # By hand, build-only plus publish is an untested release: the build
         # is stamped and published without the tests, and the release says so.
         if [ "$mode" = build-only ]; then echo "publish with mode $mode: an untested release (no tests run)"; fi
+        # No text, no release: said now, not after the tests. A release that
+        # is out already is only tested again (publish).
+        code=$(curl -s -o /dev/null -w '%{http_code}' "$SERVER/api/v1/repos/$REPO/releases/tags/$version")
+        case $code in
+            200) echo "release $version is already out: its text is not checked" ;;
+            404) release_text "$version" || die "release $version has no complete text (above; TOOLING.md \"To publish a release\")" ;;
+            *) die "cannot tell whether release $version exists (HTTP $code)" ;;
+        esac
     fi
 
     sha=$(git ls-remote "$SERVER/$REPO.git" "refs/heads/$ref" "refs/tags/$ref" | head -n1 | cut -f1)
@@ -238,8 +259,10 @@ publish() {
         return 0
     fi
     [ "$code" = 404 ] || die "cannot tell whether release $VERSION exists (HTTP $code)"
+    text=$(release_text "$VERSION") || die "release $VERSION has no complete text"
     body="Gated: built and passed the release tests on the build VM. The nightly runs all tests."
     if [ "${MODE:-full}" = build-only ]; then body="Untested: built on the build VM without running the tests (mode $MODE)."; fi
+    body=$(printf '%s\n\n%s' "$text" "$body")
     answer=$(curl -fsS -H "$auth" -H 'Content-Type: application/json' \
         -d "$(jq -n --arg t "$VERSION" --arg b "$body" '{tag_name: $t, name: $t, body: $b, draft: false, prerelease: false}')" \
         "$api/releases") || die "the release could not be created"
