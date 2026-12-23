@@ -78,8 +78,11 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
         }
     }
 
-    /// <summary>F4 on a server file: the copy in a new folder, opened in the editor; the same copy when it is already open.</summary>
-    public async Task OpenAsync(string folder, FileEntry entry)
+    /// <summary>
+    /// F4 on a server file: the copy in a new folder, opened in the editor; the same copy when it is already open.
+    /// <paramref name="madeNow"/>: the file has just been made, so a copy of that name is of one that is gone.
+    /// </summary>
+    public async Task OpenAsync(string folder, FileEntry entry, bool madeNow = false)
     {
         ArgumentNullException.ThrowIfNull(entry);
         (RemoteFiles files, CopyQueue queue) = await CurrentAsync().ConfigureAwait(true);
@@ -95,6 +98,12 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
         bool coming;
         lock (_edits)
         {
+            if (madeNow && _edits.Remove(serverPath, out Edit? old))
+            {
+                // Its editor may still have it: watched on under its own name, a save of it asks first.
+                _edits[$"{serverPath}\0{old.Folder}"] = old;
+            }
+
             coming = !_edits.TryGetValue(serverPath, out open) && _pending.Contains(serverPath);
             if (open is null && !coming && entry.Size < MaxBytes)
             {

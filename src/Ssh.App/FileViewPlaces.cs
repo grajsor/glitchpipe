@@ -67,6 +67,11 @@ public partial class FileView
         {
             _ = await ShowPlaceAsync(pane, wanted.Local, wanted.Folder).ConfigureAwait(true);
         }
+        else if (pane.IsOpening)
+        {
+            // It is about to leave that very folder: read again, which gives up the one on its way.
+            _ = await pane.GoAsync(pane.Folder).ConfigureAwait(true);
+        }
     }
 
     /// <summary>The pane's folder before this one, or the one after it.</summary>

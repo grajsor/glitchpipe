@@ -285,7 +285,7 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
         }
     }
 
-    public async Task<FileEntry> MakeFileAsync(string folder, string name)
+    public async Task<(FileEntry Entry, bool Made)> MakeFileAsync(string folder, string name)
     {
         if (!ServerName(name))
         {
@@ -321,7 +321,7 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
             throw new IOException("already there");
         }
 
-        return new FileEntry(
+        var entry = new FileEntry(
             name,
             attributes.IsSymbolicLink ? FileKind.Link : FileKind.File,
             attributes.IsRegularFile ? attributes.Size : 0,
@@ -331,6 +331,7 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
             Details = Details(attributes),
             Permissions = Permissions(attributes),
         };
+        return (entry, Made: refused is null);
     }
 
     private static bool ServerName(string name) =>

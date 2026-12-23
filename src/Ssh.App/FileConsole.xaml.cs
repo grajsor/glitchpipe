@@ -343,7 +343,12 @@ public partial class FileConsole : UserControl
                 FocusConsole();
                 return;
             case ConsoleAction.PaneKey:
-                PaneKey?.Invoke(command!.Value);
+                bool repeated = ((long)msg.lParam & (1L << 30)) != 0;
+                if (!(repeated && FileView.OncePerPress(command!.Value)))
+                {
+                    PaneKey?.Invoke(command!.Value);
+                }
+
                 return;
             case ConsoleAction.Paste:
                 Paste();

@@ -100,12 +100,13 @@ public partial class FileView
         // At once, not when the server has answered: the user may have gone on by then.
         pane.FocusList();
         bool local = side is LocalFiles;
-        bool StillThere() => !_disposed && IsSide(pane.Side, local) && string.Equals(pane.Folder, folder, StringComparison.Ordinal);
+        bool StillThere() => !_disposed && pane.Shows(local, folder);
         string openFolder = folder;
         FileEntry entry;
+        bool made;
         try
         {
-            entry = await side.MakeFileAsync(folder, name).ConfigureAwait(true);
+            (entry, made) = await side.MakeFileAsync(folder, name).ConfigureAwait(true);
             if (entry.Kind == FileKind.Link)
             {
                 (openFolder, entry) = await FollowLinkAsync(side, folder, entry).ConfigureAwait(true) ??
@@ -128,7 +129,7 @@ public partial class FileView
         // Whoever has opened another folder or closed the tab meanwhile gets no editor.
         if (StillThere())
         {
-            await EditAsync(side, openFolder, entry).ConfigureAwait(true);
+            await EditAsync(side, openFolder, entry, made).ConfigureAwait(true);
         }
     }
 }

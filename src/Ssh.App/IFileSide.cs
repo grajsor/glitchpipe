@@ -26,8 +26,8 @@ public interface IFileSide
 
     /// <summary>
     /// Makes an empty file in a folder and gives its entry. A file or a link that
-    /// is there already is never emptied, its entry comes back as it is; anything
-    /// else throws <see cref="IOException"/> with the reason.
+    /// is there already is never emptied, its entry comes back as it is and
+    /// <c>Made</c> is false; anything else throws <see cref="IOException"/> with the reason.
     /// </summary>
-    Task<FileEntry> MakeFileAsync(string folder, string name);
+    Task<(FileEntry Entry, bool Made)> MakeFileAsync(string folder, string name);
 }

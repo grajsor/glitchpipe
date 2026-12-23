@@ -1035,7 +1035,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     }
 
     /// <summary>F4's work on one entry, which a new file goes through too.</summary>
-    private async Task EditAsync(IFileSide side, string folder, FileEntry entry)
+    private async Task EditAsync(IFileSide side, string folder, FileEntry entry, bool madeNow = false)
     {
         if (entry.Kind == FileKind.Link)
         {
@@ -1067,7 +1067,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
         if (side is RemoteFiles)
         {
-            _ = Edits().OpenAsync(folder, entry);
+            _ = Edits().OpenAsync(folder, entry, madeNow);
             return;
         }
 
@@ -2746,6 +2746,13 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         KeyCommand.FileNewFile,
     ];
 
+    /// <summary>
+    /// Done once however long the key is held: repeated, a swap would end on either
+    /// side and a name would land on the command line several times.
+    /// </summary>
+    internal static bool OncePerPress(KeyCommand command) =>
+        MoreCommands.Contains(command) && command is not (KeyCommand.FileBack or KeyCommand.FileForward);
+
     /// <summary>The commands the key row shows, in its order.</summary>
     private static readonly KeyCommand[] RowCommands =
     [
@@ -2871,7 +2878,8 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
                 await side.MakeFolderAsync(folder, newName).ConfigureAwait(true);
             }
 
-            await ReloadSideAsync(local: side is LocalFiles, pane, newName).ConfigureAwait(true);
+            // The name is selected only where it is: by now the pane may show, or be opening, another folder.
+            await ReloadSideAsync(local: side is LocalFiles, pane.Shows(side is LocalFiles, folder) ? pane : null, newName).ConfigureAwait(true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SshException or ObjectDisposedException or InvalidOperationException)
         {
@@ -2929,6 +2937,10 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         if (_naming)
         {
             // The name field owns the keyboard: Escape cancels the name, not a copy.
+            // The + that opened a pattern's field, still held, does not type over it.
+            KeyMap held = AppSettings.Current.KeyMap;
+            e.Handled = e.IsRepeat && _nameMode is NameMode.Mark or NameMode.Unmark &&
+                (held.Matches(KeyCommand.FileMarkPattern, e) || held.Matches(KeyCommand.FileUnmarkPattern, e));
             return;
         }
 
@@ -2983,7 +2995,11 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             if (keys.Matches(command, e))
             {
                 e.Handled = true;
-                RunKey(command);
+                if (!(e.IsRepeat && OncePerPress(command)))
+                {
+                    RunKey(command);
+                }
+
                 return;
             }
         }

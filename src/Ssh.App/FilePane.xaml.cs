@@ -281,6 +281,12 @@ public partial class FilePane : UserControl
             string reason = OneLine(ex.Message);
             if (generation == _generation)
             {
+                if (_opening)
+                {
+                    // The name was for the folder that did not open: here it would take the marks at the next re-read.
+                    _selectAfter = null;
+                }
+
                 _opening = false;
                 _listing = false;
                 LastFailure = reason;
@@ -321,6 +327,13 @@ public partial class FilePane : UserControl
     }
 
     public void FocusList() => List.Focus();
+
+    /// <summary>Another folder is on its way.</summary>
+    public bool IsOpening => _opening;
+
+    /// <summary>The pane shows this folder and is not on its way to another.</summary>
+    public bool Shows(bool local, string folder) =>
+        !_opening && (Side is LocalFiles) == local && string.Equals(Folder, folder, StringComparison.Ordinal);
 
     /// <summary>
     /// Reads this PC's folder again if it changed while the tab was hidden; the
@@ -786,7 +799,11 @@ public partial class FilePane : UserControl
         if (keys.Matches(KeyCommand.FileFolderSize, e) && !SpaceTypes(e))
         {
             e.Handled = true;
-            ToggleAndCount();
+            if (!e.IsRepeat)
+            {
+                ToggleAndCount();
+            }
+
             return;
         }
 
@@ -795,7 +812,11 @@ public partial class FilePane : UserControl
             if (keys.Matches(command, e))
             {
                 e.Handled = true;
-                KeyRequested?.Invoke(command);
+                if (!e.IsRepeat)
+                {
+                    KeyRequested?.Invoke(command);
+                }
+
                 return;
             }
         }
@@ -805,7 +826,9 @@ public partial class FilePane : UserControl
             case Key.Enter when (Keyboard.Modifiers & ModifierKeys.Control) == 0:
                 // Ctrl+Enter is another command's, or no one's when its key was changed.
                 e.Handled = true;
-                FileRow? row = Keyboard.FocusedElement is ListViewItem { DataContext: FileRow focused } ? focused : List.SelectedItem as FileRow;
+                FileRow? row = Keyboard.FocusedElement is ListViewItem { DataContext: FileRow focused } ? focused
+                    : _marking || _picked ? _cursor // the list has the keyboard, not a row: the first mark is not the keyboard's row
+                    : List.SelectedItem as FileRow;
                 if (row is not null)
                 {
                     await OpenAsync(row).ConfigureAwait(true);

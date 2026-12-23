@@ -47,7 +47,7 @@ public partial class FilePane
 
     /// <summary>A mouse button marks, holds or drags one of the rows.</summary>
     public bool HoldsRow =>
-        _drag is not null || _markRow is not null || (_dragStart is not null && Mouse.LeftButton == MouseButtonState.Pressed);
+        _drag is not null || _markRow is not null || List.IsMouseCaptured || (_dragStart is not null && Mouse.LeftButton == MouseButtonState.Pressed);
 
     /// <summary>
     /// Everything that goes along when the panes swap. What belongs to the rows or

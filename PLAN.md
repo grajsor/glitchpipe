@@ -2916,11 +2916,12 @@ menu, as it did.
   another folder or the folder is counted again; the list's order does not change
   by it. While a name is being typed Space belongs to the name.
 - These four keys act only while a list has the keyboard: in a path field and on
-  the command line they type.
+  the command line they type. Of all the keys here only back and forward repeat
+  while they are held.
 - **Swap the panes:** Ctrl+U shows in each pane what the other showed: side,
   folder, rows, sorting, marks, the keyboard's row and the counted sizes. Nothing is
   listed again, and the keyboard stays where it was: left stays left. On the
-  command line Ctrl+U empties the line, as it did. A folder still opening in either
+  command line Ctrl+U takes away what is before the caret, as it did. A folder still opening in either
   pane is given up, a count goes on, and nothing happens while a mouse button
   holds a row.
 - **Same folder in both panes:** Alt+I shows the pane in use's side and folder in the
@@ -2935,7 +2936,8 @@ menu, as it did.
 - **Copy name, copy path:** Alt+C and Alt+P, and `Copy Name` and `Copy Path` in the
   row menu, put the selected rows' names or whole paths on the clipboard as text, one
   a line, exactly as they are. With nothing selected copy path takes the pane's
-  folder and copy name says `select a file to copy its name`. The status says
+  folder (in the list of drives it says `select a drive to copy its path`) and copy
+  name says `select a file to copy its name`. The status says
   `copied the name of <name>` or `copied 3 names`, and the same with `path`; when
   another program keeps the clipboard, `another program holds the clipboard ·
   nothing was copied` in `Warn`.
@@ -2943,11 +2945,13 @@ menu, as it did.
   line's caret, each quoted as the line needs it, with a space after each. The keyboard
   stays where it was, so several can follow each other; Ctrl+Down goes to the
   line. Enter with Ctrl never opens a row. A name the line cannot quote is left out and the status says
-  `<name>: cannot be typed on the command line`.
+  `<name>: cannot be typed on the command line`; with nothing selected it says
+  `select a file to put its name on the command line`.
 - **New file:** Shift+F4, or `New File` in the row menu, asks for a name as F7 does
   (`new file in <folder>`), makes an empty file and opens it as F4 does. A file that is
   there already is never emptied: it opens as it is. Whoever has gone to another
-  folder meanwhile gets the file but no editor.
+  folder meanwhile gets the file but no editor. A copy still open in the editor from
+  a file of that name that is gone stays watched, and a save of it asks first.
 
 A re-read of the same folder keeps the selection (by name), the keyboard row and
 the scroll; when the keyboard's row is gone (deleted, moved, or removed by another program) the next
