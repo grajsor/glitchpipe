@@ -153,6 +153,11 @@ internal sealed class NewNames
         {
             return new NewNames([], new RenameProblem(RenamePart.Search, "takes too long"));
         }
+        catch (ArgumentException ex) when (searcher is not null)
+        {
+            // The $ of what takes its place, which is only read at the first find.
+            return new NewNames([], new RenameProblem(RenamePart.Search, "cannot replace with that", ex.Message));
+        }
 
         return new NewNames(Check(files, texts, folder, local), null);
     }

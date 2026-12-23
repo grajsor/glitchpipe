@@ -7131,6 +7131,8 @@ public partial class MainWindow : Window, ITabDragSink
             SaveWindowFile(this);
         }
 
+        // Before the terminals go, whose connections the file tabs use.
+        FileView.FinishRenames(OpenFileViews());
         foreach (IAppTab tab in Tabs.ToArray())
         {
             tab.DisposeSession();

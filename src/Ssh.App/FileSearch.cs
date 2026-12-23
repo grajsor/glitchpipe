@@ -89,8 +89,10 @@ internal sealed class FileSearch(
                 bool isFolder = entry.Kind == FileKind.Folder;
                 bool fits = names.IsEmpty || names.Fits(entry.Name, isFolder);
 
-                // The server's /proc has files that never end, and lists them with 0 bytes.
-                bool read = fits && text.Length > 0 && entry is { Kind: FileKind.File, Size: > 0 };
+                // The server's /proc is no place of files: some never end, most of those listed with
+                // 0 bytes, and one with all of the memory there can be.
+                bool read = fits && text.Length > 0 && entry is { Kind: FileKind.File, Size: > 0 } &&
+                    !(channel is not null && (folder + "/").StartsWith("/proc/", StringComparison.Ordinal));
                 if (read && !entry.OnlyInCloud)
                 {
                     toRead.Add(entry);

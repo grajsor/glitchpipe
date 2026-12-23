@@ -87,6 +87,22 @@ public partial class FileView
         StopRenames();
     }
 
+    /// <summary>
+    /// The app or a window of it closes, and with it the connection: a renaming stops, and a name that
+    /// stepped aside for others gets its own first. It is not waited for longer than anyone would.
+    /// </summary>
+    internal static void FinishRenames(IEnumerable<FileView> views)
+    {
+        var work = new List<Task>();
+        foreach (FileView view in views)
+        {
+            view.StopRenames();
+            work.Add(view._renameWork);
+        }
+
+        _ = Task.WaitAll([.. work], TimeSpan.FromSeconds(5));
+    }
+
     /// <summary>Gives the files the names the window shows, or the ones back that they had before the last time.</summary>
     private async Task RenameManyAsync(RenameWindow window, bool undo)
     {
@@ -179,7 +195,8 @@ public partial class FileView
         _ = await ReloadSideAsync(window.Local).ConfigureAwait(true);
         foreach ((FilePane pane, HashSet<string> names) in marks)
         {
-            if (!_disposed && names.Count > 0 && pane.Shows(window.Local, window.Folder))
+            // With the window closed the marks are the user's again, who may have set others by now.
+            if (!_disposed && ReferenceEquals(_renames, window) && names.Count > 0 && pane.Shows(window.Local, window.Folder))
             {
                 pane.MarkNames([.. names.Select(name => now.GetValueOrDefault(name, name))]);
             }

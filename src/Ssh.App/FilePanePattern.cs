@@ -98,6 +98,22 @@ public partial class FilePane
         FocusCursor();
     }
 
+    /// <summary>As <see cref="FocusRow"/>, but a list scrolled away from its row stays where it is, and has the keyboard itself.</summary>
+    internal void FocusRowInSight()
+    {
+        if (CursorInSight)
+        {
+            FocusRow();
+        }
+        else
+        {
+            FocusList();
+        }
+    }
+
+    private bool CursorInSight => _cursor is not null && FindScroller(List) is { } scroller &&
+        IndexOfCursor() is int at && at >= scroller.VerticalOffset && at < scroller.VerticalOffset + scroller.ViewportHeight;
+
     /// <summary>Marks the keyboard's row, or unmarks it, without moving down; a folder it marks is counted.</summary>
     private void ToggleAndCount()
     {

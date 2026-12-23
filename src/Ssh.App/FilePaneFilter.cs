@@ -50,8 +50,7 @@ public partial class FilePane
         if (!_filterOpen)
         {
             // The strip takes the list's last rows: the keyboard's stays in sight if it was.
-            bool inSight = _cursor is not null && FindScroller(List) is { } scroller &&
-                IndexOfCursor() is int at && at >= scroller.VerticalOffset && at < scroller.VerticalOffset + scroller.ViewportHeight;
+            bool inSight = CursorInSight;
             _filterOpen = true;
             FilterStrip.Visibility = Visibility.Visible;
             ShowFilterCount();

@@ -3074,9 +3074,9 @@ keyboard starts in `name`. Enter in a field, or `Search`, starts; the button is 
   UTF-16 when the file starts with its mark, ignoring case, in files of any size; with a text no folder is found. Both empty say `type a name
   or a text`.
 - What is found comes into the list at once, in the order it is found, while the search goes on in the background, the server's on a
-  channel of its own; the window, the lists and a copy stay usable. No link is followed, a link's own name can be found. A folder that cannot be read, or a file when there is a
-  text, is counted: ` · 2 could not be read` in `Warn`. For a text only ordinary files are opened, and none the list gives 0 bytes (the server's `/proc`
-  has some that never end); a file that is only in the cloud is not fetched, it counts as not read. After 10,000 it stops and says `10,000 found, and there may be more`.
+  channel of its own; the window stays usable and a copy goes on. No link is followed, a link's own name can be found. A folder that cannot be read, or a file when there is a
+  text, is counted: ` · 2 could not be read` in `Warn`. For a text only ordinary files are opened, none in the server's `/proc` and none the list gives 0 bytes (some of
+  those never end); a file that is only in the cloud is not fetched, it counts as not read. After 10,000 it stops and says `10,000 found, and there may be more`.
 - `Go There`, Enter in the list or a double click closes the window and shows the folder in the pane it was opened for, on that
   file. `F3 View` (F3) shows a file in the viewer or the program Settings names; when the app's viewer closes, the window is back as it was.
 - Closing the window (Escape, `Close`, `×`) stops a search and keeps what was found: opened again while that side is in the folder
@@ -3104,7 +3104,8 @@ with more than one marked opens a window `rename 4 files in <folder>` (`3 files 
   the others go on; nothing is ever replaced, and none is left with the name in between. Then the line says `4 renamed`, the window stays, the list has the new names as the old ones, and
   `Rename` stays off until something in the window is changed, so that a second press does not do it twice.
 - **Undo** gives the names back that the last `Rename` changed, as far as they are still there and the old names free, and says what it could not; again for the one before, to the names
-  the window opened with. `Close`, Escape or `×` closes, a rename that runs is stopped after the name it is at. The panes are read again and the marks follow to the new names. There is no undo once it is closed.
+  the window opened with. `Close`, Escape or `×` closes, a rename that runs is stopped after the name it is at. The panes are read again and the marks follow to the new names, unless the window was closed
+  meanwhile. When the app closes, a renaming is stopped the same way, and waited for, 5 s at most. There is no undo once it is closed.
 - **Saved:** `Save…` asks a name in the place of the list of saved ones: Enter keeps all the fields under it, one of the same name is replaced, Escape leaves it. Picking one fills the
   fields, `none` puts them back as at first, `Delete` takes the picked one away. They are in `settings.json` (`renames`), at most 50, and travel with the settings (4.4).
 - A tab whose connection is lost meanwhile says `stopped: connection lost`, and what was renamed is listed so.
