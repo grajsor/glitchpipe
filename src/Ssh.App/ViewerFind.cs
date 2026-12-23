@@ -176,6 +176,39 @@ public static class ViewerFind
     }
 
     /// <summary>
+    /// Whether the text is in the file, ignoring case: as UTF-16 when the file
+    /// starts with its mark, else as UTF-8 (PLAN.md 7.1, Search). The stream
+    /// stands at its start and is read up to the first find.
+    /// </summary>
+    public static async Task<bool> ContainsAsync(Stream stream, long length, string text, CancellationToken stop)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        ArgumentNullException.ThrowIfNull(text);
+        if (text.Length == 0)
+        {
+            return true;
+        }
+
+        var reader = new Reader(stream, length, null, text, matchCase: false, null, stop);
+        List<ViewerMatch> finds = [];
+        for (long at = 0; at < length; at += reader.Step)
+        {
+            bool more = await reader.FindsAsync(at, Math.Min(length, at + reader.Step), finds).ConfigureAwait(false);
+            if (finds.Count > 0)
+            {
+                return true;
+            }
+
+            if (!more)
+            {
+                break;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
     /// The file in pieces that overlap by the longest find. What two pieces
     /// share is kept and not read again: on a server a step back in the stream
     /// throws away everything SSH.NET has read ahead.
@@ -184,7 +217,9 @@ public static class ViewerFind
     {
         private readonly Stream _stream;
         private readonly long _length;
-        private readonly ViewerEncoding _encoding;
+
+        /// <summary>Null until the file's first bytes are read: its mark says it.</summary>
+        private ViewerEncoding? _encoding;
         private readonly string _text;
         private readonly bool _matchCase;
         private readonly Action<long>? _read;
@@ -197,7 +232,7 @@ public static class ViewerFind
         private int _count;
         private long _total;
 
-        public Reader(Stream stream, long length, ViewerEncoding encoding, string text, bool matchCase, Action<long>? read, CancellationToken stop)
+        public Reader(Stream stream, long length, ViewerEncoding? encoding, string text, bool matchCase, Action<long>? read, CancellationToken stop)
         {
             _stream = stream;
             _length = length;
@@ -258,7 +293,11 @@ public static class ViewerFind
                 _read?.Invoke(_total);
             }
 
-            In(_buffer.AsSpan(0, Math.Min(_count, wanted)), start, _encoding, _text, _matchCase, into);
+            Span<byte> bytes = _buffer.AsSpan(0, Math.Min(_count, wanted));
+            _encoding ??= ViewerText.MarkLength(bytes, ViewerEncoding.Utf16Le) > 0 ? ViewerEncoding.Utf16Le
+                : ViewerText.MarkLength(bytes, ViewerEncoding.Utf16Be) > 0 ? ViewerEncoding.Utf16Be
+                : ViewerEncoding.Utf8;
+            In(bytes, start, _encoding.Value, _text, _matchCase, into);
             _ = into.RemoveAll(find => find.Offset < from || find.Offset >= to);
             return more;
         }

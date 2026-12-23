@@ -753,12 +753,12 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         }
     }
 
-    private async Task<bool?> ShowRemoteSideAsync(FilePane pane, string folder, FolderPlace? place = null)
+    private async Task<bool?> ShowRemoteSideAsync(FilePane pane, string folder, FolderPlace? place = null, string? row = null)
     {
         while (true)
         {
             RemoteFiles target = _files;
-            bool? ok = await pane.ShowSideAsync(target, folder, place).ConfigureAwait(true);
+            bool? ok = await pane.ShowSideAsync(target, folder, place, row).ConfigureAwait(true);
             if (ok is null || ReferenceEquals(target, _files))
             {
                 return ok;
@@ -828,6 +828,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         CloseCopyDialog(focus: false);
         ClosePattern(focus: false);
         StopPermissions();
+        DropSearch();
         if (_viewerOpen)
         {
             // The tab closes with a file viewed: its file or SFTP channel goes too.
@@ -2165,9 +2166,15 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             return;
         }
 
-        IFileSide side = pane.Side;
-        string folder = pane.Folder;
-        FileEntry entry = selected[0];
+        await ViewAsync(pane, pane.Side, pane.Folder, selected[0], ShowStatus, () => !_disposed).ConfigureAwait(true);
+    }
+
+    /// <summary>
+    /// F3's work on one file or link. What it has to say goes to <paramref name="say"/>, a text and
+    /// its colour; nothing opens when what asked for it is no longer <paramref name="wanted"/>.
+    /// </summary>
+    private async Task ViewAsync(FilePane pane, IFileSide side, string folder, FileEntry entry, Action<string, string> say, Func<bool> wanted)
+    {
         if (entry.Kind == FileKind.Link)
         {
             // The follow can wait on the server or a share: a second F3
@@ -2180,7 +2187,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             }
             catch (Exception ex) when (ex is SshException or IOException or UnauthorizedAccessException or InvalidOperationException)
             {
-                ShowStatus($"{entry.Name}: {ex.Message}", "Bad");
+                say($"{entry.Name}: {ex.Message}", "Bad");
                 return;
             }
             finally
@@ -2188,40 +2195,40 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
                 _viewerOpening = false;
             }
 
-            if (_disposed)
+            if (!wanted())
             {
-                // The tab closed while the link was followed: nothing opens.
+                // The tab or the search window closed while the link was followed: nothing opens.
                 return;
             }
 
             if (target is not { } followed)
             {
-                ShowStatus("only a file can be viewed", "Warn");
+                say("only a file can be viewed", "Warn");
                 return;
             }
 
             (folder, entry) = followed;
         }
 
-        OpenSelected(pane, side, folder, entry);
+        OpenSelected(pane, side, folder, entry, say, wanted);
     }
 
     /// <summary>A file opens in the app's viewer, or in the program Settings names.</summary>
-    private void OpenSelected(FilePane pane, IFileSide side, string folder, FileEntry entry)
+    private void OpenSelected(FilePane pane, IFileSide side, string folder, FileEntry entry, Action<string, string> say, Func<bool> wanted)
     {
         if (AppSettings.Current.Viewer.Trim() is { Length: > 0 } viewer)
         {
-            _ = OpenWithViewerAsync(side, folder, entry, viewer);
+            _ = OpenWithViewerAsync(side, folder, entry, viewer, say, wanted);
             return;
         }
 
         // The open waits on the server: a second F3 during it must not open the
         // viewer twice and leave one of every window handler behind (G-3).
         _viewerOpening = true;
-        _ = OpenSourceAsync(pane, side, folder, entry);
+        _ = OpenSourceAsync(pane, side, folder, entry, say, wanted);
     }
 
-    private async Task OpenSourceAsync(FilePane pane, IFileSide side, string folder, FileEntry entry)
+    private async Task OpenSourceAsync(FilePane pane, IFileSide side, string folder, FileEntry entry, Action<string, string> say, Func<bool> wanted)
     {
         IViewSource source;
         try
@@ -2230,9 +2237,9 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
                 ? await LocalViewSource.OpenAsync(Path.Combine(folder, entry.Name)).ConfigureAwait(true)
                 : await RemoteViewSource.OpenAsync(side as RemoteFiles ?? _files, side.Join(folder, entry.Name)).ConfigureAwait(true);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Renci.SshNet.Common.SshException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Renci.SshNet.Common.SshException or InvalidOperationException)
         {
-            ShowStatus($"{entry.Name}: {ex.Message}", "Bad");
+            say($"{entry.Name}: {ex.Message}", "Bad");
             return;
         }
         finally
@@ -2240,9 +2247,9 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             _viewerOpening = false;
         }
 
-        if (_disposed)
+        if (!wanted())
         {
-            // The tab closed during the open: nothing may be shown from it. Its
+            // The tab or the search window closed during the open: nothing may be shown from it. Its
             // close waits for the server, so not on the window's thread (vetting G-4).
             _ = Task.Run(() =>
             {
@@ -2268,6 +2275,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     private async Task OpenViewerAsync(FilePane pane, IViewSource source)
     {
         _viewerOpening = false;
+        LeaveSearchForViewer();
         _viewerOpen = true;
         _viewerPane = pane;
         ViewerArea.Visibility = Visibility.Visible;
@@ -2376,6 +2384,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         _viewerPane = null;
         ViewerArea.Visibility = Visibility.Collapsed;
         UpdateStatus();
+        ReturnToSearch();
     }
 
     /// <summary>Where a server file's view copy goes: SSH_VIEW_DIR, else %LOCALAPPDATA%\ssh\view.</summary>
@@ -2385,25 +2394,25 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ssh", "view");
 
     /// <summary>F3 with a viewer set: hand the file to that program (PLAN.md 5, 7.1).</summary>
-    private async Task OpenWithViewerAsync(IFileSide side, string folder, FileEntry entry, string viewer)
+    private async Task OpenWithViewerAsync(IFileSide side, string folder, FileEntry entry, string viewer, Action<string, string> say, Func<bool> wanted)
     {
         string program = Path.GetFileName(viewer);
         if (side is not LocalFiles && FileNames.WindowsProblem(entry.Name) is { } problem)
         {
-            ShowStatus($"{entry.Name}: {problem}", "Bad");
+            say($"{entry.Name}: {problem}", "Bad");
             return;
         }
 
         if (side is LocalFiles)
         {
-            EditorLauncher.OpenViewer(viewer, Path.Combine(folder, entry.Name), OnViewerFailed);
-            ShowStatus($"viewing {entry.Name} in {program}", "Dim");
+            EditorLauncher.OpenViewer(viewer, Path.Combine(folder, entry.Name), message => say(message, "Bad"));
+            say($"viewing {entry.Name} in {program}", "Dim");
             return;
         }
 
         if (entry.Size >= 64L * 1024 * 1024)
         {
-            ShowStatus($"{entry.Name}: 64 MB or more · too big to view in a program", "Bad");
+            say($"{entry.Name}: 64 MB or more · too big to view in a program", "Bad");
             return;
         }
 
@@ -2421,20 +2430,20 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
                 channel.DownloadFile(remotePath, stream);
             }).ConfigureAwait(true);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or Renci.SshNet.Common.SshException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or InvalidOperationException or Renci.SshNet.Common.SshException)
         {
-            ShowStatus($"{entry.Name}: {ex.Message}", "Bad");
+            say($"{entry.Name}: {ex.Message}", "Bad");
             return;
         }
 
-        if (_disposed)
+        if (!wanted())
         {
-            // The tab closed while the copy came: nothing opens.
+            // The tab or the search window closed while the copy came: nothing opens.
             return;
         }
 
-        EditorLauncher.OpenViewer(viewer, target, OnViewerFailed);
-        ShowStatus($"viewing {entry.Name} in {program}", "Dim");
+        EditorLauncher.OpenViewer(viewer, target, message => say(message, "Bad"));
+        say($"viewing {entry.Name} in {program}", "Dim");
     }
 
     /// <summary>

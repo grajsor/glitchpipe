@@ -77,30 +77,36 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
                 continue;
             }
 
-            (string Owner, string Group) owners = FileText.Owners(
-                file.Attributes.LongName,
-                file.Length,
-                file.Attributes.UserId.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                file.Attributes.GroupId.ToString(System.Globalization.CultureInfo.InvariantCulture));
-
-            entries.Add(new FileEntry(
-                file.Name,
-                file.IsSymbolicLink ? FileKind.Link
-                    : file.IsDirectory ? FileKind.Folder
-                    : file.IsRegularFile ? FileKind.File
-                    : FileKind.Other,
-                file.IsRegularFile ? file.Length : 0,
-                file.LastWriteTimeUtc,
-                file.Name.StartsWith('.'))
-            {
-                Details = Details(file.Attributes),
-                Permissions = Permissions(file.Attributes),
-                Owner = owners.Owner,
-                Group = owners.Group,
-            });
+            entries.Add(Entry(file));
         }
 
         return entries;
+    }
+
+    /// <summary>A listed name's entry; a link is a link, whatever it points to.</summary>
+    internal static FileEntry Entry(ISftpFile file)
+    {
+        (string Owner, string Group) owners = FileText.Owners(
+            file.Attributes.LongName,
+            file.Length,
+            file.Attributes.UserId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            file.Attributes.GroupId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+        return new FileEntry(
+            file.Name,
+            file.IsSymbolicLink ? FileKind.Link
+                : file.IsDirectory ? FileKind.Folder
+                : file.IsRegularFile ? FileKind.File
+                : FileKind.Other,
+            file.IsRegularFile ? file.Length : 0,
+            file.LastWriteTimeUtc,
+            file.Name.StartsWith('.'))
+        {
+            Details = Details(file.Attributes),
+            Permissions = Permissions(file.Attributes),
+            Owner = owners.Owner,
+            Group = owners.Group,
+        };
     }
 
     /// <summary>

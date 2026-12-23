@@ -121,6 +121,9 @@ public partial class ModalDialog : Window
     /// <summary>What of the main window the dialog is centred over, kept inside the window; null is all of it.</summary>
     internal FrameworkElement? Over { get; init; }
 
+    /// <summary>The key that opened the dialog may still be held, an Escape say: until another press its repeats do nothing.</summary>
+    internal bool SkipsHeldKey { get; set; }
+
     /// <summary>The form's title changed while the dialog is open.</summary>
     public void SetTitle(string title)
     {
@@ -330,6 +333,13 @@ public partial class ModalDialog : Window
 
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
+        SkipsHeldKey &= e.IsRepeat;
+        if (SkipsHeldKey)
+        {
+            e.Handled = true;
+            return;
+        }
+
         if (e.Key == Key.Escape)
         {
             // A drop-down that is open takes the Escape: it closes, and the

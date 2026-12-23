@@ -61,14 +61,12 @@ public sealed class LocalFiles : IFileSide
                 .ToList();
         }
 
-        var entries = new List<FileEntry>();
-        foreach (FileSystemInfo info in new DirectoryInfo(folder).EnumerateFileSystemInfos())
-        {
-            entries.Add(Entry(info));
-        }
-
-        return entries;
+        return Enumerate(folder).ToList();
     });
+
+    /// <summary>What a folder holds, one by one as Windows gives it; not for the list of drives.</summary>
+    internal static IEnumerable<FileEntry> Enumerate(string folder) =>
+        new DirectoryInfo(folder).EnumerateFileSystemInfos().Select(Entry);
 
     /// <summary>One path's entry, as a list shows it; null when it is not there.</summary>
     public static FileEntry? Entry(string path)
@@ -76,6 +74,9 @@ public sealed class LocalFiles : IFileSide
         FileSystemInfo info = Directory.Exists(path) ? new DirectoryInfo(path) : new FileInfo(path);
         return info.Exists ? Entry(info) : null;
     }
+
+    /// <summary>FILE_ATTRIBUTE_OFFLINE, RECALL_ON_OPEN and RECALL_ON_DATA_ACCESS; .NET has a name only for the first.</summary>
+    private const FileAttributes InCloud = (FileAttributes)0x441000;
 
     private static FileEntry Entry(FileSystemInfo info)
     {
@@ -86,7 +87,11 @@ public sealed class LocalFiles : IFileSide
             : (attributes & FileAttributes.Directory) != 0 ? FileKind.Folder : FileKind.File;
         long size = kind == FileKind.File && info is FileInfo file ? file.Length : 0;
         bool hidden = info.Name.StartsWith('.') || (attributes & FileAttributes.Hidden) != 0;
-        return new FileEntry(info.Name, kind, size, info.LastWriteTimeUtc, hidden) { LinkTarget = target };
+        return new FileEntry(info.Name, kind, size, info.LastWriteTimeUtc, hidden)
+        {
+            LinkTarget = target,
+            OnlyInCloud = (attributes & InCloud) != 0,
+        };
     }
 
     public Task RenameAsync(string folder, string name, string newName) => Task.Run(() =>

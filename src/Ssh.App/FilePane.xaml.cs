@@ -177,9 +177,9 @@ public partial class FilePane : UserControl
     /// <summary>
     /// Lists the folder on the new side first; only a working listing changes this pane.
     /// Null when a newer switch or folder took over meanwhile: that one decides what is shown.
-    /// Back and forward give their <paramref name="place"/>, for its row.
+    /// Back and forward give their <paramref name="place"/>, for its row; a new place may name its <paramref name="row"/>.
     /// </summary>
-    public async Task<bool?> ShowSideAsync(IFileSide side, string folder, FolderPlace? place = null)
+    public async Task<bool?> ShowSideAsync(IFileSide side, string folder, FolderPlace? place = null, string? row = null)
     {
         ArgumentNullException.ThrowIfNull(side);
         if (_stopped)
@@ -210,7 +210,7 @@ public partial class FilePane : UserControl
             Side = side;
             Folder = folder;
             PathField.Text = folder;
-            _selectAfter = place?.Row;
+            _selectAfter = place?.Row ?? row;
             UpdateSideHeading();
             Build(entries, sameFolder: false);
             Watch();
