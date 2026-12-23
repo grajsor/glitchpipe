@@ -2589,6 +2589,12 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             case KeyCommand.FileNewFile:
                 BeginName(NameMode.NewFile);
                 return;
+            case KeyCommand.FileFilter:
+                _activePane.OpenFilter();
+                return;
+            case KeyCommand.FilePermissions:
+                OpenPermissions(_activePane);
+                return;
             case KeyCommand.FileFavourites:
                 OpenFavourites(_activePane);
                 return;
@@ -2609,8 +2615,10 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         KeyCommand.FileCopyPath,
         KeyCommand.FileNameToLine,
         KeyCommand.FileNewFile,
+        KeyCommand.FileFilter,
         KeyCommand.FileFavourites,
         KeyCommand.FileCompare,
+        KeyCommand.FilePermissions,
     ];
 
     /// <summary>
