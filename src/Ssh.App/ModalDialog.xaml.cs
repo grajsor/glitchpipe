@@ -118,6 +118,9 @@ public partial class ModalDialog : Window
     /// <summary>A page asks to go back to the form (Escape); the form does not close.</summary>
     public event Action? PageBackRequested;
 
+    /// <summary>What of the main window the dialog is centred over, kept inside the window; null is all of it.</summary>
+    internal FrameworkElement? Over { get; init; }
+
     /// <summary>The form's title changed while the dialog is open.</summary>
     public void SetTitle(string title)
     {
@@ -421,9 +424,22 @@ public partial class ModalDialog : Window
 
         double height = ActualHeight > 0 ? ActualHeight : Height;
         Rect owner = OwnerRect();
+        if (Over is { IsVisible: true } part)
+        {
+            Matrix toDip = PresentationSource.FromVisual(part)?.CompositionTarget?.TransformFromDevice ?? Matrix.Identity;
+            Point middle = toDip.Transform(part.PointToScreen(new Point(part.ActualWidth / 2, part.ActualHeight / 2)));
+            Left = Inside(middle.X, ActualWidth, owner.Left, owner.Right);
+            Top = Inside(middle.Y, height, owner.Top, owner.Bottom);
+            return;
+        }
+
         Left = owner.Left + ((owner.Width - ActualWidth) / 2);
         Top = owner.Top + Math.Max(0, (owner.Height - height) / 2);
     }
+
+    /// <summary>Where this length starts, centred on the middle but within these ends; the first end wins.</summary>
+    internal static double Inside(double middle, double length, double from, double to) =>
+        Math.Max(from, Math.Min(middle - (length / 2), to - length));
 
     /// <summary>The owner's real window rectangle in DIPs; Left/Top are wrong when it is maximized.</summary>
     private Rect OwnerRect()

@@ -91,6 +91,13 @@ public partial class FilePane
 
     private bool ShowsDrives => Side is LocalFiles && Folder.Length == 0;
 
+    /// <summary>The keyboard back on the row it was on, the marks as they are.</summary>
+    internal void FocusRow()
+    {
+        FocusList();
+        FocusCursor();
+    }
+
     /// <summary>Marks the keyboard's row, or unmarks it, without moving down; a folder it marks is counted.</summary>
     private void ToggleAndCount()
     {
