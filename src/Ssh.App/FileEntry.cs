@@ -55,6 +55,9 @@ public sealed record FileEntry(string Name, FileKind Kind, long Size, DateTime C
     /// <summary>Where a link on this PC points, read with the listing; null for anything else.</summary>
     public string? LinkTarget { get; init; }
 
+    /// <summary>A file of this PC whose content is only in the cloud: reading it would fetch it.</summary>
+    public bool OnlyInCloud { get; init; }
+
     /// <summary>Folders first, always; then the column, ties by name ignoring case.</summary>
     public static IReadOnlyList<FileEntry> Sorted(IEnumerable<FileEntry> entries, FileSort by, bool descending)
     {

@@ -1975,7 +1975,7 @@ password(s)]`; under it the file's name and, for a profile, its pieces.
 |---|---|---|
 | sessions | the ticked sessions (`sessions.json` objects) and `folderColours` for the folders those sessions are in | empty folders do not travel; a folder travels with its sessions |
 | passwords | Credential Manager passwords of the ticked password sessions and of their proxies (`SavedPasswords.CredentialTargetOf`, `ParsedProxy.CredentialTarget`) | needs `sessions`; a saved password stays in Credential Manager |
-| settings | `AppSettings.ProfileSettingNames` (the 39 settings.json names plus `theme`, a look choice that travels with the shade) | behaviour and look choices |
+| settings | `AppSettings.ProfileSettingNames` (the 40 settings.json names plus `theme`, a look choice that travels with the shade) | behaviour and look choices |
 | keys | the settings.json name `keys` | key bindings |
 | commands | the settings.json name `commands` | saved commands |
 | layouts | every layout in `layouts.json`, in its entries' shape | a layout is the portable form of tabs |
@@ -2102,7 +2102,7 @@ place's own key), `sessions drawer`, `file tab`, `find bar` and `paste box`:
 |---|---|
 | everywhere | sessions (`sessions`, Shift+Tab), new tab (`newTab`, Ctrl+Shift+T), new window (`newWindow`, Ctrl+Shift+N), close tab (`closeTab`, Ctrl+Shift+W), duplicate tab (`duplicateTab`, Ctrl+Shift+D), next tab (`nextTab`, Ctrl+Tab), previous tab (`previousTab`, Ctrl+Shift+Tab), go to tab 1–9 (`goToTab`, Alt), move tab left / right (`moveTabLeft`, `moveTabRight`, Ctrl+Shift+PageUp / PageDown), find (`find`, Ctrl+Shift+F), copy (`copy`, Ctrl+Shift+C), paste (`paste`, Ctrl+Shift+V), second paste (`pasteAlso`, Shift+Insert), zoom in (`zoomIn`, Ctrl+Plus; Shift may be added), zoom in, numpad (`zoomInNumpad`, Ctrl+Add), zoom out (`zoomOut`, Ctrl+Minus), zoom out, numpad (`zoomOutNumpad`, Ctrl+Subtract), zoom back (`zoomReset`, Ctrl+0; with Ctrl+0 the numpad's 0 too), select all (`selectAll`, no key), forwards (`forwards`, no key), files (sftp) (`files`, no key), log to file (`logToFile`, no key), reset screen (`resetTerminal`, no key), edit session (`editSession`, no key), send to all tabs (`inputToAllTabs`, no key), focus group (`focusGroup`, Ctrl+Alt with the arrows), move tab to group (`moveTabToGroup`, Ctrl+Alt+Shift with the arrows), join all tabs (`joinAllTabs`, no key), full screen (`fullScreen`, no key), settings (`settings`, no key) |
 | sessions drawer | filter (`drawerFilter`, Ctrl+F), edit or rename (`drawerEdit`, F2), delete (`drawerDelete`, Delete) |
-| file tab | rename (`fileRename`, F2), view (`fileView`, F3), edit (`fileEdit`, F4), copy (`fileCopy`, F5), move (`fileMove`, F6), new folder (`fileNewFolder`, F7), delete (`fileDelete`, F8), read again (`fileReload`, Ctrl+R), mark a row (`fileMark`, Insert), other pane (`fileOtherPane`, Tab), to the panes (`filePanes`, Ctrl+Up), to command line (`fileCommandLine`, Ctrl+Down), left pane's side (`fileLeftSide`, Alt+F1), right pane's side (`fileRightSide`, Alt+F2), swap the panes (`fileSwapSides`, Ctrl+U), same folder in both panes (`fileSameFolder`, Alt+I), folder back / forward (`fileBack`, `fileForward`, Alt+Left / Right), mark / unmark by pattern (`fileMarkPattern`, `fileUnmarkPattern`, Add / Subtract: the number pad's + and -), turn the marks around (`fileInvertMarks`, Multiply: the number pad's *), mark and count a folder (`fileFolderSize`, Space), copy name / path (`fileCopyName`, `fileCopyPath`, Alt+C / P), name to command line (`fileNameToLine`, Ctrl+Enter), new file (`fileNewFile`, Shift+F4), filter (`fileFilter`, Ctrl+S), favourite folders (`fileFavourites`, Ctrl+D), compare the panes (`fileCompare`, Shift+F2), permissions (`filePermissions`, Alt+Enter) |
+| file tab | rename (`fileRename`, F2), view (`fileView`, F3), edit (`fileEdit`, F4), copy (`fileCopy`, F5), move (`fileMove`, F6), new folder (`fileNewFolder`, F7), delete (`fileDelete`, F8), read again (`fileReload`, Ctrl+R), mark a row (`fileMark`, Insert), other pane (`fileOtherPane`, Tab), to the panes (`filePanes`, Ctrl+Up), to command line (`fileCommandLine`, Ctrl+Down), left pane's side (`fileLeftSide`, Alt+F1), right pane's side (`fileRightSide`, Alt+F2), swap the panes (`fileSwapSides`, Ctrl+U), same folder in both panes (`fileSameFolder`, Alt+I), folder back / forward (`fileBack`, `fileForward`, Alt+Left / Right), mark / unmark by pattern (`fileMarkPattern`, `fileUnmarkPattern`, Add / Subtract: the number pad's + and -), turn the marks around (`fileInvertMarks`, Multiply: the number pad's *), mark and count a folder (`fileFolderSize`, Space), copy name / path (`fileCopyName`, `fileCopyPath`, Alt+C / P), name to command line (`fileNameToLine`, Ctrl+Enter), new file (`fileNewFile`, Shift+F4), filter (`fileFilter`, Ctrl+S), favourite folders (`fileFavourites`, Ctrl+D), compare the panes (`fileCompare`, Shift+F2), permissions (`filePermissions`, Alt+Enter), search (`fileSearch`, Alt+F7), synchronise (`fileSynchronise`, no key) |
 | find bar | find next (`findNext`, Enter), find previous (`findPrevious`, Shift+Enter) |
 | paste box | paste it (`pasteBoxPaste`, Ctrl+Enter) |
 
@@ -2967,10 +2967,10 @@ user; the keys are the Keyboard page's, 5).
 
 **The `≡` menu** (2026-12-23, drawn and picked: a key nothing on the screen shows does not exist for the
 user): at the right end of each pane's heading, `≡` opens a menu of what has a key and stands nowhere else, each
-with its key as the Keyboard page has it (the number pad's signs as `Num +`): `Filter`, `Compare With the Other Side`; `Mark by Pattern…`, `Unmark by
+with its key as the Keyboard page has it (the number pad's signs as `Num +`): `Filter`, `Search…`, `Compare With the Other Side`, `Synchronise…`; `Mark by Pattern…`, `Unmark by
 Pattern…`, `Turn the Marks Around`; `Back`, `Forward`, `Same Folder on Both Sides`, `Swap the Sides`, `Read
 Again`. It acts on its own pane, which is then the one in use; what cannot be done now is grey (back and forward
-at the end, marks and compare in the list of drives). `Name to Command Line` is in the row menu, after `Copy
+at the end, marks, compare, search and synchronise in the list of drives). `Name to Command Line` is in the row menu, after `Copy
 Path`. A new command of the file tab gets a button or a place in one of the two menus, never only a key. While one of a pane's
 menus is open the tab's keys do nothing, so Escape closes it and stops no copy.
 
@@ -3064,6 +3064,76 @@ then `as a number`, a field that follows the boxes and they it, and after it
   <name> changed` or `permissions of 340 names changed`, with ` · 2 failed: <name>:
   <reason>` in `Bad` for the first; the pane then reads its folder again. A second Alt+Enter meanwhile
   says `permissions are still being changed`. Closing the tab stops it. `Cancel` and Escape change nothing.
+
+**Search** (2026-12-23; drawn and picked): Alt+F7, or `Search…` in the `≡` menu, opens the window `search`:
+`in`, the folder of that side; `name`; `with this text`; the box `also in the folders inside`, on; a list of what was found
+with `name`, `folder`, `size` and `changed`; a line `4 found · looked at 1,240 files`; and `Go There`, `F3 View`, `Close`. The
+keyboard starts in `name`. Enter in a field, or `Search`, starts; the button is `Stop` meanwhile.
+- `name` is written as the filter's: plain text fits anywhere, `*` and `?` make a pattern for the whole name, `;` stands between
+  several, a `/` at the end is for folders alone; case is ignored; empty fits all. `with this text` is found in a file's bytes as UTF-8, or as
+  UTF-16 when the file starts with its mark, ignoring case, in files of any size; with a text no folder is found. Both empty say `type a name
+  or a text`.
+- What is found comes into the list at once, in the order it is found, while the search goes on in the background, the server's on a
+  channel of its own; the window stays usable and a copy goes on. No link is followed, a link's own name can be found. A folder that cannot be read, or a file when there is a
+  text, is counted: ` · 2 could not be read` in `Warn`. For a text only ordinary files are opened, none in the server's `/proc` and none the list gives 0 bytes (some of
+  those never end); a file that is only in the cloud is not fetched, it counts as not read. After 10,000 it stops and says `10,000 found, and there may be more`.
+- `Go There`, Enter in the list or a double click closes the window and shows the folder in the pane it was opened for, on that
+  file. `F3 View` (F3) shows a file in the viewer or the program Settings names; when the app's viewer closes, the window is back as it was.
+- Closing the window (Escape, `Close`, `×`) stops a search and keeps what was found: opened again while that side is in the folder
+  searched or one inside it, the window is as it was; elsewhere `in` is the new folder, the other fields stay and the list is empty. Nothing is kept when the tab closes.
+  A lost connection says `stopped: connection lost`, and what was found stays.
+
+**Rename many** (2026-12-23; drawn and picked, everything on one screen as in Total Commander): F2, `F2 Rename` or the row menu's `Rename`
+with more than one marked opens a window `rename 4 files in <folder>` (`3 files and 2 folders`), on this PC and on the server. It has `new name`, `ending`,
+`number [C]` (`start at` 1, `step` 1, `digits` 3), `search and replace`, `letters` and `saved`; a list with `old name`, `new name`,
+`size` and `changed` in the pane's order; a line that counts; and `Undo`, `Rename`, `Close`. The keyboard starts in `new name`, all of it selected.
+- **Codes,** Total Commander's: `[N]` the old name without its ending, `[N3]` its third character, `[N2-5]` the second to the fifth, `[N2-]` from the
+  second on; `[E]` the same for the ending; `[C]` the number; `[Y]` the year (`[y]` two digits), `[M]`, `[D]`, `[h]`, `[m]`, `[s]` of the changed time here, two digits each,
+  and any of them together, `[YMD]`, `[hms]`; `[[]` and `[]]` are the brackets themselves. Anything else in brackets says `[X] is not a code`. The buttons `[N] old name`,
+  `[N1-3] part of it`, `[C] number`, `[YMD] date`, `[hms] time`, and `[E] old ending`, `[E1-3] part`, `[C] number`, put theirs where the caret was, with the
+  numbers of a part selected. The ending is what follows the last dot; a folder, and a name whose only dot is its first character, has none, and a folder never gets one.
+  An empty ending leaves the dot out.
+- **In this order:** the codes, search and replace, the letters. `search for` is plain text, or with `regular expression` .NET's, where `$1` in `replace with` is
+  the first group; `only the first`; `Aa match case`, off; `also in the ending`, on: the name with its ending is searched as one. An expression that is not one, or takes too long, is said beside it.
+  `letters`: `unchanged`, `all small`, `ALL CAPITALS`, `First big`, `Every Word`; the last two make the ending small.
+- **The list** changes while something is typed. What is new in a name is in the accent colour, a name that stays is in `Dim`, and what is wrong stands behind it in `Bad`: `is there already`
+  (a name in the folder that is not itself being renamed to another), `two get this name`, or why the side cannot hold it. The line says `3 names will change · 1 stays`, or
+  `1 name is taken` (`2 names cannot be used`) ` · nothing is renamed until it is put right`; `Rename` is off then, and when nothing would change.
+- **Rename** (Enter in a field too) reads the folder again first and starts only when every name is still free and every old one there. Names that take each other's places, or move up one, work: what is in
+  the way goes first, a circle by way of a name of its own that nothing has. It runs in the background, `renaming · 120 of 1,000`, and the button is `Stop`. A name that fails is said in its row,
+  the others go on; nothing is ever replaced, and none is left with the name in between. Then the line says `4 renamed`, the window stays, the list has the new names as the old ones, and
+  `Rename` stays off until something in the window is changed, so that a second press does not do it twice.
+- **Undo** gives the names back that the last `Rename` changed, as far as they are still there and the old names free, and says what it could not; again for the one before, to the names
+  the window opened with. `Close`, Escape or `×` closes, a rename that runs is stopped after the name it is at. The panes are read again and the marks follow to the new names, unless the window was closed
+  meanwhile. When the app closes, a renaming is stopped the same way, and waited for, 5 s at most. There is no undo once it is closed.
+- **Saved:** `Save…` asks a name in the place of the list of saved ones: Enter keeps all the fields under it, one of the same name is replaced, Escape leaves it. Picking one fills the
+  fields, `none` puts them back as at first, `Delete` takes the picked one away. They are in `settings.json` (`renames`), at most 50, and travel with the settings (4.4).
+- A tab whose connection is lost meanwhile says `stopped: connection lost`, and what was renamed is listed so.
+
+**Synchronise** (2026-12-23; drawn and picked): `Synchronise…` in the `≡` menu, and in the row a compare shows, opens a window
+for the two folders shown: `synchronise <folder> and <folder>`, a server's with its host before it; `which way`; the box `also the folders inside`, on; one list of what differs, the left
+pane's file, the arrow and the right pane's, each with size and time; a line that counts; `Start` and `Cancel`.
+- **Which way:** `both ways, the newest wins` (at first), `only to <right>`, `only to <left>`, `make <right> exactly like <left>` and
+  `make <left> exactly like <right>`; the names are the sides', or `the left side` and `the right side` when they are the same. Both ways: the
+  newer replaces the older, and what is on one side goes to the other. Only to a side: the same, but nothing goes the other way, and what is newer
+  there is left alone. Exactly like: whatever differs is replaced, also by an older one, and what the other does not have is deleted there.
+- **What differs** is decided as compare does (2 s, sizes, names ignoring case when a side is this PC), by names in the same folder
+  on both sides at every depth. A folder that only one side has is one line, `img\ · 12 files`, and goes with everything in it; it is read to the
+  bottom all the same. Names that differ only in case keep the spelling of the side that is written to. Links are left out and counted
+  (`3 links left out`), and a folder with a link in it is never deleted; a file on one side with the name of a folder on the other is shown and always left alone.
+- **The arrow:** `→` in `Ok`, `←` in `Warn`, `?` in `Bad` (the same time and another size, so nothing says which is right), `–` in `Dim` for left alone, `×` in
+  `Bad` on the side where it is deleted. A click on it, or Space on the line, goes to the next one that is possible there; Enter on a line does nothing. A line changed by hand stays so until
+  `which way` or the box changes. The line counts `→ 3 to web-01`, `← 1 to this PC`, `× 2 to delete on web-01`, `? 1 to choose` and `212 the same`, each left out when none. Every number is of files, those in whole folders too; a folder with no file in it counts as one.
+- Both folders are read in the background, `reading · 120 folders`; `Start` is off until then and when there is nothing to do. What is still `?` is left alone. A
+  folder that could not be read is said, and nothing in it is copied or deleted, on either side.
+- **Start** closes the window. With files to delete it asks first, in the header bar: `copy 3 and delete 2 on web-01? it cannot be undone` (on this PC: `… move 2 to the Recycle Bin?`),
+  Cancel the default. Then it is a copy like any other: its row, its stopping, its list of failures. Copies come first; the deletes only when every copy is done
+  and none has failed, was skipped or was stopped, and then the status says `nothing deleted: not everything was copied`.
+- **Nothing is replaced or deleted that is not as the list showed it:** a file whose size or time has changed since, on the side that is written to, is left alone and counted as a failure, `<name>: changed
+  meanwhile`; so is a file that has come where the list had none, and a folder to delete in which anything is new or changed. This is looked at right before
+  each file, in every direction. A copy keeps the changed time, so the same two folders synchronised again have nothing to do.
+- Both panes in one folder say `both panes show the same folder`, one inside the other `one folder is inside the other`, and a folder being
+  read or a lost connection say what compare says.
 
 A re-read of the same folder keeps the selection (by name), the keyboard row and
 the scroll; when the keyboard's row is gone (deleted, moved, or removed by another program) the next
@@ -3438,7 +3508,7 @@ current key. The buttons fill the tab's width and follow it (2026-12-23), equall
 wide while every text fits. F2 and F7 replace it with a name
 field (`rename <name> to`, `new folder in <folder>`): Enter does it, Escape or
 losing the keyboard cancels, and the pane reloads with the new name selected.
-A refused name says `<name>: <reason>` in `Bad`.
+A refused name says `<name>: <reason>` in `Bad`. With more than one marked, F2 opens the window below.
 F6 moves (a copy, then the original goes, file by file) and F8, or Delete in a
 list, asks first:
 on the server `delete <name> from <host>? it cannot be undone` (a folder:

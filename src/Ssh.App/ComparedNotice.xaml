@@ -19,6 +19,14 @@
                     Click="Close_Click"
                     automation:AutomationProperties.Name="Close"
                     automation:AutomationProperties.AutomationId="FilesComparedClose" />
+            <Button x:Name="SynchroniseButton"
+                    DockPanel.Dock="Right"
+                    Content="Synchronise…"
+                    Style="{StaticResource Button.Bar}"
+                    Margin="8,0,0,0"
+                    VerticalAlignment="Center"
+                    Click="Synchronise_Click"
+                    automation:AutomationProperties.AutomationId="FilesComparedSynchronise" />
             <TextBlock x:Name="Line"
                        Foreground="{StaticResource Fg}"
                        TextTrimming="CharacterEllipsis"

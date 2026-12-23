@@ -54,12 +54,14 @@ public partial class FileView
     internal static string ClipboardLines(IEnumerable<string> lines) => string.Join("\r\n", lines);
 
     /// <summary>The selected names in the list's order; the selection itself is in the order it was made.</summary>
-    private static List<string> SelectedInOrder(FilePane pane)
+    private static List<string> SelectedInOrder(FilePane pane) => [.. SelectedEntries(pane).Select(entry => entry.Name)];
+
+    private static List<FileEntry> SelectedEntries(FilePane pane)
     {
         var selected = new HashSet<object>(pane.List.SelectedItems.Cast<object>(), ReferenceEqualityComparer.Instance);
         return selected.Count == 0
             ? []
-            : [.. pane.List.Items.OfType<FilePane.FileRow>().Where(row => !row.IsUp && selected.Contains(row)).Select(row => row.Entry.Name)];
+            : [.. pane.List.Items.OfType<FilePane.FileRow>().Where(row => !row.IsUp && selected.Contains(row)).Select(row => row.Entry)];
     }
 
     /// <summary>The selected names at the command line's caret, quoted as the line needs them.</summary>

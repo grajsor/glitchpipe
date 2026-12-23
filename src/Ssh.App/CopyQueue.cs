@@ -41,7 +41,11 @@ public sealed record ExistingFile(string Name, string Folder, long SizeThere, Da
 /// <param name="Ask">Ask before replacing a file that is there (F5, F6 and drags).</param>
 public sealed record CopyItem(CopyDirection Direction, string FromFolder, FileEntry Entry, string ToFolder,
     string? ToName = null, bool Overwrite = false, FileWork Work = FileWork.Copy, bool Ask = false,
-    (long Size, DateTime Changed)? Expected = null, bool ByCopy = false);
+    (long Size, DateTime Changed)? Expected = null, bool ByCopy = false)
+{
+    /// <summary>A synchronise's item: it is done only while the place is as the list showed it, else it fails. Null for all other work.</summary>
+    internal SeenThere? Seen { get; init; }
+}
 
 public sealed record CopyProgress(
     string Name,
@@ -111,6 +115,9 @@ public sealed record CopyReport(int Copied, IReadOnlyList<CopyProblem> Skipped, 
     public IReadOnlyList<CopyProblem> Grew { get; init; } = [];
 
     public int LeftOut { get; init; }
+
+    /// <summary>A synchronise's deletes were held back: a copy before them failed, was skipped or was stopped (PLAN.md 7.1).</summary>
+    public bool NothingDeleted { get; init; }
 
     /// <summary>
     /// True on <see cref="CopyQueue.Finished"/> when every batch of the run was a
@@ -258,6 +265,9 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
     /// <summary>A folder's listing stops here and the line keeps its so-far form (PLAN.md 7.1).</summary>
     private const int ListingCap = 200_000;
+
+    /// <summary>Why a synchronise leaves something alone: it is not what its list showed.</summary>
+    internal const string ChangedMeanwhile = "changed meanwhile";
 
     /// <summary>The most local deletes one Recycle Bin call takes; Stop is checked between calls.</summary>
     private const int RecycleChunk = 100;
@@ -605,10 +615,12 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
         try
         {
-            bool allFiles = batch.Items.All(item => item.Entry.Kind == FileKind.File);
+            // The deletes after a synchronise's copies are no part of what is copied.
+            List<CopyItem> counted = batch.DeletesWait ? [.. batch.Items.Where(item => item.Work != FileWork.Delete)] : batch.Items;
+            bool allFiles = counted.All(item => item.Entry.Kind == FileKind.File);
             if (allFiles)
             {
-                batch.SetCount(batch.Items.Count, FileEntry.TotalSize(batch.Items.Select(item => item.Entry)));
+                batch.SetCount(counted.Count, FileEntry.TotalSize(counted.Select(item => item.Entry)));
             }
             else if (batch.Items.Any(item => item.Work != FileWork.Delete))
             {
@@ -791,11 +803,20 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
     private static bool IsSmall(CopyItem item) =>
         item.Work is FileWork.Copy or FileWork.Move && item.Entry.Kind == FileKind.File && item.Entry.Size <= SmallFile;
 
-    /// <summary>A folder's entries as items, in order; a link inside a copied folder is skipped.</summary>
-    private static IEnumerable<CopyItem> ChildItems(IReadOnlyList<FileEntry> children, Batch batch, Func<FileEntry, CopyItem> item)
+    /// <summary>
+    /// A folder's entries as items, in order; a link inside a copied folder is skipped. In a synchronise's
+    /// folder (<paramref name="seen"/>) what its list left out is not a problem again, and nothing may be
+    /// there yet where the others go.
+    /// </summary>
+    private static IEnumerable<CopyItem> ChildItems(IReadOnlyList<FileEntry> children, Batch batch, SeenThere? seen, Func<FileEntry, CopyItem> item)
     {
         foreach (FileEntry child in children)
         {
+            if (seen?.Inside?.LeavesOut(child) == true)
+            {
+                continue;
+            }
+
             if (!batch.Filter.Takes(child.Name, child.Kind == FileKind.Folder))
             {
                 batch.AddLeftOut();
@@ -808,7 +829,9 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
                 continue;
             }
 
-            yield return item(child);
+            yield return seen is null
+                ? item(child)
+                : item(child) with { Seen = new SeenThere(null, seen.Inside?.Folders.GetValueOrDefault(child.Name)) };
         }
     }
 
@@ -853,7 +876,11 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
             if (item.Work == FileWork.Delete)
             {
-                await DeleteEntryAsync(item, batch, askToken).ConfigureAwait(false);
+                if (batch.MayDelete())
+                {
+                    await DeleteEntryAsync(item, batch, askToken).ConfigureAwait(false);
+                }
+
                 return true;
             }
 
@@ -871,6 +898,19 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             {
                 await MoveEntryAsync(item, batch, askToken).ConfigureAwait(false);
                 return true;
+            }
+
+            if (item.Seen is not null)
+            {
+                string toName = item.ToName ?? item.Entry.Name;
+                if (item.Direction is CopyDirection.ToServer or CopyDirection.OnServer)
+                {
+                    await EnsureAsSeenAsync(item.Seen, remote: true, _server.Join(item.ToFolder, toName), askToken).ConfigureAwait(false);
+                }
+                else if (FileNames.WindowsProblem(toName) is null)
+                {
+                    await EnsureAsSeenAsync(item.Seen, remote: false, Path.Combine(item.ToFolder, toName), askToken).ConfigureAwait(false);
+                }
             }
 
             if (item.Direction == CopyDirection.ToHere)
@@ -1008,6 +1048,23 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         }
 
         Report(item.Entry.Name, string.Empty, 0, 0, FileWork.Delete, Stopwatch.StartNew());
+        if (item.Seen is not null)
+        {
+            try
+            {
+                await EnsureAsSeenAsync(item.Seen, remote, path, stop).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+
+            if (_stopped)
+            {
+                return;
+            }
+        }
+
         if (remote)
         {
             try
@@ -1019,7 +1076,8 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
                     item.Entry.Kind == FileKind.Folder,
                     ex => IsGone(ex),
                     (name, ex) => batch.Failed.Add(new CopyProblem(name, OneLine(ex.Message))),
-                    stop).ConfigureAwait(false);
+                    stop,
+                    item.Seen?.Inside).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -1191,6 +1249,33 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         return mine != Recycled.OwnCall;
     }
 
+    /// <summary>
+    /// Throws unless the place is as a synchronise's list showed it: the same file, a folder that holds
+    /// the same at every depth, or nothing at all. Other work (<see langword="null"/>) is not looked at.
+    /// </summary>
+    private async Task EnsureAsSeenAsync(SeenThere? seen, bool remote, string path, CancellationToken stop)
+    {
+        if (seen is null)
+        {
+            return;
+        }
+
+        FileEntry? now = !remote ? LocalFiles.Entry(path)
+            : await RemoteAttributesAsync(path).ConfigureAwait(false) is { } found ? SeenFolder.EntryOf(string.Empty, found)
+            : null;
+        bool same = seen.Entry switch
+        {
+            null => now is null,
+            { Kind: FileKind.Folder } => now?.Kind == FileKind.Folder && seen.Inside is { } inside &&
+                await inside.IsStillAsync(remote ? Channel() : null, path, stop).ConfigureAwait(false),
+            { } was => SeenFolder.IsSameFile(was, now),
+        };
+        if (!same)
+        {
+            throw new IOException(ChangedMeanwhile);
+        }
+    }
+
     /// <summary>What the per-item path would send to the Recycle Bin (vetting R3-1).</summary>
     private static bool Recyclable(CopyItem item, string path)
     {
@@ -1201,7 +1286,10 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
         try
         {
-            return LocalFiles.Entry(path) is { Kind: not FileKind.Link };
+            // A synchronise's file goes along only while it is the one its list showed, and its folder goes
+            // alone, right after everything in it was looked at.
+            return LocalFiles.Entry(path) is { Kind: not FileKind.Link } now &&
+                (item.Seen is not { } seen || (seen.Entry is { } was && SeenFolder.IsSameFile(was, now)));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
@@ -1237,7 +1325,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             remotePath = resolved.Path;
         }
 
-        await CopyRemoteAsync(remotePath, entry, item.ToFolder, item.ToName, item.Overwrite, work, ask, batch, askToken).ConfigureAwait(false);
+        await CopyRemoteAsync(remotePath, entry, item.ToFolder, item.ToName, item.Overwrite, work, ask, batch, item.Seen, askToken).ConfigureAwait(false);
     }
 
     private async Task CopyToServerAsync(CopyItem item, Batch batch, FileWork work, bool ask, CancellationToken askToken)
@@ -1265,7 +1353,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             }
         }
 
-        await CopyLocalAsync(localPath, entry, item.ToFolder, item.ToName, item.Overwrite, work, ask, batch, askToken, item.Expected).ConfigureAwait(false);
+        await CopyLocalAsync(localPath, entry, item.ToFolder, item.ToName, item.Overwrite, work, ask, batch, item.Expected, item.Seen, askToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -1412,7 +1500,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         return new(false, false, "already there");
     }
 
-    private async Task CopyRemoteAsync(string remotePath, FileEntry entry, string toFolder, string? toName, bool overwrite, FileWork work, bool ask, Batch batch, CancellationToken askToken)
+    private async Task CopyRemoteAsync(string remotePath, FileEntry entry, string toFolder, string? toName, bool overwrite, FileWork work, bool ask, Batch batch, SeenThere? seen, CancellationToken askToken)
     {
         if (entry.Kind == FileKind.Folder)
         {
@@ -1441,7 +1529,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             Directory.CreateDirectory(target);
             IReadOnlyList<FileEntry> children = await _server.ListAsync(remotePath).ConfigureAwait(false);
             if (!await CopyAllAsync(
-                ChildItems(children, batch, child => new CopyItem(CopyDirection.ToHere, remotePath, child, target, null, overwrite, work, ask)),
+                ChildItems(children, batch, seen, child => new CopyItem(CopyDirection.ToHere, remotePath, child, target, null, overwrite, work, ask)),
                 batch,
                 askToken).ConfigureAwait(false) || _stopped)
             {
@@ -1688,6 +1776,8 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
         try
         {
+            // The download took its time: once more, right before it is put in place.
+            await EnsureAsSeenAsync(seen, remote: false, destination, askToken).ConfigureAwait(false);
             if (Directory.Exists(destination) || (!overwriteThis && File.Exists(destination)))
             {
                 DeleteLocal(part);
@@ -1771,7 +1861,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         }
     }
 
-    private async Task CopyLocalAsync(string localPath, FileEntry entry, string toFolder, string? toName, bool overwrite, FileWork work, bool ask, Batch batch, CancellationToken askToken, (long Size, DateTime Changed)? expected = null)
+    private async Task CopyLocalAsync(string localPath, FileEntry entry, string toFolder, string? toName, bool overwrite, FileWork work, bool ask, Batch batch, (long Size, DateTime Changed)? expected, SeenThere? seen, CancellationToken askToken)
     {
         if (entry.Kind == FileKind.Folder)
         {
@@ -1803,7 +1893,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
             IReadOnlyList<FileEntry> children = await here.ListAsync(localPath).ConfigureAwait(false);
             if (!await CopyAllAsync(
-                ChildItems(children, batch, child => new CopyItem(CopyDirection.ToServer, localPath, child, target, null, overwrite, work, ask)),
+                ChildItems(children, batch, seen, child => new CopyItem(CopyDirection.ToServer, localPath, child, target, null, overwrite, work, ask)),
                 batch,
                 askToken).ConfigureAwait(false) || _stopped)
             {
@@ -1887,7 +1977,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             bool overwriteThis = decision.Overwrite;
 
             (long Size, DateTime Changed)? beforeUpload = LocalSource(localPath);
-            if (!await ReplaceExistingAsync(localPath, destination, toFolder, entry, work, found, beforeUpload).ConfigureAwait(false))
+            if (!await ReplaceExistingAsync(localPath, destination, toFolder, entry, work, found, beforeUpload, seen).ConfigureAwait(false))
             {
                 return; // stopped before the rename: the old file is whole
             }
@@ -1968,6 +2058,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         {
             EnsureSourceUnchanged(localPath, before);
             Channel().SetLastWriteTimeUtc(part, before?.Changed ?? entry.Changed);
+            await EnsureAsSeenAsync(seen, remote: true, destination, askToken).ConfigureAwait(false);
             try
             {
                 // The plain rename refuses a destination that is there, so it is
@@ -2080,7 +2171,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
     /// place instead, as before.
     /// </summary>
     /// <returns><see langword="false"/> when the copy was stopped before the rename.</returns>
-    private async Task<bool> ReplaceExistingAsync(string localPath, string destination, string toFolder, FileEntry entry, FileWork work, SftpFileAttributes found, (long Size, DateTime Changed)? before)
+    private async Task<bool> ReplaceExistingAsync(string localPath, string destination, string toFolder, FileEntry entry, FileWork work, SftpFileAttributes found, (long Size, DateTime Changed)? before, SeenThere? seen)
     {
         // The destination must be writable at all before anything is sent:
         // opening it without truncating changes nothing, and a refusal (a 444
@@ -2146,6 +2237,8 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             EnsureSourceUnchanged(localPath, before);
             Channel().ChangePermissions(part, ModeOf(found));
             Channel().SetLastWriteTimeUtc(part, before?.Changed ?? entry.Changed);
+            // The upload took its time: once more, right before the file there is replaced.
+            await EnsureAsSeenAsync(seen, remote: true, destination, CancellationToken.None).ConfigureAwait(false);
             try
             {
                 Channel().RenameFile(part, destination, isPosix: true);
@@ -2899,9 +2992,19 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             }
 
             Items = kept;
+            DeletesWait = kept.Exists(item => item.Work == FileWork.Delete && item.Seen is not null) &&
+                kept.Exists(item => item.Work != FileWork.Delete);
         }
 
         public List<CopyItem> Items { get; }
+
+        /// <summary>A synchronise's batch: its deletes come after its copies, and only when these went well.</summary>
+        public bool DeletesWait { get; }
+
+        private bool? _mayDelete;
+
+        /// <summary>Decided once, at the first delete: every copy is done by then, and a delete that fails holds back no other.</summary>
+        public bool MayDelete() => !DeletesWait || (_mayDelete ??= !Skipped.Any() && !Failed.Any());
 
         public FileFilter Filter { get; }
 
@@ -3011,7 +3114,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
         public System.Collections.Concurrent.ConcurrentDictionary<string, string> ResolvedLocalFolders { get; } = new(StringComparer.OrdinalIgnoreCase);
 
-        public CopyReport Report() => new(Copied, Skipped.ToList(), Failed.ToList(), Stopped) { Moved = Moved, Deleted = Deleted, Grew = Grew.ToList(), LeftOut = LeftOut };
+        public CopyReport Report() => new(Copied, Skipped.ToList(), Failed.ToList(), Stopped) { Moved = Moved, Deleted = Deleted, Grew = Grew.ToList(), LeftOut = LeftOut, NothingDeleted = DeletesWait && _mayDelete != true };
     }
 
     /// <summary>A batch's skipped, failed or grown names, added to from several tasks at once.</summary>
@@ -3089,6 +3192,8 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
         public bool Stopped { get; set; }
 
+        public bool NothingDeleted { get; set; }
+
         public List<CopyProblem> Skipped { get; } = [];
 
         public List<CopyProblem> Failed { get; } = [];
@@ -3103,11 +3208,12 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             Deleted += report.Deleted;
             LeftOut += report.LeftOut;
             Stopped |= report.Stopped;
+            NothingDeleted |= report.NothingDeleted;
             Skipped.AddRange(report.Skipped);
             Failed.AddRange(report.Failed);
             Grew.AddRange(report.Grew);
         }
 
-        public CopyReport ToReport() => new(Copied, Skipped, Failed, Stopped) { Moved = Moved, Deleted = Deleted, Grew = Grew, LeftOut = LeftOut, Nothing = _nothing };
+        public CopyReport ToReport() => new(Copied, Skipped, Failed, Stopped) { Moved = Moved, Deleted = Deleted, Grew = Grew, LeftOut = LeftOut, NothingDeleted = NothingDeleted, Nothing = _nothing };
     }
 }

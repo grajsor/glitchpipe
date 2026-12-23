@@ -131,7 +131,7 @@ public partial class FileView
     private static MenuItem AddItem(ContextMenu menu, FilePane pane, string id, string verb, string folder, string key, Action pick)
     {
         string whole = FileWords.Visible(folder);
-        string shown = Shortened(whole);
+        string shown = FileText.Shortened(whole, FavouriteLength);
         var item = new MenuItem
         {
             // A TextBlock, as a text would lose its first _ to an access key.
@@ -149,23 +149,6 @@ public partial class FileView
         };
         _ = menu.Items.Add(item);
         return item;
-    }
-
-    /// <summary>A long path with its start, its end and … between.</summary>
-    private static string Shortened(string path)
-    {
-        if (path.Length <= FavouriteLength)
-        {
-            return path;
-        }
-
-        int start = FavouriteLength / 3;
-        int end = path.Length - (FavouriteLength - start - 1);
-
-        // Never half of a character that takes two.
-        start -= char.IsLowSurrogate(path[start]) ? 1 : 0;
-        end += char.IsLowSurrogate(path[end]) ? 1 : 0;
-        return $"{path[..start]}…{path[end..]}";
     }
 
     /// <summary>The items' keys, 1 to 9, A and R, pick them while the menu is open.</summary>

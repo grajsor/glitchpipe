@@ -41,6 +41,8 @@ public static class ConsoleKeys
         KeyCommand.FileFavourites,
         KeyCommand.FileCompare,
         KeyCommand.FilePermissions,
+        KeyCommand.FileSearch,
+        KeyCommand.FileSynchronise,
     ];
 
     /// <summary>

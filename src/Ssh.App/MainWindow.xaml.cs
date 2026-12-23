@@ -4190,7 +4190,17 @@ public partial class MainWindow : Window, ITabDragSink
     }
 
     /// <summary>The card's own keys: Escape and the app's chords work while it has the keyboard.</summary>
-    private void QuestionCard_PreviewKeyDown(object sender, KeyEventArgs e) => HandleFormKey(e);
+    private void QuestionCard_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.IsRepeat && e.Key is Key.Enter or Key.Space)
+        {
+            // Held since before the question came: only a press of its own answers it.
+            e.Handled = true;
+            return;
+        }
+
+        HandleFormKey(e);
+    }
 
     /// <summary>
     /// Places the card: its top 4 DIP below the header, its left at the asking
@@ -7121,6 +7131,8 @@ public partial class MainWindow : Window, ITabDragSink
             SaveWindowFile(this);
         }
 
+        // Before the terminals go, whose connections the file tabs use.
+        FileView.FinishRenames(OpenFileViews());
         foreach (IAppTab tab in Tabs.ToArray())
         {
             tab.DisposeSession();

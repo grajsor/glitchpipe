@@ -98,6 +98,22 @@ public partial class FilePane
         FocusCursor();
     }
 
+    /// <summary>As <see cref="FocusRow"/>, but a list scrolled away from its row stays where it is, and has the keyboard itself.</summary>
+    internal void FocusRowInSight()
+    {
+        if (CursorInSight)
+        {
+            FocusRow();
+        }
+        else
+        {
+            FocusList();
+        }
+    }
+
+    private bool CursorInSight => _cursor is not null && FindScroller(List) is { } scroller &&
+        IndexOfCursor() is int at && at >= scroller.VerticalOffset && at < scroller.VerticalOffset + scroller.ViewportHeight;
+
     /// <summary>Marks the keyboard's row, or unmarks it, without moving down; a folder it marks is counted.</summary>
     private void ToggleAndCount()
     {
@@ -179,6 +195,20 @@ public partial class FilePane
 
         HashSet<FileRow> marks = Marks();
         SetMarks(marks, row => !marks.Contains(row));
+    }
+
+    /// <summary>The names marked, those the filter hides too.</summary>
+    internal HashSet<string> MarkedNames => [.. Marks().Concat(_resting).Select(row => row.Entry.Name)];
+
+    /// <summary>Marks these names and nothing else, as after they were renamed; the keyboard stays where it is.</summary>
+    internal void MarkNames(HashSet<string> names)
+    {
+        bool Named(FileRow row) => !row.IsUp && names.Contains(row.Entry.Name);
+        List<FileRow> now = [.. _rows.Where(Named)];
+        _marking = now.Count > 0;
+        _picked = false;
+        _resting = _filter.IsEmpty ? [] : [.. _every.Where(row => Named(row) && !Fits(row))];
+        ReplaceMarks(now);
     }
 
     private HashSet<FileRow> Marks() =>

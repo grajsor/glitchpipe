@@ -1047,7 +1047,7 @@ in, with `1` to `9` where a shortcut stands; a separator between the two and bef
 item, `Add <folder>` (`A`) or `Remove <folder>` (`R`). A path over 48 characters is cut in its
 middle with `…`, the whole one in its tooltip. At the heading's right end a `≡` `Button.Bar` at 12 px, not a
 tab stop, tooltip `filter, compare, marks and more` (`LocalMenu`, `RemoteMenu`), opens a `ContextMenu` under it, their
-right edges in line: `Filter`, `Compare With the Other Side`, a separator, `Mark by Pattern…`, `Unmark by
+right edges in line: `Filter`, `Search…`, `Compare With the Other Side`, `Synchronise…`, a separator, `Mark by Pattern…`, `Unmark by
 Pattern…`, `Turn the Marks Around`, a separator, `Back`, `Forward`, `Same Folder on Both Sides`, `Swap the Sides`,
 `Read Again`, each with its key. Between the star and it a `FilePath` path fills the rest — text on
 the card's top
@@ -1085,7 +1085,7 @@ in `Bad`, a bold `!`, the file name in `Bright`, the reason in `Bad`, wrapping t
 line when the tab is narrow (under 560 px without `Open Folder`). The compared row: `compared` in
 `Bright`, then three spaces apart `+ 2 on one side only`, `› 1 newer` and `≠ 1 differs, same time`, each
 sign in its colour and the words in `Fg`, and `1 the same` in `Dim`; or `compared · the files are the
-same`; on one line with an ellipsis, all of it in the tooltip. With all three rows the cards' part is
+same`; on one line with an ellipsis, all of it in the tooltip; `Synchronise…` (`FilesComparedSynchronise`) and `×` at its right. With all three rows the cards' part is
 at least 188 high. A row's list
 opens under its text, 11 px, scrolling, at most a third of the cards' height.
 `FilesProgress` carries the name part while a copy runs and the summary after it (`FilesProgressDetail` the right
@@ -1096,6 +1096,23 @@ While the panes are compared every name starts 14 px further in, behind a bold s
 `Ok`, `›` in `Warn`, `≠` in `Bad` (`SelFg` on a selected row in high contrast); a name that is
 the same is in `Dim` (`SelFg` when selected), and a hidden name only then. The row's HelpText says
 it in words.
+
+**The synchronise window.** `Synchronise…` opens the modal `SynchroniseDialog` with page
+`SynchronisePage`, 960 wide (at most the main window's width less 48) and 480 high inside, whatever is in
+it; its title has both folders, a long one with `…` in its middle: `which way` with the combo `SynchroniseWay` (336 to 500 wide, as its longest text needs; it has the
+keyboard first) and 24 px on the box `also the folders inside` (`SynchroniseInside`); a `Card` with the
+list `SynchroniseList` on the `FileRow` style, 12 px, its `FileHeadingPlain`s the two sides' names; and
+the line that counts (`SynchroniseCounts`, wrapping; three spaces between its parts, the signs in their
+colours, `the same` and what is left out in `Dim`, what could not be read in `Warn`, a reading that
+stopped in `Bad`) beside `Start` (`SynchroniseStart`, default) and `Cancel` (`SynchroniseCancel`). The
+columns are the left name, `4.2 KB · 20:14` in `Dim` (132, right-aligned, the whole time with its seconds in the
+tooltip), the arrow (44), the right name and its size and time; the two names share the rest. A side that
+has nothing there shows `–` in `Dim`, a folder is in `Acc`, a line that is always left alone is in
+`Dim`, and `could not be read` stands where the size would. The arrow is a bold `RowArrow` button
+(`SynchroniseArrow`, no tab stop, `BtnHover` under the pointer): `→` in `Ok`, `←` in `Warn`, `?` in
+`Bad`, `–` in `Dim`, and `×` in `Bad`, moved towards the side where the file is deleted (`SelFg` on a selected row
+in high contrast). Its tooltip, its name and the row's name say it in words: `index.html, newer here,
+goes to web-01`.
 
 **The copy dialog.** F5, F6, their buttons and the row menu's `Copy`/`Move` (and F5/F6 on the
 command line) open the modal `CopyDialog` with page `CopyDialogPage`, on the
@@ -1122,6 +1139,32 @@ they differ), under it `PermissionsProblem` in `FieldWarning`, its line always k
 selected the row `folders` with `also everything inside` (`PermissionsInside`) and a `FieldNote`;
 right-aligned `Change` (`PermissionsChange`, default, off while the number is wrong or nothing would
 change) and `Cancel` (`PermissionsCancel`).
+
+**The search window.** Alt+F7 or the `≡` menu's `Search…` opens the modal `SearchDialog` with page
+`SearchPage` on the same `144 + 500` form grid, titled `search`: `in` with the folder in `Fg` (`SearchIn`,
+ellipsized, the whole in a tooltip); `name` (`SearchName`, 336, the keyboard first) and `with this text`
+(`SearchText`, 336), the hint `may be left empty` beside it, in whose place `type a name or a text`
+stands in `Warn` (`SearchProblem`); the box `also in the folders inside` (`SearchInside`) and, right-aligned
+on its row, `Search` (`SearchStart`, at least 96 wide, `Stop` while it runs). Under them the list
+(`SearchFound`) in a 1 px `Line` frame, radius 5, with the file panes' headings and 24 px rows: `name` 206,
+`folder` 284 in `Dim` (a long one with `…` in its middle), `size` 68, `changed` 68, long ones with a tooltip. It is 264 high from the
+start, less only where the main window is low, and its first row is selected when it comes. Last the line
+`4 found · looked at 1,240 files` in `Status` (`SearchCount`), what went wrong in `Warn`, a file that does not open in
+`Bad`, on two lines when it is long, said to a screen reader when the search ends; and right-aligned `Go There`
+(`SearchGoThere`), `F3 View` (`SearchView`), both off while they have no row, and `Close` (`SearchClose`).
+
+**The rename window.** F2, `F2 Rename` or the row menu's `Rename` with several files marked opens the modal
+`RenameDialog` with page `RenamePage`, 860 wide, titled `rename 4 files in <folder>`. Two rows of `Card`s 8 px apart, padding
+`10,6,10,4`, each with its name in `Status` and, beside that, what is wrong in its fields in `Warn` (`RenameNewNameProblem`,
+`RenameEndingProblem`, `RenameNumberProblem`, `RenameSearchProblem`): `new name` (`RenameNewName`, the keyboard first) and `ending`
+(`RenameEnding`, 232), under each its codes as `Button.Bar`s with the code in `Acc` (`RenameCode…`); `number [C]` (150) with three
+`BarField`s 56 wide (`RenameNumberStart`, `…Step`, `…Digits`); `search and replace` (`RenameSearch`, `RenameReplace`, and the boxes
+`RenameExpression`, `RenameOnlyFirst`, `RenameMatchCase`, `RenameInEnding` in 11 px); `letters` (210, `RenameLetters`); `saved` (150, `RenameSaved`,
+in its place `RenameSaveName` while a name is typed, `RenameSave`, which says `Save…` and then `Save`, `RenameDelete`, and the reason under them,
+`RenameSaveProblem`). Then the list (`RenameList`), framed and as high as the search window's: `old name` 242 in `Dim`, `new name` 364 with its new parts in `Acc`
+(`RowNewName`) and the reason 14 px behind it in `Bad` (`RowProblem`, at most 250), `size` 68 and `changed` 136 with the whole time. Last the line
+(`RenameCount`, `Status`, what is wrong in `Bad`), said to a screen reader when a renaming ends or Enter cannot start one, and right-aligned `Undo` (`RenameUndo`), `Rename`
+(`RenameStart`, at least 96 wide, `Stop` while it runs, when the fields are greyed) and `Close` (`RenameClose`).
 
 **The pattern's window.** `+` and `-` on the number pad open the modal `PatternDialog` with page
 `PatternPage`, 320 wide and centred over the pane in use, kept inside the main window: the title `mark by

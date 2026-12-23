@@ -4039,8 +4039,8 @@ public sealed partial class AcceptanceTests
             await NavigateAsync(app, "RemotePath", remote, "note.txt");
             SelectRow(app, "RemoteFiles", "note.txt");
             await app.KeyAsync(0x72);
-            await AppDriver.WaitAsync(() => File.Exists(seam) && File.ReadAllLines(seam).Length == 1, TimeSpan.FromSeconds(10), "the seam's one line");
-            string[] line = File.ReadAllLines(seam)[0].Split('\t');
+            await AppDriver.WaitAsync(() => File.Exists(seam) && OpenedLines(seam).Length == 1, TimeSpan.FromSeconds(10), "the seam's one line");
+            string[] line = OpenedLines(seam)[0].Split('\t');
             Assert.AreEqual(@"C:\Tools\look.exe", line[0], "the program from Settings");
             StringAssert.StartsWith(line[1], view, "the copy lives under the view folder");
             StringAssert.EndsWith(line[1], "\\note.txt", "and is named for the file");
@@ -4051,8 +4051,8 @@ public sealed partial class AcceptanceTests
             await NavigateAsync(app, "LocalPath", local, "run.bat");
             SelectRow(app, "LocalFiles", "run.bat");
             await app.KeyAsync(0x72);
-            await AppDriver.WaitAsync(() => File.ReadAllLines(seam).Length == 2, TimeSpan.FromSeconds(10), "the seam's second line");
-            string[] second = File.ReadAllLines(seam)[1].Split('\t');
+            await AppDriver.WaitAsync(() => OpenedLines(seam).Length == 2, TimeSpan.FromSeconds(10), "the seam's second line");
+            string[] second = OpenedLines(seam)[1].Split('\t');
             Assert.AreEqual(@"C:\Tools\look.exe", second[0], "the same program");
             Assert.AreEqual(Path.Combine(local, "run.bat"), second[1], "a file here is handed over where it is, never run");
             Assert.IsFalse(app.IsShown("ViewerText"), "still no internal viewer");
@@ -4061,16 +4061,16 @@ public sealed partial class AcceptanceTests
             console.Element.SetFocus();
             await AppDriver.WaitAsync(() => console.Element.Current.HasKeyboardFocus, Short, "the command line has the keyboard");
             await app.KeyAsync(0x72);
-            await AppDriver.WaitAsync(() => File.ReadAllLines(seam).Length == 3, TimeSpan.FromSeconds(10), "one F3, one start");
+            await AppDriver.WaitAsync(() => OpenedLines(seam).Length == 3, TimeSpan.FromSeconds(10), "one F3, one start");
             await AppDriver.PauseAsync(500);
-            Assert.AreEqual(3, File.ReadAllLines(seam).Length, "one F3 starts the viewer once");
+            Assert.AreEqual(3, OpenedLines(seam).Length, "one F3 starts the viewer once");
 
             await WaitRowAsync(app, "RemoteFiles", "bad\\name.txt");
             SelectRow(app, "RemoteFiles", "bad\\name.txt");
             await app.KeyAsync(0x72);
             await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("bad\\name.txt: ", StringComparison.Ordinal), Short, "the unholdable name says so");
             await AppDriver.PauseAsync(500);
-            Assert.AreEqual(3, File.ReadAllLines(seam).Length, "the refused name starts nothing");
+            Assert.AreEqual(3, OpenedLines(seam).Length, "the refused name starts nothing");
             Assert.AreEqual(0, Directory.GetFiles(view, "name.txt", SearchOption.AllDirectories).Length, "nothing was written outside the view folder's own names");
 
         }

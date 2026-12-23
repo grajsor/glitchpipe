@@ -103,7 +103,7 @@ public partial class FileView
     /// Shows a side and folder in a pane without giving it the keyboard. False: it did
     /// not open, the pane stays as it was and the status says why. Null: a newer folder took over.
     /// </summary>
-    private async Task<bool?> ShowPlaceAsync(FilePane pane, bool local, string folder, FolderPlace? place = null)
+    private async Task<bool?> ShowPlaceAsync(FilePane pane, bool local, string folder, FolderPlace? place = null, string? row = null)
     {
         if (_disposed)
         {
@@ -115,8 +115,8 @@ public partial class FileView
         state.Local = local;
         int version = ++state.Version;
         bool? shown = local
-            ? await pane.ShowSideAsync(_local, folder, place).ConfigureAwait(true)
-            : await ShowRemoteSideAsync(pane, folder, place).ConfigureAwait(true);
+            ? await pane.ShowSideAsync(_local, folder, place, row).ConfigureAwait(true)
+            : await ShowRemoteSideAsync(pane, folder, place, row).ConfigureAwait(true);
         if (state.Version == version)
         {
             _sideSwitches.Remove(pane);

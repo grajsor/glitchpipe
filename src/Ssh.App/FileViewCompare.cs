@@ -19,6 +19,7 @@ public partial class FileView
         LeftPane.RowsBuilt += _ => FollowCompare();
         RightPane.RowsBuilt += _ => FollowCompare();
         Compared.CloseRequested += EndCompare;
+        Compared.SynchroniseRequested += OpenSynchronise;
     }
 
     /// <summary>Compares the folders shown, marks what is missing, newer or different, and says why.</summary>
