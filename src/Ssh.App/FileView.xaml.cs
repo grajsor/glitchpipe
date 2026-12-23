@@ -2628,6 +2628,11 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     internal static bool OncePerPress(KeyCommand command) =>
         MoreCommands.Contains(command) && command is not (KeyCommand.FileBack or KeyCommand.FileForward);
 
+    /// <summary>The commands for the selected rows or a new one: not from the filter's field, where they are being looked for.</summary>
+    private static bool ActsOnRows(KeyCommand command) =>
+        RowCommands.Contains(command) || command is KeyCommand.FileCopyName or KeyCommand.FileCopyPath or
+            KeyCommand.FileNameToLine or KeyCommand.FileNewFile or KeyCommand.FilePermissions;
+
     /// <summary>The commands the key row shows, in its order.</summary>
     private static readonly KeyCommand[] RowCommands =
     [
@@ -2833,9 +2838,17 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             return;
         }
 
+        // Before a copy's Escape: this one shows the pane's hidden rows again (PLAN.md 7.1).
+        if (LeftPane.FilterKey(e) || RightPane.FilterKey(e))
+        {
+            e.Handled = true;
+            return;
+        }
+
         // The file tab's keys are the Keyboard page's (PLAN.md 5); Escape and
         // the command line's Tab stay fixed.
         KeyMap keys = AppSettings.Current.KeyMap;
+        bool inFilter = LeftPane.FilterHasKeyboard || RightPane.FilterHasKeyboard;
         bool inConsole = Console.IsKeyboardFocusWithin;
         if (keys.Matches(KeyCommand.FilePanes, e))
         {
@@ -2869,6 +2882,12 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         {
             if (keys.Matches(command, e))
             {
+                if (inFilter && ActsOnRows(command))
+                {
+                    // The field's own, a Delete say: the files are the list's.
+                    return;
+                }
+
                 e.Handled = true;
                 if (!(e.IsRepeat && OncePerPress(command)))
                 {
@@ -2885,7 +2904,8 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             return;
         }
 
-        if (e.Key == Key.Escape && _copying)
+        // Not held on from the press that closed a filter: one press does one thing.
+        if (e.Key == Key.Escape && _copying && !e.IsRepeat)
         {
             e.Handled = true;
             _queue?.Stop();
