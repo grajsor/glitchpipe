@@ -441,6 +441,7 @@ that one by hand. A new patch version adds its row here.
 | fkshh.20 | `BCrypt` is public, to encrypt a key from New key… | `Security/Cryptography/Bcrypt` | `A_new_key_reads_back_with_its_pub_and_is_kept_to_its_owner` (the app does not compile without it) | upstream makes it public, or writes keys itself |
 | fkshh.22 | `MeasureRoundTrip`, `RoundTrip`, `LowestRoundTrip`: times the reply to a keepalive request, for the latency figure (replaced .12 and .13, which asked Windows) | `BaseClient`, `Session` | `A_shared_shell_runs_on_the_same_connection` | upstream times one |
 | fkshh.23 | `CopyDataAsync`, `SupportsCopyData`: the server copies a file itself (`copy-data`) | **new:** `Sftp/Requests/ExtendedRequests/CopyDataRequest`; `Sftp/ISftpSession`, `Sftp/SftpSession`, `SftpClient` | `A_server_copies_to_itself` | upstream has `copy-data` |
+| fkshh.24 | what the server sends a forwarded connection waits in a queue bounded by a 2 MiB window, and a writer of its own passes it on, so a local program that stops reading holds up neither the connection nor its closing; what came before a close still reaches the program; a program behind a remote forward is told when the far side has finished; no channel sends data or a window adjust after its own close, for which OpenSSH ends the connection; 128 connections may arrive at once, not 5 | **new:** `Channels/ForwardedOutput`; `Channels/Channel`, `ChannelDirectTcpip`, `ChannelForwardedTcpip`, `ChannelStreamForwarding`, `ForwardedPortDynamic`, `ForwardedPortLocal` | no test: tried by hand on 2026-12-23 with a program that does not read, behind L, D and R | upstream does not write to the program on its receive thread |
 
 `version.json` holds the version. The app also reaches SSH.NET internals by
 reflection (`Session.OpenShellWithEnvironment`), which no patch conflict shows:
@@ -1547,7 +1548,7 @@ connected tabs running `top` use about 264 MB, all in one process.
 **SSH.NET with a patch.** SSH.NET has neither GSS-API nor agent or X11
 forwarding, and keeps what they would need internal.
 `external/sshnet/build.ps1` fetches upstream's 2026.0.1 tag by commit, applies
-`external/sshnet/fkshh.patch` and packs `SSH.NET 2026.0.1-fkshh.23` into
+`external/sshnet/fkshh.patch` and packs `SSH.NET 2026.0.1-fkshh.24` into
 `external/sshnet/packages` (gitignored), which `nuget.config` makes the only
 source for SSH.NET. The patch's parts are listed under
 [The SSH.NET patch, change by change](#the-sshnet-patch-change-by-change). A

@@ -206,22 +206,23 @@ index 0000000..c450b2a
 +    }
 +}
 diff --git a/src/Renci.SshNet/Channels/Channel.cs b/src/Renci.SshNet/Channels/Channel.cs
-index 36fc69f..b5b6059 100644
+index 36fc69f..40431b4 100644
 --- a/src/Renci.SshNet/Channels/Channel.cs
 +++ b/src/Renci.SshNet/Channels/Channel.cs
-@@ -18,9 +18,10 @@ internal abstract class Channel : IChannel
+@@ -18,9 +18,11 @@ internal abstract class Channel : IChannel
          private readonly Lock _serverWindowSizeLock = new Lock();
          private readonly Lock _messagingLock = new Lock();
          private readonly Lock _sendDataLock = new Lock();
 -        private readonly uint _initialWindowSize;
 +        private readonly Lock _windowPaceLock = new Lock();
++        private readonly Lock _closeSendLock = new Lock();
          private readonly ISession _session;
          private readonly ILogger _logger;
 +        private uint _initialWindowSize;
          private EventWaitHandle _channelClosedWaitHandle = new ManualResetEvent(initialState: false);
          private EventWaitHandle _channelServerWindowAdjustWaitHandle = new ManualResetEvent(initialState: false);
          private uint? _remoteWindowSize;
-@@ -28,6 +29,17 @@ internal abstract class Channel : IChannel
+@@ -28,6 +30,17 @@ internal abstract class Channel : IChannel
          private uint? _remotePacketSize;
          private bool _isDisposed;
  
@@ -239,7 +240,26 @@ index 36fc69f..b5b6059 100644
          /// <summary>
          /// Holds a value indicating whether the SSH_MSG_CHANNEL_CLOSE has been sent to the remote party.
          /// </summary>
-@@ -393,6 +405,14 @@ protected virtual void OnExtendedData(byte[] data, uint dataTypeCode)
+@@ -351,7 +364,17 @@ public void SendData(byte[] data, int offset, int size)
+                                                                     data,
+                                                                     offset,
+                                                                     sizeOfCurrentMessage);
+-                    _session.SendMessage(channelDataMessage);
++
++                    // Never after our close: OpenSSH ends the whole connection for it.
++                    lock (_closeSendLock)
++                    {
++                        if (_closeMessageSent)
++                        {
++                            return;
++                        }
++
++                        _session.SendMessage(channelDataMessage);
++                    }
+ 
+                     totalBytesToSend -= sizeOfCurrentMessage;
+                     offset += sizeOfCurrentMessage;
+@@ -393,6 +416,14 @@ protected virtual void OnExtendedData(byte[] data, uint dataTypeCode)
          {
              AdjustDataWindow(data.Length);
  
@@ -254,7 +274,7 @@ index 36fc69f..b5b6059 100644
              ExtendedDataReceived?.Invoke(this, new ChannelExtendedDataEventArgs(LocalChannelNumber, data, dataTypeCode));
          }
  
-@@ -413,6 +433,9 @@ protected virtual void OnClose()
+@@ -413,6 +444,9 @@ protected virtual void OnClose()
          {
              _closeMessageReceived = true;
  
@@ -264,7 +284,7 @@ index 36fc69f..b5b6059 100644
              // Signal that SSH_MSG_CHANNEL_CLOSE message was received from server.
              // We need to signal this before invoking Close() as it may very well
              // be blocked waiting for this signal.
-@@ -524,6 +547,9 @@ protected void WaitOnHandle(WaitHandle waitHandle)
+@@ -524,6 +558,9 @@ protected void WaitOnHandle(WaitHandle waitHandle)
          /// </summary>
          protected virtual void Close()
          {
@@ -274,7 +294,23 @@ index 36fc69f..b5b6059 100644
              /*
               * Synchronize sending SSH_MSG_CHANNEL_EOF and SSH_MSG_CHANNEL_CLOSE to ensure that these messages
               * are sent in that other; when both the client and the server attempt to close the channel at the
-@@ -572,6 +598,9 @@ protected virtual void Close()
+@@ -551,10 +588,13 @@ protected virtual void Close()
+                 // and the channel is open and the session is connected
+                 if (!_closeMessageSent && IsOpen && IsConnected)
+                 {
+-                    if (TrySendMessage(new ChannelCloseMessage(RemoteChannelNumber)))
++                    lock (_closeSendLock)
+                     {
+-                        _closeMessageSent = true;
++                        _closeMessageSent = TrySendMessage(new ChannelCloseMessage(RemoteChannelNumber));
++                    }
+ 
++                    if (_closeMessageSent)
++                    {
+                         // only wait for the channel to be closed by the server if we didn't send a
+                         // SSH_MSG_CHANNEL_CLOSE as response to a SSH_MSG_CHANNEL_CLOSE sent by the
+                         // server
+@@ -572,6 +612,9 @@ protected virtual void Close()
                      // this also ensures don't raise the Closed event more than once
                      IsOpen = false;
  
@@ -284,7 +320,7 @@ index 36fc69f..b5b6059 100644
                      if (_closeMessageReceived)
                      {
                          // raise event signaling that both ends of the channel have been closed
-@@ -769,6 +798,19 @@ private void OnChannelFailure(object sender, MessageEventArgs<ChannelFailureMess
+@@ -769,6 +812,19 @@ private void OnChannelFailure(object sender, MessageEventArgs<ChannelFailureMess
  
          private void AdjustDataWindow(int count)
          {
@@ -304,7 +340,7 @@ index 36fc69f..b5b6059 100644
              LocalWindowSize -= (uint)count;
  
              // Adjust window if window size is too low
-@@ -779,6 +821,67 @@ private void AdjustDataWindow(int count)
+@@ -779,6 +835,74 @@ private void AdjustDataWindow(int count)
              }
          }
  
@@ -358,7 +394,14 @@ index 36fc69f..b5b6059 100644
 +            {
 +                try
 +                {
-+                    SendMessage(new ChannelWindowAdjustMessage(RemoteChannelNumber, reopened));
++                    // Never after our close: the server may have dropped the channel.
++                    lock (_closeSendLock)
++                    {
++                        if (!_closeMessageSent)
++                        {
++                            SendMessage(new ChannelWindowAdjustMessage(RemoteChannelNumber, reopened));
++                        }
++                    }
 +                }
 +                catch (Exception ex) when (ex is SshConnectionException or ObjectDisposedException or SocketException or InvalidOperationException)
 +                {
@@ -372,7 +415,7 @@ index 36fc69f..b5b6059 100644
          /// <summary>
          /// Determines the length of data that currently can be sent in a single message.
          /// </summary>
-@@ -808,8 +911,23 @@ private int GetDataLengthThatCanBeSentInMessage(int messageLength)
+@@ -808,8 +932,23 @@ private int GetDataLengthThatCanBeSentInMessage(int messageLength)
                      }
                  }
  
@@ -398,7 +441,7 @@ index 36fc69f..b5b6059 100644
              }
              while (true);
          }
-@@ -868,6 +986,9 @@ protected virtual void Dispose(bool disposing)
+@@ -868,6 +1007,9 @@ protected virtual void Dispose(bool disposing)
                  var channelServerWindowAdjustWaitHandle = _channelServerWindowAdjustWaitHandle;
                  if (channelServerWindowAdjustWaitHandle is not null)
                  {
@@ -409,31 +452,42 @@ index 36fc69f..b5b6059 100644
                      channelServerWindowAdjustWaitHandle.Dispose();
                  }
 diff --git a/src/Renci.SshNet/Channels/ChannelDirectTcpip.cs b/src/Renci.SshNet/Channels/ChannelDirectTcpip.cs
-index d14e027..50d0e32 100644
+index d14e027..66d483c 100644
 --- a/src/Renci.SshNet/Channels/ChannelDirectTcpip.cs
 +++ b/src/Renci.SshNet/Channels/ChannelDirectTcpip.cs
-@@ -1,4 +1,5 @@
+@@ -1,7 +1,8 @@
 -﻿using System;
 +using System;
-+using System.Collections.Generic;
  using System.Net;
  using System.Net.Sockets;
  using System.Threading;
-@@ -18,10 +19,13 @@ internal sealed class ChannelDirectTcpip : ClientChannel, IChannelDirectTcpip
++using System.Threading.Tasks;
+ 
+ using Microsoft.Extensions.Logging;
+ 
+@@ -18,10 +19,12 @@ internal sealed class ChannelDirectTcpip : ClientChannel, IChannelDirectTcpip
      {
          private readonly Lock _socketLock = new Lock();
          private readonly ILogger _logger;
-+        private readonly List<byte[]> _heldData = [];
++        private readonly ForwardedOutput _output;
          private EventWaitHandle _channelOpen = new AutoResetEvent(initialState: false);
          private EventWaitHandle _channelData = new AutoResetEvent(initialState: false);
          private IForwardedPort _forwardedPort;
          private Socket _socket;
-+        private bool _holdData;
 +        private string _openFailure = string.Empty;
  
          /// <summary>
          /// Initializes a new instance of the <see cref="ChannelDirectTcpip"/> class.
-@@ -47,7 +51,7 @@ public override ChannelTypes ChannelType
+@@ -34,6 +37,8 @@ public ChannelDirectTcpip(ISession session, uint localChannelNumber, uint localW
+             : base(session, localChannelNumber, localWindowSize, localPacketSize)
+         {
+             _logger = session.SessionLoggerFactory.CreateLogger<ChannelDirectTcpip>();
++            _output = new ForwardedOutput(SendToSocketAsync, Consumed, OnChannelException);
++            PaceWindow(ForwardedOutput.Window);
+         }
+ 
+         /// <summary>
+@@ -47,7 +52,7 @@ public override ChannelTypes ChannelType
              get { return ChannelTypes.DirectTcpip; }
          }
  
@@ -442,15 +496,19 @@ index d14e027..50d0e32 100644
          {
              if (IsOpen)
              {
-@@ -59,6 +63,7 @@ public void Open(string remoteHost, uint port, IForwardedPort forwardedPort, Soc
-                 throw new SshException("Session is not connected.");
+@@ -60,6 +65,11 @@ public void Open(string remoteHost, uint port, IForwardedPort forwardedPort, Soc
              }
  
-+            _holdData = holdData;
              _socket = socket;
++            if (!holdData)
++            {
++                _output.Start();
++            }
++
              _forwardedPort = forwardedPort;
              _forwardedPort.Closing += ForwardedPort_Closing;
-@@ -71,8 +76,16 @@ public void Open(string remoteHost, uint port, IForwardedPort forwardedPort, Soc
+ 
+@@ -71,8 +81,16 @@ public void Open(string remoteHost, uint port, IForwardedPort forwardedPort, Soc
                                                 LocalPacketSize,
                                                 new DirectTcpipChannelInfo(remoteHost, port, ep.Address.ToString(), (uint)ep.Port)));
  
@@ -468,7 +526,7 @@ index d14e027..50d0e32 100644
          }
  
          /// <summary>
-@@ -89,6 +102,24 @@ private void ForwardedPort_Closing(object sender, EventArgs eventArgs)
+@@ -89,20 +107,29 @@ private void ForwardedPort_Closing(object sender, EventArgs eventArgs)
              CloseSocket();
          }
  
@@ -478,63 +536,123 @@ index d14e027..50d0e32 100644
 +        /// </summary>
 +        public void ReleaseData()
 +        {
-+            lock (_socketLock)
-+            {
-+                _holdData = false;
-+                foreach (var data in _heldData)
-+                {
-+                    SendToSocket(data, 0, data.Length);
-+                }
-+
-+                _heldData.Clear();
-+            }
++            _output.Start();
 +        }
 +
          /// <summary>
          /// Binds channel to remote host.
          /// </summary>
-@@ -100,7 +131,7 @@ public void Bind()
+         public void Bind()
+         {
+             // Cannot bind if channel is not open
+-            if (!IsOpen)
++            if (!IsOpen || _socket is not { } socket)
+             {
                  return;
              }
  
 -            var buffer = new byte[RemotePacketSize];
 +            var buffer = new byte[ChannelLimits.ReadSize(RemotePacketSize)];
  
-             SocketAbstraction.ReadContinuous(_socket, buffer, 0, buffer.Length, SendData);
+-            SocketAbstraction.ReadContinuous(_socket, buffer, 0, buffer.Length, SendData);
++            SocketAbstraction.ReadContinuous(socket, buffer, 0, buffer.Length, SendUntilClosed);
  
-@@ -198,15 +229,25 @@ protected override void OnData(ArraySegment<byte> data)
+             // even though the client has disconnected, we still want to properly close the
+             // channel
+@@ -170,23 +197,35 @@ private void ShutdownSocket(SocketShutdown how)
+         /// </summary>
+         protected override void Close()
+         {
+-            var forwardedPort = _forwardedPort;
+-            if (forwardedPort != null)
+-            {
+-                forwardedPort.Closing -= ForwardedPort_Closing;
+-                _forwardedPort = null;
+-            }
+-
+             // signal to the client that we will not send anything anymore; this will also interrupt the
+             // blocking receive in Bind if the client sends FIN/ACK in time
+             //
+             // if the FIN/ACK is not sent in time, the socket will be closed after the channel is closed
+-            ShutdownSocket(SocketShutdown.Send);
++            var drained = _output.Complete();
++            if (drained.IsCompleted)
++            {
++                ShutdownSocket(SocketShutdown.Send);
++            }
+ 
+             // close the SSH channel
+             base.Close();
+ 
+-            // close the socket
++            // fkshh.24: a program that is still reading what came gets it all first; stopping the
++            // forward, which a lost connection does too, closes the socket whatever waits.
++            if (drained.IsCompleted)
++            {
++                EndSocket();
++            }
++            else
++            {
++                _ = drained.ContinueWith(_ => EndSocket(), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
++            }
++        }
++
++        private void EndSocket()
++        {
++            Interlocked.Exchange(ref _forwardedPort, value: null)?.Closing -= ForwardedPort_Closing;
++            ShutdownSocket(SocketShutdown.Send);
+             CloseSocket();
+         }
+ 
+@@ -198,14 +237,41 @@ protected override void OnData(ArraySegment<byte> data)
          {
              base.OnData(data);
  
 -            if (_socket != null)
-+            lock (_socketLock)
++            if (!_output.Add(data))
++            {
++                // The server sends more than the window it was given.
++                CloseSocket();
++            }
++        }
++
++        // A server that closes while a send waits for its window ends that send, not
++        // this side: what it sent before the close is still on its way to the program.
++        private void SendUntilClosed(byte[] data, int offset, int count)
++        {
++            try
++            {
++                SendData(data, offset, count);
++            }
++            catch (InvalidOperationException) when (!IsOpen)
              {
 -                lock (_socketLock)
-+                if (_holdData)
++                // The channel is closed; the program's bytes have nowhere to go.
++            }
++        }
++
++        private async Task SendToSocketAsync(byte[] data)
++        {
++            // Not under the lock: closing the socket is what ends a send that waits.
++            var socket = _socket;
++            for (var sent = 0; sent < data.Length && socket.IsConnected();)
++            {
++                try
                  {
 -                    if (_socket.IsConnected())
 -                    {
 -                        SocketAbstraction.Send(_socket, data.Array, data.Offset, data.Count);
 -                    }
-+                    var copy = new byte[data.Count];
-+                    Buffer.BlockCopy(data.Array, data.Offset, copy, 0, data.Count);
-+                    _heldData.Add(copy);
++                    sent += await socket.SendAsync(new ArraySegment<byte>(data, sent, data.Length - sent), SocketFlags.None).ConfigureAwait(false);
++                }
++                catch (Exception ex) when (ex is SocketException or ObjectDisposedException)
++                {
++                    // The program went away, or this side closed: Bind ends the channel.
 +                    return;
                  }
-+
-+                SendToSocket(data.Array, data.Offset, data.Count);
-+            }
-+        }
-+
-+        private void SendToSocket(byte[] data, int offset, int count)
-+        {
-+            if (_socket is not null && _socket.IsConnected())
-+            {
-+                SocketAbstraction.Send(_socket, data, offset, count);
              }
          }
- 
-@@ -225,6 +266,19 @@ protected override void OnOpenConfirmation(uint remoteChannelNumber, uint initia
+@@ -225,6 +291,19 @@ protected override void OnOpenConfirmation(uint remoteChannelNumber, uint initia
  
          protected override void OnOpenFailure(uint reasonCode, string description, string language)
          {
@@ -554,25 +672,213 @@ index d14e027..50d0e32 100644
              _ = _channelOpen.Set();
          }
  
+@@ -240,7 +319,11 @@ protected override void OnEof()
+             // send anything anymore)
+             //
+             // this will also interrupt the blocking receive in Bind()
+-            ShutdownSocket(SocketShutdown.Send);
++            _ = _output.Complete(held: true).ContinueWith(
++                _ => ShutdownSocket(SocketShutdown.Send),
++                CancellationToken.None,
++                TaskContinuationOptions.None,
++                TaskScheduler.Default);
+         }
+ 
+         /// <summary>
+@@ -286,19 +369,6 @@ protected override void Dispose(bool disposing)
+ 
+             if (disposing)
+             {
+-                if (_socket != null)
+-                {
+-                    lock (_socketLock)
+-                    {
+-                        var socket = _socket;
+-                        if (socket != null)
+-                        {
+-                            _socket = null;
+-                            socket.Dispose();
+-                        }
+-                    }
+-                }
+-
+                 var channelOpen = _channelOpen;
+                 if (channelOpen != null)
+                 {
 diff --git a/src/Renci.SshNet/Channels/ChannelForwardedTcpip.cs b/src/Renci.SshNet/Channels/ChannelForwardedTcpip.cs
-index 1f536ff..6eb58bd 100644
+index 1f536ff..3c1245f 100644
 --- a/src/Renci.SshNet/Channels/ChannelForwardedTcpip.cs
 +++ b/src/Renci.SshNet/Channels/ChannelForwardedTcpip.cs
-@@ -1,4 +1,4 @@
+@@ -1,9 +1,8 @@
 -﻿using System;
 +using System;
  using System.Net;
  using System.Net.Sockets;
- #if NET9_0_OR_GREATER
-@@ -93,7 +93,7 @@ public void Bind(IPEndPoint remoteEndpoint, IForwardedPort forwardedPort)
+-#if NET9_0_OR_GREATER
+ using System.Threading;
+-#endif
++using System.Threading.Tasks;
+ 
+ using Microsoft.Extensions.Logging;
+ 
+@@ -20,6 +19,7 @@ internal sealed class ChannelForwardedTcpip : ServerChannel, IChannelForwardedTc
+     {
+         private readonly Lock _socketShutdownAndCloseLock = new Lock();
+         private readonly ILogger _logger;
++        private readonly ForwardedOutput _output;
+         private Socket _socket;
+         private IForwardedPort _forwardedPort;
+ 
+@@ -49,6 +49,8 @@ internal ChannelForwardedTcpip(ISession session,
+                    remotePacketSize)
+         {
+             _logger = session.SessionLoggerFactory.CreateLogger<ChannelForwardedTcpip>();
++            _output = new ForwardedOutput(SendToSocketAsync, Consumed, OnChannelException);
++            PaceWindow(ForwardedOutput.Window);
+         }
+ 
+         /// <summary>
+@@ -81,6 +83,7 @@ public void Bind(IPEndPoint remoteEndpoint, IForwardedPort forwardedPort)
+             try
+             {
+                 _socket = SocketAbstraction.Connect(remoteEndpoint, ConnectionInfo.Timeout);
++                _output.Start();
+ 
+                 // Send channel open confirmation message
+                 SendMessage(new ChannelOpenConfirmationMessage(RemoteChannelNumber, LocalWindowSize, LocalPacketSize, LocalChannelNumber));
+@@ -93,9 +96,12 @@ public void Bind(IPEndPoint remoteEndpoint, IForwardedPort forwardedPort)
                  throw;
              }
  
 -            var buffer = new byte[RemotePacketSize];
 +            var buffer = new byte[ChannelLimits.ReadSize(RemotePacketSize)];
  
-             SocketAbstraction.ReadContinuous(_socket, buffer, 0, buffer.Length, SendData);
+-            SocketAbstraction.ReadContinuous(_socket, buffer, 0, buffer.Length, SendData);
++            if (_socket is { } socket)
++            {
++                SocketAbstraction.ReadContinuous(socket, buffer, 0, buffer.Length, SendUntilClosed);
++            }
          }
+ 
+         protected override void OnErrorOccurred(Exception exp)
+@@ -116,9 +122,10 @@ private void ForwardedPort_Closing(object sender, EventArgs eventArgs)
+         {
+             // signal to the server that we will not send anything anymore; this will also interrupt the
+             // blocking receive in Bind if the server sends FIN/ACK in time
+-            //
+-            // if the FIN/ACK is not sent in time, the socket will be closed in Close(bool)
+             ShutdownSocket(SocketShutdown.Send);
++
++            // fkshh.24: and a program that has stopped reading must not hold up the stop
++            CloseSocket();
+         }
+ 
+         /// <summary>
+@@ -177,23 +184,35 @@ private void CloseSocket()
+         /// </summary>
+         protected override void Close()
+         {
+-            var forwardedPort = _forwardedPort;
+-            if (forwardedPort != null)
+-            {
+-                forwardedPort.Closing -= ForwardedPort_Closing;
+-                _forwardedPort = null;
+-            }
+-
+             // signal to the server that we will not send anything anymore; this will also interrupt the
+             // blocking receive in Bind if the server sends FIN/ACK in time
+             //
+             // if the FIN/ACK is not sent in time, the socket will be closed after the channel is closed
+-            ShutdownSocket(SocketShutdown.Send);
++            var drained = _output.Complete();
++            if (drained.IsCompleted)
++            {
++                ShutdownSocket(SocketShutdown.Send);
++            }
+ 
+             // close the SSH channel, and mark the channel closed
+             base.Close();
+ 
+-            // close the socket
++            // fkshh.24: a program that is still reading what came gets it all first; stopping the
++            // forward, which a lost connection does too, closes the socket whatever waits.
++            if (drained.IsCompleted)
++            {
++                EndSocket();
++            }
++            else
++            {
++                _ = drained.ContinueWith(_ => EndSocket(), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
++            }
++        }
++
++        private void EndSocket()
++        {
++            Interlocked.Exchange(ref _forwardedPort, value: null)?.Closing -= ForwardedPort_Closing;
++            ShutdownSocket(SocketShutdown.Send);
+             CloseSocket();
+         }
+ 
+@@ -205,10 +224,57 @@ protected override void OnData(ArraySegment<byte> data)
+         {
+             base.OnData(data);
+ 
++            if (!_output.Add(data))
++            {
++                // The server sends more than the window it was given.
++                CloseSocket();
++            }
++        }
++
++        /// <summary>
++        /// Called when channel has no more data to receive.
++        /// </summary>
++        protected override void OnEof()
++        {
++            base.OnEof();
++
++            // fkshh.24: the local program learns that the far side has sent everything, as it
++            // does behind a local forward; it waited for ever.
++            _ = _output.Complete().ContinueWith(
++                _ => ShutdownSocket(SocketShutdown.Send),
++                CancellationToken.None,
++                TaskContinuationOptions.None,
++                TaskScheduler.Default);
++        }
++
++        // A server that closes while a send waits for its window ends that send, not
++        // this side: what it sent before the close is still on its way to the program.
++        private void SendUntilClosed(byte[] data, int offset, int count)
++        {
++            try
++            {
++                SendData(data, offset, count);
++            }
++            catch (InvalidOperationException) when (!IsOpen)
++            {
++                // The channel is closed; the program's bytes have nowhere to go.
++            }
++        }
++
++        private async Task SendToSocketAsync(byte[] data)
++        {
+             var socket = _socket;
+-            if (socket.IsConnected())
++            for (var sent = 0; sent < data.Length && socket.IsConnected();)
+             {
+-                SocketAbstraction.Send(socket, data.Array, data.Offset, data.Count);
++                try
++                {
++                    sent += await socket.SendAsync(new ArraySegment<byte>(data, sent, data.Length - sent), SocketFlags.None).ConfigureAwait(false);
++                }
++                catch (Exception ex) when (ex is SocketException or ObjectDisposedException)
++                {
++                    // The program went away, or this side closed: Bind ends the channel.
++                    return;
++                }
+             }
+         }
+     }
 diff --git a/src/Renci.SshNet/Channels/ChannelSession.cs b/src/Renci.SshNet/Channels/ChannelSession.cs
 index 47442d7..d38611d 100644
 --- a/src/Renci.SshNet/Channels/ChannelSession.cs
@@ -671,10 +977,10 @@ index 47442d7..d38611d 100644
          }
 diff --git a/src/Renci.SshNet/Channels/ChannelStreamForwarding.cs b/src/Renci.SshNet/Channels/ChannelStreamForwarding.cs
 new file mode 100644
-index 0000000..19f0b30
+index 0000000..1239c8f
 --- /dev/null
 +++ b/src/Renci.SshNet/Channels/ChannelStreamForwarding.cs
-@@ -0,0 +1,161 @@
+@@ -0,0 +1,211 @@
 +using System;
 +using System.IO;
 +using System.Net.Sockets;
@@ -693,6 +999,7 @@ index 0000000..19f0b30
 +    {
 +        private readonly ChannelTypes _channelType;
 +        private readonly CancellationTokenSource _stop = new();
++        private readonly ForwardedOutput _output;
 +        private Stream _agent;
 +
 +        internal ChannelStreamForwarding(ISession session,
@@ -712,6 +1019,8 @@ index 0000000..19f0b30
 +                   remotePacketSize)
 +        {
 +            _channelType = channelType;
++            _output = new ForwardedOutput(WriteAsync, Consumed, _ => { });
++            PaceWindow(ForwardedOutput.Window);
 +        }
 +
 +        /// <summary>
@@ -759,7 +1068,17 @@ index 0000000..19f0b30
 +                return;
 +            }
 +
++            _output.Start();
 +            SendMessage(new ChannelOpenConfirmationMessage(RemoteChannelNumber, LocalWindowSize, LocalPacketSize, LocalChannelNumber));
++
++            // Neither our own Disconnect nor a lost connection raises Disconnected; the
++            // receive thread's end is what both have in common.
++            var ended = ThreadPool.RegisterWaitForSingleObject(
++                Session.MessageListenerCompleted,
++                (_, _) => _stop.Cancel(),
++                state: null,
++                Timeout.Infinite,
++                executeOnlyOnce: true);
 +
 +            var buffer = new byte[ChannelLimits.ReadSize(RemotePacketSize)];
 +            try
@@ -796,6 +1115,10 @@ index 0000000..19f0b30
 +            {
 +                // The channel or the local end closed.
 +            }
++            finally
++            {
++                _ = ended.Unregister(waitObject: null);
++            }
 +        }
 +
 +        /// <inheritdoc/>
@@ -803,15 +1126,39 @@ index 0000000..19f0b30
 +        {
 +            base.OnData(data);
 +
-+            try
++            if (!_output.Add(data))
 +            {
-+                _agent?.Write(data.Array, data.Offset, data.Count);
-+                _agent?.Flush();
++                // The server sends more than the window it was given.
++                EndAgent();
 +            }
-+            catch (Exception ex) when (ex is IOException or ObjectDisposedException)
++        }
++
++        /// <summary>
++        /// On a pool thread, and not with WriteAsync: a stream without one of its
++        /// own shares a lock with the read that waits in Bind.
++        /// </summary>
++        private Task WriteAsync(byte[] data)
++        {
++            return Task.Run(() =>
 +            {
-+                // The local end went away; closing the channel follows.
-+            }
++                // A failure is the local end going away; closing the channel follows.
++                var agent = _agent;
++                agent?.Write(data, 0, data.Length);
++                agent?.Flush();
++            });
++        }
++
++        private void EndAgent()
++        {
++            Interlocked.Exchange(ref _agent, value: null)?.Dispose();
++        }
++
++        /// <inheritdoc/>
++        protected override void OnDisconnected()
++        {
++            base.OnDisconnected();
++            _stop.Cancel();
++            EndAgent();
 +        }
 +
 +        /// <inheritdoc/>
@@ -829,10 +1176,19 @@ index 0000000..19f0b30
 +        protected override void Close()
 +        {
 +            _stop.Cancel();
++            var drained = _output.Complete();
 +            base.Close();
-+            var agent = _agent;
-+            _agent = null;
-+            agent?.Dispose();
++
++            // fkshh.24: what came before the close reaches the local end first.
++            if (drained.IsCompleted || !IsConnected)
++            {
++                EndAgent();
++            }
++            else
++            {
++                // A local end that takes nothing more must not keep its slot for ever.
++                _ = Task.WhenAny(drained, Task.Delay(TimeSpan.FromSeconds(5))).ContinueWith(_ => EndAgent(), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
++            }
 +        }
 +    }
 +}
@@ -853,6 +1209,134 @@ index cd5e0ed..0d4abf8 100644
 +        AuthAgent
      }
  }
+diff --git a/src/Renci.SshNet/Channels/ForwardedOutput.cs b/src/Renci.SshNet/Channels/ForwardedOutput.cs
+new file mode 100644
+index 0000000..0f53608
+--- /dev/null
++++ b/src/Renci.SshNet/Channels/ForwardedOutput.cs
+@@ -0,0 +1,122 @@
++using System;
++using System.Threading;
++using System.Threading.Tasks;
++
++namespace Renci.SshNet.Channels
++{
++    /// <summary>
++    /// fkshh.24: what the server sends a forwarded connection, on its way to the
++    /// local program. The session's one receive thread only adds to it, so a
++    /// program that stops reading holds up its own channel and nothing else: the
++    /// channel's window is reopened as the program takes the bytes, and that
++    /// bounds what waits here.
++    /// </summary>
++    internal sealed class ForwardedOutput
++    {
++        /// <summary>
++        /// The window of a forwarded connection: OpenSSH's own (64 packets of 32 KiB).
++        /// </summary>
++        public const uint Window = 2 * 1024 * 1024;
++
++        private readonly System.Threading.Channels.Channel<byte[]> _waiting =
++            System.Threading.Channels.Channel.CreateUnbounded<byte[]>(
++                new System.Threading.Channels.UnboundedChannelOptions { SingleReader = true, AllowSynchronousContinuations = true });
++
++        private readonly TaskCompletionSource<bool> _drained =
++            new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
++
++        private readonly Func<byte[], Task> _write;
++        private readonly Action<int> _taken;
++        private readonly Action<Exception> _failed;
++        private long _bytes;
++        private int _started;
++
++        /// <summary>
++        /// Initializes a new instance of the <see cref="ForwardedOutput"/> class.
++        /// </summary>
++        /// <param name="write">Gives bytes to the local program; ends when it has taken them.</param>
++        /// <param name="taken">Reopens the channel's window by that many bytes.</param>
++        /// <param name="failed">The local program is gone; called once.</param>
++        public ForwardedOutput(Func<byte[], Task> write, Action<int> taken, Action<Exception> failed)
++        {
++            _write = write;
++            _taken = taken;
++            _failed = failed;
++        }
++
++        /// <summary>
++        /// Lets the bytes through. Until then they wait (a SOCKS answer goes first).
++        /// </summary>
++        public void Start()
++        {
++            if (Interlocked.Exchange(ref _started, 1) == 0)
++            {
++                _ = Task.Run(PumpAsync);
++            }
++        }
++
++        /// <summary>
++        /// Adds a copy of the bytes. Never waits.
++        /// </summary>
++        /// <param name="data">The received bytes; their buffer is the session's.</param>
++        /// <returns><see langword="false"/> when the server ignores the window.</returns>
++        public bool Add(ArraySegment<byte> data)
++        {
++            if (Interlocked.Add(ref _bytes, data.Count) > 2 * (long)Window)
++            {
++                return false;
++            }
++
++            var copy = new byte[data.Count];
++            Buffer.BlockCopy(data.Array, data.Offset, copy, 0, data.Count);
++            _ = _waiting.Writer.TryWrite(copy);
++            return true;
++        }
++
++        /// <summary>
++        /// Nothing more comes.
++        /// </summary>
++        /// <param name="held"><see langword="true"/> when what waits is still to be let through.</param>
++        /// <returns>A task that ends when the local program has taken everything, or is gone.</returns>
++        public Task<bool> Complete(bool held = false)
++        {
++            _ = _waiting.Writer.TryComplete();
++            if (!held && Interlocked.Exchange(ref _started, 1) == 0)
++            {
++                // Never let through: there is nobody to give it to.
++                _ = _drained.TrySetResult(true);
++            }
++
++            return _drained.Task;
++        }
++
++        private async Task PumpAsync()
++        {
++            var gone = false;
++            while (await _waiting.Reader.WaitToReadAsync().ConfigureAwait(false))
++            {
++                while (_waiting.Reader.TryRead(out var data))
++                {
++                    if (!gone)
++                    {
++                        try
++                        {
++                            await _write(data).ConfigureAwait(false);
++                        }
++                        catch (Exception ex)
++                        {
++                            // The rest is dropped, and the window kept open, until the channel closes.
++                            gone = true;
++                            _failed(ex);
++                        }
++                    }
++
++                    _ = Interlocked.Add(ref _bytes, -data.Length);
++                    _taken(data.Length);
++                }
++            }
++
++            _ = _drained.TrySetResult(true);
++        }
++    }
++}
 diff --git a/src/Renci.SshNet/Channels/IChannelDirectTcpip.cs b/src/Renci.SshNet/Channels/IChannelDirectTcpip.cs
 index e68da32..59a9bb9 100644
 --- a/src/Renci.SshNet/Channels/IChannelDirectTcpip.cs
@@ -873,9 +1357,18 @@ index e68da32..59a9bb9 100644
          /// <summary>
          /// Binds the channel to the remote host.
 diff --git a/src/Renci.SshNet/ForwardedPortDynamic.cs b/src/Renci.SshNet/ForwardedPortDynamic.cs
-index 7210b40..0f3e571 100644
+index 7210b40..0c6b32e 100644
 --- a/src/Renci.SshNet/ForwardedPortDynamic.cs
 +++ b/src/Renci.SshNet/ForwardedPortDynamic.cs
+@@ -164,7 +164,7 @@ private void InternalStart()
+ 
+             _listener = new Socket(ep.AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+             _listener.Bind(ep);
+-            _listener.Listen(5);
++            _listener.Listen(128); // fkshh.24: a browser opens more than five at once
+ 
+             // update bound port (in case original was passed as zero)
+             BoundPort = (uint)((IPEndPoint)_listener.LocalEndPoint).Port;
 @@ -238,8 +238,11 @@ private void AcceptCompleted(object sender, SocketAsyncEventArgs e)
              // accept new connection
              StartAccept(e);
@@ -928,7 +1421,7 @@ index 7210b40..0f3e571 100644
              return true;
          }
 diff --git a/src/Renci.SshNet/ForwardedPortLocal.cs b/src/Renci.SshNet/ForwardedPortLocal.cs
-index 9bf5c05..ba58064 100644
+index 9bf5c05..a7aff91 100644
 --- a/src/Renci.SshNet/ForwardedPortLocal.cs
 +++ b/src/Renci.SshNet/ForwardedPortLocal.cs
 @@ -5,6 +5,7 @@
@@ -953,6 +1446,15 @@ index 9bf5c05..ba58064 100644
          /// <summary>
          /// Gets a value indicating whether port forwarding is started.
          /// </summary>
+@@ -192,7 +200,7 @@ private void InternalStart()
+ 
+             _listener = new Socket(ep.AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+             _listener.Bind(ep);
+-            _listener.Listen(5);
++            _listener.Listen(128); // fkshh.24: a browser opens more than five at once
+ 
+             // update bound port (in case original was passed as zero)
+             BoundPort = (uint)((IPEndPoint)_listener.LocalEndPoint).Port;
 @@ -268,8 +276,11 @@ private void AcceptCompleted(object sender, SocketAsyncEventArgs e)
              // accept new connection
              StartAccept(e);
@@ -3373,14 +3875,14 @@ index 9985e16..e411505 100644
  
          private static readonly Dictionary<string, MessageMetadata> MessagesByName = CreateMessagesByNameMapping();
 diff --git a/version.json b/version.json
-index 47fd8a1..e9b1ff7 100644
+index 47fd8a1..b90e0eb 100644
 --- a/version.json
 +++ b/version.json
 @@ -1,6 +1,6 @@
  {
    "$schema": "https://raw.githubusercontent.com/dotnet/Nerdbank.GitVersioning/main/src/NerdBank.GitVersioning/version.schema.json",
 -  "version": "2026.0.1",
-+  "version": "2026.0.1-fkshh.23",
++  "version": "2026.0.1-fkshh.24",
    "assemblyVersion": {
      "precision": "revision"
    },

@@ -221,7 +221,7 @@ forwarding (`SshClient.ForwardAgent` and `ForwardX11`, the
 `auth-agent@openssh.com` and `x11` channels bound to a stream); and the
 channel, window, forward, bcrypt, password and keepalive changes the app relies
 on (the list of patch versions is in TOOLING.md). It ships as package
-`SSH.NET 2026.0.1-fkshh.23`, the only source for SSH.NET (`nuget.config`). The
+`SSH.NET 2026.0.1-fkshh.24`, the only source for SSH.NET (`nuget.config`). The
 patch is written to be offered upstream; what upstream takes leaves it.
 
 ### 2.4 Secrets
@@ -496,6 +496,11 @@ One forward per line, as OpenSSH writes them; IPv6 in brackets; at most 32:
   The signal is SSH.NET's: `RequestReceived` comes before the channel opens, so
   it clears, and (patch `fkshh.5`) an open failure raises `Exception` with
   the server's reason, so it sets again at once. No timer.
+- **A local program that stops reading** holds up its own connection only: at most 2 MiB waits for it here (OpenSSH's
+  window for a forwarded connection), then the server waits, and the tab, its other forwards and its files go on. The
+  same holds for a program behind a remote forward. When the far side has sent everything,
+  the program is told so after its last byte, and what the server sent before it closed still arrives. Removing the
+  forward or closing the tab ends the connection at once.
 - **The Forwards editor** is one control with one look, live and saved: each
   row is its sentence and, under it, its OpenSSH line in 11 px, with `Remove` at the right and vertically centred on the pair,
   a 1 px rule between rows, and the list never scrolls sideways. Live rows add
