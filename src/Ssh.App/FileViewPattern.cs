@@ -12,7 +12,7 @@ public partial class FileView
     /// <summary>Marks, or unmarks, every row of the pane that fits.</summary>
     private void MarkPattern(FilePane pane, string pattern, bool mark)
     {
-        // A copy filter's skip has this grammar: files, and folders with a / at the end.
+        // A copy filter's skip has this grammar: names, and with a / at the end folders alone.
         if (!FileFilter.TryParse(string.Empty, pattern, out FileFilter filter, out string? problem) || filter.IsEmpty)
         {
             ShowStatus(problem ?? "the pattern is empty", "Warn");

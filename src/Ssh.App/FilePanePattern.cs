@@ -144,12 +144,14 @@ public partial class FilePane
     }
 
     /// <summary>
-    /// Marks, or unmarks, every row the filter leaves out: a pattern under its
-    /// <c>skip</c> says the same. False when there is no such row.
+    /// Marks, or unmarks, every row the filter's <c>skip</c> names. A plain pattern is
+    /// for folders too here, where a copy leaves them alone. False when there is no such row.
     /// </summary>
     internal bool MarkLeftOut(FileFilter filter, bool mark)
     {
-        HashSet<FileRow> fit = [.. _rows.Where(row => !row.IsUp && !filter.Takes(row.Entry.Name, row.Entry.Kind == FileKind.Folder))];
+        HashSet<FileRow> fit = [.. _rows.Where(row => !row.IsUp &&
+            (!filter.Takes(row.Entry.Name, folder: false) ||
+             (row.Entry.Kind == FileKind.Folder && !filter.Takes(row.Entry.Name, folder: true))))];
         if (fit.Count > 0)
         {
             HashSet<FileRow> marks = Marks();
