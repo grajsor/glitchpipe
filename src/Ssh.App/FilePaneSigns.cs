@@ -9,14 +9,14 @@ public partial class FilePane
     /// <summary>A folder is being read, this one again or another, or none has been read yet.</summary>
     internal bool IsReading => _listing || _builtSide is null;
 
-    /// <summary>The rows' entries without <c>..</c>, in the order of the rows.</summary>
-    internal List<FileEntry> Entries => [.. _rows.Where(row => !row.IsUp).Select(row => row.Entry)];
+    /// <summary>The folder's entries without <c>..</c>, also those a filter hides, in the order of the rows.</summary>
+    internal List<FileEntry> Entries => [.. EveryRow.Where(row => !row.IsUp).Select(row => row.Entry)];
 
     /// <summary>Shows a sign per entry of <see cref="Entries"/>; no mark changes.</summary>
     internal void ShowSigns(IReadOnlyList<PaneSign> signs)
     {
         int at = 0;
-        foreach (FileRow row in _rows)
+        foreach (FileRow row in EveryRow)
         {
             row.Sign = row.IsUp ? PaneSign.None : signs[at++];
         }
@@ -24,7 +24,7 @@ public partial class FilePane
 
     internal void ClearSigns()
     {
-        foreach (FileRow row in _rows)
+        foreach (FileRow row in EveryRow)
         {
             row.Sign = null;
         }

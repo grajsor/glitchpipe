@@ -2992,7 +2992,7 @@ through both; a line; and last `Add <folder>` (`A`), or `Remove <folder>` (`R`)
 when the pane's folder is a favourite. A long path keeps its start and its end with
 `…` between, the whole one in its tooltip. Picking one shows that side and folder
 in that pane, with the keyboard; one that does not open says why and the pane stays as it was,
-and the favourite stays too. The list of drives cannot be one (the item is greyed: `Add this folder`).
+and the favourite stays too; a server's is listed without a connection as well. The list of drives cannot be one (the item is greyed: `Add this folder`).
 They are kept in `favourites.json` beside `settings.json`: this PC's, and a server's by
 `user@host:port`, so two sessions to the same place share them; paths only, never a
 secret. The file is read each time the menu opens and written at once, through `SafeFile`,
@@ -3004,18 +3004,22 @@ changed time, without opening the folders in them. In each list a sign stands be
 the name: `+` in `Ok`, only on this side; `›` in `Warn`, newer than the other one; `≠`
 in `Bad`, the same time and another size, on both sides. The older of two gets no sign; what is
 the same is in `Dim`. Times within 2 s are the same (as `overwrite older` has it).
-Names are matched ignoring case when one of the sides is this PC. A folder
+Names are matched ignoring case when one of the sides is this PC. Two links of one time are
+the same only when both targets are known; else `≠`, as nothing says they are. A folder
 on both sides is neither the same nor different and gets no sign; one on a single side gets
 `+`. What has a sign is marked in its pane, in place of the marks there were, ready for F5.
 - A row over the key row, as a copy has, says `compared`, `+ 2 on one side only`, `›
   1 newer`, `≠ 1 differs, same time`, each left out when it is none, and `1 the
-  same`; `compared · the folders are the same` when nothing differs; and `×`.
+  same`; `compared · the files are the same` when nothing differs; and `×`.
 - The signs follow: when either folder is read again (a copy has ended, a file was
   written) they are worked out anew, but no mark is set or taken. `×`, or another
   folder or side in either pane, takes the signs and the row away; swapping the
   panes keeps them. Shift+F2 again compares and marks afresh.
 - Both panes in one folder say `both panes show the same folder` in `Warn`, the list
-  of drives `the drives cannot be compared`.
+  of drives `the drives cannot be compared`, a folder still being read `a folder is still being
+  read · nothing compared`, and without a connection `not connected to <host> · nothing compared`.
+- While the panes are compared `Dim` means the same and nothing else: a hidden name that differs is
+  not dim. What the filter hides is compared too, and is not marked.
 
 **Permissions:** Alt+Enter, or `Permissions` in the row menu, opens a dialog for the
 selected names on the server; on this PC it says `only a server's files have

@@ -47,7 +47,7 @@ public partial class ComparedNotice : UserControl
         Say("compared", "Bright", "compared".Length);
         if (counts.AllSame)
         {
-            Say(" · the folders are the same");
+            Say(" · the files are the same");
         }
         else
         {
