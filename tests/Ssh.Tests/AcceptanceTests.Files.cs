@@ -1033,15 +1033,15 @@ public sealed partial class AcceptanceTests
         SelectRow(app, "RemoteFiles", name);
         await app.KeyAsync(0x73); // F4
         await AppDriver.WaitAsync(() => File.Exists(opened) && File.ReadAllText(opened).Length > 0, Short, "the editor opens");
-        string copy = File.ReadAllLines(opened)[0].Split('\t')[1];
-        Assert.AreEqual("(default)", File.ReadAllLines(opened)[0].Split('\t')[0], "a text file opens as Windows has it");
+        string copy = OpenedLines(opened)[0].Split('\t')[1];
+        Assert.AreEqual("(default)", OpenedLines(opened)[0].Split('\t')[0], "a text file opens as Windows has it");
 
         // A type Windows would run is edited, never opened (PLAN.md 7.1).
         await AppDriver.WaitAsync(() => HasRow(app, "RemoteFiles", "run.bat"), Short, "the script in the pane");
         SelectRow(app, "RemoteFiles", "run.bat");
         await app.KeyAsync(0x73); // F4
-        await AppDriver.WaitAsync(() => File.ReadAllLines(opened).Length >= 2, Short, "the script opens too");
-        string how = File.ReadAllLines(opened)[1].Split('\t')[0];
+        await AppDriver.WaitAsync(() => OpenedLines(opened).Length >= 2, Short, "the script opens too");
+        string how = OpenedLines(opened)[1].Split('\t')[0];
         Assert.IsTrue(how is "(edit)" or "(notepad)", $"a script from the server is edited, never run: {how}");
 
         relay.Drop();
@@ -1374,7 +1374,7 @@ public sealed partial class AcceptanceTests
             SelectRow(app, "RemoteFiles", "keep.txt");
             await app.KeyAsync(0x73); // F4
             await AppDriver.WaitAsync(() => File.Exists(opened) && File.ReadAllText(opened).Length > 0, Short, "the editor opens");
-            string[] line = File.ReadAllLines(opened)[0].Split('\t');
+            string[] line = OpenedLines(opened)[0].Split('\t');
             Assert.AreEqual(@"C:\Tools\edit.exe", line[0], "the editor from Settings");
             string copy = line[1];
             Assert.AreEqual("keep.txt", Path.GetFileName(copy), "the copy keeps the name");
@@ -1408,15 +1408,15 @@ public sealed partial class AcceptanceTests
             await WaitRowAsync(app, "RemoteFiles", "keep.txt");
             SelectRow(app, "RemoteFiles", "keep.txt");
             await app.KeyAsync(0x73);
-            await AppDriver.WaitAsync(() => File.ReadAllLines(opened).Length == 2, Short, "F4 again opens the editor again");
-            Assert.AreEqual(copy, File.ReadAllLines(opened)[1].Split('\t')[1], "the same copy, nothing downloaded");
+            await AppDriver.WaitAsync(() => OpenedLines(opened).Length == 2, Short, "F4 again opens the editor again");
+            Assert.AreEqual(copy, OpenedLines(opened)[1].Split('\t')[1], "the same copy, nothing downloaded");
 
             await app.KeyAsync(0x09);
             await AppDriver.WaitAsync(() => PaneHasKeyboard(app, "LocalFiles"), Short, "the local pane for F4 here");
             SelectRow(app, "LocalFiles", "Note.txt");
             await app.KeyAsync(0x73);
-            await AppDriver.WaitAsync(() => File.ReadAllLines(opened).Length == 3, Short, "F4 here opens the editor");
-            Assert.AreEqual(Path.Combine(local, "Note.txt"), File.ReadAllLines(opened)[2].Split('\t')[1], "a file here opens where it is");
+            await AppDriver.WaitAsync(() => OpenedLines(opened).Length == 3, Short, "F4 here opens the editor");
+            Assert.AreEqual(Path.Combine(local, "Note.txt"), OpenedLines(opened)[2].Split('\t')[1], "a file here opens where it is");
 
             // A copy whose save was cancelled is the user's work: closing the
             // tab asks for it, and Save and Close uploads it (vetting F-7).
@@ -1470,10 +1470,10 @@ public sealed partial class AcceptanceTests
             await NavigateAsync(app, "LocalPath", local, "Note.txt");
             await NavigateAsync(app, "RemotePath", remote, "keep.txt");
             SelectRow(app, "RemoteFiles", "keep.txt");
-            int leftOpened = File.ReadAllLines(opened).Length;
+            int leftOpened = OpenedLines(opened).Length;
             await app.KeyAsync(0x73);
-            await AppDriver.WaitAsync(() => File.ReadAllLines(opened).Length == leftOpened + 1, Short, "the editor opens for Close Without Saving");
-            string leftCopy = File.ReadAllLines(opened)[leftOpened].Split('\t')[1];
+            await AppDriver.WaitAsync(() => OpenedLines(opened).Length == leftOpened + 1, Short, "the editor opens for Close Without Saving");
+            string leftCopy = OpenedLines(opened)[leftOpened].Split('\t')[1];
             AppDriver.Click(app.Pills()[0]);
             await page.RunAsync($"printf other3 > '{remote}/keep.txt' && printf 'ch%s\\n' anged3");
             await page.WaitForAsync("changed3", TimeSpan.FromSeconds(10));
@@ -1499,10 +1499,10 @@ public sealed partial class AcceptanceTests
             await NavigateAsync(app, "LocalPath", local, "Note.txt");
             await NavigateAsync(app, "RemotePath", remote, "keep.txt");
             SelectRow(app, "RemoteFiles", "keep.txt");
-            int logoffOpened = File.ReadAllLines(opened).Length;
+            int logoffOpened = OpenedLines(opened).Length;
             await app.KeyAsync(0x73);
-            await AppDriver.WaitAsync(() => File.ReadAllLines(opened).Length == logoffOpened + 1, Short, "the editor opens for logoff");
-            string logoffCopy = File.ReadAllLines(opened)[logoffOpened].Split('\t')[1];
+            await AppDriver.WaitAsync(() => OpenedLines(opened).Length == logoffOpened + 1, Short, "the editor opens for logoff");
+            string logoffCopy = OpenedLines(opened)[logoffOpened].Split('\t')[1];
             File.WriteAllText(logoffCopy, "logoff");
             await app.EndWindowsSessionAsync();
 
@@ -1528,10 +1528,10 @@ public sealed partial class AcceptanceTests
             await NavigateAsync(reopened, "LocalPath", local, "Note.txt");
             await NavigateAsync(reopened, "RemotePath", remote, "keep.txt");
             SelectRow(reopened, "RemoteFiles", "keep.txt");
-            int windowOpened = File.ReadAllLines(opened).Length;
+            int windowOpened = OpenedLines(opened).Length;
             await reopened.KeyAsync(0x73);
-            await AppDriver.WaitAsync(() => File.ReadAllLines(opened).Length == windowOpened + 1, Short, "the editor opens for the window close");
-            string windowCopy = File.ReadAllLines(opened)[windowOpened].Split('\t')[1];
+            await AppDriver.WaitAsync(() => OpenedLines(opened).Length == windowOpened + 1, Short, "the editor opens for the window close");
+            string windowCopy = OpenedLines(opened)[windowOpened].Split('\t')[1];
             AppDriver.Click(reopened.Pills()[0]);
             await reopenedPage.RunAsync($"printf other4 > '{remote}/keep.txt' && printf 'ch%s\\n' anged4");
             await reopenedPage.WaitForAsync("changed4", TimeSpan.FromSeconds(10));
@@ -2086,6 +2086,14 @@ public sealed partial class AcceptanceTests
         return list.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.DataItem))
             .Cast<AutomationElement>()
             .Any(row => row.Current.HasKeyboardFocus);
+    }
+
+    /// <summary>What the app opened in a program (<c>SSH_OPEN_EDITOR</c>), read without a lock: with one, a line the app writes right then is lost.</summary>
+    private static string[] OpenedLines(string path)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries);
     }
 
     /// <summary>The active tab's status line (the other tab's is collapsed); empty while the tree is being rebuilt.</summary>
