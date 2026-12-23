@@ -1031,9 +1031,12 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             return;
         }
 
-        IFileSide side = pane.Side;
-        string folder = pane.Folder;
-        FileEntry entry = selected[0];
+        await EditAsync(pane.Side, pane.Folder, selected[0]).ConfigureAwait(true);
+    }
+
+    /// <summary>F4's work on one entry, which a new file goes through too.</summary>
+    private async Task EditAsync(IFileSide side, string folder, FileEntry entry)
+    {
         if (entry.Kind == FileKind.Link)
         {
             (string Folder, FileEntry Entry)? target;

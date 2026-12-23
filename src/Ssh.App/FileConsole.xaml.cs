@@ -98,6 +98,15 @@ public partial class FileConsole : UserControl
         }
     });
 
+    /// <summary>Quoted names at the line's caret; the keyboard stays where it is.</summary>
+    public void InsertNames(IReadOnlyCollection<string> quoted)
+    {
+        if (!_closed)
+        {
+            _editor?.InsertNames(quoted);
+        }
+    }
+
     public void FocusConsole()
     {
         if (_terminal is not null)
