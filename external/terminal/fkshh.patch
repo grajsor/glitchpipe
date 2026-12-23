@@ -1,3 +1,21 @@
+diff --git a/src/buffer/out/Row.cpp b/src/buffer/out/Row.cpp
+index 4b95aa1..7593274 100644
+--- a/src/buffer/out/Row.cpp
++++ b/src/buffer/out/Row.cpp
+@@ -240,7 +240,12 @@
+     _init();
+ }
+ 
+-void ROW::_init() noexcept
++// fkshh: kept out of line. MSVC 14.52 zeroes variables of a function that
++// inlines this one with AVX (vpxor) outside the check below, so the line feed
++// crashed on a processor without AVX (microsoft/terminal#21082). Goes with a
++// compiler that has the fix (Developer Community 11189334); external/terminal/
++// build.ps1 checks the built files.
++__declspec(noinline) void ROW::_init() noexcept
+ {
+ #pragma warning(push)
+ #pragma warning(disable : 26462) // The value pointed to by '...' is assigned only once, mark it as a pointer to const (con.4).
 diff --git a/src/cascadia/TerminalControl/HwndTerminal.cpp b/src/cascadia/TerminalControl/HwndTerminal.cpp
 index 2b32d77..57a3750 100644
 --- a/src/cascadia/TerminalControl/HwndTerminal.cpp

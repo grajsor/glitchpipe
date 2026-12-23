@@ -278,6 +278,13 @@ ssh.slnx -c Release` works too.
   not in the terminal feed), builds the proxy project first (it generates
   `ITerminalHandoff.h`), and sets `_CL_=/WX-` because a newer compiler than
   Microsoft's warns on a few upstream lines.
+  MSVC 14.52 has a code-generation bug: a function that inlines AVX2 code
+  zeroes its own variables with AVX outside the check of the processor, which
+  crashed the line feed on a processor without AVX (microsoft/terminal#21082).
+  So the patch keeps `ROW::_init` out of line (`__declspec(noinline)` in
+  `Row.cpp`), and the script disassembles the three native files and fails when
+  AVX stands in a function not known to check for it. Both can go once a Visual
+  Studio update has the fix: the check then passes without the `noinline`.
 - **COM interop** with the Remote Desktop control is declared by hand (no
   `COMReference`, `tlbimp` or `aximp`); its values are read from the type
   library, see [Reading the RDP control's type library](#reading-the-rdp-controls-type-library).
