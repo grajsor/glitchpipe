@@ -15,23 +15,29 @@
             <RowDefinition Height="24" />
         </Grid.RowDefinitions>
 
-        <Grid Grid.Row="0" Margin="6,4,6,0">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="8" />
-                <ColumnDefinition Width="*" />
-            </Grid.ColumnDefinitions>
-            <local:FilePane x:Name="LeftPane" Grid.Column="0" />
-            <local:FilePane x:Name="RightPane" Grid.Column="2" />
+        <!-- The notices take their height from the panes, so the command line
+             below never moves (SCREENS.md 7.13). -->
+        <Grid Grid.Row="0" SizeChanged="PanesArea_SizeChanged">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <Grid Grid.Row="0" Margin="6,4,6,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="8" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <local:FilePane x:Name="LeftPane" Grid.Column="0" />
+                <local:FilePane x:Name="RightPane" Grid.Column="2" />
+            </Grid>
+            <StackPanel x:Name="Notices" Grid.Row="1" SizeChanged="Notices_SizeChanged">
+                <local:ProgressNotice x:Name="CopyRow" />
+            </StackPanel>
         </Grid>
 
         <Grid x:Name="KeyBar" Grid.Row="1" Margin="6,0">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="*" />
-            </Grid.ColumnDefinitions>
-
-            <Grid x:Name="KeysArea" Grid.Column="0" VerticalAlignment="Center">
+            <Grid x:Name="KeysArea" HorizontalAlignment="Left" VerticalAlignment="Center">
                 <!-- The buttons name their keys (the Keyboard page's, PLAN.md 5);
                      long keys wrap the row inside the bar rather than leave the
                      window (its width is set from the tab's, FileView.xaml.cs). -->
@@ -84,27 +90,6 @@
                              Margin="8,0,0,0"
                              automation:AutomationProperties.AutomationId="FilesName" />
                 </StackPanel>
-            </Grid>
-
-            <Grid x:Name="ProgressRow" Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center" Visibility="Collapsed">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <TextBlock x:Name="ProgressText"
-                           Grid.Column="0"
-                           VerticalAlignment="Center"
-                           TextAlignment="Right"
-                           TextTrimming="CharacterEllipsis"
-                           Style="{StaticResource Status}"
-                           automation:AutomationProperties.AutomationId="FilesProgress" />
-                <Button x:Name="StopButton"
-                        Grid.Column="1"
-                        Content="×"
-                        Margin="8,0,0,0"
-                        Style="{StaticResource Button.Bar}"
-                        Visibility="Collapsed"
-                        automation:AutomationProperties.AutomationId="FilesStop" />
             </Grid>
         </Grid>
 

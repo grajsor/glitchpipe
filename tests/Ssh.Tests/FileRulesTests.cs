@@ -174,35 +174,35 @@ public sealed class FileRulesTests
     public void The_copy_line_counts_the_whole_batch()
     {
         var one = new CopyProgress("a.txt", "/srv", 61, 100, 11 * 1024 * 1024);
-        Assert.AreEqual("a.txt → /srv · 61 % · 11.0 MB/s · 0 s left", FileText.CopyLine(one), "one file: today's line");
+        Assert.AreEqual(("a.txt → /srv", "61 % · 61 B of 100 B · 11.0 MB/s · 0 s left"), FileText.CopyRow(one, (_, _) => true), "one file: its own bytes");
 
         var many = new CopyProgress("b.bin", "/srv", 0, 10, 1, FileWork.Copy, FileNumber: 12, FileCount: 340,
             BatchDone: 1288490189, BatchTotal: 4294967296, BatchBytesPerSecond: 20 * 1024 * 1024);
-        Assert.AreEqual("b.bin → /srv · file 12 of 340 · 1.2 of 4 GB · 2 min left", FileText.CopyLine(many), "files: the whole batch");
+        Assert.AreEqual(("b.bin → /srv", "30 % · file 12 of 340 · 1.2 of 4 GB · 20.0 MB/s · 2 min left"), FileText.CopyRow(many, (_, _) => true), "files: the whole batch");
 
         var tree = new CopyProgress("c.log", "/srv/logs", 0, 10, 1, FileWork.Copy, FileNumber: 12,
             BatchDone: 1288490189, BatchBytesPerSecond: 11 * 1024 * 1024);
-        Assert.AreEqual("c.log → /srv/logs · file 12 · 1.2 GB so far · 11.0 MB/s", FileText.CopyLine(tree), "folders: no invented total");
+        Assert.AreEqual(("c.log → /srv/logs", "file 12 · 1.2 GB so far · 11.0 MB/s"), FileText.CopyRow(tree, (_, _) => true), "folders: no invented total");
 
         var counted = new CopyProgress("d.log", "/srv/logs", 0, 10, 1, FileWork.Copy, FileNumber: 37, FileCount: 412,
             BatchDone: 1288490189, BatchTotal: 4294967296, BatchBytesPerSecond: 20 * 1024 * 1024);
         Assert.AreEqual(
-            "d.log → /srv/logs · file 37 of 412 · 1.2 of 4 GB · 2 min left",
-            FileText.CopyLine(counted),
+            ("d.log → /srv/logs", "30 % · file 37 of 412 · 1.2 of 4 GB · 20.0 MB/s · 2 min left"),
+            FileText.CopyRow(counted, (_, _) => true),
             "a folder's total is used once it arrives");
 
         var grew = new CopyProgress("e.log", "/srv/logs", 0, 10, 1, FileWork.Copy, FileNumber: 37, FileCount: 412,
             BatchDone: 2L * 1024 * 1024 * 1024, BatchTotal: 1024L * 1024 * 1024, BatchBytesPerSecond: 1024 * 1024);
         Assert.AreEqual(
-            "e.log → /srv/logs · file 37 of 412 · 2 of 2 GB",
-            FileText.CopyLine(grew),
+            ("e.log → /srv/logs", "100 % · file 37 of 412 · 2 of 2 GB · 1.0 MB/s"),
+            FileText.CopyRow(grew, (_, _) => true),
             "the total is never below what is copied, and then no time is left");
 
         var past = new CopyProgress("f.log", "/srv/logs", 0, 10, 1, FileWork.Copy, FileNumber: 40, FileCount: 37,
             BatchDone: 1024 * 1024, BatchTotal: 2 * 1024 * 1024, BatchBytesPerSecond: 1024 * 1024);
         Assert.AreEqual(
-            "f.log → /srv/logs · file 37 of 37 · 1 MB of 2 MB · 1 s left",
-            FileText.CopyLine(past),
+            ("f.log → /srv/logs", "50 % · file 37 of 37 · 1 MB of 2 MB · 1.0 MB/s · 1 s left"),
+            FileText.CopyRow(past, (_, _) => true),
             "the number never passes the count");
     }
 
@@ -210,7 +210,7 @@ public sealed class FileRulesTests
     public void Names_are_shown_never_obeyed()
     {
         var progress = new CopyProgress("a\u202Eb\nc", "/srv/\u001b[31m", 61, 100, 11 * 1024 * 1024);
-        Assert.AreEqual("a\\u202Eb\\x0Ac → /srv/\\x1B[31m · 61 % · 11.0 MB/s · 0 s left", FileText.CopyLine(progress), "the progress line");
+        Assert.AreEqual(("a\\u202Eb\\x0Ac → /srv/\\x1B[31m", "61 % · 61 B of 100 B · 11.0 MB/s · 0 s left"), FileText.CopyRow(progress, (_, _) => true), "the progress row");
 
         List<CopyProblem> problems = [.. Enumerable.Range(0, 21).Select(i => new CopyProblem($"n{i}\u202E", "gone\r\nnow"))];
         string[] lines = FileText.ProblemList(problems).Split('\n');
