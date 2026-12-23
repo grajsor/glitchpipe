@@ -28,7 +28,8 @@ public partial class FilePane
     {
         if (History.Current is { } place)
         {
-            place.Row = _cursor is null ? null : _cursor.IsUp ? ".." : _cursor.Entry.Name;
+            FileRow? row = _hiddenCursor ?? _cursor;
+            place.Row = row is null ? null : row.IsUp ? ".." : row.Entry.Name;
         }
     }
 
@@ -61,7 +62,18 @@ public partial class FilePane
 
         public required IFileSide? BuiltSide { get; init; }
 
-        public required List<FileRow> Rows { get; init; }
+        /// <summary>The folder's rows, and those of them the list shows.</summary>
+        public required FileRowList Every { get; init; }
+
+        public required FileRowList Rows { get; init; }
+
+        /// <summary>The filter's text; empty also for a strip with nothing typed, which closes as it is left.</summary>
+        public required string Filter { get; init; }
+
+        /// <summary>The marks and the keyboard's row that the filter hides.</summary>
+        public required HashSet<FileRow> Resting { get; init; }
+
+        public required FileRow? HiddenCursor { get; init; }
 
         public required FileRow? Cursor { get; init; }
 
@@ -102,7 +114,11 @@ public partial class FilePane
         Side = Side,
         Folder = Folder,
         BuiltSide = _builtSide,
+        Every = _every,
         Rows = _rows,
+        Filter = _filter.IsEmpty ? string.Empty : _filterText,
+        Resting = _resting,
+        HiddenCursor = _hiddenCursor,
         Cursor = _cursor,
         CursorIndex = _cursorIndex,
         SelectedRows = [.. List.SelectedItems.OfType<FileRow>()],
@@ -165,13 +181,19 @@ public partial class FilePane
             _changed.Start();
         }
 
-        bool hadFocus = List.IsKeyboardFocusWithin;
+        // A field the other pane has no text for goes away under the keyboard.
+        bool hadFocus = List.IsKeyboardFocusWithin || (FilterHasKeyboard && shown.Filter.Length == 0);
         _syncing = true;
         _painting = true;
         try
         {
             List.SelectedItems.Clear();
+            _every = shown.Every;
             _rows = shown.Rows;
+            _resting = shown.Resting;
+            _hiddenCursor = shown.HiddenCursor;
+            PutStrip(shown.Filter);
+            ShowFilterCount();
             List.ItemsSource = _rows;
             _cursor = shown.Cursor;
             _cursorIndex = shown.CursorIndex;

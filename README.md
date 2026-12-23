@@ -116,7 +116,10 @@ held; Insert and Space mark too, and Space on a folder also shows how much is in
 the marks around. `Ctrl+U` swaps the panes, `Alt+I` opens the same folder in both,
 `Alt+Left` and `Alt+Right` go back and forward, `Alt+C` and `Alt+P` copy a name or a
 path, `Ctrl+Enter` puts the name on the command line and `Shift+F4` makes a new
-file. The line above the command line drags; a double-click puts it back. A copy on the server is done by the server itself where it can; a
+file. `Ctrl+S` filters the list as you type, `Ctrl+D` or the star opens your favourite
+folders, `Shift+F2` compares the two folders and marks what differs, and `Alt+Enter`
+changes permissions on the server. All of these are also in the `≡` menu of each side
+or in the right-click menu, with their keys. The line above the command line drags; a double-click puts it back. A copy on the server is done by the server itself where it can; a
 copy between this PC's folders stays here and carries on without the
 connection. F3 views a file and finds text in it, a log of several gigabytes
 too, F4 edits a server file in your own editor and saves it back (a save that

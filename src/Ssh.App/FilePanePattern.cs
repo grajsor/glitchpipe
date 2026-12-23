@@ -91,6 +91,13 @@ public partial class FilePane
 
     private bool ShowsDrives => Side is LocalFiles && Folder.Length == 0;
 
+    /// <summary>The keyboard back on the row it was on, the marks as they are.</summary>
+    internal void FocusRow()
+    {
+        FocusList();
+        FocusCursor();
+    }
+
     /// <summary>Marks the keyboard's row, or unmarks it, without moving down; a folder it marks is counted.</summary>
     private void ToggleAndCount()
     {
@@ -144,7 +151,7 @@ public partial class FilePane
     }
 
     /// <summary>
-    /// Marks, or unmarks, every row the filter's <c>skip</c> names. A plain pattern is
+    /// Marks, or unmarks, every row shown that the filter's <c>skip</c> names. A plain pattern is
     /// for folders too here, where a copy leaves them alone. False when there is no such row.
     /// </summary>
     internal bool MarkLeftOut(FileFilter filter, bool mark)
@@ -161,7 +168,7 @@ public partial class FilePane
         return fit.Count > 0;
     }
 
-    /// <summary>What was marked is not, and everything else is; never <c>..</c>.</summary>
+    /// <summary>What was marked is not, and everything else shown is; never <c>..</c>.</summary>
     public void InvertMarks()
     {
         if (ShowsDrives)
@@ -189,6 +196,12 @@ public partial class FilePane
             return;
         }
 
+        ReplaceMarks(now);
+    }
+
+    /// <summary>Makes these rows the selection in place of what it was, wherever the keyboard is.</summary>
+    private void ReplaceMarks(List<FileRow> now)
+    {
         // Cleared first: WPF searches its list for each row that stays selected,
         // 2.8 s for 18,000 of 20,000. The tab hears of the two changes as one.
         _syncing = true;
@@ -214,7 +227,7 @@ public partial class FilePane
 
     private void OnFolderSize(string name)
     {
-        if (_rows.Find(row => !row.IsUp && row.Entry.Name == name) is { } row)
+        if (_every.Find(row => !row.IsUp && row.Entry.Name == name) is { } row)
         {
             row.Counted = _folderSizes.SizeOf(name);
         }
@@ -261,7 +274,9 @@ public partial class FilePane
         _ = Dispatcher.BeginInvoke(() =>
         {
             _checkingCounts = false;
-            HashSet<string> marked = [.. Selected.Select(entry => entry.Name)];
+
+            // A mark the filter hides is still a mark: its count goes on.
+            HashSet<string> marked = [.. Selected.Select(entry => entry.Name), .. _resting.Select(row => row.Entry.Name)];
             foreach (string name in _folderSizes.Unfinished)
             {
                 if (!marked.Contains(name))

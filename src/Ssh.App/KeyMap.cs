@@ -67,6 +67,10 @@ public enum KeyCommand
     FileCopyPath,
     FileNameToLine,
     FileNewFile,
+    FileFilter,
+    FileFavourites,
+    FileCompare,
+    FilePermissions,
     FindNext,
     FindPrevious,
     PasteBoxPaste,
@@ -152,6 +156,10 @@ public static class KeyCommands
         new(KeyCommand.FileCopyPath, KeyPlace.FileTab, "fileCopyPath", "copy path", new(ModifierKeys.Alt, Key.P)),
         new(KeyCommand.FileNameToLine, KeyPlace.FileTab, "fileNameToLine", "name to command line", new(ModifierKeys.Control, Key.Enter)),
         new(KeyCommand.FileNewFile, KeyPlace.FileTab, "fileNewFile", "new file", new(ModifierKeys.Shift, Key.F4)),
+        new(KeyCommand.FileFilter, KeyPlace.FileTab, "fileFilter", "filter the list", new(ModifierKeys.Control, Key.S)),
+        new(KeyCommand.FileFavourites, KeyPlace.FileTab, "fileFavourites", "favourite folders", new(ModifierKeys.Control, Key.D)),
+        new(KeyCommand.FileCompare, KeyPlace.FileTab, "fileCompare", "compare the panes", new(ModifierKeys.Shift, Key.F2)),
+        new(KeyCommand.FilePermissions, KeyPlace.FileTab, "filePermissions", "permissions", new(ModifierKeys.Alt, Key.Enter)),
         new(KeyCommand.FindNext, KeyPlace.FindBar, "findNext", "find next", new(ModifierKeys.None, Key.Enter)),
         new(KeyCommand.FindPrevious, KeyPlace.FindBar, "findPrevious", "find previous", new(ModifierKeys.Shift, Key.Enter)),
         new(KeyCommand.PasteBoxPaste, KeyPlace.PasteBox, "pasteBoxPaste", "paste it", new(ModifierKeys.Control, Key.Enter)),
@@ -203,7 +211,7 @@ public sealed class KeyMap
         this[command].IsNone ? string.Empty
         : command == KeyCommand.GoToTab ? $"{this[command]}+1…9"
         : command is KeyCommand.FocusGroup or KeyCommand.MoveTabToGroup ? $"{this[command]}+arrows"
-        : this[command].ToString();
+        : this[command].Shown;
 
     /// <summary>A WPF key press is this command's (go to tab: its modifiers with a digit).</summary>
     public bool Matches(KeyCommand command, KeyEventArgs e)
@@ -414,7 +422,7 @@ public sealed class KeyMap
             }
         }
 
-        return a == b ? a.ToString() : null;
+        return a == b ? a.Shown : null;
     }
 
     private static string? Never(KeyCommandInfo info, KeyChord chord)

@@ -128,14 +128,13 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         Rename,
         NewFolder,
         NewFile,
-        Mark,
-        Unmark,
     }
 
     public FileView(SessionView terminal, RemoteFiles files)
     {
         InitializeComponent();
         InitDivider();
+        InitCompare();
         Terminal = terminal;
         Terminal.PropertyChanged += Terminal_PropertyChanged;
         _files = files;
@@ -163,6 +162,8 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         RightPane.DragListing += OnDragListing;
         LeftPane.KeyRequested += RunKey;
         RightPane.KeyRequested += RunKey;
+        LeftPane.MenuClosed += () => _closingKeyHeld = true;
+        RightPane.MenuClosed += () => _closingKeyHeld = true;
         LeftPane.FolderChanged += () => OnPaneFolderChanged(LeftPane);
         RightPane.FolderChanged += () => OnPaneFolderChanged(RightPane);
         Console.Init(this, StopCopies);
@@ -173,6 +174,9 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         RightPane.Failed += message => ShowStatus(message, "Bad");
         LeftPane.Warned += message => ShowStatus(message, "Warn");
         RightPane.Warned += message => ShowStatus(message, "Warn");
+        LeftPane.StarClicked += OpenFavourites;
+        RightPane.StarClicked += OpenFavourites;
+        InitFavourites();
         LeftPane.FolderCounted += OnFolderCounted;
         RightPane.FolderCounted += OnFolderCounted;
         PreviewKeyDown += OnPreviewKeyDown;
@@ -540,6 +544,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             _lastServerPane = pane;
         }
 
+        ShowStar(pane);
         UpdatePrompt();
     }
 
@@ -601,6 +606,12 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
         FilePane[] panes = [.. new[] { LeftPane, RightPane }.Where(pane => IsSide(pane.Side, local))];
         await Task.WhenAll(panes.Select(pane => pane.ReloadAsync())).ConfigureAwait(true);
+        if (newName is not null && selecting?.HiddenAfter is { } hidden)
+        {
+            // Now that both panes have written their selection in the status.
+            ShowStatus($"{FileWords.Visible(hidden)} is there · the filter hides it", "Warn");
+        }
+
         return panes.Length > 0;
     }
 
@@ -815,6 +826,8 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     {
         DetachTerminal();
         CloseCopyDialog(focus: false);
+        ClosePattern(focus: false);
+        StopPermissions();
         if (_viewerOpen)
         {
             // The tab closes with a file viewed: its file or SFTP channel goes too.
@@ -830,6 +843,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         }
 
         _disposed = true;
+        FavouriteFolders.Shared.Changed -= ShowStars;
         _watch.Stop();
         DropHeldProgress();
         LeftPane.StopWatching();
@@ -1244,6 +1258,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         _copyDialog = null;
         _copyDialogPage = null;
         _copyRequest = null;
+        _closingKeyHeld = true;
         dialog.CloseForm();
         if (focus)
         {
@@ -1846,6 +1861,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     private void Notices_SizeChanged(object sender, SizeChangedEventArgs e)
     {
+        KeepPanesInSight();
         if (e.NewSize.Height > e.PreviousSize.Height)
         {
             // The panes' lists report their new height at the end of this same layout.
@@ -2567,10 +2583,10 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
                 _ = GoInHistoryAsync(_activePane, back: false);
                 return;
             case KeyCommand.FileMarkPattern:
-                BeginName(NameMode.Mark);
+                OpenPattern(mark: true);
                 return;
             case KeyCommand.FileUnmarkPattern:
-                BeginName(NameMode.Unmark);
+                OpenPattern(mark: false);
                 return;
             case KeyCommand.FileInvertMarks:
                 _activePane.InvertMarks();
@@ -2587,6 +2603,21 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             case KeyCommand.FileNewFile:
                 BeginName(NameMode.NewFile);
                 return;
+            case KeyCommand.FileReload:
+                _ = Task.WhenAll(LeftPane.ReloadAsync(), RightPane.ReloadAsync());
+                return;
+            case KeyCommand.FileFilter:
+                _activePane.OpenFilter();
+                return;
+            case KeyCommand.FilePermissions:
+                OpenPermissions(_activePane);
+                return;
+            case KeyCommand.FileFavourites:
+                OpenFavourites(_activePane);
+                return;
+            case KeyCommand.FileCompare:
+                Compare();
+                return;
         }
     }
 
@@ -2601,6 +2632,10 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         KeyCommand.FileCopyPath,
         KeyCommand.FileNameToLine,
         KeyCommand.FileNewFile,
+        KeyCommand.FileFilter,
+        KeyCommand.FileFavourites,
+        KeyCommand.FileCompare,
+        KeyCommand.FilePermissions,
     ];
 
     /// <summary>
@@ -2609,6 +2644,11 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     /// </summary>
     internal static bool OncePerPress(KeyCommand command) =>
         MoreCommands.Contains(command) && command is not (KeyCommand.FileBack or KeyCommand.FileForward);
+
+    /// <summary>The commands for the selected rows or a new one: not from the filter's field, where they are being looked for.</summary>
+    private static bool ActsOnRows(KeyCommand command) =>
+        RowCommands.Contains(command) || command is KeyCommand.FileCopyName or KeyCommand.FileCopyPath or
+            KeyCommand.FileNameToLine or KeyCommand.FileNewFile or KeyCommand.FilePermissions;
 
     /// <summary>The commands the key row shows, in its order.</summary>
     private static readonly KeyCommand[] RowCommands =
@@ -2632,8 +2672,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
                 {
                     NameMode.Rename => "a drive cannot be renamed",
                     NameMode.NewFolder => "the drives cannot take a folder",
-                    NameMode.NewFile => "the drives cannot take a file",
-                    _ => "a drive cannot be marked",
+                    _ => "the drives cannot take a file",
                 },
                 "Warn");
             return;
@@ -2680,12 +2719,6 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
                 NameField.Select(0, dot);
             }
         }
-        else if (mode is NameMode.Mark or NameMode.Unmark)
-        {
-            NameLabel.Text = mode == NameMode.Mark ? "mark" : "unmark";
-            NameField.Text = _lastPattern;
-            NameField.SelectAll();
-        }
         else
         {
             NameLabel.Text = $"new {(mode == NameMode.NewFile ? "file" : "folder")} in {FileWords.Visible(pane.Folder)}";
@@ -2711,19 +2744,14 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         _naming = false;
         NameRow.Visibility = Visibility.Collapsed;
         KeyRow.Visibility = Visibility.Visible;
-        if (mode is NameMode.Mark or NameMode.Unmark)
-        {
-            pane.FocusList();
-            MarkPattern(pane, newName, mark: mode == NameMode.Mark);
-            return;
-        }
-
         if (mode == NameMode.NewFile)
         {
             await MakeAndEditAsync(pane, side, folder, newName).ConfigureAwait(true);
             return;
         }
 
+        // At once, not when the server has answered: the user may be typing in the filter by then.
+        pane.FocusList();
         try
         {
             if (mode == NameMode.Rename)
@@ -2741,10 +2769,6 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SshException or ObjectDisposedException or InvalidOperationException)
         {
             ShowStatus($"{FileWords.Visible(newName)}: {OneLine(ex.Message)}", "Bad");
-        }
-        finally
-        {
-            pane.FocusList();
         }
     }
 
@@ -2791,13 +2815,21 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     private void OnPreviewKeyDown(object sender, KeyEventArgs e)
     {
+        if (_favourites is { IsOpen: true } || LeftPane.MenuIsOpen || RightPane.MenuIsOpen)
+        {
+            // An open menu's keys come through the tab first: Escape closes the menu and stops no copy.
+            return;
+        }
+
         if (_naming)
         {
             // The name field owns the keyboard: Escape cancels the name, not a copy.
-            // The + that opened a pattern's field, still held, does not type over it.
-            KeyMap held = AppSettings.Current.KeyMap;
-            e.Handled = e.IsRepeat && _nameMode is NameMode.Mark or NameMode.Unmark &&
-                (held.Matches(KeyCommand.FileMarkPattern, e) || held.Matches(KeyCommand.FileUnmarkPattern, e));
+            return;
+        }
+
+        if (StillCloses(e))
+        {
+            e.Handled = true;
             return;
         }
 
@@ -2815,9 +2847,17 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             return;
         }
 
+        // Before a copy's Escape: this one shows the pane's hidden rows again (PLAN.md 7.1).
+        if (LeftPane.FilterKey(e) || RightPane.FilterKey(e))
+        {
+            e.Handled = true;
+            return;
+        }
+
         // The file tab's keys are the Keyboard page's (PLAN.md 5); Escape and
         // the command line's Tab stay fixed.
         KeyMap keys = AppSettings.Current.KeyMap;
+        bool inFilter = LeftPane.FilterHasKeyboard || RightPane.FilterHasKeyboard;
         bool inConsole = Console.IsKeyboardFocusWithin;
         if (keys.Matches(KeyCommand.FilePanes, e))
         {
@@ -2851,6 +2891,12 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         {
             if (keys.Matches(command, e))
             {
+                if (inFilter && ActsOnRows(command))
+                {
+                    // The field's own, a Delete say: the files are the list's.
+                    return;
+                }
+
                 e.Handled = true;
                 if (!(e.IsRepeat && OncePerPress(command)))
                 {
@@ -2867,7 +2913,8 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             return;
         }
 
-        if (e.Key == Key.Escape && _copying)
+        // Not held on from the press that closed a filter: one press does one thing.
+        if (e.Key == Key.Escape && _copying && !e.IsRepeat)
         {
             e.Handled = true;
             _queue?.Stop();
@@ -2891,7 +2938,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         if (keys.Matches(KeyCommand.FileReload, e))
         {
             e.Handled = true;
-            _ = Task.WhenAll(LeftPane.ReloadAsync(), RightPane.ReloadAsync());
+            RunKey(KeyCommand.FileReload);
         }
     }
 }

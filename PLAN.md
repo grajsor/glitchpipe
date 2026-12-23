@@ -1986,6 +1986,7 @@ password(s)]`; under it the file's name and, for a profile, its pieces.
 | never | `neverOfferSave` | about this PC's Credential Manager |
 | never | `tabs.json`, `window.json`, `session-windows.json` | what was open, and where on this PC's screens; a layout is the portable form |
 | never | `recent.json`, `recent-sessions.json` | history, not choices |
+| never | `favourites.json` | folders of this PC and of servers, one place each |
 | never | `%LOCALAPPDATA%\\ssh\\updates`, logs, crash reports and `.bad` / `.bak` copies | machine state and history |
 
 A new setting travels when it is a look or behaviour choice and goes in
@@ -2101,7 +2102,7 @@ place's own key), `sessions drawer`, `file tab`, `find bar` and `paste box`:
 |---|---|
 | everywhere | sessions (`sessions`, Shift+Tab), new tab (`newTab`, Ctrl+Shift+T), new window (`newWindow`, Ctrl+Shift+N), close tab (`closeTab`, Ctrl+Shift+W), duplicate tab (`duplicateTab`, Ctrl+Shift+D), next tab (`nextTab`, Ctrl+Tab), previous tab (`previousTab`, Ctrl+Shift+Tab), go to tab 1–9 (`goToTab`, Alt), move tab left / right (`moveTabLeft`, `moveTabRight`, Ctrl+Shift+PageUp / PageDown), find (`find`, Ctrl+Shift+F), copy (`copy`, Ctrl+Shift+C), paste (`paste`, Ctrl+Shift+V), second paste (`pasteAlso`, Shift+Insert), zoom in (`zoomIn`, Ctrl+Plus; Shift may be added), zoom in, numpad (`zoomInNumpad`, Ctrl+Add), zoom out (`zoomOut`, Ctrl+Minus), zoom out, numpad (`zoomOutNumpad`, Ctrl+Subtract), zoom back (`zoomReset`, Ctrl+0; with Ctrl+0 the numpad's 0 too), select all (`selectAll`, no key), forwards (`forwards`, no key), files (sftp) (`files`, no key), log to file (`logToFile`, no key), reset screen (`resetTerminal`, no key), edit session (`editSession`, no key), send to all tabs (`inputToAllTabs`, no key), focus group (`focusGroup`, Ctrl+Alt with the arrows), move tab to group (`moveTabToGroup`, Ctrl+Alt+Shift with the arrows), join all tabs (`joinAllTabs`, no key), full screen (`fullScreen`, no key), settings (`settings`, no key) |
 | sessions drawer | filter (`drawerFilter`, Ctrl+F), edit or rename (`drawerEdit`, F2), delete (`drawerDelete`, Delete) |
-| file tab | rename (`fileRename`, F2), view (`fileView`, F3), edit (`fileEdit`, F4), copy (`fileCopy`, F5), move (`fileMove`, F6), new folder (`fileNewFolder`, F7), delete (`fileDelete`, F8), read again (`fileReload`, Ctrl+R), mark a row (`fileMark`, Insert), other pane (`fileOtherPane`, Tab), to the panes (`filePanes`, Ctrl+Up), to command line (`fileCommandLine`, Ctrl+Down), left pane's side (`fileLeftSide`, Alt+F1), right pane's side (`fileRightSide`, Alt+F2), swap the panes (`fileSwapSides`, Ctrl+U), same folder in both panes (`fileSameFolder`, Alt+I), folder back / forward (`fileBack`, `fileForward`, Alt+Left / Right), mark / unmark by pattern (`fileMarkPattern`, `fileUnmarkPattern`, Add / Subtract: the number pad's + and -), turn the marks around (`fileInvertMarks`, Multiply: the number pad's *), mark and count a folder (`fileFolderSize`, Space), copy name / path (`fileCopyName`, `fileCopyPath`, Alt+C / P), name to command line (`fileNameToLine`, Ctrl+Enter), new file (`fileNewFile`, Shift+F4) |
+| file tab | rename (`fileRename`, F2), view (`fileView`, F3), edit (`fileEdit`, F4), copy (`fileCopy`, F5), move (`fileMove`, F6), new folder (`fileNewFolder`, F7), delete (`fileDelete`, F8), read again (`fileReload`, Ctrl+R), mark a row (`fileMark`, Insert), other pane (`fileOtherPane`, Tab), to the panes (`filePanes`, Ctrl+Up), to command line (`fileCommandLine`, Ctrl+Down), left pane's side (`fileLeftSide`, Alt+F1), right pane's side (`fileRightSide`, Alt+F2), swap the panes (`fileSwapSides`, Ctrl+U), same folder in both panes (`fileSameFolder`, Alt+I), folder back / forward (`fileBack`, `fileForward`, Alt+Left / Right), mark / unmark by pattern (`fileMarkPattern`, `fileUnmarkPattern`, Add / Subtract: the number pad's + and -), turn the marks around (`fileInvertMarks`, Multiply: the number pad's *), mark and count a folder (`fileFolderSize`, Space), copy name / path (`fileCopyName`, `fileCopyPath`, Alt+C / P), name to command line (`fileNameToLine`, Ctrl+Enter), new file (`fileNewFile`, Shift+F4), filter (`fileFilter`, Ctrl+S), favourite folders (`fileFavourites`, Ctrl+D), compare the panes (`fileCompare`, Shift+F2), permissions (`filePermissions`, Alt+Enter) |
 | find bar | find next (`findNext`, Enter), find previous (`findPrevious`, Shift+Enter) |
 | paste box | paste it (`pasteBoxPaste`, Ctrl+Enter) |
 
@@ -2894,18 +2895,24 @@ for that row alone; the menu key opens it too, and a right click below the last 
 opens it at once, with nothing selected. A pen's or finger's long press opens the
 menu, as it did.
 **More of Total Commander's keys** (2026-12-23), each the Keyboard page's (5):
-- **Mark by pattern:** `+` and `-` on the number pad put a pattern field in the key
-  row's place, as F2 does its name field: `mark` or `unmark`, and in it the last
-  pattern used in this tab, else `*`, all of it selected. Enter marks, or
-  unmarks, every row that fits and leaves the other marks as they are; Escape or
-  losing the keyboard cancels. The patterns are written as a copy filter's (below):
+- **Mark by pattern:** `+` and `-` on the number pad open a small window over the
+  pane in use (2026-12-23, drawn and picked; until then a field in the key row's
+  place): `mark by pattern` or `unmark by pattern`, a field with the last pattern used,
+  else `*`, all of it selected, a `FieldNote` with how patterns are written, and
+  under it the last five patterns used, newest first, in every file tab since the app started; Up and
+  Down in the field step through them, a click puts one in the field. Enter or
+  `Mark` (`Unmark`) marks, or unmarks, every row that fits, leaves the other marks as they
+  are and closes the window; Escape, `Cancel` and `×` change nothing. The keyboard is back in
+  the list after both. The patterns are written as a copy filter's (below):
   several with `;` between, `*` and `?`, ignoring case. Here a plain one fits files
   and folders (2026-12-23: `*ive` has to mark `archive`), and one that ends in `/` or
   `\` folders alone, so `*` is everything and `-` with `*/` then leaves the files.
   When none fits the
   status says `nothing fits <pattern>` in `Warn`. `*` on the number pad turns the
   marks around: what was marked is not, everything else is, folders too. An empty
-  pattern says `the pattern is empty`, and in the list of drives all of these and
+  pattern says `the pattern is empty` under the field, one that cannot be read says why, and
+  the window stays. When the pane shows another folder by then nothing is marked and the status says
+  so; in the list of drives all of these and
   Space say `a drive cannot be marked`.
 - **Space** marks the keyboard's row, or unmarks a marked one, without moving
   down. A folder it marks is also counted: its `size` shows what has been found so
@@ -2954,6 +2961,109 @@ menu, as it did.
   there already is never emptied: it opens as it is. Whoever has gone to another
   folder meanwhile gets the file but no editor. A copy still open in the editor from
   a file of that name that is gone stays watched, and a save of it asks first.
+
+**Filter, favourites, compare and permissions** (2026-12-23; drawn first and picked by the
+user; the keys are the Keyboard page's, 5).
+
+**The `≡` menu** (2026-12-23, drawn and picked: a key nothing on the screen shows does not exist for the
+user): at the right end of each pane's heading, `≡` opens a menu of what has a key and stands nowhere else, each
+with its key as the Keyboard page has it (the number pad's signs as `Num +`): `Filter`, `Compare With the Other Side`; `Mark by Pattern…`, `Unmark by
+Pattern…`, `Turn the Marks Around`; `Back`, `Forward`, `Same Folder on Both Sides`, `Swap the Sides`, `Read
+Again`. It acts on its own pane, which is then the one in use; what cannot be done now is grey (back and forward
+at the end, marks and compare in the list of drives). `Name to Command Line` is in the row menu, after `Copy
+Path`. A new command of the file tab gets a button or a place in one of the two menus, never only a key. While one of a pane's
+menus is open the tab's keys do nothing, so Escape closes it and stops no copy.
+
+**Filter:** Ctrl+S (Ctrl+F only means find) opens a strip at the bottom of the pane in use, `filter`, a
+field, `3 of 14` and `×`, and the list shows only what fits as it is typed. Plain
+text fits anywhere in a name; a word with `*` or `?` in it is a pattern for the whole
+name, one that ends in `/` or `\` is for folders alone, and several stand with `;`
+between, all ignoring case on both sides. Files and folders are both filtered, and `..` is not shown while anything is typed
+(Backspace still goes up). Nothing fits: the list is empty and `0 of 14` is in `Warn`.
+- Enter, Down or Tab in the field gives the list the keyboard, on the first row
+  that fits unless the keyboard's row does; the filter stays on, and Ctrl+S goes
+  back to the field with its text selected. `×`, or Escape in the field or in that
+  list, shows everything again and closes the strip, and the keyboard's row stays;
+  this comes before Escape's stopping of a copy. An empty field left by any key or
+  click closes the strip.
+- **What is not shown is never acted on.** A mark on a row the filter hides rests:
+  it is not in the selection, the status or any command, and it is back, still a
+  mark, when its row is.
+  A plain click clears the marks shown, not those at rest.
+- With no mark shown the keyboard's row, or the first that fits, is selected as an arrow does it. In the field
+  the keys for files (F2 to F8, new file, copy name and path, name to the command line, permissions)
+  do nothing: Enter first. One press does one thing: Enter or Escape held on from a field or a dialog neither
+  opens the row, closes the filter, stops a copy nor runs the command line.
+- A file made or renamed to a name that does not fit is not shown, and the status says `<name> is there ·
+  the filter hides it` in `Warn`.
+- A re-read keeps the filter and what fits it, a new file that fits appears; opening another
+  folder in any way closes it. Swapping the panes takes the strip along with its
+  rows. Marking by pattern, turning the marks around, compare's marks and copy name
+  see the shown rows only.
+
+**Favourite folders:** a star beside the pane's drop-down, `☆`, and `★` in `Warn` in
+a folder that is one. A click on it, or Ctrl+D for the pane in use, opens a menu:
+this PC's favourites under `this PC`, then those of the server connected under its
+name, in the order they were added, the first nine with the keys `1` to `9`
+through both; a line; and last `Add <folder>` (`A`), or `Remove <folder>` (`R`)
+when the pane's folder is a favourite. A long path keeps its start and its end with
+`…` between, the whole one in its tooltip. Picking one shows that side and folder
+in that pane, with the keyboard; one that does not open says why and the pane stays as it was,
+and the favourite stays too; a server's is listed without a connection as well. The list of drives cannot be one (the item is greyed: `Add this folder`).
+They are kept in `favourites.json` beside `settings.json`: this PC's, and a server's by
+`user@host:port`, so two sessions to the same place share them; paths only, never a
+secret. The file is read each time the menu opens and written at once, through `SafeFile`,
+so two windows or two builds see each other's; one that cannot be read is kept as
+`favourites.json.bad`, the menu starts empty and the status says so. It is not in an export (5).
+
+**Compare the panes:** Shift+F2 compares the two folders shown, by name, size and
+changed time, without opening the folders in them. In each list a sign stands before
+the name: `+` in `Ok`, only on this side; `›` in `Warn`, newer than the other one; `≠`
+in `Bad`, the same time and another size, on both sides. The older of two gets no sign; what is
+the same is in `Dim`. Times within 2 s are the same (as `overwrite older` has it).
+Names are matched ignoring case when one of the sides is this PC. Two links of one time are
+the same only when both targets are known; else `≠`, as nothing says they are. A folder
+on both sides is neither the same nor different and gets no sign; one on a single side gets
+`+`. What has a sign is marked in its pane, in place of the marks there were, ready for F5.
+- A row over the key row, as a copy has, says `compared`, `+ 2 on one side only`, `›
+  1 newer`, `≠ 1 differs, same time`, each left out when it is none, and `1 the
+  same`; `compared · the files are the same` when nothing differs; and `×`.
+- The signs follow: when either folder is read again (a copy has ended, a file was
+  written) they are worked out anew, but no mark is set or taken. `×`, or another
+  folder or side in either pane, takes the signs and the row away; swapping the
+  panes keeps them. Shift+F2 again compares and marks afresh.
+- Both panes in one folder say `both panes show the same folder` in `Warn`, the list
+  of drives `the drives cannot be compared`, a folder still being read `a folder is still being
+  read · nothing compared`, and without a connection `not connected to <host> · nothing compared`.
+- While the panes are compared `Dim` means the same and nothing else: a hidden name that differs is
+  not dim. What the filter hides is compared too, and is not marked.
+
+**Permissions:** Alt+Enter, or `Permissions` in the row menu, opens a dialog for the
+selected names on the server; on this PC it says `only a server's files have
+permissions to change` in `Warn`. Title `permissions of <name>`, or `permissions of 3 files
+and 2 folders`. One row each for `owner · <name>`, `group · <name>` (the names left out when the
+selected ones differ) and `everyone else`, with the boxes `read`, `write` and `run`;
+then `as a number`, a field that follows the boxes and they it, and after it
+`rwxr-xr-x · was rw-r--r--`.
+- Several names that differ in a box show it as neither on nor off, and that bit is
+  left as it is on each until the box is clicked; the number is then empty, and
+  typing one sets all nine.
+- The number is three octal digits, or four, whose first is the set-user, set-group and
+  sticky bits; these are kept as they are on each name unless four are typed. Anything else is refused under the
+  field and `Change` is off.
+- With a folder among them a row `folders` has the box `also everything inside`, off.
+  Inside, `read` and `write` go to files and folders as they are set, `run` to folders only:
+  a file keeps its own, so that no text file becomes a program; a `FieldNote` under the box says
+  so. A typed number goes inside as a whole (`600` has to mean that nobody else reads what is
+  there, whatever the folder had), also when it is the folder's own; of the boxes only those that were
+  changed: what was left alone there is left alone here. The first of four digits never goes inside. A link is never followed and never changed, at any depth; a selected one is left
+  out and the status says `<name>: a link has no permissions of its own`.
+- `Change` (Enter) closes the dialog and the work runs in the background on a channel of its own,
+  the folder before what is in it when it gains `read` or `run` for its owner, after it when it loses them.
+  The status says `changing permissions · 120 done` and at the end `permissions of
+  <name> changed` or `permissions of 340 names changed`, with ` · 2 failed: <name>:
+  <reason>` in `Bad` for the first; the pane then reads its folder again. A second Alt+Enter meanwhile
+  says `permissions are still being changed`. Closing the tab stops it. `Cancel` and Escape change nothing.
 
 A re-read of the same folder keeps the selection (by name), the keyboard row and
 the scroll; when the keyboard's row is gone (deleted, moved, or removed by another program) the next

@@ -17,7 +17,10 @@ public partial class FilePane : UserControl
 {
     // Replaced whole on every read of the folder: one reset for the list, not
     // a change notice per row (a 50,000-entry folder, PLAN.md 7.1).
-    private List<FileRow> _rows = [];
+    private FileRowList _every = new([]);
+
+    /// <summary>The rows the list shows: <see cref="_every"/> itself, or what fits the filter.</summary>
+    private FileRowList _rows;
     private FileSort _sort = FileSort.Name;
     private bool _descending;
     private FileSort _builtSort = FileSort.Name;
@@ -69,9 +72,11 @@ public partial class FilePane : UserControl
 
     public FilePane()
     {
+        _rows = _every;
         InitializeComponent();
         InitMarking();
         InitPattern();
+        InitFilter();
         _changed.Tick += async (_, _) => await OnChangedAsync().ConfigureAwait(true);
         AddHandler(GridViewColumnHeader.ClickEvent, new RoutedEventHandler(Heading_Click));
     }
@@ -111,6 +116,15 @@ public partial class FilePane : UserControl
     /// <summary>The pane moved to another folder.</summary>
     public event Action? FolderChanged;
 
+    /// <summary>The rows were made anew: another folder, or this one read again and found changed.</summary>
+    public event Action<FilePane>? RowsBuilt;
+
+    /// <summary>The star beside the drop-down was clicked (PLAN.md 7.1).</summary>
+    public event Action<FilePane>? StarClicked;
+
+    /// <summary>The folder's rows, <c>..</c> and those the filter hides among them.</summary>
+    internal IReadOnlyList<FileRow> EveryRow => _every;
+
     /// <summary>The row menu asked for a key; the tab runs it as if it were pressed.</summary>
     public event Action<KeyCommand>? KeyRequested;
 
@@ -128,6 +142,11 @@ public partial class FilePane : UserControl
         AutomationProperties.SetAutomationId(PathField, automationPrefix + "Path");
         AutomationProperties.SetAutomationId(List, automationPrefix + "Files");
         AutomationProperties.SetAutomationId(SideLabel, automationPrefix + "Side");
+        AutomationProperties.SetAutomationId(StarButton, automationPrefix + "Star");
+        AutomationProperties.SetAutomationId(MenuButton, automationPrefix + "Menu");
+        AutomationProperties.SetAutomationId(FilterField, automationPrefix + "FilterField");
+        AutomationProperties.SetAutomationId(FilterCount, automationPrefix + "FilterCount");
+        AutomationProperties.SetAutomationId(FilterClose, automationPrefix + "FilterClose");
         UpdateSideHeading();
         Folder = side.Home;
         PathField.Text = Folder;
@@ -469,7 +488,14 @@ public partial class FilePane : UserControl
     }
 
     /// <summary>Selects this name after the next reload (a rename or a new folder).</summary>
-    public void SelectAfterReload(string name) => _selectAfter = name;
+    public void SelectAfterReload(string name)
+    {
+        _selectAfter = name;
+        HiddenAfter = null;
+    }
+
+    /// <summary>The name that was to be selected after the last read, when it is there and the filter hides it.</summary>
+    internal string? HiddenAfter { get; private set; }
 
     public async Task GoUpAsync()
     {
@@ -482,11 +508,11 @@ public partial class FilePane : UserControl
         await GoAsync(parent).ConfigureAwait(true);
     }
 
-    /// <summary>True when a fresh listing of this folder holds exactly the rows shown.</summary>
+    /// <summary>True when a fresh listing of this folder holds exactly the rows there are.</summary>
     private bool SameEntries(IReadOnlyList<FileEntry> entries)
     {
-        var shown = new Dictionary<string, FileEntry>(_rows.Count, StringComparer.Ordinal);
-        foreach (FileRow row in _rows)
+        var shown = new Dictionary<string, FileEntry>(_every.Count, StringComparer.Ordinal);
+        foreach (FileRow row in _every)
         {
             if (!row.IsUp)
             {
@@ -504,12 +530,17 @@ public partial class FilePane : UserControl
         _builtSide = Side;
         _builtSort = _sort;
         _builtDescending = _descending;
-        bool hadFocus = List.IsKeyboardFocusWithin;
+
+        // The strip goes with its folder, and the keyboard from its field to the list.
+        bool hadFocus = List.IsKeyboardFocusWithin || (!sameFolder && FilterHasKeyboard);
         bool navigated = _selectAfter is not null;
-        string? cursorName = sameFolder && _cursor is not null ? _cursor.IsUp ? ".." : _cursor.Entry.Name : null;
-        List<FileRow> before = _rows;
-        int cursorIndex = cursorName is null ? -1 : IndexOfCursor();
+        FileRowList before = _every;
+        FileRow? cursorWas = sameFolder ? _cursor : null;
+        FileRow? hiddenWas = sameFolder ? _hiddenCursor : null;
         HashSet<string> selected = sameFolder ? SelectedNames() : [];
+        HashSet<string> marked = sameFolder && !_filter.IsEmpty
+            ? new(Marks().Concat(_resting).Select(row => row.Entry.Name), NameComparer)
+            : [];
         ScrollViewer? scroller = sameFolder ? FindScroller(List) : null;
         double offset = scroller?.VerticalOffset ?? 0;
 
@@ -518,6 +549,7 @@ public partial class FilePane : UserControl
             _marking = false;
             _picked = false;
             _folderSizes.Clear();
+            PutStrip(string.Empty);
         }
 
         _syncing = true;
@@ -536,10 +568,10 @@ public partial class FilePane : UserControl
             // made again (vetting G-6). Only in the same folder, so the cursor
             // never stays on a same-named row of another one (vetting R45-4), and
             // only a row made today, as its date text depends on the day (vetting R45-5).
-            var was = new Dictionary<string, FileRow>(sameFolder ? _rows.Count : 0, StringComparer.Ordinal);
+            var was = new Dictionary<string, FileRow>(sameFolder ? before.Count : 0, StringComparer.Ordinal);
             if (sameFolder)
             {
-                foreach (FileRow row in _rows)
+                foreach (FileRow row in before)
                 {
                     if (!row.IsUp && row.BuiltOn == now.Date)
                     {
@@ -556,9 +588,30 @@ public partial class FilePane : UserControl
             }
 
             KeepFolderSizes(rows);
-            _rows = new FileRowList(rows);
+            _every = new FileRowList(rows);
+            _rows = Fitting(_every);
             List.ItemsSource = _rows;
+            _resting = [];
+            bool back = false;
+            foreach (FileRow row in _every)
+            {
+                if (marked.Contains(row.Entry.Name))
+                {
+                    // A name can come back as a folder, which fits another pattern than a file.
+                    back |= Fits(row) ? selected.Add(row.Entry.Name) : !_resting.Add(row);
+                }
+            }
+
+            if (back)
+            {
+                // It is a mark again, and a row that was only reached beside it is none.
+                selected = marked;
+                _marking = true;
+            }
+
+            _hiddenCursor = SameRow(hiddenWas, before, _every);
             FileRow? after = null;
+            HiddenAfter = null;
             if (_selectAfter is { } afterName)
             {
                 _selectAfter = null;
@@ -567,23 +620,22 @@ public partial class FilePane : UserControl
                 {
                     _cursor = after;
                 }
+                else if (_every.Exists(row => !row.IsUp && string.Equals(row.Entry.Name, afterName, NameComparison)))
+                {
+                    HiddenAfter = afterName;
+                }
             }
 
             if (_cursor is null || !_rows.Contains(_cursor))
             {
-                _cursor = cursorName is null
-                    ? null
-                    : _rows.FirstOrDefault(row => row.IsUp
-                        ? cursorName == ".."
-                        : string.Equals(row.Entry.Name, cursorName, NameComparison));
-                _cursor ??= RowInPlaceOf(before, cursorIndex);
+                _cursor = SameRow(cursorWas, before, _rows);
             }
 
             if (after is not null)
             {
                 List.SelectRows([after]);
             }
-            else if (!navigated && selected.Count > 0)
+            else if ((!navigated || !_filter.IsEmpty) && selected.Count > 0)
             {
                 List.SelectRows(_rows.Where(row => !row.IsUp && selected.Contains(row.Entry.Name)));
                 if (List.SelectedItems.Count == 0)
@@ -613,29 +665,46 @@ public partial class FilePane : UserControl
             scroller.ScrollToVerticalOffset(offset);
         }
 
-        if (hadFocus && _cursor is not null)
+        if (hadFocus)
         {
-            FocusCursor();
+            if (_cursor is null)
+            {
+                List.Focus();
+            }
+            else
+            {
+                FocusCursor();
+            }
         }
 
+        ShowFilterCount();
         UpdateNameWidth();
+        RowsBuilt?.Invoke(this);
         SelectionChanged?.Invoke(this);
     }
 
+    /// <summary>The row of this name among the new ones, else the one in its place.</summary>
+    private FileRow? SameRow(FileRow? was, FileRowList before, FileRowList rows) => was is null
+        ? null
+        : rows.FirstOrDefault(row => was.IsUp
+            ? row.IsUp
+            : !row.IsUp && string.Equals(row.Entry.Name, was.Entry.Name, NameComparison))
+            ?? RowInPlaceOf(before, before.IndexOf(was), rows);
+
     /// <summary>
-    /// The row that takes the place of one that is gone: the next one of the
-    /// rows shown before that is still there, else the nearest one above it.
+    /// The row that takes the place of one that is gone: the next one of every
+    /// row there was that is among the new ones, else the nearest one above it.
     /// Null: only <c>..</c> is left, or there was no such row.
     /// </summary>
-    private FileRow? RowInPlaceOf(List<FileRow> before, int index)
+    private FileRow? RowInPlaceOf(FileRowList before, int index, FileRowList rows)
     {
         if (index < 0)
         {
             return null;
         }
 
-        var now = new Dictionary<string, FileRow>(_rows.Count, NameComparer);
-        foreach (FileRow row in _rows)
+        var now = new Dictionary<string, FileRow>(rows.Count, NameComparer);
+        foreach (FileRow row in rows)
         {
             if (!row.IsUp)
             {
@@ -776,6 +845,12 @@ public partial class FilePane : UserControl
             // Tab or a closed viewer): WPF would go on from the list's edge, up to
             // the path field. The keyboard's row takes it, and the key starts there.
             FocusCursor();
+            if (_rows.Count == 0)
+            {
+                // Nothing to go to: WPF would leave the list for the nearest field.
+                e.Handled = true;
+                return;
+            }
         }
 
         if (_marking && Keyboard.Modifiers == ModifierKeys.None &&
@@ -826,6 +901,12 @@ public partial class FilePane : UserControl
             case Key.Enter when (Keyboard.Modifiers & ModifierKeys.Control) == 0:
                 // Ctrl+Enter is another command's, or no one's when its key was changed.
                 e.Handled = true;
+                if (e.IsRepeat)
+                {
+                    // Held on from a field or a folder just opened: one press opens one thing.
+                    return;
+                }
+
                 FileRow? row = Keyboard.FocusedElement is ListViewItem { DataContext: FileRow focused } ? focused
                     : _marking || _picked ? _cursor // the list has the keyboard, not a row: the first mark is not the keyboard's row
                     : List.SelectedItem as FileRow;
@@ -849,6 +930,12 @@ public partial class FilePane : UserControl
 
     private void List_PreviewGotKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
     {
+        // From here on the row that stood in for a hidden one is the keyboard's own; none did when nothing fits.
+        if (_rows.Count > 0)
+        {
+            _hiddenCursor = null;
+        }
+
         if (_syncing || _focusing)
         {
             return;
@@ -997,6 +1084,7 @@ public partial class FilePane : UserControl
 
         _dragRow = null;
         _dragSelected = [];
+        CloseEmptyFilter();
     }
 
     /// <summary>
@@ -1134,7 +1222,8 @@ public partial class FilePane : UserControl
 
                 item.IsEnabled = item.Header switch
                 {
-                    "Copy" or "Move" or "Delete" or "Copy Name" => selected,
+                    "Copy" or "Move" or "Delete" or "Copy Name" or "Name to Command Line" => selected,
+                    "Permissions" => selected && Side is RemoteFiles,
                     "Rename" => one,
                     "Edit" => one && Selected[0].Kind is (FileKind.File or FileKind.Link),
                     "New Folder" or "New File" => !drives,
@@ -1194,6 +1283,13 @@ public partial class FilePane : UserControl
         SideMenu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
         SideMenu.IsOpen = true;
         e.Handled = true;
+    }
+
+    private void StarButton_Click(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        Activated?.Invoke(this);
+        StarClicked?.Invoke(this);
     }
 
     private void SideMenu_Opened(object sender, RoutedEventArgs e)
@@ -1439,6 +1535,7 @@ public partial class FilePane : UserControl
     public sealed class FileRow : INotifyPropertyChanged
     {
         private long? _counted;
+        private PaneSign? _sign;
 
         public FileRow(FileEntry entry, bool up, bool local, DateTime now)
         {
@@ -1477,7 +1574,7 @@ public partial class FilePane : UserControl
 
         public string SizeText { get; private set; }
 
-        /// <summary>What was counted in this folder, null when nothing was: the one thing of a row that changes.</summary>
+        /// <summary>What was counted in this folder, null when nothing was. Only this and <see cref="Sign"/> change in a row.</summary>
         public long? Counted
         {
             get => _counted;
@@ -1491,6 +1588,42 @@ public partial class FilePane : UserControl
                 }
             }
         }
+
+        /// <summary>What comparing the panes said of this row; null when nothing is compared (PLAN.md 7.1).</summary>
+        public PaneSign? Sign
+        {
+            get => _sign;
+            set
+            {
+                if (_sign != value)
+                {
+                    _sign = value;
+                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(string.Empty));
+                }
+            }
+        }
+
+        public string SignText => _sign switch
+        {
+            PaneSign.OnlyHere => "+",
+            PaneSign.Newer => "›",
+            PaneSign.Differs => "≠",
+            _ => string.Empty,
+        };
+
+        /// <summary>The sign, or the colour that stands for one, in a screen reader's words.</summary>
+        public string SignWords => _sign switch
+        {
+            PaneSign.OnlyHere => "only on this side",
+            PaneSign.Newer => "newer than the other one",
+            PaneSign.Older => "older than the other one",
+            PaneSign.Differs => "differs, same time",
+            PaneSign.Same => "the same on both sides",
+            _ => string.Empty,
+        };
+
+        /// <summary>The name is in <c>Dim</c>: a hidden one, or while the panes are compared only what is the same.</summary>
+        public bool Faint => _sign is { } sign ? sign == PaneSign.Same : Hidden;
 
         public event PropertyChangedEventHandler? PropertyChanged;
 

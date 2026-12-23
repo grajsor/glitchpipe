@@ -86,6 +86,7 @@ public partial class FilePane
 
         _cursor = row;
         _cursorIndex = _rows.IndexOf(row);
+        _hiddenCursor = null;
     }
 
     private bool StartMark(FileRow row, Point at)
@@ -287,6 +288,7 @@ public partial class FilePane
         e.Handled = true;
         if (_markRow is not { } row)
         {
+            CloseEmptyFilter();
             return;
         }
 
@@ -300,6 +302,8 @@ public partial class FilePane
         {
             FocusMark(_markLast);
         }
+
+        CloseEmptyFilter();
     }
 
     private void List_LostMouseCapture(object sender, MouseEventArgs e)
@@ -322,6 +326,7 @@ public partial class FilePane
         }
 
         EndMark();
+        CloseEmptyFilter();
         SelectForMenu(row);
         RowMenu.PlacementTarget = List;
         RowMenu.PlacementRectangle = new Rect(_markAt, default(Size));

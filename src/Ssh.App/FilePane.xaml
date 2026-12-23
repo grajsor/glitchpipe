@@ -10,6 +10,7 @@
             <Grid.RowDefinitions>
                 <RowDefinition Height="31" />
                 <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
             <Border Grid.Row="0" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1">
@@ -30,6 +31,32 @@
                                        VerticalAlignment="Center" />
                             <TextBlock Text=" ▾" VerticalAlignment="Center" />
                         </StackPanel>
+                    </Button>
+                    <Button x:Name="StarButton" DockPanel.Dock="Left" Margin="0,0,4,0" Content="☆"
+                            VerticalAlignment="Center" Style="{StaticResource Button.Bar}" FontSize="12"
+                            Focusable="False" IsTabStop="False" Click="StarButton_Click"
+                            ToolTip="favourite folders" ToolTipOpening="StarButton_ToolTipOpening" />
+                    <Button x:Name="MenuButton" DockPanel.Dock="Right" Margin="4,0,0,0" Content="≡"
+                            VerticalAlignment="Center" Style="{StaticResource Button.Bar}" FontSize="12"
+                            Focusable="False" IsTabStop="False" Click="MenuButton_Click"
+                            ToolTip="filter, compare, marks and more"
+                            automation:AutomationProperties.Name="filter, compare, marks and more">
+                        <Button.ContextMenu>
+                            <ContextMenu x:Name="PaneMenu" Opened="PaneMenu_Opened" Closed="PaneMenu_Closed">
+                                <MenuItem Header="Filter" Tag="FileFilter" Click="PaneMenu_Click" />
+                                <MenuItem Header="Compare With the Other Side" Tag="FileCompare" Click="PaneMenu_Click" />
+                                <Separator />
+                                <MenuItem Header="Mark by Pattern…" Tag="FileMarkPattern" Click="PaneMenu_Click" />
+                                <MenuItem Header="Unmark by Pattern…" Tag="FileUnmarkPattern" Click="PaneMenu_Click" />
+                                <MenuItem Header="Turn the Marks Around" Tag="FileInvertMarks" Click="PaneMenu_Click" />
+                                <Separator />
+                                <MenuItem Header="Back" Tag="FileBack" Click="PaneMenu_Click" />
+                                <MenuItem Header="Forward" Tag="FileForward" Click="PaneMenu_Click" />
+                                <MenuItem Header="Same Folder on Both Sides" Tag="FileSameFolder" Click="PaneMenu_Click" />
+                                <MenuItem Header="Swap the Sides" Tag="FileSwapSides" Click="PaneMenu_Click" />
+                                <MenuItem Header="Read Again" Tag="FileReload" Click="PaneMenu_Click" />
+                            </ContextMenu>
+                        </Button.ContextMenu>
                     </Button>
                     <TextBox x:Name="PathField" VerticalAlignment="Center" Style="{StaticResource FilePath}"
                              KeyDown="PathField_KeyDown" PreviewMouseDown="PathField_PreviewMouseDown" />
@@ -76,6 +103,8 @@
                         <Separator />
                         <MenuItem x:Name="RowMenuCopyName" Header="Copy Name" Tag="FileCopyName" Click="RowMenu_Click" />
                         <MenuItem x:Name="RowMenuCopyPath" Header="Copy Path" Tag="FileCopyPath" Click="RowMenu_Click" />
+                        <MenuItem x:Name="RowMenuNameToLine" Header="Name to Command Line" Tag="FileNameToLine" Click="RowMenu_Click" />
+                        <MenuItem x:Name="RowMenuPermissions" Header="Permissions" Tag="FilePermissions" Click="RowMenu_Click" />
                         <Separator />
                         <MenuItem x:Name="RowMenuNewFolder" Header="New Folder" Tag="FileNewFolder" Click="RowMenu_Click" />
                         <MenuItem x:Name="RowMenuNewFile" Header="New File" Tag="FileNewFile" Click="RowMenu_Click" />
@@ -84,6 +113,7 @@
                 <ListView.ItemContainerStyle>
                     <Style TargetType="ListViewItem" BasedOn="{StaticResource FileRow}">
                         <Setter Property="automation:AutomationProperties.Name" Value="{Binding Display}" />
+                        <Setter Property="automation:AutomationProperties.HelpText" Value="{Binding SignWords}" />
                     </Style>
                 </ListView.ItemContainerStyle>
                 <ListView.View>
@@ -91,7 +121,10 @@
                         <GridViewColumn x:Name="NameColumn" Header="name" Width="200">
                             <GridViewColumn.CellTemplate>
                                 <DataTemplate>
-                                    <TextBlock Text="{Binding Display}" TextTrimming="CharacterEllipsis" />
+                                    <DockPanel>
+                                        <local:SignText Text="{Binding SignText}" Style="{StaticResource RowSign}" />
+                                        <TextBlock Text="{Binding Display}" TextTrimming="CharacterEllipsis" />
+                                    </DockPanel>
                                 </DataTemplate>
                             </GridViewColumn.CellTemplate>
                         </GridViewColumn>
@@ -133,6 +166,22 @@
                     </GridView>
                 </ListView.View>
             </local:FileList>
+
+            <!-- The filter (PLAN.md 7.1), there while it is open. -->
+            <Border x:Name="FilterStrip" Grid.Row="2" Height="31" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0"
+                    Visibility="Collapsed">
+                <DockPanel Margin="8,0,4,0">
+                    <TextBlock DockPanel.Dock="Left" Text="filter" VerticalAlignment="Center" Style="{StaticResource Status}" />
+                    <Button x:Name="FilterClose" DockPanel.Dock="Right" Margin="8,0,0,0" Content="×"
+                            VerticalAlignment="Center" Style="{StaticResource Button.Bar}"
+                            Focusable="False" IsTabStop="False"
+                            automation:AutomationProperties.Name="Close filter" />
+                    <TextBlock x:Name="FilterCount" DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Center"
+                               Style="{StaticResource Status}" />
+                    <TextBox x:Name="FilterField" Margin="8,0,0,0" VerticalAlignment="Center" Style="{StaticResource BarField}"
+                             automation:AutomationProperties.Name="Filter" />
+                </DockPanel>
+            </Border>
         </Grid>
     </Border>
 </UserControl>

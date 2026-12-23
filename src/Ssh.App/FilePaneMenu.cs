@@ -1,0 +1,61 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+
+namespace Ssh.App;
+
+/// <summary>The pane's ≡ menu: what has a key and stands nowhere else on the screen, with the key beside it (PLAN.md 7.1).</summary>
+public partial class FilePane
+{
+    /// <summary>The ≡ menu closed, maybe by a key that is still held.</summary>
+    public event Action? MenuClosed;
+
+    /// <summary>One of the pane's menus is open: the keys are the menu's.</summary>
+    internal bool MenuIsOpen => PaneMenu.IsOpen || SideMenu.IsOpen || RowMenu.IsOpen;
+
+    private void MenuButton_Click(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        PaneMenu.PlacementTarget = MenuButton;
+        PaneMenu.Placement = PlacementMode.Custom;
+        PaneMenu.CustomPopupPlacementCallback = PlacePaneMenu;
+        PaneMenu.IsOpen = true;
+    }
+
+    /// <summary>Under the button, or over it where there is no room, and in line with its right edge.</summary>
+    private static CustomPopupPlacement[] PlacePaneMenu(Size menu, Size button, Point offset) =>
+    [
+        new(new Point(button.Width - menu.Width, button.Height), PopupPrimaryAxis.Horizontal),
+        new(new Point(button.Width - menu.Width, -menu.Height), PopupPrimaryAxis.Horizontal),
+    ];
+
+    private void PaneMenu_Opened(object sender, RoutedEventArgs e)
+    {
+        bool drives = ShowsDrives;
+        KeyMap keys = AppSettings.Current.KeyMap;
+        foreach (MenuItem item in PaneMenu.Items.OfType<MenuItem>())
+        {
+            KeyCommand command = Enum.Parse<KeyCommand>((string)item.Tag);
+            item.InputGestureText = keys.Text(command);
+            item.IsEnabled = command switch
+            {
+                KeyCommand.FileCompare or KeyCommand.FileMarkPattern or KeyCommand.FileUnmarkPattern or KeyCommand.FileInvertMarks => !drives,
+                KeyCommand.FileBack => History.Beside(History.Current, back: true) is not null,
+                KeyCommand.FileForward => History.Beside(History.Current, back: false) is not null,
+                _ => true,
+            };
+        }
+    }
+
+    private void PaneMenu_Closed(object sender, RoutedEventArgs e) => MenuClosed?.Invoke();
+
+    private void PaneMenu_Click(object sender, RoutedEventArgs e)
+    {
+        PaneMenu.IsOpen = false;
+
+        // On this pane, and the keyboard on its row: the command may take it further, to the filter's field.
+        FocusRow();
+        Activated?.Invoke(this);
+        KeyRequested?.Invoke(Enum.Parse<KeyCommand>((string)((MenuItem)sender).Tag));
+    }
+}

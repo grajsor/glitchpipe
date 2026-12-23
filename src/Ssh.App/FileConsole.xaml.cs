@@ -328,13 +328,19 @@ public partial class FileConsole : UserControl
         }
 
         handled = true;
+        bool repeated = ((long)msg.lParam & (1L << 30)) != 0;
         switch (action)
         {
             case ConsoleAction.Complete:
                 _ = CompleteAsync();
                 return;
             case ConsoleAction.Enter:
-                _editor.Feed("\r");
+                // Once per press: an Enter that closed a dialog, still held, must not run the line.
+                if (!repeated)
+                {
+                    _editor.Feed("\r");
+                }
+
                 return;
             case ConsoleAction.Panes:
                 PaneRequested?.Invoke();
@@ -343,7 +349,6 @@ public partial class FileConsole : UserControl
                 FocusConsole();
                 return;
             case ConsoleAction.PaneKey:
-                bool repeated = ((long)msg.lParam & (1L << 30)) != 0;
                 if (!(repeated && FileView.OncePerPress(command!.Value)))
                 {
                     PaneKey?.Invoke(command!.Value);

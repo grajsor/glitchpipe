@@ -116,8 +116,8 @@ table header and the version; a tab title is 12 px in the tab font, `Dim` /
   `scrollback`, `bell`, `highlight`, `logs`, `defaults`, `reconnect`, `wake`,
   `agent forwarding`, `agent keys`, `connect at startup`, `everywhere`, `sessions drawer`,
   `file tab`, `find bar`, `paste box`, `commands`.
-- **Glyphs that are controls:** `×` close, `≡` the tab menu, `▾` a drop-down, `+` new tab, `⚡` connect
-  at startup, `★` a favorite mark (not a control), `⤒` no folder, `↑`/`↓` find, `·` separators, `…` for something
+- **Glyphs that are controls:** `×` close, `≡` the tab menu (and in the file tab a pane's menu), `▾` a drop-down, `+` new tab, `⚡` connect
+  at startup, `★` a favorite mark (not a control; in the file tab, with `☆`, the button of the favourite folders), `⤒` no folder, `↑`/`↓` find, `·` separators, `…` for something
   that opens or truncates.
 - **Status parts joined by `·`:** `pi · closed`, `connected · 192.0.2.12`.
 - **Items that open something:** `Find…`, `Forwards…`, `Import…`, `Export…`,
@@ -1039,7 +1039,17 @@ or the host) ellipsized, then ` ▾` never clipped — opening a `ContextMenu` u
 it, at least 340 wide: a row per drive (its letter `C:` in 32 px, its name in
 `MenuNote` — `Dim`, `SelFg` while highlighted — at most 220 with an ellipsis, its
 free space where a menu's shortcut stands), a separator and the host, the current
-one ticked; Escape closes it and the list keeps the keyboard. Beside it a `FilePath` path fills the rest — text on
+one ticked; Escape closes it and the list keeps the keyboard. 4 px on, a star `Button.Bar`
+at 12 px, not a tab stop: `☆`, or `★` in `Warn` in a folder that is a favourite, tooltip `favourite
+folders · Ctrl+D`. It opens a `ContextMenu` under it, at least 340 wide: `this PC` and the
+host as headings in `MenuNote` (not selectable, not faded), each over its folders, 16 px
+in, with `1` to `9` where a shortcut stands; a separator between the two and before the last
+item, `Add <folder>` (`A`) or `Remove <folder>` (`R`). A path over 48 characters is cut in its
+middle with `…`, the whole one in its tooltip. At the heading's right end a `≡` `Button.Bar` at 12 px, not a
+tab stop, tooltip `filter, compare, marks and more` (`LocalMenu`, `RemoteMenu`), opens a `ContextMenu` under it, their
+right edges in line: `Filter`, `Compare With the Other Side`, a separator, `Mark by Pattern…`, `Unmark by
+Pattern…`, `Turn the Marks Around`, a separator, `Back`, `Forward`, `Same Folder on Both Sides`, `Swap the Sides`,
+`Read Again`, each with its key. Between the star and it a `FilePath` path fills the rest — text on
 the card's top
 line, a `Line` border on hover, `Input` behind it while it has the keyboard —
 above a 1 px `Line`; then a `ListView` on the `FileRow` style (24 high, no
@@ -1052,28 +1062,40 @@ the scroll bar, `size` 68 right-aligned in `Dim`, `permissions` 92, `owner` 76,
 180 px: as the window narrows, `owner` and `group` go first, then
 `permissions`), `changed` 68 right-aligned in `Dim` (its tooltip is the whole
 time); nothing scrolls
-sideways. A folder ends with `\` here and `/` on the server, a link with ` →`;
+sideways. The filter (Ctrl+S) is a 31 px strip at the card's bottom under a 1 px `Line`, collapsed until
+opened, inset as the heading (`8,0,4,0`): `filter` in `Status`, a `BarField` filling the rest
+(`LocalFilterField`, `RemoteFilterField`), the count `3 of 14` in `Status` (`…FilterCount`; `Warn` when
+nothing fits) and `×` (`Button.Bar`, `…FilterClose`, not a tab stop), 8 px apart; it takes its height from
+the list. A folder ends with `\` here and `/` on the server, a link with ` →`;
 the first row is `..` except at the top. The pane in use has its card's border
-in `Acc`. The key row holds `Button.FileKey`s (`F2 Rename`, `F3 View`, `F4 Edit`, `F5 Copy`, `F6 Move`, `F7 New Folder`, `F8 Delete`) in a `FileKeyRow`: 8 px apart, together as wide as the two cards, equally wide while every text fits, else each its own width and an equal share of the rest; where that does not fit, on two rows 4 px apart, spread evenly; F2/F7, a new file and marking by pattern replace it with the
+in `Acc`. The key row holds `Button.FileKey`s (`F2 Rename`, `F3 View`, `F4 Edit`, `F5 Copy`, `F6 Move`, `F7 New Folder`, `F8 Delete`) in a `FileKeyRow`: 8 px apart, together as wide as the two cards, equally wide while every text fits, else each its own width and an equal share of the rest; where that does not fit, on two rows 4 px apart, spread evenly; F2/F7 and a new file replace it with the
 24 px name row: a `Status` label (`rename <name> to`, at most 300 with an
 ellipsis, `new folder in
-<folder>`, `new file in <folder>`, `mark` or `unmark`) and a `BarField` at most 400 (`FilesName`). The right button held for
+<folder>`, `new file in <folder>`) and a `BarField` at most 400 (`FilesName`). The right button held for
 half a second (or the menu key) opens `View`, `Edit`, `Copy`, `Move`, `Rename`, `Delete`, a separator,
-`Copy Name`, `Copy Path`, a separator, `New Folder` and `New File`. Two rows can stand between
+`Copy Name`, `Copy Path`, `Name to Command Line`, `Permissions`, a separator, `New Folder` and `New File`. Three rows can stand between
 the cards and the key row, inside the cards' `3*` so the command line never
-moves: `NotSavedNotice` over `ProgressNotice`, each a `Card` (`Margin="6,6,6,0"`,
+moves: `NotSavedNotice` over `ProgressNotice` over `ComparedNotice`, each a `Card` (`Margin="6,6,6,0"`,
 at least 32 high, 10 px before the text and 6 after the last button, buttons
 `Button.Bar` 8 apart), collapsed until needed. The progress row: the name in `Bright`, ` → <folder>`
 and the right part (11 px) in `Dim` with the percentage in `Fg`, a 3 px `Acc` line on the
 card's bottom edge as long as the share done; done, a `✓` in `Ok` or, when a file
 failed, `!`, the words and the card's border in `Bad`, then `Show`/`Hide` when there are names. The not-saved row: the border
 in `Bad`, a bold `!`, the file name in `Bright`, the reason in `Bad`, wrapping to a second
-line when the tab is narrow (under 560 px without `Open Folder`). A row's list
+line when the tab is narrow (under 560 px without `Open Folder`). The compared row: `compared` in
+`Bright`, then three spaces apart `+ 2 on one side only`, `› 1 newer` and `≠ 1 differs, same time`, each
+sign in its colour and the words in `Fg`, and `1 the same` in `Dim`; or `compared · the files are the
+same`; on one line with an ellipsis, all of it in the tooltip. With all three rows the cards' part is
+at least 188 high. A row's list
 opens under its text, 11 px, scrolling, at most a third of the cards' height.
 `FilesProgress` carries the name part while a copy runs and the summary after it (`FilesProgressDetail` the right
 part), `FilesNotSaved` the not-saved line. The tab's pill is
 `files · <title>`; its badge says `copying` (`copying 61 %` once the share is known), `moving` or `deleting`,
 and its mark is the `Warn` `!` while a question waits, else the same in `Bad` while a save is not done.
+While the panes are compared every name starts 14 px further in, behind a bold sign: `+` in
+`Ok`, `›` in `Warn`, `≠` in `Bad` (`SelFg` on a selected row in high contrast); a name that is
+the same is in `Dim` (`SelFg` when selected), and a hidden name only then. The row's HelpText says
+it in words.
 
 **The copy dialog.** F5, F6, their buttons and the row menu's `Copy`/`Move` (and F5/F6 on the
 command line) open the modal `CopyDialog` with page `CopyDialogPage`, on the
@@ -1088,6 +1110,26 @@ combo (`ask`, `overwrite`, `skip`, `overwrite older`); an information
 (`CopyDialogStart`, default) and `Cancel` (`CopyDialogCancel`). Enter starts
 with the path as shown; Escape, Cancel and the dialog's × leave every file
 alone.
+
+**The permissions dialog.** Alt+Enter or the row menu's `Permissions` opens the modal
+`PermissionsDialog` with page `PermissionsPage` on the same `144 + 500` form grid: title `permissions
+of <name>` or `permissions of 3 files and 2 folders`; the rows `owner · <name>`, `group · <name>`
+(ellipsized, the whole in a tooltip) and `everyone else`, each with the check boxes `read`, `write` and
+`run` 112 px apart (`PermissionsOwnerRead` … `PermissionsElseRun`, named `owner read` and so on), a line
+in the box where the selected names differ; `as a number` with a 72 px field (`PermissionsNumber`),
+which has the keyboard first, and `rwxr-xr-x · was rw-r--r--` beside it (`PermissionsLetters`, `?` where
+they differ), under it `PermissionsProblem` in `FieldWarning`, its line always kept free; with a folder
+selected the row `folders` with `also everything inside` (`PermissionsInside`) and a `FieldNote`;
+right-aligned `Change` (`PermissionsChange`, default, off while the number is wrong or nothing would
+change) and `Cancel` (`PermissionsCancel`).
+
+**The pattern's window.** `+` and `-` on the number pad open the modal `PatternDialog` with page
+`PatternPage`, 320 wide and centred over the pane in use, kept inside the main window: the title `mark by
+pattern` or `unmark by pattern`, a field (`PatternDialogField`), a `FieldWarning` 2 px under it
+when there is a problem, a `FieldNote` 6 px under that, the last patterns (at most five, `PatternDialogLast`)
+8 px lower in a 1 px `Line` frame, radius 5, rows 24 high (`RowHover`, the one stepped to in `RowSel`), no
+tab stop, left out while there are none; `Mark` or `Unmark` (at least 96 wide) and `Cancel` 12 px
+below, right-aligned.
 
 ### 7.14 The viewer
 
