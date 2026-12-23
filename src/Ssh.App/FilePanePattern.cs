@@ -181,6 +181,20 @@ public partial class FilePane
         SetMarks(marks, row => !marks.Contains(row));
     }
 
+    /// <summary>The names marked, those the filter hides too.</summary>
+    internal HashSet<string> MarkedNames => [.. Marks().Concat(_resting).Select(row => row.Entry.Name)];
+
+    /// <summary>Marks these names and nothing else, as after they were renamed; the keyboard stays where it is.</summary>
+    internal void MarkNames(HashSet<string> names)
+    {
+        bool Named(FileRow row) => !row.IsUp && names.Contains(row.Entry.Name);
+        List<FileRow> now = [.. _rows.Where(Named)];
+        _marking = now.Count > 0;
+        _picked = false;
+        _resting = _filter.IsEmpty ? [] : [.. _every.Where(row => Named(row) && !Fits(row))];
+        ReplaceMarks(now);
+    }
+
     private HashSet<FileRow> Marks() =>
         OnlyReached ? [] : [.. List.SelectedItems.OfType<FileRow>().Where(row => !row.IsUp)];
 

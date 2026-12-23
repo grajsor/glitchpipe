@@ -121,7 +121,7 @@ public partial class ModalDialog : Window
     /// <summary>What of the main window the dialog is centred over, kept inside the window; null is all of it.</summary>
     internal FrameworkElement? Over { get; init; }
 
-    /// <summary>The key that opened the dialog may still be held, an Escape say: until another press its repeats do nothing.</summary>
+    /// <summary>A key that has done its work, such as opening the dialog, may still be held: until another press its repeats do nothing.</summary>
     internal bool SkipsHeldKey { get; set; }
 
     /// <summary>The form's title changed while the dialog is open.</summary>
@@ -346,6 +346,8 @@ public partial class ModalDialog : Window
             // dialog and its unsaved edits stay (vetting J-1).
             if (CloseOpenDropDown(this))
             {
+                // Held on, the same Escape would close the dialog as well.
+                SkipsHeldKey = true;
                 e.Handled = true;
                 return;
             }
