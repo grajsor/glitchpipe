@@ -205,12 +205,17 @@ public static class AgentKeyring
         }
     }
 
-    /// <summary>One request on a fresh connection; no pipe is <see cref="NoAgentText"/>.</summary>
+    /// <summary>One request on a fresh connection; no pipe is <see cref="NoAgentText"/>, somebody else's says whose.</summary>
     private static byte[] Exchange(byte[] message)
     {
         try
         {
             return SshAgent.ExchangeAsync(message, Timeout).GetAwaiter().GetResult();
+        }
+        catch (SshAgent.UntrustedPipeException ex)
+        {
+            // Not "no agent": the message says whose pipe it is.
+            throw new SshConnectException(ex.Message, ex);
         }
         catch (Exception ex) when (ex is TimeoutException or FileNotFoundException or UnauthorizedAccessException ||
                                    (ex is IOException && ex is not EndOfStreamException))

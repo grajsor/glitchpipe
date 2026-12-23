@@ -31,7 +31,7 @@ that never starts (a locked desktop does not pass posted mouse input) is
 Inconclusive, with the reason; once it starts, it is checked in full. The drags
 are on the "By hand" list either way.
 
-The whole suite is 1,188 tests (977 unit and live, 194 acceptance, 17 Windows
+The whole suite is 1,189 tests (978 unit and live, 194 acceptance, 17 Windows
 RDP); `-Full` runs the 194 acceptance ones.
 
 Without `SSH_ACCEPTANCE=1` they are skipped, so a plain `dotnet test` never
@@ -96,6 +96,7 @@ WSL or write `%TEMP%` (a Low integrity label): [TOOLING.md](TOOLING.md#tests).
 | A network key path asks `the key is on a network share (…) · open it?`, Cancel the default, before anything opens it; a device key path is refused; any mix of `\` and `/` in the leading separators counts | `A_network_key_path_asks_before_opening`, `PathKindTests` |
 | A font must be a family name: a path or URI is refused in settings and saved sessions; an imported network key path is noted, never probed: `~/.ssh/config` (keys and `Include`), PuTTY and SecureCRT | `AppSettingsTests`, `SessionValidationTests`, `SessionImportTests.A_network_key_path_is_not_probed`, `A_securecrt_network_key_path_is_planned_once`, `SecureCrtImportTests.A_network_key_path_is_never_probed`, `A_device_key_path_is_never_probed`, `SshConfigTests.A_network_or_device_include_is_not_followed` |
 | An agent is held to what was asked: a SHA-1 signature for a SHA-2 request is refused, a malformed answer is a message (never a crash), and `SSH_AUTH_SOCK` must be a plain pipe name | `LiveTests.An_agent_is_held_to_what_was_asked` |
+| The agent's pipe is used only when it belongs to this user, SYSTEM or the administrators; Everyone, NETWORK SERVICE, another user and an owner that cannot be read are refused | `AgentPipeTests.Only_our_own_or_windows_pipes_are_trusted`, with `TestAgent` |
 | A forwarded agent signs for the server: `ssh-add -l` there lists the agent's key, and an `ssh` there logs in with it (`rsa-sha2-512`) | `LiveTests.A_forwarded_agent_signs_for_the_server` |
 | Without forwarding the server has no agent; a server that refuses it is reported; nothing reaches the agent; a forwarding gate starts closed and opens only on acceptance | `LiveTests.Without_forwarding_the_server_has_no_agent_and_a_refusal_is_reported`, `ForwardingGateTests.A_forwarding_gate_starts_closed_and_opens` |
 | `agent` in the form needs neither key nor password, connects with the agent's key and is saved; `forward agent` shows `agent forwarded` and the server sees the key | `The_agent_logs_in_without_a_key_file_or_password` |
@@ -572,7 +573,7 @@ under `tests\sshd\out\` (not in the `~/.ssh/id_*` list). To keep your own
 - [ ] **The Settings → Connections `reconnect` section** (SCREENS.md 7.5): `reconnect automatically` ticked by default; `retry after` reads `5, 15, 30, 60` then `seconds; the last repeats`; `give up after` reads `10` then `minutes, 0 for never`; both greyed while the switch is off; the page is no taller than the dialog.
 - [ ] **Settings in section cards** (SCREENS.md 7.5): the category list is one card with a line down its right; every section is a card with its name in a bar; no field runs into a card's padding; Tab from the list goes to the page's first field; the three window themes repaint the cards on Apply.
 - [ ] **The connection form in section cards** (SCREENS.md 7.3, 7.4): ssh and rdp sections are cards with their name in a bar (rdp shows `rdp` for `terminal`, and `network` only with the jump host and wake rows); Show Advanced sits between cards; the user row's `if empty` choice ends inside its card; `save password` is not cut; the Forwards editor's `add` card, in the dialog and on a live tab.
-- [ ] **A reopened typed tab** (reopen on, a typed user@host tab open at close): it comes back as its filled-in form, and Connect asks for what it needs. The fixture has no key for a typed target.
+- [ ] **A reopened typed tab** (reopen on, a typed user@host tab open at close): it connects again the way it was connected (login method, key file, jump host, proxy) and asks in its tab for what it needs, a password for one; the other tabs keep the keyboard.
 - [ ] **The viewer and Alt+Tab:** with a file viewed, Alt+Tab to another app: the viewer is not above it, it still covers the panes where the window shows, and is in front again with the window.
 - [ ] **The full-screen strip:** the only bar (the control's own blue bar never shows); appears from the top edge's middle on entering, then hides; full screen covers the taskbar; on a second monitor with another scale it is centred there.
 - [ ] **An RDP session with keys full screen only:** in full screen, Alt+Tab and the Windows key act on the remote; out of it, on this PC; the full-screen key still leaves full screen; Win+L locks this PC once, the remote shows no Start menu and no typed `l` after unlocking, and the first Windows key and first `l` after unlocking reach the remote (a lock that did not deactivate the window would leave the hook swallowing both).

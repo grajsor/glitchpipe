@@ -273,7 +273,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private HoveredLink _hoverLink;
     private bool _hoverOpenable;
     private IntPtr _hoverPoint;
-    private DateTime _lostAt;
+
+    /// <summary>The waits and attempts since the loss, added up (PLAN.md 3.7): not the clock's time, which runs on while the PC sleeps.</summary>
+    private TimeSpan _retrySpent;
     private int _retryAttempt;
     private bool _awaitingReconnect;
     private TypedSecretKind _typedSecret;
@@ -282,8 +284,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     internal TypedSecretKind TypedSecret => _typedSecret;
     private SshConnectException? _retryFailure;
 
-    /// <summary>The form and its linked session as Edit Session… opened them; Cancel puts them back (review F007).</summary>
-    private (SavedSession Form, SavedSession? Linked)? _formSnapshot;
+    /// <summary>
+    /// The form, its linked session and what an RDP tab connected with last, as
+    /// Edit Session… opened them; Cancel puts them back (review F007).
+    /// </summary>
+    private (SavedSession Form, SavedSession? Linked, SavedSession? Rdp)? _formSnapshot;
     private string? _saveOfferTarget;
     private ProtectedSecret? _saveOfferPassword;
     private string _passwordStateTarget = string.Empty;
@@ -381,6 +386,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private bool _rdpCertificatePinned;
     private bool _rdpClipboard;
     private SavedSession? _rdpSession;
+
+    /// <summary>This view's connection is in the taskbar's Recent list: one connection counts once.</summary>
+    private bool _rdpRecorded;
 
     /// <summary>The ended RDP attempt's own message, for the card's text (not the status line's).</summary>
     private string _rdpEndReason = string.Empty;
@@ -1746,7 +1754,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _bridge.Show("[reconnecting]\r\n");
         ShowStatusLinks(false);
         _awaitingReconnect = true;
-        _lostAt = DateTime.UtcNow;
+        _retrySpent = TimeSpan.Zero;
         ReadRetrySettings();
         _retryAttempt = 0;
         await RetryAsync();
@@ -2100,11 +2108,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             parent.Children.Remove(ConnectScreen);
         }
 
-        // A tab that has connected reconnects from the form's fields: Cancel must
-        // leave them as they were, not as half typed.
-        _formSnapshot = HasConnected && TryReadForm(FormName.Text.Trim(), out SavedSession before, out _)
-            ? (before, _linkedSession)
-            : null;
+        // A tab reconnects from the form's fields: Cancel must leave them as they
+        // were, not as half typed. A typed tab has no name, and the check wants
+        // one; what the check refuses (a user with an @ connects too) is kept as is.
+        _connectFromForm = false; // nothing has been connected from this form yet
+        string name = FormName.Text.Trim();
+        _formSnapshot = IsPending ? null
+            : TryReadForm(name.Length > 0 ? name : "tab", out SavedSession before, out _)
+                ? (before with { Name = name }, _linkedSession, _rdpSession)
+                : (FormAsItStands(name), _linkedSession, _rdpSession);
         ConnectScreen.Visibility = Visibility.Visible;
         FormTitle.Visibility = Visibility.Collapsed;
         var dialog = new ModalDialog(owner, ConnectScreen, FormTitle.Text, "ConnectDialog");
@@ -2153,21 +2165,23 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             CancelConnect();
         }
 
-        (SavedSession Form, SavedSession? Linked)? snapshot = _formSnapshot;
+        (SavedSession Form, SavedSession? Linked, SavedSession? Rdp)? snapshot = _formSnapshot;
         HideForm();
         if (snapshot is { } before)
         {
-            ApplySavedSession(before.Form);
-            SetLinkedSession(before.Linked);
+            PutFormBack(before.Form, before.Linked);
+            _rdpSession = before.Rdp; // a Connect that failed in the form had put its own there
+            RecordChanged?.Invoke(); // the one it raised came before the fields were back
         }
 
         // Nothing typed before Cancel is sent later, and no passphrase question stays open.
         _passphraseMode = false;
         PasswordField.Clear();
         ProxyPasswordField.Clear();
-        if (!IsConnected && HasConnected && (_terminal is not null || IsRdp))
+        if (!IsConnected && !IsPending)
         {
-            ShowStatusLinks(true);
+            ShowStatusLinks(true); // a tab that never connected has the two ways on as well
+            _awaitingReconnect = true; // a Connect that failed in the form had ended it
             if (!IsRdp)
             {
                 RefreshFocus(); // the terminal says press r: r works after Cancel too (PLAN.md 3.7)
@@ -2175,6 +2189,27 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         FormCancelled?.Invoke();
+    }
+
+    /// <summary>The form as Edit Session… opened it: what the tab connects with.</summary>
+    private void PutFormBack(SavedSession form, SavedSession? linked)
+    {
+        ApplySavedSession(form);
+        SetLinkedSession(linked);
+    }
+
+    /// <summary>
+    /// The tab is connected: the form is what it is connected with. One opened
+    /// while a reconnect ran goes back first, as what was typed in it was not used.
+    /// </summary>
+    private void SettleForm()
+    {
+        if (!_connectFromForm && _formSnapshot is { } opened)
+        {
+            PutFormBack(opened.Form, opened.Linked);
+        }
+
+        _formSnapshot = null;
     }
 
     private void CancelDialog_Click(object sender, RoutedEventArgs e) => _dialog?.RequestCancel();
@@ -2308,6 +2343,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return;
         }
 
+        _retryTimer?.Stop(); // its wait is not the new count's
+        _connectFromForm = false; // what is missing is asked for in the tab, not in a form
         ShowStatusLinks(false);
 
         // Before the typed-secret path, which hands it to `r`: after Escape that
@@ -2319,7 +2356,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return;
         }
 
-        _lostAt = DateTime.UtcNow;
+        _retrySpent = TimeSpan.Zero;
         ReadRetrySettings();
         _retryAttempt = 0;
         if (IsRdp)
@@ -2446,7 +2483,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         // Connects again as Reconnect does from the status line.
         _awaitingReconnect = true;
-        _lostAt = DateTime.UtcNow;
+        _retrySpent = TimeSpan.Zero;
         ReadRetrySettings();
         _retryAttempt = 0;
         ShowStatusLinks(false);
@@ -2809,11 +2846,24 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return false;
         }
 
-        // The user as typed: an empty one is saved empty (PLAN.md 3.2).
         (_, string host, int port) = Session.ParseTarget("user" + target[target.LastIndexOf('@')..]);
+        session = FormSession(name, host, port);
+        return SavedSession.TryValidate(session, _savedSessions.ToList(), out error);
+    }
+
+    /// <summary>The form's fields as they stand, its port field read here; 0 is no port.</summary>
+    private SavedSession FormAsItStands(string name)
+    {
+        _ = int.TryParse(PortField.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int port);
+        return FormSession(name, TargetField.Text, port);
+    }
+
+    /// <summary>The form's fields as they stand, unchecked; the user as typed: an empty one is saved empty (PLAN.md 3.2).</summary>
+    private SavedSession FormSession(string name, string host, int port)
+    {
         bool rdp = IsRdp;
         var auth = rdp ? SavedSessionAuth.Password : (SavedSessionAuth)AuthCombo.SelectedIndex;
-        session = new SavedSession
+        return new SavedSession
         {
             Name = name,
             Folder = FormFolder.Text,
@@ -2847,7 +2897,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             DelegateKerberos = !rdp && DelegateKerberosCheck.IsChecked == true,
             Log = !rdp && LogCheck.IsChecked == true,
         }.Normalized();
-        return SavedSession.TryValidate(session, _savedSessions.ToList(), out error);
     }
 
     private RdpSettings FormRdpSettings() => new()
@@ -3120,24 +3169,37 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         // Every tab, linked or not: a jump host by the old name is the new name now.
-        if (string.Equals(FormJump(), from, StringComparison.OrdinalIgnoreCase))
+        bool jumps = string.Equals(FormJump(), from, StringComparison.OrdinalIgnoreCase);
+        if (jumps)
         {
             ShowJumpChoices(FormName.Text.Trim(), to.Name);
         }
 
-        if (_rdpSession is { } rdp && string.Equals(rdp.Jump, from, StringComparison.OrdinalIgnoreCase))
+        _rdpSession = _rdpSession is { } rdp ? Follow(rdp) : null;
+        if (_formSnapshot is { } snapshot)
         {
-            _rdpSession = rdp with { Jump = to.Name };
+            _formSnapshot = snapshot with { Form = Follow(snapshot.Form), Rdp = snapshot.Rdp is { } last ? Follow(last) : null };
         }
 
-        if (_formSnapshot is { } snapshot && string.Equals(snapshot.Form.Jump, from, StringComparison.OrdinalIgnoreCase))
+        SavedSession Follow(SavedSession session)
         {
-            _formSnapshot = snapshot with { Form = snapshot.Form with { Jump = to.Name } };
+            if (!string.Equals(session.Jump, from, StringComparison.OrdinalIgnoreCase))
+            {
+                return session;
+            }
+
+            jumps = true;
+            return session with { Jump = to.Name };
         }
 
         if (_linkedSession is not { Name.Length: > 0 } linked ||
             !string.Equals(linked.Name, from, StringComparison.OrdinalIgnoreCase))
         {
+            if (jumps)
+            {
+                RecordChanged?.Invoke(); // a typed tab records its jump host
+            }
+
             return;
         }
 
@@ -3156,7 +3218,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 string.Equals(old.Name, from, StringComparison.OrdinalIgnoreCase)
                 ? to
                 : before.Linked;
-            _formSnapshot = (form, linkedBefore);
+            _formSnapshot = before with { Form = form, Linked = linkedBefore };
         }
 
         FormTitle.Text = to.CardName;
@@ -3441,6 +3503,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         SetLinkedSession(session);
+        if (_formSnapshot is not null)
+        {
+            // Cancel after Save keeps what was saved.
+            _formSnapshot = (session, session, session.Protocol == SessionProtocol.Rdp ? session : null);
+        }
+
         RecordChanged?.Invoke();
         LoadSavedSessions();
         if (!keepPassword && _savedSessions.FirstOrDefault(item => string.Equals(item.Name, session.Name, StringComparison.OrdinalIgnoreCase)) is { } fresh)
@@ -3942,7 +4010,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         await DropLiveConnectionAsync();
         GoToOwnWindow();
         _awaitingReconnect = true;
-        _lostAt = DateTime.UtcNow;
+        _retrySpent = TimeSpan.Zero;
         ReadRetrySettings();
         _retryAttempt = 0;
         ShowStatusLinks(false);
@@ -3953,9 +4021,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private void CloseConnectedForm()
     {
         bool fromForm = IsFormShown;
+        SettleForm();
         HideForm();
         if (fromForm)
         {
+            RecordChanged?.Invoke(); // until now the record was the tab's from before the form
             _ = Dispatcher.BeginInvoke(GoToOwnWindow);
         }
     }
@@ -4807,6 +4877,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         PasswordField.Clear();
         _passphraseMode = false;
         ApplyAuthVisibility();
+        SettleForm();
         SetTitleParts(session.User, session.Host);
         RecordChanged?.Invoke();
         ClearBadge();
@@ -5617,6 +5688,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         _rdpSession = session;
+        RecordChanged?.Invoke(); // with the user its login asked for
         _rdpSaveTarget = session.Name.Length > 0 && user.Length > 0
             ? SavedRdpPasswordTarget(session.User, session.Host, session.Port)
             : null;
@@ -5628,6 +5700,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         view.LogonAssumed += OnRdpLogonAssumed;
         RdpView? previous = _rdpView;
         _rdpView = view;
+        _rdpRecorded = false;
         view.FullScreenRequested += on => FullScreenRequested?.Invoke(on);
         ShowRdpSurface(view);
         previous?.Dispose();
@@ -5728,9 +5801,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         if (text.StartsWith("connected · rdp", StringComparison.Ordinal))
         {
+            bool resumed = _connected; // the control says it again after a resize or its own reconnect
             _connected = true;
             HasConnected = true;
-            CloseConnectedForm();
+            if (!resumed)
+            {
+                CloseConnectedForm();
+            }
+
             ResetActivity();
             RefreshActivityMark();
             SetConnecting(false);
@@ -5825,6 +5903,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return;
         }
 
+        RecordRdpConnected();
         if (SaveRdpPasswordIfConfirmed() is { } notSaved)
         {
             // The logon worked; only the password was not kept.
@@ -5845,9 +5924,25 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return;
         }
 
+        RecordRdpConnected();
         if (_rdpPendingSave is not null)
         {
             SetStatus("password not saved yet: the server has not confirmed the logon", WarnBrush);
+        }
+    }
+
+    /// <summary>
+    /// The desktop is there: the server confirmed the logon, or (xrdp, which never
+    /// does) nothing refused it in the logon wait. Not at the control's
+    /// "connected", which comes before the logon. A confirmation after the wait, or
+    /// the logon of the control's own reconnect, is the same connection.
+    /// </summary>
+    private void RecordRdpConnected()
+    {
+        if (!_rdpRecorded)
+        {
+            _rdpRecorded = true;
+            RecordSavedSessionConnected();
         }
     }
 
@@ -8331,7 +8426,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         HideSaveOffer();
         _awaitingReconnect = true;
         _connectFromForm = false;
-        _lostAt = DateTime.UtcNow;
+        _retrySpent = TimeSpan.Zero;
         _retryAttempt = 0;
         ShowStatusLinks(true);
         AppSettings settings = AppSettings.Current;
@@ -8359,6 +8454,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _retryTimer.Tick += async (_, _) =>
         {
             _retryTimer?.Stop();
+            _retrySpent += delay; // its own length, not the time that passed: the PC may have slept
             if (IsFormShown)
             {
                 // Never a try with a half-edited form: the next tick looks again.
@@ -8387,9 +8483,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         _retryAttempt++;
         _retryFailure = null;
+        _connectFromForm = false; // r and the timer: what is missing is asked for in the terminal
         _connectCancel?.Dispose();
         _connectCancel = null; // an earlier attempt's cancel is not this one's
         SetStatus($"reconnecting · attempt {_retryAttempt}", WarnBrush);
+        long started = Stopwatch.GetTimestamp();
         if (await ConnectAsync(retrying: true))
         {
             _bridge.Show($"[reconnected after {_retryAttempt} {(_retryAttempt == 1 ? "attempt" : "attempts")}]\r\n");
@@ -8440,7 +8538,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return;
         }
 
-        if (ReconnectSchedule.GiveUpReached(DateTime.UtcNow - _lostAt, _retryGiveUp))
+        // Only here: every other way out of an attempt has ended the reconnect,
+        // and the next one starts at zero.
+        TimeSpan wakeWait = WakeMacField.Text.Trim().Length > 0
+            ? TimeSpan.FromSeconds(FormWakeWait() ?? Wake.DefaultWaitSeconds)
+            : TimeSpan.Zero;
+        _retrySpent = ReconnectSchedule.AddAttempt(_retrySpent, Stopwatch.GetElapsedTime(started), wakeWait);
+        if (ReconnectSchedule.GiveUpReached(_retrySpent, _retryGiveUp))
         {
             ShowNotice($"[could not reconnect for {Describe(_retryGiveUp)}: {why} · press r to retry]\r\n");
             ShowEnded(why, "closed", BadBrush);
@@ -8487,7 +8591,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             else if (text is "r" or "R")
             {
                 _retryTimer?.Stop();
-                _lostAt = DateTime.UtcNow;
+                _retrySpent = TimeSpan.Zero;
                 ReadRetrySettings();
                 _retryAttempt = 0;
                 _bridge.Show(IsLocal ? "[restarting]\r\n" : "[reconnecting]\r\n");
@@ -8609,43 +8713,32 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     internal string LinkedSessionName =>
         _linkedSession is { Name.Length: > 0 } linked ? linked.Name : string.Empty;
 
-    /// <summary>A typed tab's target for tabs.json; empty for a saved session, a shared shell or an empty form.</summary>
-    public string RecordTarget
+    /// <summary>
+    /// A typed tab's entry for tabs.json; null for a saved session, a shared
+    /// shell, or a form that could not connect as it stands. While Edit Session…
+    /// is open the tab is still what it was before.
+    /// </summary>
+    public LastTab? RecordTyped
     {
         get
         {
             if (RecordSessionName.Length > 0 || IsSharedShell)
             {
-                return string.Empty;
+                return null;
             }
 
-            string host = TargetField.Text.Trim();
-            if (host.Length == 0)
-            {
-                return string.Empty;
-            }
-
-            int port = int.TryParse(PortField.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int parsed) &&
-                parsed is >= 1 and <= 65535
-                ? parsed
-                : 22;
-            string user = SavedSession.EffectiveUserOf(UserField.Text, UserModeCombo.SelectedIndex == 1);
-            return SavedSession.TargetOf(user, host, port);
+            // An RDP tab reconnects with what it connected with last, the user
+            // its login dialog asked for included, not with the form.
+            (SavedSession tab, _, SavedSession? last) = _formSnapshot ?? (FormAsItStands(string.Empty), null, _rdpSession);
+            return LastTab.OfTyped(tab.Protocol == SessionProtocol.Rdp && last is not null ? last : tab);
         }
     }
 
-    /// <summary>Whether a typed tab is RDP, for tabs.json.</summary>
+    /// <summary>Whether the tab is RDP.</summary>
     public bool RecordRdp => IsRdp;
 
     /// <summary>Whether this tab's record is the local program (PLAN.md 3.15).</summary>
     public bool RecordLocal => IsLocal;
-
-    /// <summary>Fills a reopened typed tab's form without connecting.</summary>
-    public void PrefillTarget(string target, bool rdp)
-    {
-        TargetField.Text = target;
-        ProtocolCombo.SelectedIndex = rdp ? 1 : 0;
-    }
 
     /// <summary>The tab menu's Log to File.</summary>
     public void ToggleLog()
@@ -9427,7 +9520,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         TargetField.Text = typed;
+        RecordSavedSessionConnected();
+    }
 
+    /// <summary>A saved session connected: the taskbar's Recent list has it first (PLAN.md 7).</summary>
+    private void RecordSavedSessionConnected()
+    {
         if (_linkedSession is { Name.Length: > 0 } savedSession)
         {
             JumpListBuilder.RecordConnected(savedSession.Name);

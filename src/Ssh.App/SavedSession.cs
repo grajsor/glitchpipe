@@ -1995,18 +1995,7 @@ public sealed class SavedSessionStore
             KeyPath = keyPath,
             Terminal = terminal,
             Protocol = protocol,
-            Rdp = protocol == SessionProtocol.Rdp
-                ? new RdpSettings
-                {
-                    Clipboard = json.Rdp?.Clipboard ?? true,
-                    Drives = json.Rdp?.Drives ?? false,
-                    Printers = json.Rdp?.Printers ?? true,
-                    SmartCards = json.Rdp?.SmartCards ?? false,
-                    Audio = json.Rdp?.Audio ?? RdpAudio.Here,
-                    Keys = json.Rdp?.Keys ?? RdpKeys.Remote,
-                    Unknown = json.Rdp?.Unknown,
-                }
-                : new RdpSettings(),
+            Rdp = protocol == SessionProtocol.Rdp ? RdpOf(json.Rdp) : new RdpSettings(),
             Startup = json.Startup ?? false,
             StartupOrder = json.StartupOrder ?? 0,
             StartupActive = json.StartupActive ?? false,
@@ -2152,18 +2141,7 @@ public sealed class SavedSessionStore
         KeyPath = session.KeyPath,
         Terminal = session.Terminal,
         Protocol = session.Protocol,
-        Rdp = session.Protocol == SessionProtocol.Rdp
-            ? new RdpJson
-            {
-                Clipboard = session.Rdp.Clipboard,
-                Drives = session.Rdp.Drives,
-                Printers = session.Rdp.Printers,
-                SmartCards = session.Rdp.SmartCards,
-                Audio = session.Rdp.Audio,
-                Keys = session.Rdp.Keys,
-                Unknown = AsJson(session.Rdp.Unknown),
-            }
-            : null,
+        Rdp = session.Protocol == SessionProtocol.Rdp ? RdpJsonOf(session.Rdp) : null,
         Startup = session.Startup,
         StartupOrder = session.Startup && session.StartupOrder > 0 ? session.StartupOrder : null,
         StartupActive = session.StartupActive ? true : null,
@@ -2298,6 +2276,29 @@ public sealed class SavedSessionStore
         [JsonExtensionData]
         public Dictionary<string, JsonElement>? Unknown { get; init; }
     }
+
+    /// <summary>The settings an <c>rdp</c> object holds (tabs.json and layouts.json write one too).</summary>
+    internal static RdpSettings RdpOf(RdpJson? json) => new()
+    {
+        Clipboard = json?.Clipboard ?? true,
+        Drives = json?.Drives ?? false,
+        Printers = json?.Printers ?? true,
+        SmartCards = json?.SmartCards ?? false,
+        Audio = json?.Audio ?? RdpAudio.Here,
+        Keys = json?.Keys ?? RdpKeys.Remote,
+        Unknown = json?.Unknown,
+    };
+
+    internal static RdpJson RdpJsonOf(RdpSettings settings) => new()
+    {
+        Clipboard = settings.Clipboard,
+        Drives = settings.Drives,
+        Printers = settings.Printers,
+        SmartCards = settings.SmartCards,
+        Audio = settings.Audio,
+        Keys = settings.Keys,
+        Unknown = AsJson(settings.Unknown),
+    };
 
     internal sealed class RdpJson
     {

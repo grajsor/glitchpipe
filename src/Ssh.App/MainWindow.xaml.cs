@@ -1388,42 +1388,40 @@ public partial class MainWindow : Window, ITabDragSink
                 // A restore's lone Duplicate opens as a plain session tab below.
             }
 
-            if (record.Session.Length > 0)
+            if ((record.Session.Length > 0 && session is null) || AddTab() is not { } view)
             {
-                if (session is null || AddTab() is not { } view)
-                {
-                    tabsByIndex.Add(null); // a session that no longer exists leaves its place empty
-                    continue;
-                }
-
-                view.OpeningSession = record.Session;
-                tabsByIndex.Add(view);
-                ownReopened.Add((record.Session, view));
-                share.Reopened.Add((record.Session, view));
-                try
-                {
-                    await view.PrepareTerminalAsync();
-                    pending.Add((view, session));
-                }
-                catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException or TimeoutException)
-                {
-                    view.ShowStartupError($"terminal could not start: {ex.Message}");
-                }
-
+                tabsByIndex.Add(null); // a session that no longer exists leaves its place empty
                 continue;
             }
 
-            if (record.Target.Length > 0)
+            tabsByIndex.Add(view);
+            SavedSession opening;
+            if (session is not null)
             {
-                if (AddTab() is { } view)
-                {
-                    tabsByIndex.Add(view);
-                    view.PrefillTarget(record.Target, record.Protocol == "rdp");
-                }
-                else
-                {
-                    tabsByIndex.Add(null);
-                }
+                opening = session;
+                view.OpeningSession = record.Session;
+                ownReopened.Add((record.Session, view));
+                share.Reopened.Add((record.Session, view));
+            }
+            else if (record.ToSession(sessions, out string refusal) is { } typed)
+            {
+                // A typed target connects as it was, but is no saved session: no Duplicate looks for it.
+                opening = typed;
+            }
+            else
+            {
+                view.ShowStartupError($"cannot reopen {record.Target}: {refusal}");
+                continue;
+            }
+
+            try
+            {
+                await view.PrepareTerminalAsync();
+                pending.Add((view, opening));
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException or TimeoutException)
+            {
+                view.ShowStartupError($"terminal could not start: {ex.Message}");
             }
         }
 
@@ -2208,8 +2206,7 @@ public partial class MainWindow : Window, ITabDragSink
                 return LastTab.OfLocal();
             }
 
-            string target = view.RecordTarget;
-            return target.Length > 0 ? LastTab.OfTarget(target, view.RecordRdp) : null;
+            return view.RecordTyped;
         }
     }
 
@@ -5885,6 +5882,7 @@ public partial class MainWindow : Window, ITabDragSink
         SetTabItemKey(menu, "TabMenuReset", keys.Text(KeyCommand.ResetTerminal));
         SetTabItemKey(menu, "TabMenuEditSession", keys.Text(KeyCommand.EditSession));
         SetTabItemKey(menu, "TabMenuSendInput", keys.Text(KeyCommand.InputToAllTabs));
+        SetTabItemKey(menu, "TabMenuJoin", keys.Text(KeyCommand.JoinAllTabs));
         SetTabItemKey(menu, "TabMenuNewWindow", keys.Text(KeyCommand.NewWindow));
         SetTabItemKey(menu, "TabMenuSettings", keys.Text(KeyCommand.Settings));
         SetTabItemKey(menu, "TabMenuFullScreen", keys.Text(KeyCommand.FullScreen));
@@ -6608,6 +6606,7 @@ public partial class MainWindow : Window, ITabDragSink
         KeyCommand.ResetTerminal,
         KeyCommand.EditSession,
         KeyCommand.InputToAllTabs,
+        KeyCommand.JoinAllTabs,
         KeyCommand.Settings,
         KeyCommand.FullScreen,
         KeyCommand.SendCommand,
@@ -6693,6 +6692,9 @@ public partial class MainWindow : Window, ITabDragSink
             case KeyCommand.InputToAllTabs when _active is SessionView { IsRdp: false, IsLocal: false, IsConnected: true }:
                 _sendToAll = !_sendToAll;
                 RecomputeInputTargets();
+                break;
+            case KeyCommand.JoinAllTabs:
+                JoinAllTabs(); // does nothing with one group
                 break;
             case KeyCommand.Settings:
                 OpenSettings();

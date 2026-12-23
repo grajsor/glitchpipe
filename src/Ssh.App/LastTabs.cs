@@ -14,9 +14,111 @@ public sealed record LastTab(string Session, string Target, string Protocol)
     /// </summary>
     public bool Duplicate { get; init; }
 
+    /// <summary>
+    /// How a typed target was connected, as <c>sessions.json</c> writes it
+    /// (PLAN.md 3.6); empty is the default. Never a password.
+    /// </summary>
+    public string Auth { get; init; } = string.Empty;
+
+    /// <summary>The chosen key file; empty is the default keys.</summary>
+    public string KeyPath { get; init; } = string.Empty;
+
+    /// <summary>The saved session it goes through; empty connects directly.</summary>
+    public string Jump { get; init; } = string.Empty;
+
+    /// <summary>A <see cref="ProxySetting"/> as typed; empty connects directly.</summary>
+    public string Proxy { get; init; } = string.Empty;
+
+    /// <summary>An rdp target's switches; null is the defaults, which share the clipboard and the printers.</summary>
+    public RdpSettings? Rdp { get; init; }
+
     public static LastTab OfSession(string name) => new(name, string.Empty, "ssh");
 
     public static LastTab OfTarget(string target, bool rdp) => new(string.Empty, target, rdp ? "rdp" : "ssh");
+
+    /// <summary>
+    /// The entry of a tab with no saved session, or null when it could not open
+    /// again: a proxy or a host the rule for a session refuses, a proxy with a
+    /// password in it included, never reaches a file.
+    /// </summary>
+    public static LastTab? OfTyped(SavedSession typed)
+    {
+        ArgumentNullException.ThrowIfNull(typed);
+        bool rdp = typed.Protocol == SessionProtocol.Rdp;
+        string host = typed.Host.Trim();
+
+        // An empty rdp user is asked for (PLAN.md 3.13); ssh takes the Windows user.
+        LastTab tab = OfTarget(SavedSession.TargetOf(rdp ? typed.User.Trim() : typed.EffectiveUser, host, typed.Port), rdp) with
+        {
+            Auth = rdp || typed.Auth == SavedSessionAuth.Key ? string.Empty : SavedSession.AuthName(typed.Auth),
+            KeyPath = typed.KeyPath,
+            Jump = typed.Jump,
+            Proxy = typed.Proxy,
+            Rdp = rdp && typed.Rdp != new RdpSettings() ? typed.Rdp : null,
+        };
+        if (Opens(tab))
+        {
+            return tab;
+        }
+
+        // A user the rule refuses (`name:password`) is not written but asked for.
+        tab = tab with { Target = SavedSession.TargetOf(string.Empty, host, typed.Port) };
+        return Opens(tab) ? tab : null;
+
+        // The host too: `me@there` still unsplit in the host field is no host.
+        bool Opens(LastTab entry) => entry.ToSession([], out _) is { } session && session.Host == host;
+    }
+
+    /// <summary>
+    /// The unnamed session a typed entry connects with, or null and the reason.
+    /// It passes the store's own rule for a session, so an edited or imported
+    /// entry brings in no more than <c>sessions.json</c> could.
+    /// </summary>
+    public SavedSession? ToSession(IReadOnlyList<SavedSession> saved, out string error)
+    {
+        bool rdp = Protocol == "rdp";
+        SavedSessionAuth auth = rdp ? SavedSessionAuth.Password : SavedSessionAuth.Key;
+        if (!rdp && Auth.Length > 0)
+        {
+            // A name that is none of them is refused below, by the rule.
+            auth = Enum.GetValues<SavedSessionAuth>()
+                .Where(value => string.Equals(SavedSession.AuthName(value), Auth, StringComparison.OrdinalIgnoreCase))
+                .DefaultIfEmpty((SavedSessionAuth)(-1))
+                .First();
+        }
+
+        // `@host`: no user was recorded, so it is asked for.
+        bool asks = Target.LastIndexOf('@') == 0;
+        string user;
+        string host;
+        int port;
+        try
+        {
+            (user, host, port) = Ssh.App.Session.ParseTarget(asks ? "user" + Target : Target);
+        }
+        catch (Exception ex) when (ex is ArgumentException or SshConnectException)
+        {
+            error = ex.Message;
+            return null;
+        }
+
+        SavedSession session = new SavedSession
+        {
+            // The rule wants a name, and not the jump host's.
+            Name = string.Equals(Jump.Trim(), "tab", StringComparison.OrdinalIgnoreCase) ? "typed tab" : "tab",
+            Host = host,
+            Port = port,
+            User = asks ? string.Empty : user,
+            AskUser = asks,
+            Protocol = rdp ? SessionProtocol.Rdp : SessionProtocol.Ssh,
+            Auth = auth,
+            KeyPath = KeyPath,
+            Jump = Jump,
+            Proxy = Proxy,
+            Rdp = rdp && Rdp is { } switches ? switches : new RdpSettings(),
+        }.Normalized();
+        return SavedSession.TryValidate(session, saved, out error) ? session with { Name = string.Empty } : null;
+    }
 
     /// <summary>The built-in local tab (PLAN.md 3.15): its program comes from settings, so it records nothing else.</summary>
     public static LastTab OfLocal() => new(string.Empty, string.Empty, "local");
@@ -114,8 +216,38 @@ public static class LastTabs
             }
             else if (target is { Length: > 0 })
             {
-                tabs.Add(LastTab.OfTarget(target, string.Equals(entry.Protocol, "rdp", StringComparison.OrdinalIgnoreCase))
-                    with { Duplicate = entry.Duplicate == true });
+                // An older build wrote the user as typed, `name:password`
+                // included, and put the Windows user before a target it had not
+                // split (`me@you@host`): the user is asked for instead.
+                bool isRdp = string.Equals(entry.Protocol, "rdp", StringComparison.OrdinalIgnoreCase);
+                int at = target.LastIndexOf('@');
+                if (at > 0 && target.IndexOf('[', 0, at) < 0 &&
+                    (target.IndexOf(':', 0, at) >= 0 || (!isRdp && target.IndexOf('@', 0, at) >= 0)))
+                {
+                    target = target[at..];
+                }
+
+                RdpSettings? switches;
+                try
+                {
+                    switches = entry.Rdp?.Deserialize<SavedSessionStore.RdpJson>(SavedSessionStore.JsonOptions) is { } rdp ? SavedSessionStore.RdpOf(rdp) : null;
+                }
+                catch (JsonException)
+                {
+                    // Never the defaults, which share the clipboard; and never the whole file.
+                    tabs.Add(LastTab.Missing);
+                    continue;
+                }
+
+                tabs.Add(LastTab.OfTarget(target, isRdp) with
+                {
+                    Duplicate = entry.Duplicate == true,
+                    Auth = entry.Auth?.Trim() ?? string.Empty,
+                    KeyPath = entry.KeyPath?.Trim() ?? string.Empty,
+                    Jump = entry.Jump?.Trim() ?? string.Empty,
+                    Proxy = entry.Proxy?.Trim() ?? string.Empty,
+                    Rdp = switches,
+                });
             }
             else
             {
@@ -141,8 +273,18 @@ public static class LastTabs
                     Target = tab.Protocol == "local" && tab.Target.Length == 0 ? null : tab.Target,
                     Protocol = tab.Protocol,
                     Duplicate = tab.Duplicate ? true : null,
+                    Auth = OrNull(tab.Auth),
+                    KeyPath = OrNull(tab.KeyPath),
+                    Jump = OrNull(tab.Jump),
+                    Proxy = OrNull(tab.Proxy),
+                    Rdp = tab.Rdp is { } rdp
+                        ? JsonSerializer.SerializeToElement(SavedSessionStore.RdpJsonOf(rdp), SavedSessionStore.JsonOptions)
+                        : null,
                 }),
         ];
+
+        // Only what is not the default is written.
+        static string? OrNull(string value) => value.Length > 0 ? value : null;
     }
 
     /// <summary>The JSON text: version 3, every window, the first window copied to the version 2 fields.</summary>
@@ -356,5 +498,16 @@ public static class LastTabs
         public string? Protocol { get; init; }
 
         public bool? Duplicate { get; init; }
+
+        public string? Auth { get; init; }
+
+        public string? KeyPath { get; init; }
+
+        public string? Jump { get; init; }
+
+        public string? Proxy { get; init; }
+
+        /// <summary>As <c>sessions.json</c> writes it, by that file's own rules for the names in it.</summary>
+        public JsonElement? Rdp { get; init; }
     }
 }

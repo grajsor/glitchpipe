@@ -962,7 +962,14 @@ public partial class ImportSheet : UserControl
                 {
                     Tabs = layout.Tabs with
                     {
-                        Tabs = [.. layout.Tabs.Tabs.Select(tab => renames.TryGetValue(tab.Session, out string? name) ? tab with { Session = name } : tab)],
+                        Tabs =
+                        [
+                            .. layout.Tabs.Tabs.Select(tab => tab with
+                            {
+                                Session = renames.GetValueOrDefault(tab.Session, tab.Session),
+                                Jump = renames.GetValueOrDefault(tab.Jump, tab.Jump),
+                            }),
+                        ],
                     },
                 })];
                 LayoutImportPlan plan = new SavedLayouts().Import(layouts);

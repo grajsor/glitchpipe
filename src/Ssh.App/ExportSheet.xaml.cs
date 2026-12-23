@@ -421,7 +421,7 @@ public partial class ExportSheet : UserControl
             string path = dialog.FileName;
             await Task.Run(() => SessionExchange.WriteFile(path, text));
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidDataException)
         {
             if (generation == _exportGeneration)
             {
