@@ -245,15 +245,16 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
         }
     }
 
-    /// <summary>Whether an open edit's folder has another real path than when it was opened; false when the server cannot be asked.</summary>
+    /// <summary>Whether an open edit's folder has another real path than when it was opened; false when the server cannot be asked, or does not answer soon: the copy here opens then.</summary>
     private static async Task<bool> LeadsElsewhereAsync(RemoteFiles files, Edit edit)
     {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(2));
         try
         {
-            string now = await files.RealFolderAsync(edit.ServerFolder).ConfigureAwait(false);
+            string now = await files.RealFolderAsync(edit.ServerFolder, limit.Token).ConfigureAwait(false);
             return !IsSameFolder(now, edit);
         }
-        catch (Exception ex) when (ex is IOException or Renci.SshNet.Common.SshException or ObjectDisposedException or InvalidOperationException)
+        catch (Exception ex) when (ex is IOException or Renci.SshNet.Common.SshException or ObjectDisposedException or InvalidOperationException or OperationCanceledException)
         {
             return false;
         }
