@@ -280,6 +280,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>The waits and attempts since the loss, added up (PLAN.md 3.7): not the clock's time, which runs on while the PC sleeps.</summary>
     private TimeSpan _retrySpent;
     private int _retryAttempt;
+
+    /// <summary>When this tab's connection was made (<see cref="Stopwatch"/>): one that is soon lost again goes on with the count above.</summary>
+    private long _connectedAt;
     private bool _awaitingReconnect;
     private TypedSecretKind _typedSecret;
 
@@ -5488,9 +5491,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         session.AgentSignatureUsed += OnAgentSignatureUsed;
         session.ForwardsChanged += OnForwardsChanged;
         _tabForwards = forwards;
+        _connectedAt = Stopwatch.GetTimestamp();
         if (!retrying)
         {
             LeaveForwardsGroup();
+            _retrySpent = TimeSpan.Zero;
+            _retryAttempt = 0;
         }
 
         if (!_forwardsBaselineSet)
@@ -9453,8 +9459,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         HideSaveOffer();
         _awaitingReconnect = true;
         _connectFromForm = false;
-        _retrySpent = TimeSpan.Zero;
-        _retryAttempt = 0;
+        if (Stopwatch.GetElapsedTime(_connectedAt) >= ReconnectSchedule.LastingConnection)
+        {
+            // Not before: a server that drops the connection after every login would never be given up.
+            _retrySpent = TimeSpan.Zero;
+            _retryAttempt = 0;
+        }
+
         ShowStatusLinks(true);
         AppSettings settings = AppSettings.Current;
         ReadRetrySettings();
@@ -9466,7 +9477,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return;
         }
 
-        TimeSpan first = RetryInterval ?? ReconnectSchedule.DelayFor(1, _retryDelays);
+        if (ReconnectSchedule.GiveUpReached(_retrySpent, _retryGiveUp))
+        {
+            GiveUpReconnect(reason, "\r\n");
+            return;
+        }
+
+        TimeSpan first = RetryInterval ?? ReconnectSchedule.DelayFor(_retryAttempt + 1, _retryDelays);
         SetBadge("retrying", AccBrush);
         ShowNotice($"\r\n[connection lost: {reason} · reconnecting in {Describe(first)} · r retries now]\r\n");
         SetStatus($"disconnected · {reason} · reconnecting in {Describe(first)}", BadBrush);
@@ -9518,6 +9535,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         long started = Stopwatch.GetTimestamp();
         if (await ConnectAsync(retrying: true))
         {
+            CountAttempt(started); // for a connection that does not last
             if (!_connected)
             {
                 return; // lost again at once: that end has started its own reconnect
@@ -9580,22 +9598,31 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return;
         }
 
-        // Only here: every other way out of an attempt has ended the reconnect,
-        // and the next one starts at zero.
-        TimeSpan wakeWait = WakeMacField.Text.Trim().Length > 0
-            ? TimeSpan.FromSeconds(FormWakeWait() ?? Wake.DefaultWaitSeconds)
-            : TimeSpan.Zero;
-        _retrySpent = ReconnectSchedule.AddAttempt(_retrySpent, Stopwatch.GetElapsedTime(started), wakeWait);
+        // Every other failure above has ended the reconnect, and the next one starts at zero.
+        CountAttempt(started);
         if (ReconnectSchedule.GiveUpReached(_retrySpent, _retryGiveUp))
         {
-            ShowNotice($"[could not reconnect for {Describe(_retryGiveUp)}: {why} · press r to retry]\r\n");
-            ShowEnded(why, "closed", BadBrush);
+            GiveUpReconnect(why, string.Empty);
             return; // waits for r
         }
 
         TimeSpan next = RetryInterval ?? ReconnectSchedule.DelayFor(_retryAttempt + 1, _retryDelays);
         SetStatus($"disconnected · {why} · attempt {_retryAttempt} · next in {Describe(next)}", BadBrush);
         ScheduleRetry();
+    }
+
+    private void CountAttempt(long started)
+    {
+        TimeSpan wakeWait = WakeMacField.Text.Trim().Length > 0
+            ? TimeSpan.FromSeconds(FormWakeWait() ?? Wake.DefaultWaitSeconds)
+            : TimeSpan.Zero;
+        _retrySpent = ReconnectSchedule.AddAttempt(_retrySpent, Stopwatch.GetElapsedTime(started), wakeWait);
+    }
+
+    private void GiveUpReconnect(string why, string before)
+    {
+        ShowNotice($"{before}[could not reconnect for {Describe(_retryGiveUp)}: {why} · press r to retry]\r\n");
+        ShowEnded(why, "closed", BadBrush);
     }
 
     private void StopReconnect()

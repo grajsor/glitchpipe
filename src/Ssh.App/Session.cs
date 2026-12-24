@@ -646,20 +646,19 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     public static string DisplayHost(string host, int port) => port == 22 ? $"{host}:{port}" : $"[{host}]:{port}";
 
     /// <summary>
-    /// One plain TCP connect to <paramref name="host"/>:<paramref name="port"/>,
-    /// closed at once: null when the port answers, or the check was cancelled;
+    /// One plain TCP connect to <paramref name="host"/>:<paramref name="port"/>, whichever of its
+    /// addresses answers, closed at once: null when the port answers, or the check was cancelled;
     /// otherwise the message a connect gives. Never throws for network errors.
     /// </summary>
     public static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(5); // a refusal took over 3 s on a busy laptop: Windows retries a connect after a reset (nightly 856)
 
     public static async Task<string?> ProbeAsync(string host, int port, TimeSpan timeout, CancellationToken cancellationToken)
     {
-        using var client = new TcpClient();
         using var timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeoutSource.CancelAfter(timeout);
         try
         {
-            await client.ConnectAsync(host, port, timeoutSource.Token).ConfigureAwait(false);
+            (await HostSocket.ConnectAsync(host, port, timeoutSource.Token).ConfigureAwait(false)).Dispose();
             return null;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -1267,11 +1266,9 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         }
         catch (SshConnectException ex) when (_jumpClient is not null)
         {
+            SshConnectException? unreached = NotReachedThroughJump(ex, host, port);
             DisposeJump();
-            // The jump host could not open the way on (target down, refused).
-            throw ex.Retryable
-                ? new SshConnectException($"jump host {JumpDisplay} could not reach {DisplayHost(host, port)}: {ex.Message}", ex) { Retryable = true, LoginFailed = ex.LoginFailed, PasswordNotRefused = ex.PasswordNotRefused }
-                : ex;
+            throw unreached ?? ex;
         }
 
         ShellStream? shell;
@@ -1296,12 +1293,13 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         }
         catch (Exception ex)
         {
-            string message = DescribeConnectError(ex, auth, host, port);
+            string message = DescribeConnectError(ex, auth, host, port, proxy);
             DisposeKeys(keyFiles);
             DisposeQuietly(client);
             DisposeJump();
             throw new SshConnectException(message, ex)
             {
+                Retryable = IsRetryable(ex),
                 ChangedHostKey = _changedHostKey,
             };
         }
@@ -1987,17 +1985,20 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     /// </summary>
     private async Task MonitorConnectionAsync(CancellationToken token)
     {
+        long? received = null;
+        int silentLooks = 0;
         try
         {
             while (!token.IsCancellationRequested)
             {
-                await Task.Delay(500, token).ConfigureAwait(false);
+                await Task.Delay(MonitorEvery, token).ConfigureAwait(false);
                 SshClient? client = _client;
                 if (client is null)
                 {
                     return;
                 }
 
+                GiveUpWhenSilent(client, ref received, ref silentLooks);
                 if (!client.IsConnected)
                 {
                     RaiseClosed(_lastError is { Length: > 0 } error ? error : "connection lost");
@@ -2011,6 +2012,31 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         }
     }
 
+    private static readonly TimeSpan MonitorEvery = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>
+    /// A server that died behind a connection that stays up (a jump host's, a proxy's) is a loss: an answer has been
+    /// due for three keepalives, and nothing at all came meanwhile (PLAN.md 3.7). The tab asks for the answers
+    /// (<see cref="MeasureRoundTrip"/>). Counted in the monitor's looks, not by the clock, which runs on while the
+    /// PC sleeps; whichever tab on the connection sees it first ends it for all.
+    /// </summary>
+    private void GiveUpWhenSilent(SshClient client, ref long? received, ref int silentLooks)
+    {
+        if (_options.KeepAlive <= TimeSpan.Zero)
+        {
+            return;
+        }
+
+        long? now = client.ReceivedWhileWaiting;
+        silentLooks = now is not null && now == received ? silentLooks + 1 : 0;
+        received = now;
+        TimeSpan limit = TimeSpan.FromSeconds(Math.Max(15, 3 * _options.KeepAlive.TotalSeconds));
+        if (silentLooks * MonitorEvery >= limit)
+        {
+            client.GiveUp(string.Create(CultureInfo.InvariantCulture, $"no answer from the server for {limit.TotalSeconds:0} s"));
+        }
+    }
+
     /// <summary>
     /// A tunnel's only connection is its jump host, and it has no shell whose
     /// Closed event would say the connection is gone: poll the jump client so a
@@ -2019,11 +2045,14 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     /// </summary>
     private async Task MonitorTunnelAsync(SshClient jump, CancellationToken token)
     {
+        long? received = null;
+        int silentLooks = 0;
         try
         {
             while (!token.IsCancellationRequested)
             {
-                await Task.Delay(500, token).ConfigureAwait(false);
+                await Task.Delay(MonitorEvery, token).ConfigureAwait(false);
+                GiveUpWhenSilent(jump, ref received, ref silentLooks);
                 if (jump.IsConnected)
                 {
                     continue;
@@ -2283,7 +2312,13 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         }
         catch (SshConnectException ex)
         {
+            SshConnectException? unreached = NotReachedThroughJump(ex, jumpHost, jumpPort);
             DisposeJump();
+            if (unreached is not null)
+            {
+                throw unreached;
+            }
+
             string message = ex.KeyPath is { Length: > 0 } encrypted
                 ? $"its key {DisplayKey(encrypted)} is encrypted, and a jump host cannot ask for the passphrase"
                 : ex.Message;
@@ -2302,6 +2337,26 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             DisposeJump();
             throw new SshConnectException($"jump host {jump.Name}: {OneLine(ex.Message)}", ex) { Retryable = true, Hop = jump };
         }
+    }
+
+    /// <summary>
+    /// The failure of a connect that the jump host before it could not carry on, in that host's own words when it
+    /// gave any (PLAN.md 3.9); null for any other failure, also one of a server that was reached.
+    /// </summary>
+    private SshConnectException? NotReachedThroughJump(SshConnectException ex, string host, int port)
+    {
+        string refusal = TunnelRefusal;
+        if (_jumpNames.Count == 0 || !ex.Retryable || (refusal.Length == 0 && !ex.Message.StartsWith("timed out", StringComparison.Ordinal)))
+        {
+            return null;
+        }
+
+        return new SshConnectException(
+            $"jump host {string.Join(" → ", _jumpNames)} could not reach {DisplayHost(host, port)}: {(refusal.Length > 0 ? refusal : ex.Message)}", ex)
+        {
+            // Not allowed there is not allowed the next time either.
+            Retryable = !refusal.StartsWith("administratively prohibited", StringComparison.Ordinal),
+        };
     }
 
     /// <summary>
@@ -2544,7 +2599,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                 ? "login cancelled"
                 : ex is SshAuthenticationException && auth.Kind != AuthKind.Kerberos
                     ? DescribeRefusal(taken, passwordSent)
-                    : DescribeConnectError(ex, auth, host, port);
+                    : DescribeConnectError(ex, auth, host, port, proxy);
             // After a refused key the server lists the methods that can still
             // succeed; ssh(1) goes on to ask for a password when one is there.
             bool passwordAllowed = auth.Kind == AuthKind.Key && ex is SshAuthenticationException && !FirstStepAccepted() &&
@@ -3011,10 +3066,32 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     private bool IsRetryable(Exception ex) => _hostKeyReject is null && ex switch
     {
         SocketException or SshOperationTimeoutException => true,
+
+        // None is what SSH.NET gives a request on a connection that is gone already.
         SshConnectionException connection => connection.InnerException is SocketException or IOException ||
-            connection.DisconnectReason == Renci.SshNet.Messages.Transport.DisconnectReason.ConnectionLost,
+            connection.DisconnectReason is DisconnectReason.ConnectionLost or DisconnectReason.None,
+        ProxyException proxy => !ProxyRefusals.Any(refusal => proxy.Message.StartsWith(refusal, StringComparison.Ordinal)),
         _ => false,
     };
+
+    /// <summary>
+    /// How a proxy says that it does not take the user or does not allow the target, and what no proxy can be asked
+    /// for, in SSH.NET's words: it has no kinds for these. Any other answer is about now (PLAN.md 3.8).
+    /// </summary>
+    private static readonly string[] ProxyRefusals =
+    [
+        "HTTP: Status code 403,",
+        "HTTP: Status code 407,",
+        "SOCKS5: Connection not allowed by ruleset",
+        "SOCKS5: Username/Password authentication failed",
+        "SOCKS5: No acceptable authentication methods",
+        "SOCKS4: Client is not running identd",
+        "SOCKS4: Client's identd",
+        "SOCKS4 only supports IPv4",
+        "SOCKS5: SOCKS 5 cannot support host names",
+        "Proxy username is too long",
+        "Proxy password is too long",
+    ];
 
     private static void PreferKnownHostKeyTypes(ConnectionInfo info, string host, int port, string knownHostsPath)
     {
@@ -3055,7 +3132,8 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         _ => keyType.ToUpperInvariant(),
     };
 
-    private string DescribeConnectError(Exception ex, AuthRequest auth, string host, int port)
+    /// <param name="through">The proxy this very connection goes through; none behind a jump host.</param>
+    private string DescribeConnectError(Exception ex, AuthRequest auth, string host, int port, ProxySetting? through)
     {
         if (_hostKeyReject is { Length: > 0 } hostKeyReject)
         {
@@ -3064,7 +3142,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
 
         // Through a proxy, a socket error is about the proxy, and the proxy
         // reports its own refusals (unreachable target, authentication).
-        if (_options.Proxy is { } proxy)
+        if (through is { } proxy)
         {
             switch (ex)
             {
@@ -3094,6 +3172,10 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             case SshOperationTimeoutException login when login.Message.StartsWith("the server did not answer the login", StringComparison.Ordinal):
                 return login.Message;
 
+            // It answered, only not as an SSH server does.
+            case SshOperationTimeoutException { InnerException.InnerException: SshConnectionException { ReceivedText: { } said } }:
+                return NoSshServer("did not say it is an SSH server", said, host, port);
+
             case SshOperationTimeoutException:
                 return string.Create(CultureInfo.InvariantCulture, $"timed out connecting to {DisplayHost(host, port)} after {_options.Timeout.TotalSeconds:0.#} s");
 
@@ -3103,8 +3185,17 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             case SshConnectionException connection when connection.InnerException is SocketException socket:
                 return DescribeSocket(socket, host, port);
 
+            case SshConnectionException { ReceivedText: { } said } connection:
+                return NoSshServer(
+                    connection.DisconnectReason == DisconnectReason.ConnectionLost
+                        ? "closed the connection before it said it is an SSH server"
+                        : "did not say it is an SSH server",
+                    said,
+                    host,
+                    port);
+
             case SshConnectionException connection:
-                return DescribeConnection(connection);
+                return DescribeConnection(connection, host, port);
 
             case OperationCanceledException:
                 return "connect cancelled";
@@ -3132,9 +3223,26 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         }
     }
 
-    private static string DescribeConnection(SshConnectionException ex)
+    /// <summary>A port that is no SSH server, or one too busy to be one, with what it said instead (PLAN.md 3.16).</summary>
+    private static string NoSshServer(string did, string said, string host, int port)
+    {
+        string text = $"{DisplayHost(host, port)} {did} · is the port right?";
+        if (said.Length == 0)
+        {
+            return text;
+        }
+
+        string line = OneLine(said);
+        return $"{text} · it said: {(line.Length > 120 ? line[..120] + "…" : line)}";
+    }
+
+    private static string DescribeConnection(SshConnectionException ex, string host, int port)
     {
         string message = OneLine(ex.Message);
+        if (message is "An established connection was aborted by the server" or "Client not connected")
+        {
+            return $"{DisplayHost(host, port)} closed the connection";
+        }
 
         Match match = NegotiationPattern().Match(message);
         if (match.Success)
@@ -3152,7 +3260,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                 .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                 .Where(name => !name.StartsWith("ext-info-", StringComparison.Ordinal) &&
                                !name.StartsWith("kex-strict-", StringComparison.Ordinal)));
-            return $"no common {kind}: server offers only {offers}";
+            return $"no common {kind}: server offers only {offers} · too old for this app";
         }
 
         if (message.Contains("Host key validation failed", StringComparison.OrdinalIgnoreCase) ||
@@ -3167,10 +3275,17 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     private static string DescribeSocket(SocketException ex, string host, int port) => ex.SocketErrorCode switch
     {
         SocketError.HostNotFound or SocketError.NoData => $"cannot resolve {host}",
+        SocketError.TryAgain or SocketError.NoRecovery => $"cannot resolve {host}: the name server did not answer",
         SocketError.ConnectionRefused => $"connection refused by {DisplayHost(host, port)}",
         SocketError.TimedOut => $"timed out connecting to {DisplayHost(host, port)}",
-        SocketError.NetworkUnreachable or SocketError.HostUnreachable => $"network unreachable for {DisplayHost(host, port)}",
-        _ => $"network error for {DisplayHost(host, port)}: {ex.SocketErrorCode}",
+        SocketError.NetworkUnreachable or SocketError.HostUnreachable or SocketError.HostDown => $"network unreachable for {DisplayHost(host, port)}",
+        SocketError.NetworkDown => "no network",
+        SocketError.AccessDenied => $"this PC did not let the app out to {DisplayHost(host, port)} · a firewall?",
+        SocketError.ConnectionReset or SocketError.ConnectionAborted or SocketError.NetworkReset or SocketError.NotConnected or SocketError.Shutdown =>
+            $"{DisplayHost(host, port)} closed the connection",
+
+        // Windows' own words for the rest.
+        _ => $"network error for {DisplayHost(host, port)}: {OneLine(ex.Message)}",
     };
 
     private static string OneLine(string message)
