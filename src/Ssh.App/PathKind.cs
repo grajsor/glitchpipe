@@ -33,12 +33,36 @@ public static class PathKinds
             return PathKind.Device;
         }
 
+        if (NamesDevice(value))
+        {
+            return PathKind.Device;
+        }
+
         if (value.StartsWith('~') || Path.IsPathRooted(value))
         {
             return PathKind.Local;
         }
 
         return PathKind.Relative;
+    }
+
+    /// <summary>
+    /// Whether the file's name is a device's (<c>COM1</c>, <c>NUL:</c>), by this
+    /// Windows' own rule: Windows 11 has <c>COM1</c> only without a folder,
+    /// <c>NUL</c> in every folder, and <c>con.pem</c> is a file. The name is
+    /// asked about in place of the path, and without a "~", for which
+    /// GetFullPath would ask the disk.
+    /// </summary>
+    private static bool NamesDevice(string value)
+    {
+        string name = Path.GetFileName(value);
+        if (name.Length is 0 or > 255 || name.Contains('\0', StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        string asked = name.Replace('~', '_');
+        return Path.GetFullPath(name.Length == value.Length ? asked : @"C:\" + asked).StartsWith(@"\\.\", StringComparison.Ordinal);
     }
 
     private static bool IsSeparator(char c) => c is '\\' or '/';
