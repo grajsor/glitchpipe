@@ -51,11 +51,6 @@ public sealed partial class CopyQueue
 
     private static bool GuardOnThisPc(CopyItem item, Batch batch)
     {
-        if (IsOwnPartName(item, batch))
-        {
-            return false;
-        }
-
         string from = ResolveLocalFolder(batch, item.FromFolder);
         string to = ResolveLocalFolder(batch, item.ToFolder);
         string newName = item.ToName ?? item.Entry.Name;
@@ -600,11 +595,6 @@ public sealed partial class CopyQueue
 
     private async Task<bool> GuardOnServerAsync(CopyItem item, Batch batch)
     {
-        if (IsOwnPartName(item, batch))
-        {
-            return false;
-        }
-
         string from = await ResolveServerFolderAsync(batch, item.FromFolder).ConfigureAwait(false);
         string to = await ResolveServerFolderAsync(batch, item.ToFolder).ConfigureAwait(false);
         string newName = item.ToName ?? item.Entry.Name;
@@ -689,8 +679,7 @@ public sealed partial class CopyQueue
                 {
                     if (await RenameAfterPermissionDeniedAsync(sourcePath, destination, first).ConfigureAwait(false))
                     {
-                        batch.ServerWritten.Add(destination);
-                        batch.AddMoved();
+                        RenamedOnServer(sourcePath, destination, batch);
                     }
                 }
                 catch (SftpException ex) when (ex.StatusCode == StatusCode.Failure)
@@ -706,8 +695,7 @@ public sealed partial class CopyQueue
                 return;
             }
 
-            batch.ServerWritten.Add(destination);
-            batch.AddMoved();
+            RenamedOnServer(sourcePath, destination, batch);
             return;
         }
 
@@ -815,8 +803,7 @@ public sealed partial class CopyQueue
 
     private void RenamedOnServer(string sourcePath, string destination, Batch batch)
     {
-        _continued.MarkLike(sourcePath, destination);
-        _continued.MarkWhole(sourcePath);
+        _continued.MoveMarks(sourcePath, destination);
         batch.ServerWritten.Add(destination);
         batch.AddMoved();
     }
