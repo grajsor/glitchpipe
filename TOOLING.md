@@ -254,9 +254,10 @@ ssh.slnx -c Release` works too.
   pinned stable release with `fkshh.patch` and **committed** in
   `external/terminal/bin` with `SHA256SUMS`; `external/terminal/terminal.props`
   references them from `Ssh.App` and `Ssh.Tests`. The same build makes ConPTY's
-  `conpty.dll` and `OpenConsole.exe` (the local tab's pseudo console; the patch
-  does not change what they do: OpenConsole compiles the keyword hook in the
-  shared renderer, unused there), committed and shipped the same way: they
+  `conpty.dll` and `OpenConsole.exe` (the local tab's pseudo console; of the
+  patch OpenConsole has the limits of one write, see
+  [The terminal patch's limits](#the-terminal-patchs-limits), and compiles the
+  keyword hook in the shared renderer, unused there), committed and shipped the same way: they
   unpack with the control, and `UnpackedCopies` cleans them with it. A normal
   build never builds them. To move to a new release (`check-updates.ps1`
   reports one), set `$Tag` and `$Commit` in `external/terminal/build.ps1`, run
@@ -468,6 +469,40 @@ reflection (`Session.OpenShellWithEnvironment`), which no patch conflict shows:
 do not apply, one line each. They are the first line of
 `ChannelForwardedTcpip.cs` (a byte-order mark), a `WaitForKeyExchange` call in
 `Session.cs`, a `Discard` call in `ShellStream.cs`, and `version.json`.
+
+### The terminal patch's limits
+
+The control holds its lock for the whole of one write (one `TerminalSendOutput`;
+in OpenConsole one `WriteCharsVT`), and the window waits for that lock. So
+`external/terminal/fkshh.patch` limits what one write can ask for (PLAN.md 6).
+`OutputStateMachineEngine::BeginWrite`, called where a write comes in
+(`Terminal::Write`, `WriteCharsVT`), gives each write full limits again; a macro
+belongs to the write that calls it. What goes over is left out, without an error.
+
+| Limit for one write | Where |
+|---|---|
+| 262,144 characters of macro text, whatever number of calls | `MacroBuffer::InvokeMacro`, `_macroTextLeft` |
+| 4,000,000 letters repeated by REP | `OutputStateMachineEngine`, `_repeatedLeft` |
+| 2,000,000 rows copied, filled or changed (a scroll of 100 rows between margins is 100), or other work that takes as long | `AdaptDispatch::_TakeRows` |
+| 400,000,000 sixel pixels | `SixelParser::_takePixels` |
+
+A read of 32 KiB of ordinary output comes nowhere near them. The rest is speed
+with the same result:
+
+- `AdaptDispatch::_CopyRect` copies cells inside margins (scrolls, inserted and
+  deleted characters and columns, DECCRA) by the row, where upstream goes cell
+  by cell; a scroll of 300 x 100 cells takes some 20 µs. One difference: a wide character cut by the edge of
+  the area becomes a space there, and no longer spills over the edge.
+- `TextBuffer::ClearScrollback` takes rows back instead of blanking them, so an
+  erase after a long history reads only the rows in use.
+- `TextBuffer::_PruneHyperlinks` looks for links that are gone once for every
+  1,000 of them, not for every row that scrolls out with one.
+- `AtlasEngine::PaintBufferLine` draws at most 32 characters of one cell (the
+  text itself keeps them all).
+- A bell without a callback does nothing (upstream throws and catches).
+
+When moving to a new release, look at every new place that copies or fills
+rows in `adaptDispatch.cpp`: it needs `_TakeRows` too.
 
 ## Tests
 
