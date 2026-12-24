@@ -171,7 +171,7 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
     }
 
     /// <summary>Where a folder's path leads with every link followed.</summary>
-    public Task<string> RealFolderAsync(string folder) => _browsing.ResolvePathAsync(folder, CancellationToken.None);
+    public Task<string> RealFolderAsync(string folder) => AskAsync(browsing => browsing.ResolvePathAsync(folder, CancellationToken.None));
 
     /// <summary>Whether the resolved path is a folder that is there, including <c>/</c> (PLAN.md 7.1).</summary>
     public async Task<bool> IsFolderAsync(string path)
