@@ -3289,7 +3289,8 @@ set, or a rename the server refuses is written in place instead (decided
 before the upload, except the rename), and a failure there says `incomplete on
 the server`, also when the connection is lost, and for a copy from one folder
 of the server to another. The file tab remembers such a file until a copy has
-written it whole: for `Overwrite Older` it is older than any other. A folder of
+written it whole: for `Overwrite Older` it is older than any other, and copied
+or moved on the server it is half there too. A folder of
 the server can also be open on this PC, as a network drive: before a move over
 a file already there, and before one is written in place, a small file is made
 in the folder here and looked for in the server's (`<random>.shh-part`, gone
@@ -3297,7 +3298,10 @@ again at once). When it is there and the names are the same ignoring case, the
 two are one file and it is skipped `the same file`. When that cannot be told
 (no file can be made here, or the names differ in one folder) a move keeps the
 original and says `copied, but the original is kept: it could be the same
-file`, and a file with the same size and time is not written in place. An existing file asks first (F5, F6 and drags; typed copies
+file`, and a file with the same size and time is not written in place. A folder
+moved into one that was there is removed only when the two are known to be two.
+Between the two sides, too, a file whose own name is `<new name>.shh-part` is
+skipped before anything is touched. An existing file asks first (F5, F6 and drags; typed copies
 overwrite) with `Overwrite`, `Skip`, `Overwrite All`, `Skip All`,
 `Overwrite Older` and `Cancel`. `Overwrite Older` holds for the rest of the
 copy: a file there is replaced only when the one being copied is more than 2 s
