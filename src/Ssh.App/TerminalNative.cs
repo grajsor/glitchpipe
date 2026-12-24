@@ -114,7 +114,8 @@ public static class TerminalNative
     /// Colours keywords in the output while it is drawn, the text unchanged.
     /// <paramref name="spec"/> holds entries split by '\n': "RRGGBB\tw\ttext"
     /// (a whole word, case ignored) or "RRGGBB\tr\tpattern" (an ICU regex, case
-    /// ignored; one ICU refuses is left out). Empty turns highlighting off.
+    /// ignored; one ICU refuses is left out, and one that needs more than some 64 ms
+    /// for the screen, until the next call). Empty turns highlighting off.
     /// </summary>
     public static void SetKeywords(TerminalControl control, string spec)
     {

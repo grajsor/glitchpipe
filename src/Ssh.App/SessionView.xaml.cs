@@ -464,9 +464,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     // Generated Shift+click messages: only these pass through untouched.
     private readonly Queue<(int Message, IntPtr WParam, IntPtr LParam)> _pickMessages = new();
     private DispatcherTimer? _singleShiftClick;
-    private bool _stripShift;
     private int _gestureClicks;
     private int _lastDownTime;
+    private IntPtr _firstDownPoint;
     private IntPtr _lastDownPoint;
     private bool _lastGestureWasClick;
     private IntPtr _gestureStart;
@@ -7800,6 +7800,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// </summary>
     private IntPtr TerminalMessageHook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
+        // The mouse went to another window in the middle of a gesture (Alt+Tab, a menu): its release may never come.
+        // Sent, not posted, so the filter below does not see it.
+        if (msg == WmCaptureChanged && lParam != _terminalHwnd)
+        {
+            _selectionGesture = false;
+        }
+
         if (msg != WmSetCursor || ((long)lParam & 0xFFFF) != HtClient)
         {
             return IntPtr.Zero;
@@ -7955,6 +7962,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             TraceTerminalKey("filter", msg, "pass", before, ScrolledBack());
         }
 
+        if (msg.message == WmMouseHWheel)
+        {
+            DispatchWheel(ref msg, ref handled);
+            return;
+        }
+
         if (msg.message < WmMouseMove || msg.message > WmMouseWheel)
         {
             return;
@@ -8045,6 +8058,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             CloseFind();
         }
 
+        // A new press ends what an earlier one left open: its release went elsewhere.
+        if (msg.message is WmLButtonDown or WmLButtonDblClk)
+        {
+            _selectionGesture = false;
+            _linkPressSwallowed = false;
+        }
+
         if (_linkPressSwallowed && msg.message == WmLButtonUp)
         {
             _linkPressSwallowed = false;
@@ -8106,6 +8126,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 Zoom((short)(((long)msg.wParam >> 16) & 0xFFFF) > 0 ? 1 : -1);
                 return;
 
+            case WmMouseWheel:
+                if (_selectionGesture)
+                {
+                    GestureShift(ref msg, tracking);
+                }
+
+                DispatchWheel(ref msg, ref handled);
+                return;
+
             case WmRButtonDown or WmRButtonDblClk:
                 handled = true;
                 FocusTerminal();
@@ -8138,23 +8167,18 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 if (_gestureClicks >= 2)
                 {
                     // The control selects the word and its drag snaps word by
-                    // word; let both presses through.
+                    // word; let both presses through. It counts presses on one
+                    // pixel only, so each gets the first one's place.
+                    msg.lParam = _firstDownPoint;
                     _selectionGesture = true;
-                    _stripShift = tracking == MouseTracking.None;
-                    StripShift(ref msg, keys);
+                    GestureShift(ref msg, tracking);
                     return;
                 }
 
                 if (shift)
                 {
                     _selectionGesture = true;
-                    // Without mouse reporting the control reads Shift as
-                    // "extend the earlier selection": hand it a plain click so
-                    // the selection starts fresh at the pointer. With mouse
-                    // reporting on, Shift is what makes the control select at
-                    // all, so it stays.
-                    _stripShift = tracking == MouseTracking.None;
-                    StripShift(ref msg, keys);
+                    GestureShift(ref msg, tracking);
                 }
 
                 return;
@@ -8162,7 +8186,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             case WmMouseMove:
                 if (_selectionGesture)
                 {
-                    StripShift(ref msg, keys);
+                    GestureShift(ref msg, tracking);
                 }
 
                 return;
@@ -8171,7 +8195,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 bool shiftGesture = _selectionGesture;
                 if (_selectionGesture)
                 {
-                    StripShift(ref msg, keys);
+                    GestureShift(ref msg, tracking);
                     _selectionGesture = false;
                 }
 
@@ -8212,12 +8236,25 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
     }
 
-    private void StripShift(ref MSG msg, int keys)
+    /// <summary>
+    /// A selection's message for the control. With mouse reporting on, Shift is
+    /// what makes the control select at all, so the whole gesture has it, also
+    /// when the key was let go first. Without, it is a plain one: a fresh
+    /// selection at the pointer.
+    /// </summary>
+    private static void GestureShift(ref MSG msg, MouseTracking tracking) =>
+        msg.wParam = tracking == MouseTracking.None ? msg.wParam & ~MkShift : msg.wParam | MkShift;
+
+    /// <summary>
+    /// Hands the control a turn of the wheel. In a program that has the whole
+    /// screen it makes arrow keys of it (PLAN.md 6), which nobody typed: they
+    /// are this tab's only.
+    /// </summary>
+    private static void DispatchWheel(ref MSG msg, ref bool handled)
     {
-        if (_stripShift)
-        {
-            msg.wParam = (IntPtr)(keys & ~MkShift);
-        }
+        handled = true;
+        MSG wheel = msg;
+        TerminalBridge.NotTyped(() => _ = DispatchMessage(ref wheel));
     }
 
     private int CountClicks(MSG msg, bool doubleClick)
@@ -8233,6 +8270,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             : 1;
         _lastDownTime = msg.time;
         _lastDownPoint = msg.lParam;
+        if (clicks == 1)
+        {
+            _firstDownPoint = msg.lParam;
+        }
+
         return clicks;
     }
 
@@ -8404,6 +8446,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private const int WmMButtonUp = 0x208;
     private const int WmMButtonDblClk = 0x209;
     private const int WmMouseWheel = 0x20A;
+    private const int WmMouseHWheel = 0x20E;
+    private const int WmCaptureChanged = 0x215;
     private const int WmSetCursor = 0x20;
     private const int WmMouseLeave = 0x2A3;
     private const int HtClient = 1;

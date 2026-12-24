@@ -13,7 +13,7 @@
 # when) or to change fkshh.patch; then run the suite and commit bin/ with the
 # new $Tag/$Commit here.
 #
-# Apart from what it adds, the patch changes upstream's code in two ways:
+# Apart from what it adds, the patch changes upstream's code in three ways:
 # - ROW::_init is kept out of line, because MSVC 14.52 otherwise puts AVX
 #   outside its check (see "no AVX outside its check" below).
 # - One write has limits (PLAN.md 6), as the terminal is locked until it ends:
@@ -22,6 +22,9 @@
 #   out. What was slow without need is faster. OpenConsole.exe has the same
 #   (AdaptDispatch and the text buffer are shared). Listed in TOOLING.md, "The
 #   terminal patch's limits".
+# - The WPF host does what Windows Terminal's own control does (the wheel, the
+#   mouse outside the window, OSC 52, failed drawing, input methods, NUL).
+#   Listed in TOOLING.md, "What the terminal patch changes in the WPF host".
 #
 # What the patch adds to the native DLL (fourteen exports), and the FkshhPgd
 # link option below:

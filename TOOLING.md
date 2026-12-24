@@ -514,10 +514,31 @@ with the same result:
   catches).
 
 `AdaptDispatch::_WriteToBuffer` is upstream's to the letter: a change there costs
-its part of the PGO profile, and plain output some 5 %.
+its part of the PGO profile, and plain output some 5 %. A change anywhere can
+also move the small functions of the output path by a few bytes and cost some
+3 %, so measure after every change, in turns with the build before. The same
+source gives the same code.
 
 When moving to a new release, look at every new place that copies or fills
 rows in `adaptDispatch.cpp`: it needs `_TakeRows` too.
+
+### What the terminal patch changes in the WPF host
+
+Windows Terminal's own control does most of this; its WPF host at this release
+does not. Upstream's main branch has rewritten that host (`HwndTerminal.cpp`):
+when it reaches a release, look at each of these first.
+
+| Change | Where | On main |
+|---|---|---|
+| The wheel is arrow keys on the alternate screen (`?1007`), and `MK_SHIFT` in a message counts as Shift | `HwndTerminal::_CanSendVTMouseInput` | the wheel; Shift by the key only |
+| The wheel scrolls by Windows' setting: -1 a page, 0 nothing, any number of lines, small steps add up | `TerminalControl.xaml.cs` | the wheel over the terminal |
+| A left press captures the mouse; a mark ends at the view's edge | `HwndTerminalWndProc`, `_MoveSelection` | yes |
+| A click counts from the last press, by the message's time | `_StartSelection` | yes, by the time it is handled |
+| OSC 52: the window's thread copies, without the terminal's lock (`WM_FKSHH_COPY`) | `Initialize`, `_fkshhCopyWaitingText` | by a callback |
+| Drawing that failed starts again: in software, then when shown or focused (`WM_FKSHH_RENDER_FAILED`) | `_fkshhRenderFailed`, `_fkshhResumePainting` | in software only |
+| Input methods get the cursor's place on the screen | `TsfDataProvider::GetCursorPosition` | yes |
+| The write callback has a length, so a NUL gets through | `_WriteTextToConnection`, `TerminalContainer.OnWrite` | yes |
+| A keyword regex has 384 of ICU's units for one scan (some 64 ms), then it is left out until the keywords are set again | `Terminal::FkshhRescanKeywordRegexes` | |
 
 ## Tests
 
@@ -1609,8 +1630,11 @@ Windows Terminal's own parser and renderer in one process
   gives it (`TerminalNative.SetWordDelimiters`, our patch). It counts its own
   clicks on button-down, so the app hands it Windows' double-click as one.
 - **Shift with mouse reporting on:** Shift bypasses reporting, so the control
-  selects. It reads the physical Shift key for this, so the tests cannot check
-  it.
+  selects. The physical key counts and so does `MK_SHIFT` in the message (our
+  patch); the app sets that for the whole gesture, so posted messages can test it.
+- **The wheel:** the control makes arrow keys of it in a program that has the
+  whole screen (`ShouldSendAlternateScroll`). The app dispatches the message
+  itself inside `TerminalBridge.NotTyped`, so they are not relayed as typed text.
 
 **Output path.** The session's reader thread drains SSH.NET's `ShellStream`
 and hands the text straight to the control, which parses it synchronously on

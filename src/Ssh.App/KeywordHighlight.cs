@@ -14,17 +14,28 @@ public static class KeywordHighlight
     /// <summary>
     /// How long one preview regex may run on a sample line: the preview runs
     /// on every keystroke, and a runaway pattern must not hold the Settings
-    /// window (the control has ICU's own limits).
+    /// window. The control leaves a regex out that needs more than 64 ms for a
+    /// look at the screen (PLAN.md 6), by ICU's own count.
     /// </summary>
     private static readonly TimeSpan PreviewTimeout = TimeSpan.FromMilliseconds(50);
 
+    /// <summary>
+    /// What a terminal often shows and the preview's own lines do not have: a
+    /// hash, a long number, a sentence. A regex that repeats a repetition tries
+    /// every way to split them.
+    /// </summary>
+    private const string LongWords =
+        "commit 3f9a1c0d7be24586fa90c1d2e3b4a5968778f0e1 " +
+        "11111111112222222222333333333344444444445555555555 " +
+        "the quick brown fox jumps over the lazy dog and runs away again";
+
     /// <summary>The four lines and their bright palette indices: red, yellow, green, cyan.</summary>
-    private static IEnumerable<(string Line, int Colour)> Lines(AppSettings settings)
+    private static IEnumerable<(string Name, string Line, int Colour)> Lines(AppSettings settings)
     {
-        yield return (settings.HighlightRed, 9);
-        yield return (settings.HighlightYellow, 11);
-        yield return (settings.HighlightGreen, 10);
-        yield return (settings.HighlightCyan, 14);
+        yield return ("red", settings.HighlightRed, 9);
+        yield return ("yellow", settings.HighlightYellow, 11);
+        yield return ("green", settings.HighlightGreen, 10);
+        yield return ("cyan", settings.HighlightCyan, 14);
     }
 
     /// <summary>
@@ -97,7 +108,7 @@ public static class KeywordHighlight
 
         int[] colours = ColorSchemes.Palette(settings.ColorScheme).Colors;
         var entries = new List<string>();
-        foreach ((string line, int index) in Lines(settings))
+        foreach ((_, string line, int index) in Lines(settings))
         {
             string hex = colours[index].ToString("X6", CultureInfo.InvariantCulture);
             foreach ((string text, bool regex) in Parse(line))
@@ -113,9 +124,10 @@ public static class KeywordHighlight
     /// The hits in one line of text under the control's rules: whole words,
     /// case ignored, leftmost then longest, no overlaps; regexes case ignored,
     /// a plain hit winning over an overlapping regex hit; none when
-    /// highlighting is off.
+    /// highlighting is off. The regexes in <paramref name="leftOut"/> are not
+    /// tried.
     /// </summary>
-    public static IReadOnlyList<(int Start, int Length, int Colour)> Match(string text, AppSettings settings)
+    public static IReadOnlyList<(int Start, int Length, int Colour)> Match(string text, AppSettings settings, IReadOnlyCollection<string>? leftOut = null)
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(settings);
@@ -127,14 +139,17 @@ public static class KeywordHighlight
         int[] colours = ColorSchemes.Palette(settings.ColorScheme).Colors;
         var words = new List<(string Text, int Colour, bool CheckBefore, bool CheckAfter)>();
         var regexes = new List<(string Pattern, int Colour)>();
-        foreach ((string line, int index) in Lines(settings))
+        foreach ((_, string line, int index) in Lines(settings))
         {
             int colour = colours[index];
             foreach ((string token, bool regex) in Parse(line))
             {
                 if (regex)
                 {
-                    regexes.Add((token, colour));
+                    if (leftOut?.Contains(token) != true)
+                    {
+                        regexes.Add((token, colour));
+                    }
                 }
                 else
                 {
@@ -235,6 +250,43 @@ public static class KeywordHighlight
 
         hits.Sort((left, right) => left.Start.CompareTo(right.Start));
         return hits;
+    }
+
+    /// <summary>The regexes that need too long, with their lines' colours; none when highlighting is off.</summary>
+    public static IReadOnlyList<(string Colour, string Pattern)> TooSlow(AppSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        var slow = new List<(string Colour, string Pattern)>();
+        if (!settings.HighlightKeywords)
+        {
+            return slow;
+        }
+
+        foreach ((string name, string line, _) in Lines(settings))
+        {
+            foreach ((string pattern, bool regex) in Parse(line))
+            {
+                if (!regex)
+                {
+                    continue;
+                }
+
+                try
+                {
+                    _ = new Regex(pattern, MatchOptions, PreviewTimeout).Count(LongWords);
+                }
+                catch (RegexMatchTimeoutException)
+                {
+                    slow.Add((name, pattern));
+                }
+                catch (ArgumentException)
+                {
+                    // Not a regex .NET can parse: TryValidate says so.
+                }
+            }
+        }
+
+        return slow;
     }
 
     /// <summary>The problem a line has for <see cref="AppSettings.TryValidate"/>, or null.</summary>
