@@ -36,7 +36,7 @@ public sealed class WakeTests
 
         Assert.AreEqual(
             "-mac 9c:6b:00:86:08:9e -check-host 192.168.0.9 -check-port 3389 -skip-check",
-            Wake.ProgramArguments("9C-6B-00-86-08-9E", "192.168.0.9", 3389),
+            Wake.ProgramArguments(@"C:\wake.exe", "9C-6B-00-86-08-9E", "192.168.0.9", 3389),
             "the wake program's arguments");
 
         // A MAC typed wrong in an unsaved form ends the attempt with a message, not an exception.
@@ -57,6 +57,19 @@ public sealed class WakeTests
             "a cancelled wake wait is a cancel, not an answer");
         Assert.IsTrue(started.Elapsed < TimeSpan.FromSeconds(2), "a cancelled wake wait ends at once");
     }
+
+    [TestMethod]
+    [DataRow("nas_1.lan", "wake.cmd", true)]
+    [DataRow("fe80::1%12", "wake.cmd", true)]
+    [DataRow("sørver.例え", "wake.cmd", true)]
+    [DataRow("%OS%", "wake.cmd", false)]
+    [DataRow("%OS%", "wake.BAT", false)]
+    [DataRow("nas&ver", "wake.cmd", false)]
+    [DataRow("nas^ver", "wake.exe", false)]
+    [DataRow("nas ver", "wake.exe", false)]
+    [DataRow("-skip-check", "wake.exe", false)]
+    public void The_wake_program_is_given_only_a_host_name(string host, string program, bool given) =>
+        Assert.AreEqual(given, Wake.ProgramArguments(program, "9c:6b:00:86:08:9e", host, 22) is not null, $"{program} {host}");
 
     [TestMethod]
     public async Task The_packet_goes_to_every_networks_broadcast_address()

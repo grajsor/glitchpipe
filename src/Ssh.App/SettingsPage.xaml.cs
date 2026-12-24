@@ -215,6 +215,7 @@ public partial class SettingsPage : UserControl
     private readonly ObservableCollection<string> _agentKeyChoices = [];
     private int _agentRead;
     private bool _agentBusy;
+    private string? _agentShare;
     private NewKeyPage? _agentNewKeyPage;
 
     /// <summary>The dialog this page is shown in: New key… shows its page there.</summary>
@@ -244,6 +245,7 @@ public partial class SettingsPage : UserControl
     {
         AgentPassphraseRow.Visibility = Visibility.Collapsed;
         AgentKeyPassphrase.Clear();
+        _agentShare = null;
     }
 
     /// <summary>Lists the agent's keys (off the UI thread); <paramref name="done"/> goes before the count.</summary>
@@ -383,7 +385,20 @@ public partial class SettingsPage : UserControl
             return;
         }
 
-        string path = Session.ResolveKeyPath(chosen);
+        switch (Session.KindOfKey(chosen, out string path))
+        {
+            case PathKind.Device:
+                SayAgent($"key path not supported: {path}", "Bad");
+                return;
+
+            // The list holds every saved session's key: the first Add says that
+            // this one is on a share, the second opens it (PLAN.md 2.3).
+            case PathKind.Network when path != _agentShare:
+                _agentShare = path;
+                SayAgent($"the key is on a network share ({path}) · Add again to open it", "Warn");
+                return;
+        }
+
         string? passphrase = AgentPassphraseRow.Visibility == Visibility.Visible ? AgentKeyPassphrase.Password : null;
         _agentBusy = true;
         AgentKeyAddButton.IsEnabled = false;

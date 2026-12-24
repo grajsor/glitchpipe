@@ -1625,9 +1625,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             }
         }
 
-        foreach (string path in paths)
+        foreach (string keyPath in paths)
         {
-            PathKind kind = PathKinds.Of(path);
+            PathKind kind = Session.KindOfKey(keyPath, out string path);
             if (kind == PathKind.Device)
             {
                 ShowMessage($"key path not supported: {path}", "Bad");
