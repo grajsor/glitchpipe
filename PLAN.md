@@ -1503,9 +1503,9 @@ says `failed`, and Restart, `r` and Edit Session… (the program's box) are ther
   too much of it: `<host> did not say it is an SSH server · is the port right?`, the same
   way. Algorithms that are too old end in ` · too old for this app`.
 - **An account without a shell** (one that may only transfer files): when the login
-  went through and the server refuses the terminal or the shell, the tab stays
-  connected (the user, 2026-12-24). Its terminal says
-  `[the server gives this account no shell · Files (SFTP) in the tab's menu may work]`,
+  went through and the server refuses the terminal or the shell, or closes their channel
+  in place of an answer, the tab stays connected (the user, 2026-12-24). Its terminal
+  says `[the server gives this account no shell · Files (SFTP) in the tab's menu may work]`,
   its status line `connected · no shell · …`, and what is typed goes nowhere. `Files
   (SFTP)` and the forwards work as in any connected tab; commands after login, the log
   and what is sent to all tabs are not for it, nor are saved commands, paste and

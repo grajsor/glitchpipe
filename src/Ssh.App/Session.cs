@@ -3500,6 +3500,10 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             bool started = (bool)InvokeChannel(channelType, channel, "SendShellRequest")!;
             return started ? shell : NoShell();
         }
+        catch when (!shell.CanWrite && client.IsConnected)
+        {
+            return NoShell(); // the server closed the channel between two requests: no shell either
+        }
         catch
         {
             shell.Dispose();
