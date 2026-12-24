@@ -791,12 +791,23 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     /// What kind of file a key path as typed or saved names: that of
     /// <paramref name="opened"/>, the file that would be opened, with
     /// <c>~</c> and <c>%…%</c> filled in (PLAN.md 2.3). Nothing is opened.
+    /// The user's own profile is no share to ask about, also when Windows keeps
+    /// it on one: it is open already.
     /// </summary>
     public static PathKind KindOfKey(string path, out string opened)
     {
         opened = ResolveKeyPath(path);
-        return PathKinds.Of(opened);
+        PathKind kind = PathKinds.Of(opened);
+        return kind == PathKind.Network && IsInOwnProfile(opened, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile))
+            ? PathKind.Local
+            : kind;
     }
+
+    /// <summary>By the text alone, so nothing is asked of a share; a way up again (<c>..</c>) counts as outside.</summary>
+    internal static bool IsInOwnProfile(string opened, string profile) =>
+        profile.Length > 0 &&
+        opened.Replace('/', '\\').StartsWith(profile.TrimEnd('\\') + '\\', StringComparison.OrdinalIgnoreCase) &&
+        !opened.Split('/', '\\').Contains("..");
 
     /// <summary>Display name for a key: ~/.ssh/name for the key folder, else the path.</summary>
     public static string DisplayKey(string path)
