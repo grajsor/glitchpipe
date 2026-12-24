@@ -326,15 +326,17 @@ state: `no connections`, **New Connection** and **Saved Sessions**.
   written: every other field stays as the file has it now, since the drawer,
   Settings or another tab may have changed it after this form was filled. What
   the app itself put into the form (a user typed in the terminal, the method
-  after a refused key, the tab's own forwards) is not a change. What belongs
-  together goes together: method and key, user and `ask`, agent forwarding and
+  after a refused key, the tab's own forwards) is not a change, until the user
+  sets that field by hand, to the same value too. What belongs
+  together goes together: host and port, method and key, user and `ask`, proxy
+  and jump host, agent forwarding and
   its keys, the RDP settings; and when the protocol was changed, here or in the
   file, the whole form is written. A rename is followed everywhere the
   session is used: the sessions and open tabs that have it as their jump host
   (3.9), its own window's place (7.2), the saved layouts (4.5), and its own open
   tabs, whose pills, forms and records take the new name. `save password`
-  ticked with a typed password saves it, together with the user and the method
-  the form shows, whoever put them there; taking the tick away forgets it (for
+  ticked with a typed password saves it, together with the host, port, user and
+  method the form shows, whoever put them there; taking the tick away forgets it (for
   every session with that target, as `Forget saved password` does); ticked and
   empty keeps it. A box that was not ticked when the form opened, and was left
   so, forgets nothing. The box and the state under it are looked up each time
@@ -538,12 +540,16 @@ One forward per line, as OpenSSH writes them; IPv6 in brackets; at most 32:
   one (it could not be saved, or it was started from an edit in the form that
   was not saved) the card says `changes are for this tab only` and offers `Save to
   session`, which writes the tab's whole set. A tab with no saved session says
-  only the first, and closing it loses the changes. After a
+  only the first, and closing it loses the changes. A copy that shared the
+  first tab's connection starts no forwards when it reconnects while that tab is
+  open: they stay the first tab's, as while both were connected. Its form keeps
+  them, and once the first tab is closed the copy starts them. After a
   disconnect, Connect and Edit Session… show the tab's set: a manual Connect
   starts what the form shows (an edit there wins), and so does the form's
   `Reconnect`; an automatic retry restarts the tab's set. The form's Save writes
   the forwards only when they were edited in the form; on a connected tab the
-  saved ones become the tab's set when the connection ends.
+  saved ones become the tab's set when the connection ends. Forwards being
+  edited in an open form stay as they are when the connection ends meanwhile.
 - **Saved** (`Edit forwards…` in the connection dialog) it is a page of the
   dialog, titled `forwards · <form title>`, editing a working copy of the
   form's list: no state and no `Open in browser`, no `Save to session` and no
