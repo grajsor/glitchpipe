@@ -156,13 +156,27 @@ public static class EditorLauncher
     private static readonly string[] InterpreterScripts =
     [
         ".sh", ".bash", ".zsh", ".ksh", ".csh", ".py", ".pyw", ".pyz", ".pyzw", ".pl", ".pm", ".rb", ".rbw",
+        ".pyc", ".pyo", ".wlua", ".phar", ".a3x",
         ".php", ".jar", ".jnlp", ".ps1", ".psm1", ".psd1", ".tcl", ".lua", ".awk", ".r", ".ahk", ".au3", ".scpt",
+    ];
+
+    /// <summary>
+    /// Types that connect, install or set something when they are opened, and that
+    /// Windows does not list as dangerous either: remote sessions, app packages,
+    /// troubleshooters, themes, and searches that can lead to a server elsewhere.
+    /// </summary>
+    private static readonly string[] ActsWhenOpened =
+    [
+        ".rdp", ".ica", ".msrcincident", ".application", ".xbap", ".msix", ".msixbundle", ".appx", ".appxbundle", ".appinstaller",
+        ".winget", ".vsix", ".wsb", ".diagcab", ".diagcfg", ".diagpkg", ".themepack", ".deskthemepack",
+        ".search-ms", ".searchconnector-ms", ".osdx",
     ];
 
     /// <summary>
     /// Whether opening a file of this type runs it: a type in <c>PATHEXT</c>,
     /// one Windows itself lists as dangerous to open (programs, scripts,
-    /// shortcuts, installers), or a script for an interpreter.
+    /// shortcuts, installers), a script for an interpreter, or one that
+    /// connects, installs or sets something.
     /// </summary>
     public static bool Runs(string extension)
     {
@@ -171,6 +185,7 @@ public static class EditorLauncher
             .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         return pathExt.Contains(extension, StringComparer.OrdinalIgnoreCase) ||
             InterpreterScripts.Contains(extension, StringComparer.OrdinalIgnoreCase) ||
+            ActsWhenOpened.Contains(extension, StringComparer.OrdinalIgnoreCase) ||
             AssocIsDangerous(extension);
     }
 

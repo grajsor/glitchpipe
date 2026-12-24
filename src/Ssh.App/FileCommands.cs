@@ -1194,8 +1194,9 @@ public sealed class FileCommands(IFileDesk desk)
                 stop.ThrowIfCancellationRequested(); // Ctrl+C stops at once (review F050)
                 try
                 {
-                    string target = await desk.Server.ResolveAsync(item.Path, string.Empty).ConfigureAwait(false);
-                    channel.ChangePermissions(target, mode);
+                    (string target, SftpFileAttributes attributes) = await ToSetAsync(item, channel, stop).ConfigureAwait(false);
+                    attributes.SetPermissions(mode);
+                    channel.SetAttributes(target, attributes);
                     }
                 catch (Exception ex) when (ex is not OperationCanceledException && !IsGone(ex))
                 {
@@ -1226,8 +1227,7 @@ public sealed class FileCommands(IFileDesk desk)
             {
                 try
                 {
-                    string target = await desk.Server.ResolveAsync(item.Path, string.Empty).ConfigureAwait(false);
-                    SftpFileAttributes attributes = await channel.GetAttributesAsync(target, stop).ConfigureAwait(false);
+                    (string target, SftpFileAttributes attributes) = await ToSetAsync(item, channel, stop).ConfigureAwait(false);
                     if (group)
                     {
                         attributes.GroupId = number;
@@ -1245,6 +1245,17 @@ public sealed class FileCommands(IFileDesk desk)
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// Whose attributes a name's are, the link's target for a link, and what they are now. SFTP sets them by name and
+    /// follows a link, so one that came since is refused.
+    /// </summary>
+    private async Task<(string Path, SftpFileAttributes Attributes)> ToSetAsync(RemoteItem item, SftpClient channel, CancellationToken stop)
+    {
+        string path = item.IsLink ? await desk.Server.ResolveAsync(item.Path, string.Empty).ConfigureAwait(false) : item.Path;
+        SftpFileAttributes attributes = await channel.GetAttributesAsync(path, stop).ConfigureAwait(false);
+        return attributes.IsSymbolicLink ? throw new IOException(CopyQueue.NoFileNow(link: true)) : (path, attributes);
     }
 
     private async Task LinkAsync(FileWord[] args, CancellationToken stop)

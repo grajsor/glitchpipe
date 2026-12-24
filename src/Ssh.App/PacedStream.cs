@@ -17,7 +17,10 @@ public sealed class PacedStream(
 {
     private long _read;
 
-    /// <summary>The upload asked for bytes: the library has opened (and emptied) the file.</summary>
+    /// <summary>How much of the source has gone out.</summary>
+    public long BytesRead => _read;
+
+    /// <summary>The upload asked for bytes.</summary>
     public bool WasRead { get; private set; }
 
     public override bool CanRead => true;

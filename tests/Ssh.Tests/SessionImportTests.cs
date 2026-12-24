@@ -58,6 +58,7 @@ public sealed class SessionImportTests
     [TestMethod]
     [DataRow(@"\\server\share\key")]
     [DataRow(@"~/\\server\share\key")]
+    [DataRow(@"%SSH_TEST_SHARE%\key")]
     public void A_network_key_path_is_not_probed(string keyPath)
     {
         SavedSession session = S("net", host: "h.lan") with
@@ -67,14 +68,23 @@ public sealed class SessionImportTests
         };
         bool probed = false;
 
-        IReadOnlyList<PlannedImport> plan = SessionImport.Plan(
-            [],
-            [C(session)],
-            _ =>
-            {
-                probed = true;
-                return true;
-            });
+        IReadOnlyList<PlannedImport> plan;
+        Environment.SetEnvironmentVariable("SSH_TEST_SHARE", @"\\server\share");
+        try
+        {
+            plan = SessionImport.Plan(
+                [],
+                [C(session)],
+                _ =>
+                {
+                    probed = true;
+                    return true;
+                });
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("SSH_TEST_SHARE", null);
+        }
 
         PlannedImport row = plan.Single();
         Assert.IsFalse(probed, "a network key path is never opened or checked");
