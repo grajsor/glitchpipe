@@ -3041,7 +3041,8 @@ the same is in `Dim`. Times within 2 s are the same (as `overwrite older` has it
 Names are matched ignoring case when one of the sides is this PC. Two links of one time are
 the same only when both targets are known; else `≠`, as nothing says they are. A folder
 on both sides is neither the same nor different and gets no sign; one on a single side gets
-`+`. What has a sign is marked in its pane, in place of the marks there were, ready for F5.
+`+`. What has a sign is marked in its pane, in place of the marks there were, ready for F5. The files here are asked in the
+background, so on a slow network drive the signs and marks can come a moment later; new rows, another folder or `×` stop it.
 - A row over the key row, as a copy has, says `compared`, `+ 2 on one side only`, `›
   1 newer`, `≠ 1 differs, same time`, each left out when it is none, and `1 the
   same`; `compared · the files are the same` when nothing differs; and `×`.
@@ -3151,7 +3152,7 @@ pane's file, the arrow and the right pane's, each with size and time; a line tha
   meanwhile`; so is a file that has come where the list had none, and a folder to delete in which anything is new or changed. This is looked at right before
   each file, in every direction. A copy keeps the changed time, so the same two folders synchronised again have nothing to do.
 - A file on the server that a copy from this tab left half written (`incomplete on the server`, below) is newer than the whole one here. It is shown and always left alone,
-  `half of a copy that was cut: copy it again`, until a copy has written it whole.
+  `half of a copy that was cut: copy it again`, until a copy has written it whole. In a folder that only the server has it goes with the folder: there is no whole one here to lose.
 - A question about an earlier list goes when the window is opened again or another list is started: `Delete` always does the list it was asked for last.
 - Both panes in one folder say `both panes show the same folder`, one inside the other `one folder is inside the other`, and a folder being
   read or a lost connection say what compare says.
