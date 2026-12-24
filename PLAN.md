@@ -323,13 +323,14 @@ state: `no connections`, **New Connection** and **Saved Sessions**.
   selected (4.2). The host field also takes `user@host[:port]` and the recent
   targets (`recent.json`); leaving it, or connecting, splits that into host,
   user and port. A port that was not typed leaves the port field as it is; a
-  recent target without one is port 22. `ssh://` in front and the brackets of an
+  recent target picked for an ssh session without one is port 22. `ssh://` in front and the brackets of an
   IPv6 address alone go. A password in it (`user:pw@host`) is refused with
   `a password cannot go in the host field · type it in the password box`, and the
-  text stays as typed; a user with a `:` is refused at Connect too.
+  text stays as typed. The user field takes a `:`, which some jump servers have in
+  their user names.
 - **Enter** in the form connects, as `Connect` does, while that is enabled; in a
-  form opened with the drawer's `Edit` it saves, as `Save` does (the user,
-  2026-12-24). A list that is open, a box of several lines and a button that has
+  form opened with the drawer's `Edit` it saves, as `Save` does, until its
+  `Connect` has been pressed (the user, 2026-12-24). A list that is open, a box of several lines and a button that has
   the keyboard keep their own Enter.
 - **From the command line:** up to 16 positional targets, one tab each. A
   saved session's name wins, ignoring case; otherwise
@@ -342,9 +343,9 @@ state: `no connections`, **New Connection** and **Saved Sessions**.
   connects as the form would (same host-key question and auth default) and has no
   saved-session name; a password saved for that target is used (2.4). `--size` and `--screenshot` work.
 - **Connect** uses the form as it stands; unsaved edits are a one-off: a tab
-  connected to another host, port or user than its session's is titled and
-  recorded as a typed target, without the session's colour, until it is connected
-  to the session's own again. A
+  connected to another host or port than its session's is titled as a typed
+  target, without the session's colour, until it is connected to the session's own
+  again, and recorded (3.6) as one while the edits are not saved. A
   saved password is used when the form still has the session's target and the
   password box is empty. A refused saved password says
   `authentication failed: the server refused the saved password` and waits for
@@ -403,7 +404,8 @@ state: `no connections`, **New Connection** and **Saved Sessions**.
   unexpected RDP end or giving up a reconnect. A filled target box is not
   focused by a failure.
 - **Cancel while connecting:** the dialog stays while a connect runs, with
-  its fields, `Connect`, `Save` and `Save & Connect` switched off; its `Cancel` cancels the attempt (TCP, SSH, agent, shell
+  its fields, `Connect`, `Save` and `Save & Connect` switched off (in a form opened
+  while the tab reconnects by itself only `Connect` and `Save & Connect`); its `Cancel` cancels the attempt (TCP, SSH, agent, shell
   or jump), closes the dialog and removes a tab that never connected. A
   connected tab's dialog just closes. A host-key question already on screen is
   answered, not cancelled. Closing the tab or the window does the same; a
