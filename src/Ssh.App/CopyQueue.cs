@@ -2897,9 +2897,10 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         {
             _pace.Report(await _server.PingAsync().ConfigureAwait(false));
         }
-        catch (Exception ex) when (ex is SshException or SshConnectionException or IOException or ObjectDisposedException or InvalidOperationException)
+        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
         {
-            // A dead connection ends the copy; the copy itself reports it.
+            // A dead connection ends the copy; the copy itself reports it. Nothing may leave here:
+            // the batch is off the queue already, and whoever waits for it would wait for ever.
         }
     }
 

@@ -1997,6 +1997,10 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
                 {
                     await ReopenAsync().ConfigureAwait(true);
                 }
+                else if (!_reopening && _lastState == FilesState.Connected)
+                {
+                    ShowStatus($"connection lost · {_files.WhyEnded}", "Warn");
+                }
 
                 break;
         }
@@ -2030,6 +2034,8 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
                 return;
             }
 
+            // A server that ends every channel at once, or answers each wrongly, is asked every 15 s like one that refuses.
+            _retryAfter = DateTime.UtcNow.AddSeconds(15);
             RemoteFiles old = _files;
             CopyQueue? queue = _queue;
             _files = files;
@@ -2051,7 +2057,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
                 string folder = pane.Folder;
                 pane.Reattach(files);
-                if (await pane.GoAsync(folder, quiet: true).ConfigureAwait(true) is { } gone &&
+                if (await pane.GoAsync(folder, quiet: true).ConfigureAwait(true) is { } gone && files.IsConnected &&
                     ReferenceEquals(pane.Side, files) && string.Equals(pane.Folder, folder, StringComparison.Ordinal))
                 {
                     // The folder did not come back: really go home, rows and prompt with it.
@@ -2061,7 +2067,11 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             }
 
             _ = Task.Run(async () => await old.DisposeAsync().ConfigureAwait(false));
-            if (wentHome is null)
+            if (!files.IsConnected)
+            {
+                ShowStatus($"connection lost · {files.WhyEnded}", "Warn");
+            }
+            else if (wentHome is null)
             {
                 UpdateStatus();
             }
@@ -2252,7 +2262,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
                 ? await LocalViewSource.OpenAsync(Path.Combine(folder, entry.Name)).ConfigureAwait(true)
                 : await RemoteViewSource.OpenAsync(side as RemoteFiles ?? _files, side.Join(folder, entry.Name)).ConfigureAwait(true);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Renci.SshNet.Common.SshException or InvalidOperationException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SshException or System.Net.Sockets.SocketException or InvalidOperationException)
         {
             say($"{entry.Name}: {ex.Message}", "Bad");
             return;
@@ -2272,7 +2282,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
                 {
                     source.Dispose();
                 }
-                catch (Exception ex) when (ex is Renci.SshNet.Common.SshException or ObjectDisposedException or IOException)
+                catch (Exception ex) when (ex is SshException or System.Net.Sockets.SocketException or InvalidOperationException or IOException)
                 {
                     // A source the connection left behind is already gone.
                 }
@@ -2445,7 +2455,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
                 channel.DownloadFile(remotePath, stream);
             }).ConfigureAwait(true);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or InvalidOperationException or Renci.SshNet.Common.SshException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or InvalidOperationException or SshException or System.Net.Sockets.SocketException)
         {
             say($"{entry.Name}: {ex.Message}", "Bad");
             return;

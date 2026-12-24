@@ -212,7 +212,7 @@ public sealed class FileViewer : FrameworkElement, IDisposable
                 break;
             }
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ObjectDisposedException or Renci.SshNet.Common.SshException or InvalidOperationException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Renci.SshNet.Common.SshException or System.Net.Sockets.SocketException or InvalidOperationException)
         {
             Failed?.Invoke($"{_source?.Name}: {ex.Message}");
         }
@@ -428,7 +428,7 @@ public sealed class FileViewer : FrameworkElement, IDisposable
                 {
                     old.Dispose();
                 }
-                catch (Exception ex) when (ex is Renci.SshNet.Common.SshException or ObjectDisposedException or IOException)
+                catch (Exception ex) when (ex is Renci.SshNet.Common.SshException or System.Net.Sockets.SocketException or InvalidOperationException or IOException)
                 {
                     // A source the connection left behind is already gone.
                 }
@@ -1172,7 +1172,7 @@ public sealed class FileViewer : FrameworkElement, IDisposable
             // failed one (vetting G-2).
             return (total, false);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ObjectDisposedException or Renci.SshNet.Common.SshException or InvalidOperationException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Renci.SshNet.Common.SshException or System.Net.Sockets.SocketException or InvalidOperationException)
         {
             // A dropped connection ends a server read with SSH.NET's own
             // exception; what is on screen stays and the line says why.
@@ -1405,7 +1405,7 @@ public sealed class FileViewer : FrameworkElement, IDisposable
                 {
                     stream.Dispose();
                 }
-                catch (Exception ex) when (ex is Renci.SshNet.Common.SshException or ObjectDisposedException or IOException)
+                catch (Exception ex) when (ex is Renci.SshNet.Common.SshException or System.Net.Sockets.SocketException or InvalidOperationException or IOException)
                 {
                     // The connection is gone, and the stream with it: the answer stands.
                 }

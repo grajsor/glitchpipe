@@ -166,7 +166,7 @@ public sealed partial class LiveTests
             }
 
             Assert.IsNull(opened);
-            Assert.AreEqual("the server's file transfer (SFTP) did not answer", filesRefusal);
+            Assert.AreEqual("the server's file transfer (SFTP) did not answer · does a login script print text?", filesRefusal);
             Assert.AreEqual(1, stuck.SharedCount, "the file tab's channel count was released");
         }
     }

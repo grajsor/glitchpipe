@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using System.Net.Sockets;
 using Renci.SshNet;
 using Renci.SshNet.Common;
 using Renci.SshNet.Sftp;
@@ -14,6 +15,7 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
     private readonly SshClient _client;
     private readonly SftpClient _browsing;
     private bool _disposed;
+    private volatile bool _channelEnded;
 
     internal RemoteFiles(Session session, SharedClient shared, SshClient client, SftpClient browsing)
     {
@@ -24,7 +26,34 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
         _browsing.LiteralPaths = true;
     }
 
-    public bool IsConnected => !_disposed && _browsing.IsConnected;
+    /// <summary>False too once an answer could not be read: every later call on the channel fails, so the file tab opens another.</summary>
+    public bool IsConnected => !_disposed && !_channelEnded && _browsing.IsConnected;
+
+    /// <summary>Why <see cref="IsConnected"/> is false while the tab's terminal is connected.</summary>
+    internal string WhyEnded => !_client.IsConnected ? "the connection is gone"
+        : _browsing.IsConnected ? Session.FilesUnreadable
+        : Session.NoFiles;
+
+    /// <summary>
+    /// Asks on the browsing channel. What SSH.NET throws while it sends becomes an
+    /// <see cref="IOException"/>, which every caller names.
+    /// </summary>
+    private async Task<T> AskAsync<T>(Func<SftpClient, Task<T>> ask)
+    {
+        try
+        {
+            return await ask(_browsing).ConfigureAwait(false);
+        }
+        catch (SshException ex) when (Session.EndsChannel(ex))
+        {
+            _channelEnded = true;
+            throw;
+        }
+        catch (Exception ex) when (ex is SocketException or NotSupportedException)
+        {
+            throw new IOException(ex.Message, ex);
+        }
+    }
 
     /// <summary><c>user@host:port</c>, the connection this side lives on.</summary>
     public string Server => $"{_session.User}@{_session.Host}:{_session.Port}";
@@ -64,13 +93,13 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
             path = folder == "/" ? "/" + path : folder + "/" + path;
         }
 
-        return await _browsing.ResolvePathAsync(path, CancellationToken.None).ConfigureAwait(false);
+        return await AskAsync(browsing => browsing.ResolvePathAsync(path, CancellationToken.None)).ConfigureAwait(false);
     }
 
-    public async Task<IReadOnlyList<FileEntry>> ListAsync(string folder)
+    public Task<IReadOnlyList<FileEntry>> ListAsync(string folder) => AskAsync<IReadOnlyList<FileEntry>>(async browsing =>
     {
         var entries = new List<FileEntry>();
-        await foreach (ISftpFile file in _browsing.ListDirectoryAsync(folder, CancellationToken.None).ConfigureAwait(false))
+        await foreach (ISftpFile file in browsing.ListDirectoryAsync(folder, CancellationToken.None).ConfigureAwait(false))
         {
             if (file.Name is "." or "..")
             {
@@ -81,7 +110,7 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
         }
 
         return entries;
-    }
+    });
 
     /// <summary>A listed name's entry; a link is a link, whatever it points to.</summary>
     internal static FileEntry Entry(ISftpFile file)
@@ -119,7 +148,7 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
         SftpFileAttributes attributes;
         try
         {
-            attributes = await _browsing.GetAttributesAsync(Join(folder, name), CancellationToken.None).ConfigureAwait(false);
+            attributes = await AskAsync(browsing => browsing.GetAttributesAsync(Join(folder, name), CancellationToken.None)).ConfigureAwait(false);
         }
         catch (SftpPathNotFoundException)
         {
@@ -145,7 +174,7 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
     {
         try
         {
-            SftpFileAttributes attributes = await _browsing.GetAttributesAsync(path, CancellationToken.None).ConfigureAwait(false);
+            SftpFileAttributes attributes = await AskAsync(browsing => browsing.GetAttributesAsync(path, CancellationToken.None)).ConfigureAwait(false);
             return attributes.IsDirectory;
         }
         catch (SftpPathNotFoundException)
@@ -175,7 +204,7 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
         SftpFileAttributes attributes;
         try
         {
-            attributes = await _browsing.GetAttributesAsync(target, CancellationToken.None).ConfigureAwait(false);
+            attributes = await AskAsync(browsing => browsing.GetAttributesAsync(target, CancellationToken.None)).ConfigureAwait(false);
         }
         catch (SftpPathNotFoundException)
         {
@@ -207,7 +236,7 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
     public async Task<TimeSpan> PingAsync()
     {
         var watch = Stopwatch.StartNew();
-        await _browsing.ResolvePathAsync(".", CancellationToken.None).ConfigureAwait(false);
+        _ = await AskAsync(browsing => browsing.ResolvePathAsync(".", CancellationToken.None)).ConfigureAwait(false);
         watch.Stop();
         return watch.Elapsed;
     }
@@ -234,7 +263,7 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
         {
             await Task.Run(() => browsing.Dispose()).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is SshException or SshConnectionException or ObjectDisposedException or IOException)
+        catch (Exception ex) when (ex is SshException or SocketException or InvalidOperationException or IOException)
         {
             // A dead channel is already gone.
         }
@@ -255,12 +284,16 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
         string newPath = Join(folder, newName);
         try
         {
-            if (await _browsing.ExistsAsync(newPath, CancellationToken.None).ConfigureAwait(false))
+            if (await AskAsync(browsing => browsing.ExistsAsync(newPath, CancellationToken.None)).ConfigureAwait(false))
             {
                 throw new IOException("already there");
             }
 
-            await _browsing.RenameFileAsync(oldPath, newPath, CancellationToken.None).ConfigureAwait(false);
+            _ = await AskAsync(async browsing =>
+            {
+                await browsing.RenameFileAsync(oldPath, newPath, CancellationToken.None).ConfigureAwait(false);
+                return true;
+            }).ConfigureAwait(false);
         }
         catch (SshException ex)
         {
@@ -278,12 +311,16 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
         string path = Join(folder, name);
         try
         {
-            if (await _browsing.ExistsAsync(path, CancellationToken.None).ConfigureAwait(false))
+            if (await AskAsync(browsing => browsing.ExistsAsync(path, CancellationToken.None)).ConfigureAwait(false))
             {
                 throw new IOException("already there");
             }
 
-            await _browsing.CreateDirectoryAsync(path, CancellationToken.None).ConfigureAwait(false);
+            _ = await AskAsync(async browsing =>
+            {
+                await browsing.CreateDirectoryAsync(path, CancellationToken.None).ConfigureAwait(false);
+                return true;
+            }).ConfigureAwait(false);
         }
         catch (SshException ex)
         {
@@ -303,7 +340,11 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
         try
         {
             // The server makes the file or refuses, in one step: one that is there is never opened.
-            await using SftpFileStream made = await _browsing.OpenAsync(path, FileMode.CreateNew, FileAccess.Write, CancellationToken.None).ConfigureAwait(false);
+            _ = await AskAsync(async browsing =>
+            {
+                await using SftpFileStream made = await browsing.OpenAsync(path, FileMode.CreateNew, FileAccess.Write, CancellationToken.None).ConfigureAwait(false);
+                return true;
+            }).ConfigureAwait(false);
         }
         catch (SshException ex)
         {
@@ -314,7 +355,7 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
         SftpFileAttributes attributes;
         try
         {
-            attributes = await _browsing.GetAttributesAsync(path, CancellationToken.None).ConfigureAwait(false);
+            attributes = await AskAsync(browsing => browsing.GetAttributesAsync(path, CancellationToken.None)).ConfigureAwait(false);
         }
         catch (SshException ex)
         {
