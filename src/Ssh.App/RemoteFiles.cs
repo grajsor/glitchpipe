@@ -55,6 +55,9 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
         }
     }
 
+    /// <summary>OpenSSH, by the name it gives itself: what it does with an open file is known, so nothing has to be made up for.</summary>
+    internal bool IsOpenSsh => _client.ConnectionInfo.ServerVersion?.Contains("OpenSSH", StringComparison.Ordinal) == true;
+
     /// <summary><c>user@host:port</c>, the connection this side lives on.</summary>
     public string Server => $"{_session.User}@{_session.Host}:{_session.Port}";
 

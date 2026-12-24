@@ -95,12 +95,25 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
         }
 
         Edit? open;
+        Edit? elsewhere = null;
+        lock (_edits)
+        {
+            _edits.TryGetValue(serverPath, out open);
+        }
+
+        if (open is not null && !madeNow && await LeadsElsewhereAsync(files, open).ConfigureAwait(true))
+        {
+            // The folder is a link that has moved on (a release's "current"): the row is another file now.
+            elsewhere = open;
+        }
+
         bool coming;
         lock (_edits)
         {
-            if (madeNow && _edits.Remove(serverPath, out Edit? old))
+            if (_edits.TryGetValue(serverPath, out Edit? old) && (madeNow || old == elsewhere))
             {
-                // Its editor may still have it: watched on under its own name, a save of it asks first.
+                // Its editor may still have it: watched on under its own name, a save of it asks first, or fails.
+                _edits.Remove(serverPath);
                 _edits[$"{serverPath}\0{old.Folder}"] = old;
             }
 
@@ -231,6 +244,23 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
             }
         }
     }
+
+    /// <summary>Whether an open edit's folder has another real path than when it was opened; false when the server cannot be asked.</summary>
+    private static async Task<bool> LeadsElsewhereAsync(RemoteFiles files, Edit edit)
+    {
+        try
+        {
+            string now = await files.RealFolderAsync(edit.ServerFolder).ConfigureAwait(false);
+            return !IsSameFolder(now, edit);
+        }
+        catch (Exception ex) when (ex is IOException or Renci.SshNet.Common.SshException or ObjectDisposedException or InvalidOperationException)
+        {
+            return false;
+        }
+    }
+
+    private static bool IsSameFolder(string realFolder, Edit edit) =>
+        string.Equals(realFolder, edit.RealFolder, CopyQueue.ServerPathCase(realFolder));
 
     /// <summary>
     /// Deletes edit folders older than <paramref name="age"/>, except one that
@@ -580,7 +610,7 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
 
         // Whoever may write in that folder could point the save at another file with a link (PLAN.md 7.1).
         // The queue looks once more, right before it writes.
-        string? elsewhere = !string.Equals(realFolder, edit.RealFolder, CopyQueue.ServerPathCase(realFolder)) ? CopyQueue.FolderElsewhere
+        string? elsewhere = !IsSameFolder(realFolder, edit) ? CopyQueue.FolderElsewhere
             : there is not null and not { Kind: FileKind.File } ? CopyQueue.NoFileNow(there.Kind == FileKind.Link)
             : null;
         if (elsewhere is not null)
