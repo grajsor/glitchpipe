@@ -182,14 +182,19 @@ The form's authentication `method` is one of:
   keyboard-interactive fallback answers its first hidden prompt with the same
   password, unless that prompt names a code, a token, a PIN or another factor: that
   one is asked as the server words it, and the password goes to the next hidden
-  prompt that does not. A server that takes the password only this way gives the same
-  three tries. It is not started after the password method has had its tries: a wrong
+  prompt that does not. The words are those of the usual login modules and of the
+  languages they are translated to (`code`, `passcode`, `token`, `OTP`, `PIN`,
+  `one-time`, `verification`, `second factor`, `challenge`; `kod`, `Einmal…`, `usage
+  unique`, `код`, `验证码` and the like); an account in the prompt (`Password for
+  me@codehost:`) does not count, and neither do SSSD's `First Factor` and the Danish
+  `adgangskode`, which are the password. A server that takes the password only this way gives the same
+  three tries, each of them the whole login again, its code too. It is not started after the password method has had its tries: a wrong
   password costs no second, empty login and is called refused, not cancelled.
   Every further prompt is asked in the terminal, echoed ones showing
   what is typed and hidden ones nothing, with who asks in front, as ssh(1) does:
   `(user@host) Verification code: `, a jump host with its own user and host. A
   question of several lines (Duo's choices) is printed whole, its last line being the
-  question; of a line that is too long the end is kept. The server's instruction text is
+  question; of a line that is too long (200 characters, and 40 lines) the end is kept. The server's instruction text is
   printed above them as plain text: direction marks are shown as `\uXXXX`,
   never obeyed. Cancel or Escape ends the login there and asks nothing more
   (`authentication failed: keyboard-interactive was cancelled`); no answer
@@ -203,9 +208,12 @@ The form's authentication `method` is one of:
   password (AuthenticationMethods publickey,keyboard-interactive or
   password,keyboard-interactive) gets every prompt of that step asked in the
   terminal the same way, before any password fallback; the accepted password
-  is never sent again unasked. A refused key brings no second step. A connect
+  is never sent again unasked. A login that fails there says what was accepted:
+  `authentication failed: the server accepted the key and refused the next step`, or
+  `… and also wants publickey`; a code asked before anything is accepted makes it `refused
+  the password or the code`. A refused key brings no second step. A connect
   from the connection dialog asks the server's prompts in the terminal too, and the
-  password a server wants after it has accepted the key: the
+  password a server wants after it has accepted the key (or the agent's): the
   dialog steps aside and comes back after the question. A server that does not take
   the method at all is said to: `the server does not offer password authentication · it
   takes publickey` (its own names), and not that it refused a password or key it never
@@ -226,13 +234,13 @@ The form's authentication `method` is one of:
 
 1. every one that loads without a passphrase is offered, in that order, in
    one connection; one that cannot be read is passed over, and named only when no
-   key is left to offer;
+   key is left to offer, before the login goes on as in 3;
 2. if none does, the agent signs with any of them it holds; else the first
    encrypted one asks for its passphrase;
 3. if there are none, the login goes on to the password as after a refused key (the
    user, 2026-12-24): the tab asks in its terminal, and the form switches to password
    and says `no default key in ~/.ssh (id_rsa, id_ecdsa, id_ed25519) · enter the
-   password`;
+   password`. A server that takes no password either adds its sentence to that one;
 4. if the server refuses them all, the message names every key offered.
 
 **A refused key falls back to the password,** like ssh(1), when the server
@@ -294,7 +302,7 @@ patch is written to be offered upstream; what upstream takes leaves it.
   from then on, so that nothing sends it again by itself: until a login with a
   saved password works, a password is saved or the session is opened anew. A connection lost right
   after the saved password was sent, twice in a row, counts as refused; a wrong code
-  after an accepted password does not. The saved password of a jump host's own session
+  after an accepted password does not, nor does Cancel at a question after it. The saved password of a jump host's own session
   goes by the same rules, each jump host for itself.
 - Credential Manager's names ignore case: a password saved or removed under a name
   replaces or removes the one in other capitals too.
@@ -904,7 +912,7 @@ target, never the tunnel's `127.0.0.1` port.
   tab on the page of its dialog that asks the jump host's password, with the server's
   words as the label.
 - **Messages name the hop:** `jump host hop: authentication failed: …` (not
-  retried), `jump host hop could not reach [db]:22: …` with the jump host's own
+  retried; the form keeps the target's method), `jump host hop could not reach [db]:22: …` with the jump host's own
   reason, `connect failed: Connection refused` (retried, like an
   unreachable server; not when it is `administratively prohibited`).
 - **Cancel while it connects:** Cancel (and Escape in the tab) ends the
