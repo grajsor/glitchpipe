@@ -15,7 +15,7 @@ public enum EditorAction
     /// <summary>The type's own <c>edit</c> action: a type Windows would otherwise run.</summary>
     Edit,
 
-    /// <summary>Notepad: a type Windows would run, with no <c>edit</c> action.</summary>
+    /// <summary>Notepad: a type Windows would run, with no <c>edit</c> action, or a name without an extension.</summary>
     Notepad,
 }
 
@@ -119,8 +119,9 @@ public static class EditorLauncher
     public static EditorAction ActionFor(string path) => ActionFor(path, Runs, HasEditVerb);
 
     /// <summary>
-    /// The rule itself: a type Windows runs is edited, never opened; every
-    /// other type opens as Windows has it.
+    /// The rule itself: a type Windows runs is edited, never opened; a name
+    /// without an extension opens in Notepad; every other type opens as
+    /// Windows has it.
     /// </summary>
     public static EditorAction ActionFor(string path, Func<string, bool> runs, Func<string, bool> hasEditVerb)
     {
@@ -128,7 +129,14 @@ public static class EditorLauncher
         ArgumentNullException.ThrowIfNull(runs);
         ArgumentNullException.ThrowIfNull(hasEditVerb);
         string extension = Path.GetExtension(path);
-        if (extension.Length == 0 || !runs(extension))
+        if (extension.Length == 0 || extension.Any(char.IsWhiteSpace))
+        {
+            // Windows sees no extension here, a space ends one for it, and
+            // would look for a program of that name (README.cmd) first.
+            return EditorAction.Notepad;
+        }
+
+        if (!runs(extension))
         {
             return EditorAction.Default;
         }

@@ -13,7 +13,8 @@ public sealed class EditorLauncherTests
         static bool Edits(string path) => path.EndsWith(".bat", StringComparison.Ordinal);
 
         Assert.AreEqual(EditorAction.Default, EditorLauncher.ActionFor(@"C:\x\notes.txt", Runs, Edits), "a text file opens as Windows has it");
-        Assert.AreEqual(EditorAction.Default, EditorLauncher.ActionFor(@"C:\x\Makefile", Runs, Edits), "no extension: nothing to run");
+        Assert.AreEqual(EditorAction.Notepad, EditorLauncher.ActionFor(@"C:\x\Makefile", Runs, Edits), "no extension: never given to Windows to open");
+        Assert.AreEqual(EditorAction.Notepad, EditorLauncher.ActionFor(@"C:\x\release 1.2 notes", Runs, Edits), "a space in it: no extension for Windows");
         Assert.AreEqual(EditorAction.Edit, EditorLauncher.ActionFor(@"C:\x\run.bat", Runs, Edits), "a script with an edit action is edited");
         Assert.AreEqual(EditorAction.Notepad, EditorLauncher.ActionFor(@"C:\x\setup.exe", Runs, Edits), "a program with no edit action goes to Notepad");
 
