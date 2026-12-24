@@ -1649,7 +1649,10 @@ public sealed class SavedSessionStore
                 _loadError is null &&
                 (_loaded is not null || new SavedSessionStore(FilePath).Load().Error is null))
             {
+                // The copy takes a read-only mark along, and with it no later save could replace it.
+                MakeWritable(BackupFilePath);
                 File.Copy(FilePath, BackupFilePath, overwrite: true);
+                MakeWritable(BackupFilePath);
             }
 
             BackupOnce();
@@ -1666,6 +1669,14 @@ public sealed class SavedSessionStore
             _cachedResult = new SavedSessionLoadResult(sessions, null, FileExists: true, CurrentVersion) { Folders = folders, FolderColours = keptColours, Unknown = _unknown };
             _cachedStamp = _loaded;
             Publish(_cachedResult, _loaded.Value);
+        }
+    }
+
+    private static void MakeWritable(string path)
+    {
+        if (File.Exists(path) && File.GetAttributes(path) is var attributes && attributes.HasFlag(FileAttributes.ReadOnly))
+        {
+            File.SetAttributes(path, attributes & ~FileAttributes.ReadOnly);
         }
     }
 

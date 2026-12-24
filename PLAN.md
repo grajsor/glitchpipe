@@ -333,7 +333,8 @@ state: `no connections`, **New Connection** and **Saved Sessions**.
   session is used: the sessions and open tabs that have it as their jump host
   (3.9), its own window's place (7.2), the saved layouts (4.5), and its own open
   tabs, whose pills, forms and records take the new name. `save password`
-  ticked with a typed password saves it; taking the tick away forgets it (for
+  ticked with a typed password saves it, together with the user and the method
+  the form shows, whoever put them there; taking the tick away forgets it (for
   every session with that target, as `Forget saved password` does); ticked and
   empty keeps it. A box that was not ticked when the form opened, and was left
   so, forgets nothing. The box and the state under it are looked up each time
