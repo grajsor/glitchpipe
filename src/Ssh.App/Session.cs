@@ -1745,6 +1745,9 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             // Input can no longer reach the remote: the session is over even if
             // reads still work. Say why instead of ignoring keystrokes.
             _writerFailed = true;
+
+            // An end the receiver saw ends this send too, and its reason comes a moment later: that is the one to give.
+            _ = SpinWait.SpinUntil(() => _lastError is not null, TimeSpan.FromMilliseconds(200));
             _lastError ??= $"cannot send to the server: {OneLine(ex.Message)}";
             RaiseClosed(_lastError);
         }
