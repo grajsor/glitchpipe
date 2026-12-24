@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
@@ -34,7 +35,7 @@ public sealed class KnownHosts
     private readonly Lock _gate = new();
     private Snapshot? _snapshot;
 
-    private readonly record struct Stamp(bool Exists, long Length, DateTime Write);
+    private readonly record struct Stamp(string File, bool Exists, long Length, DateTime Write);
     private sealed record Snapshot(Stamp Stamp, string[] Lines);
 
     /// <summary>Test seam: how many times the file has been read and parsed.</summary>
@@ -104,14 +105,15 @@ public sealed class KnownHosts
     /// Key types (normalized, e.g. <c>ssh-rsa</c> for any RSA signature) that
     /// non-revoked entries already hold for this host. Used to prefer those
     /// types in negotiation, and to warn when a server presents another one.
+    /// The window's thread does not <paramref name="wait"/> for a file another program has open.
     /// </summary>
-    public IReadOnlySet<string> KnownTypes(string host, int port)
+    public IReadOnlySet<string> KnownTypes(string host, int port, bool wait = true)
     {
         string lookup = LookupName(host, port);
         var types = new HashSet<string>(StringComparer.Ordinal);
         lock (_gate)
         {
-            foreach (string rawLine in Lines())
+            foreach (string rawLine in Lines(wait))
             {
                 string line = rawLine.Trim();
                 if (line.Length == 0 || line[0] is '#' or '@')
@@ -255,12 +257,12 @@ public sealed class KnownHosts
         ArgumentException.ThrowIfNullOrEmpty(keyType);
         ArgumentNullException.ThrowIfNull(keyBlob);
 
-        string fullPath = System.IO.Path.GetFullPath(Path);
+        string fullPath = FilePath();
         lock (_gate)
         {
             using (SafeFile.Lock(fullPath))
             {
-                AppendLocked(fullPath, host, port, keyType, keyBlob);
+                _ = WhenFree(() => AppendLocked(fullPath, host, port, keyType, keyBlob));
             }
 
             _snapshot = null;
@@ -284,13 +286,13 @@ public sealed class KnownHosts
             ArgumentException.ThrowIfNullOrEmpty(keyType);
         }
 
-        string fullPath = System.IO.Path.GetFullPath(Path);
+        string fullPath = FilePath();
         lock (_gate)
         {
             int removed;
             using (SafeFile.Lock(fullPath))
             {
-                removed = RemoveLocked(fullPath, host, port, keyType);
+                removed = WhenFree(() => RemoveLocked(fullPath, host, port, keyType));
             }
 
             _snapshot = null;
@@ -309,21 +311,21 @@ public sealed class KnownHosts
         ArgumentException.ThrowIfNullOrEmpty(keyType);
         ArgumentNullException.ThrowIfNull(keyBlob);
 
-        string fullPath = System.IO.Path.GetFullPath(Path);
+        string fullPath = FilePath();
         lock (_gate)
         {
             using (SafeFile.Lock(fullPath))
             {
-                _ = RemoveLocked(fullPath, host, port, keyType);
-                AppendLocked(fullPath, host, port, keyType, keyBlob);
+                _ = WhenFree(() => RemoveLocked(fullPath, host, port, keyType));
+                _ = WhenFree(() => AppendLocked(fullPath, host, port, keyType, keyBlob));
             }
 
             _snapshot = null;
         }
     }
 
-    /// <summary>The append itself; the caller holds the file lock.</summary>
-    private static void AppendLocked(string fullPath, string host, int port, string keyType, byte[] keyBlob)
+    /// <summary>The append itself, false for a line that is there; the caller holds the file lock.</summary>
+    private static bool AppendLocked(string fullPath, string host, int port, string keyType, byte[] keyBlob)
     {
         string? directory = System.IO.Path.GetDirectoryName(fullPath);
         if (!string.IsNullOrEmpty(directory))
@@ -337,7 +339,7 @@ public sealed class KnownHosts
         if (File.Exists(fullPath) &&
             File.ReadLines(fullPath).Any(existing => string.Equals(existing.Trim(), line, StringComparison.Ordinal)))
         {
-            return;
+            return false;
         }
 
         bool needsNewline = false;
@@ -358,6 +360,7 @@ public sealed class KnownHosts
         writer.Write(entry);
         writer.Flush();
         stream.Flush(flushToDisk: true);
+        return true;
     }
 
     /// <summary>The removal itself; the caller holds the file lock.</summary>
@@ -500,28 +503,71 @@ public sealed class KnownHosts
         string.Equals(pattern, lookup, StringComparison.OrdinalIgnoreCase) ||
         (pattern.StartsWith("|1|", StringComparison.Ordinal) && HashedMatches(pattern, lookup));
 
-    private string[] Lines()
+    private string[] Lines(bool wait = true)
     {
         // The instance is shared between tabs now, so the snapshot is read and
         // replaced under the lock whatever call chain got here (V9).
         lock (_gate)
         {
-            Stamp stamp = CurrentStamp();
+            Stamp stamp = StampOf(FilePath());
             if (_snapshot is { } cached && cached.Stamp == stamp)
             {
                 return cached.Lines;
             }
 
-            string[] lines = stamp.Exists ? File.ReadAllLines(Path) : [];
+            string[] lines = stamp.Exists ? WhenFree(() => File.ReadAllLines(stamp.File), wait) : [];
             _snapshot = new Snapshot(stamp, lines);
             ParseCount++;
             return lines;
         }
     }
 
-    private Stamp CurrentStamp() => File.Exists(Path)
-        ? new Stamp(true, new FileInfo(Path).Length, File.GetLastWriteTimeUtc(Path))
-        : new Stamp(false, 0, default);
+    private static Stamp StampOf(string file) => File.Exists(file)
+        ? new Stamp(file, true, new FileInfo(file).Length, File.GetLastWriteTimeUtc(file))
+        : new Stamp(file, false, 0, default);
+
+    /// <summary>
+    /// The file itself: where <see cref="Path"/> leads when it is a link (PLAN.md 2.1).
+    /// A link's own length and time never change, and a rewrite would take its place.
+    /// </summary>
+    private string FilePath()
+    {
+        const string Long = @"\\?\", Unc = @"\\?\UNC\", Share = @"\\";
+        string full = System.IO.Path.GetFullPath(Path);
+        if (new FileInfo(full).LinkTarget is null)
+        {
+            return full;
+        }
+
+        // Asked for in the long form: .NET shortens the other one's answer wrongly for a file on a share.
+        string link = full.StartsWith(Long, StringComparison.Ordinal) ? full
+            : full.StartsWith(Share, StringComparison.Ordinal) ? Unc + full[Share.Length..] : Long + full;
+        string file = File.ResolveLinkTarget(link, returnFinalTarget: true)?.FullName ?? full;
+        return file.StartsWith(Unc, StringComparison.OrdinalIgnoreCase) ? Share + file[Unc.Length..]
+            : file.StartsWith(Long, StringComparison.Ordinal) ? file[Long.Length..] : file;
+    }
+
+    /// <summary>
+    /// Another program has the file open (ssh.exe adds a line, a sync tool or a backup
+    /// reads it): that passes in moments, so it is tried again for up to a second.
+    /// </summary>
+    private static T WhenFree<T>(Func<T> open, bool wait = true)
+    {
+        const int SharingViolation = 32, LockViolation = 33;
+        long started = Stopwatch.GetTimestamp();
+        while (true)
+        {
+            try
+            {
+                return open();
+            }
+            catch (IOException ex) when (wait && (ex.HResult & 0xFFFF) is SharingViolation or LockViolation &&
+                Stopwatch.GetElapsedTime(started) < SafeFile.HeldFileWait)
+            {
+                Thread.Sleep(50);
+            }
+        }
+    }
 
     /// <summary>
     /// OpenSSH host-list semantics: comma-separated patterns with <c>*</c> and

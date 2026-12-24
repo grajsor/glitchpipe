@@ -45,13 +45,29 @@
                          automation:AutomationProperties.Name="User"
                          automation:AutomationProperties.AutomationId="RdpLoginUser" />
             </DockPanel>
+            <!-- What a jump host's server asks besides a password: a question of
+                 several lines has all but its last one, the label, here. -->
+            <TextBlock x:Name="QuestionLines"
+                       Foreground="{StaticResource Fg}"
+                       FontSize="12"
+                       TextWrapping="Wrap"
+                       Margin="0,6,0,3"
+                       Visibility="Collapsed"
+                       automation:AutomationProperties.AutomationId="RdpLoginQuestion" />
             <DockPanel Style="{StaticResource FormRow}">
-                <TextBlock x:Name="PasswordLabel" Text="password" Style="{StaticResource FormLabel}" VerticalAlignment="Top" Margin="0,5,0,0" automation:AutomationProperties.AutomationId="RdpLoginPasswordLabel" />
+                <TextBlock x:Name="PasswordLabel" Text="password" Style="{StaticResource FormLabel}" VerticalAlignment="Top" TextWrapping="Wrap" Margin="0,5,0,0" Padding="0,0,8,0" automation:AutomationProperties.AutomationId="RdpLoginPasswordLabel" />
                 <PasswordBox x:Name="PasswordField"
                              Width="{StaticResource NameWidth}"
                              HorizontalAlignment="Left"
+                             VerticalAlignment="Top"
                              automation:AutomationProperties.Name="Password"
                              automation:AutomationProperties.AutomationId="RdpLoginPassword" />
+                <TextBox x:Name="AnswerField"
+                         Width="{StaticResource NameWidth}"
+                         HorizontalAlignment="Left"
+                         VerticalAlignment="Top"
+                         Visibility="Collapsed"
+                         automation:AutomationProperties.AutomationId="RdpLoginAnswer" />
             </DockPanel>
             <DockPanel Style="{StaticResource FormRow}">
                 <TextBlock Text="" Style="{StaticResource FormLabel}" />

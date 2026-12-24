@@ -48,7 +48,7 @@ public static class SafeFile
     }
 
     /// <summary>How long a replace waits for another program to let go of the file.</summary>
-    private static readonly TimeSpan HeldFileWait = TimeSpan.FromSeconds(1);
+    internal static readonly TimeSpan HeldFileWait = TimeSpan.FromSeconds(1);
 
     /// <summary>
     /// The atomic replace. Windows refuses it while any other program has the

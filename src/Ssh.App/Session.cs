@@ -238,12 +238,15 @@ public sealed class SshConnectException : Exception
     /// later may work. False for refusals (auth, host key, algorithms).
     /// </summary>
     public bool Retryable { get; init; }
+
+    /// <summary>The jump host whose own connection failed; null when it was the target's.</summary>
+    public JumpHost? Hop { get; init; }
 }
 
 public delegate void SessionDataHandler(ReadOnlySpan<byte> data);
 
 /// <summary>
-/// One SSH connection and interactive shell, with no UI dependency. The
+/// One SSH connection and its interactive shell, if the account has one, with no UI dependency. The
 /// allow-list is applied, the host key is checked against
 /// <c>known_hosts</c>, and raw shell bytes are raised through
 /// <see cref="DataReceived"/>.
@@ -358,15 +361,13 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
 
     public uint Rows { get; private set; } = 40;
 
-    public bool IsConnected
-    {
-        get
-        {
-            ShellStream? shell = _shell;
-            SshClient? client = _client;
-            return shell is not null && client is { IsConnected: true };
-        }
-    }
+    public bool IsConnected => _client is { IsConnected: true };
+
+    /// <summary>
+    /// False for an account the server gives no terminal or no shell (PLAN.md 3.16): the
+    /// connection stays, for Files and the forwards, and nothing can be typed.
+    /// </summary>
+    public bool HasShell => _shell is not null;
 
     /// <summary>True while another session shares this one's connection (PLAN.md 3.6).</summary>
     public bool IsShared => _shared is { Count: > 1 };
@@ -1248,11 +1249,11 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             DisposeJump();
             // The jump host could not open the way on (target down, refused).
             throw ex.Retryable
-                ? new SshConnectException($"jump host {JumpDisplay} could not reach {DisplayHost(host, port)}: {ex.Message}", ex) { Retryable = true }
+                ? new SshConnectException($"jump host {JumpDisplay} could not reach {DisplayHost(host, port)}: {ex.Message}", ex) { Retryable = true, LoginFailed = ex.LoginFailed, PasswordAccepted = ex.PasswordAccepted }
                 : ex;
         }
 
-        ShellStream shell;
+        ShellStream? shell;
         try
         {
             // The connect token can expire between authentication and the
@@ -1330,22 +1331,30 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     /// soon as it opens: it may exit before its tab starts reading it, and that
     /// close must still read as an exit, not a loss.
     /// </summary>
-    private void WatchShell(ShellStream shell)
+    private void WatchShell(ShellStream? shell)
     {
+        if (shell is null)
+        {
+            return; // no shell: the client says what became of the connection
+        }
+
         shell.ErrorOccurred += (_, e) => _lastError = DescribeLoss(e.Exception);
         // SSH.NET raises this only for the server's channel close, never for a
         // broken connection: it is what tells an exit from a loss.
         shell.Closed += (_, _) => _shellExited.Set();
     }
 
-    /// <summary>Starts a watched shell: backpressure, the reader, the writer and the monitor.</summary>
-    private void StartShell(ShellStream shell)
+    /// <summary>Starts a watched shell: backpressure, the reader, the writer and the monitor; without a shell the monitor alone.</summary>
+    private void StartShell(ShellStream? shell)
     {
-        // Backpressure is the shell channel's window, paced by the reader
-        // (fkshh.14): SSH.NET's receive thread never stops, so the connection's
-        // other channels keep running while the terminal is behind.
-        _ = Task.Factory.StartNew(() => ReadLoop(shell), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
-        _writeLoop = Task.Run(() => WriteLoopAsync(shell), CancellationToken.None);
+        if (shell is not null)
+        {
+            // Backpressure is the shell channel's window, paced by the reader
+            // (fkshh.14): SSH.NET's receive thread never stops, so the connection's
+            // other channels keep running while the terminal is behind.
+            _ = Task.Factory.StartNew(() => ReadLoop(shell), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            _writeLoop = Task.Run(() => WriteLoopAsync(shell), CancellationToken.None);
+        }
 
         _monitor = new CancellationTokenSource();
         _ = MonitorConnectionAsync(_monitor.Token);
@@ -1360,19 +1369,19 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     /// </summary>
     public void StartSharedShell()
     {
-        ShellStream? shell = _shell;
-        if (shell is null || Interlocked.Exchange(ref _shellStarted, 1) != 0)
+        if (_client is null || Interlocked.Exchange(ref _shellStarted, 1) != 0)
         {
             return;
         }
 
-        StartShell(shell);
+        StartShell(_shell);
     }
 
     /// <summary>
     /// A second shell on this session's connection (PLAN.md 3.6): its own pty
     /// and channels, no login and no jump host crossed again. Null with
-    /// <paramref name="refusal"/> when the server will not open another.
+    /// <paramref name="refusal"/> when the server will not open another. A session
+    /// without a shell has asked for one: its copy has none either (PLAN.md 3.16).
     /// </summary>
     public Session? OpenSharedShell(uint columns, uint rows, out string? refusal)
     {
@@ -1392,7 +1401,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             : int.MaxValue;
         if (owner.Count >= max)
         {
-            refusal = "the server allows no more shells on one";
+            refusal = NoMoreShells;
             return null;
         }
 
@@ -1434,8 +1443,19 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         };
         try
         {
-            shared._shell = shared.OpenShell(client);
-            shared.WatchShell(shared._shell);
+            if (HasShell)
+            {
+                shared._shell = shared.OpenShell(client);
+                if (!shared.HasShell)
+                {
+                    refusal = NoMoreShells;
+                    owner.Release();
+                    return null;
+                }
+
+                shared.WatchShell(shared._shell);
+            }
+
             return shared;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
@@ -1445,6 +1465,8 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             return null;
         }
     }
+
+    private const string NoMoreShells = "the server allows no more shells on one";
 
     /// <summary>
     /// Opens the server's files on this session's connection (PLAN.md 7.1): no
@@ -2249,13 +2271,16 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                 Retryable = ex.Retryable,
                 Cancelled = ex.Cancelled,
                 PasswordAllowed = ex.PasswordAllowed,
+                LoginFailed = ex.LoginFailed,
+                PasswordAccepted = ex.PasswordAccepted,
                 ChangedHostKey = ex.ChangedHostKey,
+                Hop = jump,
             };
         }
         catch (Exception ex) when (ex is SshException or SocketException or InvalidOperationException)
         {
             DisposeJump();
-            throw new SshConnectException($"jump host {jump.Name}: {OneLine(ex.Message)}", ex) { Retryable = true };
+            throw new SshConnectException($"jump host {jump.Name}: {OneLine(ex.Message)}", ex) { Retryable = true, Hop = jump };
         }
     }
 
@@ -3121,7 +3146,8 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     [GeneratedRegex(@"^No matching (?<kind>[a-zA-Z ]+?) algorithm \(server offers (?<offers>[^)]*)\)$")]
     private static partial Regex NegotiationPattern();
 
-    private ShellStream OpenShell(SshClient client)
+    /// <summary>The account's shell; null when the server refuses it a terminal or a shell, and the connection is there (PLAN.md 3.16).</summary>
+    private ShellStream? OpenShell(SshClient client)
     {
         IDictionary<TerminalModes, uint> modes = new Dictionary<TerminalModes, uint>
         {
@@ -3158,7 +3184,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     /// larval state (before the shell request). This drives ShellStream's own
     /// channel through the pinned internals: open, pty, env, shell.
     /// </summary>
-    private ShellStream OpenShellWithEnvironment(SshClient client, IDictionary<TerminalModes, uint> modes)
+    private ShellStream? OpenShellWithEnvironment(SshClient client, IDictionary<TerminalModes, uint> modes)
     {
         PropertyInfo? sessionProperty = typeof(SshClient).GetProperty(
             "Session",
@@ -3214,8 +3240,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                 modes)!;
             if (!pseudoTerminal)
             {
-                throw new SshException(
-                    "The pseudo-terminal request was not accepted by the server. Consult the server log for more information.");
+                return NoShell();
             }
 
             object? environment = InvokeChannel(
@@ -3313,18 +3338,21 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             }
 
             bool started = (bool)InvokeChannel(channelType, channel, "SendShellRequest")!;
-            if (!started)
-            {
-                throw new SshException(
-                    "The request to start a shell was not accepted by the server. Consult the server log for more information.");
-            }
-
-            return shell;
+            return started ? shell : NoShell();
         }
         catch
         {
             shell.Dispose();
             throw;
+        }
+
+        // Its channel is closed: a server that allows one for each connection has it for Files.
+        ShellStream? NoShell()
+        {
+            shell.Dispose();
+            ColorTermAdvertised = false;
+            RefusedEnvironment = [];
+            return null;
         }
     }
 

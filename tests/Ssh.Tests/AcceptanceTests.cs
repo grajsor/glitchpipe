@@ -4626,11 +4626,11 @@ public sealed partial class AcceptanceTests
             Name = "gone",
             Host = FixtureHost.Address,
             Port = 2222,
-            User = "sshtest",
+            User = "gone", // not the user of "one" and "two": a session that logs in to the same address keeps the password
             Auth = SavedSessionAuth.Password,
             Terminal = "xterm-256color",
         };
-        string goneTarget = $"sshtest@{FixtureHost.Address}:2222";
+        string goneTarget = $"gone@{FixtureHost.Address}:2222";
         AppDriver.SavePasswordFor(_directory, goneTarget, Password);
         string windowPath = Path.Combine(_directory, "window.json");
         WindowPlacement.Save(

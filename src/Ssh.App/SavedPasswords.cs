@@ -279,18 +279,26 @@ public static class SavedPasswords
         }
     }
 
-    /// <summary>Removes <paramref name="target"/>'s password unless a remaining password session still uses it.</summary>
-    public static void ForgetUnused(string target, IReadOnlyList<SavedSession> remaining)
+    /// <summary>
+    /// Removes <paramref name="target"/>'s password unless a remaining password session still uses it, or, when its
+    /// session was <paramref name="deleted"/>, another ssh session logs in to the same address: a refused key goes on
+    /// to it there (PLAN.md 2.4).
+    /// </summary>
+    public static void ForgetUnused(string target, IReadOnlyList<SavedSession> remaining, bool deleted = false)
     {
         ArgumentNullException.ThrowIfNull(remaining);
 
         // The host first: with 2,000 sessions making every name takes a while.
-        if (!remaining.Any(session => session.Auth == SavedSessionAuth.Password &&
+        if (!remaining.Any(session => (session.Auth == SavedSessionAuth.Password || (deleted && LogsInAt(session))) &&
                                       target.Contains(session.Host, StringComparison.OrdinalIgnoreCase) &&
                                       Same(CredentialTargetOf(session, remaining), target)))
         {
             Delete(target);
         }
+
+        // As ReadForLogin: a server's users do not ignore case.
+        bool LogsInAt(SavedSession session) => session.Protocol == SessionProtocol.Ssh &&
+            target.StartsWith(session.EffectiveUser + "@", StringComparison.Ordinal);
     }
 
     /// <summary>
