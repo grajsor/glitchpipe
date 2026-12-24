@@ -45,6 +45,9 @@ public sealed record CopyItem(CopyDirection Direction, string FromFolder, FileEn
 {
     /// <summary>A synchronise's item: it is done only while the place is as the list showed it, else it fails. Null for all other work.</summary>
     internal SeenThere? Seen { get; init; }
+
+    /// <summary>From a folder's list that was read for this copy: its size and time are not old, as a pane's list may be.</summary>
+    internal bool JustListed { get; init; }
 }
 
 public sealed record CopyProgress(
@@ -129,12 +132,12 @@ public sealed class ContinuedUploads
         }
     }
 
-    /// <summary>A copy has written the file whole, or never touched it.</summary>
+    /// <summary>A copy has written the file whole or never touched it, or it is gone, with all that was below it.</summary>
     internal void MarkWhole(string path)
     {
         lock (_gate)
         {
-            _half.Remove(path);
+            _half.RemoveWhere(half => IsAtOrBelow(half, path));
         }
     }
 
@@ -166,10 +169,10 @@ public sealed class ContinuedUploads
             _half.RemoveWhere(path => IsAtOrBelow(path, from) || IsAtOrBelow(path, to));
             _half.UnionWith(moving.Select(path => to + path[from.Length..]));
         }
-
-        static bool IsAtOrBelow(string path, string top) =>
-            path.StartsWith(top, StringComparison.OrdinalIgnoreCase) && (path.Length == top.Length || path[top.Length] == '/');
     }
+
+    private static bool IsAtOrBelow(string path, string top) =>
+        path.StartsWith(top, StringComparison.OrdinalIgnoreCase) && (path.Length == top.Length || path[top.Length] == '/');
 
     internal bool IsHalf(string path)
     {
@@ -345,6 +348,11 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
     /// <summary>Why a synchronise leaves something alone: it is not what its list showed.</summary>
     internal const string ChangedMeanwhile = "changed meanwhile";
+
+    private const string SourceChanged = "changed during the copy";
+
+    /// <summary>Why <c>Overwrite Older</c> leaves a half file alone: its time says nothing.</summary>
+    private const string HalfFile = "a copy over it was cut: check it and copy it again";
 
     /// <summary>A move that copied over a file nobody can tell from its original.</summary>
     private const string OriginalKept = "copied, but the original is kept: it could be the same file";
@@ -909,9 +917,11 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
                 continue;
             }
 
-            yield return seen is null
-                ? item(child)
-                : item(child) with { Seen = new SeenThere(null, seen.Inside?.Folders.GetValueOrDefault(child.Name)) };
+            yield return item(child) with
+            {
+                JustListed = true,
+                Seen = seen is null ? null : new SeenThere(null, seen.Inside?.Folders.GetValueOrDefault(child.Name)),
+            };
         }
     }
 
@@ -1180,6 +1190,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             }
             catch (SftpPathNotFoundException)
             {
+                await MarkWholeAsync(path, batch).ConfigureAwait(false);
                 batch.AddDeleted();
                 return;
             }
@@ -1410,7 +1421,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             remotePath = resolved.Path;
         }
 
-        await CopyRemoteAsync(remotePath, entry, item.ToFolder, item.ToName, item.Overwrite, work, ask, batch, item.Seen, askToken).ConfigureAwait(false);
+        await CopyRemoteAsync(remotePath, entry, item.ToFolder, item.ToName, item.Overwrite, work, ask, batch, item.Seen, item.JustListed, askToken).ConfigureAwait(false);
     }
 
     private async Task CopyToServerAsync(CopyItem item, Batch batch, FileWork work, bool ask, CancellationToken askToken)
@@ -1516,19 +1527,17 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
     private readonly record struct ExistingDecision(bool Overwrite, bool Stop, string? SkipReason);
 
     /// <summary>Today's existing-file rules: the Overwrite answers, Overwrite Older, and one question at a time.</summary>
-    /// <param name="halfThere">The file there is half of a copy that was cut: older than any other, whatever its time.</param>
-    /// <param name="listed">The file being copied as the pane's list had it, which may be old.</param>
+    /// <param name="listed">The file being copied as the list had it, which may be old.</param>
     /// <param name="now">Its size and time as they are now, asked for only when they decide something; null when they cannot be told.</param>
-    /// <param name="half">The file being copied is such a half one itself.</param>
+    /// <param name="onServer">Those of the two files that are on the server: either can be half of a copy that was cut.</param>
     private async Task<ExistingDecision> DecideExistingAsync(
         string name,
         string toFolder,
         long sizeThere,
         DateTime changedThere,
-        bool halfThere,
         FileEntry listed,
         Func<Task<(long Size, DateTime Changed)?>> now,
-        bool half,
+        string[] onServer,
         bool overwrite,
         bool ask,
         Batch batch,
@@ -1551,7 +1560,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
         if (batch.OverwriteOlder)
         {
-            return OnlyOlder((await SourceNowAsync().ConfigureAwait(false)).Changed);
+            return await OnlyOlderAsync((await SourceNowAsync().ConfigureAwait(false)).Changed).ConfigureAwait(false);
         }
 
         if (ask && AskExisting is not null)
@@ -1573,7 +1582,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
                     return new(true, false, null);
                 case ExistingAnswer.OverwriteOlder:
                     batch.OverwriteOlder = true;
-                    return OnlyOlder(changed);
+                    return await OnlyOlderAsync(changed).ConfigureAwait(false);
                 case ExistingAnswer.SkipAll:
                     batch.SkipAll = true;
                     return new(false, false, "already there");
@@ -1587,9 +1596,20 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
         return new(false, false, "already there");
 
-        ExistingDecision OnlyOlder(DateTime changed) => !half && (halfThere || IsNewer(changed, changedThere))
-            ? new(true, false, null)
-            : new(false, false, "not newer");
+        async Task<ExistingDecision> OnlyOlderAsync(DateTime changed)
+        {
+            foreach (string path in onServer)
+            {
+                if (_continued.HasHalf && _continued.IsHalf(await RealPathAsync(path, batch).ConfigureAwait(false)))
+                {
+                    return new(false, false, HalfFile);
+                }
+            }
+
+            return IsNewer(changed, changedThere)
+                ? new(true, false, null)
+                : new(false, false, "not newer");
+        }
 
         async Task<(long Size, DateTime Changed)> SourceNowAsync()
         {
@@ -1606,6 +1626,29 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             }
 
             return (listed.Size, listed.Changed);
+        }
+    }
+
+    /// <summary>What a half file is remembered by: its folder with every link resolved, and its name; the path as written when that fails.</summary>
+    private async Task<string> RealPathAsync(string path, Batch batch)
+    {
+        try
+        {
+            string folder = await ResolveServerFolderAsync(batch, _server.Parent(path) ?? "/").ConfigureAwait(false);
+            return _server.Join(folder, path[(path.LastIndexOf('/') + 1)..]);
+        }
+        catch (Exception ex) when (ex is SshException or IOException or ObjectDisposedException or InvalidOperationException)
+        {
+            return path;
+        }
+    }
+
+    /// <summary>The file is whole now, or gone; the server is asked nothing while no file is half.</summary>
+    private async Task MarkWholeAsync(string path, Batch batch)
+    {
+        if (_continued.HasHalf)
+        {
+            _continued.MarkWhole(await RealPathAsync(path, batch).ConfigureAwait(false));
         }
     }
 
@@ -1700,7 +1743,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         }
     }
 
-    private async Task CopyRemoteAsync(string remotePath, FileEntry entry, string toFolder, string? toName, bool overwrite, FileWork work, bool ask, Batch batch, SeenThere? seen, CancellationToken askToken)
+    private async Task CopyRemoteAsync(string remotePath, FileEntry entry, string toFolder, string? toName, bool overwrite, FileWork work, bool ask, Batch batch, SeenThere? seen, bool justListed, CancellationToken askToken)
     {
         if (entry.Kind == FileKind.Folder)
         {
@@ -1788,10 +1831,9 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
                 toFolder,
                 new FileInfo(destination).Length,
                 File.GetLastWriteTimeUtc(destination),
-                halfThere: false,
                 entry,
-                () => RemoteSourceAsync(remotePath),
-                _continued.IsHalf(remotePath),
+                () => justListed ? NotAsked : RemoteSourceAsync(remotePath),
+                [remotePath],
                 overwrite,
                 ask,
                 batch,
@@ -2027,6 +2069,9 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         }
     }
 
+    /// <summary>For a file whose size and time were listed just before: asking the server again would cost a request a file.</summary>
+    private static Task<(long Size, DateTime Changed)?> NotAsked { get; } = Task.FromResult<(long Size, DateTime Changed)?>(null);
+
     private async Task<(long Size, DateTime Changed)?> RemoteSourceAsync(string path)
     {
         SftpFileAttributes? attributes = await RemoteAttributesAsync(path).ConfigureAwait(false);
@@ -2046,6 +2091,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         try
         {
             await Channel().DeleteFileAsync(remotePath, CancellationToken.None).ConfigureAwait(false);
+            await MarkWholeAsync(remotePath, batch).ConfigureAwait(false);
             return true;
         }
         catch (Exception ex)
@@ -2076,6 +2122,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         try
         {
             await Channel().DeleteDirectoryAsync(remotePath, CancellationToken.None).ConfigureAwait(false);
+            await MarkWholeAsync(remotePath, batch).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -2178,10 +2225,9 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
                 toFolder,
                 (long)there.Size,
                 there.LastWriteTimeUtc,
-                _continued.IsHalf(written ?? destination),
                 entry,
                 () => Task.FromResult(LocalSource(localPath)),
-                half: false,
+                [written ?? destination],
                 overwrite,
                 ask,
                 batch,
@@ -2320,7 +2366,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
                 throw;
             }
 
-            _continued.MarkWhole(destination);
+            await MarkWholeAsync(destination, batch).ConfigureAwait(false);
             batch.Written.Add(destination);
             if (work == FileWork.Move && await MoveLocalSourceAsync(localPath, entry, before, destination, batch).ConfigureAwait(false))
             {
@@ -2358,7 +2404,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
         if (start.Size != now.Size || start.Changed != now.Changed)
         {
-            throw new IOException("changed during the copy");
+            throw new IOException(SourceChanged);
         }
     }
 
@@ -2490,7 +2536,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
                 return await UploadIntoExistingAsync(localPath, destination, written, toFolder, entry, work, before, batch).ConfigureAwait(false);
             }
 
-            _continued.MarkWhole(destination);
+            await MarkWholeAsync(destination, batch).ConfigureAwait(false);
             return true;
         }
         catch
@@ -2546,7 +2592,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         // The upload empties the file there before it reads the one here: these must not be one file.
         LocalSameFile same = await CheckAcrossSidesAsync(localPath, written, batch).ConfigureAwait(false);
         if (same == LocalSameFile.Same ||
-            (same == LocalSameFile.Unknown && await HasSameSizeAndTimeAsync(localPath, written ?? destination).ConfigureAwait(false)))
+            (same == LocalSameFile.Unknown && await HasSameContentAsync(localPath, destination).ConfigureAwait(false)))
         {
             batch.Skipped.Add(new CopyProblem(entry.Name, "the same file"));
             return false;
@@ -2558,8 +2604,9 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         }
 
         IProgress<UploadFileProgressReport> progress = ProgressFor(entry.Name, toFolder, entry.Size, work);
-        bool wasHalf = _continued.IsHalf(written ?? destination);
-        MarkHalf(destination, written);
+        string real = await RealPathAsync(written ?? destination, batch).ConfigureAwait(false);
+        bool wasHalf = _continued.IsHalf(real);
+        _continued.MarkHalf(real);
         try
         {
             await UploadAsync(localPath, destination, canOverride: true, progress).ConfigureAwait(false);
@@ -2569,7 +2616,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             // Refused, there or here, before the file was opened: it is what it was.
             if (!wasHalf)
             {
-                MarkWhole(destination, written);
+                _continued.MarkWhole(real);
             }
 
             throw;
@@ -2591,10 +2638,10 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         }
         catch (IOException ex)
         {
-            throw new IncompleteCopyException(ex);
+            throw new IncompleteCopyException(ex, SourceChanged);
         }
 
-        MarkWhole(destination, written);
+        _continued.MarkWhole(real);
         try
         {
             Channel().SetLastWriteTimeUtc(destination, before?.Changed ?? entry.Changed);
@@ -2608,42 +2655,37 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         return true;
     }
 
-    /// <summary>A file written in place is half under its own name, and under the link it was written through.</summary>
-    private void MarkHalf(string destination, string? written)
-    {
-        _continued.MarkHalf(destination);
-        _continued.MarkHalf(written ?? destination);
-    }
-
-    private void MarkWhole(string destination, string? written)
-    {
-        _continued.MarkWhole(destination);
-        _continued.MarkWhole(written ?? destination);
-    }
-
     /// <summary>
-    /// The size and the time (within 2 s) of a file here and one on the server, both taken now. The size here is an
-    /// open file's, since a list can be behind; a link there that cannot be followed has no time to compare.
+    /// Whether a file here and one on the server hold the same bytes, read from both up to the first difference. Only
+    /// then can they be one file when their folders do not tell.
     /// </summary>
-    private async Task<bool> HasSameSizeAndTimeAsync(string localPath, string serverPath)
+    private async Task<bool> HasSameContentAsync(string localPath, string serverPath)
     {
-        long size;
-        DateTime changed;
-        using (var local = new FileStream(localPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+        await using var local = new FileStream(localPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+        await using SftpFileStream there = await OpenSourceAsync(serverPath).ConfigureAwait(false);
+        if (local.Length != there.Length)
         {
-            size = local.Length;
-            changed = File.GetLastWriteTimeUtc(local.SafeFileHandle);
+            return false;
         }
 
-        long sizeThere;
-        await using (SftpFileStream there = await Channel().OpenAsync(serverPath, FileMode.Open, FileAccess.Write, CancellationToken.None).ConfigureAwait(false))
+        byte[] ours = new byte[ReadBlock];
+        byte[] theirs = new byte[ReadBlock];
+        while (!_stopped)
         {
-            sizeThere = there.Length;
+            int read = await there.ReadAsync(theirs, CancellationToken.None).ConfigureAwait(false);
+            if (read == 0)
+            {
+                return local.Position == local.Length;
+            }
+
+            int mine = await local.ReadAtLeastAsync(ours.AsMemory(0, read), read, throwOnEndOfStream: false).ConfigureAwait(false);
+            if (!ours.AsSpan(0, mine).SequenceEqual(theirs.AsSpan(0, read)))
+            {
+                return false;
+            }
         }
 
-        return size == sizeThere &&
-            (await RemoteAttributesAsync(serverPath).ConfigureAwait(false) is not { IsSymbolicLink: false } found ||
-                (changed - found.LastWriteTimeUtc).Duration() <= TimeSpan.FromSeconds(2));
+        return false;
     }
 
     private async Task UploadAsync(string localPath, string destination, bool canOverride, IProgress<UploadFileProgressReport> progress)
@@ -3281,8 +3323,8 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         }
     }
 
-    private sealed class IncompleteCopyException(Exception inner)
-        : Exception("incomplete on the server", inner);
+    private sealed class IncompleteCopyException(Exception inner, string? why = null)
+        : Exception(why is null ? "incomplete on the server" : $"incomplete on the server · {why}", inner);
 
     private sealed class Batch
     {
