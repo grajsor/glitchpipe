@@ -3294,8 +3294,11 @@ whole. The part file is always made new, never opened when something of that
 name is there, and what it gets (its content, permissions, owner and time) goes
 through the one file that was opened, never by its name again: whoever may
 write in that folder cannot point a copy at another file by putting a link in
-its place. Only on a server that cannot do that for an open file is it done by
-name, once the name has been seen to be a plain file still. A download takes the server file's size and time when it starts and
+its place. Only on a server that cannot do that for an open file is it done by name, once
+the name has been seen to be a plain file still; and one that knows a new file
+only when it is closed (a cloud storage behind it, never OpenSSH) gets the whole
+rest by name. A server that is not OpenSSH may not know "only a new one": there,
+and before a file is replaced, what has the part's name is removed first. A download takes the server file's size and time when it starts and
 again when it ends, and reads no further than the size it started with. A file
 that is larger at the end has grown (a log): the copy is kept, with what the
 file held at the start, and the result line says `<name> grew during the copy`
@@ -3329,7 +3332,9 @@ set, or a rename the server refuses is written in place instead (decided
 before the upload, except the rename). A file that was no link is written in
 place only when the file that was opened is the one that was seen (owner, size
 and time; for a link, the file it led to), else the item fails as `it changed on
-the server`; a failure there says `incomplete on
+the server`. A server may empty a file when it is opened for writing, or say yes
+to a new length and keep the old end: the copy then writes on, or says
+`incomplete on the server`, never that nothing happened. A failure there says `incomplete on
 the server`, also when the connection is lost, and for a copy from one folder
 of the server to another (a source that changed meanwhile: `incomplete on the
 server · changed during the copy`). The file tab remembers such a file, by its
@@ -3480,7 +3485,9 @@ asks `<name> is no longer on <host> · put your copy there?`. One that is a
 link now, or no file any more, is not written: the save fails as `it is a link
 now` or `it is not a file any more`, and when its folder, with every link
 followed, is another one than when it was opened, as `its folder leads
-somewhere else now`; Cancel uploads
+somewhere else now`; `F4` on that row then fetches the file that is there now, and
+the old copy stays watched with its unsent text (F4 on a file that is open asks
+the server for that, 2 s at most); Cancel uploads
 nothing, the line says `<name> was not saved to <host> · the save was
 cancelled`, and the next change to the copy (or a Save and Close) asks
 again; the watcher does not ask again about the same bytes. After an upload the

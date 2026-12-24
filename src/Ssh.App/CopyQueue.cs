@@ -2714,6 +2714,12 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
     /// </summary>
     private async Task<ServerTarget> CreatePartAnewAsync(string part)
     {
+        if (!_server.IsOpenSsh)
+        {
+            // It may not know "only a new one", and would open what has the name.
+            await DeleteRemoteFileAsync(part).ConfigureAwait(false);
+        }
+
         try
         {
             return await CreatePartAsync(part).ConfigureAwait(false);
