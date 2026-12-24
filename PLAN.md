@@ -2445,7 +2445,10 @@ the defaults; a bad one, as above.
   first was, so a pointer that moves within `clickDriftPixels` still selects. A
   single Shift+click sends the
   control two click pairs, and Shift counts for the whole gesture, also when it is let go first;
-  one that a program saw begin stays the program's when Shift comes later.
+  one that a program saw begin stays the program's when Shift comes later. For
+  every button, whoever got its press gets its release: a Shift+right-click
+  pastes also when Shift is let go first, and a program that stops or starts
+  taking the mouse in between gets no half of a click.
   A drag may leave the terminal: the mark follows to the edge, and letting go outside copies as inside. The release of a double-click or drag copies
   through `FkshhGetSelection`, which does **not** clear the selection, so it
   stays on screen; a press whose release drifted no more than

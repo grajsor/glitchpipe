@@ -460,7 +460,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private ThreadMessageEventHandler? _mouseFilter;
 
     // Mouse state for the terminal window (UI thread only).
-    private int _buttonsDown;
+    private int _buttonsDown; // the program saw these go down
+    private int _ownButtons; // these went down for the app or the control
+    private bool _rightPressShift;
     private (int Column, int Row) _lastMotionCell = (-1, -1);
     private bool _selectionGesture;
     private bool _rightPressTookSelection;
@@ -7813,6 +7815,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         if (msg == WmCaptureChanged && lParam != _terminalHwnd)
         {
             _selectionGesture = false;
+            ReleaseProgramsButtons();
         }
 
         if (msg != WmSetCursor || ((long)lParam & 0xFFFF) != HtClient)
@@ -8100,29 +8103,51 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             }
         }
 
-        // A release after the program turned tracking off still ends the press
-        // it saw, or the button stays held for the next report (review F106).
-        if (tracking == MouseTracking.None && _buttonsDown != 0 && msg.message is WmLButtonUp or WmMButtonUp or WmRButtonUp)
+        // Whoever got a button's press gets its release, whatever Shift and the
+        // program's modes are by then; a move is theirs whose button is down.
+        int button = msg.message is >= WmLButtonDown and <= WmMButtonDblClk ? 1 << ButtonOf(msg.message) : 0;
+        bool release = msg.message is WmLButtonUp or WmMButtonUp or WmRButtonUp;
+        bool pressedHere = release && (_ownButtons & button) != 0;
+        bool programs = !shift && !_selectionGesture;
+        if (release)
         {
-            _buttonsDown &= ~(1 << ButtonOf(msg.message));
-            if (_buttonsDown == 0)
+            _ownButtons &= ~button;
+            programs = (_buttonsDown & button) != 0;
+            if (programs && (tracking == MouseTracking.None || !HasShell))
             {
-                _ = ReleaseCapture();
+                // The program takes the mouse no more (review F106): nobody's.
+                _buttonsDown &= ~button;
+                if (_buttonsDown == 0)
+                {
+                    _ = ReleaseCapture();
+                }
+
+                handled = true;
+                return;
             }
         }
+        else if (msg.message == WmMouseMove)
+        {
+            programs = !_selectionGesture && (_ownButtons & 1) == 0 && (!shift || _buttonsDown != 0);
+        }
 
-        // Shift pressed after a button that the program saw go down: the rest of that gesture is the program's too.
-        bool programsGesture = msg.message switch
+        if (tracking != MouseTracking.None && HasShell && programs)
         {
-            WmMouseMove => _buttonsDown != 0,
-            WmLButtonUp or WmMButtonUp or WmRButtonUp => (_buttonsDown & (1 << ButtonOf(msg.message))) != 0,
-            _ => false,
-        };
-        if (tracking != MouseTracking.None && HasShell && (!shift || programsGesture) && !_selectionGesture)
-        {
+            if (button != 0 && !release)
+            {
+                _ownButtons &= ~button;
+                _singleShiftClick?.Stop(); // its pick would take the mouse in the middle of this press
+            }
+
             handled = true;
             ReportMouse(msg, keys, tracking);
             return;
+        }
+
+        if (button != 0 && !release)
+        {
+            _ownButtons |= button;
+            _buttonsDown &= ~button; // an earlier press whose release went elsewhere
         }
 
         bool doubleClick = msg.message == WmLButtonDblClk;
@@ -8157,6 +8182,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 // clearing the marker; it does not paste as well. Its release
                 // is spent with it, and the next right press pastes.
                 _rightPressTookSelection = ConfirmSelectionCopy();
+                _rightPressShift = shift;
                 return;
 
             case WmRButtonUp:
@@ -8164,14 +8190,19 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 // say so (PLAN.md 6), and never the press that just cleared a
                 // selection.
                 handled = true;
-                bool paste = !_rightPressTookSelection &&
-                    (shift || AppSettings.Current.RightClickPastes);
+                bool paste = pressedHere && !_rightPressTookSelection &&
+                    (shift || _rightPressShift || AppSettings.Current.RightClickPastes);
                 _rightPressTookSelection = false;
                 if (paste)
                 {
                     Paste(msg.lParam);
                 }
 
+                return;
+
+            case WmMButtonDown or WmMButtonDblClk or WmMButtonUp:
+                // Nothing here is done with it, and the control would end a drag at its release.
+                handled = true;
                 return;
 
             case WmLButtonDown:
@@ -8199,7 +8230,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 return;
 
             case WmMouseMove:
-                if (_selectionGesture)
+                if (_selectionGesture || (_ownButtons & 1) != 0)
                 {
                     GestureShift(ref msg, tracking);
                 }
@@ -8207,12 +8238,17 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 return;
 
             case WmLButtonUp:
-                bool shiftGesture = _selectionGesture;
-                if (_selectionGesture)
+                if (!pressedHere)
                 {
-                    GestureShift(ref msg, tracking);
-                    _selectionGesture = false;
+                    // Pressed somewhere else: no mark of an earlier gesture is
+                    // copied, and the control does not report it either.
+                    handled = tracking != MouseTracking.None;
+                    return;
                 }
+
+                bool shiftGesture = _selectionGesture;
+                GestureShift(ref msg, tracking);
+                _selectionGesture = false;
 
                 IntPtr point = msg.lParam;
                 int drift = AppSettings.Current.ClickDriftPixels;
@@ -8348,11 +8384,40 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         _lastMotionCell = (column, row);
+        SendMouseReport(report, column, row, sgr);
+    }
+
+    private void SendMouseReport(string? report, int column, int row, bool sgr)
+    {
         // ConPTY reads UTF-8: a legacy report past its column/row limit
         // would become two bytes and type stray keys, so it is not sent.
         if (report is not null && !(IsLocal && !sgr && (column > 94 || row > 94)))
         {
             _bridge.SendMouse(report);
+        }
+    }
+
+    /// <summary>
+    /// Another window took the mouse with a button down that the program saw
+    /// pressed: its release may never come here, so the program hears it now.
+    /// </summary>
+    private void ReleaseProgramsButtons()
+    {
+        int buttons = _buttonsDown;
+        _buttonsDown = 0;
+        if (buttons == 0 || !HasShell || _bridge.Modes.Mouse is MouseTracking.None or MouseTracking.X10)
+        {
+            return;
+        }
+
+        (int column, int row) = _lastMotionCell;
+        bool sgr = _bridge.Modes.SgrMouse;
+        for (int button = MouseReport.Left; button <= MouseReport.Right; button++)
+        {
+            if ((buttons & (1 << button)) != 0)
+            {
+                SendMouseReport(MouseReport.Encode(button, true, false, column, row, false, false, sgr), column, row, sgr);
+            }
         }
     }
 
