@@ -4227,8 +4227,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             live.Backlog.Full -= OnBacklogFull;
         }
 
-        _connectCancel?.Cancel();
-        _connectCancel?.Dispose();
+
+        // Not Cancel: the connect would go on, and close a jump host's connection, on this thread.
+        _ = _connectCancel?.CancelAsync();
         _connectCancel = null;
         CancelConnectButton.Visibility = Visibility.Collapsed;
         StopReconnect();
@@ -4461,7 +4462,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// </summary>
     private void CancelConnect()
     {
-        _connectCancel?.Cancel();
+        // Not Cancel: the connect would go on, and close a jump host's connection, on this thread.
+        _ = _connectCancel?.CancelAsync();
         if (IsRdp && _rdpView is not null)
         {
             OnRdpEnded(new RdpEnd("connect cancelled", Failed: false));
@@ -4758,8 +4760,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return false;
         }
 
-        _connectCancel?.Cancel();
-        _connectCancel?.Dispose();
+        _ = _connectCancel?.CancelAsync();
         _connectCancel = new CancellationTokenSource();
         CancellationToken cancellationToken = _connectCancel.Token;
 

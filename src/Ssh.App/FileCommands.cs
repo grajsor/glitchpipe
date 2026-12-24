@@ -986,8 +986,8 @@ public sealed class FileCommands(IFileDesk desk)
                 {
                     try
                     {
-                        paneRealPath ??= await desk.Server.ResolveAsync(ServerFolder, string.Empty).ConfigureAwait(false);
-                        string real = await desk.Server.ResolveAsync(item.Path, string.Empty).ConfigureAwait(false);
+                        paneRealPath ??= await channel.ResolvePathAsync(ServerFolder, stop).ConfigureAwait(false);
+                        string real = await channel.ResolvePathAsync(item.Path, stop).ConfigureAwait(false);
                         inside = IsInOrAbove(real, paneRealPath);
                     }
                     catch (SftpPathNotFoundException)
@@ -1251,9 +1251,9 @@ public sealed class FileCommands(IFileDesk desk)
     /// Whose attributes a name's are, the link's target for a link, and what they are now. SFTP sets them by name and
     /// follows a link, so one that came since is refused.
     /// </summary>
-    private async Task<(string Path, SftpFileAttributes Attributes)> ToSetAsync(RemoteItem item, SftpClient channel, CancellationToken stop)
+    private static async Task<(string Path, SftpFileAttributes Attributes)> ToSetAsync(RemoteItem item, SftpClient channel, CancellationToken stop)
     {
-        string path = item.IsLink ? await desk.Server.ResolveAsync(item.Path, string.Empty).ConfigureAwait(false) : item.Path;
+        string path = item.IsLink ? await channel.ResolvePathAsync(item.Path, stop).ConfigureAwait(false) : item.Path;
         SftpFileAttributes attributes = await channel.GetAttributesAsync(path, stop).ConfigureAwait(false);
         return attributes.IsSymbolicLink ? throw new IOException(CopyQueue.NoFileNow(link: true)) : (path, attributes);
     }
@@ -1393,7 +1393,7 @@ public sealed class FileCommands(IFileDesk desk)
         IReadOnlyList<FileEntry> entries;
         try
         {
-            entries = await desk.Here.ListAsync(parent).ConfigureAwait(false);
+            entries = await desk.Here.ListAsync(parent, stop).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException)
         {
@@ -1468,14 +1468,14 @@ public sealed class FileCommands(IFileDesk desk)
     }
 
     /// <summary>A folder, or a link to one.</summary>
-    private async Task<bool> IsServerFolderAsync(SftpClient channel, string path, CancellationToken stop)
+    private static async Task<bool> IsServerFolderAsync(SftpClient channel, string path, CancellationToken stop)
     {
         SftpFileAttributes? found = await RemoteAttributesAsync(channel, path, stop).ConfigureAwait(false);
         if (found is { IsSymbolicLink: true })
         {
             try
             {
-                string target = await desk.Server.ResolveAsync(path, string.Empty).ConfigureAwait(false);
+                string target = await channel.ResolvePathAsync(path, stop).ConfigureAwait(false);
                 found = await RemoteAttributesAsync(channel, target, stop).ConfigureAwait(false);
             }
             catch (SftpPathNotFoundException)
@@ -1757,8 +1757,8 @@ public sealed class FileCommands(IFileDesk desk)
 
         try
         {
-            string item = await desk.Server.ResolveAsync(path, string.Empty).ConfigureAwait(false);
-            string folder = await desk.Server.ResolveAsync(ServerFolder, string.Empty).ConfigureAwait(false);
+            string item = await Channel().ResolvePathAsync(path, CancellationToken.None).ConfigureAwait(false);
+            string folder = await Channel().ResolvePathAsync(ServerFolder, CancellationToken.None).ConfigureAwait(false);
             return IsInOrAbove(item, folder);
         }
         catch (SftpPathNotFoundException)
@@ -1786,7 +1786,7 @@ public sealed class FileCommands(IFileDesk desk)
 
     /// <summary>Nothing more can be asked on the command channel: it, or the connection, is gone.</summary>
     private bool IsGone(Exception ex) =>
-        ex is SshConnectionException or ObjectDisposedException || Session.EndsChannel(ex) || !desk.Server.IsConnected;
+        ex is SshConnectionException or ObjectDisposedException || Session.EndsChannel(ex) || !desk.Server.HasConnection;
 
     private void Say(string? name, string reason) => desk.Print($"{FileWords.Visible(name ?? string.Empty)}: {reason}");
 

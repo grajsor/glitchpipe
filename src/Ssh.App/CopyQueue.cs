@@ -467,21 +467,52 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
     {
         List<Batch> waiting;
         CancellationTokenSource? asking;
+        Batch? running;
         lock (_gate)
         {
             _stopped = true;
+            running = _currentBatch;
             asking = _asking;
             waiting = [.. _queue];
             _queue.Clear();
         }
 
-        asking?.Cancel();
+        // Not Cancel: the copy would go on, and close its channel, on this thread.
+        _ = asking?.CancelAsync();
         foreach (Batch batch in waiting)
         {
             batch.Stopped = true;
             Complete(batch);
         }
+
+        if (running is not null && UsesServer(running))
+        {
+            _ = EndHeldAsync(running);
+        }
     }
+
+    /// <summary>
+    /// A server that takes nothing more holds the copy's send for ever, and never says so. A stopped
+    /// copy that is not over in time loses its channel, which ends the send; the clean-up opens another.
+    /// </summary>
+    private async Task EndHeldAsync(Batch stopped)
+    {
+        while (true)
+        {
+            try
+            {
+                _ = await stopped.Done.Task.WaitAsync(StopWait).ConfigureAwait(false);
+                return;
+            }
+            catch (TimeoutException)
+            {
+                DropChannel();
+            }
+        }
+    }
+
+    /// <summary>Far longer than what is on the way takes (<see cref="CopyPace"/>); on a line slower still, the next copy goes on with the part.</summary>
+    private static readonly TimeSpan StopWait = TimeSpan.FromSeconds(10);
 
     /// <summary>Stops, waits for the clean-up (at most 5 s), and closes the channel.</summary>
     public async Task CloseAsync()
@@ -499,10 +530,20 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             }
         }
 
-        DropChannel();
+        try
+        {
+            await Task.Run(DropChannel).WaitAsync(Session.CloseWait).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            // A server that takes nothing holds the close too: it ends with the connection.
+        }
     }
 
-    /// <summary>The tab's connection was made again: server batches end stopped; this PC's batches go on.</summary>
+    /// <summary>
+    /// The tab's connection was made again: server batches end stopped; this PC's batches go on.
+    /// Only the panes' channel was opened again on a connection that is there: every batch goes on.
+    /// </summary>
     public async Task ReattachAsync(RemoteFiles files)
     {
         ArgumentNullException.ThrowIfNull(files);
@@ -516,13 +557,24 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
                 return;
             }
 
+            if (_server.SharesConnection(files))
+            {
+                if (_currentBatch is { Server: not null } running)
+                {
+                    running.Server = files;
+                }
+
+                _server = files;
+                return;
+            }
+
             _serverReady = gate;
             runningServer = _currentBatch is { } current && UsesServer(current) ? current : null;
             if (runningServer is not null)
             {
                 runningServer.Stopped = true;
                 _stopped = true;
-                _asking?.Cancel();
+                _ = _asking?.CancelAsync();
             }
 
             int waiting = _queue.Count;
@@ -558,7 +610,8 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             }
         }
 
-        DropChannel();
+        // The close waits for the server: not on the window's thread, which may have called.
+        await Task.Run(DropChannel).ConfigureAwait(false);
         lock (_gate)
         {
             _server = files;
@@ -1060,6 +1113,11 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
             throw;
         }
+        catch (OperationCanceledException) when (askToken.IsCancellationRequested && !moved.Value)
+        {
+            // Stopped before a byte of it moved, and not failed.
+            return true;
+        }
         catch (Exception ex)
         {
             batch.Failed.Add(new CopyProblem(item.Entry.Name, OneLine(ex.Message)));
@@ -1433,7 +1491,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         FileEntry entry = item.Entry;
         if (entry.Kind == FileKind.Link)
         {
-            if (await _server.ResolveLinkAsync(remotePath, entry, problem => batch.Skipped.Add(problem)).ConfigureAwait(false) is not { } resolved)
+            if (await _server.ResolveLinkAsync(remotePath, entry, problem => batch.Skipped.Add(problem), Channel()).ConfigureAwait(false) is not { } resolved)
             {
                 return;
             }
@@ -1792,7 +1850,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
             bool wasThere = Directory.Exists(target);
             Directory.CreateDirectory(target);
-            IReadOnlyList<FileEntry> children = await _server.ListAsync(remotePath).ConfigureAwait(false);
+            IReadOnlyList<FileEntry> children = await _server.ListAsync(remotePath, Channel(), askToken).ConfigureAwait(false);
             if (!await CopyAllAsync(
                 ChildItems(children, batch, seen, child => new CopyItem(CopyDirection.ToHere, remotePath, child, target, null, overwrite, work, ask)),
                 batch,
@@ -2181,7 +2239,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
                 await Channel().CreateDirectoryAsync(target, CancellationToken.None).ConfigureAwait(false);
             }
 
-            IReadOnlyList<FileEntry> children = await here.ListAsync(localPath).ConfigureAwait(false);
+            IReadOnlyList<FileEntry> children = await here.ListAsync(localPath, askToken).ConfigureAwait(false);
             if (!await CopyAllAsync(
                 ChildItems(children, batch, seen, child => new CopyItem(CopyDirection.ToServer, localPath, child, target, null, overwrite, work, ask)),
                 batch,
@@ -3112,9 +3170,11 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
     private async Task PingAsync()
     {
+        // The panes' channel may be held by the server: the copy, on its own, does not wait for that.
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(2));
         try
         {
-            _pace.Report(await _server.PingAsync().ConfigureAwait(false));
+            _pace.Report(await _server.PingAsync(limit.Token).ConfigureAwait(false));
         }
         catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
         {
@@ -3207,7 +3267,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             ex = inner;
         }
 
-        return ex is SshConnectionException or ObjectDisposedException || !_server.IsConnected;
+        return ex is SshConnectionException or ObjectDisposedException || !_server.HasConnection;
     }
 
     /// <summary>
@@ -3474,7 +3534,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         IReadOnlyList<FileEntry> entries;
         try
         {
-            entries = await here.ListAsync(path).ConfigureAwait(false);
+            entries = await here.ListAsync(path, stop).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

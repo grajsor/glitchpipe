@@ -106,7 +106,7 @@ public partial class FileView
             if (!stop.IsCancellationRequested)
             {
                 bool usesServer = !left.Local || !right.Local;
-                page.ShowProblem((usesServer && !files.IsConnected) || ex is SshConnectionException or ObjectDisposedException
+                page.ShowProblem((usesServer && !files.HasConnection) || ex is SshConnectionException or ObjectDisposedException
                     ? "stopped: connection lost"
                     : FileWords.Visible(OneLine(ex.Message)));
             }
@@ -141,7 +141,7 @@ public partial class FileView
     /// <summary>The tab closes: its dialog goes, and the reading stops, a compare's too.</summary>
     private void StopSynchronise()
     {
-        _comparing?.Cancel();
+        _ = _comparing?.CancelAsync();
         CloseSynchronise(focus: false);
     }
 

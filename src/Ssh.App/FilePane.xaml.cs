@@ -13,6 +13,10 @@ using Renci.SshNet.Common;
 namespace Ssh.App;
 
 /// <summary>One side of the file tab (PLAN.md 7.1): a path, a heading row and the folder's rows.</summary>
+[System.Diagnostics.CodeAnalysis.SuppressMessage(
+    "Design",
+    "CA1001:Types that own disposable fields should be disposable",
+    Justification = "A stopped list's token has no timer to free; StopWatching ends the last one.")]
 public partial class FilePane : UserControl
 {
     // Replaced whole on every read of the folder: one reset for the list, not
@@ -26,6 +30,9 @@ public partial class FilePane : UserControl
     private FileSort _builtSort = FileSort.Name;
     private bool _builtDescending;
     private int _generation;
+
+    /// <summary>Ends the list on its way: a newer folder and the tab's close do not wait for it.</summary>
+    private CancellationTokenSource? _listStop;
     private string? _selectAfter;
     private FileRow? _cursor;
 
@@ -193,7 +200,7 @@ public partial class FilePane : UserControl
         _going = place;
         try
         {
-            IReadOnlyList<FileEntry> entries = await side.ListAsync(folder).ConfigureAwait(true);
+            IReadOnlyList<FileEntry> entries = await side.ListAsync(folder, NewListing()).ConfigureAwait(true);
             if (generation != _generation || _stopped)
             {
                 return null;
@@ -216,7 +223,12 @@ public partial class FilePane : UserControl
             Watch();
             ReachPlace(place);
             FolderChanged?.Invoke();
+            SayCut(entries);
             return true;
+        }
+        catch (OperationCanceledException) when (generation != _generation || _stopped)
+        {
+            return null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SshException or InvalidOperationException or
             ArgumentException or NotSupportedException or System.Net.Sockets.SocketException)
@@ -255,7 +267,7 @@ public partial class FilePane : UserControl
         _going = null;
         try
         {
-            IReadOnlyList<FileEntry> entries = await Side.ListAsync(folder).ConfigureAwait(true);
+            IReadOnlyList<FileEntry> entries = await Side.ListAsync(folder, NewListing()).ConfigureAwait(true);
             if (generation != _generation || _stopped)
             {
                 return null;
@@ -292,6 +304,11 @@ public partial class FilePane : UserControl
             Watch();
             ReachPlace(null);
             FolderChanged?.Invoke();
+            SayCut(entries);
+            return null;
+        }
+        catch (OperationCanceledException) when (generation != _generation || _stopped)
+        {
             return null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SshException or InvalidOperationException or
@@ -322,6 +339,28 @@ public partial class FilePane : UserControl
             }
 
             return reason;
+        }
+    }
+
+    /// <summary>The list before this one is over; not Cancel, or what waits for it would go on right here.</summary>
+    private CancellationToken NewListing()
+    {
+        EndListing();
+        _listStop = new CancellationTokenSource();
+        return _listStop.Token;
+    }
+
+    private void EndListing()
+    {
+        _ = _listStop?.CancelAsync();
+        _listStop = null;
+    }
+
+    private void SayCut(IReadOnlyList<FileEntry> entries)
+    {
+        if (entries is RemoteFiles.CutList)
+        {
+            Failed?.Invoke($"{Folder}: only the first {entries.Count.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} names are shown");
         }
     }
 
@@ -371,6 +410,7 @@ public partial class FilePane : UserControl
     public void StopWatching()
     {
         _stopped = true;
+        EndListing();
         EndMark();
         _folderSizes.Stop();
         _changed.Stop();

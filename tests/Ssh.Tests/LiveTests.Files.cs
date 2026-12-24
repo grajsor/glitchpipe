@@ -139,10 +139,10 @@ public sealed partial class LiveTests
         }
 
         // A server whose SFTP start writes text and then stops (vetting E-7):
-        // the open must give up and say so instead of waiting for ever. It gives
-        // up after the connection's timeout, 3 s here (the app's is 10 s), and
-        // the channel's 5 s close wait: 10 s is past that 8 s and short of the
-        // 15 s the app's own timeout would take (the 2026-12-14 slow-test findings, D).
+        // the open must give up and say so instead of waiting for ever. The text
+        // is no length an answer has, so it gives up at once, after the channel's
+        // 5 s close wait at most: 10 s is past that and short of the 15 s the
+        // app's own timeout would take (the 2026-12-14 slow-test findings, D).
         (Session stuck, _) = await OpenShellAsync(
             ModernPort,
             PasswordAuth(),
@@ -166,7 +166,7 @@ public sealed partial class LiveTests
             }
 
             Assert.IsNull(opened);
-            Assert.AreEqual("the server's file transfer (SFTP) did not answer · does a login script print text?", filesRefusal);
+            Assert.AreEqual("the server's file transfer (SFTP) sent something else · does a login script print text?", filesRefusal);
             Assert.AreEqual(1, stuck.SharedCount, "the file tab's channel count was released");
         }
     }

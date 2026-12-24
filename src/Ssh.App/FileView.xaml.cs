@@ -95,6 +95,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     private bool _reopening;
     private DateTime _retryAfter;
     private FilesState _lastState = FilesState.Connected;
+    private string _failedStatus = string.Empty;
     private string _pillQuestion = string.Empty;
     private bool _naming;
     private bool _shownBefore;
@@ -170,8 +171,8 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         Console.Focused += () => _consoleHadFocus = true;
         Console.PaneRequested += () => _activePane?.FocusList();
         Console.PaneKey += RunKey;
-        LeftPane.Failed += message => ShowStatus(message, "Bad");
-        RightPane.Failed += message => ShowStatus(message, "Bad");
+        LeftPane.Failed += ShowFailed;
+        RightPane.Failed += ShowFailed;
         LeftPane.Warned += message => ShowStatus(message, "Warn");
         RightPane.Warned += message => ShowStatus(message, "Warn");
         LeftPane.StarClicked += OpenFavourites;
@@ -1996,8 +1997,13 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
                 if (!_reopening && DateTime.UtcNow >= _retryAfter)
                 {
                     await ReopenAsync().ConfigureAwait(true);
+                    if (_files.IsConnected)
+                    {
+                        // Its line stays; a channel that ends right after is news again.
+                        state = FilesState.Connected;
+                    }
                 }
-                else if (!_reopening && _lastState == FilesState.Connected)
+                else if (!_reopening && _lastState == FilesState.Connected && !ShowsFailed)
                 {
                     ShowStatus($"connection lost · {_files.WhyEnded}", "Warn");
                 }
@@ -2037,6 +2043,9 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             // A server that ends every channel at once, or answers each wrongly, is asked every 15 s like one that refuses.
             _retryAfter = DateTime.UtcNow.AddSeconds(15);
             RemoteFiles old = _files;
+
+            // Only the channel ended, with what a pane asked for: why that failed is still the news.
+            string? failed = ShowsFailed && old.HasConnection ? _failedStatus : null;
             CopyQueue? queue = _queue;
             _files = files;
             _queueFiles = files;
@@ -2071,13 +2080,19 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             {
                 ShowStatus($"connection lost · {files.WhyEnded}", "Warn");
             }
-            else if (wentHome is null)
+            else if (wentHome is not null)
             {
-                UpdateStatus();
+                ShowStatus(wentHome, "Warn");
+            }
+            else if (failed is not null)
+            {
+                ShowFailed(failed);
             }
             else
             {
-                ShowStatus(wentHome, "Warn");
+                // The connection is back: the edit's line gives way to the connected one.
+                _editStatus = null;
+                UpdateStatus();
             }
         }
         finally
@@ -2544,7 +2559,8 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             return;
         }
 
-        string status = $"connected · {_files.Name}";
+        bool connected = _files.IsConnected;
+        string status = connected ? $"connected · {_files.Name}" : $"connection lost · {_files.WhyEnded}";
         IReadOnlyList<FileEntry> selected = _activePane.Selected;
         if (selected.Count > 0)
         {
@@ -2557,9 +2573,19 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             }
         }
 
-        ShowStatus(status, "Dim");
+        ShowStatus(status, connected ? "Dim" : "Warn");
         _selectionStatus = StatusLine.Text;
     }
+
+    /// <summary>What a pane could not do, and why.</summary>
+    private void ShowFailed(string message)
+    {
+        ShowStatus(message, "Bad");
+        _failedStatus = StatusLine.Text;
+    }
+
+    /// <summary>The line still says what a pane could not do.</summary>
+    private bool ShowsFailed => _failedStatus.Length > 0 && StatusLine.Text == _failedStatus;
 
     private void ShowStatus(string text, string brush)
     {

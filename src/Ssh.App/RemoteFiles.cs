@@ -29,22 +29,47 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
     /// <summary>False too once an answer could not be read: every later call on the channel fails, so the file tab opens another.</summary>
     public bool IsConnected => !_disposed && !_channelEnded && _browsing.IsConnected;
 
+    /// <summary>
+    /// The connection itself, whatever became of the channel the panes ask on: a copy, a search and
+    /// a command have channels of their own, and go on while this is true.
+    /// </summary>
+    internal bool HasConnection => Session.IsLive(_client);
+
+    /// <summary>The other one is on this one's connection, and that is there.</summary>
+    internal bool SharesConnection(RemoteFiles other) => ReferenceEquals(_client, other._client) && HasConnection;
+
     /// <summary>Why <see cref="IsConnected"/> is false while the tab's terminal is connected.</summary>
-    internal string WhyEnded => !_client.IsConnected ? "the connection is gone"
+    internal string WhyEnded => !HasConnection ? "the connection is gone"
         : _browsing.IsConnected ? Session.FilesUnreadable
-        : Session.NoFiles;
+        : Session.FilesClosed;
 
     /// <summary>
-    /// Asks on the browsing channel. What SSH.NET throws while it sends becomes an
-    /// <see cref="IOException"/>, which every caller names.
+    /// Asks on the browsing channel, or on the caller's own. Never on the caller's thread, which may be
+    /// the window's: SSH.NET sends before it first waits, and a server that takes nothing holds the
+    /// sender. What it throws while it sends becomes an <see cref="IOException"/>, which every caller names.
     /// </summary>
-    private async Task<T> AskAsync<T>(Func<SftpClient, Task<T>> ask)
+    private async Task<T> AskAsync<T>(Func<SftpClient, Task<T>> ask, SftpClient? own = null, CancellationToken stop = default)
+    {
+        Task<T> asked = Task.Run(() => AskHereAsync(ask, own), stop);
+        try
+        {
+            return await asked.WaitAsync(stop).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested)
+        {
+            // It may be held in a send: left alone, and what it ends with is nobody's fault to report.
+            _ = asked.ContinueWith(static left => _ = left.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+            throw;
+        }
+    }
+
+    private async Task<T> AskHereAsync<T>(Func<SftpClient, Task<T>> ask, SftpClient? own)
     {
         try
         {
-            return await ask(_browsing).ConfigureAwait(false);
+            return await ask(own ?? _browsing).ConfigureAwait(false);
         }
-        catch (SshException ex) when (Session.EndsChannel(ex))
+        catch (SshException ex) when (own is null && Session.EndsChannel(ex))
         {
             _channelEnded = true;
             throw;
@@ -96,21 +121,50 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
         return await AskAsync(browsing => browsing.ResolvePathAsync(path, CancellationToken.None)).ConfigureAwait(false);
     }
 
-    public Task<IReadOnlyList<FileEntry>> ListAsync(string folder) => AskAsync<IReadOnlyList<FileEntry>>(async browsing =>
+    /// <summary>
+    /// The most names read from one folder: more than any real one has, so that a server whose list
+    /// never ends cannot fill the memory.
+    /// </summary>
+    internal const int MostNames = 2_000_000;
+
+    /// <summary>What a name counts for: one, and one more for each 64 letters. A million names of 64 letters are still read whole.</summary>
+    internal static int CountOf(string name) => 1 + (name.Length / 64);
+
+    /// <summary>Why a copy does not take a folder that has more.</summary>
+    internal const string TooManyNames = "too many names in one folder";
+
+    /// <summary>A list that ends at <see cref="MostNames"/> though the folder does not.</summary>
+    internal sealed class CutList(IEnumerable<FileEntry> entries) : List<FileEntry>(entries);
+
+    /// <summary>For a pane: a <see cref="CutList"/> when the folder has more than <see cref="MostNames"/>.</summary>
+    public Task<IReadOnlyList<FileEntry>> ListAsync(string folder, CancellationToken cancellationToken = default) => ListAsync(folder, own: null, cancellationToken);
+
+    /// <summary>
+    /// The same for a copy, on its own channel: what becomes of the panes' is nothing to it. A folder
+    /// with too many names throws, as half of one must not pass for the whole.
+    /// </summary>
+    internal Task<IReadOnlyList<FileEntry>> ListAsync(string folder, SftpClient? own, CancellationToken stop) => AskAsync<IReadOnlyList<FileEntry>>(async browsing =>
     {
         var entries = new List<FileEntry>();
-        await foreach (ISftpFile file in browsing.ListDirectoryAsync(folder, CancellationToken.None).ConfigureAwait(false))
+        int names = 0;
+        await foreach (ISftpFile file in browsing.ListDirectoryAsync(folder, stop).ConfigureAwait(false))
         {
             if (file.Name is "." or "..")
             {
                 continue;
             }
 
+            names += CountOf(file.Name);
+            if (names > MostNames)
+            {
+                return own is null ? new CutList(entries) : throw new IOException(TooManyNames);
+            }
+
             entries.Add(Entry(file));
         }
 
         return entries;
-    });
+    }, own, stop);
 
     /// <summary>A listed name's entry; a link is a link, whatever it points to.</summary>
     internal static FileEntry Entry(ISftpFile file)
@@ -190,14 +244,15 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
     /// <summary>
     /// A selected link: its target's kind, size and time. A link to a folder, or
     /// to anything that is not a regular file, is skipped instead of followed.
+    /// A copy asks on its <paramref name="own"/> channel.
     /// </summary>
-    public async Task<(FileEntry Entry, string Path)?> ResolveLinkAsync(string remotePath, FileEntry link, Action<CopyProblem> skipped)
+    internal async Task<(FileEntry Entry, string Path)?> ResolveLinkAsync(string remotePath, FileEntry link, Action<CopyProblem> skipped, SftpClient? own = null)
     {
         ArgumentNullException.ThrowIfNull(skipped);
         string target;
         try
         {
-            target = await ResolveAsync(remotePath, string.Empty).ConfigureAwait(false);
+            target = await AskAsync(channel => channel.ResolvePathAsync(remotePath, CancellationToken.None), own).ConfigureAwait(false);
         }
         catch (SftpPathNotFoundException)
         {
@@ -208,7 +263,7 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
         SftpFileAttributes attributes;
         try
         {
-            attributes = await AskAsync(browsing => browsing.GetAttributesAsync(target, CancellationToken.None)).ConfigureAwait(false);
+            attributes = await AskAsync(channel => channel.GetAttributesAsync(target, CancellationToken.None), own).ConfigureAwait(false);
         }
         catch (SftpPathNotFoundException)
         {
@@ -237,10 +292,12 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
     }
 
     /// <summary>One round trip on the browsing channel.</summary>
-    public async Task<TimeSpan> PingAsync()
+    public Task<TimeSpan> PingAsync() => PingAsync(CancellationToken.None);
+
+    internal async Task<TimeSpan> PingAsync(CancellationToken stop)
     {
         var watch = Stopwatch.StartNew();
-        _ = await AskAsync(browsing => browsing.ResolvePathAsync(".", CancellationToken.None)).ConfigureAwait(false);
+        _ = await AskAsync(browsing => browsing.ResolvePathAsync(".", stop), stop: stop).ConfigureAwait(false);
         watch.Stop();
         return watch.Elapsed;
     }
@@ -265,11 +322,11 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
         SftpClient browsing = _browsing;
         try
         {
-            await Task.Run(() => browsing.Dispose()).ConfigureAwait(false);
+            await Task.Run(() => browsing.Dispose()).WaitAsync(Session.CloseWait).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is SshException or SocketException or InvalidOperationException or IOException)
+        catch (Exception ex) when (ex is SshException or SocketException or InvalidOperationException or IOException or TimeoutException)
         {
-            // A dead channel is already gone.
+            // A dead channel is already gone, and one the server holds goes with the connection.
         }
         finally
         {

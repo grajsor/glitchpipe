@@ -113,7 +113,7 @@ internal sealed class FolderSync
                     string resolved = await channel!.ResolvePathAsync((left.Local ? right : left).Folder, stop).ConfigureAwait(false);
                     real = left.Local ? (left.Folder, resolved) : (resolved, right.Folder);
                 }
-                catch (SshException) when (server.IsConnected)
+                catch (SshException) when (server.HasConnection)
                 {
                     // The folder as it is written has to do.
                 }
@@ -125,7 +125,7 @@ internal sealed class FolderSync
                 {
                     return await SeenFolder.ListAsync((onLeft ? left : right).Local ? null : channel, folder, stop).ConfigureAwait(false);
                 }
-                catch (SftpException ex) when (server.IsConnected)
+                catch (SftpException ex) when (server.HasConnection)
                 {
                     throw new IOException(ex.Message, ex);
                 }
