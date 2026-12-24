@@ -373,6 +373,19 @@ public sealed class SavedSessionStoreTests
         Assert.IsNotNull(result.Error);
         StringAssert.Contains(result.Error, "too large");
         Assert.AreEqual(0, result.Sessions.Count);
+
+        // Nor is one written: the next start would have no sessions, and the save after it no backup.
+        File.Delete(_path);
+        SavedSessionStore store = Store;
+        _ = store.Load();
+        store.Save([new SavedSession { Name = "first", Host = "nas" }]);
+        store.Save([new SavedSession { Name = "good", Host = "nas" }]);
+        string big = string.Join('\n', Enumerable.Range(0, 32).Select(i => $"V{i}={new string('&', 1000)}"));
+        InvalidOperationException refused = Assert.ThrowsExactly<InvalidOperationException>(
+            () => store.Save([.. Enumerable.Range(0, 100).Select(i => new SavedSession { Name = $"s{i}", Host = "nas", Environment = big })]));
+        Assert.AreEqual("the sessions would be larger than sessions.json can be", refused.Message);
+        Assert.AreEqual("good", Store.Load().Sessions.Single().Name, "the file is as it was");
+        StringAssert.Contains(File.ReadAllText(_path + ".bak"), "first", "and so is the backup");
     }
 
     [TestMethod]

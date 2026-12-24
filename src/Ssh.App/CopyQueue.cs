@@ -101,6 +101,34 @@ public sealed class ContinuedUploads
             return _pending.TryGetValue(destination, out remembered);
         }
     }
+
+    /// <summary>Server files a copy began to write in place and did not finish: newer than the whole ones, and not whole (PLAN.md 7.1).</summary>
+    private readonly HashSet<string> _half = new(StringComparer.Ordinal);
+
+    internal void MarkHalf(string path)
+    {
+        lock (_gate)
+        {
+            _half.Add(path);
+        }
+    }
+
+    /// <summary>A copy has written the file whole, or never touched it.</summary>
+    internal void MarkWhole(string path)
+    {
+        lock (_gate)
+        {
+            _half.Remove(path);
+        }
+    }
+
+    internal bool IsHalf(string path)
+    {
+        lock (_gate)
+        {
+            return _half.Contains(path);
+        }
+    }
 }
 
 

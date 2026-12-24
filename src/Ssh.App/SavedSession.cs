@@ -1635,6 +1635,13 @@ public sealed class SavedSessionStore
             }
         }
 
+        // What a load would refuse is never written, and never takes the backup's place.
+        string text = TextOf(sessions, folders, keptColours);
+        if (Encoding.UTF8.GetByteCount(text) > MaxFileBytes)
+        {
+            throw new InvalidOperationException("the sessions would be larger than sessions.json can be");
+        }
+
         using (SafeFile.Lock(FilePath))
         {
             EnsureUnchanged();
@@ -1646,7 +1653,7 @@ public sealed class SavedSessionStore
             }
 
             BackupOnce();
-            Write(sessions, folders, keptColours);
+            SafeFile.WriteAllText(FilePath, text);
             _folders = folders;
             _folderColours = keptColours;
             _sessions = sessions;
@@ -1923,12 +1930,11 @@ public sealed class SavedSessionStore
         return shown.Length == 0 ? $"session {place}: " : $"session {place} ({shown}): ";
     }
 
-    private void Write(
+    private string TextOf(
         IReadOnlyList<SavedSession> sessions,
         IReadOnlyList<string> folders,
-        Dictionary<string, string> colours)
-    {
-        string json = JsonSerializer.Serialize(
+        Dictionary<string, string> colours) =>
+        JsonSerializer.Serialize(
             new SessionFile
             {
                 Version = CurrentVersion,
@@ -1938,8 +1944,6 @@ public sealed class SavedSessionStore
                 Unknown = _unknown,
             },
             JsonOptions);
-        SafeFile.WriteAllText(FilePath, json);
-    }
 
     private void EnsureUnchanged()
     {

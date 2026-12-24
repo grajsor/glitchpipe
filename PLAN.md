@@ -322,13 +322,23 @@ state: `no connections`, **New Connection** and **Saved Sessions**.
   `authentication failed: the server refused the saved password` and waits for
   a typed one.
 - **Save** writes the form as that session (renaming it if the name changed)
-  or, after New Connection, as a new one. A rename is followed everywhere the
+  or, after New Connection, as a new one. Only what was changed in the form is
+  written: every other field stays as the file has it now, since the drawer,
+  Settings or another tab may have changed it after this form was filled. What
+  the app itself put into the form (a user typed in the terminal, the method
+  after a refused key, the tab's own forwards) is not a change. What belongs
+  together goes together: method and key, user and `ask`, agent forwarding and
+  its keys, the RDP settings; and when the protocol was changed, here or in the
+  file, the whole form is written. A rename is followed everywhere the
   session is used: the sessions and open tabs that have it as their jump host
   (3.9), its own window's place (7.2), the saved layouts (4.5), and its own open
   tabs, whose pills, forms and records take the new name. `save password`
-  ticked with a typed password saves it; unticked forgets it (for every session
-  with that target, as `Forget saved password` does); ticked and empty keeps
-  it. A changed target moves a saved password, and switching away from
+  ticked with a typed password saves it; taking the tick away forgets it (for
+  every session with that target, as `Forget saved password` does); ticked and
+  empty keeps it. A box that was not ticked when the form opened, and was left
+  so, forgets nothing. The box and the state under it are looked up each time
+  the form opens. A changed target moves a saved password, but never over one
+  that is saved for the new target: that one stays. Switching away from
   password auth forgets it (unless another session uses that target). The
   password row's state says
   `saved · leave empty to use it` with `Forget saved password`, which deletes
@@ -526,8 +536,10 @@ One forward per line, as OpenSSH writes them; IPv6 in brackets; at most 32:
   and session stays as on disk). Closing the tab without saving loses the
   changes; the card says `changes are for this tab only` while they differ. After a
   disconnect, Connect and Edit Session… show the tab's set: a manual Connect
-  starts what the form shows (an edit there wins), an automatic retry restarts
-  the tab's set.
+  starts what the form shows (an edit there wins), and so does the form's
+  `Reconnect`; an automatic retry restarts the tab's set. The form's Save writes
+  the forwards only when they were edited in the form; on a connected tab the
+  saved ones become the tab's set when the connection ends.
 - **Saved** (`Edit forwards…` in the connection dialog) it is a page of the
   dialog, titled `forwards · <form title>`, editing a working copy of the
   form's list: no state and no `Open in browser`, no `Save to session` and no
@@ -1455,7 +1467,9 @@ starts, named as a new log is, whose second line is `== continued from <file>
   was loaded, and the loser says `sessions.json changed outside this window ·
   reload to see it`.
 - A file larger than 8 MiB is refused before it is read
-  (`sessions.json is too large (over 8 MiB)`), and a `null` entry in
+  (`sessions.json is too large (over 8 MiB)`), and a save or an import that
+  would make it larger is refused before the file or its backup is touched
+  (`the sessions would be larger than sessions.json can be`). A `null` entry in
   `sessions` is refused with one line (`sessions.json: session N is not a
   session`); neither is a crash and neither allows a save over the file. A
   session that breaks a rule is named by its place in the file and its name:
@@ -3119,7 +3133,8 @@ pane's file, the arrow and the right pane's, each with size and time; a line tha
   there is left alone. Exactly like: whatever differs is replaced, also by an older one, and what the other does not have is deleted there.
 - **What differs** is decided as compare does (2 s, sizes, names ignoring case when a side is this PC), by names in the same folder
   on both sides at every depth. A folder that only one side has is one line, `img\ · 12 files`, and goes with everything in it; it is read to the
-  bottom all the same. Names that differ only in case keep the spelling of the side that is written to. Links are left out and counted
+  bottom all the same. A file here that has a partner is asked for its size and time itself: Windows' list of a folder is behind for a file a program
+  still has open, or one changed through another hard link. Compare does the same. Names that differ only in case keep the spelling of the side that is written to. Links are left out and counted
   (`3 links left out`), and a folder with a link in it is never deleted; a file on one side with the name of a folder on the other is shown and always left alone.
 - **The arrow:** `→` in `Ok`, `←` in `Warn`, `?` in `Bad` (the same time and another size, so nothing says which is right), `–` in `Dim` for left alone, `×` in
   `Bad` on the side where it is deleted. A click on it, or Space on the line, goes to the next one that is possible there; Enter on a line does nothing. A line changed by hand stays so until
@@ -3132,6 +3147,9 @@ pane's file, the arrow and the right pane's, each with size and time; a line tha
 - **Nothing is replaced or deleted that is not as the list showed it:** a file whose size or time has changed since, on the side that is written to, is left alone and counted as a failure, `<name>: changed
   meanwhile`; so is a file that has come where the list had none, and a folder to delete in which anything is new or changed. This is looked at right before
   each file, in every direction. A copy keeps the changed time, so the same two folders synchronised again have nothing to do.
+- A file on the server that a copy from this tab left half written (`incomplete on the server`, below) is newer than the whole one here. It is shown and always left alone,
+  `half of a copy that was cut: copy it again`, until a copy has written it whole.
+- A question about an earlier list goes when the window is opened again or another list is started: `Delete` always does the list it was asked for last.
 - Both panes in one folder say `both panes show the same folder`, one inside the other `one folder is inside the other`, and a folder being
   read or a lost connection say what compare says.
 
@@ -3265,12 +3283,23 @@ file is deleted and the upload made once more. A link, a folder that cannot take
 the part file, an owner the server will not
 set, or a rename the server refuses is written in place instead (decided
 before the upload, except the rename), and a failure there says `incomplete on
-the server`. An existing file asks first (F5, F6 and drags; typed copies
+the server`, also when the connection is lost, and for a copy from one folder
+of the server to another. The file tab remembers such a file until a copy has
+written it whole: for `Overwrite Older` it is older than any other. A folder of
+the server can also be open on this PC, as a network drive: before a move over
+a file already there, and before one is written in place, a small file is made
+in the folder here and looked for in the server's (`<random>.shh-part`, gone
+again at once). When it is there and the names are the same ignoring case, the
+two are one file and it is skipped `the same file`. When that cannot be told
+(no file can be made here, or the names differ in one folder) a move keeps the
+original and says `copied, but the original is kept: it could be the same
+file`, and a file with the same size and time is not written in place. An existing file asks first (F5, F6 and drags; typed copies
 overwrite) with `Overwrite`, `Skip`, `Overwrite All`, `Skip All`,
 `Overwrite Older` and `Cancel`. `Overwrite Older` holds for the rest of the
 copy: a file there is replaced only when the one being copied is more than 2 s
 newer, else skipped as `not newer`; the file the question was about is decided
-the same way; the same time with another size is skipped. An existing folder is
+the same way; the same time with another size is skipped. Size and time of both
+are asked for right then, for the question too: the pane's list may be old. An existing folder is
 continued into. A name Windows cannot hold is skipped with its
 reason, for a copy, a move and a delete alike; a selected link is followed to a
 file (a link to a folder is skipped `a link to a folder`), links inside a copied
@@ -3600,8 +3629,18 @@ on the side the command uses for that word, quoting the whole path and keeping a
 quote open, keeping the typed folder and matching the server's case; several names give their common beginning or a list. A word runs to
 the next blank, as in a shell (`"my dir"/*` is one name), and any quoted part
 makes it literal: no wildcard, and a quoted `~` alone is a name, never home.
-Completion quotes a name holding `*`, `?` or a blank, starting with `-`, or
-that is `~`. A command keeps the folders it started in, however the panes move
+A line that would do something else than it says is refused before any of it is
+done. A backslash is a letter, not the shell's way to write a blank: a name for
+the server that ends in one right before a blank, unquoted, says
+`quote a name with a blank: "old logs"` (a folder here, `C:\my\ `, may end so).
+A line is one command: `&&`, `||`, `|`, `;`, `&`, `>`, `>>` or `<` as a word of its own, or a word
+that ends in `;`, unquoted, says `one command a line · quote a name with <what it was>`. More names than the command takes
+are refused, `get: one name and where to put it · mget copies several` (`put` and
+`mput` alike), `cd: one folder · quote a name with a blank` (`lcd` too), `rename: two names ·
+quote a name with a blank`, `ln: -s <target> <name> · quote a name with a blank`;
+and an empty name is `"": nothing matches`, never the root or home folder.
+Completion quotes a name holding `*`, `?` or a blank, starting with `-`, ending
+in `\` or `;`, or that is `~` or one of those signs. A command keeps the folders it started in, however the panes move
 while it runs. Ctrl+Up goes
 to the pane last used (the keyboard goes back to the part that had it), Ctrl+Down to the command line; the F-keys work from
 either; Ctrl+C stops a running command at once, else drops the line, else stops
