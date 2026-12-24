@@ -467,9 +467,11 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
     {
         List<Batch> waiting;
         CancellationTokenSource? asking;
+        Batch? running;
         lock (_gate)
         {
             _stopped = true;
+            running = _currentBatch;
             asking = _asking;
             waiting = [.. _queue];
             _queue.Clear();
@@ -482,7 +484,35 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             batch.Stopped = true;
             Complete(batch);
         }
+
+        if (running is not null && UsesServer(running))
+        {
+            _ = EndHeldAsync(running);
+        }
     }
+
+    /// <summary>
+    /// A server that takes nothing more holds the copy's send for ever, and never says so. A stopped
+    /// copy that is not over in time loses its channel, which ends the send; the clean-up opens another.
+    /// </summary>
+    private async Task EndHeldAsync(Batch stopped)
+    {
+        while (true)
+        {
+            try
+            {
+                _ = await stopped.Done.Task.WaitAsync(StopWait).ConfigureAwait(false);
+                return;
+            }
+            catch (TimeoutException)
+            {
+                DropChannel();
+            }
+        }
+    }
+
+    /// <summary>Far longer than what is on the way takes (<see cref="CopyPace"/>); on a line slower still, the next copy goes on with the part.</summary>
+    private static readonly TimeSpan StopWait = TimeSpan.FromSeconds(10);
 
     /// <summary>Stops, waits for the clean-up (at most 5 s), and closes the channel.</summary>
     public async Task CloseAsync()
@@ -1083,9 +1113,9 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
             throw;
         }
-        catch (OperationCanceledException) when (askToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (askToken.IsCancellationRequested && !moved.Value)
         {
-            // Stopped, and not failed.
+            // Stopped before a byte of it moved, and not failed.
             return true;
         }
         catch (Exception ex)
@@ -3140,9 +3170,11 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
     private async Task PingAsync()
     {
+        // The panes' channel may be held by the server: the copy, on its own, does not wait for that.
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(2));
         try
         {
-            _pace.Report(await _server.PingAsync().ConfigureAwait(false));
+            _pace.Report(await _server.PingAsync(limit.Token).ConfigureAwait(false));
         }
         catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
         {

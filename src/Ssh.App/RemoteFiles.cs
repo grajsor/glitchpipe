@@ -289,10 +289,12 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
     }
 
     /// <summary>One round trip on the browsing channel.</summary>
-    public async Task<TimeSpan> PingAsync()
+    public Task<TimeSpan> PingAsync() => PingAsync(CancellationToken.None);
+
+    internal async Task<TimeSpan> PingAsync(CancellationToken stop)
     {
         var watch = Stopwatch.StartNew();
-        _ = await AskAsync(browsing => browsing.ResolvePathAsync(".", CancellationToken.None)).ConfigureAwait(false);
+        _ = await AskAsync(browsing => browsing.ResolvePathAsync(".", stop), stop: stop).ConfigureAwait(false);
         watch.Stop();
         return watch.Elapsed;
     }
