@@ -156,6 +156,7 @@ public static class EditorLauncher
     private static readonly string[] InterpreterScripts =
     [
         ".sh", ".bash", ".zsh", ".ksh", ".csh", ".py", ".pyw", ".pyz", ".pyzw", ".pl", ".pm", ".rb", ".rbw",
+        ".pyc", ".pyo", ".wlua", ".phar", ".a3x",
         ".php", ".jar", ".jnlp", ".ps1", ".psm1", ".psd1", ".tcl", ".lua", ".awk", ".r", ".ahk", ".au3", ".scpt",
     ];
 
