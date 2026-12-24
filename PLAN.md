@@ -92,8 +92,8 @@ The form's authentication `method` is one of:
   (`\\server\…`, `//server/…`) asks in the header bar first:
   `the key is on a network share (…) · open it?`, Cancel the default; a yes
   holds for that tab, so a reconnect at night does not wait for an answer. A
-  device path (`\\?\`, `\\.\`, `\??\`, or a device's bare name such as
-  `COM1`) is refused with
+  device path (`\\?\`, `\\.\`, `\??\`, or a device's bare name, as
+  this Windows has them: `COM1`, `NUL` in any folder) is refused with
   `key path not supported: …`. What counts is the file that would be opened,
   with `~` and `%…%` filled in, and the question names that one; the import's
   preview, the key list, Install Public Key and the agent's keys (3.10) go by
