@@ -146,12 +146,22 @@ public sealed class SavedPasswordsTests
         Environment.SetEnvironmentVariable("SSH_CREDENTIAL_PREFIX", $"ssh-test-{Guid.NewGuid():N}:");
         var original = new SavedSession { Name = "nas", Host = "nas.lan", Port = 22, User = "bmr", Auth = SavedSessionAuth.Password };
         SavedSession moved = original with { Port = 2222 };
+        SavedSession[] jumps = [new() { Name = "a", Host = "a.lan" }, new() { Name = "b", Host = "b.lan" }];
+        var desk = new SavedSession { Name = "desk", Host = "10.0.0.5", Port = 3389, User = "bmr", Protocol = SessionProtocol.Rdp, Jump = "a" };
+        string behindA = SavedPasswords.CredentialTargetOf(desk, jumps);
         try
         {
             SavedPasswords.Write(original.Target, "secret");
             SavedPasswords.Follow(original, moved, [moved]);
             Assert.AreEqual("secret", SavedPasswords.Read(moved.Target), "the password moves with the target");
             Assert.IsNull(SavedPasswords.Read(original.Target), "and the old target is forgotten");
+
+            // Never another user's or another computer's.
+            Assert.AreEqual("secret", SavedPasswords.ReadForLogin("bmr", moved.Host, moved.Port), "its own user's login");
+            Assert.IsNull(SavedPasswords.ReadForLogin("BMR", moved.Host, moved.Port), "a user whose name differs only in capitals");
+            SavedPasswords.Write(behindA, "desk's");
+            Assert.AreEqual("desk's", SavedPasswords.Read(behindA));
+            Assert.IsNull(SavedPasswords.Read(SavedPasswords.CredentialTargetOf(desk with { Jump = "b" }, jumps)), "the same address behind another jump host");
 
             SavedPasswords.Follow(moved, moved with { Auth = SavedSessionAuth.Key }, [moved with { Auth = SavedSessionAuth.Key }]);
             Assert.IsNull(SavedPasswords.Read(moved.Target), "key auth forgets it");
@@ -160,6 +170,7 @@ public sealed class SavedPasswordsTests
         {
             SavedPasswords.Delete(original.Target);
             SavedPasswords.Delete(moved.Target);
+            SavedPasswords.Delete(behindA);
             Environment.SetEnvironmentVariable("SSH_CREDENTIAL_PREFIX", previous);
         }
     }

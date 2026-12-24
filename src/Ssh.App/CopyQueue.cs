@@ -376,6 +376,9 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
     /// <summary>A move that copied over a file nobody can tell from its original.</summary>
     private const string OriginalKept = "copied, but the original is kept: it could be the same file";
 
+    /// <summary>The file is there, and who may open it can have changed (<see cref="LocalCopy.RulesOf"/>).</summary>
+    private const string RulesNotKept = "the old file's access rules could not be kept · it has the folder's";
+
     /// <summary>The most local deletes one Recycle Bin call takes; Stop is checked between calls.</summary>
     private const int RecycleChunk = 100;
 
@@ -1948,6 +1951,8 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         }
 
         string part = destination + ".shh-part";
+        bool rulesKept = true;
+        LocalCopy.OldRules? rules = overwriteThis ? LocalCopy.RulesOf(destination, write: false, out rulesKept) : null;
         (long Size, DateTime Changed)? before;
         bool grew = false;
 
@@ -1987,6 +1992,13 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
             using (partStream)
             {
+                // Before the next byte, a continued part's too; nobody else can
+                // open the part while this stream has it.
+                if (rules is not null)
+                {
+                    rulesKept = LocalCopy.KeepRules(part, partStream.SafeFileHandle, rules);
+                }
+
                 SftpFileStream source;
                 try
                 {
@@ -2128,6 +2140,11 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
             File.Move(part, destination, overwriteThis);
             batch.Written.Add(destination);
+            if (!rulesKept)
+            {
+                batch.Failed.Add(new CopyProblem(entry.Name, RulesNotKept));
+            }
+
             if (keepOriginal)
             {
                 batch.Failed.Add(new CopyProblem(entry.Name, OriginalKept));
@@ -3881,7 +3898,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         private bool? _mayDelete;
 
         /// <summary>Decided once, at the first delete: every copy is done by then, and a delete that fails holds back no other.</summary>
-        public bool MayDelete() => !DeletesWait || (_mayDelete ??= !Skipped.Any() && !Failed.Any());
+        public bool MayDelete() => !DeletesWait || (_mayDelete ??= !Skipped.Any() && !Failed.Any(problem => problem.Reason != RulesNotKept));
 
         public FileFilter Filter { get; }
 

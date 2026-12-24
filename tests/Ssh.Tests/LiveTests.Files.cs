@@ -2,6 +2,8 @@ using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Windows.Threading;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Renci.SshNet;
@@ -1483,12 +1485,21 @@ public sealed partial class LiveTests
                     RemoteRun($"chmod 755 '{remote}/fixed'");
 
                     RemoteRun($"printf old > '{remote}/up.txt'");
-                    File.WriteAllText(Path.Combine(target, "up.txt"), "mine");
+                    var mine = new FileInfo(Path.Combine(target, "up.txt"));
+                    File.WriteAllText(mine.FullName, "mine");
+                    using WindowsIdentity me = WindowsIdentity.GetCurrent();
+                    FileSecurity onlyMe = mine.GetAccessControl();
+                    onlyMe.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+                    onlyMe.AddAccessRule(new FileSystemAccessRule(me.User!, FileSystemRights.FullControl, AccessControlType.Allow));
+                    mine.SetAccessControl(onlyMe);
                     CopyReport here = await queue.Add(
                         [new CopyItem(CopyDirection.ToHere, remote, new FileEntry("up.txt", FileKind.File, 3, DateTime.UtcNow, false), target, Overwrite: true)])
                         .WaitAsync(TimeSpan.FromSeconds(30));
                     Assert.AreEqual(1, here.Copied, here.Summary);
                     Assert.AreEqual("old", File.ReadAllText(Path.Combine(target, "up.txt")), "the new bytes are here");
+                    FileSecurity kept = mine.GetAccessControl();
+                    Assert.IsTrue(kept.AreAccessRulesProtected, "a private file stays private: nothing from its folder");
+                    Assert.AreEqual(1, kept.GetAccessRules(true, true, typeof(SecurityIdentifier)).Count, "and only its own rule");
 
                     using (var locked = new FileStream(Path.Combine(local, "up.txt"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
                     {

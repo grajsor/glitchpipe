@@ -127,8 +127,8 @@ removed on 2026-12-18. A comment that says `vetting G-7` means finding G-7 in
   that leaves the machine.
 - **Test hosts on the LAN:** a Windows 11 Enterprise VM (`RDP_VM_HOST`,
   computer `wintest`, a local test account) for the
-  [Windows host tests](#windows-host-tests), and a Raspberry Pi (user `bmr`,
-  key login) that reaches the VM and serves as an SSH jump host or an ad-hoc
+  [Windows host tests](#windows-host-tests), and a Raspberry Pi
+  (key login) that reaches the VM and serves as an SSH jump host or an ad-hoc
   server. The Pi has a different address on each machine's network
   (`SIGNER_HOST` from the workstation); its host key is the same. Never run
   `tests/sshd/up.sh` on the Pi: it disables the system's sshd.
@@ -138,7 +138,7 @@ removed on 2026-12-18. A comment that says `vetting G-7` means finding G-7 in
 The setup's addresses, hosts, logins and private paths live outside the
 repository, in `infra.env`: `C:\utils\signing-keys\infra.env` on the user's PC
 and the WSL box (the keys folder syncs between them), a copy at the same path
-on the build VM, and `/etc/glitchpipe/infra.env` on the CI box. The file is
+on each build machine, and `/etc/glitchpipe/infra.env` on the CI box. The file is
 `NAME=value` lines, `#` comments and blank lines; a value runs to the end of
 the line, so spaces and backslashes stay. Its keys are `FIXTURE_HOST`,
 `FIXTURE_USER` (the fixture container and its root login), `BUILD_VM_HOST`,
@@ -155,7 +155,7 @@ The loaders are `ci/infra.ps1` (dot-sourced; `Get-Infra [-Path]` and
 scripts; it reads the file and exports its values). Both take
 `GLITCHPIPE_INFRA` as the file path, strip one trailing `\r` from a value, and
 stop with a message naming the missing file. A changed value is copied by hand
-to the build VM's copy and the CI box's `/etc/glitchpipe/infra.env`.
+to the build machines' copies and the CI box's `/etc/glitchpipe/infra.env`.
 
 ## Shells and tools
 
@@ -196,6 +196,7 @@ to the build VM's copy and the CI box's `/etc/glitchpipe/infra.env`.
 .\build.ps1 -NoUpdateCheck     # skip the dependency report at the end
 .\build.ps1 -Acceptance        # then the 45 release UI acceptance tests (opens windows)
 .\build.ps1 -Acceptance -Full  # all 194, as the nightly's gate runs them
+.\build.ps1 -Acceptance -Only "<filter>"  # only the tests the filter names, not a gate
 ```
 
 `build.ps1`, in order: makes the patched SSH.NET package if it is missing
@@ -366,11 +367,13 @@ icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
   green run, with the exe attached as `Ssh.App-<tag>.exe` and its SHA-256
   as `Ssh.App-<tag>.exe.sha256` (sha256sum's format), through
   `ci\publish-release.ps1`. It needs `FORGEJO_TOKEN`, a token that may write
-  this repository's releases. The tag must already be pushed, and an existing
-  release is never overwritten. Normally a release is published from CI
+  this repository's releases. The tag must already be pushed and carry the
+  release's text ("To publish a release", [CI](#ci)), and an existing release
+  is never overwritten. Normally a release is published from CI
   instead (see [CI](#ci)).
-- **Signing a release:** releases are signed on the user's own PC with a key
-  no server holds, in `the keys folder (TOOLING.md, Infra)`:
+- **Signing a release:** releases are signed with the user's own key, which
+  neither the release server nor CI holds: by hand, as here, or by the signing Pi
+  (below). By hand the key is on the user's PC, in the keys folder ([Infra](#infra)):
   `tools\release-signing\new-update-key.ps1` makes `glitchpipe-update.key`
   (PKCS#8, encrypted with the passphrase, or plain when it is left empty) and
   `glitchpipe-update.pub` and prints the base64 public
@@ -547,7 +550,7 @@ when it reaches a release, look at each of these first.
 |---|---|---|
 | Unit and live | `dotnet test ssh.slnx -c Release` | live tests: the fixture, else Inconclusive |
 | One class or test | `dotnet test ssh.slnx -c Release --no-build --filter "FullyQualifiedName~<Name>"` | |
-| Acceptance (UI) | `.\build.ps1 -Acceptance [-Full]` | the fixture, a connected desktop (locked is fine: the two posted-drag tests skip) |
+| Acceptance (UI) | `.\build.ps1 -Acceptance [-Full]` | the fixture, a connected desktop (locked is fine: the posted-mouse tests skip) |
 | One UI test | see below | the same |
 | Windows host | see [Windows host tests](#windows-host-tests) | a Windows RDP host |
 | Benchmarks | see [Benchmarks](#benchmarks) | the fixture |
@@ -557,7 +560,7 @@ One UI test, against the published exe:
 ```powershell
 .\build.ps1 -NoTest -NoUpdateCheck
 $env:SSH_ACCEPTANCE = '1'; $env:SSH_ACCEPTANCE_EXE = "$PWD\Ssh.App.exe"
-dotnet test tests\Ssh.Tests\Ssh.Tests.csproj -c Release --no-build --filter "Name=<Test>"
+dotnet test tests\Ssh.Tests\Ssh.Tests.csproj -c Release --filter "Name=<Test>"
 ```
 
 Against the container (`SSH_FIXTURE_REMOTE` set), any `dotnet test` by hand
@@ -590,7 +593,7 @@ fifth poll (and for its failure tail).
 The UI tests drive the real exe through UI Automation and messages posted to
 its own windows, never the keyboard or mouse; but their windows take focus,
 so keep hands off while they run, and run them on a connected desktop that can
-activate windows. A locked one can be fine (the two posted-drag tests skip,
+activate windows. A locked one can be fine (the posted-mouse tests skip,
 ACCEPTANCE.md), but if no window can take the foreground, the focus
 assertions fail; see [Machines](#machines). A disconnected one fails the
 native-dialog tests. The app gives `Ssh.Tests` its internals
@@ -660,7 +663,9 @@ The current set: `01-new-form`, `02-new-advanced-a/b`, `03-ssh-edit-a/b`,
 `09-pill-menu`,
 `10-import`, `11-export`, `12-smallest-window-a/b`, `13-empty-state`,
 `14-ended-tab`, `15-form-forwards`, `16-forwards-editor`,
-`17-terminal-question`, `18-rdp-login`.
+`17-terminal-question`, `18-rdp-login`, `18-viewer`, `19-new-key`, `06-settings-commands`,
+`06-settings-highlight`, `06-settings-agent-keys`, `20-update-pill`,
+`20-update-card`, `20-update-about`.
 
 `tests/Ssh.Tests/LayoutTests.cs` checks, through UI Automation bounding
 rectangles, what a user could lose: a button out of reach, a dialog that is
@@ -670,7 +675,8 @@ not one, a list that will not scroll. What each checks is in ACCEPTANCE.md:
 `A_new_tab_opens_the_drawer_as_a_launcher`,
 `Settings_is_a_dialog_over_the_window`,
 `An_ended_tab_greys_its_menu_and_the_grip_resizes`,
-`Many_tabs_scroll_with_fixed_arrows` (16 tabs). The grid itself (value edges,
+`Many_tabs_scroll_with_fixed_arrows` (16 tabs),
+`The_rdp_ended_card_fits`. The grid itself (value edges,
 field widths, gaps, the header's sizes) is checked by eye at each look; no test
 measures it (the user, 2026-12-10).
 
@@ -724,8 +730,8 @@ pwsh -File tests/sshd/sync.ps1       # sync the tree and unit
 ssh root@<container> 'bash /srv/shh/tests/sshd/up.sh'
 ```
 
-With `SSH_FIXTURE_REMOTE` set, `up.sh` runs over `ssh`, `out/` is copied back
-to `tests/sshd/out`, and `SSH_TEST_HOST` is set from the remote host. Without
+With `SSH_FIXTURE_REMOTE` set, `build.ps1` runs `up.sh` over `ssh`, copies
+`out/` back to `tests/sshd/out` and sets `SSH_TEST_HOST` from the remote host. Without
 it, everything stays on WSL.
 
 **One run at a time on the container.** Every test run against the container
@@ -783,7 +789,7 @@ xrdp server (3390) and a Kerberos realm.
 | kerberos | 2225 | Kerberos (`gssapi-with-mic`) or password; no keys |
 | xrdp | 3390 | RDP, user `sshtest`; reachable directly and through `modern` |
 
-and a Kerberos realm, `SSHTEST.TEST`, with its KDC on `127.0.0.1:8888`. Its
+The Kerberos realm is `SSHTEST.TEST`, with its KDC on `127.0.0.1:8888`. Its
 config, database and sshd's keytab are in `tests/sshd/out/krb5`; the distro's
 `/etc/krb5.conf` is not used. Windows cannot use that realm without changing
 system settings, so the Kerberos tests make their tokens with MIT GSS-API in
@@ -805,7 +811,8 @@ on).
 Each test gets its own folder, and the app is pointed at it, so nothing of
 yours is read or written: `SSH_KNOWN_HOSTS`, `SSH_SESSIONS`, `SSH_SETTINGS`,
 `SSH_RECENT`, `SSH_RECENT_SESSIONS`, `SSH_FAVOURITES`, `SSH_CONFIG`, `SSH_KEY_DIR`, `SSH_WINDOW`,
-`SSH_CRASH_DIR`, `SSH_EDIT_DIR`, `SSH_VIEW_DIR`, `SSH_CREDENTIAL_PREFIX`
+`SSH_RDP_KNOWN_HOSTS`, `SSH_FILES_HOME`, `SSH_PUTTY_SESSIONS`,
+`SSH_SECURECRT_CONFIG`, `SSH_WINDOWS_THEME`, `SSH_CRASH_DIR`, `SSH_EDIT_DIR`, `SSH_VIEW_DIR`, `SSH_CREDENTIAL_PREFIX`
 (Credential Manager entries are stored as `ssh-test-<folder>:` and deleted
 when the test's app is disposed), and `SSH_AUTH_SOCK` (its own `TestAgent`
 pipe, or none); `SSH_OPEN_URI` makes a link open append its URI to a file
@@ -1113,7 +1120,9 @@ $env:SSH_BENCH_PUTTY = "C:\path\to\putty.exe"   # optional: portable PuTTY
 dotnet test tests/Ssh.Tests -c Release --filter TestCategory=Benchmark --logger "console;verbosity=detailed"
 ```
 
-`SSH_BENCH_MOBA_FILES` picks the files for the MobaXterm comparison. Results,
+`SSH_BENCH_MOBA_FILES` picks the files for the MobaXterm comparison;
+`TerminalNativeTests.History_memory_profile` needs `SSH_HISTORY_SIZE`
+(10000, 32767 or 100000). Results,
 method and explanation are in
 [documentation/BENCHMARKS.md](documentation/BENCHMARKS.md).
 
@@ -1212,8 +1221,8 @@ An unhandled exception writes the app's own report,
 `%LOCALAPPDATA%\ssh\crash-<UTC stamp>.txt` (`SSH_CRASH_DIR` moves it; PLAN.md
 "When the app fails"), and is also in Windows' Application log (`.NET Runtime`,
 event 1026). An unobserved task writes `fault-<UTC stamp>.txt` in the same
-folder; the next start's notice reads `crash-*.txt` only, and the start removes
-both kinds after 30 days. A hang writes nothing of the app's: one that Windows ended is
+folder; the next start's notice reads `crash-*.txt` only, and the start moves
+both kinds to the Recycle Bin after 30 days. A hang writes nothing of the app's: one that Windows ended is
 `Application Hang` 1002 and `AppHangB1`, without detail. To see where a hung
 app waits, dump it **before** ending it:
 
@@ -1279,11 +1288,8 @@ altogether, not just its dialog.
 **Learned from failed runs.**
 
 - A trace line **inside** the step being investigated cannot say whether that
-  step ran. Nightly 249's three `focus` lines all lived inside
-  `TakeQuestionFocus`; on the build VM the step never ran, so the first run
-  could not tell "never queued" from "queued but never dispatched" and had to
-  spend a second VM run. Put one line where the step is queued and one at its
-  entry (`focus queue`, `focus question-callback`).
+  step ran. Put one line where the step is queued and one at its entry
+  (`focus queue`, `focus question-callback`).
 - A queued `Dispatcher.BeginInvoke` is not guaranteed: WPF's UI thread can be
   inside UI Automation callouts for the whole wait, so an Input-priority
   operation is queued and never dispatched (nightly 249's build-VM failure).
@@ -1376,10 +1382,6 @@ the release set only; the release's own text ends with
 with the tag's text but without that line and without waking the signer, whose hourly check signs it
 ([Publish](#publish)).
 
-**After changing `ci/runner/*.sh`, reinstall them on the runner**
-(`ci/runner/install.sh`): the workflow runs the installed copy, not the
-repository's.
-
 **How a run works.** The runner `CI` (repo-scoped, label `build-vm`, one job
 at a time) is on the container `FIXTURE_HOST`. Each step calls its installed
 `/usr/local/lib/shh-ci/gate.sh` (from `ci/runner/gate.sh`):
@@ -1387,9 +1389,9 @@ at a time) is on the container `FIXTURE_HOST`. Each step calls its installed
 1. `resolve` works out the ref, version, mode and whether to publish. A
    malformed tag, a publish of a non-tag or a release without its text
    (`ci/runner/release-notes.sh`) fails here.
-2. `start` fails at once when the VM is unreachable. When `shh-gate` is
-   already running (a gate or probe started by hand on the VM), it waits for it
-   to finish, for at most 20 minutes. Runs started through Forgejo never meet
+2. `start` fails at once when the VM is unreachable. When `shh-gate`,
+   `shh-focus` or `shh-probe` is already running (a run started by hand on the
+   VM), it waits for it to finish, for at most 20 minutes. Runs started through Forgejo never meet
    each other there: the runner takes one job at a time and queues the rest,
    from any machine. Then it writes `<home>\gate-request.json` and
    starts `shh-gate`.
@@ -1402,7 +1404,8 @@ at a time) is on the container `FIXTURE_HOST`. Each step calls its installed
    because the runner is offline is Forgejo's to time out (its abandoned-job
    timeout, 24 hours by default).
 3. On the VM, `gate.ps1` (`ci\vm-bootstrap.ps1`):
-   - checks the ref out, detached, and cleans the tree except `.fixture-host`;
+   - checks the ref out, detached, and cleans the tree except `.fixture-host`
+     and the SSH.NET package (the same commit keeps its build, below);
    - runs that ref's `ci\vm-gate.ps1`, which runs `build.ps1` and writes
      `artifacts\gate-summary.txt` and `artifacts\gate-<id>.zip`.
 
@@ -1449,8 +1452,9 @@ at a time) is on the container `FIXTURE_HOST`. Each step calls its installed
    It fails the run unless the verdict is `green`. The zip (log, summary,
    `test-timings.csv` with every test's time, TRX files, the unit/live
    console log, key traces, screenshots) is the run's artifact.
-6. `publish` (only when asked) copies the exe back and creates the release
-   with the repository secret `RELEASE_TOKEN`. The token stays on the
+6. `publish` (only when asked) copies the exe back, creates the release with
+   the exe and its `.sha256` using the repository secret `RELEASE_TOKEN`, and
+   tells the signer. The token stays on the
    container and never reaches the VM.
 
 **Changing it.**
@@ -1550,11 +1554,11 @@ known). `build.ps1` therefore sets `MSBUILDDISABLENODEREUSE=1` and
 `UseSharedCompilation=false` when CI runs it (`SSH_PHASE_STATUS`); both are
 needed, one alone was still slow. Elsewhere reuse stays on: on the workstation
 a full build takes 7-14 s with it and 24 s without.
-`ci\focus.ps1` directly is the quicker way and the usual one for a small fix;
-check first that no Forgejo run is using the VM.
+Runs go through Forgejo, so that each leaves its log. `ci\focus.ps1` directly is
+quicker, but only when no Forgejo run is using the machine.
 
-**Through Forgejo:** Actions → **focus** → Run workflow, with `ref`, `filter`
-and `catalogue`. It runs the same `shh-focus` task as `ci\focus.ps1`, but
+**Through Forgejo:** Actions → **focus** → Run workflow, with `ref`, `filter`,
+`catalogue`, `windows_rdp` and `machine`. It runs the same `shh-focus` task as `ci\focus.ps1`, but
 the run, its log and its timings stay in Forgejo's run list, with the zip
 (log, TRX files, catalogue PNGs) as the run's artifact.
 - **The steps** are the runner's installed `ci/runner/focus.sh`:
@@ -1636,6 +1640,8 @@ Windows Terminal's own parser and renderer in one process
 - **The wheel:** the control makes arrow keys of it in a program that has the
   whole screen (`ShouldSendAlternateScroll`). The app dispatches the message
   itself inside `TerminalBridge.NotTyped`, so they are not relayed as typed text.
+  For Shift's faster wheel it dispatches the message several times with Shift
+  hidden, since the control makes one arrow key a message and none with Shift.
 
 **Output path.** The session's reader thread drains SSH.NET's `ShellStream`
 and hands the text straight to the control, which parses it synchronously on
@@ -1650,7 +1656,7 @@ instructions AES-256-GCM goes first: SSH.NET needs 0.69 s of CPU instead of 1.06
 96 MB (documentation/BENCHMARKS.md), and the server saves too. Without them ChaCha20 goes first.
 
 **Terminal colours are not design tokens.** The interface uses the palette in
-`Theme.xaml`. The terminal uses the colour scheme setting (`xterm` by
+`Palette.cs`. The terminal uses the colour scheme setting (`xterm` by
 default), set in `SessionView.MakeTheme`; the acceptance tests check all 16
 colours, the 256 cube and grey ramp and 24-bit colours pixel by pixel.
 
@@ -1702,15 +1708,13 @@ set -as terminal-features 'xterm*:RGB'
 
 1. `dotnet build ssh.slnx -c Release`: 0 warnings, 0 errors.
 2. `dotnet test ssh.slnx -c Release`: no failures.
-3. The release's text: every change since the last release, in the tag
-   ([CI](#ci), "To publish a release"). A green gate on the build machine for the
-   `YYMMDD.N` tag: push the tag, and its CI run is that gate — the release set.
-   The nightly runs the rest.
+3. The release's text: every change since the last release, in the `YYMMDD.N`
+   tag ([CI](#ci), "To publish a release"). Push the tag last, after step 7:
+   its CI run gates it (the release set; the nightly runs the rest) and
+   publishes when green.
 4. When the RDP code changed: the Windows host tests against a real host.
 5. The **By hand** list in ACCEPTANCE.md, for what the change touches.
 6. Update the test counts in README.md, ACCEPTANCE.md and `build.ps1`'s
    header, and the exe size under [Publish](#publish). The version comes from
    the tag; `Directory.Build.props` keeps `0.1.0` for untagged builds.
 7. Stage files by name; commit; push. Rebuild after committing.
-8. Pushing the tag publishes it when green. To retry a run that failed on a flaky
-   test: Run workflow with the tag and **publish** ticked.

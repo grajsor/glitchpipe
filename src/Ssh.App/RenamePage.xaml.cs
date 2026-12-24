@@ -471,7 +471,7 @@ public partial class RenamePage : UserControl
         {
             said = AppSettings.Update(settings => settings with { Renames = change(settings.Renames) }, out _)
                 ? string.Empty
-                : "settings.json could not be read at start · this lasts until the app closes";
+                : "settings.json is not overwritten this run · this lasts until the app closes";
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

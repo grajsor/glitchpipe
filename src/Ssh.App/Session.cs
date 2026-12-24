@@ -46,6 +46,13 @@ public sealed class AuthRequest
     /// </summary>
     public Func<int, string?>? AskPassword { get; set; }
 
+    /// <summary>
+    /// The password saved for this login, null when there is none: the first
+    /// answer when <see cref="Password"/> is empty. Called when the server asks,
+    /// so after the host key is accepted, and never on the UI thread.
+    /// </summary>
+    public Func<string?>? SavedPassword { get; set; }
+
     /// <summary>Asks for a further hidden keyboard-interactive prompt; null refuses it.</summary>
     public Func<string, string?>? AskKeyboardPrompt { get; set; }
 
@@ -88,6 +95,7 @@ public sealed class AuthRequest
     {
         AskPassphrase = null;
         AskPassword = null;
+        SavedPassword = null;
         AskKeyboardPrompt = null;
         AskEchoedPrompt = null;
         ShowLoginText = null;
@@ -216,6 +224,12 @@ public sealed class SshConnectException : Exception
     /// </summary>
     public bool PasswordAllowed { get; init; }
 
+    /// <summary>The login did not go through, for whatever reason; false once the server took it and only the shell failed.</summary>
+    public bool LoginFailed { get; init; }
+
+    /// <summary>The server took the password and wanted one more step, which failed: a code, say.</summary>
+    public bool PasswordAccepted { get; init; }
+
     /// <summary>The user cancelled a login question (passphrase or password).</summary>
     public bool Cancelled { get; init; }
 
@@ -290,6 +304,9 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     private CancellationTokenSource? _tunnelMonitor;
     private int _tunnelLostRaised;
     private int _closedRaised;
+
+    /// <summary><see cref="Closed"/> has been raised, or is being raised.</summary>
+    public bool HasClosed => Volatile.Read(ref _closedRaised) != 0;
     private readonly ManualResetEventSlim _shellExited = new();
     private readonly System.Threading.Channels.Channel<byte[]> _outgoing =
         System.Threading.Channels.Channel.CreateUnbounded<byte[]>(new() { SingleReader = true });
@@ -2292,6 +2309,9 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         bool promptTimedOut = false;
         bool loginCancelled = false;
         bool keyboardAskedPassword = false;
+
+        // The last password sent was saved or handed over, not asked for: a refusal is no reason to end the login.
+        bool sentUnasked = false;
         string? passphraseUsed = null;
         string? lastPassword = null;
         bool passwordMethodRan = false;
@@ -2368,11 +2388,16 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
 
             AddPasswordMethod();
             AddKeyboardInteractive(new KeyboardInteractiveAuthenticationMethod(user));
+            if (auth.AskPassword is not null)
+            {
+                // A server that takes passwords only here answers once a request: this one asks after a refused saved one.
+                AddKeyboardInteractive(new ConditionalKeyboardInteractiveAuthenticationMethod(user, () => sentUnasked && !FirstStepAccepted()), asks: true);
+            }
         }
 
         if (auth.Kind is AuthKind.Key or AuthKind.Agent)
         {
-            AddKeyboardInteractive(new SecondFactorKeyboardInteractiveAuthenticationMethod(
+            AddKeyboardInteractive(new ConditionalKeyboardInteractiveAuthenticationMethod(
                 user, FirstStepAccepted));
         }
 
@@ -2478,6 +2503,8 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             {
                 Cancelled = cancelled,
                 PasswordAllowed = passwordAllowed,
+                LoginFailed = true,
+                PasswordAccepted = passwordMethod?.Accepted == true,
                 Retryable = IsRetryable(ex),
                 ChangedHostKey = _changedHostKey,
             };
@@ -2496,7 +2523,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         // server accepted.
         bool FirstStepAccepted() => keyMethod?.KeyAccepted == true || passwordMethod?.Accepted == true;
 
-        void AddKeyboardInteractive(KeyboardInteractiveAuthenticationMethod keyboard)
+        void AddKeyboardInteractive(KeyboardInteractiveAuthenticationMethod keyboard, bool asks = false)
         {
             // The first hidden prompt gets the password below; the policy only
             // asks for the further ones (a 2FA code), never sends it again.
@@ -2534,6 +2561,12 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                             // secret, and none of it is kept for reuse.
                             answer = policy.Answer(prompt);
                         }
+                        else if (asks && !prompt.IsEchoed && !keyboardSecretUsed)
+                        {
+                            keyboardSecretUsed = true;
+                            keyboardAskedPassword = true;
+                            answer = AnswerPassword(1);
+                        }
                         else if (!prompt.IsEchoed && !keyboardSecretUsed && (loginCancelled || passwordMethodRan))
                         {
                             // The password method already had its tries, or the
@@ -2559,10 +2592,12 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                                 // Kept like the password method's, for Duplicate
                                 // and reconnect; never a later prompt's answer.
                                 lastPassword = answer;
+                                sentUnasked = true;
                             }
                         }
                         else
                         {
+                            sentUnasked = false; // what is refused after this is not the password alone
                             answer = policy.Answer(prompt);
                         }
                     }
@@ -2603,12 +2638,15 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             // Asked at all: a signed key did not complete the login (review F012).
             AuthenticatedKeyBlob = null;
             passwordMethodRan = true;
-            if (attempt == 0 && !string.IsNullOrEmpty(auth.Password))
+            if (attempt == 0 &&
+                (string.IsNullOrEmpty(auth.Password) ? auth.SavedPassword?.Invoke() : auth.Password) is { Length: > 0 } known)
             {
-                lastPassword = auth.Password;
-                return auth.Password;
+                sentUnasked = true;
+                lastPassword = known;
+                return known;
             }
 
+            sentUnasked = false;
             string? answer = auth.AskPassword?.Invoke(attempt);
             if (answer is null)
             {
@@ -3372,22 +3410,24 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     }
 
     /// <summary>
-    /// Keyboard-interactive in a key login: it asks only after the server
-    /// accepted the key or the password fallback. A refused key asks nothing.
+    /// Keyboard-interactive that runs only when its turn has a reason. In a key
+    /// login: the server accepted the key or the password fallback; a refused
+    /// key asks nothing. In a password login, the second one: the first sent a
+    /// password nobody was asked for, and it was refused.
     /// </summary>
-    private sealed class SecondFactorKeyboardInteractiveAuthenticationMethod : KeyboardInteractiveAuthenticationMethod
+    private sealed class ConditionalKeyboardInteractiveAuthenticationMethod : KeyboardInteractiveAuthenticationMethod
     {
-        private readonly Func<bool> _firstStepAccepted;
+        private readonly Func<bool> _runs;
 
-        public SecondFactorKeyboardInteractiveAuthenticationMethod(string username, Func<bool> firstStepAccepted)
+        public ConditionalKeyboardInteractiveAuthenticationMethod(string username, Func<bool> runs)
             : base(username)
         {
-            _firstStepAccepted = firstStepAccepted;
+            _runs = runs;
         }
 
         public override AuthenticationResult Authenticate(Renci.SshNet.Session session)
         {
-            if (!_firstStepAccepted())
+            if (!_runs())
             {
                 return AuthenticationResult.Failure;
             }

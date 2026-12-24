@@ -370,9 +370,14 @@ public partial class ImportSheet : UserControl
 
     /// <summary>
     /// Saves the passwords of the imported password sessions and proxies.
-    /// A password already saved here is kept, never overwritten.
+    /// A password already saved here is kept, never overwritten. <paramref name="sessions"/>
+    /// is the list as saved now, <paramref name="file"/> all that the file holds.
     /// </summary>
-    private static (int Written, List<string> Kept, List<string> Failed) WritePasswords(IEnumerable<SavedSession> imported, IReadOnlyDictionary<string, string> passwords)
+    private static (int Written, List<string> Kept, List<string> Failed) WritePasswords(
+        IEnumerable<SavedSession> imported,
+        IReadOnlyDictionary<string, string> passwords,
+        IReadOnlyList<SavedSession> sessions,
+        IReadOnlyList<SavedSession> file)
     {
         int written = 0;
         var kept = new List<string>();
@@ -382,7 +387,7 @@ public partial class ImportSheet : UserControl
         {
             if (session.Auth == SavedSessionAuth.Password)
             {
-                targets.Add(SavedPasswords.CredentialTargetOf(session));
+                targets.Add(SavedPasswords.CredentialTargetOf(session, sessions));
             }
 
             if (session.ParsedProxy is { User.Length: > 0 } proxy)
@@ -393,7 +398,7 @@ public partial class ImportSheet : UserControl
 
         foreach (string target in targets)
         {
-            if (!passwords.TryGetValue(target, out string? password))
+            if (SavedPasswords.FromFile(passwords, target, file) is not { } password)
             {
                 continue;
             }
@@ -882,7 +887,8 @@ public partial class ImportSheet : UserControl
         {
             try
             {
-                (int written, List<string> kept, List<string> failed) = WritePasswords(additions, passwords);
+                (int written, List<string> kept, List<string> failed) = WritePasswords(
+                    additions, passwords, sessions, [.. _importRows.Select(row => row.Session)]);
                 pieces.Add($"{written} saved password(s)");
                 if (kept.Count > 0)
                 {

@@ -479,15 +479,23 @@ public sealed record AppSettings
 
                 Thread.Sleep(50);
             }
+            catch (Exception)
+            {
+                // Whatever else is in the file: nothing in it is worth not starting for.
+                unreadable = true;
+                break;
+            }
         }
 
         if (unreadable || notRead.Count > 0)
         {
-            string what = unreadable
-                ? $"{Path.GetFileName(FilePath)} could not be read · the defaults are in use" +
-                    (_readFailed ? " and the file is not overwritten this run" : string.Empty)
-                : $"{Path.GetFileName(FilePath)}: {string.Join(", ", notRead)} not read · {(notRead.Count == 1 ? "its default is" : "their defaults are")} in use";
-            LoadNotice = KeepBadFile() ? $"{what} · the file is kept as {Path.GetFileName(BadFilePath)}" : what;
+            bool kept = KeepBadFile();
+            _readFailed |= !kept && File.Exists(FilePath); // the only copy of what was not read
+            string what = (unreadable
+                ? $"{Path.GetFileName(FilePath)} could not be read · the defaults are in use"
+                : $"{Path.GetFileName(FilePath)}: {string.Join(", ", notRead)} not read · {(notRead.Count == 1 ? "its default is" : "their defaults are")} in use") +
+                (_readFailed ? " and the file is not overwritten this run" : string.Empty);
+            LoadNotice = kept ? $"{what} · the file is kept as {Path.GetFileName(BadFilePath)}" : what;
         }
 
         _lastNotRead = [.. notRead];
@@ -495,7 +503,7 @@ public sealed record AppSettings
         return settings;
     }
 
-    /// <summary>True when this run fell back to the defaults on a file that could not be read.</summary>
+    /// <summary>True when this run fell back to defaults on a file that could not be opened, or not be kept as <see cref="BadFilePath"/>.</summary>
     private static bool _readFailed;
 
     /// <summary>The names the most recent <see cref="Load"/> could not read, as the file held them then.</summary>
@@ -534,8 +542,9 @@ public sealed record AppSettings
                 {
                     _ = JsonSerializer.Deserialize<AppSettings>(alone.ToJsonString(), JsonOptions);
                 }
-                catch (JsonException)
+                catch (Exception ex) when (ex is JsonException or InvalidOperationException)
                 {
+                    // InvalidOperationException: half a character (\ud83d alone) in the value.
                     notRead.Add(name);
                     _ = file.Remove(name);
                 }
@@ -543,10 +552,10 @@ public sealed record AppSettings
 
             return JsonSerializer.Deserialize<AppSettings>(file.ToJsonString(), JsonOptions);
         }
-        catch (Exception ex) when (ex is JsonException or ArgumentException)
+        catch (Exception ex) when (ex is JsonException or ArgumentException or InvalidOperationException)
         {
-            // Not JSON, or a name given twice (JsonObject refuses it): not
-            // a settings object to read value by value.
+            // Not JSON, a name given twice (JsonObject refuses it) or a name with
+            // half a character: not a settings object to read value by value.
             return null;
         }
     }
@@ -681,7 +690,14 @@ public sealed record AppSettings
                 return false;
             }
 
+            // The copy takes a read-only or hidden mark along, and with it no later one could replace it.
+            if (File.Exists(BadFilePath))
+            {
+                File.SetAttributes(BadFilePath, FileAttributes.Normal);
+            }
+
             File.Copy(FilePath, BadFilePath, overwrite: true);
+            File.SetAttributes(BadFilePath, FileAttributes.Normal);
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -782,6 +798,16 @@ public sealed record AppSettings
             catch (ArgumentException)
             {
                 // A name given twice: JsonObject refuses it at the first look-up.
+            }
+            catch (InvalidOperationException)
+            {
+                // Half a character in a value that stays as it is (a setting this
+                // build does not know): it cannot be written again, so the file is
+                // kept aside before it is written whole.
+                if (!KeepBadFile())
+                {
+                    throw new IOException($"{Path.GetFileName(FilePath)} could not be kept as {Path.GetFileName(BadFilePath)}");
+                }
             }
         }
 

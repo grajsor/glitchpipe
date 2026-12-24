@@ -128,11 +128,9 @@ alternating, medians, 2026-12-10:
 
 - **Big files** are bandwidth bound; the app is ahead both ways.
 - **Small files** are round-trip bound. Uploads go six at a time
-  (`CopyQueue.Lanes`), three times `sftp.exe`'s serial loop. Downloads were
-  8 % behind it while each downloaded file asked the server for its size at
-  the start and the end; a small one now takes its start from the listing
-  and asks once, at the end, so a file that changes during the copy is still
-  caught (**One stat a small download**, below).
+  (`CopyQueue.Lanes`), three times `sftp.exe`'s serial loop. Downloads are
+  8 % behind it in this table, measured before a small download went from two
+  size requests to one (**One stat a small download**, below).
 - **Jump host:** the app tunnels through the container to itself.
   `sftp.exe -J` hangs on that box (no bytes, no CPU), so it has no jump
   figures.

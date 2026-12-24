@@ -1,39 +1,63 @@
 using System.ComponentModel;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Security.AccessControl;
 using Microsoft.Win32.SafeHandles;
 
 namespace Ssh.App;
 
 internal static class LocalCopy
 {
+    /// <summary>The access rules of a file that is to be replaced (<see cref="RulesOf"/>).</summary>
+    internal sealed record OldRules(string Path, byte[] Descriptor, bool Write);
+
     private const uint CopyFileFailIfExists = 0x00000001;
     private const uint CopyFileAllowDecryptedDestination = 0x00000008;
     private const uint MoveFileReplaceExisting = 0x00000001;
     private const int ErrorNotSameDevice = 17;
+    private const int ErrorAccessDenied = 5;
+    private const int ErrorInsufficientBuffer = 122;
+    private const uint DaclInformation = 0x4;
     private const int HResultInvalidFunction = unchecked((int)0x80070001);
     private const int HResultNotSupported = unchecked((int)0x80070032);
     private const uint CreateFileFlagBackupSemantics = 0x02000000;
     private const uint OpenExisting = 3;
     private const uint FileShareReadWriteDelete = 0x1 | 0x2 | 0x4;
+    private const uint AccessDelete = 0x00010000;
+    private const uint AccessWrite = 0x40000000;
 
     /// <summary>
-    /// CopyFileExW to a name that does not exist. <paramref name="progress"/> returns false to stop.
-    /// False when stopped.
+    /// CopyFileExW to a name that does not exist, which gets <paramref name="rules"/> before its first byte.
+    /// <paramref name="progress"/> returns false to stop. Copied is false when stopped.
     /// </summary>
-    public static Task<bool> CopyAsync(string source, string destination, Func<long, bool> progress)
+    public static Task<(bool Copied, bool RulesKept)> CopyAsync(string source, string destination, OldRules? rules, Func<long, bool> progress)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(destination);
         ArgumentNullException.ThrowIfNull(progress);
-        return Task.Run(() => Copy(source, destination, progress));
+        return Task.Run(() =>
+        {
+            bool copied = Copy(source, destination, rules, progress, out bool rulesKept);
+            return (copied, rulesKept);
+        });
     }
 
-    private static bool Copy(string source, string destination, Func<long, bool> progress)
+    private static bool Copy(string source, string destination, OldRules? rules, Func<long, bool> progress, out bool rulesKept)
     {
         bool stopped = false;
-        CopyProgressRoutine routine = (_, totalBytesTransferred, _, _, _, _, _, _, _) =>
+        bool started = false;
+        bool kept = rules is null;
+        CopyProgressRoutine routine = (_, totalBytesTransferred, _, _, _, _, _, written, _) =>
         {
+            // The first call comes when the new file is made and still empty, and
+            // Windows lets nobody else open it until it is whole.
+            if (!started)
+            {
+                started = true;
+                using var open = new SafeFileHandle(written, ownsHandle: false);
+                kept |= rules is not null && KeepRules(destination, open, rules);
+            }
+
             if (stopped)
             {
                 return CopyProgressResult.Cancel;
@@ -58,6 +82,7 @@ internal static class LocalCopy
             CopyFileFailIfExists | CopyFileAllowDecryptedDestination);
         int error = done ? 0 : Marshal.GetLastWin32Error();
         GC.KeepAlive(routine);
+        rulesKept = kept;
         if (done)
         {
             return !stopped;
@@ -69,6 +94,124 @@ internal static class LocalCopy
         }
 
         throw new IOException(new Win32Exception(error).Message);
+    }
+
+    /// <summary>
+    /// The access rules of the file at <paramref name="path"/> that a copy is to replace (PLAN.md 7.1); null when there is
+    /// no file, and when the drive has no such rules. For a link, those of the file it leads to: they say who could read it here.
+    /// </summary>
+    /// <param name="write">The part file is also opened by its name to write: CopyFileExW does for a file's other streams, a move for its flush.</param>
+    /// <param name="kept">False when this user may not read them.</param>
+    public static OldRules? RulesOf(string path, bool write, out bool kept)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        kept = true;
+        try
+        {
+            var file = new FileInfo(Extended(path));
+            if (!file.Exists)
+            {
+                return null;
+            }
+
+            bool link = (file.Attributes & FileAttributes.ReparsePoint) != 0;
+            if (link && file.ResolveLinkTarget(returnFinalTarget: true) is FileInfo target)
+            {
+                file = target;
+            }
+
+            string name = Extended(file.FullName);
+            byte[]? rules = ReadRules((byte[] buffer, int size, out int needed) => GetFileSecurityW(name, DaclInformation, buffer, size, out needed), out int error);
+            kept = error != ErrorAccessDenied;
+
+            // A drive without rules answers with no list, which here would mean everybody: a link may lead to one.
+            return rules is null || (link && new RawSecurityDescriptor(rules, 0).DiscretionaryAcl is null)
+                ? null
+                : new OldRules(name, rules, write);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            kept = false;
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or NotSupportedException or ArgumentException)
+        {
+            return null; // the file is gone
+        }
+    }
+
+    /// <summary>
+    /// Gives the file at <paramref name="path"/>, which this app holds open as <paramref name="open"/> for itself alone, the
+    /// rules of the file it is to replace, as they are; where they are the same already, as for most files, nothing is set.
+    /// False when it cannot have them: Windows or the server refuses, or this user could not put a file with them in place.
+    /// </summary>
+    public static bool KeepRules(string path, SafeHandle open, OldRules old)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(open);
+        ArgumentNullException.ThrowIfNull(old);
+        string name = Extended(path);
+        byte[]? now = ReadRules((byte[] buffer, int size, out int needed) => GetKernelObjectSecurity(open, DaclInformation, buffer, size, out needed), out _) ??
+            ReadRules((byte[] buffer, int size, out int needed) => GetFileSecurityW(name, DaclInformation, buffer, size, out needed), out _);
+        if (now is not null && SameRules(now, old.Descriptor))
+        {
+            return true;
+        }
+
+        using SafeFileHandle handle = CreateFileW(
+            old.Path,
+            old.Write ? AccessDelete | AccessWrite : AccessDelete,
+            FileShareReadWriteDelete,
+            IntPtr.Zero,
+            OpenExisting,
+            0,
+            IntPtr.Zero);
+        return (!handle.IsInvalid || Marshal.GetLastWin32Error() != ErrorAccessDenied) &&
+            SetFileSecurityW(name, DaclInformation, old.Descriptor);
+    }
+
+    /// <summary>The access list, and whether it takes its folder's rules; Windows' other marks say nothing about who may do what.</summary>
+    private static bool SameRules(byte[] left, byte[] right)
+    {
+        var one = new RawSecurityDescriptor(left, 0);
+        var other = new RawSecurityDescriptor(right, 0);
+        return ((one.ControlFlags ^ other.ControlFlags) & ControlFlags.DiscretionaryAclProtected) == 0 &&
+            Bytes(one.DiscretionaryAcl).AsSpan().SequenceEqual(Bytes(other.DiscretionaryAcl));
+
+        static byte[]? Bytes(RawAcl? list)
+        {
+            if (list is null)
+            {
+                return null; // no list at all: everybody may do everything
+            }
+
+            byte[] bytes = new byte[list.BinaryLength];
+            list.GetBinaryForm(bytes, 0);
+            return bytes;
+        }
+    }
+
+    private delegate bool SecurityReader(byte[] buffer, int size, out int needed);
+
+    private static byte[]? ReadRules(SecurityReader read, out int error)
+    {
+        byte[] buffer = new byte[1024];
+        for (int tries = 0; ; tries++)
+        {
+            if (read(buffer, buffer.Length, out int needed))
+            {
+                error = 0;
+                return buffer;
+            }
+
+            error = Marshal.GetLastWin32Error();
+            if (error != ErrorInsufficientBuffer || tries > 2)
+            {
+                return null;
+            }
+
+            buffer = new byte[needed];
+        }
     }
 
     /// <summary>
@@ -191,6 +334,18 @@ internal static class LocalCopy
         string full = Path.GetFullPath(path);
         return full.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + full[2..] : @"\\?\" + full;
     }
+
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetFileSecurityW(string fileName, uint information, byte[] descriptor, int length, out int needed);
+
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetFileSecurityW(string fileName, uint information, byte[] descriptor);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetKernelObjectSecurity(SafeHandle handle, uint information, byte[] descriptor, int length, out int needed);
 
     [UnmanagedFunctionPointer(CallingConvention.StdCall, CharSet = CharSet.Unicode)]
     private delegate CopyProgressResult CopyProgressRoutine(

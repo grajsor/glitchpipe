@@ -198,6 +198,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private DateTime _agentStatusShown;
     private CancellationTokenSource? _connectCancel;
     private bool _passphraseMode;
+    private string _passphraseChoice = string.Empty; // the key the list showed when its passphrase was asked for
     private bool _disposed;
     private ModalDialog? _dialog;
 
@@ -239,6 +240,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private sealed record RdpPendingSave(string Target, ProtectedSecret Password);
     private RdpPendingSave? _rdpPendingSave;
     private bool _connectFromForm;
+    private bool _editsSaved; // the drawer's Edit opened the form, and its Connect was not pressed
 
     /// <summary>The field the form is waiting for (<see cref="AskIn"/>); it keeps the focus when the tab comes back.</summary>
     private Control? _askedField;
@@ -280,6 +282,21 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private int _retryAttempt;
     private bool _awaitingReconnect;
     private TypedSecretKind _typedSecret;
+
+    /// <summary>Why a shell ended that the running connect had just opened; null when none did.</summary>
+    private string? _closedInConnect;
+
+    /// <summary>What is still asked for once this tab's password is saved: the status line's Save leaves that.</summary>
+    private TypedSecretKind _typedOnceSaved;
+
+    /// <summary>
+    /// The target whose saved password the server refused, and <see cref="SavedPasswords.Writes"/> then: this tab
+    /// asks for it from now on, until one works that is saved or a password is saved.
+    /// </summary>
+    private (string Target, int Writes) _refusedSaved = (string.Empty, 0);
+
+    /// <summary>The target at which the connection was lost right after its saved password was sent. Twice in a row counts as refused.</summary>
+    private string _lostAtSaved = string.Empty;
 
     /// <summary>The running attempt has asked the user something: it is not tried again on its own.</summary>
     private volatile bool _attemptAsked;
@@ -328,6 +345,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private string? _saveOfferTarget;
     private ProtectedSecret? _saveOfferPassword;
     private string _passwordStateTarget = string.Empty;
+
+    /// <summary>The session the form was filled with: whose password the state line is about.</summary>
+    private SavedSession _passwordStateOf = new();
 
     /// <summary>The target whose saved password made the app tick <c>save password</c>; empty when it did not.</summary>
     private string _tickedTarget = string.Empty;
@@ -382,6 +402,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private string _titleUser = string.Empty;
     private string _titleHost = string.Empty;
     private string _titleName = string.Empty;
+    private int _titlePort;
     private SessionLog? _log;
 
     /// <summary>Which log start is current; a stale one closes what it opened (vetting I-5).</summary>
@@ -512,7 +533,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         RefreshKeys();
         KeyPathField.SelectedIndex = 0;
         TargetField.ItemsSource = _recent;
-        TargetField.SelectionChanged += (_, _) => Dispatcher.BeginInvoke(DispatcherPriority.Input, SplitTargetField);
+        TargetField.SelectionChanged += (_, _) =>
+        {
+            bool picked = TargetField.SelectedItem is not null; // typing selects nothing: the list has no text search
+            _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () => SplitTargetField(picked));
+        };
         TargetField.AddHandler(TextBoxBase.TextChangedEvent, new TextChangedEventHandler((_, _) => RenderFormForwards()));
         UserField.TextChanged += (_, _) => _formFilled = _formFilled with { User = _formLogin.User, AskUser = _formLogin.AskUser };
         AuthCombo.SelectionChanged += (_, _) => MethodIsTheUsers();
@@ -532,6 +557,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         KeyPathField.ItemsSource = _keys;
         KeyPathField.DropDownOpened += (_, _) => RefreshKeys();
         KeyChoices.WatchNewKey(KeyPathField, OpenNewKey);
+        KeyPathField.SelectionChanged += (_, _) =>
+        {
+            if (_passphraseMode && ChosenKey(KeyPathField) != _passphraseChoice)
+            {
+                LeavePassphraseMode(); // the passphrase was for the key picked before
+                ShowMessage(string.Empty, "Dim");
+            }
+        };
         ConnectScreen.Visibility = Visibility.Collapsed;
         TerminalCard.Visibility = Visibility.Collapsed;
         RdpCard.Visibility = Visibility.Collapsed;
@@ -1418,20 +1451,28 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     private string _colourName = string.Empty;
 
-    public string ColourName => _colourName;
+    public string ColourName => IsOneOff ? string.Empty : _colourName;
 
-    public System.Windows.Media.Brush? ColourBrush => SessionColours.BrushFor(_colourName);
+    public System.Windows.Media.Brush? ColourBrush => SessionColours.BrushFor(ColourName);
 
-    public bool HasColour => _colourName.Length > 0;
+    public bool HasColour => ColourName.Length > 0;
+
+    /// <summary>
+    /// The tab is connected to another host or port than its session's (Connect with
+    /// unsaved edits): it is titled as a typed target (PLAN.md 3.1).
+    /// </summary>
+    private bool IsOneOff =>
+        _linkedSession is { Name.Length: > 0 } linked && _titleHost.Length > 0 && !IsAt(linked, _titleHost, _titlePort);
+
+    private static bool IsAt(SavedSession session, string host, int port) =>
+        session.Port == port && string.Equals(session.Host.Trim(), host.Trim(), StringComparison.OrdinalIgnoreCase);
 
     /// <summary>One place that links a tab to a saved session, and tells its pill the colour it has on screen.</summary>
     private void SetLinkedSession(SavedSession? session, string? colourOnScreen = null)
     {
         _linkedSession = session;
         _colourName = session is null ? string.Empty : colourOnScreen ?? _savedStore.ColourOf(session);
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ColourName)));
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ColourBrush)));
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasColour)));
+        RefreshTitle();
     }
 
     /// <summary>The sessions file or a folder's colour changed: take the colour of the read the caller made.</summary>
@@ -1567,9 +1608,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         if (linked.Protocol == SessionProtocol.Rdp)
         {
-            return int.TryParse(PortField.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int port)
-                ? SavedRdpPasswordTarget(UserField.Text, TargetField.Text.Trim(), port)
-                : null;
+            return SavedRdpPasswordTarget(FormAsItStands(linked.Name));
         }
 
         return string.Equals(target, linked.Target, StringComparison.OrdinalIgnoreCase) ? linked.Target : null;
@@ -1577,26 +1616,22 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     /// <summary>
     /// The credential target whose saved password this tab may use for an RDP
-    /// connect: only the linked password session's, and only while the form
-    /// still has that session's user (domain included), host and port.
+    /// connect: only the linked password session's, and only while
+    /// <paramref name="session"/>, the form, still has that session's user
+    /// (domain included), host and port, through the same jump host.
     /// </summary>
-    private string? SavedRdpPasswordTarget(string typedUser, string host, int port)
+    private string? SavedRdpPasswordTarget(SavedSession session)
     {
         if (_linkedSession is not { Protocol: SessionProtocol.Rdp, Auth: SavedSessionAuth.Password, Name.Length: > 0 } linked)
         {
             return null;
         }
 
-        return string.Equals(
-            SavedSession.RdpCredentialTargetOf(typedUser, host, port),
-            linked.RdpCredentialTarget,
-            StringComparison.OrdinalIgnoreCase)
-            ? linked.RdpCredentialTarget
-            : null;
+        string target = CredentialTargetOf(linked);
+        return string.Equals(CredentialTargetOf(session), target, StringComparison.OrdinalIgnoreCase) ? target : null;
     }
 
-    private static string CredentialTargetOf(SavedSession session) =>
-        session.Protocol == SessionProtocol.Rdp ? session.RdpCredentialTarget : session.Target;
+    private string CredentialTargetOf(SavedSession session) => SavedPasswords.CredentialTargetOf(session, _savedSessions);
 
     public void FocusTarget()
     {
@@ -1747,7 +1782,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     {
         if (!TryReadForm("tab", out SavedSession session, out _))
         {
-            return (null, null);
+            // As in ShowForm: a user with an @ cannot be saved, but it connects.
+            if (IsRdp || !TryFormTarget(out _, out _))
+            {
+                return (null, null);
+            }
+
+            session = FormAsItStands("tab");
         }
 
         if (session.Protocol == SessionProtocol.Rdp)
@@ -1860,7 +1901,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         SetConnecting(false);
         ClearBadge();
         ShowMessage(string.Empty, "Dim");
-        SetTitleParts(shared.User, shared.Host);
+        SetTitleParts(shared.User, shared.Host, shared.Port);
         _clipboardBlocked = false;
         StartLogIfWanted();
         UpdateConnectedStatus();
@@ -1988,6 +2029,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _retryTimer?.Stop();
         _connectFromForm = false;
         _typedSecret = TypedSecretKind.None;
+        _refusedSaved = (string.Empty, 0);
+        _lostAtSaved = string.Empty;
         _loginReuse?.Dispose();
         _loginReuse = null;
         if (session.Protocol == SessionProtocol.Rdp)
@@ -2374,7 +2417,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 : (FormAsItStands(name), (_formFilled, _formLogin), _linkedSession, _rdpSession);
         ConnectScreen.Visibility = Visibility.Visible;
         FormTitle.Visibility = Visibility.Collapsed;
-        var dialog = new ModalDialog(owner, ConnectScreen, FormTitle.Text, "ConnectDialog");
+        var dialog = new ModalDialog(owner, ConnectScreen, FormTitle.Text, "ConnectDialog") { SkipsHeldKey = true }; // Enter may have opened it
         dialog.Cancelled += OnDialogCancelled;
         _dialog = dialog;
         dialog.ShowOver();
@@ -2454,19 +2497,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         SetLinkedSession(linked);
     }
 
-    /// <summary>
-    /// The tab is connected: the form is what it is connected with. One opened
-    /// while a reconnect ran goes back first, as what was typed in it was not used.
-    /// </summary>
-    private void SettleForm()
-    {
-        if (!_connectFromForm && _formSnapshot is { } opened)
-        {
-            PutFormBack(opened.Form, opened.Filled, opened.Linked);
-        }
-
-        _formSnapshot = null;
-    }
+    /// <summary>The form is open, and the connect that runs did not come from it: it stays, with what was typed (PLAN.md 3.1).</summary>
+    private bool FormStays => IsFormShown && !_connectFromForm;
 
     private void CancelDialog_Click(object sender, RoutedEventArgs e) => _dialog?.RequestCancel();
 
@@ -2802,8 +2834,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         FormFolder.ItemsSource = result.Folders;
         FormFolder.Text = folder;
 
-        SaveSessionButton.IsEnabled = !_savedReadOnly;
-        SaveConnectButton.IsEnabled = !_savedReadOnly;
+        RefreshFormButtons();
         ShowJumpChoices(FormName.Text.Trim(), FormJump());
     }
 
@@ -2815,16 +2846,16 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _passphraseMode = false;
         _askedField = null;
         PasswordField.Clear();
-        SetLinkedSession(session);
-        RecordChanged?.Invoke();
-        _titleUser = SavedSession.EffectiveUserOf(session.User, session.AskUser);
-        _titleHost = session.Host;
-        _titleName = session.Name;
-        if (_titleHost.Length > 0)
+        if (!_connected)
         {
-            RefreshTitle();
+            _titleUser = SavedSession.EffectiveUserOf(session.User, session.AskUser);
+            _titleHost = session.Host;
+            _titlePort = session.Port;
         }
-        else
+
+        _titleName = session.Name;
+        SetLinkedSession(session);
+        if (_titleHost.Length == 0)
         {
             TabTitle = "new";
         }
@@ -2882,7 +2913,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             session.X11.Length > 0 || session.WakeMac.Length > 0 || session.WakeWait is not null);
         StartupCheck.IsChecked = session.Startup;
         OwnWindowCheck.IsChecked = session.OwnWindow;
-        _passwordStateTarget = CredentialTargetOf(session);
+        _passwordStateOf = session;
         UpdatePasswordState(session);
         UpdateHostKeyState();
         ApplyAuthVisibility();
@@ -2894,6 +2925,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         {
             (_formFilled, _formLogin) = (from.Filled, from.Login);
         }
+
+        RecordChanged?.Invoke(); // last: whether the tab is its session's is read from the fields
     }
 
     private void ClearForm()
@@ -2911,6 +2944,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     public void EditSavedSession(SavedSession session)
     {
         ArgumentNullException.ThrowIfNull(session);
+        _editsSaved = true;
         LoadSavedSessions();
         ApplySavedSession(_savedSessions.FirstOrDefault(item => string.Equals(item.Name, session.Name, StringComparison.OrdinalIgnoreCase))
             ?? session);
@@ -2925,6 +2959,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>The drawer's New Session: an empty form, in that folder, host field first.</summary>
     public void StartNewSession(string folder)
     {
+        _editsSaved = false;
         LoadSavedSessions();
         ClearForm();
         FormFolder.Text = folder;
@@ -3026,31 +3061,48 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <c>user@host[:port]</c> (or <c>host:port</c>), typed or picked from the
     /// recent targets in the host field, goes into host, user and port.
     /// </summary>
-    private void SplitTargetField()
+    private string? SplitTargetField(bool picked = false)
     {
         string text = TargetField.Text.Trim();
-        bool hasUser = text.Contains('@', StringComparison.Ordinal);
-        bool hasPort = text.Count(c => c == ':') == 1 || text.Contains("]:", StringComparison.Ordinal);
-        if (!hasUser && !hasPort)
+        if (text.StartsWith("ssh://", StringComparison.OrdinalIgnoreCase))
         {
-            return;
+            text = text["ssh://".Length..];
+            TargetField.Text = text;
+        }
+
+        int at = text.LastIndexOf('@');
+        string rest = text[(at + 1)..];
+        bool hasPort = rest.Count(c => c == ':') == 1 || rest.Contains("]:", StringComparison.Ordinal);
+        if (at < 0 && !hasPort && !rest.StartsWith('['))
+        {
+            return null;
+        }
+
+        if (at > 0 && text[..at].Contains(':', StringComparison.Ordinal))
+        {
+            return "a password cannot go in the host field · type it in the password box";
         }
 
         try
         {
-            (string user, string host, int port) = Session.ParseTarget(hasUser ? text : "user@" + text);
-            if (hasUser)
+            (string user, string host, int port) = Session.ParseTarget(at < 0 ? "user@" + text : text);
+            if (at >= 0)
             {
                 UserField.Text = user;
             }
 
             TargetField.Text = host;
-            PortField.Text = port.ToString(CultureInfo.InvariantCulture);
+            if (hasPort || (picked && !IsRdp))
+            {
+                PortField.Text = port.ToString(CultureInfo.InvariantCulture);
+            }
         }
         catch (Exception ex) when (ex is ArgumentException or SshConnectException)
         {
             // Left as typed; connecting says what is wrong.
         }
+
+        return null;
     }
 
     /// <summary>
@@ -3060,9 +3112,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private bool TryFormTarget(out string target, out string error, bool split = true)
     {
         target = string.Empty;
-        if (split)
+        if (split && SplitTargetField() is { } refused)
         {
-            SplitTargetField();
+            error = refused;
+            return false;
         }
 
         string host = TargetField.Text.Trim();
@@ -3400,23 +3453,27 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// What the tab's title is made of once it connects: the user, the host and
     /// the saved session's name (none for a target typed into the form).
     /// </summary>
-    private void SetTitleParts(string user, string host)
+    private void SetTitleParts(string user, string host, int port)
     {
         _titleUser = user;
         _titleHost = host;
+        _titlePort = port;
         _titleName = _linkedSession?.Name ?? string.Empty;
         RefreshTitle();
     }
 
-    /// <summary>The title in the settings' tab title mode (PLAN.md 5); a tab that never connected stays "new".</summary>
+    /// <summary>The title in the settings' tab title mode (PLAN.md 5) and its colour; a tab that never connected stays "new".</summary>
     private void RefreshTitle()
     {
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ColourName)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ColourBrush)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasColour)));
         if (_titleHost.Length > 0)
         {
             // A local tab is its program's name in every title mode (PLAN.md 3.15).
             TabTitle = IsLocal
                 ? _titleHost
-                : TabTitles.For(AppSettings.Current.TabTitle, _titleUser, _titleHost, _titleName);
+                : TabTitles.For(AppSettings.Current.TabTitle, _titleUser, _titleHost, IsOneOff ? string.Empty : _titleName);
         }
     }
 
@@ -3444,12 +3501,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         _rdpSession = _rdpSession is { } rdp ? Follow(rdp) : null;
         _formFilled = Follow(_formFilled);
+        _passwordStateOf = Follow(_passwordStateOf);
+        _linkedSession = _linkedSession is { } own ? Follow(own) : null;
         if (_formSnapshot is { } snapshot)
         {
             _formSnapshot = snapshot with
             {
                 Form = Follow(snapshot.Form),
                 Filled = (Follow(snapshot.Filled.Form), snapshot.Filled.Login),
+                Linked = snapshot.Linked is { } tab ? Follow(tab) : null,
                 Rdp = snapshot.Rdp is { } last ? Follow(last) : null,
             };
         }
@@ -3635,7 +3695,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         LoadSavedSessions(); // the page or another tab may have changed the file
         // The file's own order is the drawer's order; _savedSessions is sorted
         // for the form's lists (PLAN.md 4.2).
-        var sessions = _savedStore.LoadIfChanged().Sessions.ToList();
+        IReadOnlyList<SavedSession> before = _savedStore.LoadIfChanged().Sessions;
+        var sessions = before.ToList();
         int index = originalName is null
             ? -1
             : sessions.FindIndex(item => string.Equals(item.Name, originalName, StringComparison.OrdinalIgnoreCase));
@@ -3657,6 +3718,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                     AskUser = form.AskUser,
                     Auth = form.Auth,
                     KeyPath = form.KeyPath,
+                    Jump = form.Protocol == SessionProtocol.Rdp ? form.Jump : session.Jump, // part of its password's name
                 };
             }
         }
@@ -3774,7 +3836,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         string message = $"saved {session.Name}";
         try
         {
-            SaveFormPassword(original, session, sessions);
+            SaveFormPassword(original, session, before, sessions);
         }
         catch (Win32Exception ex)
         {
@@ -3822,6 +3884,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         {
             // Cancel after Save keeps what was saved.
             _formSnapshot = (_formFilled, (_formFilled, _formLogin), _linkedSession, session.Protocol == SessionProtocol.Rdp ? session : null);
+            RecordChanged?.Invoke(); // the one that filling the form raised came before this
         }
 
         TabForwardsChanged?.Invoke();
@@ -3848,8 +3911,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             // Not asked for again when this tab reconnects.
             UserField.Text = form.User;
             _formFilled = _formFilled with { User = form.User };
-            _titleUser = form.User;
-            RefreshTitle();
+            if (!_connected)
+            {
+                _titleUser = form.User;
+                RefreshTitle();
+            }
         }
 
         if (!keepPassword)
@@ -3889,8 +3955,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// it stays, and a changed target takes it along unless the new target has
     /// one of its own.
     /// </summary>
-    private void SaveFormPassword(SavedSession? original, SavedSession session, List<SavedSession> sessions)
+    private void SaveFormPassword(SavedSession? original, SavedSession session, IReadOnlyList<SavedSession> before, List<SavedSession> sessions)
     {
+        // The others first: this session may be their jump host.
+        SavedPasswords.FollowJumpHosts(before, sessions, except: session.Name);
+
         // A typed proxy password is kept with the session's proxy; one no
         // saved session uses any more is forgotten.
         if (session.ParsedProxy is { User.Length: > 0 } proxy && ProxyPasswordField.Password.Length > 0)
@@ -3905,11 +3974,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         string typed = PasswordField.Password;
         bool save = SavePasswordCheck.IsChecked == true;
-        string target = CredentialTargetOf(session);
+        string target = SavedPasswords.CredentialTargetOf(session, sessions);
 
         // The target whose password was this session's; a session with another method has none.
-        string originalTarget = original is { Auth: SavedSessionAuth.Password } ? CredentialTargetOf(original) : string.Empty;
-        string filledTarget = CredentialTargetOf(_formFilled);
+        string originalTarget = original is { Auth: SavedSessionAuth.Password } ? SavedPasswords.CredentialTargetOf(original, before) : string.Empty;
+        string filledTarget = SavedPasswords.CredentialTargetOf(_formFilled, before);
         if (session.Auth == SavedSessionAuth.Password)
         {
             if (save && typed.Length > 0)
@@ -3938,20 +4007,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         if (originalTarget.Length > 0 &&
             (session.Auth != SavedSessionAuth.Password || (!Same(originalTarget, target) && !wentBack)))
         {
-            ForgetUnusedCredential(originalTarget, sessions);
+            SavedPasswords.ForgetUnused(originalTarget, sessions);
         }
 
         static bool Same(string left, string right) => string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
-    }
-
-    /// <summary>A saved password is forgotten only when no remaining session still uses its target.</summary>
-    private static void ForgetUnusedCredential(string target, IEnumerable<SavedSession> remaining)
-    {
-        if (!remaining.Any(session => session.Auth == SavedSessionAuth.Password &&
-                                      string.Equals(CredentialTargetOf(session), target, StringComparison.OrdinalIgnoreCase)))
-        {
-            SavedPasswords.Delete(target);
-        }
     }
 
     /// <summary>The key list's first entry: the keys OpenSSH tries without -i.</summary>
@@ -4112,7 +4171,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         {
             try
             {
-                ForgetUnusedCredential(CredentialTargetOf(original), sessions);
+                SavedPasswords.ForgetUnused(original.Target, sessions);
             }
             catch (Win32Exception)
             {
@@ -4330,8 +4389,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         if (IsConnected)
         {
-            // A live connection is only replaced once the user agrees.
-            AskReconnect();
+            // A live connection is only replaced once the user agrees, and by a form that can connect.
+            if (FormCanConnect())
+            {
+                AskReconnect();
+            }
+
             return;
         }
 
@@ -4365,19 +4428,18 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>Reconnect on demand: drop the live session, then connect again in this tab.</summary>
     private async Task ReconnectNowAsync()
     {
+        if (!FormCanConnect())
+        {
+            return; // changed since the question was asked
+        }
+
         _connectFromForm = false;
         HideForm();
         if (IsRdp)
         {
             // The question says "with these settings": read the form as Connect does.
             string formName = FormName.Text.Trim() is { Length: > 0 } typed ? typed : "tab";
-            if (!TryReadForm(formName, out SavedSession rdpSession, out string rdpError))
-            {
-                ShowForm();
-                ShowMessage(rdpError, "Bad");
-                return;
-            }
-
+            _ = TryReadForm(formName, out SavedSession rdpSession, out _);
             await DropLiveConnectionAsync();
             GoToOwnWindow();
             _ = await ConnectRdpAsync(rdpSession);
@@ -4397,11 +4459,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         await RetryAsync();
     }
 
-    /// <summary>The connect is through: a form still open closes, and its tab goes where the box says once this has run.</summary>
+    /// <summary>The connect is through: the form it came from closes, and its tab goes where the box says once this has run.</summary>
     private void CloseConnectedForm()
     {
+        if (FormStays)
+        {
+            return;
+        }
+
         bool fromForm = IsFormShown;
-        SettleForm();
         HideForm();
         if (fromForm)
         {
@@ -4413,7 +4479,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>Drops the tab's live connection without ending the tab (PLAN.md 3.7).</summary>
     private async Task DropLiveConnectionAsync()
     {
-        if (IsRdp)
+        if (_rdpView is not null) // what is connected: the form may say the other protocol by now
         {
             DisposeRdpView();
             _connected = false;
@@ -4435,6 +4501,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             old.Backlog.Full -= OnBacklogFull;
         }
 
+        StopLog(update: false); // one file per connection (PLAN.md 4.1)
         _session = null;
         _bridge.Shell = null;
         _connected = false;
@@ -4453,6 +4520,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     {
         // Save & Connect has already closed the form; its connect runs as Open's.
         _connectFromForm = IsFormShown;
+        _editsSaved = false;
+        RefreshFormButtons();
         return ConnectAsync();
     }
 
@@ -4482,43 +4551,36 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private void SetConnecting(bool connecting)
     {
         _connecting = connecting;
-        ConnectButton.IsEnabled = !connecting;
         CancelConnectButton.Visibility = connecting ? Visibility.Visible : Visibility.Collapsed;
+        RefreshFormButtons();
     }
 
-    private async Task<bool> ConnectAsync(bool retrying = false)
+    /// <summary>
+    /// What of the form can be used now, and what Enter does in it (PLAN.md 3.1): a connect
+    /// from the form locks it, so that the fields stay what the tab connects with; Enter
+    /// connects, or saves in the drawer's Edit.
+    /// </summary>
+    private void RefreshFormButtons()
     {
-        if (_connecting)
-        {
-            return false;
-        }
+        bool locked = _connecting && _connectFromForm;
+        FormPanel.IsEnabled = !locked;
+        ConnectButton.IsEnabled = !_connecting;
+        SaveSessionButton.IsEnabled = !locked && !_savedReadOnly;
+        SaveConnectButton.IsEnabled = !_connecting && !_savedReadOnly;
+        SaveSessionButton.IsDefault = _editsSaved;
+        ConnectButton.IsDefault = !_editsSaved;
+    }
 
-        using LoginReuse? pendingReuse = _pendingReuse;
-        _pendingReuse = null;
-
-        if (IsRdp)
-        {
-            string formName = FormName.Text.Trim() is { Length: > 0 } typed ? typed : "tab";
-            if (!TryReadForm(formName, out SavedSession rdpSession, out string rdpError))
-            {
-                ShowMessage(rdpError, "Bad");
-                return false;
-            }
-
-            return await ConnectRdpAsync(rdpSession);
-        }
-
-        // An SSH connect in this tab needs no RDP tunnel.
-        DisposeRdpTunnel();
-
-        if (!retrying)
-        {
-            StopReconnect();
-        }
-
-        HideSaveOffer();
-
-        if (!TryFormTarget(out string target, out string targetError))
+    /// <summary>
+    /// The form's fields as an SSH connect takes them. One that is wrong is named on the
+    /// message line and gets the keyboard; nothing of the tab is changed.
+    /// </summary>
+    private bool TryReadConnect(out string target, out SavedSession advanced, out ProxySetting? proxy, out JumpHost? jump)
+    {
+        advanced = new SavedSession();
+        proxy = null;
+        jump = null;
+        if (!TryFormTarget(out target, out string targetError))
         {
             ShowMessage(targetError, "Bad");
             TargetField.Focus();
@@ -4533,10 +4595,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return false;
         }
 
-        _font = FormFont();
-        _fontSize = fontSize;
-
-        var advanced = new SavedSession
+        advanced = new SavedSession
         {
             Jump = FormJump(),
             WakeMac = WakeMacField.Text.Trim(),
@@ -4553,9 +4612,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             X11 = X11Field.Text,
         };
 
-        // A new shell replaces any AFTER LOGIN sequence still waiting on the old one.
-        _loginCommandsRun?.Cancel();
-        _loginCommands = advanced.LoginCommands;
         if (advanced.KeepAlive is < 0 or > AppSettings.MaxKeepAlive)
         {
             ShowAdvanced(true);
@@ -4613,13 +4669,116 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return false;
         }
 
-        if (!ProxySetting.TryParse(advanced.Proxy, out ProxySetting? proxy, out string proxyError))
+        if (!ProxySetting.TryParse(advanced.Proxy, out proxy, out string proxyError))
         {
             ShowAdvanced(true);
             ShowMessage(proxyError, "Bad");
             ProxyField.Focus();
             return false;
         }
+
+        return TryReadJump(out jump);
+    }
+
+    /// <summary>The form's jump host as it is saved now; null when there is none. One that cannot be used is named, as a wrong field is.</summary>
+    private bool TryReadJump(out JumpHost? jump)
+    {
+        jump = null;
+        if (FormJump() is { Length: > 0 } jumpName)
+        {
+            LoadSavedSessions();
+            string jumpError;
+            if (_savedSessions.FirstOrDefault(item => string.Equals(item.Name, jumpName, StringComparison.OrdinalIgnoreCase)) is not { } jumpSession)
+            {
+                jumpError = $"jump host {jumpName} is not a saved session";
+            }
+            else if (!new SavedSession { Name = _linkedSession?.Name ?? string.Empty, Jump = jumpName }.TryAsJump(_savedSessions, out jump, out jumpError))
+            {
+                jump = null;
+            }
+
+            if (jump is null)
+            {
+                ShowAdvanced(true);
+                ShowMessage(jumpError, "Bad");
+                JumpCombo.Focus();
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>Whether Connect would take the form as it stands; if not, it says why.</summary>
+    private bool FormCanConnect()
+    {
+        if (!IsRdp)
+        {
+            return TryReadConnect(out _, out _, out _, out _);
+        }
+
+        if (TryReadForm(FormName.Text.Trim() is { Length: > 0 } typed ? typed : "tab", out _, out string error))
+        {
+            return TryReadJump(out _);
+        }
+
+        ShowMessage(error, "Bad");
+        return false;
+    }
+
+    /// <summary>A connect that a field refused before it began: with no form open to show it, the tab ends with the reason.</summary>
+    private bool RefuseConnect()
+    {
+        if (!IsFormShown)
+        {
+            EndWithoutDialog();
+        }
+
+        return false;
+    }
+
+    private async Task<bool> ConnectAsync(bool retrying = false)
+    {
+        if (_connecting)
+        {
+            return false;
+        }
+
+        using LoginReuse? pendingReuse = _pendingReuse;
+        _pendingReuse = null;
+
+        if (IsRdp)
+        {
+            string formName = FormName.Text.Trim() is { Length: > 0 } typed ? typed : "tab";
+            if (!TryReadForm(formName, out SavedSession rdpSession, out string rdpError))
+            {
+                ShowMessage(rdpError, "Bad");
+                return RefuseConnect();
+            }
+
+            return await ConnectRdpAsync(rdpSession);
+        }
+
+        // An SSH connect in this tab needs no RDP tunnel.
+        DisposeRdpTunnel();
+
+        if (!TryReadConnect(out string target, out SavedSession advanced, out ProxySetting? proxy, out JumpHost? jump))
+        {
+            if (!retrying && !IsFormShown)
+            {
+                StopReconnect(); // the tab ends with what is wrong; with the form open its reconnect goes on
+            }
+
+            return RefuseConnect();
+        }
+
+        _font = FormFont();
+        _fontSize = FormFontSize();
+        bool logWanted = retrying ? _logWanted : LogCheck.IsChecked == true;
+
+        // A new shell replaces any AFTER LOGIN sequence still waiting on the old one.
+        _loginCommandsRun?.Cancel();
+        _loginCommands = advanced.LoginCommands;
 
         // A proxy with a user needs its password: typed, else the saved one.
         string? proxyPassword = null;
@@ -4642,34 +4801,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                     AskIn(ProxyPasswordField);
                     return false;
                 }
-            }
-        }
-
-        JumpHost? jump = null;
-        if (FormJump() is { Length: > 0 } jumpName)
-        {
-            LoadSavedSessions();
-            string jumpError;
-            if (_savedSessions.FirstOrDefault(item => string.Equals(item.Name, jumpName, StringComparison.OrdinalIgnoreCase)) is not { } jumpSession)
-            {
-                jumpError = $"jump host {jumpName} is not a saved session";
-            }
-            else if (!new SavedSession { Name = _linkedSession?.Name ?? string.Empty, Jump = jumpName }.TryAsJump(_savedSessions, out jump, out jumpError))
-            {
-                jump = null;
-            }
-
-            if (jump is null)
-            {
-                ShowAdvanced(true);
-                ShowMessage(jumpError, "Bad");
-                ShowConnectScreen();
-                if (IsFormShown)
-                {
-                    JumpCombo.Focus();
-                }
-
-                return false;
             }
         }
 
@@ -4699,6 +4830,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         AuthRequest auth;
+        _usedSavedPassword = false;
         if (_passphraseMode)
         {
             string passphrase = PasswordField.Password;
@@ -4727,10 +4859,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         else if (AuthCombo.SelectedIndex == 1)
         {
             // A typed password wins; otherwise a linked password session uses
-            // its saved one (PLAN.md 2.4).
+            // its saved one (PLAN.md 2.4): here for the form, which asks when
+            // there is none; any other connect takes it when the server asks.
             string password = PasswordField.Password;
-            _usedSavedPassword = false;
-            if (password.Length == 0 && SavedPasswordTarget() is { } saved &&
+            if (password.Length == 0 && _connectFromForm && SavedPasswordTarget() is { } saved &&
                 SavedPasswords.Read(saved) is { } stored)
             {
                 password = stored;
@@ -4761,10 +4893,18 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             };
         }
 
+        // Only now: a question of the form's own above leaves the tab's reconnect running.
+        if (!retrying)
+        {
+            StopReconnect();
+        }
+
+        HideSaveOffer();
         if (!await KeyPathsAllowedAsync(auth, jump))
         {
             SetConnecting(false);
             ShowConnectScreen();
+            AfterFailure();
             return false;
         }
 
@@ -4775,8 +4915,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         // Every SSH connect asks the server's keyboard-interactive prompts in
         // this tab's terminal, whether the form or the drawer started it.
-        auth.AskKeyboardPrompt = text => AskTimed(text, hidden: true, cancellationToken);
-        auth.AskEchoedPrompt = text => AskTimed(text, hidden: false, cancellationToken);
+        bool stepAsked = false;
+        auth.AskKeyboardPrompt = text => AskStep(text, hidden: true);
+        auth.AskEchoedPrompt = text => AskStep(text, hidden: false);
+        string? AskStep(string text, bool hidden)
+        {
+            stepAsked = true;
+            return AskTimed(text, hidden, cancellationToken);
+        }
+
         auth.ShowLoginText = text => _bridge.Show(text.Replace("\n", "\r\n", StringComparison.Ordinal) + "\r\n");
 
         ShowTerminalSurface();
@@ -4825,6 +4972,31 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         bool jumpTypedPassphrase = false;
         FocusTerminal();
 
+        // The login's lines, each shown once, and what comes after them.
+        string LoginLines(string last)
+        {
+            string lines = string.Concat(
+                loginHeaderShown ? string.Empty : $"Please enter login information for {hostForLogin}.\r\n",
+                usernameShown ? string.Empty : $"Username: {loginUser}\r\n",
+                last);
+            loginHeaderShown = true;
+            usernameShown = true;
+            return lines;
+        }
+
+        // What is saved for this login: its session's own, else one for exactly its user, host and port.
+        string? savedTarget = SavedPasswordTarget();
+        string? SavedPassword()
+        {
+            if (string.Equals(savedTarget, target, StringComparison.OrdinalIgnoreCase))
+            {
+                return SavedPasswords.Read(target);
+            }
+
+            (string user, string host, int port) = Session.ParseTarget(target);
+            return SavedPasswords.ReadForLogin(user, host, port);
+        }
+
         // A question that is still open ends with its connection: it would take the next key, and the next
         // connect could not ask. Not left as this tab's cancel, which would read as the user's.
         void EndQuestion()
@@ -4857,6 +5029,25 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             StopBusy();
             ForgetRdpPendingSave();
 
+            // The saved password was the last one sent, and the login failed: the next one asks, or this one would
+            // be sent for good. A line that is only lost may be the network's doing, once.
+            string lostBefore = _lostAtSaved;
+            _lostAtSaved = string.Empty;
+            if (!_connectFromForm && _usedSavedPassword && !passwordAsked &&
+                ex is { LoginFailed: true, Cancelled: false, PasswordAccepted: false })
+            {
+                if (!ex.Retryable || lostBefore == target)
+                {
+                    _refusedSaved = (target, SavedPasswords.Writes);
+                }
+
+                _lostAtSaved = target;
+                if (!stepAsked && ex.Message.Contains("authentication", StringComparison.OrdinalIgnoreCase))
+                {
+                    _bridge.Show("the server refused the saved password\r\n");
+                }
+            }
+
             // A changed key ends the tab the way every other failed connect
             // does — failed pill, the reason on the status line, Reconnect and
             // Edit Session — and then asks; a Reconnect asks again from
@@ -4867,7 +5058,17 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             {
                 _askedField = null;
                 _retryFailure = ex;
+                if (FormStays && _formSnapshot is { } opened)
+                {
+                    // Replace connects again with the form's fields: not with what was only being typed there.
+                    PutFormBack(opened.Form, opened.Filled, opened.Linked);
+                    _rdpSession = opened.Rdp;
+                    PasswordField.Clear();
+                    ProxyPasswordField.Clear();
+                }
+
                 HideForm();
+                RecordChanged?.Invoke();
                 if (!retrying)
                 {
                     EndWithoutDialog(ex.Message);
@@ -4940,6 +5141,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 // A refused password or a wrong passphrase is typed again right away.
                 if (_passphraseMode || auth.Kind == AuthKind.Password)
                 {
+                    PasswordField.SelectAll();
                     AskIn(PasswordField);
                 }
 
@@ -5036,6 +5238,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             {
                 auth.Password = password;
                 reusedPassword = true;
+                _usedSavedPassword = false;
             }
         }
 
@@ -5058,12 +5261,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         if (!_connectFromForm && auth.Kind == AuthKind.Password &&
             !string.IsNullOrEmpty(auth.Password) && !reusedPassword)
         {
-            _bridge.Show(string.Concat(
-                loginHeaderShown ? string.Empty : $"Please enter login information for {hostForLogin}.\r\n",
-                usernameShown ? string.Empty : $"Username: {loginUser}\r\n",
-                "Password: \r\n"));
-            loginHeaderShown = true;
-            usernameShown = true;
+            _bridge.Show(LoginLines("Password: \r\n"));
         }
 
         if (!_connectFromForm)
@@ -5076,31 +5274,32 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 cancellationToken);
             auth.AskPassword = attempt =>
             {
-                passwordAsked = true;
-                string question;
-                if (attempt == 0)
+                // A reused password goes in silently: its refusal still
+                // says which host and user are asking.
+                string refused = attempt == 0 ? string.Empty : "Access denied\r\n";
+                if (attempt > 0 && _usedSavedPassword && !passwordAsked)
                 {
-                    question = string.Concat(
-                        loginHeaderShown ? string.Empty : $"Please enter login information for {hostForLogin}.\r\n",
-                        usernameShown ? string.Empty : $"Username: {loginUser}\r\n",
-                        "Password: ");
-                    loginHeaderShown = true;
-                    usernameShown = true;
-                }
-                else
-                {
-                    // A reused password goes in silently: its refusal still
-                    // says which host and user are asking.
-                    question = string.Concat(
-                        "Access denied\r\n",
-                        loginHeaderShown ? string.Empty : $"Please enter login information for {hostForLogin}.\r\n",
-                        usernameShown ? string.Empty : $"Username: {loginUser}\r\n",
-                        "Password: ");
-                    loginHeaderShown = true;
-                    usernameShown = true;
+                    _refusedSaved = (target, SavedPasswords.Writes);
+                    refused = "the server refused the saved password\r\n";
                 }
 
-                return AskLogin(question, hidden: true, cancellationToken);
+                passwordAsked = true;
+                return AskLogin(refused + LoginLines("Password: "), hidden: true, cancellationToken);
+            };
+
+            // The password saved for this user, host and port answers first (PLAN.md 2.4).
+            bool refusedBefore = _refusedSaved.Writes == SavedPasswords.Writes &&
+                string.Equals(target, _refusedSaved.Target, StringComparison.OrdinalIgnoreCase);
+            auth.SavedPassword = () =>
+            {
+                if (refusedBefore || SavedPassword() is not { } stored)
+                {
+                    return null;
+                }
+
+                _usedSavedPassword = true;
+                _bridge.Show(LoginLines("Password: \r\n"));
+                return stored;
             };
         }
 
@@ -5179,9 +5378,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         session.AgentSignQuestion = question => AskAgentSign(session, question);
         session.AsksBeforeAgentSigns = () => AppSettings.Current.AskBeforeAgentSigns;
         _firstOutput = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        _bridge.HoldForLog(retrying ? _logWanted : LogCheck.IsChecked == true);
+        _bridge.HoldForLog(logWanted);
         session.DataReceived += _bridge.Output;
         session.DataReceived += NoteShellFirstOutput;
+        _closedInConnect = null;
         session.Closed += OnSessionClosed;
         session.Backlog.Full += OnBacklogFull;
 
@@ -5285,11 +5485,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         RefreshActivityMark();
         StopBusy();
         StartLoginCommands(session, _loginCommands);
-        PasswordField.Clear();
-        _passphraseMode = false;
-        ApplyAuthVisibility();
-        SettleForm();
-        SetTitleParts(session.User, session.Host);
+        if (!FormStays)
+        {
+            PasswordField.Clear();
+            _passphraseMode = false;
+            ApplyAuthVisibility();
+            _formSnapshot = null; // the form is what the tab is connected with now: Cancel has nothing to put back
+        }
+
+        SetTitleParts(session.User, session.Host, session.Port);
         RecordChanged?.Invoke();
         ClearBadge();
         ShowMessage(string.Empty, "Dim");
@@ -5298,7 +5502,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         // connect takes the form's (the user, 2026-12-18; review F101).
         if (!retrying)
         {
-            _logWanted = LogCheck.IsChecked == true;
+            _logWanted = logWanted;
         }
         _logFailure = string.Empty;
         _clipboardBlocked = false;
@@ -5306,16 +5510,30 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         UpdateConnectedStatus();
         TabForwardsChanged?.Invoke();
         CloseConnectedForm();
-        FocusTerminal();
-        // What a lost connection must ask for before it can retry (PLAN.md 3.7).
-        _typedSecret = session.PassphraseUsed is not null
-            ? TypedSecretKind.Passphrase
-            : session.PasswordUsed is not null && (passwordAsked || !_usedSavedPassword)
-                ? TypedSecretKind.Password
-                : jumpTypedPassphrase ? TypedSecretKind.Passphrase
-                : jumpTypedPassword ? TypedSecretKind.Password
-                : typedProxyPassword ? TypedSecretKind.ProxyPassword : TypedSecretKind.None;
-        ShowSaveOfferIfNeeded(session, passwordAsked);
+        if (!IsFormShown)
+        {
+            FocusTerminal();
+        }
+
+        // What a lost connection must ask for before it can retry (PLAN.md 3.7). One typed and saved in the same go is a saved one.
+        bool passwordSaved = session.PasswordUsed is { } used && (passwordAsked || !_usedSavedPassword) &&
+            string.Equals(SavedPassword(), used.Reveal(), StringComparison.Ordinal);
+        bool proxyPasswordSaved = typedProxyPassword &&
+            string.Equals(SavedPasswords.Read(proxy!.CredentialTarget), proxyPassword, StringComparison.Ordinal);
+        _typedOnceSaved = session.PassphraseUsed is not null || jumpTypedPassphrase ? TypedSecretKind.Passphrase
+            : jumpTypedPassword ? TypedSecretKind.Password
+            : typedProxyPassword && !proxyPasswordSaved ? TypedSecretKind.ProxyPassword : TypedSecretKind.None;
+        _typedSecret = session.PassphraseUsed is null && session.PasswordUsed is not null &&
+                       (passwordAsked || !_usedSavedPassword) && !passwordSaved
+            ? TypedSecretKind.Password
+            : _typedOnceSaved;
+        _lostAtSaved = string.Empty;
+        if (!passwordAsked || passwordSaved)
+        {
+            _refusedSaved = (string.Empty, 0);
+        }
+
+        ShowSaveOfferIfNeeded(session, passwordAsked && !passwordSaved);
         _loginReuse?.Dispose();
         _loginReuse = session.PassphraseUsed is not null || session.PasswordUsed is not null ||
                       session.JumpPassphraseUsed is not null || session.JumpPasswordUsed is not null
@@ -5327,7 +5545,18 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 LoginReuse.CopyOf(session.JumpPassphraseUsed),
                 LoginReuse.CopyOf(session.JumpPasswordUsed))
             : null;
-        ProxyPasswordField.Clear();
+        if (!IsFormShown)
+        {
+            ProxyPasswordField.Clear();
+        }
+
+        // Not when it was the connection before this one that ended late.
+        if (_closedInConnect is { } ended && session.HasClosed)
+        {
+            _closedInConnect = null;
+            _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, () => OnSessionClosed(ended)); // once what waits for this connect has run
+        }
+
         return true;
     }
 
@@ -5413,7 +5642,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         string target = SavedSession.TargetOf(session.User, session.Host, session.Port);
-        if (target.Length == 0 || AppSettings.Current.NeverOffers(target))
+        if (session.User.Contains(':') || AppSettings.Current.NeverOffers(target))
         {
             return;
         }
@@ -5441,6 +5670,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             if (_saveOfferTarget is { Length: > 0 } target && _saveOfferPassword is { } secret)
             {
                 SavedPasswords.Write(target, secret.Reveal());
+                _typedSecret = _typedOnceSaved;
             }
         }
         catch (Win32Exception ex)
@@ -5737,12 +5967,20 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return false;
         }
 
+        // The jump host's address is in the name of the saved password (PLAN.md 3.13):
+        // both from the same reading of the file.
+        if (session.Jump.Length > 0)
+        {
+            LoadSavedSessions();
+        }
+
         // A typed password wins; otherwise only a linked saved session's
         // password is used, and only while the form has its target.
+        string? credentialTarget = SavedRdpPasswordTarget(session);
         string password = PasswordField.Password.Length > 0
             ? PasswordField.Password
             : typedPassword ?? string.Empty;
-        if (password.Length == 0 && SavedRdpPasswordTarget(session.User, session.Host, session.Port) is { } credentialTarget)
+        if (password.Length == 0 && credentialTarget is not null)
         {
             password = SavedPasswords.Read(credentialTarget) ?? string.Empty;
         }
@@ -5772,7 +6010,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         JumpHost? jump = null;
         if (session.Jump.Length > 0)
         {
-            LoadSavedSessions();
             if (_savedSessions.FirstOrDefault(item => string.Equals(item.Name, session.Jump, StringComparison.OrdinalIgnoreCase)) is not { } jumpSession)
             {
                 ShowMessage($"jump host {session.Jump} is not a saved session", "Bad");
@@ -6116,9 +6353,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         _rdpSession = session;
         RecordChanged?.Invoke(); // with the user its login asked for
-        _rdpSaveTarget = session.Name.Length > 0 && user.Length > 0
-            ? SavedRdpPasswordTarget(session.User, session.Host, session.Port)
-            : null;
+        _rdpSaveTarget = session.Name.Length > 0 && user.Length > 0 ? credentialTarget : null;
         var view = new RdpView();
         view.StatusChanged += OnRdpStatus;
         view.RoundTripMeasured += OnRdpRoundTrip;
@@ -6132,17 +6367,19 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         view.FullScreenRequested += on => FullScreenRequested?.Invoke(on);
         ShowRdpSurface(view);
         previous?.Dispose();
-        PasswordField.Clear();
-        SetTitleParts(user, session.Host);
+        if (!FormStays)
+        {
+            PasswordField.Clear();
+        }
+
+        SetTitleParts(user, session.Host, session.Port);
 
         // Made only now, so no earlier end of this attempt can leave it for a
         // later logon to save (D2).
         ForgetRdpPendingSave();
         if (savePassword)
         {
-            _rdpPendingSave = new RdpPendingSave(
-                SavedRdpPasswordTarget(session.User, session.Host, session.Port) ?? string.Empty,
-                new ProtectedSecret(password));
+            _rdpPendingSave = new RdpPendingSave(credentialTarget ?? string.Empty, new ProtectedSecret(password));
         }
 
         try
@@ -6393,6 +6630,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return;
         }
 
+        bool fromForm = _connecting && _connectFromForm;
         bool refused = end.Failed && string.Equals(end.Message, "login failed", StringComparison.Ordinal);
         bool saveRefused = _rdpPendingSave is not null;
         SavedSession? refusedSession = _rdpSession;
@@ -6462,6 +6700,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         {
             AskRdpLogin(session, "the server refused the password", refusedTarget is not null, save: saveRefused);
             return;
+        }
+
+        if (fromForm && IsFormShown)
+        {
+            AfterFailure();
         }
     }
 
@@ -6973,6 +7216,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private void EnterPassphraseMode()
     {
         _passphraseMode = true;
+        _passphraseChoice = ChosenKey(KeyPathField);
         PasswordField.Clear();
         ApplyAuthVisibility();
         AskIn(PasswordField);
@@ -7025,6 +7269,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private void UpdatePasswordState(SavedSession session, bool resetSaveChoice = true)
     {
         bool named = session.Name.Length > 0;
+        _passwordStateTarget = CredentialTargetOf(_passwordStateOf);
         bool saved = named && session.Auth == SavedSessionAuth.Password &&
             SavedPasswords.Exists(_passwordStateTarget);
         bool never = named && AppSettings.Current.NeverOffers(_passwordStateTarget);
@@ -8989,6 +9234,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 return;
             }
 
+            if (_connecting)
+            {
+                // The shell ended before the tab had its session: the connect takes it as its next step.
+                _closedInConnect = reason;
+                return;
+            }
+
             Session? session = _session;
             StopLog(update: false);
             _session = null;
@@ -9131,6 +9383,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         long started = Stopwatch.GetTimestamp();
         if (await ConnectAsync(retrying: true))
         {
+            if (!_connected)
+            {
+                return; // lost again at once: that end has started its own reconnect
+            }
+
             _bridge.Show($"[reconnected after {_retryAttempt} {(_retryAttempt == 1 ? "attempt" : "attempts")}]\r\n");
             StopReconnect();
             return;
@@ -9352,9 +9609,25 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
     }
 
-    /// <summary>The saved session's name for tabs.json; empty for a typed tab or a shared shell.</summary>
-    public string RecordSessionName =>
-        !IsSharedShell && _linkedSession is { Name.Length: > 0 } linked ? linked.Name : string.Empty;
+    /// <summary>
+    /// The saved session's name for tabs.json; empty for a typed tab, a shared shell, or a tab
+    /// whose unsaved edits go to another host or port than the session's (PLAN.md 3.1).
+    /// </summary>
+    public string RecordSessionName
+    {
+        get
+        {
+            if (IsSharedShell || _linkedSession is not { Name.Length: > 0 } linked)
+            {
+                return string.Empty;
+            }
+
+            (SavedSession form, SavedSession login) = _formSnapshot is { } before
+                ? (before.Form, before.Filled.Login)
+                : (FormAsItStands(string.Empty), _formLogin);
+            return IsAt(login, form.Host, form.Port) ? linked.Name : string.Empty;
+        }
+    }
 
     /// <summary>
     /// The saved session a tab is linked to, a shared shell too: the record
@@ -9439,7 +9712,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return;
         }
 
-        string name = _titleName.Length > 0 ? _titleName : _titleHost;
+        string name = _titleName.Length > 0 && !IsOneOff ? _titleName : _titleHost;
         if (name.Length == 0)
         {
             name = local?.ProgramName ?? session?.Host ?? string.Empty;
@@ -10178,7 +10451,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>A saved session connected: the taskbar's Recent list has it first (PLAN.md 7).</summary>
     private void RecordSavedSessionConnected()
     {
-        if (_linkedSession is { Name.Length: > 0 } savedSession)
+        if (_linkedSession is { Name.Length: > 0 } savedSession && !IsOneOff)
         {
             JumpListBuilder.RecordConnected(savedSession.Name);
         }
@@ -10248,7 +10521,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         return true;
     }
 
-    private async void SessionView_PreviewKeyDown(object sender, KeyEventArgs e)
+    private void SessionView_PreviewKeyDown(object sender, KeyEventArgs e)
     {
         int before = KeyTracePath is null ? 0 : ScrolledBack();
         if (_connecting && e.Key == Key.Escape && !_login.IsAsking)
@@ -10290,26 +10563,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return;
         }
 
-        // Enter connects from the form, like PuTTY's Open; the list and the
-        // status-line name field have their own Enter.
-        if (e.Key != Key.Enter || IsConnected || _connecting || Keyboard.FocusedElement is Button or CheckBox or TextBox { AcceptsReturn: true } ||
-            !FormPanel.IsKeyboardFocusWithin)
-        {
-            TraceWpfKey(e, "pass", before, ScrolledBack());
-            return;
-        }
-
-        if (AuthCombo.IsDropDownOpen || TargetField.IsDropDownOpen || KeyPathField.IsDropDownOpen ||
-            TerminalCombo.IsDropDownOpen || FormFolder.IsDropDownOpen || FontCombo.IsDropDownOpen || CompressionCombo.IsDropDownOpen ||
-            UserModeCombo.IsDropDownOpen || JumpCombo.IsDropDownOpen)
-        {
-            TraceWpfKey(e, "pass-dropdown", before, ScrolledBack());
-            return;
-        }
-
-        e.Handled = true;
-        TraceWpfKey(e, "handled-connect", before, ScrolledBack());
-        _ = await ConnectAsync();
+        TraceWpfKey(e, "pass", before, ScrolledBack());
     }
 
     private void ProtocolCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)

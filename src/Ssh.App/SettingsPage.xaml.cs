@@ -879,7 +879,7 @@ public partial class SettingsPage : UserControl
             // The file could not be opened at start: the settings apply in
             // memory only, and the line says so. Apply stays open to show it;
             // OK closes, as the change is in force (T67-2, F345-1).
-            ShowMessage("settings.json could not be read at start · these settings last until the app closes", "Warn");
+            ShowMessage("settings.json is not overwritten this run · these settings last until the app closes", "Warn");
             return true;
         }
 
