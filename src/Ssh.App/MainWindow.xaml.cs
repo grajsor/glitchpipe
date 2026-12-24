@@ -213,16 +213,8 @@ public partial class MainWindow : Window, ITabDragSink
             AppWindows.Activated(this);
             UpdateRdpKeyHook();
 
-            // A remote desktop that arrived while something else was in front did not get the keyboard. Not when
-            // the press that brought this window forward gave it to something here.
-            _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
-            {
-                if (_active is SessionView { RdpDesktopConnected: true } desktop && TabMayTakeKeyboard &&
-                    Keyboard.FocusedElement is null or MainWindow)
-                {
-                    desktop.RefreshFocus();
-                }
-            });
+            // A remote desktop that arrived while something else was in front did not get the keyboard.
+            _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, GiveDesktopKeyboard);
         };
     }
 
@@ -4199,6 +4191,19 @@ public partial class MainWindow : Window, ITabDragSink
             ReferenceEquals(source, PresentationSource.FromVisual(this))) &&
         (AppWindows.InFront() is not { } front || ReferenceEquals(front, this));
 
+    /// <summary>
+    /// The connected desktop in front gets the keyboard when nothing in this window uses it. The menu's button does
+    /// not: it only keeps the focus from the menu.
+    /// </summary>
+    private void GiveDesktopKeyboard()
+    {
+        if (_active is SessionView { RdpDesktopConnected: true } desktop && TabMayTakeKeyboard &&
+            (Keyboard.FocusedElement is null or MainWindow || ReferenceEquals(Keyboard.FocusedElement, TabMenuButton)))
+        {
+            desktop.RefreshFocus();
+        }
+    }
+
     private bool AnyOverlayHasKeyboard() =>
         _drawer.HasKeyboard ||
         _forwardsCard?.HasKeyboard == true ||
@@ -6158,6 +6163,9 @@ public partial class MainWindow : Window, ITabDragSink
             item.ToolTip = tooltip;
         }
     }
+
+    private void TabMenu_Closed(object sender, RoutedEventArgs e) =>
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, GiveDesktopKeyboard);
 
     private void TabMenu_PreviewKeyDown(object sender, KeyEventArgs e)
     {
