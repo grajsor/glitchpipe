@@ -329,14 +329,14 @@ public static class SessionImport
 
                     if (session.Auth == SavedSessionAuth.Key && session.KeyPath.Length > 0)
                     {
-                        switch (PathKinds.Of(session.KeyPath))
+                        switch (Session.KindOfKey(session.KeyPath, out string opened))
                         {
                             case PathKind.Network:
                                 notes.Add("key path is on a network share · not checked here");
                                 break;
 
                             case PathKind.Device:
-                                notes.Add($"key path not supported: {session.KeyPath}");
+                                notes.Add($"key path not supported: {opened}");
                                 break;
 
                             default:

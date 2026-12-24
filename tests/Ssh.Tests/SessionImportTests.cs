@@ -56,12 +56,14 @@ public sealed class SessionImportTests
     }
 
     [TestMethod]
-    public void A_network_key_path_is_not_probed()
+    [DataRow(@"\\server\share\key")]
+    [DataRow(@"~/\\server\share\key")]
+    public void A_network_key_path_is_not_probed(string keyPath)
     {
         SavedSession session = S("net", host: "h.lan") with
         {
             Auth = SavedSessionAuth.Key,
-            KeyPath = @"\\server\share\key",
+            KeyPath = keyPath,
         };
         bool probed = false;
 

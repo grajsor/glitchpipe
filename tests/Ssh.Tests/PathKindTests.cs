@@ -14,6 +14,7 @@ public sealed class PathKindTests
     [DataRow("//server/share/key", PathKind.Network)]
     [DataRow(@"\\?\C:\key", PathKind.Device)]
     [DataRow(@"\\.\pipe\key", PathKind.Device)]
+    [DataRow(@"\??\UNC\server\share\key", PathKind.Device)]
     public void A_path_is_classified(string path, PathKind expected) =>
         Assert.AreEqual(expected, PathKinds.Of(path), path);
 
@@ -29,6 +30,7 @@ public sealed class PathKindTests
     [DataRow(@"//?/C:/key", PathKind.Device)]
     [DataRow(@"\/./pipe/key", PathKind.Device)]
     [DataRow(@"/\?\C:\key", PathKind.Device)]
+    [DataRow(@"/??\C:\key", PathKind.Device)]
     [DataRow(@"\keys\id_ed25519", PathKind.Local)]
     [DataRow("/keys/id_ed25519", PathKind.Local)]
     public void Mixed_separators_are_classified_as_windows_reads_them(string path, PathKind expected) =>

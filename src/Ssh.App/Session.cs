@@ -787,12 +787,24 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             : ExpandPath(trimmed);
     }
 
+    /// <summary>
+    /// What kind of file a key path as typed or saved names: that of
+    /// <paramref name="opened"/>, the file that would be opened, with
+    /// <c>~</c> and <c>%…%</c> filled in (PLAN.md 2.3). Nothing is opened.
+    /// </summary>
+    public static PathKind KindOfKey(string path, out string opened)
+    {
+        opened = ResolveKeyPath(path);
+        return PathKinds.Of(opened);
+    }
+
     /// <summary>Display name for a key: ~/.ssh/name for the key folder, else the path.</summary>
     public static string DisplayKey(string path)
     {
-        string expanded = ResolveKeyPath(path);
+        // GetFullPath asks the disk for the long name of a part with "~" in it:
+        // a share's path is compared as it is, since a key list shows it unasked.
+        string full = KindOfKey(path, out string opened) is PathKind.Network or PathKind.Device ? opened : Path.GetFullPath(opened);
         string directory = Path.GetFullPath(KeyDirectory);
-        string full = Path.GetFullPath(expanded);
         if (string.Equals(Path.GetDirectoryName(full), directory, StringComparison.OrdinalIgnoreCase))
         {
             return $"~/.ssh/{Path.GetFileName(full)}";
