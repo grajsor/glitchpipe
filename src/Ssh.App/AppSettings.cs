@@ -489,11 +489,13 @@ public sealed record AppSettings
 
         if (unreadable || notRead.Count > 0)
         {
-            string what = unreadable
-                ? $"{Path.GetFileName(FilePath)} could not be read · the defaults are in use" +
-                    (_readFailed ? " and the file is not overwritten this run" : string.Empty)
-                : $"{Path.GetFileName(FilePath)}: {string.Join(", ", notRead)} not read · {(notRead.Count == 1 ? "its default is" : "their defaults are")} in use";
-            LoadNotice = KeepBadFile() ? $"{what} · the file is kept as {Path.GetFileName(BadFilePath)}" : what;
+            bool kept = KeepBadFile();
+            _readFailed |= !kept && File.Exists(FilePath); // the only copy of what was not read
+            string what = (unreadable
+                ? $"{Path.GetFileName(FilePath)} could not be read · the defaults are in use"
+                : $"{Path.GetFileName(FilePath)}: {string.Join(", ", notRead)} not read · {(notRead.Count == 1 ? "its default is" : "their defaults are")} in use") +
+                (_readFailed ? " and the file is not overwritten this run" : string.Empty);
+            LoadNotice = kept ? $"{what} · the file is kept as {Path.GetFileName(BadFilePath)}" : what;
         }
 
         _lastNotRead = [.. notRead];
@@ -501,7 +503,7 @@ public sealed record AppSettings
         return settings;
     }
 
-    /// <summary>True when this run fell back to the defaults on a file that could not be read.</summary>
+    /// <summary>True when this run fell back to defaults on a file that could not be opened, or not be kept as <see cref="BadFilePath"/>.</summary>
     private static bool _readFailed;
 
     /// <summary>The names the most recent <see cref="Load"/> could not read, as the file held them then.</summary>

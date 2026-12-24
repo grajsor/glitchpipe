@@ -224,6 +224,9 @@ public sealed class SshConnectException : Exception
     /// </summary>
     public bool PasswordAllowed { get; init; }
 
+    /// <summary>The login did not go through, for whatever reason; false once the server took it and only the shell failed.</summary>
+    public bool LoginFailed { get; init; }
+
     /// <summary>The user cancelled a login question (passphrase or password).</summary>
     public bool Cancelled { get; init; }
 
@@ -298,6 +301,9 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     private CancellationTokenSource? _tunnelMonitor;
     private int _tunnelLostRaised;
     private int _closedRaised;
+
+    /// <summary><see cref="Closed"/> has been raised, or is being raised.</summary>
+    public bool HasClosed => Volatile.Read(ref _closedRaised) != 0;
     private readonly ManualResetEventSlim _shellExited = new();
     private readonly System.Threading.Channels.Channel<byte[]> _outgoing =
         System.Threading.Channels.Channel.CreateUnbounded<byte[]>(new() { SingleReader = true });
@@ -2494,6 +2500,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             {
                 Cancelled = cancelled,
                 PasswordAllowed = passwordAllowed,
+                LoginFailed = true,
                 Retryable = IsRetryable(ex),
                 ChangedHostKey = _changedHostKey,
             };

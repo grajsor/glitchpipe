@@ -60,6 +60,11 @@ public static class SavedPasswords
         }
     }
 
+    /// <summary>How many times this app has saved a password: one that was refused may have been replaced since.</summary>
+    public static int Writes => Volatile.Read(ref s_writes);
+
+    private static int s_writes;
+
     public static bool Exists(string target) => Read(target) is not null;
 
     public static void Write(string target, string password)
@@ -78,6 +83,7 @@ public static class SavedPasswords
                 Persist = CredPersistLocalMachine,
                 UserName = target,
             };
+            ForgetOtherCapitals(target);
             if (!CredWrite(ref credential, 0))
             {
                 int error = Marshal.GetLastWin32Error();
@@ -85,6 +91,7 @@ public static class SavedPasswords
                 throw new Win32Exception(error, "the password could not be saved in Credential Manager");
             }
 
+            Interlocked.Increment(ref s_writes);
             Trace("write", target, "ok");
         }
         finally
@@ -93,7 +100,45 @@ public static class SavedPasswords
         }
     }
 
+    /// <summary>
+    /// Credential Manager can hold a name twice, in other capitals, and reads either one: the ones that are not
+    /// written as <paramref name="target"/> go, or an old password could answer for the new.
+    /// </summary>
+    private static void ForgetOtherCapitals(string target)
+    {
+        for (int found = 0; found < 8 && NameOf(target) is { } name && !string.Equals(name, target, StringComparison.Ordinal); found++)
+        {
+            Delete(target);
+        }
+    }
+
+    /// <summary>The user name an entry was saved with, which is its target as it was written; null when there is none.</summary>
+    private static string? NameOf(string target)
+    {
+        if (!CredRead(Prefix + target, CredTypeGeneric, 0, out IntPtr pointer))
+        {
+            return null;
+        }
+
+        try
+        {
+            return Marshal.PtrToStructure<NativeCredential>(pointer).UserName;
+        }
+        finally
+        {
+            CredFree(pointer);
+        }
+    }
+
     public static void Delete(string target)
+    {
+        for (int found = 0; found < 8 && DeleteOne(target); found++)
+        {
+            // Again: the same name in other capitals would come back.
+        }
+    }
+
+    private static bool DeleteOne(string target)
     {
         ArgumentNullException.ThrowIfNull(target);
         if (!CredDelete(Prefix + target, CredTypeGeneric, 0))
@@ -105,10 +150,11 @@ public static class SavedPasswords
                 throw new Win32Exception(error, "the saved password could not be removed");
             }
 
-            return;
+            return false;
         }
 
         Trace("delete", target, "ok");
+        return true;
     }
 
     /// <summary>
@@ -206,51 +252,32 @@ public static class SavedPasswords
         return via < 0 ? null : target[..via];
     }
 
-    /// <summary>
-    /// The older name, while what is under it can only be <paramref name="target"/>'s: no saved session gets to
-    /// that user, host and port another way (a Duplicate goes the same way). Null while the jump host is not
-    /// among them, as when the file could not be read.
-    /// </summary>
-    private static string? UsableOlderTarget(string target, IReadOnlyList<SavedSession> sessions) =>
-        OlderTargetOf(target) is { } older && !IsWithoutAddress(target, older) &&
-        !sessions.Any(other => HasOlderTarget(other, older) && !Same(CredentialTargetOf(other, sessions), target))
-            ? older
-            : null;
-
-    private static bool IsWithoutAddress(string target, string older) =>
-        target.AsSpan(older.Length).StartsWith(Via + "?", StringComparison.Ordinal);
-
-    private static bool HasOlderTarget(SavedSession session, string older) =>
-        session.Protocol == SessionProtocol.Rdp && MayName(session, older) && Same(session.RdpCredentialTarget, older);
-
-    /// <summary>A quick look before the name is made: 2,000 sessions are compared with each other.</summary>
-    private static bool MayName(SavedSession session, string target) => target.Contains(session.Host, StringComparison.OrdinalIgnoreCase);
-
     private static bool Same(string left, string right) => string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>The password saved for a saved session, under <paramref name="target"/> or still under its older name.</summary>
-    public static string? Read(string target, IReadOnlyList<SavedSession> sessions) =>
-        Read(target) ?? (UsableOlderTarget(target, sessions) is { } older ? Read(older) : null);
-
-    public static bool Exists(string target, IReadOnlyList<SavedSession> sessions) => Read(target, sessions) is not null;
-
-    /// <summary>Saves under <paramref name="target"/>; what is under its older name goes, unless a session has that name itself.</summary>
-    public static void Write(string target, string password, IReadOnlyList<SavedSession> sessions)
+    /// <summary>
+    /// Once, at the first start of a version that has the jump host in the name: each password under the older
+    /// name gets the new one, when all saved sessions with that user, host and port go one way. When they go
+    /// several ways nobody can tell whose it is, and it goes; a session without a jump host keeps its name.
+    /// </summary>
+    public static void NameJumpHosts(IReadOnlyList<SavedSession> sessions)
     {
-        Write(target, password);
-        if (OlderTargetOf(target) is { } older)
+        ArgumentNullException.ThrowIfNull(sessions);
+        foreach (IGrouping<string, SavedSession> same in sessions
+            .Where(session => session.Protocol == SessionProtocol.Rdp)
+            .GroupBy(session => session.RdpCredentialTarget, StringComparer.OrdinalIgnoreCase))
         {
-            ForgetUnused(older, sessions);
-        }
-    }
+            if (same.Any(session => session.Jump.Length == 0) || Read(same.Key) is not { } kept)
+            {
+                continue;
+            }
 
-    /// <summary>Removes what <see cref="Read(string, IReadOnlyList{SavedSession})"/> finds.</summary>
-    public static void Delete(string target, IReadOnlyList<SavedSession> sessions)
-    {
-        Delete(target);
-        if (UsableOlderTarget(target, sessions) is { } older)
-        {
-            Delete(older);
+            string[] ways = [.. same.Select(session => CredentialTargetOf(session, sessions)).Distinct(StringComparer.OrdinalIgnoreCase)];
+            if (ways is [{ } way] && !Exists(way))
+            {
+                Write(way, kept);
+            }
+
+            Delete(same.Key);
         }
     }
 
@@ -258,23 +285,20 @@ public static class SavedPasswords
     public static void ForgetUnused(string target, IReadOnlyList<SavedSession> remaining)
     {
         ArgumentNullException.ThrowIfNull(remaining);
-        if (remaining.Any(session => session.Auth == SavedSessionAuth.Password && MayName(session, target) &&
-                                     Same(CredentialTargetOf(session, remaining), target)))
-        {
-            return;
-        }
 
-        Delete(target);
-        if (OlderTargetOf(target) is { } older)
+        // The host first: with 2,000 sessions making every name takes a while.
+        if (!remaining.Any(session => session.Auth == SavedSessionAuth.Password &&
+                                      target.Contains(session.Host, StringComparison.OrdinalIgnoreCase) &&
+                                      Same(CredentialTargetOf(session, remaining), target)))
         {
-            ForgetUnused(older, remaining);
+            Delete(target);
         }
     }
 
     /// <summary>
     /// The saved sessions changed from <paramref name="before"/> to <paramref name="after"/>: a remote desktop's
-    /// password goes along when its jump host's address changed, and gets its own name when another session now
-    /// has the same user, host and port. Not <paramref name="except"/>'s: its own Save decides about it.
+    /// password goes along when its jump host's address changed. Not <paramref name="except"/>'s: its own Save
+    /// decides about it.
     /// </summary>
     public static void FollowJumpHosts(IReadOnlyList<SavedSession> before, IReadOnlyList<SavedSession> after, string except = "")
     {
@@ -284,7 +308,7 @@ public static class SavedPasswords
         foreach (SavedSession session in after)
         {
             if (session is not { Protocol: SessionProtocol.Rdp, Jump.Length: > 0 } || Same(session.Name, except) ||
-                !changed.Any(other => Same(other.Name, session.Jump) || HasOlderTarget(other, session.RdpCredentialTarget)) ||
+                !changed.Any(other => Same(other.Name, session.Jump)) ||
                 before.FirstOrDefault(other => Same(other.Name, session.Name)) is not { Protocol: SessionProtocol.Rdp, Jump.Length: > 0 } was)
             {
                 continue;
@@ -292,19 +316,12 @@ public static class SavedPasswords
 
             string from = CredentialTargetOf(was, before);
             string to = CredentialTargetOf(session, after);
-            string? older = UsableOlderTarget(from, before);
-            if (Same(from, to) && (older is null || UsableOlderTarget(to, after) is not null))
+            if (Same(from, to) || Read(from) is not { } kept)
             {
                 continue;
             }
 
-            string? kept = Read(from, before);
-            if (older is not null)
-            {
-                Delete(older); // first: from now on it can be another session's name
-            }
-
-            if (kept is not null && !Exists(to))
+            if (!Exists(to))
             {
                 Write(to, kept);
             }
@@ -331,10 +348,10 @@ public static class SavedPasswords
             return null;
         }
 
-        string[] ways = [.. file.Where(session => HasOlderTarget(session, older))
+        string[] ways = [.. file.Where(session => session.Protocol == SessionProtocol.Rdp && Same(session.RdpCredentialTarget, older))
             .Select(session => CredentialTargetOf(session, file))
             .Distinct(StringComparer.OrdinalIgnoreCase)];
-        return ways is [{ } way] && (Same(way, target) || IsWithoutAddress(way, older)) ? password : null;
+        return ways is [{ } way] && (Same(way, target) || way.AsSpan(older.Length).StartsWith(Via + "?", StringComparison.Ordinal)) ? password : null;
     }
 
     /// <summary>

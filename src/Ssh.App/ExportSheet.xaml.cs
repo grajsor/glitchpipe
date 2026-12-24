@@ -349,7 +349,7 @@ public partial class ExportSheet : UserControl
                 foreach (SavedSession session in sessions)
                 {
                     string target = SavedPasswords.CredentialTargetOf(session, _sessions);
-                    if (session.Auth == SavedSessionAuth.Password && SavedPasswords.Read(target, _sessions) is { } password)
+                    if (session.Auth == SavedSessionAuth.Password && SavedPasswords.Read(target) is { } password)
                     {
                         passwords[target] = password;
                     }
@@ -518,7 +518,7 @@ public partial class ExportSheet : UserControl
             try
             {
                 HasPassword = session.Auth == SavedSessionAuth.Password &&
-                    SavedPasswords.Exists(SavedPasswords.CredentialTargetOf(session, sessions), sessions);
+                    SavedPasswords.Exists(SavedPasswords.CredentialTargetOf(session, sessions));
             }
             catch (System.ComponentModel.Win32Exception)
             {

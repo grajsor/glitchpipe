@@ -223,7 +223,7 @@ public sealed partial class CopyQueue
         string part = destination + ".shh-part";
         DeleteLocalPart(part);
         bool rulesKept = true;
-        byte[]? rules = overwriteThis ? LocalCopy.OwnRules(destination, write: true, out rulesKept) : null;
+        LocalCopy.OldRules? rules = overwriteThis ? LocalCopy.RulesOf(destination, write: true, out rulesKept) : null;
         long total = before?.Size ?? entry.Size;
         ConfirmingProgress progress = ProgressFor(entry.Name, item.ToFolder, total, item.Work);
         bool copied;

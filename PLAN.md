@@ -265,9 +265,14 @@ patch is written to be offered upstream; what upstream takes leaves it.
   only after the host key, wherever an SSH tab would ask for it in its terminal:
   also after a refused key, after the user was asked, and for a target typed in
   the drawer or on the command line. Unless it is the session's own, the user's
-  case must match, and a user with a `:` has none. A refused one prints
-  `the server refused the saved password` and the terminal asks; when the server
-  ended the login there, the tab's next connect asks.
+  case must match, and a user with a `:` has none. A jump host's login after a
+  refused key the same (3.9). A refused one prints
+  `the server refused the saved password` and the terminal asks, and the tab asks
+  from then on, so that nothing sends it again by itself: until a login with a
+  saved password works, a password is saved or the session is opened anew. A connection lost right
+  after the saved password was sent, twice in a row, counts as refused.
+- Credential Manager's names ignore case: a password saved or removed under a name
+  replaces or removes the one in other capitals too.
 - A paste is filtered like Windows Terminal: every C0/C1 control and DEL
   except tab, CR and LF is removed and LF becomes CR, so pasted text cannot
   carry an escape or a bracketed-paste marker.
@@ -396,9 +401,12 @@ state: `no connections`, **New Connection** and **Saved Sessions**.
   default) instead of dropping the live connection. Cancel keeps the form and
   the connection; Reconnect closes the form and connects again in the same tab
   as the status line's `Reconnect` does. The fields are checked before the
-  question: one that is wrong is named in the form, and nothing is dropped. A
+  question: one that is wrong is named in the form, and nothing is dropped; a
+  reconnect that runs goes on. A
   form that is open when the tab's own reconnect succeeds stays open with what
-  was typed, and keeps the keyboard.
+  was typed, and keeps the keyboard. A changed host key at that reconnect closes
+  it, and what was only typed there is dropped: **Replace** connects with what the
+  tab had.
 - **After a failure:** Connect's failures keep the dialog; a field that is
   waiting for an answer keeps the keyboard, otherwise `Connect` has it, so
   Enter tries again. A refused password is selected, so typing replaces it; a key
@@ -1100,10 +1108,11 @@ without reconnecting the jump); cancelling the target's login closes it.
   the same target. Behind a jump host the target ends in ` via jump:port`, as the
   certificate's line does: the same private address behind two jump hosts is two
   computers. It goes along when the jump host's own address is changed. One saved
-  under the shorter name before 2026-12-24 is used for such a
-  session only while no other saved session has its user, host and port another
-  way (a Duplicate goes the same way), and the
-  next save gives it the longer name; saved from the form's `save password` and carried by the
+  under the shorter name before 2026-12-24 gets the longer one at the first start
+  that can read the sessions (`JumpHostsNamed` in `window.json`), when every saved
+  session with that user, host and port goes the same way; when they go several
+  ways nobody can tell whose it is, and it is removed, unless one of them has no
+  jump host and keeps it. It is saved from the form's `save password` and carried by the
   export file's `secrets`. It is handed to the control in memory and cleared
   from the form after the connect. Only a linked saved session's password is
   used: an unsaved form asks for the password even when a credential exists
@@ -1548,7 +1557,9 @@ starts, named as a new log is, whose second line is `== continued from <file>
 - A file larger than 8 MiB is refused before it is read
   (`sessions.json is too large (over 8 MiB)`), and a save or an import that
   would make it larger is refused before the file or its backup is touched
-  (`the sessions would be larger than sessions.json can be`). A `null` entry in
+  (`the sessions would be larger than sessions.json can be`), and so is one with half
+  a character in a value this build does not know (`sessions.json holds a value that
+  cannot be written again`). A `null` entry in
   `sessions` is refused with one line (`sessions.json: session N is not a
   session`); neither is a crash and neither allows a save over the file. A
   session that breaks a rule is named by its place in the file and its name:
@@ -2323,14 +2334,16 @@ its default is in use · the file is kept as settings.json.bad`; with several,
 are in use · …` (the unreadable ones first, in the file's order); for the whole
 file, `settings.json could not be read · the defaults are in use · …`, and for
 a file that could not be opened `settings.json could not be read · the defaults
-are in use and the file is not overwritten this run · …`; without the
-` · the file is kept as …` clause when the copy fails. An unknown word in a
+are in use and the file is not overwritten this run · …`. When the copy fails,
+the ` · the file is kept as …` clause is left out and the file is not
+overwritten in that run either. An unknown word in a
 choice setting reads as that setting's default and keeps the rest of the file,
 as its row says, with no notice.
 
 A save writes into the file as it is on disk: only the settings this save
 changed, so two builds running side by side (7) keep each other's changes, and
-names this build does not know stay. A setting missing in the file is added,
+names this build does not know stay (not when one holds half a character: then the
+file is written whole, and the old one is in `.bad`). A setting missing in the file is added,
 and one this build could not read at its start is written with the value in
 use. A file that is not a settings object, or that gives a name twice, is
 written whole. The open window keeps its own values until its next start.
@@ -3256,7 +3269,7 @@ pane's file, the arrow and the right pane's, each with size and time; a line tha
   folder that could not be read is said, and nothing in it is copied or deleted, on either side.
 - **Start** closes the window. With files to delete it asks first, in the header bar: `copy 3 and delete 2 on web-01? it cannot be undone` (on this PC: `… move 2 to the Recycle Bin?`),
   Cancel the default. Then it is a copy like any other: its row, its stopping, its list of failures. Copies come first; the deletes only when every copy is done
-  and none has failed, was skipped or was stopped, and then the status says `nothing deleted: not everything was copied`.
+  and none has failed, was skipped or was stopped, and otherwise the status says `nothing deleted: not everything was copied`. A copy that only could not keep the old file's access rules (7.1) is done.
 - **Nothing is replaced or deleted that is not as the list showed it:** a file whose size or time has changed since, on the side that is written to, is left alone and counted as a failure, `<name>: changed
   meanwhile`; so is a file that has come where the list had none, and a folder to delete in which anything is new or changed. This is looked at right before
   each file, in every direction. A copy keeps the changed time, so the same two folders synchronised again have nothing to do.
@@ -3366,8 +3379,9 @@ file too, which has the old file's permissions from the moment it is made (and
 owner and group, where the server allows; the permissions are set again after
 the upload, since an owner change and the writes clear setuid and setgid), and
 renamed over the old one, so a failed or stopped copy leaves the old file
-whole. On this PC the same: where the old file has access rules of its own, the
-part file has them before its first byte, so a private file stays private; for a link
+whole. On this PC the same: the part file has the old file's access rules before its
+first byte, those a file brought along from another folder too, so a private file
+stays private; for a link
 they are those of the file it leads to. Where they cannot be kept (the user may not
 read them, or could not put a file with them in place) the copy is made and the result
 says `the old file's access rules could not be kept · it has the folder's`. The part file is always made new, never opened when something of that

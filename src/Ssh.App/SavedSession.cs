@@ -1636,7 +1636,17 @@ public sealed class SavedSessionStore
         }
 
         // What a load would refuse is never written, and never takes the backup's place.
-        string text = TextOf(sessions, folders, keptColours);
+        string text;
+        try
+        {
+            text = TextOf(sessions, folders, keptColours);
+        }
+        catch (JsonException ex)
+        {
+            // Half a character in a value this build only keeps: .NET reads it past and does not write it.
+            throw new InvalidOperationException($"{Path.GetFileName(FilePath)} holds a value that cannot be written again", ex);
+        }
+
         if (Encoding.UTF8.GetByteCount(text) > MaxFileBytes)
         {
             throw new InvalidOperationException("the sessions would be larger than sessions.json can be");

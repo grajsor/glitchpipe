@@ -20,7 +20,8 @@ public sealed record WindowPlacement(
     string? ForgetAtStart = null,
     bool RdpStripPinned = false,
     bool ImportOffered = false,
-    double FilesLineShare = 0)
+    double FilesLineShare = 0,
+    bool JumpHostsNamed = false)
 {
     public const double DefaultWidth = 1280;
     public const double DefaultHeight = 840;

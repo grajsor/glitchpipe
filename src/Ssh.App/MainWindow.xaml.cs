@@ -167,19 +167,7 @@ public partial class MainWindow : Window, ITabDragSink
         _drawerContent.LocalOpenRequested += OpenLocal;
         _drawerContent.LocalEditRequested += EditLocalProgram;
         _drawerContent.LocalProgramPicked += PickLocalProgram;
-        _drawerContent.SessionsChanged += () =>
-        {
-            // One read for every tab of every window: the drawer read the file
-            // for its own reload, and the shared reader hands the same parse on (H-1).
-            SavedSessionLoadResult current = SavedSessionStore.Shared.Read();
-            foreach (MainWindow window in AppWindows.All)
-            {
-                foreach (SessionView tab in window.Tabs.OfType<SessionView>())
-                {
-                    tab.RefreshColour(current);
-                }
-            }
-        };
+        _drawerContent.SessionsChanged += RefreshColours;
         _drawerContent.NewSessionRequested += NewSessionHere;
         _drawerContent.SettingsRequested += () => OpenSettings();
         _drawerContent.ImportRequested += OpenImport;
@@ -2327,6 +2315,7 @@ public partial class MainWindow : Window, ITabDragSink
                 DropHooks(view);
             }
 
+            RefreshColours();
             ShowEmptyState();
         };
         view.SavedPending += saved;
@@ -4940,6 +4929,20 @@ public partial class MainWindow : Window, ITabDragSink
             near: tab);
     }
 
+    /// <summary>The saved sessions changed: every tab of every window takes its session's colour and title from them.</summary>
+    private static void RefreshColours()
+    {
+        // One read for every tab: the shared reader hands the drawer's own parse on (H-1).
+        SavedSessionLoadResult current = SavedSessionStore.Shared.Read();
+        foreach (MainWindow window in AppWindows.All)
+        {
+            foreach (SessionView tab in window.Tabs.OfType<SessionView>())
+            {
+                tab.RefreshColour(current);
+            }
+        }
+    }
+
     /// <summary>
     /// Logoff could not ask: the next start names the edits it left, once,
     /// with the copy folder (PLAN.md 7.1/T67-7).
@@ -4966,10 +4969,11 @@ public partial class MainWindow : Window, ITabDragSink
         WindowPlacement? placement = WindowPlacement.Load();
         _crashNoticed = placement?.CrashNoticed ?? string.Empty;
         _rdpClipboardNoticed = placement?.RdpClipboardNoticed ?? false;
-        if (placement?.ForgetAtStart is { Length: > 0 } forget &&
+        bool namesDone = placement is { JumpHostsNamed: true };
+        SavedSessionLoadResult? stored = !namesDone || placement?.ForgetAtStart is { Length: > 0 } ? new SavedSessionStore().Load() : null;
+        if (stored is { Error: null } && placement?.ForgetAtStart is { Length: > 0 } forget &&
             SavedSessionStore.FromJson(forget) is { } pendingDelete)
         {
-            SavedSessionLoadResult stored = new SavedSessionStore().Load();
             if (!stored.Sessions.Any(session => string.Equals(session.Name, pendingDelete.Name, StringComparison.OrdinalIgnoreCase)))
             {
                 try
@@ -4990,12 +4994,31 @@ public partial class MainWindow : Window, ITabDragSink
 
             try
             {
-                WindowPlacement.Save((placement ?? NormalPlacement) with { ForgetAtStart = null });
+                placement = (placement ?? NormalPlacement) with { ForgetAtStart = null };
+                WindowPlacement.Save(placement);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
             }
         }
+
+        // After it: a password whose session is gone must not be given to another.
+        if (stored is { Error: null } && !namesDone)
+        {
+            try
+            {
+                SavedPasswords.NameJumpHosts(stored.Sessions);
+                if (placement is not null)
+                {
+                    WindowPlacement.Save(placement with { JumpHostsNamed = true });
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+            {
+                // The next start tries again.
+            }
+        }
+
         string? report = CrashReport.Newest();
         if (report is null)
         {
@@ -7067,6 +7090,7 @@ public partial class MainWindow : Window, ITabDragSink
                 RdpStripPinned = current?.RdpStripPinned ?? false,
                 ImportOffered = current?.ImportOffered ?? false,
                 FilesLineShare = current?.FilesLineShare ?? 0,
+                JumpHostsNamed = current?.JumpHostsNamed ?? false,
             });
             if (FocusTracePath is not null)
             {

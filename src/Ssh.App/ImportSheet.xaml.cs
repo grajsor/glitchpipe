@@ -417,7 +417,7 @@ public partial class ImportSheet : UserControl
             // them already saved and never bring them (review F071).
             try
             {
-                SavedPasswords.Write(target, password, sessions);
+                SavedPasswords.Write(target, password);
                 written++;
             }
             catch (Win32Exception)
@@ -880,17 +880,6 @@ public partial class ImportSheet : UserControl
                 ImportMessage.Text = ex.Message;
                 Live.Announce(ImportMessage);
                 return;
-            }
-
-            try
-            {
-                // An imported remote desktop with a saved one's user, host and port ends that one's older name. A
-                // jump host counts as there before: a file does not take a saved password to another address.
-                SavedPasswords.FollowJumpHosts([.. _sessions, .. additions.Where(session => session.Protocol == SessionProtocol.Ssh)], sessions);
-            }
-            catch (Win32Exception ex)
-            {
-                failures.Add($"but {ex.Message}");
             }
         }
 
