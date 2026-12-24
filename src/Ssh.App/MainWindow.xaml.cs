@@ -4207,6 +4207,7 @@ public partial class MainWindow : Window, ITabDragSink
     private bool AnyOverlayHasKeyboard() =>
         _drawer.HasKeyboard ||
         _forwardsCard?.HasKeyboard == true ||
+        _updateCard?.HasKeyboard == true ||
         _importSheet?.HasKeyboard == true ||
         _exportSheet?.HasKeyboard == true;
 

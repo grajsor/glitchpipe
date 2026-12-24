@@ -80,6 +80,8 @@ public sealed class Overlay
                 IsTabStop = false,
                 Content = content,
             };
+            _sheetWindow.SourceInitialized += (_, _) =>
+                HwndSource.FromHwnd(new WindowInteropHelper(_sheetWindow).Handle)?.AddHook(StayClosedAtRestore);
             _sheetWindow.Closed += (_, _) => _sheetGone = true;
             _sheetWindow.Closing += (_, e) =>
             {
@@ -117,11 +119,19 @@ public sealed class Overlay
 
     public bool IsOpen => _open;
 
-    /// <summary>True while this overlay is open and its popup (or a child of it) has the Win32 focus.</summary>
+    /// <summary>
+    /// True while this overlay is open and has the keyboard: WPF's focus is in it (a popup takes no Win32 focus,
+    /// the main window keeps that), or its window or a child of it has the Win32 focus.
+    /// </summary>
     public bool HasKeyboard
     {
         get
         {
+            if (_open && _content.IsKeyboardFocusWithin)
+            {
+                return true;
+            }
+
             if (!_open ||
                 PresentationSource.FromVisual(_content) is not HwndSource source ||
                 source.Handle == IntPtr.Zero)
@@ -424,6 +434,17 @@ public sealed class Overlay
         }
 
         sheet.Show();
+    }
+
+    /// <summary>
+    /// Windows shows again at a restore what it hid at the minimise (WM_SHOWWINDOW, SW_PARENTOPENING), also a sheet
+    /// that ended meanwhile. One that is closed stays closed.
+    /// </summary>
+    private IntPtr StayClosedAtRestore(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        const int showWindow = 0x0018, parentOpening = 3;
+        handled |= message == showWindow && lParam == parentOpening && !_open;
+        return IntPtr.Zero;
     }
 
     private Point AreaTopLeft()
