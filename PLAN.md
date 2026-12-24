@@ -91,8 +91,10 @@ The form's authentication `method` is one of:
   SSH.NET cannot read says why. A key path on a network share
   (`\\server\…`, `//server/…`) asks in the header bar first:
   `the key is on a network share (…) · open it?`, Cancel the default; a
-  device path (`\\?\`, `\\.\`) is refused with
-  `key path not supported: …`. A certificate is found as OpenSSH finds it,
+  device path (`\\?\`, `\\.\`, `\??\`) is refused with
+  `key path not supported: …`. What counts is the file that would be opened,
+  with `~` and `%…%` filled in, and the question names that one; the import's
+  preview and Install Public Key go by the same. A certificate is found as OpenSSH finds it,
   `<key>-cert.pub` beside the key, and offered before the plain key; one that certifies another key says `… -cert.pub does not certify …`.
 - **New key… and Install Public Key…** (from SecureCRT's Create Public Key
   and Public-Key Assistant). `New key…` is the key list's last
@@ -221,7 +223,7 @@ forwarding (`SshClient.ForwardAgent` and `ForwardX11`, the
 `auth-agent@openssh.com` and `x11` channels bound to a stream); and the
 channel, window, forward, bcrypt, password and keepalive changes the app relies
 on (the list of patch versions is in TOOLING.md). It ships as package
-`SSH.NET 2026.0.1-fkshh.24`, the only source for SSH.NET (`nuget.config`). The
+`SSH.NET 2026.0.1-fkshh.25`, the only source for SSH.NET (`nuget.config`). The
 patch is written to be offered upstream; what upstream takes leaves it.
 
 ### 2.4 Secrets
@@ -1286,7 +1288,11 @@ same way with `wake program not found: <path>`, `wake program did not start:
 packet that cannot be sent with `wake packet not sent: <reason>`. Cancel stops
 the wake as it stops a connect. Sessions with a jump host or a proxy never
 wake. Look up leaves the field and says `not in the ARP table; connect once
-while it is awake` when the host has no IPv4 ARP entry.
+while it is awake` when the host has no IPv4 ARP entry. The wake program is
+given only a host that is a name or an address: letters and digits of any
+script, `.`, `-`, `_`, `:` and `%`, not starting with `-`, and for a `.cmd` or
+`.bat` at most one `%`. With any other it is not started, and the tab ends
+`wake program not started: the host has characters no host name has`.
 
 ### 3.15 Local programs
 
@@ -1778,8 +1784,10 @@ unreadable one, means no offer.
   What a session does by itself once saved is noted too, since a file from
   someone else can set any of it: `connects at every start`, `forwards the
   agent` (`forwards every agent key`), `runs commands after login`, `opens port
-  forwards`, `goes through proxy …`, `forwards X11` and, for RDP, `shares this
-  PC's drives, printers or smart cards`.
+  forwards`, `goes through proxy …`, `forwards X11`, `wakes a host` and, for
+  RDP, `shares this PC's drives, printers or smart cards`. A session that wakes
+  a host the wake program would not be given (3.14) is refused: `the host has
+  characters no host name has`.
 
 The sheet opens before it scans. Its message line says `reading ~/.ssh/config…`,
 `reading PuTTY…` or `reading SecureCRT…` while the read and plan run off the
@@ -2419,6 +2427,11 @@ the defaults; a bad one, as above.
   text Enter adds a line and `Ctrl+Enter` pastes. A click in the terminal,
   another tab or the window losing focus cancels it too. It is a popup, so it
   can sit over the native terminal.
+- **Macros and repeats have a limit:** a program may define macros and repeat
+  a letter, as in Windows Terminal, but one read of the server's output prints
+  at most 262,144 characters of macro text and 4 million repeated letters; the
+  rest of either is left out. No program in use comes near it, and output of any kind
+  can then hold the window up only for a moment.
 - **The server may set the clipboard** (OSC 52), as in Windows Terminal: it
   is how tmux and vim copy to this PC. With Settings' `let the server set the
   clipboard` (`serverSetsClipboard`) off it may not: the app follows the
@@ -3265,7 +3278,12 @@ file too, which has the old file's permissions from the moment it is made (and
 owner and group, where the server allows; the permissions are set again after
 the upload, since an owner change and the writes clear setuid and setgid), and
 renamed over the old one, so a failed or stopped copy leaves the old file
-whole. A download takes the server file's size and time when it starts and
+whole. The part file is always made new, never opened when something of that
+name is there, and what it gets (its content, permissions, owner and time) goes
+through the one file that was opened, never by its name again: whoever may
+write in that folder cannot point a copy at another file by putting a link in
+its place. Only on a server that cannot do that for an open file is it done by
+name, once the name has been seen to be a plain file still. A download takes the server file's size and time when it starts and
 again when it ends, and reads no further than the size it started with. A file
 that is larger at the end has grown (a log): the copy is kept, with what the
 file held at the start, and the result line says `<name> grew during the copy`
@@ -3294,7 +3312,9 @@ rename); the rename itself refuses a name that appeared meanwhile; a stale part
 file is deleted and the upload made once more. A link, a folder that cannot take
 the part file, an owner the server will not
 set, or a rename the server refuses is written in place instead (decided
-before the upload, except the rename), and a failure there says `incomplete on
+before the upload, except the rename). A file that was no link is written in
+place only when the file that was opened is the one that was seen (owner, size
+and time), else the item fails as `it changed on the server`; a failure there says `incomplete on
 the server`, also when the connection is lost, and for a copy from one folder
 of the server to another (a source that changed meanwhile: `incomplete on the
 server · changed during the copy`). The file tab remembers such a file, by its
@@ -3431,14 +3451,20 @@ app for the type when that is empty, Notepad when Windows has none; a type
 Windows would run instead (a program, a script, a shortcut, an installer: the
 types in `PATHEXT` and the ones Windows lists as dangerous to open) is never
 opened that way, here or in the local pane: its `edit` action is used, or
-Notepad when it has none — and says
+Notepad when it has none. A name without an extension as Windows sees it (none,
+or one with a space in it: `README`, `release 1.2 notes`) opens in Notepad, since
+Windows would run a `README.cmd` beside it — and says
 `editing <name> · each save goes back to <host>`. Every save is uploaded back
 through the tab's copy queue, with V6's safe replace, half a second after the
 copy goes quiet; one upload at a time, and a save during one starts one more, so
 the last bytes win. Before uploading, a server file that changed since it was
 opened or last uploaded (size or changed time) asks `<name> changed on <host>
 since it was opened here · replace it with your copy?`, and one that is gone
-asks `<name> is no longer on <host> · put your copy there?`; Cancel uploads
+asks `<name> is no longer on <host> · put your copy there?`. One that is a
+link now, or no file any more, is not written: the save fails as `it is a link
+now` or `it is not a file any more`, and when its folder, with every link
+followed, is another one than when it was opened, as `its folder leads
+somewhere else now`; Cancel uploads
 nothing, the line says `<name> was not saved to <host> · the save was
 cancelled`, and the next change to the copy (or a Save and Close) asks
 again; the watcher does not ask again about the same bytes. After an upload the
@@ -3610,7 +3636,9 @@ closed while it reconnects disposes what it opened.
 
 **Refusals:** `the connection is gone`, `the server does not offer file transfer
 (SFTP)` (the subsystem was refused or its channel closed), `the server's file
-transfer (SFTP) did not answer` (its start wrote text and then stopped), `the
+transfer (SFTP) did not answer · does a login script print text?` (its start
+wrote text and then stopped), `the server's file transfer (SFTP) sent something
+else · does a login script print text?` (what came cannot be read as SFTP), `the
 server's file transfer (SFTP) is a version this app does not speak` (a version
 outside 0–3), or `the server allows
 no more channels on this connection`; a refusal opens no tab and shows
@@ -3964,6 +3992,11 @@ then exits with code 3, with no dialog because the UI may be broken. An
 unobserved task writes `%LOCALAPPDATA%\ssh\fault-<UTC stamp>.txt` in the same
 folder and does not end the app; the next start's notice reads crash reports
 only, and both kinds are removed after 30 days.
+
+Nothing a server sends ends the app. A message that cannot be read ends that
+connection as any loss does (3.7), with the reason `the server sent a message
+that cannot be read`; on the file transfer's channel only what was asked there
+fails, and the connection stays.
 
 The next start shows once, in the header bar,
 `the last session ended with an error · report in <path>` with action
