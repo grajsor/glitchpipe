@@ -141,7 +141,7 @@ public partial class FileView
     /// <summary>The tab closes: its dialog goes, and the reading stops, a compare's too.</summary>
     private void StopSynchronise()
     {
-        _comparing?.Cancel();
+        _ = _comparing?.CancelAsync();
         CloseSynchronise(focus: false);
     }
 

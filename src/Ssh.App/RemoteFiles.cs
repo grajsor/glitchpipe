@@ -44,10 +44,11 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
         : Session.FilesClosed;
 
     /// <summary>
-    /// Asks on the browsing channel, or on the caller's own. What SSH.NET throws while it sends
-    /// becomes an <see cref="IOException"/>, which every caller names.
+    /// Asks on the browsing channel, or on the caller's own. Never on the caller's thread, which may be
+    /// the window's: SSH.NET sends before it first waits, and a server that takes nothing holds the
+    /// sender. What it throws while it sends becomes an <see cref="IOException"/>, which every caller names.
     /// </summary>
-    private async Task<T> AskAsync<T>(Func<SftpClient, Task<T>> ask, SftpClient? own = null)
+    private Task<T> AskAsync<T>(Func<SftpClient, Task<T>> ask, SftpClient? own = null) => Task.Run(async () =>
     {
         try
         {
@@ -62,7 +63,7 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
         {
             throw new IOException(ex.Message, ex);
         }
-    }
+    });
 
     /// <summary><c>user@host:port</c>, the connection this side lives on.</summary>
     public string Server => $"{_session.User}@{_session.Host}:{_session.Port}";
@@ -274,11 +275,11 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
         SftpClient browsing = _browsing;
         try
         {
-            await Task.Run(() => browsing.Dispose()).ConfigureAwait(false);
+            await Task.Run(() => browsing.Dispose()).WaitAsync(Session.CloseWait).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is SshException or SocketException or InvalidOperationException or IOException)
+        catch (Exception ex) when (ex is SshException or SocketException or InvalidOperationException or IOException or TimeoutException)
         {
-            // A dead channel is already gone.
+            // A dead channel is already gone, and one the server holds goes with the connection.
         }
         finally
         {

@@ -1551,6 +1551,9 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     /// </summary>
     internal static bool EndsChannel(Exception ex) => ex.GetType() == typeof(SshException);
 
+    /// <summary>How long a close waits for a server that does not take it.</summary>
+    internal static readonly TimeSpan CloseWait = TimeSpan.FromSeconds(5);
+
     /// <summary>The connection is there. A client that was closed meanwhile throws instead of saying so.</summary>
     internal static bool IsLive(SshClient client)
     {
@@ -1830,17 +1833,22 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         // cleanup is bounded too; process exit finishes an abandoned one.
         Task cleanup = Task.Run(() =>
         {
-            try
+            Task ending = Task.Run(() =>
             {
-                shell?.Dispose();
-            }
-            catch (Exception ex) when (ex is SshException or SocketException or ObjectDisposedException or IOException or InvalidOperationException)
-            {
-                // Shutdown best effort: the connection is going away anyway.
-            }
+                try
+                {
+                    shell?.Dispose();
+                }
+                catch (Exception ex) when (ex is SshException or SocketException or ObjectDisposedException or IOException or InvalidOperationException)
+                {
+                    // Shutdown best effort: the connection is going away anyway.
+                }
 
-            if (_shared is { } shared)
-            {
+                if (_shared is null)
+                {
+                    return;
+                }
+
                 // A closed tab's forwards belong to the tab, not to the shared
                 // connection: stop them before the count is released (D-3).
                 List<ForwardRuntime> forwards;
@@ -1854,7 +1862,13 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                 {
                     StopForward(client, runtime);
                 }
+            });
 
+            // A server that takes nothing more holds these for ever: the connection is given up all the
+            // same, and its close ends them.
+            _ = Task.WaitAny([ending], CloseWait);
+            if (_shared is { } shared)
+            {
                 shared.Release();
             }
             else
@@ -1866,7 +1880,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
 
         try
         {
-            await cleanup.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+            await cleanup.WaitAsync(CloseWait).ConfigureAwait(false);
         }
         catch (TimeoutException)
         {

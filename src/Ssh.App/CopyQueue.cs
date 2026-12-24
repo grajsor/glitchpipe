@@ -454,7 +454,8 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             _queue.Clear();
         }
 
-        asking?.Cancel();
+        // Not Cancel: the copy would go on, and close its channel, on this thread.
+        _ = asking?.CancelAsync();
         foreach (Batch batch in waiting)
         {
             batch.Stopped = true;
@@ -478,7 +479,14 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             }
         }
 
-        DropChannel();
+        try
+        {
+            await Task.Run(DropChannel).WaitAsync(Session.CloseWait).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            // A server that takes nothing holds the close too: it ends with the connection.
+        }
     }
 
     /// <summary>
@@ -515,7 +523,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             {
                 runningServer.Stopped = true;
                 _stopped = true;
-                _asking?.Cancel();
+                _ = _asking?.CancelAsync();
             }
 
             int waiting = _queue.Count;
@@ -551,7 +559,8 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             }
         }
 
-        DropChannel();
+        // The close waits for the server: not on the window's thread, which may have called.
+        await Task.Run(DropChannel).ConfigureAwait(false);
         lock (_gate)
         {
             _server = files;
