@@ -1372,7 +1372,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// </summary>
     private string? AskTimed(string text, bool hidden, CancellationToken connectToken)
     {
-        string question = text.EndsWith(' ') ? text : text + " ";
+        string question = (text.EndsWith(' ') ? text : text + " ").Replace("\n", "\r\n", StringComparison.Ordinal);
         SuspendDialogForPrompt();
         FocusTerminalOnUi();
         using var timer = CancellationTokenSource.CreateLinkedTokenSource(connectToken);
@@ -4878,6 +4878,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 Kind = AuthKind.Key,
                 KeyPath = _keyPath,
                 Passphrase = passphrase,
+                PasswordAfterKeyOnly = _connectFromForm,
             };
         }
         else if (AuthCombo.SelectedIndex == (int)SavedSessionAuth.Kerberos)
@@ -4922,6 +4923,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             {
                 Kind = AuthKind.Key,
                 KeyPath = keyPath,
+                PasswordAfterKeyOnly = _connectFromForm,
             };
         }
 
@@ -5108,12 +5110,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             if (!_connectFromForm &&
                 (auth.Kind == AuthKind.Password || passwordAsked || jump is not null) &&
                 ex.Message.Contains("authentication failed", StringComparison.Ordinal) &&
-                !ex.Message.Contains("no answer within", StringComparison.Ordinal))
+                !ex.Message.Contains("no answer within", StringComparison.Ordinal) &&
+                !ex.Message.EndsWith("was cancelled", StringComparison.Ordinal))
             {
                 // Three refused passwords (or the server's own limit) end the
                 // tab, including a refused key's password fallback and a jump
-                // host's refused login. A question that timed out keeps its own
-                // message on the status line.
+                // host's refused login. A question that timed out or was
+                // cancelled keeps its own message on the status line.
                 ShowEnded("login failed", "failed", BadBrush);
                 return false;
             }
@@ -5288,6 +5291,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                     : $"Bad passphrase, try again for {name}: ",
                 hidden: true,
                 cancellationToken);
+        }
+
+        // From the dialog too, for a server that wants a password after it accepted the key: it steps aside.
+        if (!_connectFromForm || auth.Kind != AuthKind.Password)
+        {
             auth.AskPassword = attempt =>
             {
                 // A reused password goes in silently: its refusal still
@@ -5295,7 +5303,20 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 string refused = SavedPasswordRefused(own) ? "the server refused the saved password\r\n"
                     : attempt == 0 ? string.Empty : "Access denied\r\n";
                 passwordAsked = true;
-                return AskLogin(refused + LoginLines("Password: "), hidden: true, cancellationToken);
+                SuspendDialogForPrompt();
+                if (_dialogSuspendedForPrompt)
+                {
+                    FocusTerminalOnUi();
+                }
+
+                try
+                {
+                    return AskLogin(refused + LoginLines("Password: "), hidden: true, cancellationToken);
+                }
+                finally
+                {
+                    ResumeDialogAfterPrompt();
+                }
             };
 
             // The password saved for this user, host and port answers first (PLAN.md 2.4).
@@ -5639,7 +5660,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 continue;
             }
 
-            if (!login.Sent || ex is not { LoginFailed: true, Cancelled: false, PasswordAccepted: false })
+            if (!login.Sent || ex is not { LoginFailed: true, Cancelled: false, PasswordNotRefused: false })
             {
                 return null;
             }
@@ -5726,7 +5747,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// </summary>
     private void ShowSaveOfferIfNeeded(Session session, bool passwordAsked)
     {
-        if (!passwordAsked || _connectFromForm || session.PasswordUsed is null || session.User.Length == 0)
+        if (!passwordAsked || session.PasswordUsed is null || session.User.Length == 0)
         {
             return;
         }
