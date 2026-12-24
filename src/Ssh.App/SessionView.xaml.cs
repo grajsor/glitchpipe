@@ -343,6 +343,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private sealed record RdpHostKeyRequest(HostKeyQuestion Question, ManualResetEventSlim Done);
     private ModalDialog? _rdpJumpLoginDialog;
     private RdpJumpLoginRequest? _rdpJumpLoginRequest;
+    private bool _rdpJumpMayAsk;
     private Window? _rdpJumpLoginWaitOwner;
     private sealed record RdpJumpLoginRequest(JumpHost Jump, int Attempt, ManualResetEventSlim Done)
     {
@@ -5885,8 +5886,22 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 {
                     // Off the UI thread: the passphrase page waits for an answer, and
                     // a blocked UI thread could never open it (Review Focus 1).
-                    connectPort = await Task.Run(() => tunnel.OpenTunnelAsync(
-                        jump, session.Host, session.Port, KnownHostsPath, AskHostKeyInRdpDialog, cancellationToken: tunnelCancel));
+                    _rdpJumpMayAsk = true;
+                    try
+                    {
+                        connectPort = await Task.Run(() => tunnel.OpenTunnelAsync(
+                            jump, session.Host, session.Port, KnownHostsPath, AskHostKeyInRdpDialog, cancellationToken: tunnelCancel));
+                    }
+                    finally
+                    {
+                        // A question that is still open ends with its connection.
+                        _rdpJumpMayAsk = false;
+                        if (_rdpJumpLoginRequest is { } open)
+                        {
+                            AnswerRdpJumpLogin(open, null);
+                        }
+                    }
+
                     connectHost = "127.0.0.1";
                     via = $"{jump.Name} (:{connectPort})";
                 }
@@ -6749,7 +6764,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     private void ShowRdpJumpLoginWhenReady(RdpJumpLoginRequest request)
     {
-        if (_disposed)
+        if (_disposed || !_rdpJumpMayAsk)
         {
             AnswerRdpJumpLogin(request, null);
             return;
