@@ -918,7 +918,9 @@ The visible line leads with the host (and a non-default port): `connected ·
 192.0.2.12`, then warnings and details; a running log adds ` · logging`, a
 tab receiving `Send Input to All Tabs` adds ` · input to N tabs` in `Warn`, and
 a forwarded agent the server has used adds ` · agent used N×` once N is above
-zero. The latency is a text of its own right of it, in the same style, 8 px
+zero. A tab whose account has no shell says `connected · no shell · 192.0.2.12`
+(PLAN.md 3.16), and its tooltip has no terminal type and grid. The latency is a
+text of its own right of it, in the same style, 8 px
 away: `latency · 12 ms`, `<1 ms` or `no answer`, with the lowest in its tooltip;
 hidden until there is a figure (PLAN.md 6).
 The tooltip and the UI Automation `HelpText` carry the algorithms, the full

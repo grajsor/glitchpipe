@@ -1905,6 +1905,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _clipboardBlocked = false;
         StartLogIfWanted();
         UpdateConnectedStatus();
+        NoteMissingShell(shared);
         StartLoginCommands(shared, _loginCommands);
         // The view was added and selected a moment ago; showing the terminal
         // before its first layout leaves the native control hidden.
@@ -1930,6 +1931,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>A diagnostic line when a shared copy cannot adopt its shell.</summary>
     internal void ShowSharedFailure(string message) => ShowMessage($"shared copy failed: {message}", "Bad");
 
+    /// <summary>An account without a shell (PLAN.md 3.16): the terminal, which stays empty, says why.</summary>
+    private void NoteMissingShell(Session session)
+    {
+        if (!session.HasShell)
+        {
+            ShowNotice("[the server gives this account no shell · Files (SFTP) in the tab's menu may work]\r\n");
+        }
+    }
+
     /// <summary>
     /// A shell of this tab started: its AFTER LOGIN lines are typed once the
     /// shell has printed something (or 2 s after it started, for a slow login
@@ -1938,7 +1948,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// </summary>
     private void StartLoginCommands(Session session, string commands)
     {
-        if (!SavedSession.TryParseLoginCommands(commands, out IReadOnlyList<string> lines, out _) || lines.Count == 0)
+        if (!session.HasShell || !SavedSession.TryParseLoginCommands(commands, out IReadOnlyList<string> lines, out _) || lines.Count == 0)
         {
             return;
         }
@@ -4080,8 +4090,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     private NewKeyPage? _newKeyPage;
 
-    /// <summary>Install Public Key… (PLAN.md 2.3) is offered: a connected SSH tab.</summary>
-    internal bool CanInstallPublicKey => IsConnected && !IsRdp && !IsLocal && _session is not null;
+    /// <summary>Install Public Key… (PLAN.md 2.3) is offered: a connected SSH tab whose account has a shell, which runs its command.</summary>
+    internal bool CanInstallPublicKey => IsConnected && !IsRdp && !IsLocal && _session is { HasShell: true };
 
     /// <summary>
     /// Install Public Key… from the tab menu (PLAN.md 2.3): the install box
@@ -5484,6 +5494,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         ResetActivity();
         RefreshActivityMark();
         StopBusy();
+        NoteMissingShell(session);
         StartLoginCommands(session, _loginCommands);
         if (!FormStays)
         {
@@ -9578,7 +9589,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>Sends a saved command as typed input, then Enter; the relay carries it when on.</summary>
     public void SendSavedCommand(string text)
     {
-        if (!IsConnected || IsRdp || text.Length == 0)
+        if (!HasShell || text.Length == 0)
         {
             return;
         }
@@ -9592,7 +9603,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>Input relayed from another tab; a paste goes through this tab's own filter.</summary>
     public void ReceiveOtherInput(string text, bool paste)
     {
-        if (text.Length == 0 || !IsConnected || IsRdp)
+        if (text.Length == 0 || !HasShell)
         {
             return;
         }
@@ -9707,7 +9718,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         Session? session = _session;
         LocalShell? local = _local;
-        if (session is null && local is null)
+        if (!HasShell)
         {
             return;
         }
@@ -9737,7 +9748,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             // that waits out the SMB timeout, so it is done off the window's
             // thread (vetting I-5).
             SessionLog log = await Task.Run(() => SessionLog.Start(folder, name, header, timestamps)).ConfigureAwait(true);
-            if (generation != _logGeneration || _log is not null || IsRdp || (_session is null && _local is null))
+            if (generation != _logGeneration || _log is not null || IsRdp || !HasShell)
             {
                 // The tab stopped wanting a log meanwhile: close what it made.
                 _ = Task.Run(log.Dispose);
@@ -9840,8 +9851,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             (session.ExposedForwards.Count > 0 ? $" · exposed beyond this machine: {string.Join(", ", session.ExposedForwards)}" : string.Empty) +
             (session.AgentForwarded && session.AgentForwardedAllKeys ? " · agent forwarded · every key" : string.Empty) +
             (_agentOffInSettings ? " · agent forwarding off in settings" : string.Empty) +
-            (_forwardAgentAsked && !session.AgentForwarded ? " · agent forwarding refused" : string.Empty) +
-            (_x11Asked is not null && !session.X11Forwarded ? " · X11 forwarding refused" : string.Empty) +
+            (_forwardAgentAsked && session.HasShell && !session.AgentForwarded ? " · agent forwarding refused" : string.Empty) +
+            (_x11Asked is not null && session.HasShell && !session.X11Forwarded ? " · X11 forwarding refused" : string.Empty) +
             (_inputToTabs > 0 ? $" · input to {_inputToTabs} tabs" : string.Empty) +
             (_logFailure.Length > 0 ? $" · log not written: {_logFailure}" : string.Empty) +
             (_clipboardBlocked ? " · clipboard write blocked" : string.Empty);
@@ -9863,13 +9874,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             : session.IsShared ? $" · shared with {session.SharedCount - 1} more" : string.Empty;
         // The connecting line's own form, without its user prefix: one formatter.
         string hostDisplay = SavedSession.TargetOf(string.Empty, session.Host, session.Port)[1..];
-        string visible = $"connected · {hostDisplay}{shared}{warnings}{details}";
+        string visible = $"connected{(session.HasShell ? string.Empty : " · no shell")} · {hostDisplay}{shared}{warnings}{details}";
+        string terminal = session.HasShell ? $" · {session.TerminalType} · {_columns}×{_rows}" : string.Empty;
         string refusalReasons = string.Concat(session.Forwards
             .Where(forward => forward.Status == ForwardStatus.Refused)
             .Select(forward => $" · fwd {forward.Forward.Display}: target refused ({forward.Reason})"));
         string full =
             $"{visible} · {session.KeyExchangeAlgorithm} · {session.CipherAlgorithm} · " +
-            $"{hostKey} {session.HostKeyFingerprint} · {session.TerminalType} · {_columns}×{_rows}{refusalReasons}" +
+            $"{hostKey} {session.HostKeyFingerprint}{terminal}{refusalReasons}" +
             (_log is not null ? $" · logging to {_log.Path}" : string.Empty);
         Brush brush = warnings.Length > 0 || _forwardAgentAsked || _x11Asked is not null || _delegationAsked
             ? WarnBrush
@@ -10600,11 +10612,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     internal bool IsLocal => _localTab;
 
     /// <summary>
-    /// A shell takes input: an SSH session or a local program (PLAN.md 3.15).
+    /// A shell takes input: an SSH session's or a local program (PLAN.md 3.15). An
+    /// SSH tab can be connected without one (3.16).
     /// Paste and mouse reporting go to either; a local tab once lost both to
     /// an SSH-only check (the wheel scrolled the scrollback as well).
     /// </summary>
-    private bool HasShell => _session is not null || _local is not null;
+    internal bool HasShell => _session is { HasShell: true } || _local is not null;
 
     /// <summary>The user field's tooltip for an SSH session (PLAN.md 3.2).</summary>
     public const string SshUserHint = "the user on the server: user or DOMAIN\\user; empty: as \"if empty\" says";

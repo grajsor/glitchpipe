@@ -2095,7 +2095,7 @@ public partial class MainWindow : Window, ITabDragSink
     /// <summary>Relays one tab's typed input to the other connected SSH tabs not left out.</summary>
     private void RelayUserInput(SessionView source, string text, bool paste)
     {
-        if (!_sendToAll || source.LeftOut || !source.IsConnected || source.IsRdp || source.IsLocal)
+        if (!_sendToAll || source.LeftOut || !source.HasShell || source.IsLocal)
         {
             return;
         }
@@ -2103,7 +2103,7 @@ public partial class MainWindow : Window, ITabDragSink
         foreach (IAppTab tab in Tabs)
         {
             if (tab is SessionView target && !ReferenceEquals(target, source) &&
-                target.IsConnected && !target.IsRdp && !target.IsLocal && !target.LeftOut)
+                target.HasShell && !target.IsLocal && !target.LeftOut)
             {
                 target.ReceiveOtherInput(text, paste);
             }
@@ -2114,12 +2114,12 @@ public partial class MainWindow : Window, ITabDragSink
     private void RecomputeInputTargets()
     {
         List<SessionView> receivers = _sendToAll
-            ? [.. Tabs.OfType<SessionView>().Where(view => view.IsConnected && !view.IsRdp && !view.IsLocal && !view.LeftOut)]
+            ? [.. Tabs.OfType<SessionView>().Where(view => view.HasShell && !view.IsLocal && !view.LeftOut)]
             : [];
         foreach (SessionView view in Tabs.OfType<SessionView>())
         {
             bool receives = receivers.Contains(view);
-            view.ShowsInputToggle = _sendToAll && view.IsConnected && !view.IsRdp && !view.IsLocal;
+            view.ShowsInputToggle = _sendToAll && view.HasShell && !view.IsLocal;
             view.ReceivesInput = receives;
             view.SetInputToTabs(receives ? receivers.Count : 0);
         }
@@ -5969,7 +5969,7 @@ public partial class MainWindow : Window, ITabDragSink
         SetTabItemKey(menu, "TabMenuSendCommand", keys.Text(KeyCommand.SendCommand));
         SessionView? view = info?.View as SessionView;
         bool copy = view?.TerminalHasSelection == true;
-        bool paste = view?.IsConnected == true && view.TerminalShowing;
+        bool paste = view is { HasShell: true, TerminalShowing: true };
         bool selectAll = view?.TerminalShowing == true;
         bool find = view?.TerminalShowing == true;
         bool forwards = view?.HasForwardsMenu == true;
@@ -5977,7 +5977,7 @@ public partial class MainWindow : Window, ITabDragSink
         bool local = view?.IsLocal == true;
         bool ssh = view is { IsRdp: false };
         bool sshNoLocal = ssh && !local;
-        bool sendsInput = view is { IsConnected: true, IsRdp: false };
+        bool sendsInput = view is { HasShell: true };
         bool canLog = sendsInput;
         bool reset = view?.TerminalShowing == true;
         bool files = view is { CanShareShell: true, TerminalShowing: true };
@@ -6045,7 +6045,7 @@ public partial class MainWindow : Window, ITabDragSink
         ShowTabItem(menu, "TabMenuEditSession", tab);
         ShowTabItem(menu, "TabMenuFullScreen", view is { IsRdp: true, IsConnected: true });
         ShowTabItem(menu, "TabMenuSendCommand", view is { IsRdp: false });
-        SetTabItem(menu, "TabMenuSendCommand", view is { IsRdp: false, IsConnected: true }, null);
+        SetTabItem(menu, "TabMenuSendCommand", sendsInput, null);
         SetTabItem(menu, "TabMenuEditSession", view is not null && !(view.IsConnecting && !view.HasConnected), null);
         ShowTabItem(menu, "TabMenuSendInput", sshNoLocal);
         SetTabItem(menu, "TabMenuSendInput", sendsInput, null);
@@ -6764,7 +6764,7 @@ public partial class MainWindow : Window, ITabDragSink
             case KeyCommand.Files when _active is SessionView { IsRdp: false, CanShareShell: true, TerminalShowing: true } view:
                 OpenFiles(view);
                 break;
-            case KeyCommand.LogToFile when _active is SessionView { IsRdp: false, IsConnected: true } view:
+            case KeyCommand.LogToFile when _active is SessionView { HasShell: true } view:
                 view.ToggleLog();
                 break;
             case KeyCommand.ResetTerminal when _active is SessionView { IsRdp: false, TerminalShowing: true } view:
@@ -6773,7 +6773,7 @@ public partial class MainWindow : Window, ITabDragSink
             case KeyCommand.EditSession when _active is SessionView view && !(view.IsConnecting && !view.HasConnected):
                 view.ShowForm();
                 break;
-            case KeyCommand.InputToAllTabs when _active is SessionView { IsRdp: false, IsLocal: false, IsConnected: true }:
+            case KeyCommand.InputToAllTabs when _active is SessionView { IsLocal: false, HasShell: true }:
                 _sendToAll = !_sendToAll;
                 RecomputeInputTargets();
                 break;
@@ -6786,7 +6786,7 @@ public partial class MainWindow : Window, ITabDragSink
             case KeyCommand.FullScreen:
                 ToggleFullScreen();
                 break;
-            case KeyCommand.SendCommand when _active is SessionView { IsRdp: false, IsConnected: true }:
+            case KeyCommand.SendCommand when _active is SessionView { HasShell: true }:
                 // The button has no ContextMenu of its own: the menu is the
                 // window's resource, opened here as the button's click does,
                 // and then its Send Command submenu (vetting B-4).

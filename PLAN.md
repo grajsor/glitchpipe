@@ -1489,9 +1489,12 @@ says `failed`, and Restart, `r` and Edit Session… (the program's box) are ther
   `[the server gives this account no shell · Files (SFTP) in the tab's menu may work]`,
   its status line `connected · no shell · …`, and what is typed goes nowhere. `Files
   (SFTP)` and the forwards work as in any connected tab; commands after login, the log
-  and what is sent to all tabs are not for it. It ends with its connection, and
+  and what is sent to all tabs are not for it, nor are saved commands, paste and
+  `Install Public Key…`, whose command needs a shell. A Duplicate of it shares its
+  connection as any does (3.6) and has no shell either. It ends with its connection, and
   Reconnect and the automatic reconnect make it anew. A server that opens no channel
-  at all still ends the connect with its reason.
+  at all still ends the connect with its reason, and a shell that the server gives and
+  ends at once is an ending like `exit` (3.7).
 
 ## 4. Saved sessions
 
@@ -2847,7 +2850,8 @@ the defaults; a bad one, as above.
   `Reconnect`; Copy
   without a selection; Paste, Forwards…, Files, Install Public Key…, Log to
   File and Send Input
-  when the tab isn't connected; Leave This Tab Out while sending is off; Edit
+  when the tab isn't connected, all of these but Forwards… and Files also when its
+  account has no shell (3.16); Leave This Tab Out while sending is off; Edit
   Session… during the first connect. An RDP tab lists only the tab items
   (Full Screen after Edit Session…) and All Tabs ▸. A
   local program's tab lists neither Files (SFTP), Forwards…, Reconnect, Install Public
