@@ -746,6 +746,7 @@
                                                     Margin="8,0,0,0"
                                                     VerticalAlignment="Center"
                                                     Click="AgentKeyAdd_Click"
+                                                    PreviewKeyDown="AgentKey_PreviewKeyDown"
                                                     automation:AutomationProperties.Name="Add the key to the agent"
                                                     automation:AutomationProperties.AutomationId="AgentKeyAddButton" />
                                         </Grid>
