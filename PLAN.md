@@ -90,8 +90,10 @@ The form's authentication `method` is one of:
   the tab with `cannot read the key <file>: the file is damaged`; another one
   SSH.NET cannot read says why. A key path on a network share
   (`\\server\…`, `//server/…`) asks in the header bar first:
-  `the key is on a network share (…) · open it?`, Cancel the default; a
-  device path (`\\?\`, `\\.\`, `\??\`) is refused with
+  `the key is on a network share (…) · open it?`, Cancel the default; a yes
+  holds for that tab, so a reconnect at night does not wait for an answer. A
+  device path (`\\?\`, `\\.\`, `\??\`, or a device's bare name such as
+  `COM1`) is refused with
   `key path not supported: …`. What counts is the file that would be opened,
   with `~` and `%…%` filled in, and the question names that one; the import's
   preview, the key list, Install Public Key and the agent's keys (3.10) go by
@@ -1294,7 +1296,8 @@ the wake as it stops a connect. Sessions with a jump host or a proxy never
 wake. Look up leaves the field and says `not in the ARP table; connect once
 while it is awake` when the host has no IPv4 ARP entry. The wake program is
 given only a host that is a name or an address: letters, their marks and
-digits of any script, `.`, `-`, `_`, `:` and `%`, not starting with `-`, and for a `.cmd` or
+digits of any script (with the joiners and the middle dot some need), `.`, `-`,
+`_`, `:` and `%`, not starting with `-`, and for a `.cmd` or
 `.bat` at most one `%`. With any other it is not started, and the tab ends
 `wake program not started: the host has characters no host name has`.
 
@@ -1788,8 +1791,8 @@ unreadable one, means no offer.
   What a session does by itself once saved is noted too, since a file from
   someone else can set any of it: `connects at every start`, `forwards the
   agent` (`forwards every agent key`), `runs commands after login`, `opens port
-  forwards`, `goes through proxy …`, `forwards X11`, `wakes a host` and, for
-  RDP, `shares this PC's drives, printers or smart cards`. A session that wakes
+  forwards`, `goes through proxy …`, `forwards X11`, `wakes a host`, `delegates
+  the Kerberos ticket` and, for RDP, `shares this PC's drives, printers or smart cards`. A session that wakes
   a host the wake program would not be given (3.14) is refused: `the host has
   characters no host name has`.
 
