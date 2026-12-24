@@ -1689,7 +1689,10 @@ without the paced window that lets a slow terminal slow the server.
 the server's channel close, never for a broken connection, so that is the
 signal. After an `exit` OpenSSH drops TCP at once and SSH.NET raises `Closed`
 on another thread, so `Session` waits up to 500 ms for it before calling the
-end a loss.
+end a loss. Before the close comes the shell's exit status, which `Session` reads
+from the shell's channel (`OnShellRequest`): a shell that failed within 5 s of its
+start, with nothing sent to it, on a connection that is still up 500 ms later is an
+account without a shell, not an exit (PLAN.md 3.16).
 
 **Reconnect keeps the scrollback in place.** Resetting the scroll region homes
 the cursor, and leaving the alternate screen restores a saved cursor even when

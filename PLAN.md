@@ -526,7 +526,7 @@ them shown. Empty or `default` means Settings' value (5).
 | keepalive | seconds between keepalives, 0 off, up to 3600; default 30; three unanswered are a loss (3.7) |
 | compression | `default`, `zlib` (`zlib@openssh.com` after login, as `ssh -C`), `off`; default off |
 | environment | `NAME=value` per line, at most 32; names `[A-Za-z_][A-Za-z0-9_]*`, values without control characters. Sent as `env` requests after `COLORTERM`; the server's `AcceptEnv` decides |
-| commands after login | up to 10 lines of 200 characters, typed into the shell in order after its first output (or 2 s), each with Enter; again for every new shell of the session |
+| commands after login | up to 10 lines of 200 characters, typed into the shell in order, each with Enter, the first 200 ms after its first output (or after 2 s), the others 200 ms apart; again for every new shell of the session |
 | forwards | section 3.5 |
 | proxy | section 3.8 |
 | jump host | section 3.9 |
@@ -765,7 +765,9 @@ refusal should decide (7.1).
   and it shows `Reconnect` and
   `Edit Session…`; `r` in that terminal reconnects, as after a loss. SSH.NET raises
   `ShellStream.Closed` only for the server's channel close, so a loss is "no
-  channel close within 500 ms of the end".
+  channel close within 500 ms of the end". A shell that fails right after its start
+  while the connection stays up ends nothing: the tab goes on without one (3.16), and
+  from then on the end of its connection is a loss.
 - **A silent server is a loss too:** one that has answered on this connection before and
   then leaves a request unanswered for three keepalive intervals (at least 15 s) is
   given up with `no answer from the server for 90 s`. That is how a server that died
@@ -1512,8 +1514,19 @@ says `failed`, and Restart, `r` and Edit Session… (the program's box) are ther
   `Install Public Key…`, whose command needs a shell. A Duplicate of it shares its
   connection as any does (3.6) and has no shell either. It ends with its connection, and
   Reconnect and the automatic reconnect make it anew. A server that opens no channel
-  at all still ends the connect with its reason, and a shell that the server gives and
-  ends at once is an ending like `exit` (3.7).
+  at all still ends the connect with its reason.
+- **A shell that the server gives and ends at once** is no shell either (the user,
+  2026-12-24): OpenSSH's `ForceCommand internal-sftp` and a `nologin` account do that.
+  It counts when the shell ends by itself within 5 s of its start, with an exit status
+  other than 0 or by a signal, before anything was sent to it (what the terminal answers
+  by itself is not sent by anyone), and the connection is still up half a second later.
+  What it printed stays in the terminal, below it stands
+  `[the server ended the shell at once · Files (SFTP) in the tab's menu may work]`, and
+  from there the tab is the one above; a log that had begun ends with it. A Duplicate
+  whose own shell ends so becomes one too, whatever the first tab has. Commands after
+  login are typed 200 ms after the first output (3.4), when such a shell has ended, and
+  are not sent then. Anything else is an ending like `exit` (3.7): status 0, a later end,
+  one after something was sent, a connection that ends with it.
 
 ## 4. Saved sessions
 
