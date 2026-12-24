@@ -160,6 +160,11 @@ public sealed class TerminalNativeTests
         string selection = host.Invoke(() => TerminalNative.GetSelection(host.Control)) ?? string.Empty;
         StringAssert.StartsWith(selection, "w1\r\n", "the selection starts at the first history line");
         StringAssert.Contains(selection, "w500\r\nlast-line", "and reaches the last line");
+
+        // One write prints at most 262,144 characters of macro text (PLAN.md 6): 1,310 of these 3,000 calls of 200.
+        host.Output("\u001bc\u001b[3J\u001bP0;1;1!z!200;79;\u001b\\" + string.Concat(Enumerable.Repeat("\u001b[0*z", 3_000)));
+        host.Invoke(() => TerminalNative.SelectAll(host.Control));
+        Assert.AreEqual(262_000, host.Invoke(() => TerminalNative.GetSelection(host.Control))?.Count(c => c == 'y'), "one write's macro text is limited");
     }
 
     [TestMethod]
