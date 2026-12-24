@@ -44,7 +44,7 @@
 
   <ItemGroup>
     <!-- Upstream 2026.0.1 + external/sshnet/fkshh.patch (Kerberos, agent and X11 forwarding); nuget.config. -->
-    <PackageReference Include="SSH.NET" Version="2026.0.1-fkshh.27" />
+    <PackageReference Include="SSH.NET" Version="2026.0.1-fkshh.28" />
   </ItemGroup>
 
   <!-- The Windows Terminal control, built from microsoft/terminal (external/terminal). -->

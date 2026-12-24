@@ -4177,6 +4177,11 @@ public partial class MainWindow : Window, ITabDragSink
         (!IsEnabled && !question.AllowOverModal) ||
         (question.Source == QuestionSource.App && !question.WasShown && AnyOverlayHasKeyboard());
 
+    /// <summary>A tab may take the keyboard by itself: no dialog, question or overlay has it, nor another of the app's windows.</summary>
+    internal bool TabMayTakeKeyboard =>
+        IsEnabled && !QuestionCardOpen && !AnyOverlayHasKeyboard() &&
+        (AppWindows.InFront() is not { } front || ReferenceEquals(front, this));
+
     private bool AnyOverlayHasKeyboard() =>
         _drawer.HasKeyboard ||
         _forwardsCard?.HasKeyboard == true ||
@@ -5136,6 +5141,7 @@ public partial class MainWindow : Window, ITabDragSink
 
         var content = new ImportSheet();
         var sheet = new Overlay(this, ContentArea, content, OverlayKind.Sheet) { Shortcuts = HandleFormKey };
+        sheet.CancelRequested += content.Cancel;
         sheet.Closed += OnOverlayClosed;
         sheet.Closed += ShowCurrentQuestion;
         sheet.Closed += () => RememberCloseReason(sheet);
@@ -5153,6 +5159,7 @@ public partial class MainWindow : Window, ITabDragSink
 
         var content = new ExportSheet();
         var sheet = new Overlay(this, ContentArea, content, OverlayKind.Sheet) { Shortcuts = HandleFormKey };
+        sheet.CancelRequested += content.Cancel;
         sheet.Closed += OnOverlayClosed;
         sheet.Closed += ShowCurrentQuestion;
         sheet.Closed += () => RememberCloseReason(sheet);

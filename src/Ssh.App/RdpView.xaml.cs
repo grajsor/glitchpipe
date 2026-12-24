@@ -86,6 +86,9 @@ public sealed partial class RdpView : UserControl, IDisposable
     /// <summary>The server confirmed the logon (not the assumed xrdp logon).</summary>
     public event Action? LoggedOn;
 
+    /// <summary>The desktop is on screen: at the connect, and again after a reconnect, which hides it.</summary>
+    public event Action? DesktopShown;
+
     /// <summary>The logon wait expired without the server confirming it.</summary>
     public event Action? LogonAssumed;
 
@@ -745,6 +748,7 @@ public sealed partial class RdpView : UserControl, IDisposable
         {
             case RdpPhase.Connected:
                 StatusChanged?.Invoke(ConnectedStatus());
+                DesktopShown?.Invoke();
                 break;
             case RdpPhase.Reconnecting:
             case RdpPhase.ResizeReconnecting:

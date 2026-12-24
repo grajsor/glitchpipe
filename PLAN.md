@@ -180,7 +180,11 @@ The form's authentication `method` is one of:
   never obeyed. Cancel or Escape refuses the method
   (`authentication failed: keyboard-interactive was cancelled`); no answer
   within 120 s of printing it says `authentication failed: no answer within
-  120 s`. A server that asks for a second step after accepting the key or the
+  120 s`. The time a question is open does not count against the connection's
+  own limit, and the server has 120 s for every answer it is given (a push to a
+  phone, a slow directory); then the connect fails with `the server did not
+  answer the login within 120 s`. A question that is still open when its
+  connection fails goes with it. A server that asks for a second step after accepting the key or the
   password (AuthenticationMethods publickey,keyboard-interactive or
   password,keyboard-interactive) gets every prompt of that step asked in the
   terminal the same way, before any password fallback; the accepted password
@@ -227,7 +231,7 @@ forwarding (`SshClient.ForwardAgent` and `ForwardX11`, the
 `auth-agent@openssh.com` and `x11` channels bound to a stream); and the
 channel, window, forward, bcrypt, password and keepalive changes the app relies
 on (the list of patch versions is in TOOLING.md). It ships as package
-`SSH.NET 2026.0.1-fkshh.27`, the only source for SSH.NET (`nuget.config`). The
+`SSH.NET 2026.0.1-fkshh.28`, the only source for SSH.NET (`nuget.config`). The
 patch is written to be offered upstream; what upstream takes leaves it.
 
 ### 2.4 Secrets
@@ -1153,7 +1157,11 @@ without reconnecting the jump); cancelling the target's login closes it.
   connected RDP tab (a pill, Ctrl+Tab, Alt+1…9) gives the remote desktop the
   keyboard, so typing goes there without a click: once the tab is shown, the
   view focuses its host and then that input window (`SetFocus` works across
-  the two threads, whose input Windows links for a child window).
+  the two threads, whose input Windows links for a child window). A desktop that
+  connects, or is back after a reconnect, gets the keyboard the same way, but only
+  in the active tab of the window in front, and not while a dialog, a question, the
+  drawer, a card or a sheet has it: the control would take it from wherever the
+  user is typing (`GrabFocusOnConnect`, off).
 - **Checked by `WindowsRdpTests`** (`TestCategory=WindowsRdp`, opt-in with
   `SSH_WINRDP_HOST`, ACCEPTANCE.md): each measurement above that the fixture
   cannot show.
@@ -1747,7 +1755,7 @@ on the form's grid, its rows in one `import` section card: a `from` row
 the path), the preview table, the notes at the value edge, the `passwords` row
 (its `passwords` label in the label column, the checkbox at the value edge and
 the passphrase field) and the `folder` row; the message and the two actions are
-under the card. A sheet is not light-dismissed: only `Cancel`, Escape outside a field, or the import closes
+under the card. A sheet is not light-dismissed: only `Cancel`, Alt+F4, Escape outside a field, or the import closes
 it, so a stray click never loses the preview. It follows the window when it
 moves or resizes and hides while the window is minimized. After it closes, a
 finished import shows its result as a message (the information icon, the
@@ -2501,6 +2509,9 @@ the defaults; a bad one, as above.
   ones (`Terminal::Create`'s `ClampToShortMax`), and 32,000 leaves 767 for the
   window. The exact top/bottom rows are tested at 9,001 and 32,000, and a
   `SetHistorySize(40,000)` keeps 32,767 rows.
+- **NUL:** it is left out of what the server sends, as a terminal ignores it, and
+  the control would drop the rest of the read. Ctrl+Space, Ctrl+@ and Ctrl+2 send
+  one; Ctrl+Alt+Space sends only its Escape.
 - **Output path:** the session's reader thread feeds the control directly,
   which parses synchronously: that is the backpressure. No timer, queue or UI
   hop. A shell's channel window is 1 MiB and is reopened only as the terminal
