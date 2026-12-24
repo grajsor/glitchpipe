@@ -2438,8 +2438,9 @@ the defaults; a bad one, as above.
   a letter, as in Windows Terminal, but one read of the server's output prints
   at most 262,144 characters of macro text and 4 million repeated letters,
   copies, fills or changes at most 2 million rows and draws at most 400 million
-  pixels of images; what goes over is left out. No program in use comes near it, and output of any kind
-  can then hold the window up only for a moment.
+  pixels of images; what goes over is left out. No program in use comes near it.
+  So one read, whatever it holds, keeps the window waiting for about a second at
+  most, on a very large page.
 - **The server may set the clipboard** (OSC 52), as in Windows Terminal: it
   is how tmux and vim copy to this PC. With Settings' `let the server set the
   clipboard` (`serverSetsClipboard`) off it may not: the app follows the
