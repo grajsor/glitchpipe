@@ -42,6 +42,9 @@ public partial class SettingsPage : UserControl
     /// <summary>The message line shows a key's problem, to clear once it is fixed.</summary>
     private bool _keyMessage;
 
+    /// <summary>The message line names a highlight regex that is too slow, to clear once it is gone.</summary>
+    private bool _slowMessage;
+
     /// <summary>The Keyboard page's index in the category list.</summary>
     private const int ConnectionsPage = 2;
     private const int KeyboardPage = 5;
@@ -1439,6 +1442,23 @@ public partial class SettingsPage : UserControl
             HighlightGreen = HighlightGreenField.Text,
             HighlightCyan = HighlightCyanField.Text,
         };
+        IReadOnlyList<(string Colour, string Pattern)> slow = KeywordHighlight.TooSlow(preview);
+        if (slow.Count > 0)
+        {
+            string text = $"highlight {slow[0].Colour}: /{slow[0].Pattern}/ is too slow and is left out";
+            if (!string.Equals(text, SettingsMessage.Text, StringComparison.Ordinal))
+            {
+                ShowMessage(text, "Warn");
+            }
+
+            _slowMessage = true;
+        }
+        else if (_slowMessage)
+        {
+            ShowMessage(string.Empty, "Dim");
+        }
+
+        string[] leftOut = [.. slow.Select(regex => regex.Pattern)];
         string family = TerminalFontCombo.SelectedItem as string ?? AppSettings.Current.TerminalFont;
         FontFamily font = new(string.IsNullOrWhiteSpace(family) ? AppSettings.DefaultFont : family);
         TextBlock[] lines = [HighlightLine1, HighlightLine2, HighlightLine3];
@@ -1450,7 +1470,7 @@ public partial class SettingsPage : UserControl
             line.Inlines.Clear();
             string text = HighlightSamples[index];
             int at = 0;
-            foreach ((int start, int length, int colour) in KeywordHighlight.Match(text, preview))
+            foreach ((int start, int length, int colour) in KeywordHighlight.Match(text, preview, leftOut))
             {
                 if (start > at)
                 {
@@ -1514,6 +1534,7 @@ public partial class SettingsPage : UserControl
     private void ShowMessage(string text, string brush)
     {
         _keyMessage = false;
+        _slowMessage = false;
         SettingsMessage.Text = text;
         SettingsMessage.Foreground = (System.Windows.Media.Brush)FindResource(brush);
         if (!string.Equals(brush, "Dim", StringComparison.Ordinal))

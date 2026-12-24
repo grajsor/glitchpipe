@@ -642,6 +642,10 @@ under `tests\sshd\out\` (not in the `~/.ssh/id_*` list). To keep your own
       `Shift`+click and `Shift`+double-click copy instead of going to tmux.
       The first `Shift`+right-click with the marker still on screen clears
       it (the text is already copied) and sends nothing; the next pastes.
+- [ ] **The mouse in a terminal:** a drag let go over the tab strip or another
+      window copies up to the edge, and a plain click after it copies nothing;
+      in `less` and `man` the wheel moves the text, and with Send Input to All
+      Tabs on nothing reaches the other tabs.
 - [ ] **Link hover with a real pointer:** resting on a plain URL or an OSC 8
       link underlines the whole link and shows a hand; an OSC 8 link shows its
       address tip after half a second, which stays while the pointer moves along
