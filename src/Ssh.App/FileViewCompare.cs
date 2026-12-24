@@ -1,4 +1,6 @@
+using System.IO;
 using System.Windows;
+using Renci.SshNet.Common;
 
 namespace Ssh.App;
 
@@ -13,6 +15,15 @@ public partial class FileView
 
     /// <summary>The two folders whose signs are shown, whichever pane each is in; null when none are.</summary>
     private (FolderPlace One, FolderPlace Other)? _compared;
+
+    /// <summary>Stops the comparing that still asks this PC's files; null when none does.</summary>
+    private CancellationTokenSource? _comparing;
+
+    /// <summary>What the files said since the user asked to compare.</summary>
+    private CompareAnswers _answers = new();
+
+    /// <summary>The user asked to compare and has no answer yet: what gets a sign is marked then.</summary>
+    private bool _markCompared;
 
     private void InitCompare()
     {
@@ -37,9 +48,10 @@ public partial class FileView
         }
 
         _compared = (PlaceOf(LeftPane), PlaceOf(RightPane));
-        ShowCompared(again: false);
-        LeftPane.MarkSigned();
-        RightPane.MarkSigned();
+        StopComparing();
+        _answers = new CompareAnswers();
+        _markCompared = true;
+        _ = ShowComparedAsync();
     }
 
     private string? CompareProblem()
@@ -75,7 +87,16 @@ public partial class FileView
         if ((Shows(LeftPane, compared.One) && Shows(RightPane, compared.Other)) ||
             (Shows(LeftPane, compared.Other) && Shows(RightPane, compared.One)))
         {
-            ShowCompared(again: true);
+            if (Compared.Visibility == Visibility.Visible)
+            {
+                // A new row keeps the room for its sign until the answer is there: its name would jump.
+                foreach (FilePane.FileRow row in LeftPane.EveryRow.Concat(RightPane.EveryRow))
+                {
+                    row.Sign ??= PaneSign.None;
+                }
+            }
+
+            _ = ShowComparedAsync();
         }
         else
         {
@@ -83,20 +104,148 @@ public partial class FileView
         }
     }
 
-    private void ShowCompared(bool again)
+    /// <summary>
+    /// Works the signs out in the background, as this PC's files are asked one by one, and shows them
+    /// for the rows on screen. New rows do not stop it, or a folder that keeps changing would never
+    /// get its signs: what is new among them is asked in one more turn.
+    /// </summary>
+    private async Task ShowComparedAsync()
     {
-        (PaneSign[] left, PaneSign[] right, FolderCounts counts) = FolderCompare.Compare(
-            LeftPane.Entries,
-            RightPane.Entries,
-            ignoreCase: LeftPane.Side is LocalFiles || RightPane.Side is LocalFiles);
-        LeftPane.ShowSigns(left);
-        RightPane.ShowSigns(right);
-        Compared.Show(counts);
+        if (_comparing is not null)
+        {
+            // The one that runs looks at the rows itself.
+            return;
+        }
+
+        var stop = new CancellationTokenSource();
+        _comparing = stop;
+        CompareAnswers answers = _answers;
+        try
+        {
+            for (int turn = 1; ; turn++)
+            {
+                ComparedRows rows = RowsNow();
+                (string Left, string Right) real = (rows.Left.Folder, rows.Right.Folder);
+                (PaneSign[] Left, PaneSign[] Right, FolderCounts Counts) found = await Task.Run(
+                    async () =>
+                    {
+                        real = (await RealFolderAsync(rows.LeftSide, rows.Left.Folder, stop.Token).ConfigureAwait(false),
+                            await RealFolderAsync(rows.RightSide, rows.Right.Folder, stop.Token).ConfigureAwait(false));
+                        return WorkOut(rows, real, answers.Ask, stop.Token);
+                    },
+                    stop.Token).ConfigureAwait(true);
+                if (stop.IsCancellationRequested || _disposed)
+                {
+                    return;
+                }
+
+                bool onScreen = rows.AreIn(LeftPane, RightPane);
+                if (!onScreen)
+                {
+                    ComparedRows now = RowsNow();
+                    if (turn == 1 || !now.Left.Is(rows.Left.Local, rows.Left.Folder))
+                    {
+                        // New rows, or the panes were swapped.
+                        continue;
+                    }
+
+                    // The rows change faster than the files answer: until the next turn, a file not asked yet counts as it is listed.
+                    found = WorkOut(now, real, answers.Known, CancellationToken.None);
+                }
+
+                ShowSigns(found);
+                if (onScreen)
+                {
+                    return;
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Another folder, the ×, a new compare or a closed tab.
+        }
+        finally
+        {
+            if (ReferenceEquals(_comparing, stop))
+            {
+                _comparing = null;
+            }
+        }
+    }
+
+    private void StopComparing()
+    {
+        _comparing?.Cancel();
+        _comparing = null;
+    }
+
+    /// <summary>What the panes show at one moment.</summary>
+    private sealed record ComparedRows(
+        IFileSide LeftSide, FolderPlace Left, object LeftRows, List<FileEntry> LeftEntries, IFileSide RightSide, FolderPlace Right, object RightRows, List<FileEntry> RightEntries)
+    {
+        /// <summary>False once a pane has new rows, or the other one's.</summary>
+        public bool AreIn(FilePane left, FilePane right) => ReferenceEquals(LeftRows, left.EveryRow) && ReferenceEquals(RightRows, right.EveryRow);
+    }
+
+    private ComparedRows RowsNow() => new(
+        LeftPane.Side, PlaceOf(LeftPane), LeftPane.EveryRow, LeftPane.Entries, RightPane.Side, PlaceOf(RightPane), RightPane.EveryRow, RightPane.Entries);
+
+    /// <summary>A server's folder with every link in its path followed, as a half file is remembered; asked only while there is one.</summary>
+    private async Task<string> RealFolderAsync(IFileSide side, string folder, CancellationToken stop)
+    {
+        if (side is not RemoteFiles files || !_continued.HasHalf)
+        {
+            return folder;
+        }
+
+        try
+        {
+            // The dot keeps a blank at the end of the folder's name.
+            return await files.ResolveAsync(".", folder).WaitAsync(stop).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is SshException or IOException or InvalidOperationException or System.Net.Sockets.SocketException)
+        {
+            return folder;
+        }
+    }
+
+    private (PaneSign[] Left, PaneSign[] Right, FolderCounts Counts) WorkOut(
+        ComparedRows rows, (string Left, string Right) real, Func<string, FileEntry, FileEntry> ask, CancellationToken stop)
+    {
+        bool ignoreCase = rows.Left.Local || rows.Right.Local;
+        (IReadOnlyList<FileEntry> left, IReadOnlyList<FileEntry> right) = FolderCompare.Asked(
+            FolderCompare.Pairs(rows.LeftEntries, rows.RightEntries, ignoreCase),
+            rows.LeftEntries,
+            rows.Left.Local ? rows.Left.Folder : null,
+            rows.RightEntries,
+            rows.Right.Local ? rows.Right.Folder : null,
+            ask,
+            stop);
+        return FolderCompare.Compare(left, right, ignoreCase, _continued.HasHalf ? IsHalf : null);
+
+        bool IsHalf(bool onLeft, FileEntry entry) =>
+            !(onLeft ? rows.Left : rows.Right).Local && _continued.IsHalf(SeenFolder.Join(local: false, onLeft ? real.Left : real.Right, entry.Name));
+    }
+
+    private void ShowSigns((PaneSign[] Left, PaneSign[] Right, FolderCounts Counts) found)
+    {
+        LeftPane.ShowSigns(found.Left);
+        RightPane.ShowSigns(found.Right);
+        Compared.Show(found.Counts);
 
         // A copy into the folder has it read again every 2 s: said once it is over.
-        if (!again || !_copying)
+        bool first = _markCompared;
+        _markCompared = false;
+        if (first || !_copying)
         {
-            Compared.Announce(again);
+            Compared.Announce(onlyNews: !first);
+        }
+
+        // A row under a mouse button is being marked or dragged by the user right now.
+        if (first && !LeftPane.HoldsRow && !RightPane.HoldsRow)
+        {
+            LeftPane.MarkSigned();
+            RightPane.MarkSigned();
         }
     }
 
@@ -105,6 +254,8 @@ public partial class FileView
     {
         bool hadKeyboard = Compared.IsKeyboardFocusWithin;
         _compared = null;
+        _markCompared = false;
+        StopComparing();
         LeftPane.ClearSigns();
         RightPane.ClearSigns();
         Compared.Visibility = Visibility.Collapsed;

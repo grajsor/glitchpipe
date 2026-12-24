@@ -6845,6 +6845,16 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => !app.IsShown("SaveOfferSave"), Short, "the offer after Save");
         Assert.AreEqual(Password, app.SavedPassword($"sshtest@{FixtureHost.Address}:2222"), "Save writes it");
         Assert.AreEqual(term.Hwnd, app.FocusedHwnd(), "the terminal keeps the keyboard after Save");
+
+        // Another field saved in the tab's own form, filled before there was a password: it stays.
+        (IntPtr menu, _, _) = await TabMenuAsync(app);
+        AppDriver.Click(await app.WaitMenuItemAsync("Edit Session…", Short));
+        await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "the menu closes before Edit Session");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null, Short, "Edit Session");
+        app.SetValue("FontSizeField", "14");
+        app.Invoke("SaveSessionButton");
+        await AppDriver.WaitAsync(() => app.Text("MessageLine").StartsWith("saved pw", StringComparison.Ordinal), Short, "the form is saved");
+        Assert.AreEqual(Password, app.SavedPassword($"sshtest@{FixtureHost.Address}:2222"), "a box nobody touched forgets nothing");
     }
 
     [TestMethod]
@@ -10741,7 +10751,7 @@ public sealed partial class AcceptanceTests
         app.Invoke("ForwardClose");
         await AppDriver.WaitAsync(() => !app.IsShown("ForwardAdd"), Short, "the card closes");
 
-        // Part 2: Save_to_session_writes_only_the_forwards
+        // Part 2: an Add is saved at once, and only that forward
         { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
@@ -10754,16 +10764,12 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
         await OpenForwardsCardAsync(app);
 
+        // Another tab edits the same session on disk meanwhile.
+        File.WriteAllText(app.SessionsPath, ForwardSessionsJson("CHANGED=2"));
         int savePort = FreePort();
         string saveLine = $"L {savePort}:127.0.0.1:2222";
         AddLocalForward(app, savePort);
         await WaitForwardRowAsync(app, saveLine);
-        await AppDriver.WaitAsync(() => app.IsShown("ForwardUnsaved"), Short, "the unsaved note");
-        await AppDriver.WaitAsync(() => app.IsShown("ForwardSave"), Short, "Save to session");
-
-        // Another tab edits the same session on disk meanwhile.
-        File.WriteAllText(app.SessionsPath, ForwardSessionsJson("CHANGED=2"));
-        app.Invoke("ForwardSave");
         await AppDriver.WaitAsync(
             () => File.ReadAllText(app.SessionsPath).Contains(saveLine, StringComparison.Ordinal),
             Short,
@@ -10772,13 +10778,32 @@ public sealed partial class AcceptanceTests
         {
             JsonElement[] saveRows = [.. document.RootElement.GetProperty("sessions").EnumerateArray()];
             JsonElement saved = saveRows.Single(row => row.GetProperty("name").GetString() == "s");
-            Assert.AreEqual(saveLine, saved.GetProperty("forwards").GetString(), "only the forwards were replaced");
+            Assert.AreEqual(saveLine, saved.GetProperty("forwards").GetString(), "the forward was saved");
             Assert.AreEqual("CHANGED=2", saved.GetProperty("environment").GetString(), "the disk edit survives");
             Assert.AreEqual("OTHER=1", saveRows.Single(row => row.GetProperty("name").GetString() == "other")
                 .GetProperty("environment").GetString(), "the other session is untouched");
         }
 
         await AppDriver.WaitAsync(() => !app.IsShown("ForwardSave") && !app.IsShown("ForwardUnsaved"), Short, "the saved tab is clean");
+
+        // While the file is held the forward works all the same, and Save to session is offered.
+        int heldPort = FreePort();
+        string heldLine = $"L {heldPort}:127.0.0.1:2222";
+        using (new FileStream(app.SessionsPath, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            AddLocalForward(app, heldPort);
+            await WaitForwardRowAsync(app, heldLine);
+            await AppDriver.WaitAsync(() => app.IsShown("ForwardUnsaved") && app.IsShown("ForwardSave"), Short, "the note and Save to session");
+        }
+
+        app.Invoke("ForwardSave");
+        await AppDriver.WaitAsync(() => !app.IsShown("ForwardSave") && !app.IsShown("ForwardUnsaved"), Short, "the set is saved");
+        using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath)))
+        {
+            JsonElement saved = document.RootElement.GetProperty("sessions").EnumerateArray().Single(row => row.GetProperty("name").GetString() == "s");
+            Assert.AreEqual($"{saveLine}\n{heldLine}", saved.GetProperty("forwards").GetString(), "Save to session writes the tab's set");
+            Assert.AreEqual("CHANGED=2", saved.GetProperty("environment").GetString(), "and nothing else");
+        }
     }
 
     /// <summary>A form forward row's sentence: the first of its two text lines.</summary>
@@ -10876,6 +10901,28 @@ public sealed partial class AcceptanceTests
             await client.GetStream().ReadExactlyAsync(banner);
             Assert.AreEqual("SSH-2.0", Encoding.ASCII.GetString(banner), "the edited forward carries traffic");
         }
+
+        // A forward saved in a connected tab's form is still saved once the
+        // shell has ended and another field was saved.
+        string savedLine = $"L {FreePort()}:127.0.0.1:2222";
+        (IntPtr menu, _, _) = await TabMenuAsync(app);
+        AppDriver.Click(await app.WaitMenuItemAsync("Edit Session…", Short));
+        await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "the menu closes before Edit Session");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null, Short, "Edit Session on the connected tab");
+        await app.SetFormForwardsAsync(savedLine);
+        app.Invoke("SaveSessionButton");
+        await AppDriver.WaitAsync(() => app.Text("MessageLine").StartsWith("saved s", StringComparison.Ordinal), Short, "the forward is saved");
+        app.Invoke("CancelDialogButton");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the form closes");
+        await page.RunAsync("exit");
+        await AppDriver.WaitAsync(() => app.IsShown("StatusEditSession"), Short, "the ended tab links again");
+        app.Invoke("StatusEditSession");
+        await AppDriver.WaitAsync(() => app.IsShown("ConnectButton"), Short, "the form of the ended tab");
+        app.SetValue("FontSizeField", "14");
+        app.Invoke("SaveSessionButton");
+        await AppDriver.WaitAsync(() => File.ReadAllText(app.SessionsPath).Contains("\"fontSize\": 14", StringComparison.Ordinal), Short, "the font size is saved");
+        using JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath));
+        Assert.AreEqual(savedLine, document.RootElement.GetProperty("sessions")[0].GetProperty("forwards").GetString(), "the saved forward stays");
     }
 
     private static async Task OpenForwardsCardAsync(AppDriver app)
@@ -11535,8 +11582,14 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
         await OpenForwardsCardAsync(app);
         int port = FreePort();
-        AddLocalForward(app, port);
-        await WaitForwardRowAsync(app, $"L {port}:127.0.0.1:2222");
+        using (new FileStream(app.SessionsPath, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            // The file is held: the forward is this tab's only.
+            AddLocalForward(app, port);
+            await WaitForwardRowAsync(app, $"L {port}:127.0.0.1:2222");
+            await AppDriver.WaitAsync(() => app.IsShown("ForwardUnsaved"), Short, "the change could not be saved");
+        }
+
         app.Invoke("ForwardClose");
         await AppDriver.WaitAsync(() => !app.IsShown("ForwardAdd"), Short, "the card closes");
 

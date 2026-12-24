@@ -286,13 +286,48 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private SshConnectException? _retryFailure;
 
     /// <summary>
-    /// The form, its linked session and what an RDP tab connected with last, as
-    /// Edit Session… opened them; Cancel puts them back (review F007).
+    /// What the form held right after the app filled it, with what the app itself
+    /// put into it since: Save writes only what differs from it (PLAN.md 3.1).
     /// </summary>
-    private (SavedSession Form, SavedSession? Linked, SavedSession? Rdp)? _formSnapshot;
+    private SavedSession _formFilled = new();
+
+    /// <summary>
+    /// The same without the user and the method the app put there: once the user
+    /// sets one of them, also to the same value, it is an edit.
+    /// </summary>
+    private SavedSession _formLogin = new();
+
+    /// <summary>
+    /// The form, what it was filled with, its linked session and what an RDP tab
+    /// connected with last, as Edit Session… opened them; Cancel puts them back
+    /// (review F007).
+    /// </summary>
+    private (SavedSession Form, (SavedSession Form, SavedSession Login) Filled, SavedSession? Linked, SavedSession? Rdp)? _formSnapshot;
+
+    /// <summary>Beside the settings <see cref="DuplicateSettings"/> hands out: what their form was filled with, and whose the forwards are.</summary>
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<SavedSession, CopiedTab> s_copied = [];
+
+    private sealed record CopiedTab(SavedSession Filled, SavedSession Login, ForwardsGroup Group);
+
+    /// <summary>
+    /// A tab and its Duplicates on one connection: one of them has the forwards
+    /// (PLAN.md 3.5). Empty once that tab is closed, until another takes them.
+    /// </summary>
+    private sealed class ForwardsGroup
+    {
+        public SessionView? Owner { get; set; }
+    }
+
+    private ForwardsGroup? _forwardsGroup;
+
+    /// <summary>What a Duplicate leaves to the tab that has the group's forwards.</summary>
+    private IReadOnlyList<PortForward> _groupForwards = [];
     private string? _saveOfferTarget;
     private ProtectedSecret? _saveOfferPassword;
     private string _passwordStateTarget = string.Empty;
+
+    /// <summary>The target whose saved password made the app tick <c>save password</c>; empty when it did not.</summary>
+    private string _tickedTarget = string.Empty;
     private RdpLoginPage? _rdpLoginPage;
     private ModalDialog? _rdpLoginDialog;
     private RdpLoginRequest? _pendingRdpLogin;
@@ -327,6 +362,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private uint _rows = 40;
     private SavedSession? _linkedSession;
     private List<PortForward>? _tabForwards;
+
+    /// <summary>
+    /// The forwards saved in the form of a connected tab, with what the card
+    /// changed since: the tab's set once the connection ends (PLAN.md 3.5).
+    /// </summary>
+    private List<PortForward>? _savedForwards;
     private readonly List<PortForward> _formForwards = [];
     private ForwardsCard? _editorCard;
     private SavedForwardsTarget? _editorTarget;
@@ -467,6 +508,21 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         TargetField.ItemsSource = _recent;
         TargetField.SelectionChanged += (_, _) => Dispatcher.BeginInvoke(DispatcherPriority.Input, SplitTargetField);
         TargetField.AddHandler(TextBoxBase.TextChangedEvent, new TextChangedEventHandler((_, _) => RenderFormForwards()));
+        UserField.TextChanged += (_, _) => _formFilled = _formFilled with { User = _formLogin.User, AskUser = _formLogin.AskUser };
+        AuthCombo.SelectionChanged += (_, _) => MethodIsTheUsers();
+        AuthCombo.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter && AuthCombo.IsDropDownOpen)
+            {
+                MethodIsTheUsers();
+            }
+        };
+        foreach (ComboBoxItem method in AuthCombo.Items)
+        {
+            // The method that is there already, picked again, changes no selection.
+            method.PreviewMouseLeftButtonUp += (_, _) => MethodIsTheUsers();
+        }
+
         KeyPathField.ItemsSource = _keys;
         KeyPathField.DropDownOpened += (_, _) => RefreshKeys();
         KeyChoices.WatchNewKey(KeyPathField, OpenNewKey);
@@ -475,6 +531,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         RdpCard.Visibility = Visibility.Collapsed;
         UpdateAgentForwardingState();
     }
+
+    private void MethodIsTheUsers() =>
+        _formFilled = _formFilled with { Auth = _formLogin.Auth, KeyPath = _formLogin.KeyPath };
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -612,8 +671,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>The server's name in the card's sentences: the connected host, else the form's.</summary>
     internal string ForwardsServer => _session?.Host is { Length: > 0 } host ? host : ForwardsServerName();
 
-    /// <summary>True when the tab's set differs from what its saved session holds (or from the form's first set).</summary>
-    internal bool ForwardsDifferFromSaved => _forwardsBaselineSet && CurrentForwardsText != _forwardsBaseline;
+    /// <summary>
+    /// True when something of the tab's set is not saved in its session (or, with no
+    /// session, not in the form's first set). Not while a change is being saved.
+    /// </summary>
+    internal bool ForwardsDifferFromSaved =>
+        _forwardsBaselineSet && _forwardsSaving == 0 && CurrentForwardsText != _forwardsBaseline;
 
     /// <summary>Save to session is offered only for a tab opened from a saved session with unsaved changes.</summary>
     internal bool CanSaveForwards => _linkedSession is { Name.Length: > 0 } && ForwardsDifferFromSaved;
@@ -652,10 +715,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         public Task<string?> SaveAsync() => view.SaveForwardsToSessionAsync();
     }
 
+    /// <summary>The tab's set, or the one saved in its form that is its set once the connection ends.</summary>
     private string CurrentForwardsText =>
-        string.Join('\n', (_tabForwards ?? []).Select(forward => forward.ToLine()));
+        string.Join('\n', (_savedForwards ?? _tabForwards ?? []).Select(forward => forward.ToLine()));
 
-    /// <summary>Adds a forward to the live session, then to the tab's set; null means it listens.</summary>
+    /// <summary>
+    /// Adds a forward to the live session, then to the tab's set and its saved
+    /// session; null means it listens, saved or not.
+    /// </summary>
     internal async Task<string?> AddForwardAsync(PortForward forward)
     {
         if (_session is not { } session)
@@ -667,14 +734,27 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         if (reason is null)
         {
             _tabForwards ??= [];
+            if (_groupForwards.Contains(forward))
+            {
+                // Left to the first tab until now; this tab has it from here on.
+                _groupForwards = [.. _groupForwards.Where(left => left != forward)];
+                _ = _tabForwards.Remove(forward);
+            }
+
             _tabForwards.Add(forward);
+            if (_savedForwards is { Count: < PortForward.MaxForwards } saved && !saved.Contains(forward))
+            {
+                saved.Add(forward);
+            }
+
+            _ = SaveForwardChangeAsync(forward, added: true);
             RaiseForwardsChanged();
         }
 
         return reason;
     }
 
-    /// <summary>Removes a forward from the live session and the tab's set.</summary>
+    /// <summary>Removes a forward from the live session, the tab's set and its saved session.</summary>
     internal async Task<bool> RemoveForwardAsync(PortForward forward)
     {
         Session? session = _session;
@@ -682,10 +762,129 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         if (removed)
         {
             _tabForwards?.Remove(forward);
+            _savedForwards?.Remove(forward);
+            _ = SaveForwardChangeAsync(forward, added: false);
             RaiseForwardsChanged();
         }
 
         return removed;
+    }
+
+    /// <summary>The card's changes on their way to sessions.json.</summary>
+    private int _forwardsSaving;
+
+    /// <summary>
+    /// The writes of every tab's card, one after another in the order they were
+    /// made: a forward added and removed at once must not end up saved.
+    /// </summary>
+    private static Task s_forwardWrites = Task.CompletedTask;
+
+    /// <summary>
+    /// Add and Remove in the card are saved at once (PLAN.md 3.5): only that one
+    /// forward, since another tab of the session may have saved others meanwhile.
+    /// A change that could not be saved leaves the card's note and Save to session.
+    /// </summary>
+    private async Task SaveForwardChangeAsync(PortForward forward, bool added)
+    {
+        if (_linkedSession is not { Name.Length: > 0 } linked)
+        {
+            return;
+        }
+
+        string? error;
+        _forwardsSaving++;
+        try
+        {
+            error = await WriteForwardsAsync(linked.Name, text => WithForward(text, forward, added));
+        }
+        finally
+        {
+            _forwardsSaving--;
+        }
+
+        if (_disposed)
+        {
+            return;
+        }
+
+        if (error is null)
+        {
+            // Not the file's whole list: what another tab saved there is not this tab's difference.
+            _forwardsBaseline = WithForward(_forwardsBaseline, forward, added);
+        }
+
+        TabForwardsChanged?.Invoke();
+    }
+
+    /// <summary>The lines with one forward's line added, if it is not there, or taken out; the others as they are.</summary>
+    private static string WithForward(string text, PortForward forward, bool added)
+    {
+        List<string> lines = [.. text.Split('\n', StringSplitOptions.RemoveEmptyEntries)];
+        int at = lines.FindIndex(line => PortForward.TryParse(line, out PortForward? there) && there == forward);
+        if (added && at < 0)
+        {
+            lines.Add(forward.ToLine());
+        }
+        else if (!added && at >= 0)
+        {
+            lines.RemoveAt(at);
+        }
+
+        return string.Join('\n', lines);
+    }
+
+    /// <summary>
+    /// Changes the forwards of the saved session <paramref name="name"/> as they
+    /// are on disk by then, off the window's thread; every other session and
+    /// field stays as on disk. The reason when it could not, else null.
+    /// </summary>
+    private static async Task<string?> WriteForwardsAsync(string name, Func<string, string> change)
+    {
+        Task<string?> write = s_forwardWrites.ContinueWith(
+            _ => WriteForwards(name, change), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+        s_forwardWrites = write;
+        return await write;
+    }
+
+    /// <summary>The app exits: waits a moment for the card's changes that are not in the file yet.</summary>
+    internal static void FinishForwardWrites() => Task.WaitAny([s_forwardWrites], TimeSpan.FromSeconds(2));
+
+    private static string? WriteForwards(string name, Func<string, string> change)
+    {
+        try
+        {
+            var store = new SavedSessionStore();
+
+            // Held from the read to the write: another window's save in between
+            // would make this one refuse.
+            using IDisposable held = SafeFile.Lock(store.FilePath);
+            SavedSessionLoadResult loaded = store.Load();
+            if (loaded.Error is { Length: > 0 } problem)
+            {
+                return problem;
+            }
+
+            var sessions = loaded.Sessions.ToList();
+            int index = sessions.FindIndex(session => string.Equals(session.Name, name, StringComparison.OrdinalIgnoreCase));
+            if (index < 0)
+            {
+                return $"saved session {name} is gone";
+            }
+
+            string before = sessions[index].Forwards;
+            string after = change(before);
+            if (after != before)
+            {
+                sessions[index] = sessions[index] with { Forwards = after };
+                store.Save(sessions);
+            }
+
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            return $"could not save: {ex.Message}";
+        }
     }
 
     /// <summary>
@@ -700,36 +899,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         string text = CurrentForwardsText;
-        string? error = await Task.Run(() =>
-        {
-            var store = new SavedSessionStore();
-            SavedSessionLoadResult loaded = store.Load();
-            if (loaded.Error is { Length: > 0 } problem)
-            {
-                return problem;
-            }
-
-            var sessions = loaded.Sessions.ToList();
-            int index = sessions.FindIndex(session => string.Equals(session.Name, linked.Name, StringComparison.OrdinalIgnoreCase));
-            if (index < 0)
-            {
-                return $"saved session {linked.Name} is gone";
-            }
-
-            sessions[index] = sessions[index] with { Forwards = text };
-            try
-            {
-                store.Save(sessions);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
-            {
-                return $"could not save: {ex.Message}";
-            }
-
-            return (string?)null;
-        });
-
-        if (error is not null)
+        if (await WriteForwardsAsync(linked.Name, _ => text) is { } error)
         {
             return error;
         }
@@ -739,6 +909,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         RecordChanged?.Invoke();
         _forwardsBaseline = text;
         _forwardsBaselineSet = true;
+        _formFilled = _formFilled with { Forwards = text };
         _ = _savedStore.LoadIfChanged();
         RaiseForwardsChanged();
         return null;
@@ -751,8 +922,55 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         UpdateConnectedStatus();
     }
 
-    /// <summary>The form shows the tab's current set, so a later Connect starts what it displays.</summary>
-    private void SyncFormForwards() => SetFormForwards(CurrentForwardsText);
+    /// <summary>
+    /// The form shows the tab's current set, so a later Connect starts what it
+    /// displays. A tab with no set of its own (a Duplicate on the first tab's
+    /// connection) keeps the form's. The app put the set there: Save does not
+    /// take it for an edit.
+    /// </summary>
+    private void SyncFormForwards()
+    {
+        if ((_savedForwards ?? _tabForwards) is null || CurrentForwardsText == FormForwardsText)
+        {
+            return;
+        }
+
+        SetFormForwards(CurrentForwardsText);
+        _formFilled = _formFilled with { Forwards = FormForwardsText };
+    }
+
+    /// <summary>True when another open tab of the group has the forwards; a closed one's are taken by the first that asks.</summary>
+    private bool GroupForwardsAreElsewhere()
+    {
+        if (_forwardsGroup is not { } group)
+        {
+            return false;
+        }
+
+        group.Owner ??= this;
+        return !ReferenceEquals(group.Owner, this);
+    }
+
+    /// <summary>A connect with the form's forwards: they are this Duplicate's own from now on.</summary>
+    private void LeaveForwardsGroup()
+    {
+        if (_forwardsGroup is { } group && !ReferenceEquals(group.Owner, this))
+        {
+            _forwardsGroup = null;
+            _groupForwards = [];
+        }
+    }
+
+    /// <summary>The connection ended or a new one starts: the forwards saved in the form meanwhile are the tab's set now.</summary>
+    private void TakeSavedForwards()
+    {
+        if (_savedForwards is { } saved && _tabForwards is not null)
+        {
+            _tabForwards = saved;
+        }
+
+        _savedForwards = null;
+    }
 
     /// <summary>
     /// The form's list from a saved value. Both callers pass what the store or
@@ -1529,7 +1747,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         bool same = _linkedSession is { } linked &&
             string.Equals(linked.Target, session.Target, StringComparison.OrdinalIgnoreCase);
-        return (session with { Name = same ? _linkedSession!.Name : string.Empty }, _loginReuse);
+        session = session with { Name = same ? _linkedSession!.Name : string.Empty };
+
+        // What was edited in this form and not saved is an edit in the copy's too.
+        SavedSession filled = session.Forwards == FormForwardsText ? _formFilled : _formFilled with { Forwards = session.Forwards };
+        _forwardsGroup ??= new ForwardsGroup { Owner = this };
+        s_copied.Add(session, new CopiedTab(filled, _formLogin, _forwardsGroup));
+        return (session, _loginReuse);
     }
 
     /// <summary>A connected SSH tab can give Duplicate a second shell on its connection; a shared tab falls back.</summary>
@@ -1571,6 +1795,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             {
                 SetLinkedSession(null);
                 RecordChanged?.Invoke();
+            }
+
+            if (s_copied.TryGetValue(settings, out CopiedTab? from))
+            {
+                _forwardsGroup = from.Group;
+                _groupForwards = [.. _formForwards];
+                _tabForwards = [.. _formForwards];
             }
         }
 
@@ -1751,7 +1982,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         ApplySavedSession(session);
-        _tabForwards = null;
+        _tabForwards = [.. _formForwards]; // the saved ones, but for what a Duplicate leaves to the first tab
         _forwardsBaselineSet = false;
         _logWanted = session.Log;
         _bridge.Show("[reconnecting]\r\n");
@@ -2106,6 +2337,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         LoadSavedSessions();
         RefreshKeys();
+
+        // A password may have been saved or forgotten since the form was filled.
+        UpdatePasswordState(_linkedSession ?? new SavedSession());
+        ApplyAuthVisibility();
         if (ConnectScreen.Parent is Panel parent)
         {
             parent.Children.Remove(ConnectScreen);
@@ -2118,8 +2353,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         string name = FormName.Text.Trim();
         _formSnapshot = IsPending ? null
             : TryReadForm(name.Length > 0 ? name : "tab", out SavedSession before, out _)
-                ? (before with { Name = name }, _linkedSession, _rdpSession)
-                : (FormAsItStands(name), _linkedSession, _rdpSession);
+                ? (before with { Name = name }, (_formFilled, _formLogin), _linkedSession, _rdpSession)
+                : (FormAsItStands(name), (_formFilled, _formLogin), _linkedSession, _rdpSession);
         ConnectScreen.Visibility = Visibility.Visible;
         FormTitle.Visibility = Visibility.Collapsed;
         var dialog = new ModalDialog(owner, ConnectScreen, FormTitle.Text, "ConnectDialog");
@@ -2168,11 +2403,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             CancelConnect();
         }
 
-        (SavedSession Form, SavedSession? Linked, SavedSession? Rdp)? snapshot = _formSnapshot;
+        (SavedSession Form, (SavedSession, SavedSession) Filled, SavedSession? Linked, SavedSession? Rdp)? snapshot = _formSnapshot;
         HideForm();
         if (snapshot is { } before)
         {
-            PutFormBack(before.Form, before.Linked);
+            PutFormBack(before.Form, before.Filled, before.Linked);
             _rdpSession = before.Rdp; // a Connect that failed in the form had put its own there
             RecordChanged?.Invoke(); // the one it raised came before the fields were back
         }
@@ -2195,9 +2430,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     }
 
     /// <summary>The form as Edit Session… opened it: what the tab connects with.</summary>
-    private void PutFormBack(SavedSession form, SavedSession? linked)
+    private void PutFormBack(SavedSession form, (SavedSession Form, SavedSession Login) filled, SavedSession? linked)
     {
         ApplySavedSession(form);
+        (_formFilled, _formLogin) = filled; // an edit used once with Connect is still an edit
         SetLinkedSession(linked);
     }
 
@@ -2209,7 +2445,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     {
         if (!_connectFromForm && _formSnapshot is { } opened)
         {
-            PutFormBack(opened.Form, opened.Linked);
+            PutFormBack(opened.Form, opened.Filled, opened.Linked);
         }
 
         _formSnapshot = null;
@@ -2635,6 +2871,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         ApplyAuthVisibility();
         ApplyProtocolVisibility();
         _openingSaved = false;
+        _formFilled = FormAsItStands(session.Name); // read back, so that it is written as Save reads the form
+        _formLogin = _formFilled;
+        if (s_copied.TryGetValue(session, out CopiedTab? from))
+        {
+            (_formFilled, _formLogin) = (from.Filled, from.Login);
+        }
     }
 
     private void ClearForm()
@@ -2841,7 +3083,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     }
 
     /// <summary>The form as a saved session named <paramref name="name"/>.</summary>
-    private bool TryReadForm(string name, out SavedSession session, out string error)
+    private bool TryReadForm(string name, out SavedSession session, out string error) =>
+        TryReadFields(name, out session, out error) &&
+        SavedSession.TryValidate(session, _savedSessions.ToList(), out error);
+
+    /// <summary>The same with only the host and the port checked.</summary>
+    private bool TryReadFields(string name, out SavedSession session, out string error)
     {
         session = new SavedSession();
         if (!TryFormTarget(out string target, out error))
@@ -2851,7 +3098,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         (_, string host, int port) = Session.ParseTarget("user" + target[target.LastIndexOf('@')..]);
         session = FormSession(name, host, port);
-        return SavedSession.TryValidate(session, _savedSessions.ToList(), out error);
+        return true;
     }
 
     /// <summary>The form's fields as they stand, its port field read here; 0 is no port.</summary>
@@ -3179,9 +3426,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         _rdpSession = _rdpSession is { } rdp ? Follow(rdp) : null;
+        _formFilled = Follow(_formFilled);
         if (_formSnapshot is { } snapshot)
         {
-            _formSnapshot = snapshot with { Form = Follow(snapshot.Form), Rdp = snapshot.Rdp is { } last ? Follow(last) : null };
+            _formSnapshot = snapshot with
+            {
+                Form = Follow(snapshot.Form),
+                Filled = (Follow(snapshot.Filled.Form), snapshot.Filled.Login),
+                Rdp = snapshot.Rdp is { } last ? Follow(last) : null,
+            };
         }
 
         SavedSession Follow(SavedSession session)
@@ -3329,8 +3582,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     }
 
     /// <summary>
-    /// Writes the form as the tab's session (renamed if the name changed) or,
-    /// after New, as a new one, then the password (PLAN.md 3.1). With
+    /// Writes what was changed in the form into the tab's session (renamed if the
+    /// name changed) or, after New, the form as a new one, then the password
+    /// (PLAN.md 3.1). The form then shows what was written. With
     /// <paramref name="keepPassword"/> the typed password stays for a connect.
     /// </summary>
     private bool SaveForm(bool keepPassword)
@@ -3355,19 +3609,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             FormName.Text = name;
         }
 
-        if (!TryReadForm(name, out SavedSession session, out string error))
+        if (!TryReadFields(name, out SavedSession form, out string error))
         {
             ShowMessage(error, "Bad");
-            return false;
-        }
-
-        if (session.Auth == SavedSessionAuth.Password &&
-            (session.Protocol == SessionProtocol.Rdp ? session.User.Trim().Length == 0 : session.EffectiveUser.Length == 0) &&
-            SavePasswordCheck.IsChecked == true && PasswordField.Password.Length > 0)
-        {
-            // Saved passwords are kept per user@host; asking leaves no user.
-            ShowMessage("a saved password needs a user", "Bad");
-            UserField.Focus();
             return false;
         }
 
@@ -3375,13 +3619,49 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         // The file's own order is the drawer's order; _savedSessions is sorted
         // for the form's lists (PLAN.md 4.2).
         var sessions = _savedStore.LoadIfChanged().Sessions.ToList();
-        (IReadOnlyList<SavedSession> ordered, int startupOrder) =
-            SavedSessionStore.StartupForForm(sessions, originalName, session.Startup);
-        sessions = [.. ordered];
-        session = session with { StartupOrder = startupOrder };
         int index = originalName is null
             ? -1
             : sessions.FindIndex(item => string.Equals(item.Name, originalName, StringComparison.OrdinalIgnoreCase));
+        bool savesPassword = form.Auth == SavedSessionAuth.Password &&
+            SavePasswordCheck.IsChecked == true && PasswordField.Password.Length > 0;
+        SavedSession session = form;
+        if (index >= 0)
+        {
+            session = SessionMerge.Merge(sessions[index], _formFilled, form);
+            if (savesPassword)
+            {
+                // A password typed to be saved is for the login the form shows,
+                // whoever put it there and wherever the session went meanwhile.
+                session = session with
+                {
+                    Host = form.Host,
+                    Port = form.Port,
+                    User = form.User,
+                    AskUser = form.AskUser,
+                    Auth = form.Auth,
+                    KeyPath = form.KeyPath,
+                };
+            }
+        }
+
+        if (!SavedSession.TryValidate(session, _savedSessions.ToList(), out error))
+        {
+            ShowMessage(error, "Bad");
+            return false;
+        }
+
+        if (savesPassword &&
+            (session.Protocol == SessionProtocol.Rdp ? session.User.Trim().Length == 0 : session.EffectiveUser.Length == 0))
+        {
+            // Saved passwords are kept per user@host; asking leaves no user.
+            ShowMessage("a saved password needs a user", "Bad");
+            UserField.Focus();
+            return false;
+        }
+
+        (IReadOnlyList<SavedSession> ordered, int startupOrder) =
+            SavedSessionStore.StartupForForm(sessions, originalName, session.Startup);
+        sessions = [.. ordered];
         if (sessions.Where((_, i) => i != index).Any(item => string.Equals(item.Name, session.Name, StringComparison.OrdinalIgnoreCase)))
         {
             ShowMessage($"a saved session named '{session.Name}' already exists", "Bad");
@@ -3395,16 +3675,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         SavedSession? original = index >= 0 ? sessions[index] : null;
-        if (original is { StartupActive: true } && session.Startup)
+        session = session with
         {
-            session = session with { StartupActive = true };
-        }
-
-        if (original is not null)
-        {
-            session = session with { Favorite = original.Favorite };
-            session = session.WithUnknownOf(original);
-        }
+            StartupOrder = startupOrder,
+            StartupActive = original is { StartupActive: true } && session.Startup,
+        };
 
         if (index >= 0)
         {
@@ -3492,8 +3767,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         if (IsConnected)
         {
             // As the message says (review F044).
-            _font = FormFont();
-            _fontSize = FormFontSize();
+            _font = session.Font;
+            _fontSize = session.FontSize;
             ApplyTerminalFont();
             message += " · the font changes now, the rest at the next connect";
         }
@@ -3506,19 +3781,33 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 : $", but the layouts keep the old name · {layoutsError}";
         }
 
-        SetLinkedSession(session);
+        bool forwardsEdited = session.Protocol == SessionProtocol.Ssh && form.Forwards != _formFilled.Forwards;
+        if (_forwardsBaselineSet && (forwardsEdited || original is null))
+        {
+            _forwardsBaseline = form.Forwards;
+        }
+
+        if (forwardsEdited)
+        {
+            _savedForwards = [.. _formForwards];
+            if (!IsConnected && !_connecting)
+            {
+                TakeSavedForwards();
+            }
+        }
+
+        LoadSavedSessions();
+        ShowSaved(
+            _savedSessions.FirstOrDefault(item => string.Equals(item.Name, session.Name, StringComparison.OrdinalIgnoreCase)) ?? session,
+            form,
+            keepPassword);
         if (_formSnapshot is not null)
         {
             // Cancel after Save keeps what was saved.
-            _formSnapshot = (session, session, session.Protocol == SessionProtocol.Rdp ? session : null);
+            _formSnapshot = (_formFilled, (_formFilled, _formLogin), _linkedSession, session.Protocol == SessionProtocol.Rdp ? session : null);
         }
 
-        RecordChanged?.Invoke();
-        LoadSavedSessions();
-        if (!keepPassword && _savedSessions.FirstOrDefault(item => string.Equals(item.Name, session.Name, StringComparison.OrdinalIgnoreCase)) is { } fresh)
-        {
-            ApplySavedSession(fresh);
-        }
+        TabForwardsChanged?.Invoke();
 
         FormTitle.Text = session.CardName;
         ShowMessage(message, message.Contains(", but ", StringComparison.Ordinal) ? "Bad" : "Dim");
@@ -3526,9 +3815,62 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     }
 
     /// <summary>
-    /// The password half of Save: ticked with a typed password saves it,
-    /// unticked forgets it, ticked and empty keeps it (and a changed target
-    /// takes it along, as the drawer does).
+    /// The form after Save: the session as it was written, with the tab's own
+    /// forwards and the user typed in its terminal. For Save &amp; Connect the typed
+    /// passwords stay, when they are for the login that <paramref name="form"/> showed.
+    /// </summary>
+    private void ShowSaved(SavedSession session, SavedSession form, bool keepPassword)
+    {
+        string typed = PasswordField.Password;
+        string proxyTyped = ProxyPasswordField.Password;
+        (bool passphrase, string keyPath) = (_passphraseMode, _keyPath);
+        ApplySavedSession(session);
+        SyncFormForwards();
+        if (session is { Protocol: SessionProtocol.Ssh, AskUser: true, User.Length: 0 } && form.User.Length > 0)
+        {
+            // Not asked for again when this tab reconnects.
+            UserField.Text = form.User;
+            _formFilled = _formFilled with { User = form.User };
+            _titleUser = form.User;
+            RefreshTitle();
+        }
+
+        if (!keepPassword)
+        {
+            return;
+        }
+
+        if (typed.Length > 0 &&
+            string.Equals(CredentialTargetOf(_formFilled), CredentialTargetOf(form), StringComparison.OrdinalIgnoreCase))
+        {
+            if ((_formFilled.Auth, _formFilled.KeyPath) != (form.Auth, form.KeyPath))
+            {
+                // This connect logs in with what was typed, so with the method it was typed for.
+                AuthCombo.SelectedIndex = (int)form.Auth;
+                ChooseKey(KeyPathField, _keys, form.KeyPath);
+                _formFilled = _formFilled with { Auth = form.Auth, KeyPath = form.KeyPath };
+            }
+
+            if (passphrase)
+            {
+                (_passphraseMode, _keyPath) = (true, keyPath);
+                ApplyAuthVisibility();
+            }
+
+            PasswordField.Password = typed;
+        }
+
+        if (_formFilled.Proxy == form.Proxy)
+        {
+            ProxyPasswordField.Password = proxyTyped;
+        }
+    }
+
+    /// <summary>
+    /// The password half of Save: ticked with a typed password saves it; a tick
+    /// the app set for a saved password and the user took away forgets it; else
+    /// it stays, and a changed target takes it along unless the new target has
+    /// one of its own.
     /// </summary>
     private void SaveFormPassword(SavedSession? original, SavedSession session, List<SavedSession> sessions)
     {
@@ -3547,35 +3889,42 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         string typed = PasswordField.Password;
         bool save = SavePasswordCheck.IsChecked == true;
         string target = CredentialTargetOf(session);
-        string? originalTarget = original is null ? null : CredentialTargetOf(original);
-        bool moved = originalTarget is not null &&
-            !string.Equals(originalTarget, target, StringComparison.OrdinalIgnoreCase);
-        if (session.Auth == SavedSessionAuth.Password && save && typed.Length > 0)
+
+        // The target whose password was this session's; a session with another method has none.
+        string originalTarget = original is { Auth: SavedSessionAuth.Password } ? CredentialTargetOf(original) : string.Empty;
+        string filledTarget = CredentialTargetOf(_formFilled);
+        if (session.Auth == SavedSessionAuth.Password)
         {
-            SavedPasswords.Write(target, typed);
-            if (moved)
+            if (save && typed.Length > 0)
             {
-                ForgetUnusedCredential(originalTarget!, sessions);
+                SavedPasswords.Write(target, typed);
+            }
+            else if (!save && _tickedTarget.Length > 0)
+            {
+                SavedPasswords.Delete(_tickedTarget);
+                if (Same(target, originalTarget))
+                {
+                    // Another tab may have moved the session, and its password, meanwhile.
+                    SavedPasswords.Delete(target);
+                }
+            }
+            else if (originalTarget.Length > 0 && !Same(originalTarget, target) && !SavedPasswords.Exists(target) &&
+                     SavedPasswords.Read(originalTarget) is { } kept)
+            {
+                SavedPasswords.Write(target, kept);
             }
         }
-        else if (session.Auth == SavedSessionAuth.Password && !save)
-        {
-            SavedPasswords.Delete(target);
-            if (moved)
-            {
-                ForgetUnusedCredential(originalTarget!, sessions);
-            }
-        }
-        else if (originalTarget is not null && session.Auth != SavedSessionAuth.Password)
+
+        // Back at the target the form was filled with, from one it never showed:
+        // the password saved there meanwhile is not this Save's to forget.
+        bool wentBack = Same(target, filledTarget) && !Same(originalTarget, filledTarget);
+        if (originalTarget.Length > 0 &&
+            (session.Auth != SavedSessionAuth.Password || (!Same(originalTarget, target) && !wentBack)))
         {
             ForgetUnusedCredential(originalTarget, sessions);
         }
-        else if (originalTarget is not null && moved &&
-                 SavedPasswords.Read(originalTarget) is { } kept)
-        {
-            SavedPasswords.Write(target, kept);
-            ForgetUnusedCredential(originalTarget, sessions);
-        }
+
+        static bool Same(string left, string right) => string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>A saved password is forgotten only when no remaining session still uses its target.</summary>
@@ -3757,6 +4106,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _linkedSession = changed;
         AuthCombo.SelectedIndex = (int)SavedSessionAuth.Key;
         ChooseKey(KeyPathField, _keys, changed.KeyPath);
+        _formFilled = _formFilled with { Auth = SavedSessionAuth.Key, KeyPath = ChosenKey(KeyPathField) };
+        _formLogin = _formLogin with { Auth = _formFilled.Auth, KeyPath = _formFilled.KeyPath }; // the file has it too
         LoadSavedSessions();
         return null;
     }
@@ -3811,6 +4162,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     public void DisposeSession()
     {
         _disposed = true;
+        if (_forwardsGroup is { } group && ReferenceEquals(group.Owner, this))
+        {
+            group.Owner = null; // its Duplicates may start the forwards now
+        }
 
         // A closed tab stops its sweep: an active Forever clock keeps the
         // render loop and the whole view alive (A-4).
@@ -4012,6 +4367,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         await DropLiveConnectionAsync();
+        _tabForwards = [.. _formForwards]; // "with these settings": they are the tab's set from here on
+        _savedForwards = null;
+        LeaveForwardsGroup();
         GoToOwnWindow();
         _awaitingReconnect = true;
         _retrySpent = TimeSpan.Zero;
@@ -4296,10 +4654,17 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         _agentOffInSettings = ForwardAgentCheck.IsChecked == true && !AppSettings.Current.AgentForwarding;
         ConnectOptions options = advanced.OptionsWith(AppSettings.Current) with { Jump = jump };
+        TakeSavedForwards();
+        List<PortForward> forwards = [.. options.Forwards];
         if (retrying && _tabForwards is { } tabForwards)
         {
-            // An automatic retry has no form to ask: it restarts the tab's live set.
-            options = options with { Forwards = [.. tabForwards] };
+            // An automatic retry has no form to ask: it restarts the tab's live
+            // set, but for what a Duplicate leaves to the first tab.
+            forwards = tabForwards;
+            options = options with
+            {
+                Forwards = [.. GroupForwardsAreElsewhere() ? tabForwards.Except(_groupForwards) : tabForwards],
+            };
         }
         _forwardAgentAsked = options.ForwardAgent;
         _x11Asked = options.X11;
@@ -4517,6 +4882,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             {
                 // Like ssh(1): the key was refused, so ask for the password in place.
                 AuthCombo.SelectedIndex = 1;
+                _formFilled = _formFilled with { Auth = SavedSessionAuth.Password, KeyPath = string.Empty };
                 SetBadge("failed", BadBrush);
                 ShowMessage($"{ex.Message} · enter the password", "Warn");
                 SetStatus("not connected", DimBrush);
@@ -4620,6 +4986,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
             usernameShown = true;
             UserField.Text = loginUser;
+            _formFilled = _formFilled with { User = loginUser };
             target = loginUser + target[target.IndexOf('@')..];
         }
 
@@ -4855,7 +5222,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _session = session;
         session.AgentSignatureUsed += OnAgentSignatureUsed;
         session.ForwardsChanged += OnForwardsChanged;
-        _tabForwards = [.. options.Forwards];
+        _tabForwards = forwards;
+        if (!retrying)
+        {
+            LeaveForwardsGroup();
+        }
+
         if (!_forwardsBaselineSet)
         {
             // A linked tab's baseline is what the saved session holds on disk;
@@ -6592,6 +6964,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         if (resetSaveChoice)
         {
             SavePasswordCheck.IsChecked = saved;
+            _tickedTarget = saved ? _passwordStateTarget : string.Empty;
         }
 
         PasswordState.Text = saved ? "saved · leave empty to use it" : never ? "never offered" : string.Empty;
@@ -8399,7 +8772,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
             _bridge.Shell = null;
             _connected = false;
-            SyncFormForwards();
+            TakeSavedForwards();
+            if (!IsFormShown || FormForwardsText == _formFilled.Forwards)
+            {
+                SyncFormForwards(); // not over forwards being edited just now
+            }
+
             TabForwardsChanged?.Invoke();
             ResetActivity();
             RefreshActivityMark();
@@ -8762,7 +9140,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
             // An RDP tab reconnects with what it connected with last, the user
             // its login dialog asked for included, not with the form.
-            (SavedSession tab, _, SavedSession? last) = _formSnapshot ?? (FormAsItStands(string.Empty), null, _rdpSession);
+            (SavedSession tab, SavedSession? last) = _formSnapshot is { } before
+                ? (before.Form, before.Rdp)
+                : (FormAsItStands(string.Empty), _rdpSession);
             return LastTab.OfTyped(tab.Protocol == SessionProtocol.Rdp && last is not null ? last : tab);
         }
     }

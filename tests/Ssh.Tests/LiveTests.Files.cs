@@ -642,7 +642,11 @@ public sealed partial class LiveTests
 
             // A cut whose source changed on the server starts over and replaces the part.
             File.Delete(whole);
-            await CutAsync();
+            CopyReport cut = await CutAsync(
+                new CopyItem(CopyDirection.ToHere, remote, new FileEntry("big.bin", FileKind.File, 5000000, DateTime.UtcNow, false), target),
+                at: 2_000_000,
+                new ContinuedUploads());
+            Assert.AreEqual(1, cut.Failed.Count, cut.Summary);
             string[] cutParts = Directory.GetFiles(target, "*.shh-part", SearchOption.AllDirectories);
             Assert.AreEqual(1, cutParts.Length, "the second cut keeps its part");
             long cutLength = new FileInfo(cutParts[0]).Length;
@@ -652,6 +656,19 @@ public sealed partial class LiveTests
             Assert.AreEqual(2500000, new FileInfo(whole).Length, "the whole file after a restart");
             Assert.AreEqual(RemoteRun($"sha256sum '{remote}/big.bin' | cut -d' ' -f1").Trim().ToUpperInvariant(), Sha(whole), "the bytes after a restart");
             Assert.AreEqual(0, Directory.GetFiles(target, "*.shh-part", SearchOption.AllDirectories).Length, "no part after a restart");
+
+            // Another owner's file is written in place: cut, the report says that half a file is left there, not only
+            // that the connection went, and the tab remembers which.
+            await FixtureHost.RunBashAsync($"sudo -n sh -c 'printf old > {remote}/theirs.bin && chmod 666 {remote}/theirs.bin'");
+            var uploads = new ContinuedUploads();
+            CopyReport inPlace = await CutAsync(
+                new CopyItem(CopyDirection.ToServer, target, LocalFiles.Entry(whole)!, remote, "theirs.bin", Overwrite: true),
+                at: 1_000_000,
+                uploads);
+            Assert.AreEqual("incomplete on the server", inPlace.Failed.Single().Reason, inPlace.Summary);
+            Assert.IsTrue(uploads.IsHalf($"{remote}/theirs.bin"), "the half file is remembered");
+            Assert.AreEqual("root", RemoteRun($"stat -c %U '{remote}/theirs.bin'").Trim(), "it was written in place");
+            Assert.IsTrue(long.Parse(RemoteRun($"stat -c %s '{remote}/theirs.bin'").Trim(), System.Globalization.CultureInfo.InvariantCulture) is > 3 and < 2500000, "and is half");
         }
         finally
         {
@@ -682,7 +699,7 @@ public sealed partial class LiveTests
             }
         }
 
-        async Task CutAsync()
+        async Task<CopyReport> CutAsync(CopyItem item, long at, ContinuedUploads uploads)
         {
             await using var cutRelay = new TcpRelay(ModernPort) { BytesPerSecond = 1024 * 1024 };
             string[] key = File.ReadAllText(Path.Combine(OutDirectory, "host_ed25519.pub")).Split(' ', StringSplitOptions.RemoveEmptyEntries);
@@ -693,22 +710,21 @@ public sealed partial class LiveTests
                 RemoteFiles cutFiles = cutSession.OpenFiles(out string? refusal) ?? throw new AssertFailedException(refusal ?? "no files");
                 await using (cutFiles)
                 {
-                    var queue = new CopyQueue(new LocalFiles(), cutFiles);
+                    var queue = new CopyQueue(new LocalFiles(), cutFiles, uploads);
                     var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                     queue.Progressed += p =>
                     {
-                        if (p.Done >= 2_000_000)
+                        if (p.Done >= at)
                         {
                             started.TrySetResult();
                         }
                     };
                     var finished = new TaskCompletionSource<CopyReport>(TaskCreationOptions.RunContinuationsAsynchronously);
                     queue.Finished += r => finished.TrySetResult(r);
-                    _ = queue.Add([new CopyItem(CopyDirection.ToHere, remote, new FileEntry("big.bin", FileKind.File, 5000000, DateTime.UtcNow, false), target)]);
+                    _ = queue.Add([item]);
                     await started.Task.WaitAsync(TimeSpan.FromSeconds(30));
                     cutRelay.Drop();
-                    CopyReport cut = await finished.Task.WaitAsync(TimeSpan.FromSeconds(60));
-                    Assert.AreEqual(1, cut.Failed.Count, cut.Summary);
+                    return await finished.Task.WaitAsync(TimeSpan.FromSeconds(60));
                 }
             }
         }
@@ -2324,7 +2340,7 @@ public sealed partial class LiveTests
     {
         RequireFixture();
         string remote = $"/tmp/shh-files-{Guid.NewGuid():N}";
-        RemoteRun($"mkdir -p '{remote}/keep' '{remote}/gone/sub' '{remote}/dir' && printf k > '{remote}/keep/file.txt' && printf f > '{remote}/file.txt' && ln -s ../keep '{remote}/gone/link' && printf i > '{remote}/gone/sub/inner.txt' && ln -s ../keep '{remote}/dir/link' && printf d > '{remote}/dir/data.txt' && ln -s file.txt '{remote}/link-to-file'");
+        RemoteRun($"mkdir -p '{remote}/keep' '{remote}/gone/sub' '{remote}/dir' '{remote}/logs' && printf k > '{remote}/keep/file.txt' && printf f > '{remote}/file.txt' && ln -s ../keep '{remote}/gone/link' && printf i > '{remote}/gone/sub/inner.txt' && ln -s ../keep '{remote}/dir/link' && printf d > '{remote}/dir/data.txt' && ln -s file.txt '{remote}/link-to-file'");
         try
         {
             (Session session, _) = await OpenShellAsync(ModernPort, KeyAuth("client_ed25519"));
@@ -2347,6 +2363,9 @@ public sealed partial class LiveTests
                     await commands.RunAsync("rm -r dir", 80, CancellationToken.None);
                     Assert.AreEqual("k", RemoteRun($"cat '{remote}/keep/file.txt'").Trim(), "a link at depth is not followed either");
                     Assert.AreEqual("gone", RemoteRun($"test -e '{remote}/dir' && echo here || echo gone").Trim());
+
+                    await commands.RunAsync(@"rm -r old\ logs", 80, CancellationToken.None);
+                    Assert.AreEqual("here", RemoteRun($"test -d '{remote}/logs' && echo here || echo gone").Trim(), "a refused line deletes nothing");
                 }
             }
         }

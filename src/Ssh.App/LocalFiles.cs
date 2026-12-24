@@ -75,6 +75,30 @@ public sealed class LocalFiles : IFileSide
         return info.Exists ? Entry(info) : null;
     }
 
+    /// <summary>
+    /// A listed file with the size and time it has itself: Windows' list of a folder is behind for a
+    /// file a program still has open, or one changed through another hard link. A file that is gone
+    /// or cannot be asked stays as it was listed.
+    /// </summary>
+    internal static FileEntry Asked(string folder, FileEntry listed)
+    {
+        // Windows drops the last dot or blank of a name: it would answer for another file.
+        if (FileNames.WindowsProblem(listed.Name) is not null)
+        {
+            return listed;
+        }
+
+        try
+        {
+            var info = new FileInfo(Path.Combine(folder, listed.Name));
+            return info.Exists && Entry(info) is { Kind: FileKind.File } now ? now : listed;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return listed;
+        }
+    }
+
     /// <summary>FILE_ATTRIBUTE_OFFLINE, RECALL_ON_OPEN and RECALL_ON_DATA_ACCESS; .NET has a name only for the first.</summary>
     private const FileAttributes InCloud = (FileAttributes)0x441000;
 

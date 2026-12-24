@@ -94,6 +94,36 @@ public sealed class FolderSyncTests
         Assert.AreEqual("extra", Chosen(list, SyncWay.RightLikeLeft, FileWork.Delete));
         Assert.AreEqual("alone newer", Chosen(list, SyncWay.ToRight, FileWork.Copy));
         Assert.AreEqual(string.Empty, Chosen(list, SyncWay.ToRight, FileWork.Delete));
+
+        // A program still has the file open: Windows' list of the folder has the size from before.
+        Put(@"open\left\live.log", "line");
+        Put(@"open\right\live.log", "line");
+        using (var open = new FileStream(Path.Combine(_directory, @"open\left\live.log"), FileMode.Append, FileAccess.Write, FileShare.ReadWrite, bufferSize: 0))
+        {
+            open.Write("another line"u8);
+            list = await ReadAsync("open");
+        }
+
+        Assert.AreEqual((1, 0), (list.Lines.Count, list.Same), "what was written since is seen");
+
+        // A cut copy left half of the server's file, which is newer than the whole one here: no way takes it. One that is alike is alike.
+        var copies = new ContinuedUploads();
+        copies.MarkHalf("right/half");
+        copies.MarkHalf("right/alike");
+        list = await FolderSync.ReadAsync(
+            new SyncSide(Local: true, "left", "the left side"),
+            new SyncSide(Local: false, "right", "the right side"),
+            inside: true,
+            (onLeft, _) => Listed(("half", FileKind.File, onLeft ? 0 : 1), ("alike", FileKind.File, 0)),
+            new Progress<int>(),
+            CancellationToken.None,
+            copies);
+        Assert.AreEqual((1, 1), (list.Lines.Count, list.Same), "only the half one is shown");
+        foreach (SyncWay way in Enum.GetValues<SyncWay>())
+        {
+            list.Follow(way);
+            Assert.AreEqual(0, list.Items().Count, way.ToString());
+        }
     }
 
     private static Task<IReadOnlyList<FileEntry>> Listed(params (string Name, FileKind Kind, int Hour)[] entries) => Task.FromResult<IReadOnlyList<FileEntry>>(

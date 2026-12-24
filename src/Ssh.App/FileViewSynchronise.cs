@@ -15,6 +15,9 @@ public partial class FileView
     /// <summary>Stops the reading of the folders.</summary>
     private CancellationTokenSource? _synchroniseStop;
 
+    /// <summary>The question before a list's deletes; it can stay open while the user goes on.</summary>
+    private Question? _synchroniseQuestion;
+
     /// <summary>Opens the window that lists what differs and which way it goes.</summary>
     private void OpenSynchronise()
     {
@@ -35,6 +38,7 @@ public partial class FileView
             return;
         }
 
+        TakeBackSynchroniseQuestion();
         var page = new SynchronisePage(left, right);
         double width = Math.Min(SynchroniseWidth, owner.ActualWidth - 48);
 
@@ -90,7 +94,7 @@ public partial class FileView
         bool inside = page.Inside;
         try
         {
-            SyncList list = await Task.Run(() => FolderSync.ReadAsync(left, right, inside, files, progress, stop.Token), stop.Token).ConfigureAwait(true);
+            SyncList list = await Task.Run(() => FolderSync.ReadAsync(left, right, inside, files, progress, stop.Token, _continued), stop.Token).ConfigureAwait(true);
             if (!stop.IsCancellationRequested)
             {
                 page.Show(list);
@@ -134,12 +138,17 @@ public partial class FileView
         }
     }
 
-    /// <summary>The tab closes: its dialog goes, and the reading stops.</summary>
-    private void StopSynchronise() => CloseSynchronise(focus: false);
+    /// <summary>The tab closes: its dialog goes, and the reading stops, a compare's too.</summary>
+    private void StopSynchronise()
+    {
+        _comparing?.Cancel();
+        CloseSynchronise(focus: false);
+    }
 
     /// <summary>Asks before anything is deleted, then does what the list says.</summary>
     private void BeginSynchronise(SyncList list)
     {
+        TakeBackSynchroniseQuestion();
         SyncCounts counts = list.Count();
         if (counts.Deletes == 0)
         {
@@ -147,8 +156,30 @@ public partial class FileView
         }
         else if (Window.GetWindow(this) is MainWindow window)
         {
-            window.Ask(list.Question(counts), "Delete", () => Synchronise(list, counts), near: this);
+            _synchroniseQuestion = new Question
+            {
+                Text = list.Question(counts),
+                Action = "Delete",
+                OnYes = () => Synchronise(list, counts),
+                Tab = this,
+                Source = QuestionSource.User,
+            };
+            window.Ask(_synchroniseQuestion);
         }
+    }
+
+    /// <summary>
+    /// An earlier list's question goes: it reads the same as the next one's, which would not be
+    /// asked then, and Delete would do the old list.
+    /// </summary>
+    private void TakeBackSynchroniseQuestion()
+    {
+        if (_synchroniseQuestion is { } question && Window.GetWindow(this) is MainWindow window)
+        {
+            window.RemoveQuestion(question);
+        }
+
+        _synchroniseQuestion = null;
     }
 
     private void Synchronise(SyncList list, SyncCounts counts)

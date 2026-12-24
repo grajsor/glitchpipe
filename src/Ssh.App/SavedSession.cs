@@ -1635,6 +1635,13 @@ public sealed class SavedSessionStore
             }
         }
 
+        // What a load would refuse is never written, and never takes the backup's place.
+        string text = TextOf(sessions, folders, keptColours);
+        if (Encoding.UTF8.GetByteCount(text) > MaxFileBytes)
+        {
+            throw new InvalidOperationException("the sessions would be larger than sessions.json can be");
+        }
+
         using (SafeFile.Lock(FilePath))
         {
             EnsureUnchanged();
@@ -1642,11 +1649,14 @@ public sealed class SavedSessionStore
                 _loadError is null &&
                 (_loaded is not null || new SavedSessionStore(FilePath).Load().Error is null))
             {
+                // The copy takes a read-only mark along, and with it no later save could replace it.
+                MakeWritable(BackupFilePath);
                 File.Copy(FilePath, BackupFilePath, overwrite: true);
+                MakeWritable(BackupFilePath);
             }
 
             BackupOnce();
-            Write(sessions, folders, keptColours);
+            SafeFile.WriteAllText(FilePath, text);
             _folders = folders;
             _folderColours = keptColours;
             _sessions = sessions;
@@ -1659,6 +1669,14 @@ public sealed class SavedSessionStore
             _cachedResult = new SavedSessionLoadResult(sessions, null, FileExists: true, CurrentVersion) { Folders = folders, FolderColours = keptColours, Unknown = _unknown };
             _cachedStamp = _loaded;
             Publish(_cachedResult, _loaded.Value);
+        }
+    }
+
+    private static void MakeWritable(string path)
+    {
+        if (File.Exists(path) && File.GetAttributes(path) is var attributes && attributes.HasFlag(FileAttributes.ReadOnly))
+        {
+            File.SetAttributes(path, attributes & ~FileAttributes.ReadOnly);
         }
     }
 
@@ -1923,12 +1941,11 @@ public sealed class SavedSessionStore
         return shown.Length == 0 ? $"session {place}: " : $"session {place} ({shown}): ";
     }
 
-    private void Write(
+    private string TextOf(
         IReadOnlyList<SavedSession> sessions,
         IReadOnlyList<string> folders,
-        Dictionary<string, string> colours)
-    {
-        string json = JsonSerializer.Serialize(
+        Dictionary<string, string> colours) =>
+        JsonSerializer.Serialize(
             new SessionFile
             {
                 Version = CurrentVersion,
@@ -1938,8 +1955,6 @@ public sealed class SavedSessionStore
                 Unknown = _unknown,
             },
             JsonOptions);
-        SafeFile.WriteAllText(FilePath, json);
-    }
 
     private void EnsureUnchanged()
     {
