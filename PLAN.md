@@ -478,7 +478,8 @@ One forward per line, as OpenSSH writes them; IPv6 in brackets; at most 32:
 | `D [bind:]port` | dynamic: a SOCKS4/5 proxy on this machine |
 
 - Every forward listens on 127.0.0.1 (this machine's for `L` and `D`, the
-  server's for `R`) unless a bind address is typed. A bind other than the
+  server's for `R`) unless a bind address is typed; `*`, or nothing before the
+  colon, is every IPv4 address, as for ssh(1). A bind other than the
   default is kept in the display (`L 127.0.0.2:8080`, `L 0.0.0.0:8080`,
   `D [::]:1080`); one outside loopback (127.0.0.0/8, `::1`, `localhost`) is
   listed among the status line's warnings as

@@ -981,7 +981,7 @@ index d14e027..79a0e98 100644
                  if (channelOpen != null)
                  {
 diff --git a/src/Renci.SshNet/Channels/ChannelForwardedTcpip.cs b/src/Renci.SshNet/Channels/ChannelForwardedTcpip.cs
-index 1f536ff..92de94c 100644
+index 1f536ff..f685b66 100644
 --- a/src/Renci.SshNet/Channels/ChannelForwardedTcpip.cs
 +++ b/src/Renci.SshNet/Channels/ChannelForwardedTcpip.cs
 @@ -1,9 +1,8 @@
@@ -1047,7 +1047,8 @@ index 1f536ff..92de94c 100644
  
 -            var buffer = new byte[RemotePacketSize];
 +            var buffer = new byte[ChannelLimits.ReadSize(RemotePacketSize)];
-+
+ 
+-            SocketAbstraction.ReadContinuous(_socket, buffer, 0, buffer.Length, SendData);
 +            if (_socket is { } socket)
 +            {
 +                if (SocketAbstraction.ReadContinuous(socket, buffer, 0, buffer.Length, SendUntilClosed))
@@ -1056,8 +1057,7 @@ index 1f536ff..92de94c 100644
 +                }
 +            }
 +        }
- 
--            SocketAbstraction.ReadContinuous(_socket, buffer, 0, buffer.Length, SendData);
++
 +        /// <summary>
 +        /// The program has finished sending, and may still be waiting for its answer (fkshh.29): the server is told,
 +        /// and what it still sends goes through until it has finished too, or nobody is left to take it.
@@ -1072,21 +1072,26 @@ index 1f536ff..92de94c 100644
          }
  
          protected override void OnErrorOccurred(Exception exp)
-@@ -107,6 +137,13 @@ protected override void OnErrorOccurred(Exception exp)
+@@ -105,8 +135,17 @@ protected override void OnErrorOccurred(Exception exp)
+             // signal to the server that we will not send anything anymore; this will also interrupt the
+             // blocking receive in Bind if the server sends FIN/ACK in time
              //
-             // if the FIN/ACK is not sent in time, the socket will be closed in Close(bool)
+-            // if the FIN/ACK is not sent in time, the socket will be closed in Close(bool)
++            // fkshh.29: a program that does not close by itself is let go too, as behind a local forward,
++            // whose port stops when the connection is lost
              ShutdownSocket(SocketShutdown.Send);
-+            _output.End();
++            CloseSocket();
 +        }
 +
 +        protected override void OnDisconnected()
 +        {
 +            base.OnDisconnected();
-+            _output.End();
++            ShutdownSocket(SocketShutdown.Send);
++            CloseSocket();
          }
  
          /// <summary>
-@@ -116,9 +153,10 @@ private void ForwardedPort_Closing(object sender, EventArgs eventArgs)
+@@ -116,9 +155,10 @@ private void ForwardedPort_Closing(object sender, EventArgs eventArgs)
          {
              // signal to the server that we will not send anything anymore; this will also interrupt the
              // blocking receive in Bind if the server sends FIN/ACK in time
@@ -1099,7 +1104,7 @@ index 1f536ff..92de94c 100644
          }
  
          /// <summary>
-@@ -156,6 +194,9 @@ private void ShutdownSocket(SocketShutdown how)
+@@ -156,6 +196,9 @@ private void ShutdownSocket(SocketShutdown how)
          /// </summary>
          private void CloseSocket()
          {
@@ -1109,7 +1114,7 @@ index 1f536ff..92de94c 100644
              if (_socket is null)
              {
                  return;
-@@ -177,23 +218,35 @@ private void CloseSocket()
+@@ -177,23 +220,35 @@ private void CloseSocket()
          /// </summary>
          protected override void Close()
          {
@@ -1154,7 +1159,7 @@ index 1f536ff..92de94c 100644
              CloseSocket();
          }
  
-@@ -205,10 +258,63 @@ protected override void OnData(ArraySegment<byte> data)
+@@ -205,10 +260,63 @@ protected override void OnData(ArraySegment<byte> data)
          {
              base.OnData(data);
  
@@ -1731,11 +1736,47 @@ index e68da32..59a9bb9 100644
  
          /// <summary>
          /// Binds the channel to the remote host.
+diff --git a/src/Renci.SshNet/ForwardedPort.cs b/src/Renci.SshNet/ForwardedPort.cs
+index 00a0c8c..340ebbe 100644
+--- a/src/Renci.SshNet/ForwardedPort.cs
++++ b/src/Renci.SshNet/ForwardedPort.cs
+@@ -1,5 +1,7 @@
+ ﻿using System;
+ 
++using System.Net;
++
+ using Renci.SshNet.Common;
+ 
+ namespace Renci.SshNet
+@@ -40,6 +42,15 @@ public abstract class ForwardedPort : IForwardedPort
+         /// </summary>
+         public event EventHandler<PortForwardEventArgs> RequestReceived;
+ 
++        /// <summary>
++        /// The address a port listens on (fkshh.29). An address is taken as it is: the lookup refuses the ones that
++        /// stand for every interface, <c>0.0.0.0</c> and <c>::</c>. Nothing, or <c>*</c>, is every IPv4 one, as for ssh(1).
++        /// </summary>
++        private protected static IPAddress BindAddress(string host)
++        {
++            return string.IsNullOrEmpty(host) || host == "*" ? IPAddress.Any : IPAddress.TryParse(host, out var address) ? address : Dns.GetHostAddresses(host)[0];
++        }
++
+         /// <summary>
+         /// Starts port forwarding.
+         /// </summary>
 diff --git a/src/Renci.SshNet/ForwardedPortDynamic.cs b/src/Renci.SshNet/ForwardedPortDynamic.cs
-index 7210b40..0c6b32e 100644
+index 7210b40..13d88e4 100644
 --- a/src/Renci.SshNet/ForwardedPortDynamic.cs
 +++ b/src/Renci.SshNet/ForwardedPortDynamic.cs
-@@ -164,7 +164,7 @@ private void InternalStart()
+@@ -157,14 +157,14 @@ private void InternalStart()
+             var ip = IPAddress.Any;
+             if (!string.IsNullOrEmpty(BoundHost))
+             {
+-                ip = Dns.GetHostAddresses(BoundHost)[0];
++                ip = BindAddress(BoundHost);
+             }
+ 
+             var ep = new IPEndPoint(ip, (int)BoundPort);
  
              _listener = new Socket(ep.AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
              _listener.Bind(ep);
@@ -1796,7 +1837,7 @@ index 7210b40..0c6b32e 100644
              return true;
          }
 diff --git a/src/Renci.SshNet/ForwardedPortLocal.cs b/src/Renci.SshNet/ForwardedPortLocal.cs
-index 9bf5c05..a7aff91 100644
+index 9bf5c05..5cf41d5 100644
 --- a/src/Renci.SshNet/ForwardedPortLocal.cs
 +++ b/src/Renci.SshNet/ForwardedPortLocal.cs
 @@ -5,6 +5,7 @@
@@ -1821,7 +1862,13 @@ index 9bf5c05..a7aff91 100644
          /// <summary>
          /// Gets a value indicating whether port forwarding is started.
          /// </summary>
-@@ -192,7 +200,7 @@ private void InternalStart()
+@@ -187,12 +195,12 @@ protected override void Dispose(bool disposing)
+ 
+         private void InternalStart()
+         {
+-            var addr = Dns.GetHostAddresses(BoundHost)[0];
++            var addr = BindAddress(BoundHost);
+             var ep = new IPEndPoint(addr, (int)BoundPort);
  
              _listener = new Socket(ep.AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
              _listener.Bind(ep);
@@ -1873,7 +1920,7 @@ index 9bf5c05..a7aff91 100644
              // that same instance; the instance field for the countdown event is re-initialized when the port is restarted
              // and at that time there may still be pending requests
 diff --git a/src/Renci.SshNet/ForwardedPortRemote.cs b/src/Renci.SshNet/ForwardedPortRemote.cs
-index 3d9393d..6c8bed9 100644
+index 3d9393d..0d9060a 100644
 --- a/src/Renci.SshNet/ForwardedPortRemote.cs
 +++ b/src/Renci.SshNet/ForwardedPortRemote.cs
 @@ -5,7 +5,6 @@
@@ -1884,6 +1931,15 @@ index 3d9393d..6c8bed9 100644
  using Renci.SshNet.Common;
  using Renci.SshNet.Messages.Connection;
  
+@@ -120,7 +119,7 @@ public ForwardedPortRemote(uint boundPort, string host, uint port)
+         /// <param name="host">The host.</param>
+         /// <param name="port">The port.</param>
+         public ForwardedPortRemote(string boundHost, uint boundPort, string host, uint port)
+-            : this(Dns.GetHostAddresses(boundHost)[0],
++            : this(BindAddress(boundHost),
+                    boundPort,
+                    Dns.GetHostAddresses(host)[0],
+                    port)
 @@ -173,8 +172,6 @@ protected override void StartPort()
  
                  throw;
