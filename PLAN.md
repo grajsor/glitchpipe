@@ -241,8 +241,8 @@ patch is written to be offered upstream; what upstream takes leaves it.
 - A saved session's password may be saved: only in Windows Credential
   Manager, one generic credential per target named `ssh:user@host[:port]`,
   for this Windows user (DPAPI). A proxy's password likewise, as
-  `ssh:proxy:user@host:port`, and an RDP session's as `rdp:user@host:port`
-  (3.13). Never in `sessions.json`, `recent.json`, a
+  `ssh:proxy:user@host:port`, and an RDP session's as `rdp:user@host:port`,
+  with ` via jump:port` after it behind a jump host (3.13). Never in `sessions.json`, `recent.json`, a
   log, a message, an accessible name or the clipboard.
 - Every export (4.4) is encrypted whole under a passphrase; a profile export
   never carries known_hosts, key files or the agent's keys (the user).
@@ -259,6 +259,12 @@ patch is written to be offered upstream; what upstream takes leaves it.
   session editor's `ask again`. It stays until the tab ends or reconnects, and
   it is never offered for a passphrase, a proxy password or a password that
   came from the form or was already saved.
+- A password saved for `user@host[:port]` is used wherever an SSH tab would ask
+  for that one in its terminal: the first answer is the saved one, without a
+  question, once the host key is accepted. So it is for a session whose method is
+  a key that the server refused, for a session that asked for its user, and for a
+  target typed in the drawer or on the command line. Refused, the terminal says
+  `the server refused the saved password` and asks.
 - A paste is filtered like Windows Terminal: every C0/C1 control and DEL
   except tab, CR and LF is removed and LF becomes CR, so pasted text cannot
   carry an escape or a bracketed-paste marker.
@@ -316,7 +322,15 @@ state: `no connections`, **New Connection** and **Saved Sessions**.
   connecting; **New Connection** empties it, in the folder the drawer had
   selected (4.2). The host field also takes `user@host[:port]` and the recent
   targets (`recent.json`); leaving it, or connecting, splits that into host,
-  user and port.
+  user and port. A port that was not typed leaves the port field as it is; a
+  recent target without one is port 22. `ssh://` in front and the brackets of an
+  IPv6 address alone go. A password in it (`user:pw@host`) is refused with
+  `a password cannot go in the host field · type it in the password box`, and the
+  text stays as typed; a user with a `:` is refused at Connect too.
+- **Enter** in the form connects, as `Connect` does, while that is enabled; in a
+  form opened with the drawer's `Edit` it saves, as `Save` does (the user,
+  2026-12-24). A list that is open, a box of several lines and a button that has
+  the keyboard keep their own Enter.
 - **From the command line:** up to 16 positional targets, one tab each. A
   saved session's name wins, ignoring case; otherwise
   `[ssh://]user@host[:port]` (the scheme in any case, IPv6 bracketed). Startup
@@ -326,8 +340,11 @@ state: `no connections`, **New Connection** and **Saved Sessions**.
   `--option` says `unknown option --x`. Each error ends its tab `failed` with
   the message on the status line, no dialog (as in 3.7). A typed target
   connects as the form would (same host-key question and auth default) and has no
-  saved-session name, so no saved password. `--size` and `--screenshot` work.
-- **Connect** uses the form as it stands; unsaved edits are a one-off. A
+  saved-session name; a password saved for that target is used (2.4). `--size` and `--screenshot` work.
+- **Connect** uses the form as it stands; unsaved edits are a one-off: a tab
+  connected to another host, port or user than its session's is titled and
+  recorded as a typed target, without the session's colour, until it is connected
+  to the session's own again. A
   saved password is used when the form still has the session's target and the
   password box is empty. A refused saved password says
   `authentication failed: the server refused the saved password` and waits for
@@ -374,15 +391,19 @@ state: `no connections`, **New Connection** and **Saved Sessions**.
   `reconnect <tab> with these settings?` (action `Reconnect`, Cancel the
   default) instead of dropping the live connection. Cancel keeps the form and
   the connection; Reconnect closes the form and connects again in the same tab
-  as the status line's `Reconnect` does.
+  as the status line's `Reconnect` does. The fields are checked before the
+  question: one that is wrong is named in the form, and nothing is dropped. A
+  form that is open when the tab's own reconnect succeeds stays open with what
+  was typed, and keeps the keyboard.
 - **After a failure:** Connect's failures keep the dialog; a field that is
   waiting for an answer keeps the keyboard, otherwise `Connect` has it, so
-  Enter tries again. Save & Connect's failure is the tab's: `failed`, the
+  Enter tries again. A refused password is selected, so typing replaces it; a key
+  picked after `key is encrypted` is the one used. Save & Connect's failure is the tab's: `failed`, the
   reason on the status line, `Reconnect` and `Edit Session`; so is an
   unexpected RDP end or giving up a reconnect. A filled target box is not
   focused by a failure.
-- **Cancel while connecting:** the dialog stays while a connect runs and
-  Connect is disabled; its `Cancel` cancels the attempt (TCP, SSH, agent, shell
+- **Cancel while connecting:** the dialog stays while a connect runs, with
+  its fields, `Connect`, `Save` and `Save & Connect` switched off; its `Cancel` cancels the attempt (TCP, SSH, agent, shell
   or jump), closes the dialog and removes a tab that never connected. A
   connected tab's dialog just closes. A host-key question already on screen is
   answered, not cancelled. Closing the tab or the window does the same; a
@@ -747,8 +768,8 @@ refusal should decide (7.1).
   Session…` (no dialog); a changed host key is never retried into. So does an
   attempt that never reached the server because a question was declined or a
   setting is wrong (Escape at `Username:`, a network key not opened, a jump
-  host that is no longer saved): the tab keeps `Reconnect`, and nothing is
-  scheduled.
+  host that is no longer saved, a field that is not valid): the tab keeps
+  `Reconnect`, nothing is scheduled, and the status line says why.
 - **A terminal or writer failure ends the tab:** if a `DataReceived` handler
   or the write loop throws, the tab ends `failed` with
   `terminal handler failed: …` or `cannot send to the server: …`, with the
@@ -764,7 +785,8 @@ refusal should decide (7.1).
   `[could not reconnect: reason · press r to retry]`, and nothing is scheduled.
   A typed proxy password asks
   `Password for proxy …` there. Key, Kerberos and saved-password sessions
-  retry on their own. A Duplicate follows its original's rule here: a
+  retry on their own, also when the password was typed and saved in the same go
+  (`save password`, or `Save` on the status line). A Duplicate follows its original's rule here: a
   saved-password original retries on its own, a typed-secret one asks again.
 
 ### 3.8 Proxy
@@ -1069,7 +1091,11 @@ without reconnecting the jump); cancelling the target's login closes it.
 - **Password:** Windows Credential Manager, target `rdp:user@host:port` with
   the user exactly as typed, trimmed and with its domain:
   `rdp:CORP\bmr@dc.lan:3389`, so it never collides with the SSH password of
-  the same target; saved from the form's `save password` and carried by the
+  the same target. Behind a jump host the target ends in ` via jump:port`, as the
+  certificate's line does: the same private address behind two jump hosts is two
+  computers. One saved under the shorter name before 2026-12-24 is used for such a
+  session only while no other saved session has its user, host and port, and the
+  next save gives it the longer name; saved from the form's `save password` and carried by the
   export file's `secrets`. It is handed to the control in memory and cleared
   from the form after the connect. Only a linked saved session's password is
   used: an unsaved form asks for the password even when a credential exists
@@ -1475,7 +1501,7 @@ SSH tab's menu, writes one file per connection: `<folder>\<name>-<yyyyMMdd-HHmms
 character Windows cannot use turned into `_`; a second file in the same second
 gets `-2`, `-3` and so on. Its first line is
 `== <user>@<host>:<port> · started <yyyy-MM-dd HH:mm:ss> ==` and, when it ends
-(Log to File unticked, disconnect, tab close, app exit or logoff), its last
+(Log to File unticked, disconnect, a reconnect, tab close, app exit or logoff), its last
 line is `== stopped <yyyy-MM-dd HH:mm:ss> ==`. While a log is still being
 opened, a second Log to File does nothing. The text is the output as the user
 reads it: escape sequences and C0 controls except tab and line feed removed,
@@ -3350,7 +3376,8 @@ file too, which has the old file's permissions from the moment it is made (and
 owner and group, where the server allows; the permissions are set again after
 the upload, since an owner change and the writes clear setuid and setgid), and
 renamed over the old one, so a failed or stopped copy leaves the old file
-whole. The part file is always made new, never opened when something of that
+whole. On this PC the same: where the old file has access rules of its own, the
+part file has them before its first byte, so a private file stays private. The part file is always made new, never opened when something of that
 name is there, and what it gets (its content, permissions, owner and time) goes
 through the one file that was opened, never by its name again: whoever may
 write in that folder cannot point a copy at another file by putting a link in
