@@ -17,7 +17,7 @@ index 4b95aa1..7593274 100644
  #pragma warning(push)
  #pragma warning(disable : 26462) // The value pointed to by '...' is assigned only once, mark it as a pointer to const (con.4).
 diff --git a/src/buffer/out/textBuffer.cpp b/src/buffer/out/textBuffer.cpp
-index bb36c1f..d21cf84 100644
+index bb36c1f..9b6f510 100644
 --- a/src/buffer/out/textBuffer.cpp
 +++ b/src/buffer/out/textBuffer.cpp
 @@ -1007,10 +1007,17 @@
@@ -41,7 +41,7 @@ index bb36c1f..d21cf84 100644
      }
  }
  
-@@ -1643,10 +1650,14 @@
+@@ -1643,10 +1650,22 @@
  
      if (!hyperlinks.empty())
      {
@@ -49,18 +49,26 @@ index bb36c1f..d21cf84 100644
 -        // Only make it an unordered set now because set always heap allocates but vector
 -        // doesn't when the set is empty (saving an allocation in the common case of no links.)
 -        std::unordered_set<uint16_t> firstRowRefs{ hyperlinks.cbegin(), hyperlinks.cend() };
-+        // fkshh: The search below reads up to the whole buffer (0.4 ms for 9,000 rows), so
-+        // it is made for 1,000 links at a time instead of for every row that has one.
++        // fkshh: The search below reads up to the whole buffer, so it is made for many links
++        // at a time (the more, the longer the buffer) instead of for every row that has one.
 +        _hyperlinksLeaving.insert(hyperlinks.cbegin(), hyperlinks.cend());
-+        if (_hyperlinksLeaving.size() < 1000)
++        if (_hyperlinksLeaving.size() < gsl::narrow_cast<size_t>(std::clamp(_height / 2, 1000, 16000)))
 +        {
 +            return;
 +        }
 +        auto firstRowRefs = std::exchange(_hyperlinksLeaving, {});
++        // A link that text can still be printed with stays, for the next time.
++        for (const auto id : { _currentAttributes.GetHyperlinkId(), _hyperlinkKept })
++        {
++            if (firstRowRefs.erase(id))
++            {
++                _hyperlinksLeaving.insert(id);
++            }
++        }
  
          const auto total = TotalRowCount();
          // Loop through all the rows in the buffer except the first row -
-@@ -1673,8 +1684,9 @@
+@@ -1673,8 +1692,9 @@
          // Now delete obsolete references from our map
          for (auto hyperlinkReference : firstRowRefs)
          {
@@ -71,16 +79,25 @@ index bb36c1f..d21cf84 100644
      }
  }
  
-@@ -3318,6 +3330,7 @@
+@@ -3222,6 +3242,7 @@
+ void TextBuffer::AddHyperlinkToMap(std::wstring_view uri, uint16_t id)
+ {
+     _hyperlinkMap[id] = uri;
++    _hyperlinksLeaving.erase(id); // fkshh: it is in use again
+ }
+ 
+ // Method Description:
+@@ -3318,6 +3339,8 @@
  {
      _hyperlinkMap = other._hyperlinkMap;
      _hyperlinkCustomIdMap = other._hyperlinkCustomIdMap;
 +    _hyperlinksLeaving = other._hyperlinksLeaving;
++    _hyperlinkKept = other._hyperlinkKept;
      _currentHyperlinkId = other._currentHyperlinkId;
  }
  
 diff --git a/src/buffer/out/textBuffer.hpp b/src/buffer/out/textBuffer.hpp
-index be6ee82..de6b5e5 100644
+index be6ee82..f71e09c 100644
 --- a/src/buffer/out/textBuffer.hpp
 +++ b/src/buffer/out/textBuffer.hpp
 @@ -49,6 +49,8 @@
@@ -100,11 +117,20 @@ index be6ee82..de6b5e5 100644
  
      const TextAttribute& GetCurrentAttributes() const noexcept;
  
-@@ -350,6 +353,7 @@
+@@ -196,6 +199,7 @@
+     std::wstring GetHyperlinkUriFromId(uint16_t id) const;
+     uint16_t GetHyperlinkId(std::wstring_view uri, std::wstring_view id);
+     void RemoveHyperlinkFromMap(uint16_t id) noexcept;
++    void KeepHyperlink(const TextAttribute& attributes) noexcept { _hyperlinkKept = attributes.GetHyperlinkId(); } // fkshh
+     std::wstring GetCustomIdFromId(uint16_t id) const;
+     void CopyHyperlinkMaps(const TextBuffer& OtherBuffer);
+ 
+@@ -350,6 +354,8 @@
  
      std::unordered_map<uint16_t, std::wstring> _hyperlinkMap;
      std::unordered_map<std::wstring, uint16_t> _hyperlinkCustomIdMap;
 +    std::unordered_set<uint16_t> _hyperlinksLeaving; // fkshh: see _PruneHyperlinks
++    uint16_t _hyperlinkKept = 0; // fkshh: that of the saved cursor
      uint16_t _currentHyperlinkId = 1;
  
      // This block describes the state of the underlying virtual memory buffer that holds all ROWs, text and attributes.
@@ -1204,7 +1230,7 @@ index 2c8ca83..db7f025 100644
      struct KeyEventCodes
      {
 diff --git a/src/cascadia/TerminalCore/TerminalApi.cpp b/src/cascadia/TerminalCore/TerminalApi.cpp
-index efbffb5..d35ffd2 100644
+index efbffb5..dde92a3 100644
 --- a/src/cascadia/TerminalCore/TerminalApi.cpp
 +++ b/src/cascadia/TerminalCore/TerminalApi.cpp
 @@ -83,7 +83,11 @@
@@ -1212,7 +1238,7 @@ index efbffb5..d35ffd2 100644
  void Terminal::WarningBell()
  {
 -    _pfnWarningBell();
-+    // fkshh: the WPF control sets none, and calling an empty function throws, which takes 8 us.
++    // fkshh: the WPF control sets none, and calling an empty function throws.
 +    if (_pfnWarningBell)
 +    {
 +        _pfnWarningBell();
@@ -1220,6 +1246,42 @@ index efbffb5..d35ffd2 100644
  }
  
  void Terminal::SetWindowTitle(const std::wstring_view title)
+@@ -96,7 +100,10 @@
+         {
+             _title.emplace(title);
+         }
+-        _pfnTitleChanged(GetConsoleTitle());
++        if (_pfnTitleChanged) // fkshh
++        {
++            _pfnTitleChanged(GetConsoleTitle());
++        }
+     }
+ }
+ 
+@@ -158,7 +165,10 @@
+ {
+     if (_clipboardOperationsAllowed && _focused)
+     {
+-        _pfnCopyToClipboard(content);
++        if (_pfnCopyToClipboard) // fkshh
++        {
++            _pfnCopyToClipboard(content);
++        }
+     }
+ }
+ 
+@@ -236,7 +246,10 @@
+ 
+ void Terminal::PlayMidiNote(const int noteNumber, const int velocity, const std::chrono::microseconds duration)
+ {
+-    _pfnPlayMidiNote(noteNumber, velocity, duration);
++    if (_pfnPlayMidiNote) // fkshh
++    {
++        _pfnPlayMidiNote(noteNumber, velocity, duration);
++    }
+ }
+ 
+ void Terminal::UseAlternateScreenBuffer(const TextAttribute& attrs)
 diff --git a/src/host/_stream.cpp b/src/host/_stream.cpp
 index 8e578ca..40ce174 100644
 --- a/src/host/_stream.cpp
@@ -1241,10 +1303,18 @@ index 8e578ca..40ce174 100644
  
      if (writer)
 diff --git a/src/renderer/atlas/AtlasEngine.cpp b/src/renderer/atlas/AtlasEngine.cpp
-index 727f010..f170538 100644
+index 727f010..e08ebe0 100644
 --- a/src/renderer/atlas/AtlasEngine.cpp
 +++ b/src/renderer/atlas/AtlasEngine.cpp
-@@ -324,6 +324,9 @@
+@@ -58,6 +58,7 @@
+ [[nodiscard]] HRESULT AtlasEngine::StartPaint() noexcept
+ try
+ {
++    _api.fkshhMoreLeft = 65536; // fkshh
+     if (const auto hwnd = _api.s->target->hwnd)
+     {
+         RECT rect;
+@@ -324,6 +325,9 @@
  
          _api.selectionSpans = til::point_span_subspan_within_rect(info.selectionSpans, dr);
  
@@ -1254,7 +1324,7 @@ index 727f010..f170538 100644
          const u32 newSelectionColor{ static_cast<COLORREF>(info.selectionBackground) | 0xff000000 };
          if (_api.s->misc->selectionColor != newSelectionColor)
          {
-@@ -395,6 +398,50 @@
+@@ -395,6 +399,50 @@
      }
  }
  
@@ -1305,18 +1375,29 @@ index 727f010..f170538 100644
  // Method Description:
  // - Applies the given highlighting colors to the columns in the highlighted regions within a given range.
  // - Resumes from the last partially painted region if any.
-@@ -509,7 +556,9 @@
+@@ -509,7 +557,20 @@
      {
          for (const auto& cluster : clusters)
          {
 -            for (auto ch : cluster.GetText())
-+            // fkshh: at most 32 characters of a cell are drawn, more than any emoji has.
-+            // Shaping takes the square of their number.
-+            for (auto ch : cluster.GetText().substr(0, 32))
++            // fkshh: at most 32 characters of a cell are drawn, more than any emoji has, and
++            // those beyond the 4th only as long as the frame has some left. Shaping takes long.
++            auto text = cluster.GetText();
++            if (text.size() > 4) [[unlikely]]
++            {
++                const auto more = std::min({ text.size() - 4, size_t{ 28 }, _api.fkshhMoreLeft });
++                _api.fkshhMoreLeft -= more;
++                text = text.substr(0, 4 + more);
++                if (til::is_leading_surrogate(text.back()))
++                {
++                    text.remove_suffix(1);
++                }
++            }
++            for (auto ch : text)
              {
                  // Render Unicode directional isolate characters (U+2066..U+2069) as zero-width spaces.
                  if (ch >= L'\u2066' && ch <= L'\u2069')
-@@ -528,6 +577,9 @@
+@@ -528,6 +589,9 @@
      // Apply the current foreground and background colors to the cells
      _fillColorBitmap(y, x, columnEnd, _api.currentForeground, _api.currentBackground, _api.currentUnderlineColor);
  
@@ -1327,7 +1408,7 @@ index 727f010..f170538 100644
      RETURN_IF_FAILED(_drawHighlighted(_api.searchHighlights, y, x, columnEnd, highlightFg, highlightBg));
      RETURN_IF_FAILED(_drawHighlighted(_api.searchHighlightFocused, y, x, columnEnd, highlightFocusFg, highlightFocusBg));
 diff --git a/src/renderer/atlas/AtlasEngine.h b/src/renderer/atlas/AtlasEngine.h
-index 6b5336d..fe4335a 100644
+index 6b5336d..f223ad2 100644
 --- a/src/renderer/atlas/AtlasEngine.h
 +++ b/src/renderer/atlas/AtlasEngine.h
 @@ -91,6 +91,7 @@
@@ -1338,7 +1419,17 @@ index 6b5336d..fe4335a 100644
  
          // AtlasEngine.api.cpp
          void _resolveTransparencySettings() noexcept;
-@@ -172,6 +173,8 @@
+@@ -139,6 +140,9 @@
+             bool enableTransparentBackground = false;
+             AntialiasingMode antialiasingMode = DefaultAntialiasingMode;
+ 
++            // fkshh: how many characters beyond the 4th of a cell this frame may still draw.
++            size_t fkshhMoreLeft = 0;
++
+             std::vector<wchar_t> bufferLine;
+             std::vector<u16> bufferLineColumn;
+ 
+@@ -172,6 +176,8 @@
              std::span<const til::point_span> searchHighlights;
              std::span<const til::point_span> searchHighlightFocused;
              std::span<const til::point_span> selectionSpans;
@@ -1491,10 +1582,10 @@ index 86e5dfe..cc19a17 100644
  #ifdef UNIT_TESTING
          friend class AdapterTest;
 diff --git a/src/terminal/adapter/SixelParser.cpp b/src/terminal/adapter/SixelParser.cpp
-index cc811d2..4de4575 100644
+index cc811d2..2d50144 100644
 --- a/src/terminal/adapter/SixelParser.cpp
 +++ b/src/terminal/adapter/SixelParser.cpp
-@@ -82,6 +82,11 @@
+@@ -82,11 +82,24 @@
  
  std::function<bool(wchar_t)> SixelParser::DefineImage(const VTInt macroParameter, const DispatchTypes::SixelBackground backgroundSelect, const VTParameter backgroundColor)
  {
@@ -1506,7 +1597,21 @@ index cc811d2..4de4575 100644
      if (_initTextBufferBoundaries())
      {
          _initRasterAttributes(macroParameter, backgroundSelect);
-@@ -97,6 +102,7 @@
+         _initColorMap(backgroundColor);
+-        _initImageBuffer();
++        try
++        {
++            _initImageBuffer();
++        }
++        catch (...)
++        {
++            _dispatcher._pages.ActivePage().Cursor().SetIsVisible(_textCursorWasVisible); // fkshh
++            return nullptr;
++        }
+         _state = States::Normal;
+         _parameters.clear();
+         return [&](const auto ch) {
+@@ -97,6 +110,7 @@
              catch (...)
              {
                  // Ignore all further content.
@@ -1514,7 +1619,7 @@ index cc811d2..4de4575 100644
                  return false;
              }
              return true;
-@@ -650,6 +656,15 @@
+@@ -650,6 +664,15 @@
      }
  }
  
@@ -1530,7 +1635,7 @@ index cc811d2..4de4575 100644
  void SixelParser::_initImageBuffer()
  {
      _imageBuffer.clear();
-@@ -680,6 +695,7 @@
+@@ -680,6 +703,7 @@
          // Limiting the buffer size does not just defend against OOM,
          // it also prevents integer overflow in later parts of the code.
          THROW_HR_IF(E_INVALIDARG, requiredSize > 128 * 1024 * 1024 / sizeof(IndexedPixel));
@@ -1538,7 +1643,7 @@ index cc811d2..4de4575 100644
          static constexpr auto transparentPixel = IndexedPixel{ .transparent = true };
          _imageBuffer.resize(requiredSize, transparentPixel);
      }
-@@ -711,6 +727,7 @@
+@@ -711,6 +735,7 @@
  {
      static constexpr auto backgroundPixel = IndexedPixel{};
      const auto backgroundWidth = std::min(_backgroundSize.width, _availablePixelWidth);
@@ -1546,7 +1651,7 @@ index cc811d2..4de4575 100644
      const auto backgroundOffset = _imageCursor.y * _imageMaxWidth;
      auto dst = std::next(_imageBuffer.begin(), backgroundOffset);
      for (auto i = 0; i < backgroundHeight; i++)
-@@ -771,6 +788,7 @@
+@@ -771,6 +796,7 @@
          _imageCursor.x += repeatCount;
          return;
      }
@@ -1554,7 +1659,7 @@ index cc811d2..4de4575 100644
  
      // This allows us to unsafely cast _imageBuffer to uint16_t
      // and benefit from compiler/STL optimizations.
-@@ -918,6 +936,7 @@
+@@ -918,6 +944,7 @@
          // so the only visible change will be the scrolling.
          if (_imageWidth > 0)
          {
@@ -1575,20 +1680,39 @@ index f4e5739..d473e38 100644
          void _resizeImageBuffer(const til::CoordType requiredHeight);
          void _fillImageBackground();
 diff --git a/src/terminal/adapter/adaptDispatch.cpp b/src/terminal/adapter/adaptDispatch.cpp
-index 08eaf1d..a83af09 100644
+index 08eaf1d..7ea78d3 100644
 --- a/src/terminal/adapter/adaptDispatch.cpp
 +++ b/src/terminal/adapter/adaptDispatch.cpp
-@@ -151,7 +151,8 @@
-         state.columnBegin = cursorPosition.x;
+@@ -81,6 +81,20 @@
+ // - <none>
+ void AdaptDispatch::PrintString(const std::wstring_view string)
+ {
++    // fkshh: an insert copies the row, for every two letters between narrow margins. An
++    // ordinary row costs nothing here; when it is too much, the text replaces instead.
++    if (_modes.test(Mode::InsertReplace)) [[unlikely]]
++    {
++        const auto page = _pages.ActivePage();
++        const auto& row = page.Buffer().GetRowByOffset(page.Cursor().GetPosition().y);
++        if (!_TakeRows((string.size() + 1) / 2 * (row.GetText().size() / 1024)))
++        {
++            _modes.reset(Mode::InsertReplace);
++            const auto restore = wil::scope_exit([&]() noexcept { _modes.set(Mode::InsertReplace); });
++            return PrintString(string);
++        }
++    }
++
+     if (_termOutput.NeedToTranslate())
+     {
+         std::wstring buffer;
+@@ -480,6 +494,7 @@
+     savedCursorState.IsDelayedEOLWrap = page.Cursor().GetDelayEOLWrap().has_value();
+     savedCursorState.IsOriginModeRelative = _modes.test(Mode::Origin);
+     savedCursorState.Attributes = page.Attributes();
++    page.Buffer().KeepHyperlink(page.Attributes()); // fkshh
+     savedCursorState.TermOutput = _termOutput;
+ }
  
-         const auto textPositionBefore = state.text.data();
--        if (_modes.test(Mode::InsertReplace))
-+        // fkshh: an insert copies the row; an ordinary one costs nothing here.
-+        if (_modes.test(Mode::InsertReplace) && _TakeRows(textBuffer.GetRowByOffset(cursorPosition.y).GetText().size() / 1024))
-         {
-             textBuffer.Insert(cursorPosition.y, attributes, state);
-         }
-@@ -538,6 +539,123 @@
+@@ -538,6 +553,136 @@
      }
  }
  
@@ -1613,7 +1737,14 @@ index 08eaf1d..a83af09 100644
 +static size_t rowCost(const ROW& row) noexcept
 +{
 +    const auto image = row.GetImageSlice();
-+    return 1 + row.GetText().size() / 1024 + (image ? image->PixelWidth() * image->CellSize().height / 256 : 0);
++    return 1 + row.GetText().size() / 1024 + (image ? image->PixelWidth() * image->CellSize().height / 80 : 0);
++}
++
++// fkshh: The same for going through a row's runs of attributes, changing the
++// text at each.
++static size_t runsCost(const ROW& row) noexcept
++{
++    return rowCost(row) + row.Attributes().runs().size() * (16 + row.GetText().size() / 32) / 64;
 +}
 +
 +static size_t rowsCost(const TextBuffer& buffer, const til::CoordType top, const til::CoordType bottom)
@@ -1695,6 +1826,11 @@ index 08eaf1d..a83af09 100644
 +            srcLeft++;
 +            dstLeft++;
 +        }
++        // Nor does it write anything when half a glyph is all there is.
++        if (dstRight - dstLeft == 1 && from->DbcsAttrAt(srcLeft) == DbcsAttribute::Leading)
++        {
++            dst.ClearCell(dstLeft);
++        }
 +        RowCopyTextFromState state{
 +            .source = *from,
 +            .columnBegin = dstLeft,
@@ -1703,7 +1839,8 @@ index 08eaf1d..a83af09 100644
 +            .sourceColumnLimit = srcLeft + dstRight - dstLeft,
 +        };
 +        dst.CopyTextFrom(state);
-+        dstBuffer.TriggerRedraw(Viewport::FromExclusive({ std::min(dstRect.left, state.columnBeginDirty), dstY, std::max(dstRight, state.columnEndDirty), dstY + 1 }));
++        // The other half of a wide glyph that was there is outside.
++        dstBuffer.TriggerRedraw(Viewport::FromExclusive({ std::max(dstRect.left - 1, 0), dstY, std::min<til::CoordType>(dstRight + 1, dst.size()), dstY + 1 }));
 +        // Copy any image content in the affected area.
 +        ImageSlice::CopyCells(src, srcRect.left, dst, dstRect.left, dstRect.right);
 +    }
@@ -1712,7 +1849,7 @@ index 08eaf1d..a83af09 100644
  // Routine Description:
  // - Scrolls an area of the buffer in a vertical direction.
  // Arguments:
-@@ -560,28 +678,21 @@
+@@ -560,28 +705,21 @@
          {
              // If the scrollRect is the full width of the buffer, we can scroll
              // more efficiently by rotating the row storage.
@@ -1750,7 +1887,7 @@ index 08eaf1d..a83af09 100644
          }
      }
  
-@@ -616,24 +727,10 @@
+@@ -616,24 +754,10 @@
          const auto height = scrollRect.height();
          const auto actualDelta = delta > 0 ? absoluteDelta : -absoluteDelta;
  
@@ -1779,7 +1916,7 @@ index 08eaf1d..a83af09 100644
      }
  
      // Columns revealed by the scroll are filled with standard erase attributes.
-@@ -700,7 +797,11 @@
+@@ -700,7 +824,11 @@
  // - <none>
  void AdaptDispatch::_FillRect(const Page& page, const til::rect& fillRect, const std::wstring_view& fillChar, const TextAttribute& fillAttrs) const
  {
@@ -1792,27 +1929,86 @@ index 08eaf1d..a83af09 100644
  }
  
  // Routine Description:
-@@ -826,7 +927,8 @@
- // - <none>
- void AdaptDispatch::_SelectiveEraseRect(const Page& page, const til::rect& eraseRect)
+@@ -828,21 +956,39 @@
  {
--    if (eraseRect)
-+    // fkshh: a cell at a time, so 8 cells take as long as copying a row.
-+    if (eraseRect && _TakeRows(static_cast<size_t>(eraseRect.height()) * (1 + eraseRect.width() / 8)))
+     if (eraseRect)
      {
++        const auto& blank = page.Buffer().GetScratchpadRow();
          for (auto row = eraseRect.top; row < eraseRect.bottom; row++)
          {
-@@ -925,7 +1027,8 @@
- // - <none>
- void AdaptDispatch::_ChangeRectAttributes(const Page& page, const til::rect& changeRect, const ChangeOps& changeOps)
- {
--    if (changeRect)
-+    // fkshh: a cell at a time, so 8 cells take as long as copying a row.
-+    if (changeRect && _TakeRows(static_cast<size_t>(changeRect.height()) * (1 + changeRect.width() / 8)))
-     {
+             auto& rowBuffer = page.Buffer().GetMutableRowByOffset(row);
+-            for (auto col = eraseRect.left; col < eraseRect.right; col++)
++            // fkshh: by the stretch of unprotected cells, not by the cell.
++            if (!_TakeRows(runsCost(rowBuffer)))
+             {
+-                // Only unprotected cells are affected.
+-                if (!rowBuffer.GetAttrByColumn(col).IsProtected())
++                return;
++            }
++            const auto erase = [&](const til::CoordType begin, const til::CoordType end) {
++                if (begin < end)
+                 {
+                     // The text is cleared but the attributes are left as is.
+-                    rowBuffer.ClearCell(col);
++                    RowCopyTextFromState state{ .source = blank, .columnBegin = begin, .columnLimit = end };
++                    rowBuffer.CopyTextFrom(state);
+                     // Any image content also needs to be erased.
+-                    ImageSlice::EraseCells(rowBuffer, col, col + 1);
+-                    page.Buffer().TriggerRedraw(Viewport::FromDimensions({ col, row }, { 1, 1 }));
++                    ImageSlice::EraseCells(rowBuffer, begin, end);
++                    page.Buffer().TriggerRedraw(Viewport::FromExclusive({ state.columnBeginDirty, row, state.columnEndDirty, row + 1 }));
+                 }
++            };
++            // Only unprotected cells are affected.
++            auto begin = eraseRect.left;
++            til::CoordType col = 0;
++            for (const auto& run : rowBuffer.Attributes().runs())
++            {
++                if (run.value.IsProtected())
++                {
++                    erase(begin, std::min(col, eraseRect.right));
++                    begin = std::max(begin, col + run.length);
++                }
++                col += run.length;
+             }
++            erase(begin, eraseRect.right);
+         }
+     }
+ }
+@@ -930,9 +1076,17 @@
          for (auto row = changeRect.top; row < changeRect.bottom; row++)
          {
-@@ -1160,30 +1263,10 @@
+             auto& rowBuffer = page.Buffer().GetMutableRowByOffset(row);
+-            for (auto col = changeRect.left; col < changeRect.right; col++)
++            // fkshh: by the run of cells with the same attributes, not by the cell.
++            if (!_TakeRows(runsCost(rowBuffer)))
++            {
++                return;
++            }
++            const auto left = gsl::narrow<uint16_t>(changeRect.left);
++            const auto right = gsl::narrow<uint16_t>(changeRect.right);
++            auto attrs = rowBuffer.Attributes().slice(left, right);
++            for (auto& run : attrs.runs())
+             {
+-                auto attr = rowBuffer.GetAttrByColumn(col);
++                auto& attr = run.value;
+                 auto characterAttributes = attr.GetCharacterAttributes();
+                 characterAttributes &= changeOps.andAttrMask;
+                 characterAttributes ^= changeOps.xorAttrMask;
+@@ -949,10 +1103,10 @@
+                 {
+                     attr.SetUnderlineColor(*changeOps.underlineColor);
+                 }
+-                rowBuffer.ReplaceAttributes(col, col + 1, attr);
+             }
++            rowBuffer.Attributes().replace(left, right, attrs);
++            page.Buffer().TriggerRedraw(Viewport::FromExclusive({ changeRect.left, row, changeRect.right, row + 1 }));
+         }
+-        page.Buffer().TriggerRedraw(Viewport::FromExclusive(changeRect));
+     }
+ }
+ 
+@@ -1160,30 +1314,10 @@
      {
          // If the source is bigger than the available space at the destination
          // it needs to be clipped, so we only care about the destination size.
@@ -1847,19 +2043,19 @@ index 08eaf1d..a83af09 100644
      }
  }
  
-@@ -1668,7 +1751,10 @@
+@@ -1668,7 +1802,10 @@
  // - page - Destination page
  void AdaptDispatch::PagePositionAbsolute(const VTInt page)
  {
 -    _pages.MoveTo(page, _modes.test(Mode::PageCursorCoupling));
-+    if (_TakePage()) // fkshh
++    if (page == _pages.ActivePage().Number() || _TakePage()) // fkshh
 +    {
 +        _pages.MoveTo(page, _modes.test(Mode::PageCursorCoupling));
 +    }
  }
  
  // Routine Description:
-@@ -1678,7 +1764,10 @@
+@@ -1678,7 +1815,10 @@
  // - pageCount - Number of pages to move
  void AdaptDispatch::PagePositionRelative(const VTInt pageCount)
  {
@@ -1871,7 +2067,7 @@ index 08eaf1d..a83af09 100644
  }
  
  // Routine Description:
-@@ -1688,7 +1777,10 @@
+@@ -1688,7 +1828,10 @@
  // - pageCount - Number of pages to move
  void AdaptDispatch::PagePositionBack(const VTInt pageCount)
  {
@@ -1883,7 +2079,22 @@ index 08eaf1d..a83af09 100644
  }
  
  // Routine Description:
-@@ -1820,7 +1912,10 @@
+@@ -1742,8 +1885,13 @@
+ {
+     if (enable)
+     {
+-        CursorSaveState();
+         const auto page = _pages.ActivePage();
++        // fkshh: a new buffer is made here and given back at the way back.
++        if (!_TakeRows(2 * page.Height()))
++        {
++            return;
++        }
++        CursorSaveState();
+         _api.UseAlternateScreenBuffer(_GetEraseAttributes(page));
+         _usingAltBuffer = true;
+     }
+@@ -1820,7 +1968,10 @@
          _modes.set(Mode::PageCursorCoupling, enable);
          if (enable)
          {
@@ -1895,7 +2106,7 @@ index 08eaf1d..a83af09 100644
          }
          break;
      case DispatchTypes::ModeParams::DECNKM_NumericKeypadMode:
-@@ -3164,6 +3259,12 @@
+@@ -3164,6 +3315,12 @@
      auto& cursor = page.Cursor();
      const auto row = cursor.GetPosition().y;
  
@@ -1908,7 +2119,7 @@ index 08eaf1d..a83af09 100644
      page.Buffer().ClearScrollback(page.Top(), page.Height());
      // Move the viewport
      _api.SetViewportPosition({ page.XPanOffset(), 0 });
-@@ -3189,6 +3290,13 @@
+@@ -3189,6 +3346,13 @@
      const auto bufferHeight = page.BufferHeight();
      auto& textBuffer = page.Buffer();
  
@@ -1922,7 +2133,7 @@ index 08eaf1d..a83af09 100644
      // Stash away the current position of the cursor within the page.
      // We'll need to restore the cursor to that same relative position, after
      //      we move the viewport.
-@@ -3199,6 +3307,7 @@
+@@ -3199,6 +3363,7 @@
      // the last non-space row, but if the last non-space character is the very
      // start of the buffer, then we shouldn't move down at all.
      const auto lastChar = textBuffer.GetLastNonSpaceCharacter();
@@ -1930,7 +2141,7 @@ index 08eaf1d..a83af09 100644
      auto newPageTop = lastChar == til::point{} ? 0 : lastChar.y + 1;
      auto newPageBottom = newPageTop + pageHeight;
      const auto delta = newPageBottom - bufferHeight;
-@@ -4061,7 +4170,7 @@
+@@ -4061,7 +4226,7 @@
          const auto macroBuffer = _macroBuffer;
          auto& stateMachine = _api.GetStateMachine();
          stateMachine.OnCsiComplete([=, &stateMachine]() {
@@ -1939,7 +2150,73 @@ index 08eaf1d..a83af09 100644
          });
      }
  }
-@@ -4863,3 +4972,12 @@
+@@ -4111,6 +4276,12 @@
+ // - None
+ void AdaptDispatch::_ReportColorTable(const DispatchTypes::ColorModel colorModel) const
+ {
++    // fkshh: this write has had all the answers it may.
++    if (_answerLeft == 0)
++    {
++        return;
++    }
++
+     using namespace std::string_view_literals;
+ 
+     // A valid response always starts with 2 $ s.
+@@ -4753,6 +4924,12 @@
+     const auto width = _pages.ActivePage().Width();
+     _InitTabStopsForWidth(width);
+ 
++    // fkshh: this write has had all the answers it may.
++    if (_answerLeft == 0)
++    {
++        return;
++    }
++
+     using namespace std::string_view_literals;
+ 
+     // A valid response always starts with 2 $ u.
+@@ -4815,24 +4992,36 @@
+     };
+ }
+ 
++// Routine Description:
++// - fkshh: Sends an answer, unless this write has had all it may.
++void AdaptDispatch::_Answer(const std::wstring_view answer) const
++{
++    const auto enough = answer.size() <= _answerLeft;
++    _answerLeft = enough ? _answerLeft - answer.size() : 0;
++    if (enough)
++    {
++        _api.ReturnResponse(answer);
++    }
++}
++
+ void AdaptDispatch::_ReturnCsiResponse(const std::wstring_view response) const
+ {
+     const auto csi = _terminalInput.GetInputMode(TerminalInput::Mode::SendC1) ? L"\x9B" : L"\x1B[";
+-    _api.ReturnResponse(fmt::format(FMT_COMPILE(L"{}{}"), csi, response));
++    _Answer(fmt::format(FMT_COMPILE(L"{}{}"), csi, response)); // fkshh
+ }
+ 
+ void AdaptDispatch::_ReturnDcsResponse(const std::wstring_view response) const
+ {
+     const auto dcs = _terminalInput.GetInputMode(TerminalInput::Mode::SendC1) ? L"\x90" : L"\x1BP";
+     const auto st = _terminalInput.GetInputMode(TerminalInput::Mode::SendC1) ? L"\x9C" : L"\x1B\\";
+-    _api.ReturnResponse(fmt::format(FMT_COMPILE(L"{}{}{}"), dcs, response, st));
++    _Answer(fmt::format(FMT_COMPILE(L"{}{}{}"), dcs, response, st)); // fkshh
+ }
+ 
+ void AdaptDispatch::_ReturnOscResponse(const std::wstring_view response) const
+ {
+     const auto osc = _terminalInput.GetInputMode(TerminalInput::Mode::SendC1) ? L"\x9D" : L"\x1B]";
+     const auto st = _terminalInput.GetInputMode(TerminalInput::Mode::SendC1) ? L"\x9C" : L"\x1B\\";
+-    _api.ReturnResponse(fmt::format(FMT_COMPILE(L"{}{}{}"), osc, response, st));
++    _Answer(fmt::format(FMT_COMPILE(L"{}{}{}"), osc, response, st)); // fkshh
+ }
+ 
+ // Routine Description:
+@@ -4863,3 +5052,13 @@
  {
      _optionalFeatures = features;
  }
@@ -1951,9 +2228,10 @@ index 08eaf1d..a83af09 100644
 +    _macroTextLeft = MacroBuffer::MAX_SPACE;
 +    _rowsLeft = MAX_ROWS;
 +    _pixelsLeft = MAX_PIXELS;
++    _answerLeft = MAX_ANSWER;
 +}
 diff --git a/src/terminal/adapter/adaptDispatch.hpp b/src/terminal/adapter/adaptDispatch.hpp
-index cc60e2d..f8aadf0 100644
+index cc60e2d..26d0431 100644
 --- a/src/terminal/adapter/adaptDispatch.hpp
 +++ b/src/terminal/adapter/adaptDispatch.hpp
 @@ -195,6 +195,8 @@
@@ -1975,7 +2253,15 @@ index cc60e2d..f8aadf0 100644
          void _ScrollRectVertically(const Page& page, const til::rect& scrollRect, const VTInt delta);
          void _ScrollRectHorizontally(const Page& page, const til::rect& scrollRect, const VTInt delta);
          void _InsertDeleteCharacterHelper(const VTInt delta);
-@@ -316,6 +321,18 @@
+@@ -299,6 +304,7 @@
+         void _ReportTabStops();
+         StringHandler _RestoreTabStops();
+ 
++        void _Answer(const std::wstring_view answer) const; // fkshh
+         void _ReturnCsiResponse(const std::wstring_view response) const;
+         void _ReturnDcsResponse(const std::wstring_view response) const;
+         void _ReturnOscResponse(const std::wstring_view response) const;
+@@ -316,6 +322,21 @@
          std::shared_ptr<SixelParser> _sixelParser;
          std::unique_ptr<FontBuffer> _fontBuffer;
          std::shared_ptr<MacroBuffer> _macroBuffer;
@@ -1983,13 +2269,16 @@ index cc60e2d..f8aadf0 100644
 +        // fkshh: what one write may still do (BeginWrite), as the terminal is
 +        // locked until it ends. What goes over is left out, without an error. No
 +        // program comes near these limits: 2M rows
-+        // are 20,000 scrolls of a page of 100, and 400M pixels are over 60
-+        // images as large as a page of 300 x 100.
++        // are 20,000 scrolls of a page of 100, 400M pixels are over 60 images
++        // as large as a page of 300 x 100, and 256K characters of answers are
++        // 47 reports of the whole color table.
 +        static constexpr size_t MAX_ROWS = 2'000'000;
 +        static constexpr size_t MAX_PIXELS = 400'000'000;
++        static constexpr size_t MAX_ANSWER = 256 * 1024;
 +        size_t _macroTextLeft = MacroBuffer::MAX_SPACE;
 +        mutable size_t _rowsLeft = MAX_ROWS;
 +        size_t _pixelsLeft = MAX_PIXELS;
++        mutable size_t _answerLeft = MAX_ANSWER;
 +
          std::optional<unsigned int> _initialCodePage;
          til::enumset<OptionalFeature> _optionalFeatures = { OptionalFeature::ClipboardWrite };

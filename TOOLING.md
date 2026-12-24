@@ -485,6 +485,11 @@ belongs to the write that calls it. What goes over is left out, without an error
 | 4,000,000 letters repeated by REP | `OutputStateMachineEngine`, `_repeatedLeft` |
 | 2,000,000 rows copied, filled or changed (a scroll of 100 rows between margins is 100), or other work that takes as long | `AdaptDispatch::_TakeRows` |
 | 400,000,000 sixel pixels | `SixelParser::_takePixels` |
+| 262,144 characters of answers (reports, colours, device attributes) | `AdaptDispatch::_Answer` |
+
+One frame, which also needs the lock, draws at most 32 characters of a cell, and
+at most 65,536 characters beyond the fourth of their cells
+(`AtlasEngine::PaintBufferLine`). The text itself keeps them all.
 
 A read of 32 KiB of ordinary output comes nowhere near them. The rest is speed
 with the same result:
@@ -495,11 +500,16 @@ with the same result:
   the area becomes a space there, and no longer spills over the edge.
 - `TextBuffer::ClearScrollback` takes rows back instead of blanking them, so an
   erase after a long history reads only the rows in use.
-- `TextBuffer::_PruneHyperlinks` looks for links that are gone once for every
-  1,000 of them, not for every row that scrolls out with one.
-- `AtlasEngine::PaintBufferLine` draws at most 32 characters of one cell (the
-  text itself keeps them all).
-- A bell without a callback does nothing (upstream throws and catches).
+- The selective erases, DECCARA and DECRARA go by the run of cells with the same
+  attributes, not by the cell.
+- `TextBuffer::_PruneHyperlinks` looks for links that are gone once for many of
+  them (half the length of the buffer, 1,000 to 16,000), not for every row that
+  scrolls out with one. The link that is open, and that of the saved cursor, stay.
+- A bell, a title and a note without a callback do nothing (upstream throws and
+  catches).
+
+`AdaptDispatch::_WriteToBuffer` is upstream's to the letter: a change there costs
+its part of the PGO profile, and plain output some 5 %.
 
 When moving to a new release, look at every new place that copies or fills
 rows in `adaptDispatch.cpp`: it needs `_TakeRows` too.
