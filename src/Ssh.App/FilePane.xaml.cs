@@ -360,7 +360,7 @@ public partial class FilePane : UserControl
     {
         if (entries is RemoteFiles.CutList)
         {
-            Failed?.Invoke($"{Folder}: {RemoteFiles.TooManyNames} · the rest is not shown");
+            Failed?.Invoke($"{Folder}: only the first {entries.Count.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} names are shown");
         }
     }
 

@@ -102,7 +102,7 @@ internal sealed class SeenFolder(SeenFolder? parent = null)
         await foreach (ISftpFile file in channel.ListDirectoryAsync(folder, stop).ConfigureAwait(false))
         {
             any = true;
-            names += 1 + (file.Name.Length / 256);
+            names += RemoteFiles.CountOf(file.Name);
             if (names > RemoteFiles.MostNames)
             {
                 throw new IOException(RemoteFiles.TooManyNames);

@@ -123,12 +123,15 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
 
     /// <summary>
     /// The most names read from one folder: more than any real one has, so that a server whose list
-    /// never ends cannot fill the memory. Long names count for more, one for each 256 letters.
+    /// never ends cannot fill the memory.
     /// </summary>
     internal const int MostNames = 2_000_000;
 
-    /// <summary>What a pane says of a folder that was cut there, and why a copy does not take it.</summary>
-    internal static string TooManyNames { get; } = $"more than {MostNames.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} names";
+    /// <summary>What a name counts for: one, and one more for each 64 letters. A million names of 64 letters are still read whole.</summary>
+    internal static int CountOf(string name) => 1 + (name.Length / 64);
+
+    /// <summary>Why a copy does not take a folder that has more.</summary>
+    internal const string TooManyNames = "too many names in one folder";
 
     /// <summary>A list that ends at <see cref="MostNames"/> though the folder does not.</summary>
     internal sealed class CutList(IEnumerable<FileEntry> entries) : List<FileEntry>(entries);
@@ -151,7 +154,7 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
                 continue;
             }
 
-            names += 1 + (file.Name.Length / 256);
+            names += CountOf(file.Name);
             if (names > MostNames)
             {
                 return own is null ? new CutList(entries) : throw new IOException(TooManyNames);
