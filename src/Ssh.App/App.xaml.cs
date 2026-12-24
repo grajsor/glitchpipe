@@ -53,6 +53,7 @@ public partial class App : Application, IDisposable
     {
         base.OnSessionEnding(e);
         Ssh.App.MainWindow.QuitAll(sessionEnd: true);
+        SessionView.FinishForwardWrites(); // Windows may not wait for OnExit
     }
 
     /// <summary>The thread pool's minimum worker threads (PLAN.md 3.6).</summary>
@@ -413,6 +414,7 @@ public partial class App : Application, IDisposable
 
     protected override void OnExit(ExitEventArgs e)
     {
+        SessionView.FinishForwardWrites();
         Dispose();
         base.OnExit(e);
     }

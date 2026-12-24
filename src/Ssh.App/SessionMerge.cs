@@ -30,9 +30,12 @@ internal static class SessionMerge
         T Of<T>(Func<SavedSession, T> field) =>
             EqualityComparer<T>.Default.Equals(field(filled), field(form)) ? field(onDisk) : field(form);
 
-        // What belongs together goes together: one half from each side would be a login nobody chose.
+        // What belongs together goes together: one half from each side would be
+        // a place, a login or a way there that nobody chose.
+        (string host, int port) = Of(session => (session.Host, session.Port));
         (string user, bool askUser) = Of(session => (session.User, session.AskUser));
         (SavedSessionAuth auth, string keyPath) = Of(session => (session.Auth, session.KeyPath));
+        (string proxy, string jump) = Of(session => (session.Proxy, session.Jump));
         (bool forwardAgent, bool forwardAllAgentKeys) = Of(session => (session.ForwardAgent, session.ForwardAllAgentKeys));
 
         // A field that is not named here stays as the file has it.
@@ -40,8 +43,8 @@ internal static class SessionMerge
         {
             Name = form.Name,
             Folder = Of(session => session.Folder),
-            Host = Of(session => session.Host),
-            Port = Of(session => session.Port),
+            Host = host,
+            Port = port,
             User = user,
             AskUser = askUser,
             Auth = auth,
@@ -57,7 +60,7 @@ internal static class SessionMerge
             Environment = Of(session => session.Environment),
             LoginCommands = Of(session => session.LoginCommands),
             Forwards = Of(session => session.Forwards),
-            Proxy = Of(session => session.Proxy),
+            Proxy = proxy,
             ForwardAgent = forwardAgent,
             ForwardAllAgentKeys = forwardAllAgentKeys,
             DelegateKerberos = Of(session => session.DelegateKerberos),
@@ -65,7 +68,7 @@ internal static class SessionMerge
             Log = Of(session => session.Log),
             Colour = Of(session => session.Colour),
             X11 = Of(session => session.X11),
-            Jump = Of(session => session.Jump),
+            Jump = jump,
             WakeMac = Of(session => session.WakeMac),
             WakeWait = Of(session => session.WakeWait),
         }).WithUnknownOf(onDisk);
