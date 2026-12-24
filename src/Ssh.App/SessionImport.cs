@@ -310,6 +310,11 @@ public static class SessionImport
                         notes.Add(session.ForwardAllAgentKeys ? "forwards every agent key" : "forwards the agent");
                     }
 
+                    if (session.Auth == SavedSessionAuth.Kerberos && session.DelegateKerberos)
+                    {
+                        notes.Add("delegates the Kerberos ticket");
+                    }
+
                     if (session.LoginCommands.Length > 0 || session.Commands.Length > 0)
                     {
                         notes.Add("runs commands after login");
