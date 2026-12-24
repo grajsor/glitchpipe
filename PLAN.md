@@ -2194,7 +2194,7 @@ Delete in the panes (it deletes, as F8 does; a file-tab command given Delete win
 Home/End, the Page keys in the panes, Tab in forms and the command line's Tab,
 the Menu key and `Shift+F10` (a drawer row's menu), typing to jump to a name,
 Ctrl and Shift selecting rows, Alt+Up/Down moving a drawer row; so are the
-mouse's (Ctrl+wheel, right-click paste). The tab menu's commands act on the
+mouse's (Ctrl+wheel, Shift+wheel, right-click paste). The tab menu's commands act on the
 active tab as its menu item does, and only when that item would be enabled;
 outside a form, and once per press. Their key is the app's even when the item
 would be greyed, so it never reaches the shell.
@@ -2436,6 +2436,10 @@ the defaults; a bad one, as above.
   whole screen and does not take the mouse (less, man, vim) it sends that program
   arrow keys, as Windows Terminal does: one for each notch, Left and Right for a
   wheel that goes sideways; a program can turn that off (`?1007l`).
+  With `Shift` it goes five times as fast: in the history, in such a program, and
+  in one that takes the mouse on the whole screen (tmux, WeeChat), which gets five
+  turns for each. Where a program takes the mouse beside the history, `Shift` is
+  what scrolls the history, at its own speed; during a selection it changes nothing.
   They go to that tab only, never to the others under Send Input to All Tabs.
 - **Copy,** as SecureCRT with copy on select: the control's own selection is
   used, with the app's `wordDelimiters` set on every new terminal and on every
