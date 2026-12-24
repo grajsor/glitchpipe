@@ -198,10 +198,9 @@ public sealed partial class CopyQueue
                 item.ToFolder,
                 new FileInfo(destination).Length,
                 File.GetLastWriteTimeUtc(destination),
-                halfThere: false,
                 entry,
                 () => Task.FromResult(before),
-                half: false,
+                [],
                 overwriteThis,
                 item.Ask,
                 batch,
@@ -411,10 +410,9 @@ public sealed partial class CopyQueue
                 item.ToFolder,
                 new FileInfo(target).Length,
                 File.GetLastWriteTimeUtc(target),
-                halfThere: false,
                 entry,
                 () => Task.FromResult(LocalSource(sourcePath)),
-                half: false,
+                [],
                 overwriteThis,
                 item.Ask,
                 batch,
@@ -679,7 +677,7 @@ public sealed partial class CopyQueue
                 {
                     if (await RenameAfterPermissionDeniedAsync(sourcePath, destination, first).ConfigureAwait(false))
                     {
-                        RenamedOnServer(sourcePath, destination, batch);
+                        await RenamedOnServerAsync(sourcePath, destination, batch).ConfigureAwait(false);
                     }
                 }
                 catch (SftpException ex) when (ex.StatusCode == StatusCode.Failure)
@@ -695,7 +693,7 @@ public sealed partial class CopyQueue
                 return;
             }
 
-            RenamedOnServer(sourcePath, destination, batch);
+            await RenamedOnServerAsync(sourcePath, destination, batch).ConfigureAwait(false);
             return;
         }
 
@@ -726,10 +724,9 @@ public sealed partial class CopyQueue
                 item.ToFolder,
                 (long)there.Size,
                 there.LastWriteTimeUtc,
-                _continued.IsHalf(written ?? destination),
                 item.Entry,
-                () => kind == FileKind.Link ? Task.FromResult<(long Size, DateTime Changed)?>(null) : RemoteSourceAsync(sourcePath),
-                _continued.IsHalf(sourcePath),
+                () => item.JustListed || kind == FileKind.Link ? NotAsked : RemoteSourceAsync(sourcePath),
+                [written ?? destination, sourcePath],
                 item.Overwrite,
                 item.Ask,
                 batch,
@@ -760,7 +757,7 @@ public sealed partial class CopyQueue
                 return;
             }
 
-            RenamedOnServer(sourcePath, destination, batch);
+            await RenamedOnServerAsync(sourcePath, destination, batch).ConfigureAwait(false);
             return;
         }
 
@@ -789,7 +786,7 @@ public sealed partial class CopyQueue
                 return;
             }
 
-            RenamedOnServer(sourcePath, destination, batch);
+            await RenamedOnServerAsync(sourcePath, destination, batch).ConfigureAwait(false);
             return;
         }
         catch (SftpException ex) when (ex.StatusCode == StatusCode.Failure)
@@ -798,12 +795,18 @@ public sealed partial class CopyQueue
             return;
         }
 
-        RenamedOnServer(sourcePath, destination, batch);
+        await RenamedOnServerAsync(sourcePath, destination, batch).ConfigureAwait(false);
     }
 
-    private void RenamedOnServer(string sourcePath, string destination, Batch batch)
+    private async Task RenamedOnServerAsync(string sourcePath, string destination, Batch batch)
     {
-        _continued.MoveMarks(sourcePath, destination);
+        if (_continued.HasHalf)
+        {
+            _continued.MoveMarks(
+                await RealPathAsync(sourcePath, batch).ConfigureAwait(false),
+                await RealPathAsync(destination, batch).ConfigureAwait(false));
+        }
+
         batch.ServerWritten.Add(destination);
         batch.AddMoved();
     }
@@ -820,7 +823,7 @@ public sealed partial class CopyQueue
                 continue;
             }
 
-            childItems.Add(new CopyItem(CopyDirection.OnServer, sourcePath, child, destination, null, item.Overwrite, FileWork.Move, item.Ask));
+            childItems.Add(new CopyItem(CopyDirection.OnServer, sourcePath, child, destination, null, item.Overwrite, FileWork.Move, item.Ask) { JustListed = true });
         }
 
         return await CopyAllAsync(childItems, batch, askToken).ConfigureAwait(false);
@@ -999,10 +1002,9 @@ public sealed partial class CopyQueue
                 item.ToFolder,
                 (long)there.Size,
                 there.LastWriteTimeUtc,
-                _continued.IsHalf(written ?? destination),
                 entry,
                 () => Task.FromResult<(long Size, DateTime Changed)?>(((long)source.Size, source.LastWriteTimeUtc)),
-                _continued.IsHalf(sourcePath),
+                [written ?? destination, sourcePath],
                 item.Overwrite,
                 item.Ask,
                 batch,
@@ -1063,7 +1065,7 @@ public sealed partial class CopyQueue
 
             if (await MoveServerSourceAfterCopyAsync(sourcePath, entry, source, destination, batch).ConfigureAwait(false))
             {
-                _continued.MarkWhole(sourcePath);
+                await MarkWholeAsync(sourcePath, batch).ConfigureAwait(false);
                 batch.AddMoved();
             }
             else
@@ -1102,7 +1104,7 @@ public sealed partial class CopyQueue
             Channel().SetLastWriteTimeUtc(part, source.LastWriteTimeUtc);
             await EnsureAsSeenAsync(item.Seen, remote: true, destination, CancellationToken.None).ConfigureAwait(false);
             await Channel().RenameFileAsync(part, destination, CancellationToken.None).ConfigureAwait(false);
-            _continued.MarkLike(sourcePath, destination);
+            await MarkLikeAsync(sourcePath, destination, batch).ConfigureAwait(false);
             return true;
         }
         catch (ServerCopyChangedException)
@@ -1182,7 +1184,7 @@ public sealed partial class CopyQueue
 
         if (inPlace)
         {
-            return await CopyServerIntoExistingAsync(item, entry, sourcePath, source, destination, written).ConfigureAwait(false);
+            return await CopyServerIntoExistingAsync(item, entry, sourcePath, source, destination, written, batch).ConfigureAwait(false);
         }
 
         try
@@ -1212,10 +1214,10 @@ public sealed partial class CopyQueue
                 (ex is SftpException { StatusCode: StatusCode.OperationUnsupported }))
             {
                 await TryDeleteServerFileAsync(part).ConfigureAwait(false);
-                return await CopyServerIntoExistingAsync(item, entry, sourcePath, source, destination, written).ConfigureAwait(false);
+                return await CopyServerIntoExistingAsync(item, entry, sourcePath, source, destination, written, batch).ConfigureAwait(false);
             }
 
-            _continued.MarkLike(sourcePath, destination);
+            await MarkLikeAsync(sourcePath, destination, batch).ConfigureAwait(false);
             return true;
         }
         catch (ServerCopyChangedException)
@@ -1231,15 +1233,27 @@ public sealed partial class CopyQueue
         }
     }
 
+    /// <summary>A server file was copied whole from another: it is half only when that one was.</summary>
+    private async Task MarkLikeAsync(string sourcePath, string destination, Batch batch)
+    {
+        if (_continued.HasHalf)
+        {
+            _continued.MarkLike(
+                await RealPathAsync(sourcePath, batch).ConfigureAwait(false),
+                await RealPathAsync(destination, batch).ConfigureAwait(false));
+        }
+    }
+
     /// <summary>
     /// Writes into the file that is there. A failure or a stop after the first byte leaves it half new, half old, and
     /// so does a source that changed meanwhile: the report says so, and the file is remembered as half.
     /// </summary>
-    private async Task<bool> CopyServerIntoExistingAsync(CopyItem item, FileEntry entry, string sourcePath, SftpFileAttributes source, string destination, string? written)
+    private async Task<bool> CopyServerIntoExistingAsync(CopyItem item, FileEntry entry, string sourcePath, SftpFileAttributes source, string destination, string? written, Batch batch)
     {
-        bool wasHalf = _continued.IsHalf(written ?? destination);
+        string real = await RealPathAsync(written ?? destination, batch).ConfigureAwait(false);
+        bool wasHalf = _continued.IsHalf(real);
         var begun = new StrongBox<bool>();
-        MarkHalf(destination, written);
+        _continued.MarkHalf(real);
         try
         {
             await FillServerFileAsync(sourcePath, destination, source, entry.Name, item.ToFolder, item.Work, inPlace: true, begun).ConfigureAwait(false);
@@ -1256,20 +1270,19 @@ public sealed partial class CopyQueue
         }
         catch (Exception ex) when (begun.Value)
         {
-            throw new IncompleteCopyException(ex);
+            throw new IncompleteCopyException(ex, ex is ServerCopyChangedException ? SourceChanged : null);
         }
         catch
         {
             if (!wasHalf)
             {
-                MarkWhole(destination, written);
+                _continued.MarkWhole(real);
             }
 
             throw;
         }
 
-        _continued.MarkLike(sourcePath, destination);
-        _continued.MarkLike(sourcePath, written ?? destination);
+        _continued.MarkLike(await RealPathAsync(sourcePath, batch).ConfigureAwait(false), real);
         try
         {
             Channel().SetLastWriteTimeUtc(destination, source.LastWriteTimeUtc);
