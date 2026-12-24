@@ -4974,9 +4974,11 @@ public partial class MainWindow : Window, ITabDragSink
             {
                 try
                 {
+                    List<SavedSession> before = [.. stored.Sessions, pendingDelete];
+                    SavedPasswords.FollowJumpHosts(before, stored.Sessions);
                     if (pendingDelete.Auth == SavedSessionAuth.Password)
                     {
-                        SavedPasswords.ForgetUnused(SavedPasswords.CredentialTargetOf(pendingDelete), stored.Sessions);
+                        SavedPasswords.ForgetUnused(SavedPasswords.CredentialTargetOf(pendingDelete, before), stored.Sessions);
                     }
 
                     SavedPasswords.ForgetUnusedProxy(pendingDelete, stored.Sessions);

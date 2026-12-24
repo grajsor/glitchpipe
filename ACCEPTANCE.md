@@ -108,7 +108,7 @@ WSL or write `%TEMP%` (a Low integrity label): [TOOLING.md](TOOLING.md#tests).
 | X11 displays parse; the gate passes only the session's cookie, in either byte order, and strips it | `X11Tests` |
 | A refused key switches to password and asks, like ssh(1) | `A_refused_key_falls_back_to_the_password` |
 | A saved password connects without asking; a refused one says `the server refused the saved password` and waits | `A_saved_password_is_asked_or_used` |
-| A saved password or key refused on an opened (drawer) session asks in the terminal (`Access denied`, `Password:`), pill `asks`, no dialog; the third refusal ends `disconnected · login failed` with Reconnect, the right password connects, and its offer replaces the refused saved password on Save | `A_refused_password_or_no_user_asks_in_the_terminal` |
+| A saved password or key refused on an opened (drawer) session asks in the terminal (`the server refused the saved password` or, for a typed one, `Access denied`, then `Password:`), pill `asks`, no dialog; the third refusal ends `disconnected · login failed` with Reconnect, the right password connects, and its offer replaces the refused saved password on Save | `A_refused_password_or_no_user_asks_in_the_terminal` |
 | A refused key on open falls back to the login lines in the terminal on the same connection; the typed password connects | `A_refused_key_falls_back_to_the_password` |
 | Three wrong passwords after a refused key end `disconnected · login failed` with Reconnect | `A_refused_key_falls_back_to_the_password` |
 | A Shift+right-click paste at `Password:` takes the whole line, a trailing newline submits it, and nothing is echoed | `A_refused_password_or_no_user_asks_in_the_terminal` |

@@ -168,7 +168,7 @@ The form's authentication `method` is one of:
   (`connection refused by …`, `timed out connecting to …`) and nothing is
   asked. Not through a jump host or a proxy. A saved password prints the three
   lines filled in (`Password: ` then a newline, nothing shown) and the login goes on without waiting. A refused
-  password prints `Access denied` then `Password: ` again, up to three in
+  password prints `Access denied` (a saved one its own words, 2.4) then `Password: ` again, up to three in
   total or the server's own limit; then the tab ends
   `disconnected · login failed` with `Reconnect` and `Edit Session…`. Escape
   or Ctrl+C at a question prints `^C` and ends the tab the same way. The
@@ -264,7 +264,8 @@ patch is written to be offered upstream; what upstream takes leaves it.
   question, once the host key is accepted. So it is for a session whose method is
   a key that the server refused, for a session that asked for its user, and for a
   target typed in the drawer or on the command line. Refused, the terminal says
-  `the server refused the saved password` and asks.
+  `the server refused the saved password` and asks; when the
+  server ended the login there, the tab's next connect asks.
 - A paste is filtered like Windows Terminal: every C0/C1 control and DEL
   except tab, CR and LF is removed and LF becomes CR, so pasted text cannot
   carry an escape or a bracketed-paste marker.
@@ -364,7 +365,7 @@ state: `no connections`, **New Connection** and **Saved Sessions**.
   (3.9), its own window's place (7.2), the saved layouts (4.5), and its own open
   tabs, whose pills, forms and records take the new name. `save password`
   ticked with a typed password saves it, together with the host, port, user and
-  method the form shows, whoever put them there; taking the tick away forgets it (for
+  method (for a remote desktop the jump host too) the form shows, whoever put them there; taking the tick away forgets it (for
   every session with that target, as `Forget saved password` does); ticked and
   empty keeps it. A box that was not ticked when the form opened, and was left
   so, forgets nothing. The box and the state under it are looked up each time
@@ -1093,8 +1094,10 @@ without reconnecting the jump); cancelling the target's login closes it.
   `rdp:CORP\bmr@dc.lan:3389`, so it never collides with the SSH password of
   the same target. Behind a jump host the target ends in ` via jump:port`, as the
   certificate's line does: the same private address behind two jump hosts is two
-  computers. One saved under the shorter name before 2026-12-24 is used for such a
-  session only while no other saved session has its user, host and port, and the
+  computers. It goes along when the jump host's own address is changed. One saved
+  under the shorter name before 2026-12-24 is used for such a
+  session only while no other saved session has its user, host and port another
+  way (a Duplicate goes the same way), and the
   next save gives it the longer name; saved from the form's `save password` and carried by the
   export file's `secrets`. It is handed to the control in memory and cleared
   from the form after the connect. Only a linked saved session's password is
