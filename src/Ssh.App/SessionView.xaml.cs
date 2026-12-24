@@ -2759,7 +2759,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         string display = Session.DisplayHost(changed.Host, changed.Port);
         window.Ask(
-            $"{TabTitle}: the host key of {display} changed · stored {changed.Stored}, now {Session.FriendlyKeyType(changed.KeyType)} {changed.Offered} · replace the stored key?",
+            $"{TabTitle}: the host key of {display} changed · stored {changed.Stored}, now {Session.FriendlyKeyType(changed.KeyType)} {changed.Offered} · expected only if the server's keys were changed on purpose, else someone may be in between · replace the stored key?",
             "Replace",
             () => ReplaceChangedHostKeyAsync(changed),
             near: this,
@@ -3007,7 +3007,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         IReadOnlySet<string> types;
         try
         {
-            types = KnownHosts.For(KnownHostsPath).KnownTypes(host, port);
+            types = KnownHosts.For(KnownHostsPath).KnownTypes(host, port, wait: false);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
