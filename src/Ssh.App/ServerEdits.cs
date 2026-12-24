@@ -145,8 +145,10 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
             }
 
             CopyReport report;
+            string realFolder;
             try
             {
+                realFolder = await files.RealFolderAsync(folder).ConfigureAwait(true);
                 report = await queue.Add([new CopyItem(CopyDirection.ToHere, folder, entry, editFolder, Overwrite: true)], CopyOptions.Edit).ConfigureAwait(true);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Renci.SshNet.Common.SshException or ObjectDisposedException or InvalidOperationException)
@@ -169,6 +171,7 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
                 Name = name,
                 ServerFolder = folder,
                 ServerPath = serverPath,
+                RealFolder = realFolder,
                 Folder = editFolder,
                 Copy = copy,
                 Known = entry,
@@ -562,14 +565,27 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
             return false;
         }
 
+        string realFolder;
         FileEntry? there;
         try
         {
+            realFolder = await files.RealFolderAsync(edit.ServerFolder).ConfigureAwait(false);
             there = await files.FindAsync(edit.ServerFolder, edit.Name).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is IOException or Renci.SshNet.Common.SshException or ObjectDisposedException or InvalidOperationException)
         {
             Fail(edit, ex.Message);
+            return false;
+        }
+
+        // Whoever may write in that folder could point the save at another file with a link (PLAN.md 7.1).
+        // The queue looks once more, right before it writes.
+        string? elsewhere = !string.Equals(realFolder, edit.RealFolder, CopyQueue.ServerPathCase(realFolder)) ? CopyQueue.FolderElsewhere
+            : there is not null and not { Kind: FileKind.File } ? CopyQueue.NoFileNow(there.Kind == FileKind.Link)
+            : null;
+        if (elsewhere is not null)
+        {
+            Fail(edit, elsewhere);
             return false;
         }
 
@@ -596,7 +612,7 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
         {
             report = await queue.Add(
                 [new CopyItem(CopyDirection.ToServer, edit.Folder, copy, edit.ServerFolder, Overwrite: true,
-                    Expected: there is null ? null : (there.Size, there.Changed))],
+                    Expected: there is null ? null : (there.Size, there.Changed)) { ExpectedFolder = edit.RealFolder }],
                 CopyOptions.Edit).ConfigureAwait(true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Renci.SshNet.Common.SshException or ObjectDisposedException or InvalidOperationException)
@@ -770,6 +786,9 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
         public required string ServerFolder { get; init; }
 
         public required string ServerPath { get; init; }
+
+        /// <summary>The server's folder with every link followed, when the file was opened: no save goes to another one.</summary>
+        public required string RealFolder { get; init; }
 
         public required string Folder { get; init; }
 
