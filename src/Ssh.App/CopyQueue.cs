@@ -2674,7 +2674,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             why = ex;
         }
 
-        if ((why is not null || _stopped) && !_server.IsOpenSsh && written is not null && there.Size > 0)
+        if ((why is not null || _stopped) && written is not null && there.Size > 0)
         {
             bool emptied = false;
             try
@@ -2751,8 +2751,8 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             }
 
             // A server that empties what is opened for writing alone (Erlang's) did it to this one: then its name still
-            // leads to it, as empty and as new. Never on OpenSSH, which does no such thing.
-            if (_server.IsOpenSsh || opened.Size != 0 || !IsSameOwner(seen, opened))
+            // leads to it, as empty and as new.
+            if (opened.Size != 0 || !IsSameOwner(seen, opened))
             {
                 throw new IOException(ChangedOnServer);
             }
