@@ -6600,7 +6600,7 @@ public sealed partial class AcceptanceTests
         _ = await app.ConnectAsync(Legacy, password: Password, expectConnected: false);
         string legacy = app.Text("MessageLine");
         StringAssert.EndsWith(AppDriver.PillText(app.Pills()[0]), "failed");
-        Assert.AreEqual("no common key exchange: server offers only diffie-hellman-group14-sha1", legacy, legacy);
+        Assert.AreEqual("no common key exchange: server offers only diffie-hellman-group14-sha1 · too old for this app", legacy, legacy);
         Assert.AreEqual(0, app.HostKeyPrompts);
     }
 

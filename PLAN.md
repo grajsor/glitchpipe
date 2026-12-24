@@ -257,7 +257,7 @@ forwarding (`SshClient.ForwardAgent` and `ForwardX11`, the
 `auth-agent@openssh.com` and `x11` channels bound to a stream); and the
 channel, window, forward, bcrypt, password and keepalive changes the app relies
 on (the list of patch versions is in TOOLING.md). It ships as package
-`SSH.NET 2026.0.1-fkshh.30`, the only source for SSH.NET (`nuget.config`). The
+`SSH.NET 2026.0.1-fkshh.31`, the only source for SSH.NET (`nuget.config`). The
 patch is written to be offered upstream; what upstream takes leaves it.
 
 ### 2.4 Secrets
@@ -856,9 +856,12 @@ moves bytes, and `known_hosts` gets the target's name.
   does not reconnect on its own (3.7).
 - **Messages name the proxy:** `proxy: connection refused by [host]:1080`
   (retried, like an unreachable server), `proxy http host:3128: HTTP: Status
-  code 407, …` (a refusal: not retried, nor is a proxy that does not allow the target
-  or refuses its user). Any other answer of a proxy says that it cannot reach the
-  target now, and is retried. Its user and password are sent as UTF-8.
+  code 407, …` (a refusal: not retried, nor is a proxy that does not allow the target,
+  HTTP's 403 and SOCKS5's `Connection not allowed by ruleset`, or refuses its user). Any
+  other answer of a proxy says that it cannot reach the
+  target now, and is retried. Its user and password are sent as UTF-8. One that has not
+  got through when the time is up gives the same `timed out connecting to <target>` as
+  a server.
 - The status line shows `via socks5 host:1080`.
 
 ### 3.9 Jump host
@@ -906,7 +909,9 @@ target, never the tunnel's `127.0.0.1` port.
 - **Messages name the hop:** `jump host hop: authentication failed: …` (not
   retried), `jump host hop could not reach [db]:22: …` with the jump host's own
   reason, `connect failed: Connection refused` (retried, like an
-  unreachable server; not when it is `administratively prohibited`).
+  unreachable server; not when it is `administratively prohibited`). In a chain the one
+  that could not go on is named with the ones before it: `jump host near could not reach
+  mid:22: …`. A target that was reached and hung up keeps its own message (3.16).
 - **Cancel while it connects:** Cancel (and Escape in the tab) ends the
   attempt with `connect cancelled`, for an RDP target too.
 - A session cannot be its own jump host; a jump host that is no longer saved
@@ -1478,11 +1483,14 @@ says `failed`, and Restart, `r` and Edit Session… (the program's box) are ther
   `cannot resolve <host>`, `cannot resolve <host>: the name server did not answer`,
   `connection refused by <host>`, `timed out connecting to <host>`,
   `network unreachable for <host>`, `no network`, `this PC did not let the app out to
-  <host> · a firewall?`, `<host> closed the connection`. A port that is no SSH server,
+  <host> · a firewall?`, `<host> closed the connection`; anything else is
+  `network error for <host>: ` with Windows' own sentence. A port that is no SSH server,
   or one that hangs up at once: `<host> closed the connection before it said it is an
   SSH server · is the port right?`, with what it did say after it (`· it said:
-  Exceeded MaxStartups`, one line, cleaned). Algorithms that are too old end in
-  ` · too old for this app`.
+  Exceeded MaxStartups`, the first line, cleaned, at most 120 characters; nothing when it
+  is no text). One that does not hang up but says something else, until the time is up or
+  too much of it: `<host> did not say it is an SSH server · is the port right?`, the same
+  way. Algorithms that are too old end in ` · too old for this app`.
 - **An account without a shell** (one that may only transfer files): when the login
   went through and the server refuses the terminal or the shell, the tab stays
   connected (the user, 2026-12-24). Its terminal says
