@@ -79,12 +79,17 @@ public static class EditorLauncher
     /// <summary>cmd.exe expands <c>%…%</c> even inside quotes: a batch program never gets such a name.</summary>
     private static void RefuseForBatch(string program, string path)
     {
-        string extension = Path.GetExtension(program.Trim().Trim('"'));
-        if ((extension.Equals(".cmd", StringComparison.OrdinalIgnoreCase) || extension.Equals(".bat", StringComparison.OrdinalIgnoreCase)) &&
-            path.Contains('%', StringComparison.Ordinal))
+        if (IsBatch(program) && path.Contains('%', StringComparison.Ordinal))
         {
             throw new InvalidOperationException("a file name with % is not passed to a batch file");
         }
+    }
+
+    /// <summary>Whether Windows runs this program through cmd.exe, which reads its command line again.</summary>
+    internal static bool IsBatch(string program)
+    {
+        string extension = Path.GetExtension(program.Trim().Trim('"'));
+        return extension.Equals(".cmd", StringComparison.OrdinalIgnoreCase) || extension.Equals(".bat", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>

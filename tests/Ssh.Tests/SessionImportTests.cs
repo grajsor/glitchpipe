@@ -184,6 +184,11 @@ public sealed class SessionImportTests
         Assert.AreEqual("not ssh", plan[0].Notes[0]);
         Assert.IsFalse(plan[1].CanSelect);
         StringAssert.StartsWith(plan[1].Notes[0], "host must be");
+
+        plan = SessionImport.Plan([], [C(S("nas") with { WakeMac = "9c:6b:00:86:08:9e" }), C(S("odd", host: "nas&ver") with { WakeMac = "9c:6b:00:86:08:9e" })]);
+        Assert.AreEqual("wakes a host", string.Join(" · ", plan[0].Notes));
+        Assert.IsFalse(plan[1].CanSelect, "a host the wake program is not given");
+        Assert.AreEqual("the host has characters no host name has", plan[1].Notes[0]);
     }
 
     [TestMethod]
