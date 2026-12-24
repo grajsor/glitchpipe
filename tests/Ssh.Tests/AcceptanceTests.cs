@@ -2603,10 +2603,11 @@ public sealed partial class AcceptanceTests
         Assert.AreNotEqual(IntPtr.Zero, input, "precondition: the remote desktop's input window is there");
         _ = GetClientRect(input, out FullScreenRect inputClient);
         double k = w1 / (double)(inputClient.Right - inputClient.Left);
-        AppDriver.PostMove(input, 41, 37);
         await AppDriver.WaitAsync(
             () =>
             {
+                // Each time: a window that comes up under the real pointer gets a move there from Windows, after ours.
+                AppDriver.PostMove(input, 41, 37);
                 (int x, int y) = RemotePointer();
                 return Math.Abs(x - (41 * k)) <= 3 && Math.Abs(y - (37 * k)) <= 3;
             },
@@ -2635,10 +2636,10 @@ public sealed partial class AcceptanceTests
         Assert.AreNotEqual(IntPtr.Zero, movedInput, "the moved remote desktop's input window is there");
         _ = GetClientRect(movedInput, out FullScreenRect movedClient);
         double movedK = w2 / (double)(movedClient.Right - movedClient.Left);
-        AppDriver.PostMove(movedInput, 137, 91);
         await AppDriver.WaitAsync(
             () =>
             {
+                AppDriver.PostMove(movedInput, 137, 91);
                 (int x, int y) = RemotePointer();
                 return Math.Abs(x - (137 * movedK)) <= 3 && Math.Abs(y - (91 * movedK)) <= 3;
             },
