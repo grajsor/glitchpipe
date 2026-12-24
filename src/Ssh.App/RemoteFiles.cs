@@ -41,7 +41,7 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
     /// <summary>Why <see cref="IsConnected"/> is false while the tab's terminal is connected.</summary>
     internal string WhyEnded => !HasConnection ? "the connection is gone"
         : _browsing.IsConnected ? Session.FilesUnreadable
-        : Session.NoFiles;
+        : Session.FilesClosed;
 
     /// <summary>
     /// Asks on the browsing channel, or on the caller's own. What SSH.NET throws while it sends

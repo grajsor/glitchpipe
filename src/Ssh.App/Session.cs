@@ -1423,8 +1423,8 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         }
         catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
         {
+            refusal = DescribeRefusal(client, ex);
             owner.Release();
-            refusal = OneLine(ex.Message);
             return null;
         }
     }
@@ -1524,6 +1524,9 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     /// <summary>What came in place of an answer; also why a file tab opens its channel again (PLAN.md 7.1).</summary>
     internal const string FilesUnreadable = "the server's file transfer (SFTP) sent something else · does a login script print text?";
 
+    /// <summary>It worked, and the server ended it; the connection is there.</summary>
+    internal const string FilesClosed = "the server closed the file transfer";
+
     internal const string NoFiles = "the server does not offer file transfer (SFTP)";
 
     private static string DescribeFilesRefusal(Exception ex, bool connected) => ex switch
@@ -1564,6 +1567,13 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     /// <summary>Why a connection ended, in words for its tab.</summary>
     private static string DescribeLoss(Exception ex) =>
         EndsChannel(ex) ? "the server sent a message that cannot be read" : OneLine(ex.Message);
+
+    /// <summary>
+    /// Why a request failed: the server's refusal in its words, or how the connection ended with it.
+    /// Who waits for an answer hears of the end a moment before the client says it.
+    /// </summary>
+    private static string DescribeRefusal(SshClient client, Exception ex) =>
+        EndsChannel(ex) && SpinWait.SpinUntil(() => !IsLive(client), TimeSpan.FromMilliseconds(200)) ? DescribeLoss(ex) : OneLine(ex.Message);
 
     /// <summary>Closes a client whose opening failed; the reason is known already, whatever the close throws.</summary>
     private static void DisposeQuietly(IDisposable? client)
@@ -2698,8 +2708,9 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         }
         catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
         {
+            string refusal = DescribeRefusal(client, ex);
             StopForward(client, runtime);
-            return OneLine(ex.Message);
+            return refusal;
         }
 
         lock (_forwardsGate)
