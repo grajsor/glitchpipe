@@ -4227,7 +4227,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             live.Backlog.Full -= OnBacklogFull;
         }
 
-
         // Not Cancel: the connect would go on, and close a jump host's connection, on this thread.
         _ = _connectCancel?.CancelAsync();
         _connectCancel = null;
