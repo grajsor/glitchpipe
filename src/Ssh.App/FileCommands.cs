@@ -1775,7 +1775,7 @@ public sealed class FileCommands(IFileDesk desk)
 
     /// <summary>Nothing more can be asked on the command channel: it, or the connection, is gone.</summary>
     private bool IsGone(Exception ex) =>
-        ex is SshConnectionException or ObjectDisposedException || Session.EndsChannel(ex) || !desk.Server.IsConnected;
+        ex is SshConnectionException or ObjectDisposedException || Session.EndsChannel(ex) || !desk.Server.HasConnection;
 
     private void Say(string? name, string reason) => desk.Print($"{FileWords.Visible(name ?? string.Empty)}: {reason}");
 

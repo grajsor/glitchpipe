@@ -29,22 +29,31 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
     /// <summary>False too once an answer could not be read: every later call on the channel fails, so the file tab opens another.</summary>
     public bool IsConnected => !_disposed && !_channelEnded && _browsing.IsConnected;
 
+    /// <summary>
+    /// The connection itself, whatever became of the channel the panes ask on: a copy, a search and
+    /// a command have channels of their own, and go on while this is true.
+    /// </summary>
+    internal bool HasConnection => Session.IsLive(_client);
+
+    /// <summary>The other one is on this one's connection, and that is there.</summary>
+    internal bool SharesConnection(RemoteFiles other) => ReferenceEquals(_client, other._client) && HasConnection;
+
     /// <summary>Why <see cref="IsConnected"/> is false while the tab's terminal is connected.</summary>
-    internal string WhyEnded => !_client.IsConnected ? "the connection is gone"
+    internal string WhyEnded => !HasConnection ? "the connection is gone"
         : _browsing.IsConnected ? Session.FilesUnreadable
         : Session.NoFiles;
 
     /// <summary>
-    /// Asks on the browsing channel. What SSH.NET throws while it sends becomes an
-    /// <see cref="IOException"/>, which every caller names.
+    /// Asks on the browsing channel, or on the caller's own. What SSH.NET throws while it sends
+    /// becomes an <see cref="IOException"/>, which every caller names.
     /// </summary>
-    private async Task<T> AskAsync<T>(Func<SftpClient, Task<T>> ask)
+    private async Task<T> AskAsync<T>(Func<SftpClient, Task<T>> ask, SftpClient? own = null)
     {
         try
         {
-            return await ask(_browsing).ConfigureAwait(false);
+            return await ask(own ?? _browsing).ConfigureAwait(false);
         }
-        catch (SshException ex) when (Session.EndsChannel(ex))
+        catch (SshException ex) when (own is null && Session.EndsChannel(ex))
         {
             _channelEnded = true;
             throw;
@@ -96,7 +105,10 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
         return await AskAsync(browsing => browsing.ResolvePathAsync(path, CancellationToken.None)).ConfigureAwait(false);
     }
 
-    public Task<IReadOnlyList<FileEntry>> ListAsync(string folder) => AskAsync<IReadOnlyList<FileEntry>>(async browsing =>
+    public Task<IReadOnlyList<FileEntry>> ListAsync(string folder) => ListAsync(folder, own: null);
+
+    /// <summary>The same for a copy, on its own channel: what becomes of the panes' is nothing to it.</summary>
+    internal Task<IReadOnlyList<FileEntry>> ListAsync(string folder, SftpClient? own) => AskAsync<IReadOnlyList<FileEntry>>(async browsing =>
     {
         var entries = new List<FileEntry>();
         await foreach (ISftpFile file in browsing.ListDirectoryAsync(folder, CancellationToken.None).ConfigureAwait(false))
@@ -110,7 +122,7 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
         }
 
         return entries;
-    });
+    }, own);
 
     /// <summary>A listed name's entry; a link is a link, whatever it points to.</summary>
     internal static FileEntry Entry(ISftpFile file)
@@ -186,14 +198,15 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
     /// <summary>
     /// A selected link: its target's kind, size and time. A link to a folder, or
     /// to anything that is not a regular file, is skipped instead of followed.
+    /// A copy asks on its <paramref name="own"/> channel.
     /// </summary>
-    public async Task<(FileEntry Entry, string Path)?> ResolveLinkAsync(string remotePath, FileEntry link, Action<CopyProblem> skipped)
+    internal async Task<(FileEntry Entry, string Path)?> ResolveLinkAsync(string remotePath, FileEntry link, Action<CopyProblem> skipped, SftpClient? own = null)
     {
         ArgumentNullException.ThrowIfNull(skipped);
         string target;
         try
         {
-            target = await ResolveAsync(remotePath, string.Empty).ConfigureAwait(false);
+            target = await AskAsync(channel => channel.ResolvePathAsync(remotePath, CancellationToken.None), own).ConfigureAwait(false);
         }
         catch (SftpPathNotFoundException)
         {
@@ -204,7 +217,7 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
         SftpFileAttributes attributes;
         try
         {
-            attributes = await AskAsync(browsing => browsing.GetAttributesAsync(target, CancellationToken.None)).ConfigureAwait(false);
+            attributes = await AskAsync(channel => channel.GetAttributesAsync(target, CancellationToken.None), own).ConfigureAwait(false);
         }
         catch (SftpPathNotFoundException)
         {

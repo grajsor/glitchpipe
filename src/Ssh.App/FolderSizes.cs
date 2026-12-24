@@ -200,7 +200,7 @@ internal sealed class FolderSizes
                     }
                 }
                 catch (Exception ex) when (request.Side is RemoteFiles server
-                    ? ex is SftpException && server.IsConnected
+                    ? ex is SftpException && server.HasConnection
                     : ex is IOException or UnauthorizedAccessException)
                 {
                     unread++;
@@ -224,7 +224,7 @@ internal sealed class FolderSizes
 
     private static string Reason(IFileSide side, Exception ex)
     {
-        if (side is RemoteFiles { IsConnected: false } || ex is SshConnectionException or ObjectDisposedException)
+        if (side is RemoteFiles { HasConnection: false } || ex is SshConnectionException or ObjectDisposedException)
         {
             return "connection lost";
         }

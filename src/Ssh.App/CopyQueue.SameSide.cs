@@ -813,7 +813,7 @@ public sealed partial class CopyQueue
 
     private async Task<bool> MoveServerFolderChildrenAsync(CopyItem item, string sourcePath, string destination, Batch batch, CancellationToken askToken)
     {
-        IReadOnlyList<FileEntry> children = await _server.ListAsync(sourcePath).ConfigureAwait(false);
+        IReadOnlyList<FileEntry> children = await _server.ListAsync(sourcePath, Channel()).ConfigureAwait(false);
         var childItems = new List<CopyItem>(children.Count);
         foreach (FileEntry child in children)
         {
@@ -869,7 +869,7 @@ public sealed partial class CopyQueue
                 return;
             }
 
-            if (await _server.ResolveLinkAsync(sourcePath, entry, problem => batch.Skipped.Add(problem)).ConfigureAwait(false) is not { } resolved)
+            if (await _server.ResolveLinkAsync(sourcePath, entry, problem => batch.Skipped.Add(problem), Channel()).ConfigureAwait(false) is not { } resolved)
             {
                 return;
             }
@@ -917,7 +917,7 @@ public sealed partial class CopyQueue
             await CreateServerFolderAsync(destination, source).ConfigureAwait(false);
         }
 
-        IReadOnlyList<FileEntry> children = await _server.ListAsync(sourcePath).ConfigureAwait(false);
+        IReadOnlyList<FileEntry> children = await _server.ListAsync(sourcePath, Channel()).ConfigureAwait(false);
         if (!await CopyAllAsync(
             ChildItems(children, batch, item.Seen, child => new CopyItem(CopyDirection.OnServer, sourcePath, child, destination, null, item.Overwrite, item.Work, item.Ask, null, moveByCopy)),
             batch,

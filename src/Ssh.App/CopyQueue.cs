@@ -481,7 +481,10 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         DropChannel();
     }
 
-    /// <summary>The tab's connection was made again: server batches end stopped; this PC's batches go on.</summary>
+    /// <summary>
+    /// The tab's connection was made again: server batches end stopped; this PC's batches go on.
+    /// Only the panes' channel was opened again on a connection that is there: every batch goes on.
+    /// </summary>
     public async Task ReattachAsync(RemoteFiles files)
     {
         ArgumentNullException.ThrowIfNull(files);
@@ -492,6 +495,17 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         {
             if (ReferenceEquals(_server, files))
             {
+                return;
+            }
+
+            if (_server.SharesConnection(files))
+            {
+                if (_currentBatch is { Server: not null } running)
+                {
+                    running.Server = files;
+                }
+
+                _server = files;
                 return;
             }
 
@@ -1412,7 +1426,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         FileEntry entry = item.Entry;
         if (entry.Kind == FileKind.Link)
         {
-            if (await _server.ResolveLinkAsync(remotePath, entry, problem => batch.Skipped.Add(problem)).ConfigureAwait(false) is not { } resolved)
+            if (await _server.ResolveLinkAsync(remotePath, entry, problem => batch.Skipped.Add(problem), Channel()).ConfigureAwait(false) is not { } resolved)
             {
                 return;
             }
@@ -1771,7 +1785,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
             bool wasThere = Directory.Exists(target);
             Directory.CreateDirectory(target);
-            IReadOnlyList<FileEntry> children = await _server.ListAsync(remotePath).ConfigureAwait(false);
+            IReadOnlyList<FileEntry> children = await _server.ListAsync(remotePath, Channel()).ConfigureAwait(false);
             if (!await CopyAllAsync(
                 ChildItems(children, batch, seen, child => new CopyItem(CopyDirection.ToHere, remotePath, child, target, null, overwrite, work, ask)),
                 batch,
@@ -2987,7 +3001,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             ex = inner;
         }
 
-        return ex is SshConnectionException or ObjectDisposedException || !_server.IsConnected;
+        return ex is SshConnectionException or ObjectDisposedException || !_server.HasConnection;
     }
 
     /// <summary>

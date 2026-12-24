@@ -1548,6 +1548,19 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     /// </summary>
     internal static bool EndsChannel(Exception ex) => ex.GetType() == typeof(SshException);
 
+    /// <summary>The connection is there. A client that was closed meanwhile throws instead of saying so.</summary>
+    internal static bool IsLive(SshClient client)
+    {
+        try
+        {
+            return client.IsConnected;
+        }
+        catch (ObjectDisposedException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>Why a connection ended, in words for its tab.</summary>
     private static string DescribeLoss(Exception ex) =>
         EndsChannel(ex) ? "the server sent a message that cannot be read" : OneLine(ex.Message);

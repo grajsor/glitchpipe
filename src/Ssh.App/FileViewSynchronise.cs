@@ -106,7 +106,7 @@ public partial class FileView
             if (!stop.IsCancellationRequested)
             {
                 bool usesServer = !left.Local || !right.Local;
-                page.ShowProblem((usesServer && !files.IsConnected) || ex is SshConnectionException or ObjectDisposedException
+                page.ShowProblem((usesServer && !files.HasConnection) || ex is SshConnectionException or ObjectDisposedException
                     ? "stopped: connection lost"
                     : FileWords.Visible(OneLine(ex.Message)));
             }
