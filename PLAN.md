@@ -3049,7 +3049,8 @@ Names are matched ignoring case when one of the sides is this PC. Two links of o
 the same only when both targets are known; else `≠`, as nothing says they are. A folder
 on both sides is neither the same nor different and gets no sign; one on a single side gets
 `+`. What has a sign is marked in its pane, in place of the marks there were, ready for F5. The files here are asked in the
-background, so on a slow network drive the signs and marks can come a moment later; new rows, another folder or `×` stop it.
+background, so on a slow network drive the signs and marks can come a moment later; another folder or `×` stops it, and when
+rows change meanwhile only those are asked anew. A half file (synchronise, below) gets no sign and no mark.
 - A row over the key row, as a copy has, says `compared`, `+ 2 on one side only`, `›
   1 newer`, `≠ 1 differs, same time`, each left out when it is none, and `1 the
   same`; `compared · the files are the same` when nothing differs; and `×`.
@@ -3159,7 +3160,7 @@ pane's file, the arrow and the right pane's, each with size and time; a line tha
   meanwhile`; so is a file that has come where the list had none, and a folder to delete in which anything is new or changed. This is looked at right before
   each file, in every direction. A copy keeps the changed time, so the same two folders synchronised again have nothing to do.
 - A file on the server that a copy from this tab left half written (`incomplete on the server`, below) is newer than the whole one here. It is shown and always left alone,
-  `half of a copy that was cut: copy it again`, until a copy has written it whole. In a folder that only the server has it goes with the folder: there is no whole one here to lose.
+  `a copy over it was cut: check it and copy it again`, until a copy has written it whole or both sides are the same. In a folder that only the server has it goes with the folder: there is no whole one here to lose.
 - A question about an earlier list goes when the window is opened again or another list is started: `Delete` always does the list it was asked for last.
 - Both panes in one folder say `both panes show the same folder`, one inside the other `one folder is inside the other`, and a folder being
   read or a lost connection say what compare says.
@@ -3295,9 +3296,13 @@ the part file, an owner the server will not
 set, or a rename the server refuses is written in place instead (decided
 before the upload, except the rename), and a failure there says `incomplete on
 the server`, also when the connection is lost, and for a copy from one folder
-of the server to another. The file tab remembers such a file until a copy has
-written it whole: for `Overwrite Older` it is older than any other, and copied
-or moved on the server it is half there too. A folder of
+of the server to another (a source that changed meanwhile: `incomplete on the
+server · changed during the copy`). The file tab remembers such a file, by its
+folder with every link resolved and its name in any case, until a copy has
+written it whole or the tab has moved it away or deleted it; copied or moved on
+the server it is half there too. `Overwrite Older` cannot go by its time: it
+skips it, on either side, with `a copy over it was cut: check it and copy it
+again`. A folder of
 the server can also be open on this PC, as a network drive: before a move over
 a file already there, and before one is written in place, a small file is made
 in the folder here and looked for in the server's (`<random>.shh-part`, gone
@@ -3305,7 +3310,8 @@ again at once). When it is there and the names are the same ignoring case, the
 two are one file and it is skipped `the same file`. When that cannot be told
 (no file can be made here, or the names differ in one folder) a move keeps the
 original and says `copied, but the original is kept: it could be the same
-file`, and a file with the same size and time is not written in place. A folder
+file`, and before a write in place the two are read and compared as far as they
+are alike: with the same content it is skipped `the same file`. A folder
 moved into one that was there is removed only when the two are known to be two.
 Between the two sides, too, a file whose own name is `<new name>.shh-part` is
 skipped before anything is touched. An existing file asks first (F5, F6 and drags; typed copies
@@ -3314,7 +3320,8 @@ overwrite) with `Overwrite`, `Skip`, `Overwrite All`, `Skip All`,
 copy: a file there is replaced only when the one being copied is more than 2 s
 newer, else skipped as `not newer`; the file the question was about is decided
 the same way; the same time with another size is skipped. Size and time of both
-are asked for right then, for the question too: the pane's list may be old. An existing folder is
+are asked for right then, for the question too: the pane's list may be old (what
+is in a copied folder was listed just before, and is not asked again). An existing folder is
 continued into. A name Windows cannot hold is skipped with its
 reason, for a copy, a move and a delete alike; a selected link is followed to a
 file (a link to a folder is skipped `a link to a folder`), links inside a copied

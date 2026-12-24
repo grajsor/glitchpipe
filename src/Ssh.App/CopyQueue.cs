@@ -103,7 +103,23 @@ public sealed class ContinuedUploads
     }
 
     /// <summary>Server files a copy began to write in place and did not finish: newer than the whole ones, and not whole (PLAN.md 7.1).</summary>
-    private readonly HashSet<string> _half = new(StringComparer.Ordinal);
+    /// <remarks>
+    /// By the folder with every link resolved, and in any case: a mark only keeps a file from being taken for whole, so
+    /// one too many on a server that tells <c>A</c> from <c>a</c> costs nothing.
+    /// </remarks>
+    private readonly HashSet<string> _half = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>False nearly always: then nobody has to ask the server where a folder's links lead.</summary>
+    internal bool HasHalf
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _half.Count > 0;
+            }
+        }
+    }
 
     internal void MarkHalf(string path)
     {
@@ -152,7 +168,7 @@ public sealed class ContinuedUploads
         }
 
         static bool IsAtOrBelow(string path, string top) =>
-            path.StartsWith(top, StringComparison.Ordinal) && (path.Length == top.Length || path[top.Length] == '/');
+            path.StartsWith(top, StringComparison.OrdinalIgnoreCase) && (path.Length == top.Length || path[top.Length] == '/');
     }
 
     internal bool IsHalf(string path)
