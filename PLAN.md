@@ -2236,7 +2236,7 @@ writes no sessions. The settings are written to `%APPDATA%\ssh\settings.json`:
 | `localProgram` | (empty) | the local program (3.15), edited in the drawer's `local program` box: a command line, 0–1024 characters without control characters (`local program must be 0–1024 characters and contain no control characters`); empty is `pwsh.exe`, else `powershell.exe`, else `cmd.exe`; `%VAR%` is expanded |
 | `localFont` | (empty) | a local tab's terminal font (3.15), edited in the `local program` box: one monospace family; empty is `terminalFont` |
 | `localFontSize` | 0 | a local tab's font size in points, 6–36 (`font size must be 6–36`); 0 is `terminalFontSize` |
-| `editor` | (empty) | the program a server file opens in with `F4 Edit`; empty opens it in Windows' app for its type, and in Notepad when there is none; a type Windows would run, or a script for an interpreter (`.sh`, `.py`, `.jar`, `.ps1`, …), is edited (its `edit` action, else Notepad), never run (7.1) |
+| `editor` | (empty) | the program a server file opens in with `F4 Edit`; empty opens it in Windows' app for its type, and in Notepad when there is none; a type Windows would run, a script for an interpreter (`.sh`, `.py`, `.jar`, `.ps1`, …) or one that connects or installs something (`.rdp`, `.msix`, …) is edited (its `edit` action, else Notepad), never run (7.1) |
 | `viewer` | (empty) | the program a file opens in with `F3 View`; empty shows it in the app's own viewer (7.1) |
 | `wordDelimiters` | SecureCRT's: every printable ASCII character but letters, digits and `_` | at most 100 printable characters; whitespace always ends a word |
 | `highlightKeywords` | false | colour the keywords in every terminal's output (6); the `highlight` card on the Terminal page |
@@ -3457,8 +3457,9 @@ to `<root>\<8 hex>\<name>` (`SSH_EDIT_DIR`, else `%LOCALAPPDATA%\ssh\edit`), one
 folder per file, opens it in the editor from Settings (5, `editor`) — Windows'
 app for the type when that is empty, Notepad when Windows has none; a type
 Windows would run instead (a program, a script, a shortcut, an installer: the
-types in `PATHEXT` and the ones Windows lists as dangerous to open) is never
-opened that way, here or in the local pane: its `edit` action is used, or
+types in `PATHEXT`, the ones Windows lists as dangerous to open, and those that
+connect, install or set something: `.rdp`, `.searchconnector-ms`, `.diagcab`, app
+packages, themes, …; decided 2026-12-24) is never opened that way, here or in the local pane: its `edit` action is used, or
 Notepad when it has none. A name without an extension as Windows sees it (none,
 or one with a space in it: `README`, `release 1.2 notes`) opens in Notepad, since
 Windows would run a `README.cmd` beside it — and says
