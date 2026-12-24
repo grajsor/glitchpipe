@@ -94,7 +94,9 @@ The form's authentication `method` is one of:
   device path (`\\?\`, `\\.\`, `\??\`) is refused with
   `key path not supported: …`. What counts is the file that would be opened,
   with `~` and `%…%` filled in, and the question names that one; the import's
-  preview and Install Public Key go by the same. A certificate is found as OpenSSH finds it,
+  preview, the key list, Install Public Key and the agent's keys (3.10) go by
+  the same. The user's own Windows profile is not asked about, also when it
+  lies on a share. A certificate is found as OpenSSH finds it,
   `<key>-cert.pub` beside the key, and offered before the plain key; one that certifies another key says `… -cert.pub does not certify …`.
 - **New key… and Install Public Key…** (from SecureCRT's Create Public Key
   and Public-Key Assistant). `New key…` is the key list's last
@@ -829,8 +831,10 @@ agent.
   list (the form's, `New key…` last, a page of the Settings dialog) with `Add`:
   the key goes to the agent with its `.pub`'s comment (else the file name); an
   encrypted key first shows `passphrase` under it, and `Add` again sends it (a
-  wrong one says `wrong passphrase`). Enter in the key list or the passphrase is
-  `Add`, not Settings' OK (it would close Settings and add nothing). Both act on
+  wrong one says `wrong passphrase`). The list holds the saved sessions' keys too,
+  so for one on a network share the first `Add` says `the key is on a network
+  share (…) · Add again to open it`, and a device path is refused (2.3). Enter in
+  the key list or the passphrase is `Add`, not Settings' OK (it would close Settings and add nothing). Both act on
   the agent at once, not on Settings' OK, and the card says so; the Windows
   agent keeps its keys after a restart, and the card says that too. The list is
   read when the page is shown and after each change. No agent says `no SSH
@@ -1289,8 +1293,8 @@ packet that cannot be sent with `wake packet not sent: <reason>`. Cancel stops
 the wake as it stops a connect. Sessions with a jump host or a proxy never
 wake. Look up leaves the field and says `not in the ARP table; connect once
 while it is awake` when the host has no IPv4 ARP entry. The wake program is
-given only a host that is a name or an address: letters and digits of any
-script, `.`, `-`, `_`, `:` and `%`, not starting with `-`, and for a `.cmd` or
+given only a host that is a name or an address: letters, their marks and
+digits of any script, `.`, `-`, `_`, `:` and `%`, not starting with `-`, and for a `.cmd` or
 `.bat` at most one `%`. With any other it is not started, and the tab ends
 `wake program not started: the host has characters no host name has`.
 
