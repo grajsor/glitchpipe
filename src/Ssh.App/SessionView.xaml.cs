@@ -8103,7 +8103,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             }
         }
 
-        if (tracking != MouseTracking.None && HasShell && !shift && !_selectionGesture)
+        // Shift pressed after a button that the program saw go down: the rest of that gesture is the program's too.
+        bool programsGesture = msg.message switch
+        {
+            WmMouseMove => _buttonsDown != 0,
+            WmLButtonUp or WmMButtonUp or WmRButtonUp => (_buttonsDown & (1 << ButtonOf(msg.message))) != 0,
+            _ => false,
+        };
+        if (tracking != MouseTracking.None && HasShell && (!shift || programsGesture) && !_selectionGesture)
         {
             handled = true;
             ReportMouse(msg, keys, tracking);

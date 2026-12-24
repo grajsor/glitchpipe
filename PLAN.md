@@ -2364,7 +2364,7 @@ the defaults; a bad one, as above.
   (`FkshhSetKeywords`): whole words, case ignored, or `/…/` ICU regexes,
   coloured within 100 ms while output streams. A regex that needs more than 64 ms
   for one look at the screen is left out until the keywords change, and the
-  card's preview says `/…/ is too slow and is left out`. Drawn by the control, so copy, Log to File and Find see the
+  message line says `highlight <colour>: /…/ is too slow and is left out`. Drawn by the control, so copy, Log to File and Find see the
   server's text unchanged; a plain hit wins over an overlapping regex hit. Off
   by default, with the starter words `error failed fatal` (red) and
   `warning timeout` (yellow).
@@ -2429,7 +2429,8 @@ the defaults; a bad one, as above.
 - **Wheel:** scrolls the history by Windows' setting: that many lines a notch,
   a page with `One screen at a time`, nothing at 0. In a program that has the
   whole screen and does not take the mouse (less, man, vim) it sends that program
-  arrow keys, as Windows Terminal does; a program can turn that off (`?1007l`).
+  arrow keys, as Windows Terminal does: one for each notch, Left and Right for a
+  wheel that goes sideways; a program can turn that off (`?1007l`).
   They go to that tab only, never to the others under Send Input to All Tabs.
 - **Copy,** as SecureCRT with copy on select: the control's own selection is
   used, with the app's `wordDelimiters` set on every new terminal and on every
@@ -2438,7 +2439,8 @@ the defaults; a bad one, as above.
   word; a third click selects the line. The second and third press count where the
   first was, so a pointer that moves within `clickDriftPixels` still selects. A
   single Shift+click sends the
-  control two click pairs, and Shift counts for the whole gesture, also when it is let go first.
+  control two click pairs, and Shift counts for the whole gesture, also when it is let go first;
+  one that a program saw begin stays the program's when Shift comes later.
   A drag may leave the terminal: the mark follows to the edge, and letting go outside copies as inside. The release of a double-click or drag copies
   through `FkshhGetSelection`, which does **not** clear the selection, so it
   stays on screen; a press whose release drifted no more than
