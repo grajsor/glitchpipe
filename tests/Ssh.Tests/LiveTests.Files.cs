@@ -2324,7 +2324,7 @@ public sealed partial class LiveTests
     {
         RequireFixture();
         string remote = $"/tmp/shh-files-{Guid.NewGuid():N}";
-        RemoteRun($"mkdir -p '{remote}/keep' '{remote}/gone/sub' '{remote}/dir' && printf k > '{remote}/keep/file.txt' && printf f > '{remote}/file.txt' && ln -s ../keep '{remote}/gone/link' && printf i > '{remote}/gone/sub/inner.txt' && ln -s ../keep '{remote}/dir/link' && printf d > '{remote}/dir/data.txt' && ln -s file.txt '{remote}/link-to-file'");
+        RemoteRun($"mkdir -p '{remote}/keep' '{remote}/gone/sub' '{remote}/dir' '{remote}/logs' && printf k > '{remote}/keep/file.txt' && printf f > '{remote}/file.txt' && ln -s ../keep '{remote}/gone/link' && printf i > '{remote}/gone/sub/inner.txt' && ln -s ../keep '{remote}/dir/link' && printf d > '{remote}/dir/data.txt' && ln -s file.txt '{remote}/link-to-file'");
         try
         {
             (Session session, _) = await OpenShellAsync(ModernPort, KeyAuth("client_ed25519"));
@@ -2347,6 +2347,9 @@ public sealed partial class LiveTests
                     await commands.RunAsync("rm -r dir", 80, CancellationToken.None);
                     Assert.AreEqual("k", RemoteRun($"cat '{remote}/keep/file.txt'").Trim(), "a link at depth is not followed either");
                     Assert.AreEqual("gone", RemoteRun($"test -e '{remote}/dir' && echo here || echo gone").Trim());
+
+                    await commands.RunAsync(@"rm -r old\ logs", 80, CancellationToken.None);
+                    Assert.AreEqual("here", RemoteRun($"test -d '{remote}/logs' && echo here || echo gone").Trim(), "a refused line deletes nothing");
                 }
             }
         }

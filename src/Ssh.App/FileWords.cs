@@ -5,9 +5,10 @@ namespace Ssh.App;
 
 /// <summary>
 /// One word of the command line: its text, whether any of it was quoted, where it
-/// starts and ends, and whether its last character stood outside quotes.
+/// starts and ends, what of it stood outside quotes (each quoted part is only its
+/// opening quote there), and whether its last quote was never closed.
 /// </summary>
-public sealed record FileWord(string Text, bool Quoted, int Start, int End = 0, bool EndsBare = false);
+public sealed record FileWord(string Text, bool Quoted, int Start, int End = 0, string Bare = "", bool Open = false);
 
 /// <summary>
 /// The command line's words, wildcards, quoting and the safe text it prints
@@ -19,8 +20,18 @@ public static class FileWords
     /// <summary>Why a server file that is there did not open, when the server only said "Failure".</summary>
     public const string CouldNotOpen = "the server could not open it, it may be in use";
 
-    /// <summary>What a shell reads as a sign of its own between commands or files, never as a name.</summary>
-    public static bool IsShellSign(string text) => text is "&&" or "||" or "|" or ";" or "&" or ">" or ">>" or "<";
+    /// <summary>
+    /// The sign in the word that a shell reads as its own, or null: what follows it is
+    /// another command or a file there, and would be a name here. <c>a&amp;b</c> is a name.
+    /// </summary>
+    public static string? ShellSign(FileWord word)
+    {
+        ArgumentNullException.ThrowIfNull(word);
+        string bare = word.Bare;
+        return Array.Find(["&&", "||", ";"], sign => bare.Contains(sign, StringComparison.Ordinal))
+            ?? Array.Find([">>", ">", "<", "&", "|"], sign => bare.StartsWith(sign, StringComparison.Ordinal))
+            ?? (bare == "#" ? bare : null);
+    }
 
     public static IReadOnlyList<FileWord> Split(string line)
     {
@@ -43,8 +54,9 @@ public static class FileWords
             // never `my dir` and `/*`. Any quoted part makes the whole word literal.
             int start = i;
             var text = new StringBuilder();
+            var bare = new StringBuilder();
             bool quoted = false;
-            bool endsBare = false;
+            bool open = false;
 
             // A quoted ~ alone is a name, not home: "~" is ./~ (review F021).
             // "~/my dir", as Tab writes a home path with a blank, stays home.
@@ -55,13 +67,14 @@ public static class FileWords
                 {
                     char quote = line[i++];
                     quoted = true;
-                    endsBare = false;
+                    bare.Append(quote);
                     while (i < line.Length && line[i] != quote)
                     {
                         text.Append(line[i++]);
                     }
 
-                    if (i < line.Length)
+                    open = i >= line.Length;
+                    if (!open)
                     {
                         i++;
                     }
@@ -69,12 +82,12 @@ public static class FileWords
                     continue;
                 }
 
+                bare.Append(line[i]);
                 text.Append(line[i++]);
-                endsBare = true;
             }
 
             bool literalTilde = tildeQuoted && (text.Length == 1 || text[1] != '/');
-            words.Add(new FileWord(literalTilde ? "./" + text : text.ToString(), quoted, start, i, endsBare));
+            words.Add(new FileWord(literalTilde ? "./" + text : text.ToString(), quoted, start, i, bare.ToString(), open));
         }
 
         return words;
@@ -153,9 +166,9 @@ public static class FileWords
         }
 
         // Quoted, too, when bare it would be a wildcard, an option or home (review F021, F022),
-        // or a line with it would be refused (FileCommands.Refusal).
+        // or a line with it would be refused.
         bool needs = name.Contains(' ') || name.AsSpan().IndexOfAny('*', '?') >= 0 || name[0] == '-' || name == "~" ||
-            name[^1] is '\\' or ';' || IsShellSign(name);
+            FileCommands.Refusal($"rm {name} ", Split($"rm {name} ")) is not null;
         return needs ? "\"" + name + "\"" : name;
     }
 
