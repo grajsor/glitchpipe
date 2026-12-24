@@ -752,7 +752,7 @@ public sealed class TerminalBridge : ITerminalConnection
     private volatile IShellInput? _shell;
     private readonly ClipboardGuard _clipboardGuard = new();
 
-    /// <summary>How many <see cref="ShowCore"/> calls are on this thread's stack: answers made there are not user input.</summary>
+    /// <summary>How many <see cref="ShowCore"/> and <see cref="NotTyped"/> calls are on this thread's stack: what the control sends there is not user input.</summary>
     [ThreadStatic]
     private static int _showing;
 
@@ -1072,13 +1072,23 @@ public sealed class TerminalBridge : ITerminalConnection
         UserInput?.Invoke(text);
     }
 
+    /// <summary>Runs what makes the control send something the user did not type (the wheel's arrow keys): it goes to this shell only.</summary>
+    public static void NotTyped(Action act)
+    {
+        ArgumentNullException.ThrowIfNull(act);
+        _showing++;
+        try
+        {
+            act();
+        }
+        finally
+        {
+            _showing--;
+        }
+    }
+
     private void WriteInput(string data)
     {
-        if (data.Length == 0)
-        {
-            data = "\0"; // Ctrl+Space: the control's text ends at the NUL that it is, and it never hands over an empty one
-        }
-
         Send(data);
         if (_showing == 0 && data is not "\u001b[I" and not "\u001b[O")
         {

@@ -463,6 +463,8 @@ that one by hand. A new patch version adds its row here.
 | fkshh.26 | an open upload takes another file's bytes on the server (`SftpUploadFile.CopyFromAsync`, `copy-data` through the open file; `CopyDataAsync` shares its blocks), and a folder is made with its permissions (`SftpClient.CreateDirectoryAsync` with a mode) | `SftpClient`, `Sftp/SftpUploadFile`, `Sftp/ISftpSession`, `Sftp/SftpSession`, `Sftp/Requests/SftpMkDirRequest` | `A_server_copies_to_itself` | upstream has both |
 | fkshh.27 | the end of a connection never waits for a send that the server holds: the socket is closed under it, the send ends with the reason, and what the receive thread tells the others comes after; a send that waited for a channel's window when the channel was disposed ends as one on a closed channel; an SFTP answer above 1 MiB is not read (`the server sent a message that cannot be read`); a folder's list that is cancelled closes the folder; a forwarded port whose stop throws keeps neither the others nor the connection open; `OpenUploadAsync` with `CreateNew` asks for an empty file too, as `UploadFileAsync` does, for a server that takes no notice of `CreateNew` | `Session`, `Channels/Channel`, `Sftp/SftpSession`, `SftpClient`, `SshClient` | `A_server_without_sftp_says_so` (the 1 MiB limit); the rest tried by hand on 2026-12-24 against servers on this PC | upstream closes a socket without waiting for its sender, and limits an answer |
 | fkshh.28 | a login waits for people: the connection's timeout does not run while a keyboard-interactive question is open, and the server has 120 s for a password, an answer or the request for a question; a login with more than 50 questions ends; a cancelled connect closes its connection at once, in the key exchange and the login too | `Session` (`WaitForLogin`), `BaseClient`, `KeyboardInteractiveAuthenticationMethod`, `PromptedPasswordAuthenticationMethod` | no test; tried by hand on 2026-12-24 against a server on this PC | upstream does not count the time a question is open, and its connect can be cancelled in the login |
+| fkshh.29 | a side of a forwarded connection that has finished sending still gets its answer: the server is told, and the connection ends when both have finished, when the program is gone, or with the forward or the tab; a channel the server opens gets exactly one answer, `connect failed` when its target is down or no forward takes it, `resource shortage` above 64 agent and X11 channels or 1,024 connections through remote forwards, refused before a thread is made; a remote forward takes a connection by its port, whatever way the server writes its address; a send that waits for the server's window ends when its local end is gone; lowering `MaxReadAhead` slows the file being read; all forwards of a connection stop side by side; closing a shell that prints does not hold up the connection's other channels; a password question is asked on a thread of its own and ends with its connection; a forward listens on `0.0.0.0`, `::` and `*` too, which the name lookup refuses; a lost connection lets go the programs behind remote forwards as well | `Session` (`OnChannelOpenReceived`), `SshClient`, `ForwardedPort`, `ForwardedPortLocal`, `ForwardedPortDynamic`, `ShellStream`, `ForwardedPortRemote`, `ChannelLimits`, `Abstractions/SocketAbstraction`, `Channels/Channel`, `ChannelDirectTcpip`, `ChannelForwardedTcpip`, `ChannelStreamForwarding`, `ForwardedOutput`, `Messages/Connection/ChannelOpen/ChannelOpenMessage`, `Sftp/SftpFileReader`, `PromptedPasswordAuthenticationMethod` | `Local_and_dynamic_forwards_reach_the_server_side`, `Forwarded_agent_channels_are_bounded_and_off_the_pool` and `A_password_then_a_code_asks_the_code_in_the_terminal` cover the ordinary ways; the rest tried by hand on 2026-12-24 against a server on this PC | upstream's forwards pass a half-close on, refuse what they do not take and bound what a server opens; its shell closes its channel outside its lock |
+| fkshh.30 | a disconnect while a forward is being removed no longer fails half-way (the jump host's connection and the keys stayed); a forwarded connection's window is sent again when a key exchange took longer than the timeout; a program that connects as its forward stops is let go | `SshClient` (`OnDisconnected`), `Channels/Channel` (`Consumed`), `ForwardedPortLocal`, `ForwardedPortDynamic` | tried by hand on 2026-12-24 against a server on this PC | upstream copies its list of forwards, retries the window, and counts a connection with `TryAddCount` |
 
 `version.json` holds the version. The app also reaches SSH.NET internals by
 reflection (`Session.OpenShellWithEnvironment`), which no patch conflict shows:
@@ -513,10 +515,31 @@ with the same result:
   catches).
 
 `AdaptDispatch::_WriteToBuffer` is upstream's to the letter: a change there costs
-its part of the PGO profile, and plain output some 5 %.
+its part of the PGO profile, and plain output some 5 %. A change anywhere can
+also move the small functions of the output path by a few bytes and cost some
+3 %, so measure after every change, in turns with the build before. The same
+source gives the same code.
 
 When moving to a new release, look at every new place that copies or fills
 rows in `adaptDispatch.cpp`: it needs `_TakeRows` too.
+
+### What the terminal patch changes in the WPF host
+
+Windows Terminal's own control does most of this; its WPF host at this release
+does not. Upstream's main branch has rewritten that host (`HwndTerminal.cpp`):
+when it reaches a release, look at each of these first.
+
+| Change | Where | On main |
+|---|---|---|
+| The wheel is arrow keys on the alternate screen (`?1007`), and `MK_SHIFT` in a message counts as Shift | `HwndTerminal::_CanSendVTMouseInput` | the wheel; Shift by the key only |
+| The wheel scrolls by Windows' setting: -1 a page, 0 nothing, any number of lines, small steps add up | `TerminalControl.xaml.cs` | the wheel over the terminal |
+| A left press captures the mouse; a mark ends at the view's edge | `HwndTerminalWndProc`, `_MoveSelection` | yes |
+| A click counts from the last press, by the message's time | `_StartSelection` | yes, by the time it is handled |
+| OSC 52: the window's thread copies, without the terminal's lock (`WM_FKSHH_COPY`) | `Initialize`, `_fkshhCopyWaitingText` | by a callback |
+| Drawing that failed starts again: in software, then when shown or focused (`WM_FKSHH_RENDER_FAILED`) | `_fkshhRenderFailed`, `_fkshhResumePainting` | in software only |
+| Input methods get the cursor's place on the screen | `TsfDataProvider::GetCursorPosition` | yes |
+| The write callback has a length, so a NUL gets through | `_WriteTextToConnection`, `TerminalContainer.OnWrite` | yes |
+| A keyword regex has 384 of ICU's units for one scan (some 64 ms), then it is left out until the keywords are set again | `Terminal::FkshhRescanKeywordRegexes` | |
 
 ## Tests
 
@@ -1608,8 +1631,11 @@ Windows Terminal's own parser and renderer in one process
   gives it (`TerminalNative.SetWordDelimiters`, our patch). It counts its own
   clicks on button-down, so the app hands it Windows' double-click as one.
 - **Shift with mouse reporting on:** Shift bypasses reporting, so the control
-  selects. It reads the physical Shift key for this, so the tests cannot check
-  it.
+  selects. The physical key counts and so does `MK_SHIFT` in the message (our
+  patch); the app sets that for the whole gesture, so posted messages can test it.
+- **The wheel:** the control makes arrow keys of it in a program that has the
+  whole screen (`ShouldSendAlternateScroll`). The app dispatches the message
+  itself inside `TerminalBridge.NotTyped`, so they are not relayed as typed text.
 
 **Output path.** The session's reader thread drains SSH.NET's `ShellStream`
 and hands the text straight to the control, which parses it synchronously on
@@ -1635,7 +1661,7 @@ connected tabs running `top` use about 264 MB, all in one process.
 **SSH.NET with a patch.** SSH.NET has neither GSS-API nor agent or X11
 forwarding, and keeps what they would need internal.
 `external/sshnet/build.ps1` fetches upstream's 2026.0.1 tag by commit, applies
-`external/sshnet/fkshh.patch` and packs `SSH.NET 2026.0.1-fkshh.28` into
+`external/sshnet/fkshh.patch` and packs `SSH.NET 2026.0.1-fkshh.30` into
 `external/sshnet/packages` (gitignored), which `nuget.config` makes the only
 source for SSH.NET. The patch's parts are listed under
 [The SSH.NET patch, change by change](#the-sshnet-patch-change-by-change). A

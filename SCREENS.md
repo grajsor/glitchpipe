@@ -664,7 +664,9 @@ foreground, no wrap, `TextTrimming="CharacterEllipsis"` show
 `Run`s from `KeywordHighlight.Match` on each field's `TextChanged`, when
 `HighlightCheck` changes, and when the Appearance page's colour scheme combo
 changes, and the swatches and preview use the scheme chosen in the form, not
-the saved one; off shows no colours. A refused Save shows its
+the saved one; off shows no colours. A regex that is too slow is not tried,
+and the message line says `highlight <colour>: /…/ is too slow and is left out`
+in `Warn` until it is gone. A refused Save shows its
 `highlight <colour>:` message and focuses that field.
 
 Only the shown page is laid out; the form area is as tall as the tallest

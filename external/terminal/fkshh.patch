@@ -135,10 +135,21 @@ index be6ee82..f71e09c 100644
  
      // This block describes the state of the underlying virtual memory buffer that holds all ROWs, text and attributes.
 diff --git a/src/cascadia/TerminalControl/HwndTerminal.cpp b/src/cascadia/TerminalControl/HwndTerminal.cpp
-index 2b32d77..57a3750 100644
+index 2b32d77..0d0dcf7 100644
 --- a/src/cascadia/TerminalControl/HwndTerminal.cpp
 +++ b/src/cascadia/TerminalControl/HwndTerminal.cpp
-@@ -39,6 +39,10 @@
+@@ -19,6 +19,10 @@
+ 
+ static LPCWSTR term_window_class = L"HwndTerminalClass";
+ 
++// fkshh: what other threads leave for the window's own thread to do.
++static constexpr UINT WM_FKSHH_COPY = WM_USER + 1;
++static constexpr UINT WM_FKSHH_RENDER_FAILED = WM_USER + 2;
++
+ STDMETHODIMP HwndTerminal::TsfDataProvider::QueryInterface(REFIID, void**) noexcept
+ {
+     return E_NOTIMPL;
+@@ -39,6 +43,10 @@
      return _terminal->GetHwnd();
  }
  
@@ -149,14 +160,70 @@ index 2b32d77..57a3750 100644
  RECT HwndTerminal::TsfDataProvider::GetViewport()
  {
      const auto hwnd = GetHwnd();
-@@ -303,9 +307,27 @@
+@@ -63,7 +71,7 @@
+     til::size fontSize;
+     {
+         const auto lock = _terminal->_terminal->LockForReading();
+-        cursorPos = _terminal->_terminal->GetTextBuffer().GetCursor().GetPosition(); // measured in terminal cells
++        cursorPos = _terminal->_terminal->GetViewportRelativeCursorPosition(); // measured in terminal cells; fkshh: on the screen, not in the buffer
+         fontSize = _terminal->_actualFont.GetSize(); // measured in pixels, not DIP
+     }
+     POINT ptSuggestion = {
+@@ -129,7 +137,7 @@
+     {
+         if (_IsMouseMessage(uMsg))
+         {
+-            if (publicTerminal->_CanSendVTMouseInput() && publicTerminal->_SendMouseEvent(uMsg, wParam, lParam))
++            if (publicTerminal->_CanSendVTMouseInput(uMsg, wParam) && publicTerminal->_SendMouseEvent(uMsg, wParam, lParam))
+             {
+                 // GH#6401: Capturing the mouse ensures that we get drag/release events
+                 // even if the user moves outside the window.
+@@ -165,6 +173,7 @@
+             }
+             break;
+         case WM_LBUTTONDOWN:
++            SetCapture(hwnd); // fkshh: a drag may leave the window (WM_LBUTTONUP below releases it)
+             LOG_IF_FAILED(publicTerminal->_StartSelection(lParam));
+             return 0;
+         case WM_LBUTTONUP:
+@@ -199,6 +208,18 @@
+                 return 0;
+             }
+             CATCH_LOG();
++        case WM_FKSHH_COPY:
++            publicTerminal->_fkshhCopyWaitingText();
++            return 0;
++        case WM_FKSHH_RENDER_FAILED:
++            publicTerminal->_fkshhRenderFailed();
++            return 0;
++        case WM_SHOWWINDOW:
++            if (wParam)
++            {
++                publicTerminal->_fkshhResumePainting();
++            }
++            break;
+         case WM_DESTROY:
+             // Release Terminal's hwnd so Teardown doesn't try to destroy it again
+             publicTerminal->_hwnd.release();
+@@ -303,9 +324,40 @@
  
      _renderEngine = std::move(engine);
  
 -    _terminal->Create({ 80, 25 }, 9001, *_renderer);
 +    _terminal->Create({ 80, 25 }, fkshhHistorySize.load(), *_renderer);
      _terminal->SetWriteInputCallback([=](std::wstring_view input) noexcept { _WriteTextToConnection(input); });
-     _terminal->SetCopyToClipboardCallback([=](wil::zwstring_view text) noexcept { _CopyTextToSystemClipboard(text, {}, {}); });
+-    _terminal->SetCopyToClipboardCallback([=](wil::zwstring_view text) noexcept { _CopyTextToSystemClipboard(text, {}, {}); });
++    // fkshh: the window's own thread copies, without the terminal's lock, which this thread holds: emptying the
++    // clipboard waits for the thread of the window that owns it, which may be ours and waiting for the lock.
++    // The last text wins, so one message at a time is enough.
++    _terminal->SetCopyToClipboardCallback([this, hwnd = _hwnd.get()](wil::zwstring_view text) {
++        const auto waiting = _fkshhClipboardText.has_value();
++        _fkshhClipboardText.emplace(text);
++        if (!waiting && !PostMessageW(hwnd, WM_FKSHH_COPY, 0, 0))
++        {
++            _fkshhClipboardText.reset();
++        }
++    });
 +
 +    // fkshh: the keyword regexes are rescanned by a one-shot renderer timer the
 +    // core starts when a frame shows a changed screen: at most every 100 ms in
@@ -175,10 +242,13 @@ index 2b32d77..57a3750 100644
 +            _renderer->StartTimer(_fkshhKeywordTimer, std::chrono::milliseconds(100));
 +        }
 +    });
++    // fkshh: the renderer has stopped after all its retries. The window's own thread starts it again: Teardown runs
++    // there too, and waits for this thread.
++    _renderer->SetRendererEnteredErrorStateCallback([hwnd = _hwnd.get()]() { PostMessageW(hwnd, WM_FKSHH_RENDER_FAILED, 0, 0); });
      _renderer->EnablePainting();
  
      _multiClickTime = std::chrono::milliseconds{ GetDoubleClickTime() };
-@@ -327,6 +349,7 @@
+@@ -327,6 +379,7 @@
      // These two callbacks have a dangling reference to `this`; let's just clear them
      _terminal->SetWriteInputCallback(nullptr);
      _terminal->SetCopyToClipboardCallback(nullptr);
@@ -186,7 +256,68 @@ index 2b32d77..57a3750 100644
  
      if (auto localHwnd{ _hwnd.release() })
      {
-@@ -729,6 +752,382 @@
+@@ -356,13 +409,13 @@
+ 
+     try
+     {
+-        auto callingText{ wil::make_cotaskmem_string(input.data(), input.size()) };
+-        _pfnWriteCallback(callingText.release());
++        // fkshh: with its length, as the text may hold a NUL (Ctrl+Space); upstream's main branch does the same.
++        _pfnWriteCallback(input.data(), gsl::narrow<int>(input.size()));
+     }
+     CATCH_LOG();
+ }
+ 
+-void HwndTerminal::RegisterWriteCallback(const void _stdcall callback(wchar_t*))
++void HwndTerminal::RegisterWriteCallback(const void _stdcall callback(const wchar_t*, int))
+ {
+     _pfnWriteCallback = callback;
+ }
+@@ -489,7 +542,7 @@
+ }
+ CATCH_LOG()
+ 
+-void _stdcall TerminalRegisterWriteCallback(void* terminal, const void __stdcall callback(wchar_t*))
++void _stdcall TerminalRegisterWriteCallback(void* terminal, const void __stdcall callback(const wchar_t*, int))
+ try
+ {
+     const auto publicTerminal = static_cast<HwndTerminal*>(terminal);
+@@ -635,7 +688,11 @@
+ 
+     this->_terminal->SetBlockSelection(altPressed);
+ 
+-    const auto clickCount{ _NumberOfClicks(cursorPosition, std::chrono::steady_clock::now()) };
++    // fkshh: the click's own time, counted from the last press, by Windows' setting of today: as the app counts.
++    const std::chrono::steady_clock::time_point timestamp{ std::chrono::milliseconds{ GetMessageTime() } };
++    _multiClickTime = std::chrono::milliseconds{ GetDoubleClickTime() };
++    const auto clickCount{ _NumberOfClicks(cursorPosition, timestamp) };
++    _lastMouseClickTimestamp = timestamp;
+ 
+     // This formula enables the number of clicks to cycle properly between single-, double-, and triple-click.
+     // To increase the number of acceptable click states, simply increment MAX_CLICK_COUNT and add another if-statement
+@@ -655,7 +712,6 @@
+         this->_terminal->ClearSelection();
+         _singleClickTouchdownPos = cursorPosition;
+ 
+-        _lastMouseClickTimestamp = std::chrono::steady_clock::now();
+         _lastMouseClickPos = cursorPosition;
+     }
+     this->_renderer->TriggerSelection();
+@@ -696,7 +752,12 @@
+         }
+     }
+ 
+-    this->_terminal->SetSelectionEnd(cursorPosition / fontSize);
++    // fkshh: outside the window the end stays at the view's edge, as ControlCore::SetEndSelectionPoint keeps it.
++    auto cell = cursorPosition / fontSize;
++    const auto view = this->_terminal->GetViewport().Dimensions();
++    cell.x = std::clamp(cell.x, 0, view.width);
++    cell.y = std::clamp(cell.y, 0, view.height - 1);
++    this->_terminal->SetSelectionEnd(cell);
+     this->_renderer->TriggerSelection();
+ 
+     return S_OK;
+@@ -729,6 +790,382 @@
      return false;
  }
  
@@ -569,8 +700,80 @@ index 2b32d77..57a3750 100644
  // Returns the selected text in the terminal.
  const wchar_t* _stdcall TerminalGetSelection(void* terminal)
  try
+@@ -788,12 +1225,18 @@
+     return flags;
+ }
+ 
+-bool HwndTerminal::_CanSendVTMouseInput() const noexcept
++bool HwndTerminal::_CanSendVTMouseInput(UINT uMsg, WPARAM wParam) const noexcept
+ {
+     // Only allow the transit of mouse events if shift isn't pressed.
+-    const auto shiftPressed = GetKeyState(VK_SHIFT) < 0;
++    // fkshh: or was when the message was made, or the app says that the gesture is a selection's.
++    if (GetKeyState(VK_SHIFT) < 0 || WI_IsFlagSet(wParam, MK_SHIFT) || !_terminal)
++    {
++        return false;
++    }
+     const auto lock = _terminal->LockForReading();
+-    return !shiftPressed && _focused && _terminal && _terminal->IsTrackingMouseInput();
++    // fkshh: the wheel is arrow keys for a program that has the whole screen and does not take the mouse.
++    return (_focused && _terminal->IsTrackingMouseInput()) ||
++           _terminal->ShouldSendAlternateScroll(uMsg, GET_WHEEL_DELTA_WPARAM(wParam));
+ }
+ 
+ bool HwndTerminal::_SendMouseEvent(UINT uMsg, WPARAM wParam, LPARAM lParam) noexcept
+@@ -1031,6 +1474,49 @@
+     {
+         _WriteTextToConnection(*out);
+     }
++    if (focused)
++    {
++        _fkshhResumePainting();
++    }
++}
++
++// fkshh: puts the last text a program set (OSC 52) on the clipboard, on the window's own thread.
++void HwndTerminal::_fkshhCopyWaitingText()
++{
++    std::optional<std::wstring> text;
++    {
++        const auto lock = _terminal->LockForWriting();
++        text.swap(_fkshhClipboardText);
++    }
++    if (text)
++    {
++        LOG_IF_FAILED(_CopyTextToSystemClipboard(*text, {}, {}));
++    }
++}
++
++// fkshh: as ControlCore::_rendererEnteredErrorState: after the first failure drawing goes on in software. When that
++// fails too, it is tried again when the terminal is shown or gets the keyboard, not over and over.
++void HwndTerminal::_fkshhRenderFailed()
++{
++    _fkshhPaintingStopped = true;
++    if (!std::exchange(_fkshhRenderFailedOnce, true))
++    {
++        {
++            const auto lock = _terminal->LockForWriting();
++            _renderEngine->SetGraphicsAPI(::Microsoft::Console::Render::Atlas::GraphicsAPI::Direct2D);
++            _renderEngine->SetSoftwareRendering(true);
++        }
++        _fkshhResumePainting();
++    }
++}
++
++void HwndTerminal::_fkshhResumePainting()
++{
++    if (std::exchange(_fkshhPaintingStopped, false))
++    {
++        const auto lock = _terminal->LockForWriting();
++        _renderer->EnablePainting();
++    }
+ }
+ 
+ // Routine Description:
 diff --git a/src/cascadia/TerminalControl/HwndTerminal.hpp b/src/cascadia/TerminalControl/HwndTerminal.hpp
-index 68ffc73..2101cef 100644
+index 68ffc73..edd7f39 100644
 --- a/src/cascadia/TerminalControl/HwndTerminal.hpp
 +++ b/src/cascadia/TerminalControl/HwndTerminal.hpp
 @@ -4,6 +4,7 @@
@@ -581,7 +784,12 @@ index 68ffc73..2101cef 100644
  #include "../../renderer/inc/FontInfoDesired.hpp"
  #include "../../types/IControlAccessibilityInfo.h"
  #include "../../tsf/Handle.h"
-@@ -58,6 +59,40 @@
+@@ -54,10 +55,44 @@
+ __declspec(dllexport) bool _stdcall TerminalIsSelectionActive(void* terminal);
+ __declspec(dllexport) void _stdcall DestroyTerminal(void* terminal);
+ __declspec(dllexport) void _stdcall TerminalSetTheme(void* terminal, TerminalTheme theme, LPCWSTR fontFamily, til::CoordType fontSize, int newDpi);
+-__declspec(dllexport) void _stdcall TerminalRegisterWriteCallback(void* terminal, const void __stdcall callback(wchar_t*));
++__declspec(dllexport) void _stdcall TerminalRegisterWriteCallback(void* terminal, const void __stdcall callback(const wchar_t*, int));
  __declspec(dllexport) void _stdcall TerminalSendKeyEvent(void* terminal, WORD vkey, WORD scanCode, WORD flags, bool keyDown);
  __declspec(dllexport) void _stdcall TerminalSendCharEvent(void* terminal, wchar_t ch, WORD flags, WORD scanCode);
  __declspec(dllexport) void _stdcall TerminalSetFocused(void* terminal, bool focused);
@@ -622,7 +830,25 @@ index 68ffc73..2101cef 100644
  };
  
  struct HwndTerminal : ::Microsoft::Console::Types::IControlAccessibilityInfo
-@@ -123,6 +158,30 @@
+@@ -76,7 +111,7 @@
+     void SendOutput(std::wstring_view data);
+     HRESULT Refresh(const til::size windowSize, _Out_ til::size* dimensions);
+     void RegisterScrollCallback(std::function<void(int, int, int)> callback);
+-    void RegisterWriteCallback(const void _stdcall callback(wchar_t*));
++    void RegisterWriteCallback(const void _stdcall callback(const wchar_t*, int));
+     ::Microsoft::Console::Render::IRenderData* GetRenderData() const noexcept;
+     HWND GetHwnd() const noexcept;
+ 
+@@ -102,7 +137,7 @@
+     FontInfoDesired _desiredFont;
+     FontInfo _actualFont;
+     int _currentDpi;
+-    std::function<void(wchar_t*)> _pfnWriteCallback;
++    const void(_stdcall* _pfnWriteCallback)(const wchar_t*, int);
+     ::Microsoft::WRL::ComPtr<HwndTerminalAutomationPeer> _uiaProvider;
+ 
+     std::unique_ptr<::Microsoft::Terminal::Core::Terminal> _terminal;
+@@ -123,6 +158,39 @@
      TsfDataProvider _tsfDataProvider{ this };
      Microsoft::Console::TSF::Handle _tsfHandle;
  
@@ -650,10 +876,19 @@ index 68ffc73..2101cef 100644
 +    // the core asks for when the screen changed; at most every 100 ms).
 +    ::Microsoft::Console::Render::TimerHandle _fkshhKeywordTimer{};
 +
++    // fkshh: the text a program set that the window's thread has not copied yet,
++    // under the terminal's write lock.
++    std::optional<std::wstring> _fkshhClipboardText;
++
++    // fkshh: drawing failed and stands still; it has failed before, so it is in
++    // software (the window's thread only).
++    bool _fkshhPaintingStopped{ false };
++    bool _fkshhRenderFailedOnce{ false };
++
      friend HRESULT _stdcall CreateTerminal(HWND parentHwnd, _Out_ void** hwnd, _Out_ void** terminal);
      friend HRESULT _stdcall TerminalTriggerResize(_In_ void* terminal, _In_ til::CoordType width, _In_ til::CoordType height, _Out_ til::size* dimensions);
      friend HRESULT _stdcall TerminalTriggerResizeWithDimension(_In_ void* terminal, _In_ til::size dimensions, _Out_ til::size* dimensionsInPixels);
-@@ -135,6 +194,23 @@
+@@ -135,6 +203,27 @@
      friend void _stdcall TerminalSendCharEvent(void* terminal, wchar_t ch, WORD scanCode, WORD flags);
      friend void _stdcall TerminalSetTheme(void* terminal, TerminalTheme theme, LPCWSTR fontFamily, til::CoordType fontSize, int newDpi);
      friend void _stdcall TerminalSetFocused(void* terminal, bool focused);
@@ -674,9 +909,22 @@ index 68ffc73..2101cef 100644
 +    // fkshh: rebuilds the detected-URL patterns when the screen changed since
 +    // the last rebuild (V24: hovering a still screen costs no rescan).
 +    void _fkshhUpdatePatternsUnderLock();
++
++    void _fkshhCopyWaitingText();
++    void _fkshhRenderFailed();
++    void _fkshhResumePainting();
  
      void _UpdateFont(int newDpi);
      void _WriteTextToConnection(const std::wstring_view text) noexcept;
+@@ -151,7 +240,7 @@
+ 
+     void _ClearSelection();
+ 
+-    bool _CanSendVTMouseInput() const noexcept;
++    bool _CanSendVTMouseInput(UINT uMsg, WPARAM wParam) const noexcept;
+     bool _SendMouseEvent(UINT uMsg, WPARAM wParam, LPARAM lParam) noexcept;
+ 
+     void _SendKeyEvent(WORD vkey, WORD scanCode, WORD flags, bool keyDown) noexcept;
 diff --git a/src/cascadia/TerminalControl/dll/Microsoft.Terminal.Control.def b/src/cascadia/TerminalControl/dll/Microsoft.Terminal.Control.def
 index 60ce76f..893b02f 100644
 --- a/src/cascadia/TerminalControl/dll/Microsoft.Terminal.Control.def
@@ -715,7 +963,7 @@ index 2af748b..a5611fe 100644
        <Reference>
          <!-- Do not propagate microsoft.ui.xaml upwards as a private dependency. -->
 diff --git a/src/cascadia/TerminalCore/Terminal.cpp b/src/cascadia/TerminalCore/Terminal.cpp
-index 81c944e..bad0fc1 100644
+index 81c944e..ca9731d 100644
 --- a/src/cascadia/TerminalCore/Terminal.cpp
 +++ b/src/cascadia/TerminalCore/Terminal.cpp
 @@ -480,6 +480,7 @@
@@ -726,7 +974,7 @@ index 81c944e..bad0fc1 100644
      _stateMachine->ProcessString(stringView);
  }
  
-@@ -1460,6 +1461,404 @@
+@@ -1460,6 +1461,418 @@
      return PointTree{ std::move(intervals) };
  }
  
@@ -854,6 +1102,9 @@ index 81c944e..bad0fc1 100644
 +        {
 +            UErrorCode status = U_ZERO_ERROR;
 +            auto re = til::ICU::CreateRegex(text, UREGEX_CASE_INSENSITIVE, &status);
++            // The scan holds the terminal's lock, up to ten times a second, so a regex gets some 64 ms for one: 384 of
++            // ICU's units, which are steps, not milliseconds (4096, for a search, are some 700 ms).
++            uregex_setTimeLimit(re.get(), 384, &status);
 +            if (U_SUCCESS(status) && re)
 +            {
 +                _fkshhRegexes.push_back(FkshhKeywordRegex{ std::unique_ptr<URegularExpression, FkshhRegexCloser>{ re.release() }, color });
@@ -1087,9 +1338,11 @@ index 81c944e..bad0fc1 100644
 +    std::vector<FkshhRegexHit> hits;
 +    auto text = ICU::UTextFromTextBuffer(buffer, key.visStart, key.visEnd + 1);
 +
-+    for (const auto& regex : _fkshhRegexes)
++    for (auto it = _fkshhRegexes.begin(); it != _fkshhRegexes.end();)
 +    {
++        const auto& regex = *it;
 +        const auto re = regex.re.get();
++        const auto before = hits.size();
 +        UErrorCode status = U_ZERO_ERROR;
 +        uregex_setUText(re, &text, &status);
 +
@@ -1111,9 +1364,18 @@ index 81c944e..bad0fc1 100644
 +            } while (uregex_findNext(re, &status));
 +        }
 +
++        // One that needs too long is left out until the keywords are set again.
++        if (status == U_REGEX_TIME_OUT)
++        {
++            hits.resize(before);
++            it = _fkshhRegexes.erase(it);
++            continue;
++        }
++
 +        // Let go of the buffer's text.
 +        status = U_ZERO_ERROR;
 +        uregex_setText(re, u"", 0, &status);
++        ++it;
 +    }
 +
 +    _fkshhRegexHits = std::move(hits);
@@ -1282,6 +1544,80 @@ index efbffb5..dde92a3 100644
  }
  
  void Terminal::UseAlternateScreenBuffer(const TextAttribute& attrs)
+diff --git a/src/cascadia/WpfTerminalControl/NativeMethods.cs b/src/cascadia/WpfTerminalControl/NativeMethods.cs
+index d5839ac..dcb7fd2 100644
+--- a/src/cascadia/WpfTerminalControl/NativeMethods.cs
++++ b/src/cascadia/WpfTerminalControl/NativeMethods.cs
+@@ -17,7 +17,7 @@
+         public delegate void ScrollCallback(int viewTop, int viewHeight, int bufferSize);
+ 
+         [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+-        public delegate void WriteCallback([In, MarshalAs(UnmanagedType.LPWStr)] string data);
++        public delegate void WriteCallback([In] IntPtr data, int size);
+ 
+         public enum WindowMessage : int
+         {
+diff --git a/src/cascadia/WpfTerminalControl/TerminalContainer.cs b/src/cascadia/WpfTerminalControl/TerminalContainer.cs
+index 13a458d..227771e 100644
+--- a/src/cascadia/WpfTerminalControl/TerminalContainer.cs
++++ b/src/cascadia/WpfTerminalControl/TerminalContainer.cs
+@@ -428,9 +428,9 @@
+             this.TerminalScrolled?.Invoke(this, (viewTop, viewHeight, bufferSize));
+         }
+ 
+-        private void OnWrite(string data)
++        private void OnWrite(IntPtr data, int size)
+         {
+-            this.Connection?.WriteInput(data);
++            this.Connection?.WriteInput(Marshal.PtrToStringUni(data, size));
+         }
+     }
+ }
+diff --git a/src/cascadia/WpfTerminalControl/TerminalControl.xaml.cs b/src/cascadia/WpfTerminalControl/TerminalControl.xaml.cs
+index 611cde5..73a5cef 100644
+--- a/src/cascadia/WpfTerminalControl/TerminalControl.xaml.cs
++++ b/src/cascadia/WpfTerminalControl/TerminalControl.xaml.cs
+@@ -19,7 +19,7 @@
+     /// </summary>
+     public partial class TerminalControl : UserControl
+     {
+-        private int accumulatedDelta = 0;
++        private long accumulatedDelta = 0; // fkshh: in 120ths of a line
+ 
+         /// <summary>
+         /// Initializes a new instance of the <see cref="TerminalControl"/> class.
+@@ -247,20 +247,24 @@
+ 
+         private void TermControl_UserScrolled(object sender, int delta)
+         {
+-            var lineDelta = 120 / SystemParameters.WheelScrollLines;
+-            this.accumulatedDelta += delta;
++            // fkshh: Windows' setting is lines a notch (120), 0 for none, or -1 for a page.
++            long linesPerNotch = SystemParameters.WheelScrollLines;
++            if (linesPerNotch < 0)
++            {
++                linesPerNotch = this.Rows;
++            }
+ 
+-            if (this.accumulatedDelta < lineDelta && this.accumulatedDelta > -lineDelta)
++            this.accumulatedDelta += delta * linesPerNotch;
++            var lines = this.accumulatedDelta / 120;
++            if (lines == 0)
+             {
+                 return;
+             }
+ 
++            this.accumulatedDelta -= lines * 120;
+             this.Dispatcher.InvokeAsync(() =>
+             {
+-                var lines = -this.accumulatedDelta / lineDelta;
+-                this.scrollbar.Value += lines;
+-                this.accumulatedDelta = 0;
+-
++                this.scrollbar.Value -= lines;
+                 this.termContainer.UserScroll((int)this.scrollbar.Value);
+             });
+         }
 diff --git a/src/host/_stream.cpp b/src/host/_stream.cpp
 index 8e578ca..40ce174 100644
 --- a/src/host/_stream.cpp

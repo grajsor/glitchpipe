@@ -1838,22 +1838,10 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         {
             Task ending = Task.Run(() =>
             {
-                try
-                {
-                    shell?.Dispose();
-                }
-                catch (Exception ex) when (ex is SshException or SocketException or ObjectDisposedException or IOException or InvalidOperationException)
-                {
-                    // Shutdown best effort: the connection is going away anyway.
-                }
-
-                if (_shared is null)
-                {
-                    return;
-                }
-
                 // A closed tab's forwards belong to the tab, not to the shared
-                // connection: stop them before the count is released (D-3).
+                // connection: stop them before the count is released (D-3). All
+                // at once, and before the shell: a reconnect needs their ports,
+                // and on a dead line each close waits for the server.
                 List<ForwardRuntime> forwards;
                 lock (_forwardsGate)
                 {
@@ -1861,9 +1849,19 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                     _forwardRuntimes.Clear();
                 }
 
-                foreach (ForwardRuntime runtime in forwards)
+                Task.WaitAll([.. forwards.Select(runtime => Task.Factory.StartNew(
+                    () => StopForward(client, runtime),
+                    CancellationToken.None,
+                    TaskCreationOptions.LongRunning,
+                    TaskScheduler.Default))]);
+
+                try
                 {
-                    StopForward(client, runtime);
+                    shell?.Dispose();
+                }
+                catch (Exception ex) when (ex is SshException or SocketException or ObjectDisposedException or IOException or InvalidOperationException)
+                {
+                    // Shutdown best effort: the connection is going away anyway.
                 }
             });
 
@@ -2293,6 +2291,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         bool refusedPrompt = false;
         bool promptTimedOut = false;
         bool loginCancelled = false;
+        bool keyboardAskedPassword = false;
         string? passphraseUsed = null;
         string? lastPassword = null;
         bool passwordMethodRan = false;
@@ -2456,7 +2455,10 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             auth.ForgetSecrets();
             lastPassword = null;
             (kerberos as IDisposable)?.Dispose();
-            string message = loginCancelled
+            // The password is asked on a thread of its own, and a question the lost
+            // connection took with it ends in a null as well: only one the login took is a cancel.
+            bool cancelled = loginCancelled && (keyboardAskedPassword || passwordMethod?.Cancelled == true);
+            string message = cancelled
                 ? "login cancelled"
                 : promptTimedOut
                     ? $"authentication failed: no answer within {LoginPrompt.TimeoutSeconds} s"
@@ -2474,7 +2476,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             DisposeQuietly(client);
             throw new SshConnectException(message, ex)
             {
-                Cancelled = loginCancelled,
+                Cancelled = cancelled,
                 PasswordAllowed = passwordAllowed,
                 Retryable = IsRetryable(ex),
                 ChangedHostKey = _changedHostKey,
@@ -2549,6 +2551,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                                 // The server asks keyboard-interactive without
                                 // offering "password": ask the one password in
                                 // the terminal, as ssh(1) would.
+                                keyboardAskedPassword = true;
                                 answer = AnswerPassword(0);
                             }
                             else
@@ -2730,9 +2733,21 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             return refusal;
         }
 
+        bool closed;
         lock (_forwardsGate)
         {
-            _forwardRuntimes.Add(runtime);
+            // The tab closed while the forward started, and has stopped the ones it knew.
+            closed = _disposed;
+            if (!closed)
+            {
+                _forwardRuntimes.Add(runtime);
+            }
+        }
+
+        if (closed)
+        {
+            StopForward(client, runtime);
+            return "not connected";
         }
 
         ForwardsChanged?.Invoke();

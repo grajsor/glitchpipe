@@ -185,7 +185,7 @@ The form's authentication `method` is one of:
   for one (a push to a phone, a slow directory); then the connect fails with `the
   server did not answer the login within 120 s`. A server that asks more than 50
   questions in one login is given up. Cancel closes the connection at once, and a
-  question the server asked goes with its connection. A server that asks for a second step after accepting the key or the
+  question goes with its connection, the password's too, in a tab and in an RDP tab's dialog. A server that asks for a second step after accepting the key or the
   password (AuthenticationMethods publickey,keyboard-interactive or
   password,keyboard-interactive) gets every prompt of that step asked in the
   terminal the same way, before any password fallback; the accepted password
@@ -232,7 +232,7 @@ forwarding (`SshClient.ForwardAgent` and `ForwardX11`, the
 `auth-agent@openssh.com` and `x11` channels bound to a stream); and the
 channel, window, forward, bcrypt, password and keepalive changes the app relies
 on (the list of patch versions is in TOOLING.md). It ships as package
-`SSH.NET 2026.0.1-fkshh.28`, the only source for SSH.NET (`nuget.config`). The
+`SSH.NET 2026.0.1-fkshh.30`, the only source for SSH.NET (`nuget.config`). The
 patch is written to be offered upstream; what upstream takes leaves it.
 
 ### 2.4 Secrets
@@ -478,7 +478,8 @@ One forward per line, as OpenSSH writes them; IPv6 in brackets; at most 32:
 | `D [bind:]port` | dynamic: a SOCKS4/5 proxy on this machine |
 
 - Every forward listens on 127.0.0.1 (this machine's for `L` and `D`, the
-  server's for `R`) unless a bind address is typed. A bind other than the
+  server's for `R`) unless a bind address is typed; `*` is every IPv4
+  address, as for ssh(1). A bind other than the
   default is kept in the display (`L 127.0.0.2:8080`, `L 0.0.0.0:8080`,
   `D [::]:1080`); one outside loopback (127.0.0.0/8, `::1`, `localhost`) is
   listed among the status line's warnings as
@@ -508,7 +509,8 @@ One forward per line, as OpenSSH writes them; IPv6 in brackets; at most 32:
   | `L [::1]:8080:[::1]:80` | `localhost:8080 here → [::1]:80 on 192.0.2.12` |
 
 - They start after login, off the UI thread, and again after a reconnect (the
-  tab's current set; see the editor below).
+  tab's current set; see the editor below). A reconnect or a close frees the
+  ports of the connection before all at once, and before its shell is closed.
 - One that cannot listen (port taken, server refuses) is named in the status
   line (`fwd failed: L 8080 (…)`, `Warn`) and the session stays; active ones
   show as `fwd L 8080, D 1080`.
@@ -519,7 +521,18 @@ One forward per line, as OpenSSH writes them; IPv6 in brackets; at most 32:
   is in the tooltip and the editor. A later connection that succeeds clears it.
   The signal is SSH.NET's: `RequestReceived` comes before the channel opens, so
   it clears, and (patch `fkshh.5`) an open failure raises `Exception` with
-  the server's reason, so it sets again at once. No timer.
+  the server's reason, so it sets again at once. No timer. Behind a remote
+  forward the server is told too (`connect failed`, never the address or the
+  reason), so the program there does not wait; the same for a connection whose
+  forward is not, or no longer, there.
+- **A side that has finished sending still gets its answer.** When a program,
+  here or there, ends its sending side (`nc -N`, a tool that streams up and
+  waits for "ok"), the other side is told and everything it still sends comes
+  through. The connection ends when both have finished, when the program is
+  gone, or with the forward or the tab; one whose far side never finishes
+  stays open, as with ssh(1).
+- A server can have at most 1,024 connections open through a tab's remote
+  forwards; one more is refused before anything is started for it.
 - **A local program that stops reading** holds up its own connection only: at most 2 MiB waits for it here (OpenSSH's
   window for a forwarded connection), then the server waits, and the tab, its other forwards and its files go on. The
   same holds for a program behind a remote forward. When the far side has sent everything,
@@ -746,7 +759,10 @@ refusal should decide (7.1).
   passphrase ends in the tab with `Reconnect`; `r` or Reconnect asks again in
   that terminal (`Enter passphrase for …`, or the login lines), whatever the
   session was connected from. A typed jump-host password or passphrase counts
-  the same way. A typed proxy password asks
+  the same way, and so does an attempt that lost its connection after it had asked
+  something (a server ends a login nobody answers):
+  `[could not reconnect: reason · press r to retry]`, and nothing is scheduled.
+  A typed proxy password asks
   `Password for proxy …` there. Key, Kerberos and saved-password sessions
   retry on their own. A Duplicate follows its original's rule here: a
   saved-password original retries on its own, a typed-secret one asks again.
@@ -867,7 +883,10 @@ agent.
 - The `auth-agent-req@openssh.com` request goes before the shell; each
   `auth-agent@openssh.com` channel gets its own stream. A pipe that cannot be
   opened refuses that channel only. **At most 8 forwarded agent channels at
-  once; a ninth ends at once**, and a released slot is reused. Each channel
+  once; a ninth ends at once**, and a released slot is reused. More than 64
+  agent and X11 channels that a server holds open on one connection are refused
+  before they get a thread. Answers the server does not take wait here up to
+  512 KiB; then that channel ends. Each channel
   runs on a thread of its own, not on the thread pool, and a channel the server
   opens with packet size 0 is refused. A forwarded channel reads at most 32 KiB
   at a time, whatever the server's packet size, and ends when the server sends
@@ -1758,7 +1777,8 @@ the path), the preview table, the notes at the value edge, the `passwords` row
 the passphrase field) and the `folder` row; the message and the two actions are
 under the card. A sheet is not light-dismissed: only `Cancel`, Alt+F4, Escape outside a field, or the import closes
 it, so a stray click never loses the preview. It follows the window when it
-moves or resizes and hides while the window is minimized. After it closes, a
+moves or resizes and hides while the window is minimized; one that ends
+  meanwhile stays closed. After it closes, a
 finished import shows its result as a message (the information icon, the
 heading `imported N session(s)` and what else changed, one line each, and
 `OK`); OK, Escape or × reloads the drawer and opens it. A cancelled one just
@@ -2345,7 +2365,11 @@ the defaults; a bad one, as above.
   (`highlightRed`, `highlightYellow`, `highlightGreen`, `highlightCyan`)
   colour their words in every SSH and local tab as output is drawn
   (`FkshhSetKeywords`): whole words, case ignored, or `/…/` ICU regexes,
-  coloured within 100 ms while output streams. Drawn by the control, so copy, Log to File and Find see the
+  coloured within 100 ms while output streams. A regex that needs more than 64 ms
+  for one look at the screen is left out until the keywords change, and the
+  message line says `highlight <colour>: /…/ is too slow and is left out` for one
+  that is slow on Settings' own sample text (a regex can be slow only on what a
+  terminal shows, and is left out there without a word). Drawn by the control, so copy, Log to File and Find see the
   server's text unchanged; a plain hit wins over an overlapping regex hit. Off
   by default, with the starter words `error failed fatal` (red) and
   `warning timeout` (yellow).
@@ -2407,12 +2431,25 @@ the defaults; a bad one, as above.
   makes the font a point bigger or smaller, within 6–36; `Ctrl+0` goes back
   to the tab's size. As in Windows Terminal: per tab, never saved, kept over
   a reconnect, and a program that takes the mouse gets `Ctrl`+wheel instead.
+- **Wheel:** scrolls the history by Windows' setting: that many lines a notch,
+  a page with `One screen at a time`, nothing at 0. In a program that has the
+  whole screen and does not take the mouse (less, man, vim) it sends that program
+  arrow keys, as Windows Terminal does: one for each notch, Left and Right for a
+  wheel that goes sideways; a program can turn that off (`?1007l`).
+  They go to that tab only, never to the others under Send Input to All Tabs.
 - **Copy,** as SecureCRT with copy on select: the control's own selection is
   used, with the app's `wordDelimiters` set on every new terminal and on every
   open one when the setting changes. A double-click (with or without Shift)
   leaves the word visually selected; a double-click drag extends it word by
-  word; a third click selects the line. A single Shift+click sends the
-  control two click pairs. The release of a double-click or drag copies
+  word; a third click selects the line. The second and third press count where the
+  first was, so a pointer that moves within `clickDriftPixels` still selects. A
+  single Shift+click sends the
+  control two click pairs, and Shift counts for the whole gesture, also when it is let go first;
+  one that a program saw begin stays the program's when Shift comes later. For
+  every button, whoever got its press gets its release: a Shift+right-click
+  pastes also when Shift is let go first, and a program that stops or starts
+  taking the mouse in between gets no half of a click.
+  A drag may leave the terminal: the mark follows to the edge, and letting go outside copies as inside. The release of a double-click or drag copies
   through `FkshhGetSelection`, which does **not** clear the selection, so it
   stays on screen; a press whose release drifted no more than
   `clickDriftPixels` (5 by default) is a click and copies nothing; a press
@@ -2467,6 +2504,12 @@ the defaults; a bad one, as above.
   connection or until the setting is turned on again. A new connection starts
   the guard over, so a connection that broke mid-sequence does not swallow the
   next one's first lines.
+  The window's own thread puts the text on the clipboard, after the read that
+  held it, so a program that sets it never holds up the window.
+- **When drawing fails** (a graphics driver that is replaced or keeps
+  resetting), the terminal starts again by itself, in software; if that fails too, when
+  it is shown or gets the keyboard. The shell goes on meanwhile.
+- **Input methods** and the emoji panel open at the cursor, also with a history.
 - **Mouse** is reported to programs that ask (tmux, vim, htop), SGR or
   legacy encoding. A legacy report is one byte a value, as xterm sends it, so
   it reaches column and row 223; in a local tab 95, as ConPTY takes UTF-8 (as
@@ -2512,14 +2555,15 @@ the defaults; a bad one, as above.
   `SetHistorySize(40,000)` keeps 32,767 rows.
 - **NUL:** it is left out of what the server sends, as a terminal ignores it, and
   the control would drop the rest of the read. Ctrl+Space, Ctrl+@ and Ctrl+2 send
-  one; Ctrl+Alt+Space sends only its Escape.
+  one, and Ctrl+Alt+Space an Escape and one.
 - **Output path:** the session's reader thread feeds the control directly,
   which parses synchronously: that is the backpressure. No timer, queue or UI
   hop. A shell's channel window is 1 MiB and is reopened only as the terminal
   reads, so a slow terminal slows the server's output to that shell, holds at
   most 1 MiB unread, and leaves the connection's other channels (the file tab,
   forwards, other shells) running. stderr a server sends apart from the terminal
-  output does not use up that window. The reader owns one
+  output does not use up that window. Closing a tab that still prints holds up
+  none of them either. The reader owns one
   32 KiB buffer and lends a `ReadOnlySpan<byte>` to the handler for the call;
   no handler keeps it. `TerminalBridge.Output` rents one `char[]`, decodes and
   builds exactly one string per chunk; it never copies the byte array.
@@ -2837,7 +2881,7 @@ the defaults; a bad one, as above.
   border in `Warn`. Behind a modal dialog (the connection form, Settings, an
   RDP tab's login or host-key page) the card hides and questions wait, and an app's
   question also waits while one of the app's own overlays (the drawer, the
-  Forwards card, an import/export sheet) has the keyboard; the card sits above
+  Forwards card, the update card, an import/export sheet) has the keyboard; the card sits above
   those overlays. Not over the terminal: WPF cannot
   draw on the native window, but the card is a `Popup` window of its own; the
   terminal never resizes for a question.

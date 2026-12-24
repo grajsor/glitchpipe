@@ -281,6 +281,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private bool _awaitingReconnect;
     private TypedSecretKind _typedSecret;
 
+    /// <summary>The running attempt has asked the user something: it is not tried again on its own.</summary>
+    private volatile bool _attemptAsked;
+
     /// <summary>The original's reconnect rule, handed to a Duplicate (T-1).</summary>
     internal TypedSecretKind TypedSecret => _typedSecret;
     private SshConnectException? _retryFailure;
@@ -343,6 +346,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private sealed record RdpHostKeyRequest(HostKeyQuestion Question, ManualResetEventSlim Done);
     private ModalDialog? _rdpJumpLoginDialog;
     private RdpJumpLoginRequest? _rdpJumpLoginRequest;
+    private bool _rdpJumpMayAsk;
     private Window? _rdpJumpLoginWaitOwner;
     private sealed record RdpJumpLoginRequest(JumpHost Jump, int Attempt, ManualResetEventSlim Done)
     {
@@ -456,16 +460,18 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private ThreadMessageEventHandler? _mouseFilter;
 
     // Mouse state for the terminal window (UI thread only).
-    private int _buttonsDown;
+    private int _buttonsDown; // the program saw these go down
+    private int _ownButtons; // these went down for the app or the control
+    private bool _rightPressShift;
     private (int Column, int Row) _lastMotionCell = (-1, -1);
     private bool _selectionGesture;
     private bool _rightPressTookSelection;
     // Generated Shift+click messages: only these pass through untouched.
     private readonly Queue<(int Message, IntPtr WParam, IntPtr LParam)> _pickMessages = new();
     private DispatcherTimer? _singleShiftClick;
-    private bool _stripShift;
     private int _gestureClicks;
     private int _lastDownTime;
+    private IntPtr _firstDownPoint;
     private IntPtr _lastDownPoint;
     private bool _lastGestureWasClick;
     private IntPtr _gestureStart;
@@ -4422,6 +4428,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         {
             // This end is the app's own: the tab is not ending, it is reconnecting.
             old.Closed -= OnSessionClosed;
+            old.DataReceived -= _bridge.Output; // its shell may print until it has closed
+            old.DataReceived -= NoteShellFirstOutput;
             old.ForwardsChanged -= OnForwardsChanged;
             old.AgentSignatureUsed -= OnAgentSignatureUsed;
             old.Backlog.Full -= OnBacklogFull;
@@ -5344,6 +5352,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// </summary>
     private string? AskLogin(string question, bool hidden, CancellationToken cancel)
     {
+        _attemptAsked = true;
         SetBadgeOnUi("asks", WarnBrush);
         try
         {
@@ -5885,8 +5894,22 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 {
                     // Off the UI thread: the passphrase page waits for an answer, and
                     // a blocked UI thread could never open it (Review Focus 1).
-                    connectPort = await Task.Run(() => tunnel.OpenTunnelAsync(
-                        jump, session.Host, session.Port, KnownHostsPath, AskHostKeyInRdpDialog, cancellationToken: tunnelCancel));
+                    _rdpJumpMayAsk = true;
+                    try
+                    {
+                        connectPort = await Task.Run(() => tunnel.OpenTunnelAsync(
+                            jump, session.Host, session.Port, KnownHostsPath, AskHostKeyInRdpDialog, cancellationToken: tunnelCancel));
+                    }
+                    finally
+                    {
+                        // A question that is still open ends with its connection.
+                        _rdpJumpMayAsk = false;
+                        if (_rdpJumpLoginRequest is { } open)
+                        {
+                            AnswerRdpJumpLogin(open, null);
+                        }
+                    }
+
                     connectHost = "127.0.0.1";
                     via = $"{jump.Name} (:{connectPort})";
                 }
@@ -6749,12 +6772,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     private void ShowRdpJumpLoginWhenReady(RdpJumpLoginRequest request)
     {
-        if (_disposed)
+        if (_disposed || !_rdpJumpMayAsk)
         {
             AnswerRdpJumpLogin(request, null);
             return;
         }
 
+        _attemptAsked = true;
         _rdpJumpLoginRequest = request;
         if (!IsActive)
         {
@@ -6815,6 +6839,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         SetBadge("asks", WarnBrush);
 
         dialog.Cancelled += () => AnswerRdpJumpLogin(request, null);
+        dialog.Closed += (_, _) => page.ClearSecret(); // half typed, when the connection took the question with it
         page.Answered += answered =>
         {
             string? password = answered ? page.Password : null;
@@ -7785,6 +7810,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// </summary>
     private IntPtr TerminalMessageHook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
+        // The mouse went to another window in the middle of a gesture (Alt+Tab, a menu): its release may never come.
+        // Sent, not posted, so the filter below does not see it.
+        if (msg == WmCaptureChanged && lParam != _terminalHwnd)
+        {
+            _selectionGesture = false;
+            ReleaseProgramsButtons();
+        }
+
         if (msg != WmSetCursor || ((long)lParam & 0xFFFF) != HtClient)
         {
             return IntPtr.Zero;
@@ -7940,6 +7973,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             TraceTerminalKey("filter", msg, "pass", before, ScrolledBack());
         }
 
+        if (msg.message == WmMouseHWheel)
+        {
+            DispatchWheel(ref msg, ref handled);
+            return;
+        }
+
         if (msg.message < WmMouseMove || msg.message > WmMouseWheel)
         {
             return;
@@ -8030,6 +8069,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             CloseFind();
         }
 
+        // A new press ends what an earlier one left open: its release went elsewhere.
+        if (msg.message is WmLButtonDown or WmLButtonDblClk)
+        {
+            _selectionGesture = false;
+            _linkPressSwallowed = false;
+        }
+
         if (_linkPressSwallowed && msg.message == WmLButtonUp)
         {
             _linkPressSwallowed = false;
@@ -8057,22 +8103,51 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             }
         }
 
-        // A release after the program turned tracking off still ends the press
-        // it saw, or the button stays held for the next report (review F106).
-        if (tracking == MouseTracking.None && _buttonsDown != 0 && msg.message is WmLButtonUp or WmMButtonUp or WmRButtonUp)
+        // Whoever got a button's press gets its release, whatever Shift and the
+        // program's modes are by then; a move is theirs whose button is down.
+        int button = msg.message is >= WmLButtonDown and <= WmMButtonDblClk ? 1 << ButtonOf(msg.message) : 0;
+        bool release = msg.message is WmLButtonUp or WmMButtonUp or WmRButtonUp;
+        bool pressedHere = release && (_ownButtons & button) != 0;
+        bool programs = !shift && !_selectionGesture;
+        if (release)
         {
-            _buttonsDown &= ~(1 << ButtonOf(msg.message));
-            if (_buttonsDown == 0)
+            _ownButtons &= ~button;
+            programs = (_buttonsDown & button) != 0;
+            if (programs && (tracking == MouseTracking.None || !HasShell))
             {
-                _ = ReleaseCapture();
+                // The program takes the mouse no more (review F106): nobody's.
+                _buttonsDown &= ~button;
+                if (_buttonsDown == 0)
+                {
+                    _ = ReleaseCapture();
+                }
+
+                handled = true;
+                return;
             }
         }
-
-        if (tracking != MouseTracking.None && HasShell && !shift && !_selectionGesture)
+        else if (msg.message == WmMouseMove)
         {
+            programs = !_selectionGesture && (_ownButtons & 1) == 0 && (!shift || _buttonsDown != 0);
+        }
+
+        if (tracking != MouseTracking.None && HasShell && programs)
+        {
+            if (button != 0 && !release)
+            {
+                _ownButtons &= ~button;
+                _singleShiftClick?.Stop(); // its pick would take the mouse in the middle of this press
+            }
+
             handled = true;
             ReportMouse(msg, keys, tracking);
             return;
+        }
+
+        if (button != 0 && !release)
+        {
+            _ownButtons |= button;
+            _buttonsDown &= ~button; // an earlier press whose release went elsewhere
         }
 
         bool doubleClick = msg.message == WmLButtonDblClk;
@@ -8091,6 +8166,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 Zoom((short)(((long)msg.wParam >> 16) & 0xFFFF) > 0 ? 1 : -1);
                 return;
 
+            case WmMouseWheel:
+                if (_selectionGesture)
+                {
+                    GestureShift(ref msg, tracking);
+                }
+
+                DispatchWheel(ref msg, ref handled);
+                return;
+
             case WmRButtonDown or WmRButtonDblClk:
                 handled = true;
                 FocusTerminal();
@@ -8098,6 +8182,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 // clearing the marker; it does not paste as well. Its release
                 // is spent with it, and the next right press pastes.
                 _rightPressTookSelection = ConfirmSelectionCopy();
+                _rightPressShift = shift;
                 return;
 
             case WmRButtonUp:
@@ -8105,14 +8190,19 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 // say so (PLAN.md 6), and never the press that just cleared a
                 // selection.
                 handled = true;
-                bool paste = !_rightPressTookSelection &&
-                    (shift || AppSettings.Current.RightClickPastes);
+                bool paste = pressedHere && !_rightPressTookSelection &&
+                    (shift || _rightPressShift || AppSettings.Current.RightClickPastes);
                 _rightPressTookSelection = false;
                 if (paste)
                 {
                     Paste(msg.lParam);
                 }
 
+                return;
+
+            case WmMButtonDown or WmMButtonDblClk or WmMButtonUp:
+                // Nothing here is done with it, and the control would end a drag at its release.
+                handled = true;
                 return;
 
             case WmLButtonDown:
@@ -8123,42 +8213,42 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 if (_gestureClicks >= 2)
                 {
                     // The control selects the word and its drag snaps word by
-                    // word; let both presses through.
+                    // word; let both presses through. It counts presses on one
+                    // pixel only, so each gets the first one's place.
+                    msg.lParam = _firstDownPoint;
                     _selectionGesture = true;
-                    _stripShift = tracking == MouseTracking.None;
-                    StripShift(ref msg, keys);
+                    GestureShift(ref msg, tracking);
                     return;
                 }
 
                 if (shift)
                 {
                     _selectionGesture = true;
-                    // Without mouse reporting the control reads Shift as
-                    // "extend the earlier selection": hand it a plain click so
-                    // the selection starts fresh at the pointer. With mouse
-                    // reporting on, Shift is what makes the control select at
-                    // all, so it stays.
-                    _stripShift = tracking == MouseTracking.None;
-                    StripShift(ref msg, keys);
+                    GestureShift(ref msg, tracking);
                 }
 
                 return;
 
             case WmMouseMove:
-                if (_selectionGesture)
+                if (_selectionGesture || (_ownButtons & 1) != 0)
                 {
-                    StripShift(ref msg, keys);
+                    GestureShift(ref msg, tracking);
                 }
 
                 return;
 
             case WmLButtonUp:
-                bool shiftGesture = _selectionGesture;
-                if (_selectionGesture)
+                if (!pressedHere)
                 {
-                    StripShift(ref msg, keys);
-                    _selectionGesture = false;
+                    // Pressed somewhere else: no mark of an earlier gesture is
+                    // copied, and the control does not report it either.
+                    handled = tracking != MouseTracking.None;
+                    return;
                 }
+
+                bool shiftGesture = _selectionGesture;
+                GestureShift(ref msg, tracking);
+                _selectionGesture = false;
 
                 IntPtr point = msg.lParam;
                 int drift = AppSettings.Current.ClickDriftPixels;
@@ -8197,12 +8287,25 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
     }
 
-    private void StripShift(ref MSG msg, int keys)
+    /// <summary>
+    /// A selection's message for the control. With mouse reporting on, Shift is
+    /// what makes the control select at all, so the whole gesture has it, also
+    /// when the key was let go first. Without, it is a plain one: a fresh
+    /// selection at the pointer.
+    /// </summary>
+    private static void GestureShift(ref MSG msg, MouseTracking tracking) =>
+        msg.wParam = tracking == MouseTracking.None ? msg.wParam & ~MkShift : msg.wParam | MkShift;
+
+    /// <summary>
+    /// Hands the control a turn of the wheel. In a program that has the whole
+    /// screen it makes arrow keys of it (PLAN.md 6), which nobody typed: they
+    /// are this tab's only.
+    /// </summary>
+    private static void DispatchWheel(ref MSG msg, ref bool handled)
     {
-        if (_stripShift)
-        {
-            msg.wParam = (IntPtr)(keys & ~MkShift);
-        }
+        handled = true;
+        MSG wheel = msg;
+        TerminalBridge.NotTyped(() => _ = DispatchMessage(ref wheel));
     }
 
     private int CountClicks(MSG msg, bool doubleClick)
@@ -8218,6 +8321,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             : 1;
         _lastDownTime = msg.time;
         _lastDownPoint = msg.lParam;
+        if (clicks == 1)
+        {
+            _firstDownPoint = msg.lParam;
+        }
+
         return clicks;
     }
 
@@ -8276,11 +8384,40 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         _lastMotionCell = (column, row);
+        SendMouseReport(report, column, row, sgr);
+    }
+
+    private void SendMouseReport(string? report, int column, int row, bool sgr)
+    {
         // ConPTY reads UTF-8: a legacy report past its column/row limit
         // would become two bytes and type stray keys, so it is not sent.
         if (report is not null && !(IsLocal && !sgr && (column > 94 || row > 94)))
         {
             _bridge.SendMouse(report);
+        }
+    }
+
+    /// <summary>
+    /// Another window took the mouse with a button down that the program saw
+    /// pressed: its release may never come here, so the program hears it now.
+    /// </summary>
+    private void ReleaseProgramsButtons()
+    {
+        int buttons = _buttonsDown;
+        _buttonsDown = 0;
+        if (buttons == 0 || !HasShell || _bridge.Modes.Mouse is MouseTracking.None or MouseTracking.X10)
+        {
+            return;
+        }
+
+        (int column, int row) = _lastMotionCell;
+        bool sgr = _bridge.Modes.SgrMouse;
+        for (int button = MouseReport.Left; button <= MouseReport.Right; button++)
+        {
+            if ((buttons & (1 << button)) != 0)
+            {
+                SendMouseReport(MouseReport.Encode(button, true, false, column, row, false, false, sgr), column, row, sgr);
+            }
         }
     }
 
@@ -8389,6 +8526,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private const int WmMButtonUp = 0x208;
     private const int WmMButtonDblClk = 0x209;
     private const int WmMouseWheel = 0x20A;
+    private const int WmMouseHWheel = 0x20E;
+    private const int WmCaptureChanged = 0x215;
     private const int WmSetCursor = 0x20;
     private const int WmMouseLeave = 0x2A3;
     private const int HtClient = 1;
@@ -8936,6 +9075,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         _retryAttempt++;
         _retryFailure = null;
+        _attemptAsked = false;
         _connectFromForm = false; // r and the timer: what is missing is asked for in the terminal
         _connectCancel?.Dispose();
         _connectCancel = null; // an earlier attempt's cancel is not this one's
@@ -8988,6 +9128,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 AskReplaceChangedHostKey(changedKey);
             }
 
+            return;
+        }
+
+        if (_attemptAsked)
+        {
+            // The connection went with the question. Nobody may be there: on its own
+            // it would ask again and again (PLAN.md 3.7).
+            ShowNotice($"[could not reconnect: {why} · press r to retry]\r\n");
+            ShowEnded(why, "closed", BadBrush);
             return;
         }
 
