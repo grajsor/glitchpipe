@@ -2733,9 +2733,21 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             return refusal;
         }
 
+        bool closed;
         lock (_forwardsGate)
         {
-            _forwardRuntimes.Add(runtime);
+            // The tab closed while the forward started, and has stopped the ones it knew.
+            closed = _disposed;
+            if (!closed)
+            {
+                _forwardRuntimes.Add(runtime);
+            }
+        }
+
+        if (closed)
+        {
+            StopForward(client, runtime);
+            return "not connected";
         }
 
         ForwardsChanged?.Invoke();

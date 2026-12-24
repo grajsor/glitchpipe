@@ -232,7 +232,7 @@ forwarding (`SshClient.ForwardAgent` and `ForwardX11`, the
 `auth-agent@openssh.com` and `x11` channels bound to a stream); and the
 channel, window, forward, bcrypt, password and keepalive changes the app relies
 on (the list of patch versions is in TOOLING.md). It ships as package
-`SSH.NET 2026.0.1-fkshh.29`, the only source for SSH.NET (`nuget.config`). The
+`SSH.NET 2026.0.1-fkshh.30`, the only source for SSH.NET (`nuget.config`). The
 patch is written to be offered upstream; what upstream takes leaves it.
 
 ### 2.4 Secrets
@@ -478,8 +478,8 @@ One forward per line, as OpenSSH writes them; IPv6 in brackets; at most 32:
 | `D [bind:]port` | dynamic: a SOCKS4/5 proxy on this machine |
 
 - Every forward listens on 127.0.0.1 (this machine's for `L` and `D`, the
-  server's for `R`) unless a bind address is typed; `*`, or nothing before the
-  colon, is every IPv4 address, as for ssh(1). A bind other than the
+  server's for `R`) unless a bind address is typed; `*` is every IPv4
+  address, as for ssh(1). A bind other than the
   default is kept in the display (`L 127.0.0.2:8080`, `L 0.0.0.0:8080`,
   `D [::]:1080`); one outside loopback (127.0.0.0/8, `::1`, `localhost`) is
   listed among the status line's warnings as
