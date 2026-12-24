@@ -778,8 +778,8 @@ refusal should decide (7.1).
   waits and the attempts added up, an attempt counting at most a minute (and
   its `wakeWait`, when it wakes the server first), so
   time the PC sleeps does not count. The time and the delays start again only once a
-  connection has lasted a minute: one that is lost right after each login is given up
-  too. `r` or Reconnect
+  connection has lasted a minute: one that is lost right after each login goes on
+  with them (`reconnecting in 15 s`) and is given up too. `r` or Reconnect
   tries at once and starts the schedule and the give-up time again; Escape
   gives up to the same ended tab: `[reconnect stopped · press r to retry]`, the
   status line `disconnected · reconnect stopped · press r to reconnect`, and `r`

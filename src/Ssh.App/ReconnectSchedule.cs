@@ -27,6 +27,9 @@ public static class ReconnectSchedule
     /// <summary>The most one attempt counts toward the give-up time: the PC may have slept during it.</summary>
     public static readonly TimeSpan LongestAttempt = TimeSpan.FromMinutes(1);
 
+    /// <summary>How long a connection must have lasted for its loss to start the count anew.</summary>
+    public static readonly TimeSpan LastingConnection = TimeSpan.FromMinutes(1);
+
     /// <summary>What a refused delays field is told, word for word.</summary>
     public const string DelaysRule = "retry delays must be 1 to 10 whole numbers of 1–3600 seconds, separated by commas";
 

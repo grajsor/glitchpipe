@@ -6743,7 +6743,8 @@ public sealed partial class AcceptanceTests
             () => app.Pills()[0].Current.ItemStatus.Contains("retrying", StringComparison.Ordinal),
             TimeSpan.FromSeconds(5),
             "the tab says retrying while the timer runs");
-        await reconnected.WaitForAsync("[reconnected after 1 attempt]", TimeSpan.FromSeconds(15));
+        // The connection r had made was lost within a minute, so its attempt still counts (PLAN.md 3.7).
+        await reconnected.WaitForAsync("[reconnected after 2 attempts]", TimeSpan.FromSeconds(15));
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "connected again");
         StringAssert.Contains(reconnected.Text(), "before-2", "the scrollback stays");
     }
@@ -9200,11 +9201,11 @@ public sealed partial class AcceptanceTests
     [TestMethod]
     public async Task A_lost_connection_retries_then_waits_for_r()
     {
-        // The schedule is the setting's: 1 s then 3 s, the last repeating; 12 s
+        // The schedule is the setting's: 1 s then 3 s, the last repeating; 16 s
         // to give up, long enough for the stepped status lines to show (the
         // give-up override is still the test's switch).
         File.WriteAllText(Path.Combine(_directory, "settings.json"), """{ "reconnectDelaysSeconds": [1, 3] }""");
-        var env = new Dictionary<string, string> { ["SSH_RECONNECT_GIVEUP"] = "12" };
+        var env = new Dictionary<string, string> { ["SSH_RECONNECT_GIVEUP"] = "16" };
         await using AppDriver app = await StartAsync(env);
         StringAssert.StartsWith(await app.ConnectAsync(Modern, keyPath: Out("client_ed25519")), "connected");
         Term term = await app.ActiveTerminalAsync();
@@ -9223,20 +9224,21 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "connected again");
         StringAssert.Contains(term.Text(), "before-2", "the scrollback stays");
 
-        // The server stays away: the schedule steps 1 s, 3 s, then 3 s; after
-        // the give-up time the tab waits for r.
+        // The server stays away: the connection lasted less than a minute, so the
+        // schedule goes on at its second step, 3 s, then 3 s; after the give-up
+        // time, which counts from the first loss, the tab waits for r.
         StopFixture();
         try
         {
             await AppDriver.WaitAsync(
-                () => app.Text("StatusLine").Contains("attempt 1 · next in 3 s", StringComparison.Ordinal),
-                TimeSpan.FromSeconds(10),
-                "the second delay after the first try");
-            await AppDriver.WaitAsync(
                 () => app.Text("StatusLine").Contains("attempt 2 · next in 3 s", StringComparison.Ordinal),
+                TimeSpan.FromSeconds(15),
+                "the second delay, and the first try counted");
+            await AppDriver.WaitAsync(
+                () => app.Text("StatusLine").Contains("attempt 3 · next in 3 s", StringComparison.Ordinal),
                 TimeSpan.FromSeconds(10),
                 "the last delay repeats");
-            await term.WaitForAsync("[could not reconnect for 12 s: ", TimeSpan.FromSeconds(30));
+            await term.WaitForAsync("[could not reconnect for 16 s: ", TimeSpan.FromSeconds(30));
             Assert.IsTrue(app.IsShown("StatusReconnect"), "the ended tab offers Reconnect");
             StringAssert.Contains(app.Pills()[0].Current.ItemStatus, "closed", "the given-up tab says closed");
             Assert.IsFalse(app.IsShown("ConnectButton"), "the terminal stays, not the connect screen");
