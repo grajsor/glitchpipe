@@ -138,8 +138,12 @@ public partial class FileView
         }
     }
 
-    /// <summary>The tab closes: its dialog goes, and the reading stops.</summary>
-    private void StopSynchronise() => CloseSynchronise(focus: false);
+    /// <summary>The tab closes: its dialog goes, and the reading stops, a compare's too.</summary>
+    private void StopSynchronise()
+    {
+        _comparing?.Cancel();
+        CloseSynchronise(focus: false);
+    }
 
     /// <summary>Asks before anything is deleted, then does what the list says.</summary>
     private void BeginSynchronise(SyncList list)

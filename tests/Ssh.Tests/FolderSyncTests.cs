@@ -106,18 +106,19 @@ public sealed class FolderSyncTests
 
         Assert.AreEqual((1, 0), (list.Lines.Count, list.Same), "what was written since is seen");
 
-        // A cut copy left half of the server's file, which is newer than the whole one here: no way takes it.
+        // A cut copy left half of the server's file, which is newer than the whole one here: no way takes it. One that is alike is alike.
         var copies = new ContinuedUploads();
         copies.MarkHalf("right/half");
+        copies.MarkHalf("right/alike");
         list = await FolderSync.ReadAsync(
             new SyncSide(Local: true, "left", "the left side"),
             new SyncSide(Local: false, "right", "the right side"),
             inside: true,
-            (onLeft, _) => Listed(("half", FileKind.File, onLeft ? 0 : 1)),
+            (onLeft, _) => Listed(("half", FileKind.File, onLeft ? 0 : 1), ("alike", FileKind.File, 0)),
             new Progress<int>(),
             CancellationToken.None,
             copies);
-        Assert.AreEqual(1, list.Lines.Count, "it is shown");
+        Assert.AreEqual((1, 1), (list.Lines.Count, list.Same), "only the half one is shown");
         foreach (SyncWay way in Enum.GetValues<SyncWay>())
         {
             list.Follow(way);
