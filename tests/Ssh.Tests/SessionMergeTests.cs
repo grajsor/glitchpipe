@@ -15,6 +15,8 @@ public sealed class SessionMergeTests
     /// <summary>What goes together (PLAN.md 3.1).</summary>
     private static readonly string[][] Groups =
     [
+        [nameof(SavedSession.Host), nameof(SavedSession.Port)],
+        [nameof(SavedSession.Proxy), nameof(SavedSession.Jump)],
         [nameof(SavedSession.User), nameof(SavedSession.AskUser)],
         [nameof(SavedSession.Auth), nameof(SavedSession.KeyPath)],
         [nameof(SavedSession.ForwardAgent), nameof(SavedSession.ForwardAllAgentKeys)],
