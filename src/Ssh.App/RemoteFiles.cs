@@ -80,6 +80,9 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
         }
     }
 
+    /// <summary>OpenSSH, by the name it gives itself: what it does with an open file is known, so nothing has to be made up for.</summary>
+    internal bool IsOpenSsh => _client.ConnectionInfo.ServerVersion?.Contains("OpenSSH", StringComparison.Ordinal) == true;
+
     /// <summary><c>user@host:port</c>, the connection this side lives on.</summary>
     public string Server => $"{_session.User}@{_session.Host}:{_session.Port}";
 
@@ -225,7 +228,7 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
     }
 
     /// <summary>Where a folder's path leads with every link followed.</summary>
-    public Task<string> RealFolderAsync(string folder) => AskAsync(browsing => browsing.ResolvePathAsync(folder, CancellationToken.None));
+    public Task<string> RealFolderAsync(string folder, CancellationToken stop = default) => AskAsync(browsing => browsing.ResolvePathAsync(folder, stop), stop: stop);
 
     /// <summary>Whether the resolved path is a folder that is there, including <c>/</c> (PLAN.md 7.1).</summary>
     public async Task<bool> IsFolderAsync(string path)

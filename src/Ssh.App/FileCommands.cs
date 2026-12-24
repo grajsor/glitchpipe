@@ -1255,7 +1255,8 @@ public sealed class FileCommands(IFileDesk desk)
     {
         string path = item.IsLink ? await channel.ResolvePathAsync(item.Path, stop).ConfigureAwait(false) : item.Path;
         SftpFileAttributes attributes = await channel.GetAttributesAsync(path, stop).ConfigureAwait(false);
-        return attributes.IsSymbolicLink ? throw new IOException(CopyQueue.NoFileNow(link: true)) : (path, attributes);
+        // A server that follows no link for us gives the link's own path: that one was a link from the start.
+        return attributes.IsSymbolicLink && !(item.IsLink && path == item.Path) ? throw new IOException(CopyQueue.NoFileNow(link: true)) : (path, attributes);
     }
 
     private async Task LinkAsync(FileWord[] args, CancellationToken stop)
