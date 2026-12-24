@@ -3633,13 +3633,17 @@ a copy runs.
 **A lost connection:** a 500 ms check says `connection lost · waiting for
 <title> to reconnect`, and when the terminal is connected again the files open
 again in the same folders; a refusal is tried again after 15 s, and at once
-when the terminal has dropped and connected again since. If the terminal
+when the terminal has dropped and connected again since. When only the file
+transfer's channel has ended (the server closed it, or sent an answer that
+cannot be read) the tab opens a new one the same way, at most one every 15 s,
+and says why meanwhile: `connection lost · <refusal>`. If the terminal
 tab is closed or now reaches another server, the file tab says `connection lost
 · open Files (SFTP) from a connected tab` and does not follow it. A file tab
 closed while it reconnects disposes what it opened.
 
 **Refusals:** `the connection is gone`, `the server does not offer file transfer
-(SFTP)` (the subsystem was refused or its channel closed), `the server's file
+(SFTP)` (the subsystem was refused, its channel closed, or the home folder's
+path not given), `the server's file
 transfer (SFTP) did not answer · does a login script print text?` (its start
 wrote text and then stopped), `the server's file transfer (SFTP) sent something
 else · does a login script print text?` (what came cannot be read as SFTP), `the
