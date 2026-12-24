@@ -206,7 +206,7 @@ index 0000000..c450b2a
 +    }
 +}
 diff --git a/src/Renci.SshNet/Channels/Channel.cs b/src/Renci.SshNet/Channels/Channel.cs
-index 36fc69f..40431b4 100644
+index 36fc69f..f1f259a 100644
 --- a/src/Renci.SshNet/Channels/Channel.cs
 +++ b/src/Renci.SshNet/Channels/Channel.cs
 @@ -18,9 +18,11 @@ internal abstract class Channel : IChannel
@@ -415,7 +415,25 @@ index 36fc69f..40431b4 100644
          /// <summary>
          /// Determines the length of data that currently can be sent in a single message.
          /// </summary>
-@@ -808,8 +932,23 @@ private int GetDataLengthThatCanBeSentInMessage(int messageLength)
+@@ -792,13 +916,16 @@ private int GetDataLengthThatCanBeSentInMessage(int messageLength)
+ 
+             do
+             {
++                // fkshh.27: none once the channel is disposed, under a send that waited for the window.
++                var windowAdjusted = _channelServerWindowAdjustWaitHandle ?? throw CreateChannelClosedException();
++
+                 lock (_serverWindowSizeLock)
+                 {
+                     var serverWindowSize = RemoteWindowSize;
+                     if (serverWindowSize == 0U && dataLength > 0)
+                     {
+                         // Allow us to be signalled when remote window size is adjusted
+-                        _ = _channelServerWindowAdjustWaitHandle.Reset();
++                        _ = windowAdjusted.Reset();
+                     }
+                     else
+                     {
+@@ -808,8 +935,23 @@ private int GetDataLengthThatCanBeSentInMessage(int messageLength)
                      }
                  }
  
@@ -431,7 +449,7 @@ index 36fc69f..40431b4 100644
 +                // fkshh.17: wait for the server's window with no time limit; a
 +                // program that stops reading keeps the tab (vetting D-1). The wait
 +                // ends on a window adjust, the channel's close or a session error.
-+                _session.WaitOnHandle(_channelServerWindowAdjustWaitHandle, Timeout.InfiniteTimeSpan);
++                _session.WaitOnHandle(windowAdjusted, Timeout.InfiniteTimeSpan);
 +
 +                // fkshh.17: a send woken by the channel's close must not wait again.
 +                if (!IsOpen)
@@ -441,7 +459,7 @@ index 36fc69f..40431b4 100644
              }
              while (true);
          }
-@@ -868,6 +1007,9 @@ protected virtual void Dispose(bool disposing)
+@@ -868,6 +1010,9 @@ protected virtual void Dispose(bool disposing)
                  var channelServerWindowAdjustWaitHandle = _channelServerWindowAdjustWaitHandle;
                  if (channelServerWindowAdjustWaitHandle is not null)
                  {
@@ -2477,7 +2495,7 @@ index 3b0eada..2d26c38 100644
          // Blowfish parameters
          private const int BLOWFISH_NUM_ROUNDS = 16;
 diff --git a/src/Renci.SshNet/Session.cs b/src/Renci.SshNet/Session.cs
-index ac548b2..1b51eee 100644
+index ac548b2..306cfc6 100644
 --- a/src/Renci.SshNet/Session.cs
 +++ b/src/Renci.SshNet/Session.cs
 @@ -402,6 +402,11 @@ public string ClientVersion
@@ -2510,7 +2528,7 @@ index ac548b2..1b51eee 100644
  
                  // If sessionId is not set then its not connected
                  if (SessionId is null)
-@@ -1009,6 +1014,122 @@ internal void WaitOnHandle(WaitHandle waitHandle, TimeSpan timeout)
+@@ -1009,6 +1014,127 @@ internal void WaitOnHandle(WaitHandle waitHandle, TimeSpan timeout)
          /// <exception cref="SshOperationTimeoutException">The operation timed out.</exception>
          /// <exception cref="InvalidOperationException">The size of the packet exceeds the maximum size defined by the protocol.</exception>
          internal void SendMessage(Message message)
@@ -2523,6 +2541,9 @@ index ac548b2..1b51eee 100644
 +
 +            SendPacket(message);
 +        }
++
++        // fkshh.25: the reason given for a message no parser could read, with the parser's exception inside.
++        internal const string UnreadableMessage = "the server sent a message that cannot be read";
 +
 +        // fkshh.22: replies to global requests carry no name and come in the
 +        // order the requests were sent (RFC 4254, section 4), so every request
@@ -2576,9 +2597,11 @@ index ac548b2..1b51eee 100644
 +                {
 +                    _ = TrySendMessage(new RoundTripRequestMessage());
 +                }
-+                catch (ObjectDisposedException)
++                catch (Exception ex)
 +                {
-+                    // The connection is gone.
++                    // The connection is gone, or going. Nothing above a pool
++                    // thread catches, so no kind may leave it.
++                    _logger.LogInformation(ex, "Failure measuring the round trip");
 +                }
 +            });
 +        }
@@ -2633,7 +2656,109 @@ index ac548b2..1b51eee 100644
          {
              if (!_socket.IsConnected())
              {
-@@ -1665,6 +1786,11 @@ internal void OnUserAuthenticationPublicKeyReceived(PublicKeyMessage message)
+@@ -1154,7 +1280,15 @@ private void SendPacket(byte[] packet, int offset, int length)
+                     throw new SshConnectionException("Client not connected.");
+                 }
+ 
+-                SocketAbstraction.Send(_socket, packet, offset, length);
++                try
++                {
++                    SocketAbstraction.Send(_socket, packet, offset, length);
++                }
++                catch (Exception ex) when (ex is ObjectDisposedException || (ex is SocketException && _exception is not null))
++                {
++                    // fkshh.27: the connection ended under this send, which says why when that is known.
++                    throw new SshConnectionException(_exception?.Message ?? "Client not connected.", DisconnectReason.ConnectionLost, ex);
++                }
+             }
+         }
+ 
+@@ -1168,7 +1302,7 @@ private void SendPacket(byte[] packet, int offset, int length)
+         /// <exception cref="InvalidOperationException">The size of the packet exceeds the maximum size defined by the protocol.</exception>
+         /// <remarks>
+         /// This methods returns <see langword="false"/> when the attempt to send the message results in a
+-        /// <see cref="SocketException"/> or a <see cref="SshException"/>.
++        /// <see cref="SocketException"/>, a <see cref="SshException"/> or an <see cref="ObjectDisposedException"/>.
+         /// </remarks>
+         private bool TrySendMessage(Message message)
+         {
+@@ -1187,6 +1321,12 @@ private bool TrySendMessage(Message message)
+                 _logger.LogInformation(ex, "Failure sending message {MessageName}({MessageNumber}) to server: '{Message}'", message.MessageName, message.MessageNumber, message.ToString());
+                 return false;
+             }
++            catch (ObjectDisposedException ex)
++            {
++                // fkshh.25: the session was disposed while its receive thread closes the connection.
++                _logger.LogInformation(ex, "Failure sending message {MessageName}({MessageNumber}) to server: '{Message}'", message.MessageName, message.MessageNumber, message.ToString());
++                return false;
++            }
+         }
+ 
+         /// <summary>
+@@ -1432,13 +1572,51 @@ private void TrySendDisconnect(DisconnectReason reasonCode, string message)
+         {
+             var disconnectMessage = new DisconnectMessage(reasonCode, message);
+ 
+-            // Send the disconnect message, but ignore the outcome
+-            _ = TrySendMessage(disconnectMessage);
++            // fkshh.27: a courtesy that never waits for a server that takes nothing: neither for a send
++            // it holds, which goes with the socket, nor, long, for room in the socket.
++            if (_socketWriteLock.TryEnter(HeldSendLimit))
++            {
++                try
++                {
++                    _socket?.SendTimeout = (int)HeldSendLimit.TotalMilliseconds;
++
++                    // Send the disconnect message, but ignore the outcome
++                    _ = TrySendMessage(disconnectMessage);
++                }
++                catch (Exception ex) when (ex is SocketException or ObjectDisposedException)
++                {
++                    _logger.LogInformation(ex, "Failure sending the disconnect message");
++                }
++                finally
++                {
++                    _socketWriteLock.Exit();
++                }
++            }
+ 
+             // Mark disconnect message sent regardless of whether the send sctually succeeded
+             _isDisconnectMessageSent = true;
+         }
+ 
++        // fkshh.27: how long the end of the connection waits for a send that the server holds.
++        private static readonly TimeSpan HeldSendLimit = TimeSpan.FromMilliseconds(500);
++
++        /// <summary>
++        /// Closes the socket when a send is held by a server that takes nothing (fkshh), which ends that send.
++        /// The receive thread calls it before anybody hears of the connection's end: what they
++        /// do then may wait for a lock that the sender holds.
++        /// </summary>
++        private void EndHeldSend()
++        {
++            if (_socketWriteLock.TryEnter(HeldSendLimit))
++            {
++                _socketWriteLock.Exit();
++                return;
++            }
++
++            _logger.LogInformation("[{SessionId}] Closing the socket under a send that is held.", SessionIdHex);
++            _socket?.Dispose();
++        }
++
+         /// <summary>
+         /// Called when <see cref="DisconnectMessage"/> received.
+         /// </summary>
+@@ -1455,6 +1633,8 @@ internal void OnDisconnectReceived(DisconnectMessage message)
+             _exception = new SshConnectionException(string.Format(CultureInfo.InvariantCulture, "The connection was closed by the server: {0} ({1}).", message.Description, message.ReasonCode), message.ReasonCode);
+             _ = _exceptionWaitHandle.Set();
+ 
++            EndHeldSend();
++
+             DisconnectReceived?.Invoke(this, new MessageEventArgs<DisconnectMessage>(message));
+ 
+             Disconnected?.Invoke(this, EventArgs.Empty);
+@@ -1665,6 +1845,11 @@ internal void OnUserAuthenticationPublicKeyReceived(PublicKeyMessage message)
              UserAuthenticationPublicKeyReceived?.Invoke(this, new MessageEventArgs<PublicKeyMessage>(message));
          }
  
@@ -2645,7 +2770,7 @@ index ac548b2..1b51eee 100644
          /// <summary>
          /// Called when <see cref="GlobalRequestMessage"/> message received.
          /// </summary>
-@@ -1683,6 +1809,11 @@ internal void OnGlobalRequestReceived(GlobalRequestMessage message)
+@@ -1683,6 +1868,11 @@ internal void OnGlobalRequestReceived(GlobalRequestMessage message)
          /// <param name="message"><see cref="RequestSuccessMessage"/> message.</param>
          internal void OnRequestSuccessReceived(RequestSuccessMessage message)
          {
@@ -2657,7 +2782,7 @@ index ac548b2..1b51eee 100644
              RequestSuccessReceived?.Invoke(this, new MessageEventArgs<RequestSuccessMessage>(message));
          }
  
-@@ -1692,6 +1823,11 @@ internal void OnRequestSuccessReceived(RequestSuccessMessage message)
+@@ -1692,6 +1882,11 @@ internal void OnRequestSuccessReceived(RequestSuccessMessage message)
          /// <param name="message"><see cref="RequestFailureMessage"/> message.</param>
          internal void OnRequestFailureReceived(RequestFailureMessage message)
          {
@@ -2669,7 +2794,7 @@ index ac548b2..1b51eee 100644
              RequestFailureReceived?.Invoke(this, new MessageEventArgs<RequestFailureMessage>(message));
          }
  
-@@ -1796,7 +1932,49 @@ internal void OnChannelFailureReceived(ChannelFailureMessage message)
+@@ -1796,7 +1991,49 @@ internal void OnChannelFailureReceived(ChannelFailureMessage message)
  
          private void KeyExchange_HostKeyReceived(object sender, HostKeyEventArgs e)
          {
@@ -2720,7 +2845,63 @@ index ac548b2..1b51eee 100644
          }
  
          /// <summary>
-@@ -2184,6 +2362,29 @@ IChannelDirectTcpip ISession.CreateChannelDirectTcpip()
+@@ -1886,7 +2123,14 @@ private static int TrySocketRead(Socket socket, byte[] buffer, int offset, int l
+         /// </summary>
+         private void SocketDisconnectAndDispose()
+         {
+-            lock (_socketDisposeLock)
++            // fkshh.27: a send that the server holds keeps this lock until its socket is closed.
++            if (!_socketDisposeLock.TryEnter(HeldSendLimit))
++            {
++                _socket?.Dispose();
++                _socketDisposeLock.Enter();
++            }
++
++            try
+             {
+                 if (_socket is null)
+                 {
+@@ -1907,7 +2151,7 @@ private void SocketDisconnectAndDispose()
+                         // was already shut down.
+                         _socket.Shutdown(SocketShutdown.Both);
+                     }
+-                    catch (SocketException ex)
++                    catch (Exception ex) when (ex is SocketException or ObjectDisposedException)
+                     {
+                         _logger.LogInformation(ex, "Failure shutting down socket");
+                     }
+@@ -1918,6 +2162,10 @@ private void SocketDisconnectAndDispose()
+                 _logger.LogDebug("[{SessionId}] Disposed socket.", SessionIdHex);
+                 _socket = null;
+             }
++            finally
++            {
++                _socketDisposeLock.Exit();
++            }
+         }
+ 
+         /// <summary>
+@@ -1955,7 +2203,9 @@ private void MessageListener()
+             }
+             catch (Exception exp)
+             {
+-                RaiseError(exp);
++                // fkshh.25: what a parser threw is not for whoever waits: it becomes the
++                // end of this connection, a kind every caller knows.
++                RaiseError(exp is SshException ? exp : new SshConnectionException(UnreadableMessage, DisconnectReason.ProtocolError, exp));
+             }
+             finally
+             {
+@@ -1982,6 +2232,8 @@ private void RaiseError(Exception exp)
+             _exception = exp;
+             _ = _exceptionWaitHandle.Set();
+ 
++            EndHeldSend();
++
+             ErrorOccured?.Invoke(this, new ExceptionEventArgs(exp));
+ 
+             if (exp is SshConnectionException connectionException)
+@@ -2184,6 +2436,29 @@ IChannelDirectTcpip ISession.CreateChannelDirectTcpip()
              return new ChannelDirectTcpip(this, NextChannelNumber, InitialLocalWindowSize, LocalChannelDataPacketSize);
          }
  
@@ -2750,8 +2931,17 @@ index ac548b2..1b51eee 100644
          /// <summary>
          /// Creates a "forwarded-tcpip" SSH channel.
          /// </summary>
+@@ -2228,7 +2503,7 @@ void ISession.SendMessage(Message message)
+         /// <exception cref="InvalidOperationException">The size of the packet exceeds the maximum size defined by the protocol.</exception>
+         /// <remarks>
+         /// This methods returns <see langword="false"/> when the attempt to send the message results in a
+-        /// <see cref="SocketException"/> or a <see cref="SshException"/>.
++        /// <see cref="SocketException"/>, a <see cref="SshException"/> or an <see cref="ObjectDisposedException"/>.
+         /// </remarks>
+         bool ISession.TrySendMessage(Message message)
+         {
 diff --git a/src/Renci.SshNet/Sftp/ISftpSession.cs b/src/Renci.SshNet/Sftp/ISftpSession.cs
-index 0349bcd..02409ac 100644
+index 0349bcd..52e0bd0 100644
 --- a/src/Renci.SshNet/Sftp/ISftpSession.cs
 +++ b/src/Renci.SshNet/Sftp/ISftpSession.cs
 @@ -1,4 +1,4 @@
@@ -2772,7 +2962,19 @@ index 0349bcd..02409ac 100644
          /// <summary>
          /// Gets the remote working directory.
          /// </summary>
-@@ -177,6 +182,18 @@ internal interface ISftpSession : ISubsystemSession
+@@ -124,9 +129,10 @@ internal interface ISftpSession : ISubsystemSession
+         /// Asynchronously performs SSH_FXP_MKDIR request.
+         /// </summary>
+         /// <param name="path">The path.</param>
++        /// <param name="attributes">What was changed in them is sent along; <see langword="null"/> sends none.</param>
+         /// <param name="cancellationToken">The <see cref="CancellationToken"/> to observe.</param>
+         /// <returns>A <see cref="Task"/> that represents the asynchronous <c>SSH_FXP_MKDIR</c> operation.</returns>
+-        Task RequestMkDirAsync(string path, CancellationToken cancellationToken);
++        Task RequestMkDirAsync(string path, SftpFileAttributes attributes, CancellationToken cancellationToken);
+ 
+         /// <summary>
+         /// Performs a <c>SSH_FXP_OPEN</c> request.
+@@ -177,6 +183,18 @@ internal interface ISftpSession : ISubsystemSession
          /// <param name="newPath">The new path.</param>
          void RequestPosixRename(string oldPath, string newPath);
  
@@ -2790,6 +2992,35 @@ index 0349bcd..02409ac 100644
 +
          /// <summary>
          /// Performs SSH_FXP_READ request.
+         /// </summary>
+@@ -317,6 +335,15 @@ internal interface ISftpSession : ISubsystemSession
+         /// <param name="attributes">The attributes.</param>
+         void RequestFSetStat(byte[] handle, SftpFileAttributes attributes);
+ 
++        /// <summary>
++        /// Asynchronously performs a SSH_FXP_FSETSTAT request (fkshh).
++        /// </summary>
++        /// <param name="handle">The handle.</param>
++        /// <param name="attributes">The attributes; only what was changed in them is sent.</param>
++        /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
++        /// <returns>A task that represents the request.</returns>
++        Task RequestFSetStatAsync(byte[] handle, SftpFileAttributes attributes, CancellationToken cancellationToken);
++
+         /// <summary>
+         /// Performs SSH_FXP_WRITE request.
+         /// </summary>
+@@ -354,6 +381,12 @@ void RequestWrite(byte[] handle,
+         /// </returns>
+         Task RequestWriteAsync(byte[] handle, ulong serverOffset, byte[] data, int offset, int length, CancellationToken cancellationToken);
+ 
++        /// <summary>
++        /// Sends a SSH_FXP_CLOSE request and does not wait for the answer, which nobody sees (fkshh).
++        /// </summary>
++        /// <param name="handle">The handle.</param>
++        void SendClose(byte[] handle);
++
+         /// <summary>
+         /// Performs a <c>SSH_FXP_CLOSE</c> request.
          /// </summary>
 diff --git a/src/Renci.SshNet/Sftp/Requests/ExtendedRequests/CopyDataRequest.cs b/src/Renci.SshNet/Sftp/Requests/ExtendedRequests/CopyDataRequest.cs
 new file mode 100644
@@ -2858,6 +3089,78 @@ index 0000000..4fefb7c
 +        }
 +    }
 +}
+diff --git a/src/Renci.SshNet/Sftp/Requests/SftpMkDirRequest.cs b/src/Renci.SshNet/Sftp/Requests/SftpMkDirRequest.cs
+index a04a896..eb4fbb7 100644
+--- a/src/Renci.SshNet/Sftp/Requests/SftpMkDirRequest.cs
++++ b/src/Renci.SshNet/Sftp/Requests/SftpMkDirRequest.cs
+@@ -7,6 +7,7 @@ namespace Renci.SshNet.Sftp.Requests
+ {
+     internal sealed class SftpMkDirRequest : SftpRequest
+     {
++        private readonly byte[] _attributes;
+         private byte[] _path;
+ 
+         public override SftpMessageTypes SftpMessageType
+@@ -35,16 +36,17 @@ protected override int BufferCapacity
+                 var capacity = base.BufferCapacity;
+                 capacity += 4; // Path length
+                 capacity += _path.Length; // Path
+-                capacity += 4; // Attributes
++                capacity += _attributes?.Length ?? 4; // Attributes
+                 return capacity;
+             }
+         }
+ 
+-        public SftpMkDirRequest(uint protocolVersion, uint requestId, string path, Encoding encoding, Action<SftpStatusResponse> statusAction)
++        public SftpMkDirRequest(uint protocolVersion, uint requestId, string path, Encoding encoding, Action<SftpStatusResponse> statusAction, SftpFileAttributes attributes = null)
+             : base(protocolVersion, requestId, statusAction)
+         {
+             Encoding = encoding;
+             Path = path;
++            _attributes = attributes?.GetBytes();
+         }
+ 
+         protected override void LoadData()
+@@ -58,7 +60,15 @@ protected override void SaveData()
+         {
+             base.SaveData();
+             WriteBinaryString(_path);
+-            Write(0u); // empty attributes
++
++            if (_attributes is null)
++            {
++                Write(0u); // empty attributes
++            }
++            else
++            {
++                Write(_attributes);
++            }
+         }
+     }
+ }
+diff --git a/src/Renci.SshNet/Sftp/Requests/SftpReadRequest.cs b/src/Renci.SshNet/Sftp/Requests/SftpReadRequest.cs
+index b413b4a..6fe23aa 100644
+--- a/src/Renci.SshNet/Sftp/Requests/SftpReadRequest.cs
++++ b/src/Renci.SshNet/Sftp/Requests/SftpReadRequest.cs
+@@ -1,5 +1,6 @@
+ ﻿using System;
+ 
++using Renci.SshNet.Common;
+ using Renci.SshNet.Sftp.Responses;
+ 
+ namespace Renci.SshNet.Sftp.Requests
+@@ -69,6 +70,11 @@ public override void Complete(SftpResponse response)
+         {
+             if (response is SftpDataResponse dataResponse)
+             {
++                if ((uint)dataResponse.Data.Count > Length)
++                {
++                    throw new SshException("the server sent more of a file than was asked for");
++                }
++
+                 _dataAction(dataResponse);
+             }
+             else
 diff --git a/src/Renci.SshNet/Sftp/Responses/SftpNameResponse.cs b/src/Renci.SshNet/Sftp/Responses/SftpNameResponse.cs
 index a7e6b8e..f9ab527 100644
 --- a/src/Renci.SshNet/Sftp/Responses/SftpNameResponse.cs
@@ -3050,7 +3353,7 @@ index d8c0d12..05b8747 100644
  
                  _readBuffer = await _sftpFileReader.ReadAsync(cancellationToken).ConfigureAwait(false);
 diff --git a/src/Renci.SshNet/Sftp/SftpSession.cs b/src/Renci.SshNet/Sftp/SftpSession.cs
-index 5c2147e..524f75e 100644
+index 5c2147e..b28346c 100644
 --- a/src/Renci.SshNet/Sftp/SftpSession.cs
 +++ b/src/Renci.SshNet/Sftp/SftpSession.cs
 @@ -1,4 +1,4 @@
@@ -3059,7 +3362,18 @@ index 5c2147e..524f75e 100644
  using System.Buffers.Binary;
  using System.Collections.Generic;
  using System.Diagnostics;
-@@ -35,6 +35,17 @@ internal sealed class SftpSession : SubsystemSession, ISftpSession
+@@ -22,6 +22,10 @@ internal sealed class SftpSession : SubsystemSession, ISftpSession
+         internal const int MaximumSupportedVersion = 3;
+         private const int MinimumSupportedVersion = 0;
+ 
++        // fkshh.27: more than any answer is that can be asked for here: a read's is one channel packet (64 KiB),
++        // a folder's names come in what the server puts into one packet (256 KiB in OpenSSH).
++        private const uint MaximumAnswerLength = 1024 * 1024;
++
+         private readonly Dictionary<uint, SftpRequest> _requests = new Dictionary<uint, SftpRequest>();
+         private readonly ISftpResponseFactory _sftpResponseFactory;
+         private readonly Encoding _encoding;
+@@ -35,6 +39,17 @@ internal sealed class SftpSession : SubsystemSession, ISftpSession
          /// <inheritdoc/>
          public uint ProtocolVersion { get; private set; }
  
@@ -3077,7 +3391,160 @@ index 5c2147e..524f75e 100644
          private long _requestId;
  
          /// <summary>
-@@ -1336,6 +1347,39 @@ public void RequestPosixRename(string oldPath, string newPath)
+@@ -208,15 +223,36 @@ protected override void OnChannelOpen()
+             WorkingDirectory = RequestRealPath(".")[0].Key;
+         }
+ 
++        private bool _unreadable;
++
++        /// <summary>The length of the packet that begins here; throws for one no answer has, and then nothing more is read (fkshh).</summary>
++        private int ReadPacketLength(ArraySegment<byte> data)
++        {
++            var length = BinaryPrimitives.ReadUInt32BigEndian(data);
++            if (length is 0 or > MaximumAnswerLength)
++            {
++                _unreadable = true;
++                throw new System.IO.InvalidDataException(string.Format(CultureInfo.InvariantCulture, "An SFTP packet of {0} bytes.", length));
++            }
++
++            return (int)length;
++        }
++
+         protected override void OnDataReceived(ArraySegment<byte> data)
+         {
++            if (_unreadable)
++            {
++                // Where the next packet begins is not known any more.
++                return;
++            }
++
+             // If the buffer is empty then skip a copy and read packets
+             // directly out of the given data.
+             if (_buffer.ActiveLength == 0)
+             {
+                 while (data.Count >= 4)
+                 {
+-                    var packetLength = BinaryPrimitives.ReadInt32BigEndian(data);
++                    var packetLength = ReadPacketLength(data);
+ 
+                     if (data.Count - 4 < packetLength)
+                     {
+@@ -256,7 +292,7 @@ protected override void OnDataReceived(ArraySegment<byte> data)
+                     _buffer.ActiveStartOffset,
+                     _buffer.ActiveLength);
+ 
+-                var packetLength = BinaryPrimitives.ReadInt32BigEndian(data);
++                var packetLength = ReadPacketLength(data);
+ 
+                 if (data.Count - 4 < packetLength)
+                 {
+@@ -441,6 +477,12 @@ public Task RequestCloseAsync(byte[] handle, CancellationToken cancellationToken
+             return WaitOnHandleAsync(tcs, OperationTimeout, cancellationToken);
+         }
+ 
++        /// <inheritdoc/>
++        public void SendClose(byte[] handle)
++        {
++            SendRequest(new SftpCloseRequest(ProtocolVersion, NextRequestId, handle, static _ => { }));
++        }
++
+         /// <inheritdoc/>
+         public byte[] RequestRead(byte[] handle, ulong offset, uint length)
+         {
+@@ -791,6 +833,35 @@ public void RequestFSetStat(byte[] handle, SftpFileAttributes attributes)
+             }
+         }
+ 
++        /// <inheritdoc/>
++        public Task RequestFSetStatAsync(byte[] handle, SftpFileAttributes attributes, CancellationToken cancellationToken)
++        {
++            if (cancellationToken.IsCancellationRequested)
++            {
++                return Task.FromCanceled(cancellationToken);
++            }
++
++            var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
++
++            SendRequest(new SftpFSetStatRequest(ProtocolVersion,
++                                                NextRequestId,
++                                                handle,
++                                                attributes,
++                                                response =>
++                                                {
++                                                    if (response.StatusCode == StatusCode.Ok)
++                                                    {
++                                                        _ = tcs.TrySetResult(true);
++                                                    }
++                                                    else
++                                                    {
++                                                        _ = tcs.TrySetException(GetSftpException(response));
++                                                    }
++                                                }));
++
++            return WaitOnHandleAsync(tcs, OperationTimeout, cancellationToken);
++        }
++
+         /// <inheritdoc/>
+         public byte[] RequestOpenDir(string path)
+         {
+@@ -1003,7 +1074,7 @@ public void RequestMkDir(string path)
+         }
+ 
+         /// <inheritdoc/>
+-        public Task RequestMkDirAsync(string path, CancellationToken cancellationToken)
++        public Task RequestMkDirAsync(string path, SftpFileAttributes attributes, CancellationToken cancellationToken)
+         {
+             if (cancellationToken.IsCancellationRequested)
+             {
+@@ -1026,7 +1097,8 @@ public Task RequestMkDirAsync(string path, CancellationToken cancellationToken)
+                                                      {
+                                                          _ = tcs.TrySetException(GetSftpException(response));
+                                                      }
+-                                                 }));
++                                                 },
++                                             attributes));
+ 
+             return WaitOnHandleAsync(tcs, OperationTimeout, cancellationToken);
+         }
+@@ -1111,7 +1183,7 @@ internal KeyValuePair<string, SftpFileAttributes>[] RequestRealPath(string path,
+                                                       _encoding,
+                                                       response =>
+                                                       {
+-                                                          result = response.Files;
++                                                          result = WithName(response.Files, nullOnError);
+                                                           wait.SetIgnoringObjectDisposed();
+                                                       },
+                                                       response =>
+@@ -1146,7 +1218,7 @@ internal Task<KeyValuePair<string, SftpFileAttributes>[]> RequestRealPathAsync(s
+                                                 NextRequestId,
+                                                 path,
+                                                 _encoding,
+-                                                response => tcs.TrySetResult(response.Files),
++                                                response => tcs.TrySetResult(WithName(response.Files, nullOnError)),
+                                                 response =>
+                                                 {
+                                                     if (nullOnError)
+@@ -1162,6 +1234,19 @@ internal Task<KeyValuePair<string, SftpFileAttributes>[]> RequestRealPathAsync(s
+             return WaitOnHandleAsync(tcs, OperationTimeout, cancellationToken);
+         }
+ 
++        /// <summary>
++        /// The names a REALPATH was answered with, of which every caller takes the first (fkshh).
++        /// </summary>
++        private static KeyValuePair<string, SftpFileAttributes>[] WithName(KeyValuePair<string, SftpFileAttributes>[] files, bool nullOnError)
++        {
++            if (files.Length > 0 && files[0].Key.Length > 0)
++            {
++                return files;
++            }
++
++            return nullOnError ? null : throw new SshException("the server gave no name for a path");
++        }
++
+         /// <inheritdoc/>
+         public SftpFileAttributes RequestStat(string path)
+         {
+@@ -1336,6 +1421,39 @@ public void RequestPosixRename(string oldPath, string newPath)
              }
          }
  
@@ -3117,8 +3584,386 @@ index 5c2147e..524f75e 100644
          /// <inheritdoc/>
          public SftpFileSystemInformation RequestStatVfs(string path)
          {
+@@ -1466,7 +1584,15 @@ public uint CalculateOptimalWriteLength(uint bufferSize, byte[] handle)
+ 
+             var lengthOfNonDataProtocolFields = 25u + (uint)handle.Length;
+             var maximumPacketSize = Channel.RemotePacketSize;
+-            return Math.Min(bufferSize, maximumPacketSize) - lengthOfNonDataProtocolFields;
++
++            // The server chose both the packet size and the handle.
++            var writeSize = Math.Min(bufferSize, maximumPacketSize);
++            if (writeSize <= lengthOfNonDataProtocolFields)
++            {
++                throw new SshException(string.Format(CultureInfo.InvariantCulture, "the server leaves no room for a file's data: packets of {0} bytes, a file handle of {1}", maximumPacketSize, handle.Length));
++            }
++
++            return writeSize - lengthOfNonDataProtocolFields;
+         }
+ 
+         internal static SftpException GetSftpException(SftpStatusResponse response, string path = null)
+@@ -1512,6 +1638,13 @@ private void HandleResponse(SftpResponse response)
+                 throw new InvalidOperationException("Invalid response.");
+             }
+ 
++            // fkshh.25: "ok" is no answer to a request for something; its caller would get nothing at all.
++            if (response is SftpStatusResponse { StatusCode: StatusCode.Ok } &&
++                request is SftpOpenRequest or SftpOpenDirRequest or SftpReadRequest or SftpStatRequest or SftpLStatRequest or SftpFStatRequest or SftpRealPathRequest or StatVfsRequest)
++            {
++                throw new SshException("the server answered a request without what was asked for");
++            }
++
+             request.Complete(response);
+         }
+     }
+diff --git a/src/Renci.SshNet/Sftp/SftpUploadFile.cs b/src/Renci.SshNet/Sftp/SftpUploadFile.cs
+new file mode 100644
+index 0000000..b13d510
+--- /dev/null
++++ b/src/Renci.SshNet/Sftp/SftpUploadFile.cs
+@@ -0,0 +1,341 @@
++#nullable enable
++using System;
++using System.IO;
++using System.Net.Sockets;
++using System.Threading;
++using System.Threading.Tasks;
++
++using Renci.SshNet.Common;
++using Renci.SshNet.Sftp.Requests;
++using Renci.SshNet.Sftp.Responses;
++
++namespace Renci.SshNet.Sftp
++{
++    /// <summary>
++    /// A file on the server that is open for writing (fkshh), from <see cref="SftpClient.OpenUploadAsync"/>.
++    /// Everything here goes to the file that was opened, never by its name again.
++    /// </summary>
++    /// <remarks>
++    /// <para>
++    /// Every member may be called from any thread. Requests reach the server in the order of the calls, also those made
++    /// while <see cref="WriteFromAsync"/> or <see cref="CopyFromAsync"/> runs; only a second one of these or a <see cref="CloseAsync"/>
++    /// during it is refused with an <see cref="InvalidOperationException"/>. Nothing is sent for this file after its
++    /// close, since the server may have given the handle to another file by then. A call waits while a write is being
++    /// sent, so none may be made from the progress report, which runs on the receiving thread.
++    /// </para>
++    /// <para>
++    /// It belongs to the connection that opened it. When that is gone every call fails as a call of
++    /// <see cref="SftpClient"/> does (<see cref="SshConnectionException"/>, another <see cref="SshException"/>, or a
++    /// <see cref="SocketException"/> from the send that finds out), also when the client has connected again.
++    /// </para>
++    /// <para>
++    /// What the server refuses, or does not know (<see cref="StatusCode.OperationUnsupported"/>), fails as an
++    /// <see cref="SftpException"/>, and the file stays open and usable.
++    /// </para>
++    /// </remarks>
++    public sealed class SftpUploadFile : IDisposable
++    {
++        private readonly ISftpSession _session;
++        private readonly byte[] _handle;
++        private readonly uint _bufferSize;
++        private readonly int _operationTimeout;
++        private readonly Func<string, CancellationToken, Task<string>> _fullPath;
++        private readonly Lock _gate = new();
++        private bool _writing;
++        private bool _closed;
++
++        internal SftpUploadFile(ISftpSession session, byte[] handle, uint bufferSize, int operationTimeout, Func<string, CancellationToken, Task<string>> fullPath)
++        {
++            _session = session;
++            _handle = handle;
++            _bufferSize = bufferSize;
++            _operationTimeout = operationTimeout;
++            _fullPath = fullPath;
++        }
++
++        /// <summary>
++        /// Writes the whole of <paramref name="input"/>, from its position to its end, into the file from
++        /// <paramref name="offset"/> on, the way <see cref="SftpClient.UploadFileAsync(Stream, string, CancellationToken)"/> does.
++        /// It returns when the server has confirmed every write. It does not shorten a file that is longer.
++        /// </summary>
++        /// <param name="input">The stream to read; it is not disposed.</param>
++        /// <param name="offset">Where in the file the first byte goes.</param>
++        /// <param name="uploadProgress">Told after each confirmed write, on the receiving thread, up to where the file is written (<paramref name="offset"/> included).</param>
++        /// <param name="cancellationToken">The <see cref="CancellationToken"/> to observe.</param>
++        /// <returns>A task that represents the write. One request for each block, none for an empty stream.</returns>
++        /// <remarks>
++        /// After a failure or a cancel nobody knows which of the writes already sent have landed: there can be holes. The
++        /// file is still open, and may be written again, shortened or closed. A close then says nothing about those writes.
++        /// </remarks>
++        /// <exception cref="ArgumentNullException"><paramref name="input"/> is <see langword="null"/>.</exception>
++        /// <exception cref="ArgumentOutOfRangeException"><paramref name="offset"/> is negative.</exception>
++        /// <exception cref="InvalidOperationException">Another write is running. <para>-or-</para> The channel is closed.</exception>
++        /// <exception cref="SshException">The server refused a write (an <see cref="SftpException"/>), did not answer in time, or the connection is gone.</exception>
++        /// <exception cref="ObjectDisposedException">The file was closed, before or during the write. <para>-or-</para> The client was disposed.</exception>
++        public async Task WriteFromAsync(Stream input, long offset, IProgress<UploadFileProgressReport>? uploadProgress, CancellationToken cancellationToken = default)
++        {
++            ArgumentNullException.ThrowIfNull(input);
++            ArgumentOutOfRangeException.ThrowIfNegative(offset);
++
++            lock (_gate)
++            {
++                ThrowIfClosedOrWriting();
++                _writing = true;
++            }
++
++            try
++            {
++                await SftpClient.WriteStreamAsync(
++                    _session,
++                    _handle,
++                    _bufferSize,
++                    _operationTimeout,
++                    input,
++                    (ulong)offset,
++                    RequestWrite,
++                    asyncResult: null,
++                    uploadProgress,
++                    isAsync: true,
++                    cancellationToken).ConfigureAwait(false);
++            }
++            finally
++            {
++                lock (_gate)
++                {
++                    _writing = false;
++                }
++            }
++        }
++
++        /// <summary>
++        /// Has the server copy the first <paramref name="length"/> bytes of another file over the start of this one, block
++        /// by block (<c>copy-data</c>), as <see cref="SftpClient.CopyDataAsync"/> does by two names. This file is never
++        /// shortened. The source is opened by its name here, and closed again whatever happens.
++        /// </summary>
++        /// <param name="source">The path of the file to copy from; <see cref="SftpClient.LiteralPaths"/> holds as elsewhere.</param>
++        /// <param name="length">The number of bytes to copy; with 0 the source is opened and nothing is copied.</param>
++        /// <param name="blockSize">The number of bytes to copy in each block.</param>
++        /// <param name="progress">Called with the bytes done after each block; return false to stop.</param>
++        /// <param name="cancellationToken">The <see cref="CancellationToken"/> to observe.</param>
++        /// <returns>The number of bytes copied. An open and a close, and two requests for each block.</returns>
++        /// <exception cref="ArgumentException"><paramref name="source"/> is <see langword="null"/> or white space.</exception>
++        /// <exception cref="ArgumentNullException"><paramref name="progress"/> is <see langword="null"/>.</exception>
++        /// <exception cref="ArgumentOutOfRangeException"><paramref name="length"/> is negative or <paramref name="blockSize"/> is not positive.</exception>
++        /// <exception cref="NotSupportedException">The server does not offer <c>copy-data</c> version 1.</exception>
++        /// <exception cref="InvalidOperationException">Another write is running. <para>-or-</para> The channel is closed.</exception>
++        /// <exception cref="SshException">The server refused (an <see cref="SftpException"/>), wrote fewer bytes than it was asked to, did not answer in time, or the connection is gone.</exception>
++        /// <exception cref="ObjectDisposedException">The file was closed, before or during the copy. <para>-or-</para> The client was disposed.</exception>
++        public async Task<long> CopyFromAsync(string source, long length, long blockSize, Func<long, bool> progress, CancellationToken cancellationToken = default)
++        {
++            ArgumentException.ThrowIfNullOrWhiteSpace(source);
++            ArgumentNullException.ThrowIfNull(progress);
++            ArgumentOutOfRangeException.ThrowIfNegative(length);
++            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(blockSize);
++
++            if (!_session.SupportsCopyData)
++            {
++                throw new NotSupportedException("The server does not offer the copy-data extension, version 1.");
++            }
++
++            lock (_gate)
++            {
++                ThrowIfClosedOrWriting();
++                _writing = true;
++            }
++
++            try
++            {
++                var sourceFullPath = await _fullPath(source, cancellationToken).ConfigureAwait(false);
++                var readHandle = await _session.RequestOpenAsync(sourceFullPath, Flags.Read, cancellationToken).ConfigureAwait(false);
++                try
++                {
++                    return await SftpClient.CopyBlocksAsync(
++                        (offset, count) =>
++                        {
++                            lock (_gate)
++                            {
++                                ObjectDisposedException.ThrowIf(_closed, this);
++
++                                return _session.RequestCopyDataAsync(readHandle, offset, count, _handle, offset, cancellationToken);
++                            }
++                        },
++                        () => GetAttributesAsync(cancellationToken),
++                        length,
++                        blockSize,
++                        progress,
++                        cancellationToken).ConfigureAwait(false);
++                }
++                finally
++                {
++                    await _session.RequestCloseAsync(readHandle, CancellationToken.None).ConfigureAwait(false);
++                }
++            }
++            finally
++            {
++                lock (_gate)
++                {
++                    _writing = false;
++                }
++            }
++        }
++
++        /// <summary>
++        /// Reads the open file's attributes. What the server leaves out reads as -1 for the size, the owner and the group,
++        /// as <see cref="DateTime.MinValue"/> for the times, and as no kind of file and no permissions.
++        /// </summary>
++        /// <param name="cancellationToken">The <see cref="CancellationToken"/> to observe.</param>
++        /// <returns>The attributes. One request.</returns>
++        /// <exception cref="SshException">The server refused (an <see cref="SftpException"/>), did not answer in time, or the connection is gone.</exception>
++        /// <exception cref="InvalidOperationException">The channel is closed.</exception>
++        /// <exception cref="ObjectDisposedException">The file was closed. <para>-or-</para> The client was disposed.</exception>
++        public Task<SftpFileAttributes> GetAttributesAsync(CancellationToken cancellationToken = default)
++        {
++            lock (_gate)
++            {
++                ObjectDisposedException.ThrowIf(_closed, this);
++
++                return _session.RequestFStatAsync(_handle, cancellationToken);
++            }
++        }
++
++        /// <summary>
++        /// Sets on the open file what was changed in <paramref name="fileAttributes"/> since they were read, as
++        /// <see cref="SftpClient.SetAttributes"/> does by name. The server may have done a part of it when it refuses.
++        /// </summary>
++        /// <param name="fileAttributes">Attributes read from this file or another, and changed.</param>
++        /// <param name="cancellationToken">The <see cref="CancellationToken"/> to observe.</param>
++        /// <returns>A task that represents the change. One request, also when nothing was changed.</returns>
++        /// <exception cref="ArgumentNullException"><paramref name="fileAttributes"/> is <see langword="null"/>.</exception>
++        /// <exception cref="SshException">The server refused (an <see cref="SftpException"/>), did not answer in time, or the connection is gone.</exception>
++        /// <exception cref="InvalidOperationException">The channel is closed.</exception>
++        /// <exception cref="ObjectDisposedException">The file was closed. <para>-or-</para> The client was disposed.</exception>
++        public Task SetAttributesAsync(SftpFileAttributes fileAttributes, CancellationToken cancellationToken = default)
++        {
++            ArgumentNullException.ThrowIfNull(fileAttributes);
++
++            lock (_gate)
++            {
++                ObjectDisposedException.ThrowIf(_closed, this);
++
++                return _session.RequestFSetStatAsync(_handle, fileAttributes, cancellationToken);
++            }
++        }
++
++        /// <summary>
++        /// Cuts the open file, or fills it with zeros, to <paramref name="length"/> bytes.
++        /// </summary>
++        /// <param name="length">The new length.</param>
++        /// <param name="cancellationToken">The <see cref="CancellationToken"/> to observe.</param>
++        /// <returns>A task that represents the change. One request.</returns>
++        /// <exception cref="ArgumentOutOfRangeException"><paramref name="length"/> is negative.</exception>
++        /// <exception cref="SshException">The server refused (an <see cref="SftpException"/>), did not answer in time, or the connection is gone.</exception>
++        /// <exception cref="InvalidOperationException">The channel is closed.</exception>
++        /// <exception cref="ObjectDisposedException">The file was closed. <para>-or-</para> The client was disposed.</exception>
++        public Task SetLengthAsync(long length, CancellationToken cancellationToken = default)
++        {
++            ArgumentOutOfRangeException.ThrowIfNegative(length);
++
++            var attributes = Nothing();
++            attributes.Size = length;
++            return SetAttributesAsync(attributes, cancellationToken);
++        }
++
++        /// <summary>
++        /// Sets when the open file was last written. SFTP sets both times at once, so the time of the last access becomes
++        /// now; nothing is read for it. Set it after the last write, which would change it again.
++        /// </summary>
++        /// <param name="lastWriteTimeUtc">The time, in UTC; the server keeps whole seconds from 1970 to 2106.</param>
++        /// <param name="cancellationToken">The <see cref="CancellationToken"/> to observe.</param>
++        /// <returns>A task that represents the change. One request.</returns>
++        /// <exception cref="SshException">The server refused (an <see cref="SftpException"/>), did not answer in time, or the connection is gone.</exception>
++        /// <exception cref="InvalidOperationException">The channel is closed.</exception>
++        /// <exception cref="ObjectDisposedException">The file was closed. <para>-or-</para> The client was disposed.</exception>
++        public Task SetLastWriteTimeUtcAsync(DateTime lastWriteTimeUtc, CancellationToken cancellationToken = default)
++        {
++            var attributes = Nothing();
++            attributes.LastAccessTimeUtc = DateTime.UtcNow;
++            attributes.LastWriteTimeUtc = lastWriteTimeUtc;
++            return SetAttributesAsync(attributes, cancellationToken);
++        }
++
++        /// <summary>
++        /// Closes the file and says what the server says to it: some report only here that a write did not reach the disk.
++        /// The file counts as closed from the call on, whatever comes of it; only a <paramref name="cancellationToken"/>
++        /// that was cancelled before leaves it open.
++        /// </summary>
++        /// <param name="cancellationToken">The <see cref="CancellationToken"/> to observe.</param>
++        /// <returns>A task that represents the close. One request.</returns>
++        /// <exception cref="SshException">The server refused (an <see cref="SftpException"/>), did not answer in time, or the connection is gone.</exception>
++        /// <exception cref="InvalidOperationException">A write is running. <para>-or-</para> The channel is closed.</exception>
++        /// <exception cref="ObjectDisposedException">The file was closed already. <para>-or-</para> The client was disposed.</exception>
++        public Task CloseAsync(CancellationToken cancellationToken = default)
++        {
++            if (cancellationToken.IsCancellationRequested)
++            {
++                return Task.FromCanceled(cancellationToken);
++            }
++
++            lock (_gate)
++            {
++                ThrowIfClosedOrWriting();
++                _closed = true;
++
++                return _session.RequestCloseAsync(_handle, cancellationToken);
++            }
++        }
++
++        /// <summary>
++        /// Closes the file if <see cref="CloseAsync"/> has not, without waiting for the answer, and never throws. What is
++        /// asked on the same client afterwards reaches the server after the close. A write still running sends nothing more
++        /// and ends with an <see cref="ObjectDisposedException"/>.
++        /// </summary>
++        public void Dispose()
++        {
++            lock (_gate)
++            {
++                if (_closed)
++                {
++                    return;
++                }
++
++                _closed = true;
++
++                try
++                {
++                    _session.SendClose(_handle);
++                }
++                catch (Exception)
++                {
++                    // The channel is gone, and the open file with it.
++                }
++            }
++        }
++
++        /// <summary>Attributes of no file: whatever is set in them counts as changed.</summary>
++        internal static SftpFileAttributes Nothing()
++        {
++            var never = DateTime.SpecifyKind(DateTime.MinValue, DateTimeKind.Utc);
++            return new SftpFileAttributes(never, never, size: -1, userId: -1, groupId: -1, permissions: 0, extensions: null);
++        }
++
++        private void RequestWrite(SftpWriteRequestBuffer buffer, Action<SftpStatusResponse> writeCompleted)
++        {
++            lock (_gate)
++            {
++                ObjectDisposedException.ThrowIf(_closed, this);
++
++                _session.RequestWrite(buffer, writeCompleted);
++            }
++        }
++
++        private void ThrowIfClosedOrWriting()
++        {
++            ObjectDisposedException.ThrowIf(_closed, this);
++
++            if (_writing)
++            {
++                throw new InvalidOperationException("A write into the file is running.");
++            }
++        }
++    }
++}
 diff --git a/src/Renci.SshNet/SftpClient.cs b/src/Renci.SshNet/SftpClient.cs
-index 947139f..7fd7c36 100644
+index 947139f..1fcb9f9 100644
 --- a/src/Renci.SshNet/SftpClient.cs
 +++ b/src/Renci.SshNet/SftpClient.cs
 @@ -1,4 +1,4 @@
@@ -3127,7 +3972,15 @@ index 947139f..7fd7c36 100644
  using System;
  using System.Buffers;
  using System.Collections.Generic;
-@@ -113,6 +113,21 @@ public uint BufferSize
+@@ -17,6 +17,7 @@
+ using Renci.SshNet.Common;
+ using Renci.SshNet.Sftp;
+ using Renci.SshNet.Sftp.Requests;
++using Renci.SshNet.Sftp.Responses;
+ 
+ namespace Renci.SshNet
+ {
+@@ -113,6 +114,21 @@ public uint BufferSize
              }
          }
  
@@ -3149,7 +4002,7 @@ index 947139f..7fd7c36 100644
          /// <summary>
          /// Gets a value indicating whether this client is connected to the server and
          /// the SFTP session is open.
-@@ -169,6 +184,26 @@ public int ProtocolVersion
+@@ -169,6 +185,26 @@ public int ProtocolVersion
              }
          }
  
@@ -3176,7 +4029,7 @@ index 947139f..7fd7c36 100644
          /// <summary>
          /// Gets the current SFTP session.
          /// </summary>
-@@ -282,8 +317,74 @@ internal SftpClient(ConnectionInfo connectionInfo, bool ownsConnectionInfo, ISer
+@@ -282,8 +318,74 @@ internal SftpClient(ConnectionInfo connectionInfo, bool ownsConnectionInfo, ISer
              _bufferSize = 1024 * 32;
          }
  
@@ -3251,7 +4104,7 @@ index 947139f..7fd7c36 100644
          /// <summary>
          /// Changes remote directory to path.
          /// </summary>
-@@ -370,7 +471,7 @@ public void CreateDirectory(string path)
+@@ -370,7 +472,7 @@ public void CreateDirectory(string path)
                  throw new SshConnectionException("Client not connected.");
              }
  
@@ -3260,16 +4113,51 @@ index 947139f..7fd7c36 100644
  
              _sftpSession.RequestMkDir(fullPath);
          }
-@@ -396,7 +497,7 @@ public async Task CreateDirectoryAsync(string path, CancellationToken cancellati
+@@ -396,9 +498,41 @@ public async Task CreateDirectoryAsync(string path, CancellationToken cancellati
                  throw new SshConnectionException("Client not connected.");
              }
  
 -            var fullPath = await _sftpSession.GetCanonicalPathAsync(path, cancellationToken).ConfigureAwait(false);
 +            var fullPath = await FullPathAsync(path, cancellationToken).ConfigureAwait(false);
  
-             await _sftpSession.RequestMkDirAsync(fullPath, cancellationToken).ConfigureAwait(false);
+-            await _sftpSession.RequestMkDirAsync(fullPath, cancellationToken).ConfigureAwait(false);
++            await _sftpSession.RequestMkDirAsync(fullPath, attributes: null, cancellationToken).ConfigureAwait(false);
++        }
++
++        /// <summary>
++        /// Creates a remote directory that has its permissions from the start (fkshh), less what the server's umask
++        /// takes away. A server may take no notice of them.
++        /// </summary>
++        /// <param name="path">Directory path to create.</param>
++        /// <param name="mode">The permissions, as <see cref="ChangePermissions"/> takes them: 755 is <c>rwxr-xr-x</c>.</param>
++        /// <param name="cancellationToken">The <see cref="CancellationToken"/> to observe.</param>
++        /// <returns>A <see cref="Task"/> that represents the asynchronous create directory operation. One request.</returns>
++        /// <exception cref="ArgumentException"><paramref name="path"/> is <see langword="null"/> or contains only whitespace characters.</exception>
++        /// <exception cref="ArgumentOutOfRangeException"><paramref name="mode"/> is no mode.</exception>
++        /// <exception cref="SshConnectionException">Client is not connected.</exception>
++        /// <exception cref="SftpPermissionDeniedException">Permission to create the directory was denied by the remote host. <para>-or-</para> A SSH command was denied by the server.</exception>
++        /// <exception cref="SshException">A SSH error where <see cref="Exception.Message"/> is the message from the remote host.</exception>
++        /// <exception cref="ObjectDisposedException">The method was called after the client was disposed.</exception>
++        public async Task CreateDirectoryAsync(string path, short mode, CancellationToken cancellationToken = default)
++        {
++            CheckDisposed();
++            ArgumentException.ThrowIfNullOrWhiteSpace(path);
++
++            var attributes = SftpUploadFile.Nothing();
++            attributes.SetPermissions(mode);
++
++            if (_sftpSession is null)
++            {
++                throw new SshConnectionException("Client not connected.");
++            }
++
++            var fullPath = await FullPathAsync(path, cancellationToken).ConfigureAwait(false);
++
++            await _sftpSession.RequestMkDirAsync(fullPath, attributes, cancellationToken).ConfigureAwait(false);
          }
-@@ -421,7 +522,7 @@ public void DeleteDirectory(string path)
+ 
+         /// <summary>
+@@ -421,7 +555,7 @@ public void DeleteDirectory(string path)
                  throw new SshConnectionException("Client not connected.");
              }
  
@@ -3278,7 +4166,7 @@ index 947139f..7fd7c36 100644
  
              _sftpSession.RequestRmDir(fullPath);
          }
-@@ -439,7 +540,7 @@ public async Task DeleteDirectoryAsync(string path, CancellationToken cancellati
+@@ -439,7 +573,7 @@ public async Task DeleteDirectoryAsync(string path, CancellationToken cancellati
  
              cancellationToken.ThrowIfCancellationRequested();
  
@@ -3287,7 +4175,7 @@ index 947139f..7fd7c36 100644
  
              await _sftpSession.RequestRmDirAsync(fullPath, cancellationToken).ConfigureAwait(false);
          }
-@@ -464,7 +565,7 @@ public void DeleteFile(string path)
+@@ -464,7 +598,7 @@ public void DeleteFile(string path)
                  throw new SshConnectionException("Client not connected.");
              }
  
@@ -3296,7 +4184,7 @@ index 947139f..7fd7c36 100644
  
              _sftpSession.RequestRemove(fullPath);
          }
-@@ -482,7 +583,7 @@ public async Task DeleteFileAsync(string path, CancellationToken cancellationTok
+@@ -482,7 +616,7 @@ public async Task DeleteFileAsync(string path, CancellationToken cancellationTok
  
              cancellationToken.ThrowIfCancellationRequested();
  
@@ -3305,7 +4193,7 @@ index 947139f..7fd7c36 100644
              await _sftpSession.RequestRemoveAsync(fullPath, cancellationToken).ConfigureAwait(false);
          }
  
-@@ -523,9 +624,9 @@ public void RenameFile(string oldPath, string newPath, bool isPosix)
+@@ -523,9 +657,9 @@ public void RenameFile(string oldPath, string newPath, bool isPosix)
                  throw new SshConnectionException("Client not connected.");
              }
  
@@ -3317,7 +4205,7 @@ index 947139f..7fd7c36 100644
  
              if (isPosix)
              {
-@@ -562,11 +663,107 @@ public async Task RenameFileAsync(string oldPath, string newPath, CancellationTo
+@@ -562,11 +696,122 @@ public async Task RenameFileAsync(string oldPath, string newPath, CancellationTo
  
              cancellationToken.ThrowIfCancellationRequested();
  
@@ -3384,34 +4272,13 @@ index 947139f..7fd7c36 100644
 +                var writeHandle = await sftpSession.RequestOpenAsync(destinationFullPath, Flags.Write, cancellationToken).ConfigureAwait(false);
 +                try
 +                {
-+                    long copied = 0;
-+                    while (copied < length)
-+                    {
-+                        cancellationToken.ThrowIfCancellationRequested();
-+
-+                        var count = Math.Min(blockSize, length - copied);
-+                        await sftpSession.RequestCopyDataAsync(
-+                            readHandle,
-+                            (ulong)copied,
-+                            (ulong)count,
-+                            writeHandle,
-+                            (ulong)copied,
-+                            cancellationToken).ConfigureAwait(false);
-+                        copied += count;
-+
-+                        var attributes = await sftpSession.RequestFStatAsync(writeHandle, cancellationToken).ConfigureAwait(false);
-+                        if (attributes.Size < copied)
-+                        {
-+                            throw new SshException("the server wrote less than it was asked to");
-+                        }
-+
-+                        if (!progress(copied))
-+                        {
-+                            break;
-+                        }
-+                    }
-+
-+                    return copied;
++                    return await CopyBlocksAsync(
++                        (offset, count) => sftpSession.RequestCopyDataAsync(readHandle, offset, count, writeHandle, offset, cancellationToken),
++                        () => sftpSession.RequestFStatAsync(writeHandle, cancellationToken),
++                        length,
++                        blockSize,
++                        progress,
++                        cancellationToken).ConfigureAwait(false);
 +                }
 +                finally
 +                {
@@ -3424,10 +4291,46 @@ index 947139f..7fd7c36 100644
 +            }
 +        }
 +
++        /// <summary>
++        /// The blocks of <see cref="CopyDataAsync"/> and <see cref="SftpUploadFile.CopyFromAsync"/>. No block of 0 bytes
++        /// is ever asked for, since the server takes that for "to the end".
++        /// </summary>
++        internal static async Task<long> CopyBlocksAsync(
++            Func<ulong, ulong, Task> requestCopy,
++            Func<Task<SftpFileAttributes>> requestAttributes,
++            long length,
++            long blockSize,
++            Func<long, bool> progress,
++            CancellationToken cancellationToken)
++        {
++            long copied = 0;
++            while (copied < length)
++            {
++                cancellationToken.ThrowIfCancellationRequested();
++
++                var count = Math.Min(blockSize, length - copied);
++                await requestCopy((ulong)copied, (ulong)count).ConfigureAwait(false);
++                copied += count;
++
++                var attributes = await requestAttributes().ConfigureAwait(false);
++                if (attributes.Size < copied)
++                {
++                    throw new SshException("the server wrote less than it was asked to");
++                }
++
++                if (!progress(copied))
++                {
++                    break;
++                }
++            }
++
++            return copied;
++        }
++
          /// <summary>
          /// Creates a symbolic link from old path to new path.
          /// </summary>
-@@ -588,9 +785,11 @@ public void SymbolicLink(string path, string linkPath)
+@@ -588,9 +833,11 @@ public void SymbolicLink(string path, string linkPath)
                  throw new SshConnectionException("Client not connected.");
              }
  
@@ -3441,7 +4344,7 @@ index 947139f..7fd7c36 100644
  
              _sftpSession.RequestSymLink(fullPath, linkFullPath);
          }
-@@ -643,7 +842,7 @@ public async IAsyncEnumerable<ISftpFile> ListDirectoryAsync(string path, [Enumer
+@@ -643,7 +890,7 @@ public async IAsyncEnumerable<ISftpFile> ListDirectoryAsync(string path, [Enumer
  
              cancellationToken.ThrowIfCancellationRequested();
  
@@ -3450,7 +4353,31 @@ index 947139f..7fd7c36 100644
  
              var handle = await _sftpSession.RequestOpenDirAsync(fullPath, cancellationToken).ConfigureAwait(false);
              try
-@@ -746,7 +945,7 @@ public ISftpFile Get(string path)
+@@ -668,7 +915,22 @@ public async IAsyncEnumerable<ISftpFile> ListDirectoryAsync(string path, [Enumer
+             }
+             finally
+             {
+-                await _sftpSession.RequestCloseAsync(handle, cancellationToken).ConfigureAwait(false);
++                if (cancellationToken.IsCancellationRequested)
++                {
++                    // fkshh.27: a list that is given up still closes its folder, without waiting for the answer.
++                    try
++                    {
++                        _sftpSession.SendClose(handle);
++                    }
++                    catch (Exception)
++                    {
++                        // The channel is gone, and the open folder with it.
++                    }
++                }
++                else
++                {
++                    await _sftpSession.RequestCloseAsync(handle, cancellationToken).ConfigureAwait(false);
++                }
+             }
+         }
+ 
+@@ -746,7 +1008,7 @@ public ISftpFile Get(string path)
                  throw new SshConnectionException("Client not connected.");
              }
  
@@ -3459,7 +4386,7 @@ index 947139f..7fd7c36 100644
  
              var attributes = _sftpSession.RequestLStat(fullPath);
  
-@@ -778,7 +977,7 @@ public async Task<ISftpFile> GetAsync(string path, CancellationToken cancellatio
+@@ -778,7 +1040,7 @@ public async Task<ISftpFile> GetAsync(string path, CancellationToken cancellatio
  
              cancellationToken.ThrowIfCancellationRequested();
  
@@ -3468,7 +4395,7 @@ index 947139f..7fd7c36 100644
  
              var attributes = await _sftpSession.RequestLStatAsync(fullPath, cancellationToken).ConfigureAwait(false);
  
-@@ -807,7 +1006,7 @@ public bool Exists(string path)
+@@ -807,7 +1069,7 @@ public bool Exists(string path)
                  throw new SshConnectionException("Client not connected.");
              }
  
@@ -3477,7 +4404,7 @@ index 947139f..7fd7c36 100644
  
              /*
               * Using SSH_FXP_REALPATH is not an alternative as the SFTP specification has not always
-@@ -865,7 +1064,7 @@ public async Task<bool> ExistsAsync(string path, CancellationToken cancellationT
+@@ -865,7 +1127,7 @@ public async Task<bool> ExistsAsync(string path, CancellationToken cancellationT
  
              cancellationToken.ThrowIfCancellationRequested();
  
@@ -3486,7 +4413,60 @@ index 947139f..7fd7c36 100644
  
              /*
               * Using SSH_FXP_REALPATH is not an alternative as the SFTP specification has not always
-@@ -1355,7 +1554,7 @@ public SftpFileSystemInformation GetStatus(string path)
+@@ -1149,6 +1411,52 @@ public Task UploadFileAsync(Stream input, string path, bool canOverride, IProgre
+                 cancellationToken);
+         }
+ 
++        /// <summary>
++        /// Opens a file on the server for writing and keeps it open (fkshh), so that what is written
++        /// and set afterwards reaches this one file, whatever its name leads to by then.
++        /// </summary>
++        /// <param name="path">The path of the file; <see cref="LiteralPaths"/> holds as elsewhere.</param>
++        /// <param name="mode">
++        /// <see cref="FileMode.CreateNew"/> makes a new file and fails when anything of that name is there, a link
++        /// included. <see cref="FileMode.Open"/> opens the file that is there, through a link too, and does not empty it.
++        /// </param>
++        /// <param name="cancellationToken">
++        /// The <see cref="CancellationToken"/> to observe. After a cancel or a timeout nobody knows whether the server
++        /// opened, or made, the file.
++        /// </param>
++        /// <returns>The open file. One request.</returns>
++        /// <exception cref="ArgumentException"><paramref name="path"/> is <see langword="null"/> or white space.</exception>
++        /// <exception cref="ArgumentOutOfRangeException"><paramref name="mode"/> is another mode.</exception>
++        /// <exception cref="SshConnectionException">Client is not connected.</exception>
++        /// <exception cref="SftpPathNotFoundException">The folder, or with <see cref="FileMode.Open"/> the file, is not there.</exception>
++        /// <exception cref="SftpPermissionDeniedException">The server does not allow it.</exception>
++        /// <exception cref="SftpException">The server refused; OpenSSH says <see cref="StatusCode.Failure"/> for a name that is taken.</exception>
++        /// <exception cref="ObjectDisposedException">The method was called after the client was disposed.</exception>
++        public async Task<SftpUploadFile> OpenUploadAsync(string path, FileMode mode, CancellationToken cancellationToken = default)
++        {
++            CheckDisposed();
++            ArgumentException.ThrowIfNullOrWhiteSpace(path);
++
++            if (mode is not (FileMode.CreateNew or FileMode.Open))
++            {
++                throw new ArgumentOutOfRangeException(nameof(mode));
++            }
++
++            var sftpSession = _sftpSession;
++            if (sftpSession is null)
++            {
++                throw new SshConnectionException("Client not connected.");
++            }
++
++            var fullPath = await FullPathAsync(path, cancellationToken).ConfigureAwait(false);
++
++            // Truncate, as UploadFileAsync asks: a server that takes no notice of CreateNew must not leave the end of an older file.
++            var flags = mode == FileMode.CreateNew ? Flags.Write | Flags.CreateNew | Flags.Truncate : Flags.Write;
++            var handle = await sftpSession.RequestOpenAsync(fullPath, flags, cancellationToken).ConfigureAwait(false);
++
++            return new SftpUploadFile(sftpSession, handle, _bufferSize, _operationTimeout, FullPathAsync);
++        }
++
+         /// <summary>
+         /// Begins an asynchronous uploading the stream into remote file.
+         /// </summary>
+@@ -1355,7 +1663,7 @@ public SftpFileSystemInformation GetStatus(string path)
                  throw new SshConnectionException("Client not connected.");
              }
  
@@ -3495,7 +4475,7 @@ index 947139f..7fd7c36 100644
  
              return _sftpSession.RequestStatVfs(fullPath);
          }
-@@ -1384,7 +1583,7 @@ public async Task<SftpFileSystemInformation> GetStatusAsync(string path, Cancell
+@@ -1384,7 +1692,7 @@ public async Task<SftpFileSystemInformation> GetStatusAsync(string path, Cancell
  
              cancellationToken.ThrowIfCancellationRequested();
  
@@ -3504,7 +4484,7 @@ index 947139f..7fd7c36 100644
              return await _sftpSession.RequestStatVfsAsync(fullPath, cancellationToken).ConfigureAwait(false);
          }
  
-@@ -2043,7 +2242,7 @@ public SftpFileAttributes GetAttributes(string path)
+@@ -2043,7 +2351,7 @@ public SftpFileAttributes GetAttributes(string path)
                  throw new SshConnectionException("Client not connected.");
              }
  
@@ -3513,7 +4493,7 @@ index 947139f..7fd7c36 100644
  
              return _sftpSession.RequestLStat(fullPath);
          }
-@@ -2070,7 +2269,7 @@ public async Task<SftpFileAttributes> GetAttributesAsync(string path, Cancellati
+@@ -2070,7 +2378,7 @@ public async Task<SftpFileAttributes> GetAttributesAsync(string path, Cancellati
                  throw new SshConnectionException("Client not connected.");
              }
  
@@ -3522,7 +4502,7 @@ index 947139f..7fd7c36 100644
  
              return await _sftpSession.RequestLStatAsync(fullPath, cancellationToken).ConfigureAwait(false);
          }
-@@ -2092,7 +2291,7 @@ public void SetAttributes(string path, SftpFileAttributes fileAttributes)
+@@ -2092,7 +2400,7 @@ public void SetAttributes(string path, SftpFileAttributes fileAttributes)
                  throw new SshConnectionException("Client not connected.");
              }
  
@@ -3531,7 +4511,7 @@ index 947139f..7fd7c36 100644
  
              _sftpSession.RequestSetStat(fullPath, fileAttributes);
          }
-@@ -2292,7 +2491,7 @@ private List<ISftpFile> InternalListDirectory(string path, SftpListDirectoryAsyn
+@@ -2292,7 +2600,7 @@ private List<ISftpFile> InternalListDirectory(string path, SftpListDirectoryAsyn
                  throw new SshConnectionException("Client not connected.");
              }
  
@@ -3540,7 +4520,7 @@ index 947139f..7fd7c36 100644
  
              var handle = _sftpSession.RequestOpenDir(fullPath);
  
-@@ -2359,7 +2558,7 @@ private async Task InternalDownloadFile(
+@@ -2359,7 +2667,7 @@ private async Task InternalDownloadFile(
  
              if (isAsync)
              {
@@ -3549,7 +4529,7 @@ index 947139f..7fd7c36 100644
  
                  sftpStream = await SftpFileStream.OpenAsync(
                      _sftpSession,
-@@ -2372,7 +2571,7 @@ private async Task InternalDownloadFile(
+@@ -2372,7 +2680,7 @@ private async Task InternalDownloadFile(
              }
              else
              {
@@ -3558,20 +4538,133 @@ index 947139f..7fd7c36 100644
  
                  sftpStream = SftpFileStream.Open(
                      _sftpSession,
-@@ -2470,12 +2669,12 @@ private async Task InternalUploadFile(
+@@ -2460,7 +2768,8 @@ private async Task InternalUploadFile(
+         {
+             Debug.Assert(isAsync || cancellationToken == default);
+ 
+-            if (_sftpSession is null)
++            var sftpSession = _sftpSession;
++            if (sftpSession is null)
+             {
+                 throw new SshConnectionException("Client not connected.");
+             }
+@@ -2470,19 +2779,57 @@ private async Task InternalUploadFile(
  
              if (isAsync)
              {
 -                fullPath = await _sftpSession.GetCanonicalPathAsync(path, cancellationToken).ConfigureAwait(false);
+-                handle = await _sftpSession.RequestOpenAsync(fullPath, flags, cancellationToken).ConfigureAwait(false);
 +                fullPath = await FullPathAsync(path, cancellationToken).ConfigureAwait(false);
-                 handle = await _sftpSession.RequestOpenAsync(fullPath, flags, cancellationToken).ConfigureAwait(false);
++                handle = await sftpSession.RequestOpenAsync(fullPath, flags, cancellationToken).ConfigureAwait(false);
              }
              else
              {
 -                fullPath = _sftpSession.GetCanonicalPath(path);
+-                handle = _sftpSession.RequestOpen(fullPath, flags);
 +                fullPath = FullPath(path);
-                 handle = _sftpSession.RequestOpen(fullPath, flags);
++                handle = sftpSession.RequestOpen(fullPath, flags);
              }
+ 
+-            ulong offset = 0;
++            await WriteStreamAsync(
++                sftpSession,
++                handle,
++                _bufferSize,
++                _operationTimeout,
++                input,
++                offset: 0,
++                sftpSession.RequestWrite,
++                asyncResult,
++                uploadProgress,
++                isAsync,
++                cancellationToken).ConfigureAwait(false);
++
++            if (isAsync)
++            {
++                await sftpSession.RequestCloseAsync(handle, cancellationToken).ConfigureAwait(false);
++            }
++            else
++            {
++                sftpSession.RequestClose(handle);
++            }
++        }
+ 
++        /// <summary>
++        /// Writes a stream into an open file (fkshh: split off <see cref="InternalUploadFile"/>, so that
++        /// <see cref="SftpUploadFile"/> writes the same way). It returns when every write was answered.
++        /// </summary>
++        internal static async Task WriteStreamAsync(
++            ISftpSession sftpSession,
++            byte[] handle,
++            uint bufferSize,
++            int operationTimeout,
++            Stream input,
++            ulong offset,
++            Action<SftpWriteRequestBuffer, Action<SftpStatusResponse>> requestWrite,
++            SftpUploadAsyncResult? asyncResult,
++            IProgress<UploadFileProgressReport>? uploadProgress,
++            bool isAsync,
++            CancellationToken cancellationToken)
++        {
+             // create buffer of optimal length
+-            var dataCapacity = (int)_sftpSession.CalculateOptimalWriteLength(_bufferSize, handle);
++            var dataCapacity = (int)sftpSession.CalculateOptimalWriteLength(bufferSize, handle);
+ 
+             using var buffer = new SftpWriteRequestBuffer(handle, dataCapacity, usePool: true);
+ 
+@@ -2490,7 +2837,9 @@ private async Task InternalUploadFile(
+ 
+             Debug.Assert(dataBuffer.Count >= dataCapacity);
+ 
+-            var expectedResponses = 0;
++            // fkshh.25: one for the loop itself, taken off after it, so that the count reaches 0
++            // only once, when the last response is in.
++            var expectedResponses = 1;
+ 
+             // We will send out all the write requests without waiting for each response.
+             // Afterwards, we may wait on this handle until all responses are received
+@@ -2527,9 +2876,8 @@ private async Task InternalUploadFile(
+                 var writtenBytes = offset + (ulong)bytesRead;
+ 
+                 _ = Interlocked.Increment(ref expectedResponses);
+-                mres.Reset();
+ 
+-                _sftpSession.RequestWrite(buffer, s =>
++                requestWrite(buffer, s =>
+                 {
+                     var setHandle = false;
+ 
+@@ -2571,28 +2919,19 @@ private async Task InternalUploadFile(
+             // the read of expectedResponses so that we do not miss an
+             // exception.
+ 
+-            if (Volatile.Read(ref expectedResponses) != 0)
++            if (Interlocked.Decrement(ref expectedResponses) != 0)
+             {
+                 if (isAsync)
+                 {
+-                    await _sftpSession.WaitOnHandleAsync(mres.WaitHandle, _operationTimeout, cancellationToken).ConfigureAwait(false);
++                    await sftpSession.WaitOnHandleAsync(mres.WaitHandle, operationTimeout, cancellationToken).ConfigureAwait(false);
+                 }
+                 else
+                 {
+-                    _sftpSession.WaitOnHandle(mres.WaitHandle, _operationTimeout);
++                    sftpSession.WaitOnHandle(mres.WaitHandle, operationTimeout);
+                 }
+             }
+ 
+             exception?.Throw();
+-
+-            if (isAsync)
+-            {
+-                await _sftpSession.RequestCloseAsync(handle, cancellationToken).ConfigureAwait(false);
+-            }
+-            else
+-            {
+-                _sftpSession.RequestClose(handle);
+-            }
+         }
+ #pragma warning restore CA1849 // Call async methods when in an async method
  
 diff --git a/src/Renci.SshNet/ShellStream.cs b/src/Renci.SshNet/ShellStream.cs
 index 2c7c52b..612ab4d 100644
@@ -3701,7 +4794,7 @@ index 2c7c52b..612ab4d 100644
                  return bytesRead;
              }
 diff --git a/src/Renci.SshNet/SshClient.cs b/src/Renci.SshNet/SshClient.cs
-index 331ccaf..82f7fbf 100644
+index 331ccaf..772ff69 100644
 --- a/src/Renci.SshNet/SshClient.cs
 +++ b/src/Renci.SshNet/SshClient.cs
 @@ -1,11 +1,13 @@
@@ -3719,10 +4812,22 @@ index 331ccaf..82f7fbf 100644
  
  namespace Renci.SshNet
  {
-@@ -148,6 +150,137 @@ protected override void OnDisconnecting()
-             }
-         }
+@@ -144,7 +146,145 @@ protected override void OnDisconnecting()
  
+             foreach (var port in _forwardedPorts)
+             {
+-                port.Stop();
++                try
++                {
++                    port.Stop();
++                }
++                catch (Exception)
++                {
++                    // fkshh.27: one that cannot be stopped keeps neither the others nor the connection open.
++                }
++            }
++        }
++
 +        /// <summary>
 +        /// Answers the server's "auth-agent@openssh.com" channels with connections to
 +        /// the client's SSH agent. The server opens them only for a session channel
@@ -3851,12 +4956,9 @@ index 331ccaf..82f7fbf 100644
 +            {
 +                client.Dispose();
 +                throw;
-+            }
-+        }
-+
-         /// <inheritdoc />
-         public void AddForwardedPort(ForwardedPort port)
-         {
+             }
+         }
+ 
 diff --git a/src/Renci.SshNet/SshMessageFactory.cs b/src/Renci.SshNet/SshMessageFactory.cs
 index 9985e16..e411505 100644
 --- a/src/Renci.SshNet/SshMessageFactory.cs
@@ -3874,15 +4976,40 @@ index 9985e16..e411505 100644
              };
  
          private static readonly Dictionary<string, MessageMetadata> MessagesByName = CreateMessagesByNameMapping();
+diff --git a/src/Renci.SshNet/SubsystemSession.cs b/src/Renci.SshNet/SubsystemSession.cs
+index 3185cf5..61b34d3 100644
+--- a/src/Renci.SshNet/SubsystemSession.cs
++++ b/src/Renci.SshNet/SubsystemSession.cs
+@@ -1,5 +1,6 @@
+ ﻿using System;
+ using System.Globalization;
++using System.Net.Sockets;
+ using System.Runtime.ExceptionServices;
+ using System.Threading;
+ using System.Threading.Tasks;
+@@ -200,6 +201,13 @@ public void SendData(byte[] data, int offset, int count)
+         /// <param name="error">The error.</param>
+         protected void RaiseError(Exception error)
+         {
++            // fkshh.25: an answer that cannot be read fails what waits on this channel, in a
++            // kind every caller knows. The connection lives on, so it is no SshConnectionException.
++            if (error is not (SshException or SocketException or ObjectDisposedException))
++            {
++                error = new SshException(Session.UnreadableMessage, error);
++            }
++
+             _exception = error;
+ 
+             _logger.LogInformation(error, "Raised exception");
 diff --git a/version.json b/version.json
-index 47fd8a1..b90e0eb 100644
+index 47fd8a1..5ecf1d2 100644
 --- a/version.json
 +++ b/version.json
 @@ -1,6 +1,6 @@
  {
    "$schema": "https://raw.githubusercontent.com/dotnet/Nerdbank.GitVersioning/main/src/NerdBank.GitVersioning/version.schema.json",
 -  "version": "2026.0.1",
-+  "version": "2026.0.1-fkshh.24",
++  "version": "2026.0.1-fkshh.27",
    "assemblyVersion": {
      "precision": "revision"
    },

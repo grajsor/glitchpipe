@@ -95,12 +95,25 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
         }
 
         Edit? open;
+        Edit? elsewhere = null;
+        lock (_edits)
+        {
+            _edits.TryGetValue(serverPath, out open);
+        }
+
+        if (open is not null && !madeNow && await LeadsElsewhereAsync(files, open).ConfigureAwait(true))
+        {
+            // The folder is a link that has moved on (a release's "current"): the row is another file now.
+            elsewhere = open;
+        }
+
         bool coming;
         lock (_edits)
         {
-            if (madeNow && _edits.Remove(serverPath, out Edit? old))
+            if (_edits.TryGetValue(serverPath, out Edit? old) && (madeNow || old == elsewhere))
             {
-                // Its editor may still have it: watched on under its own name, a save of it asks first.
+                // Its editor may still have it: watched on under its own name, a save of it asks first, or fails.
+                _edits.Remove(serverPath);
                 _edits[$"{serverPath}\0{old.Folder}"] = old;
             }
 
@@ -145,8 +158,10 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
             }
 
             CopyReport report;
+            string realFolder;
             try
             {
+                realFolder = await files.RealFolderAsync(folder).ConfigureAwait(true);
                 report = await queue.Add([new CopyItem(CopyDirection.ToHere, folder, entry, editFolder, Overwrite: true)], CopyOptions.Edit).ConfigureAwait(true);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Renci.SshNet.Common.SshException or ObjectDisposedException or InvalidOperationException)
@@ -169,6 +184,7 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
                 Name = name,
                 ServerFolder = folder,
                 ServerPath = serverPath,
+                RealFolder = realFolder,
                 Folder = editFolder,
                 Copy = copy,
                 Known = entry,
@@ -228,6 +244,24 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
             }
         }
     }
+
+    /// <summary>Whether an open edit's folder has another real path than when it was opened; false when the server cannot be asked, or does not answer soon: the copy here opens then.</summary>
+    private static async Task<bool> LeadsElsewhereAsync(RemoteFiles files, Edit edit)
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        try
+        {
+            string now = await files.RealFolderAsync(edit.ServerFolder, limit.Token).ConfigureAwait(false);
+            return !IsSameFolder(now, edit);
+        }
+        catch (Exception ex) when (ex is IOException or Renci.SshNet.Common.SshException or ObjectDisposedException or InvalidOperationException or OperationCanceledException)
+        {
+            return false;
+        }
+    }
+
+    private static bool IsSameFolder(string realFolder, Edit edit) =>
+        string.Equals(realFolder, edit.RealFolder, CopyQueue.ServerPathCase(realFolder));
 
     /// <summary>
     /// Deletes edit folders older than <paramref name="age"/>, except one that
@@ -562,14 +596,27 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
             return false;
         }
 
+        string realFolder;
         FileEntry? there;
         try
         {
+            realFolder = await files.RealFolderAsync(edit.ServerFolder).ConfigureAwait(false);
             there = await files.FindAsync(edit.ServerFolder, edit.Name).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is IOException or Renci.SshNet.Common.SshException or ObjectDisposedException or InvalidOperationException)
         {
             Fail(edit, ex.Message);
+            return false;
+        }
+
+        // Whoever may write in that folder could point the save at another file with a link (PLAN.md 7.1).
+        // The queue looks once more, right before it writes.
+        string? elsewhere = !IsSameFolder(realFolder, edit) ? CopyQueue.FolderElsewhere
+            : there is not null and not { Kind: FileKind.File } ? CopyQueue.NoFileNow(there.Kind == FileKind.Link)
+            : null;
+        if (elsewhere is not null)
+        {
+            Fail(edit, elsewhere);
             return false;
         }
 
@@ -596,7 +643,7 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
         {
             report = await queue.Add(
                 [new CopyItem(CopyDirection.ToServer, edit.Folder, copy, edit.ServerFolder, Overwrite: true,
-                    Expected: there is null ? null : (there.Size, there.Changed))],
+                    Expected: there is null ? null : (there.Size, there.Changed)) { ExpectedFolder = edit.RealFolder }],
                 CopyOptions.Edit).ConfigureAwait(true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Renci.SshNet.Common.SshException or ObjectDisposedException or InvalidOperationException)
@@ -770,6 +817,9 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
         public required string ServerFolder { get; init; }
 
         public required string ServerPath { get; init; }
+
+        /// <summary>The server's folder with every link followed, when the file was opened: no save goes to another one.</summary>
+        public required string RealFolder { get; init; }
 
         public required string Folder { get; init; }
 

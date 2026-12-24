@@ -1605,6 +1605,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// and WPF cannot focus a control that is not shown.
     /// </summary>
     /// <summary>
+    /// The keys on a share this tab may open, as they are opened: Open holds for
+    /// the tab, so a reconnect with nobody there does not wait for an answer.
+    /// </summary>
+    private readonly HashSet<string> _openedShareKeys = new(StringComparer.Ordinal);
+
+    /// <summary>
     /// PLAN.md 2.3 for every key a connect opens, its jump hosts' too (review
     /// F011): a device path is refused, a network share is opened only when the
     /// user says so. False (with the message shown) when the connect must stop.
@@ -1625,9 +1631,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             }
         }
 
-        foreach (string path in paths)
+        foreach (string keyPath in paths)
         {
-            PathKind kind = PathKinds.Of(path);
+            PathKind kind = Session.KindOfKey(keyPath, out string path);
             if (kind == PathKind.Device)
             {
                 ShowMessage($"key path not supported: {path}", "Bad");
@@ -1637,10 +1643,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             // The question is part of the attempt: Connect is out of reach while
             // it waits, and a cancelled answer leaves the tab connectable (V7).
             SetConnecting(true);
-            if (kind == PathKind.Network && !await AskNetworkKeyAsync(path))
+            if (kind == PathKind.Network && !_openedShareKeys.Contains(path))
             {
-                ShowMessage("connect cancelled", "Dim");
-                return false;
+                if (!await AskNetworkKeyAsync(path))
+                {
+                    ShowMessage("connect cancelled", "Dim");
+                    return false;
+                }
+
+                _ = _openedShareKeys.Add(path);
             }
         }
 
@@ -4216,8 +4227,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             live.Backlog.Full -= OnBacklogFull;
         }
 
-        _connectCancel?.Cancel();
-        _connectCancel?.Dispose();
+        // Not Cancel: the connect would go on, and close a jump host's connection, on this thread.
+        _ = _connectCancel?.CancelAsync();
         _connectCancel = null;
         CancelConnectButton.Visibility = Visibility.Collapsed;
         StopReconnect();
@@ -4450,7 +4461,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// </summary>
     private void CancelConnect()
     {
-        _connectCancel?.Cancel();
+        // Not Cancel: the connect would go on, and close a jump host's connection, on this thread.
+        _ = _connectCancel?.CancelAsync();
         if (IsRdp && _rdpView is not null)
         {
             OnRdpEnded(new RdpEnd("connect cancelled", Failed: false));
@@ -4747,8 +4759,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return false;
         }
 
-        _connectCancel?.Cancel();
-        _connectCancel?.Dispose();
+        _ = _connectCancel?.CancelAsync();
         _connectCancel = new CancellationTokenSource();
         CancellationToken cancellationToken = _connectCancel.Token;
 

@@ -7,6 +7,7 @@ using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Numerics;
 using System.Runtime.InteropServices;
+using System.Text;
 
 namespace Ssh.App;
 
@@ -69,9 +70,37 @@ public static class Wake
         return packet;
     }
 
-    /// <summary>The arguments the wake program gets (gowake's options).</summary>
-    public static string ProgramArguments(string mac, string host, int port)
+    /// <summary>Why a wake program is not started, and why an import refuses such a session (PLAN.md 3.14, 4.3).</summary>
+    public const string NoHostName = "the host has characters no host name has";
+
+    /// <summary>
+    /// Whether <paramref name="host"/> is a name or an address a wake program
+    /// may be given (PLAN.md 3.14): letters, their marks and digits of any
+    /// script, the joiners and the middle dot some names have, <c>. - _ :</c>
+    /// and <c>%</c>, not starting with <c>-</c>. A batch
+    /// program gets at most one <c>%</c> (an address's zone): two name a variable.
+    /// </summary>
+    public static bool IsHostName(string host, bool batch)
     {
+        ArgumentNullException.ThrowIfNull(host);
+        return host.Length > 0 && host[0] != '-' &&
+            host.EnumerateRunes().All(rune => Rune.IsLetterOrDigit(rune) ||
+                Rune.GetUnicodeCategory(rune) is UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark ||
+                rune.Value is '.' or '-' or '_' or ':' or '%' or '\u200c' or '\u200d' or '\u00b7') &&
+            (!batch || host.Count(c => c == '%') <= 1);
+    }
+
+    /// <summary>
+    /// The arguments the wake program gets (gowake's options), or null for a
+    /// host it is not given (<see cref="IsHostName"/>).
+    /// </summary>
+    public static string? ProgramArguments(string program, string mac, string host, int port)
+    {
+        if (!IsHostName(host, EditorLauncher.IsBatch(program)))
+        {
+            return null;
+        }
+
         if (!TryParseMac(mac, out string canonical))
         {
             throw new FormatException($"not a MAC address: {mac}");
@@ -96,7 +125,9 @@ public static class Wake
         string program = AppSettings.Current.WakeProgram;
         if (program.Length > 0)
         {
-            return await RunProgramAsync(program, ProgramArguments(mac, host, port), cancellationToken).ConfigureAwait(false);
+            return ProgramArguments(program, mac, host, port) is { } arguments
+                ? await RunProgramAsync(program, arguments, cancellationToken).ConfigureAwait(false)
+                : $"wake program not started: {NoHostName}";
         }
 
         byte[] packet = MagicPacket(mac);

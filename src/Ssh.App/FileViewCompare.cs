@@ -175,7 +175,7 @@ public partial class FileView
 
     private void StopComparing()
     {
-        _comparing?.Cancel();
+        _ = _comparing?.CancelAsync();
         _comparing = null;
     }
 

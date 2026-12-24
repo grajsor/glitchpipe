@@ -85,13 +85,12 @@ public partial class InstallKeyPage : UserControl
         }
 
         // This box cannot ask before a share is opened (PLAN.md 2.3): a share or a device is refused.
-        if (PathKinds.Of(chosen) is PathKind.Network or PathKind.Device)
+        if (Session.KindOfKey(chosen, out string path) is PathKind.Network or PathKind.Device)
         {
             Say("pick a key on this PC", "Bad");
             return;
         }
 
-        string path = Session.ResolveKeyPath(chosen);
         if (PublicKeyInstall.Read(path, out string? unreadable) is not { } line)
         {
             Say(unreadable!, "Bad");

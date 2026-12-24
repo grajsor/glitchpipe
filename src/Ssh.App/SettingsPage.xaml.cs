@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Windows;
@@ -215,6 +216,8 @@ public partial class SettingsPage : UserControl
     private readonly ObservableCollection<string> _agentKeyChoices = [];
     private int _agentRead;
     private bool _agentBusy;
+    private string? _agentShare;
+    private long _agentShareSaid;
     private NewKeyPage? _agentNewKeyPage;
 
     /// <summary>The dialog this page is shown in: New key… shows its page there.</summary>
@@ -224,8 +227,9 @@ public partial class SettingsPage : UserControl
         KeyChoices.Refresh(_agentKeyChoices, AgentKeyField.SelectedItem as string, SavedSessionStore.Shared.Read().Sessions);
 
     /// <summary>
-    /// Enter in the agent's key list or passphrase is Add (PLAN.md 3.10), not the
-    /// dialog's default OK, which closed Settings and added nothing.
+    /// Enter in the agent's key list or passphrase, or on Add, is Add (PLAN.md 3.10),
+    /// not the dialog's default OK, which closed Settings and added nothing; a held
+    /// Enter is one Add.
     /// </summary>
     private void AgentKey_PreviewKeyDown(object sender, KeyEventArgs e)
     {
@@ -235,7 +239,10 @@ public partial class SettingsPage : UserControl
         }
 
         e.Handled = true;
-        AgentKeyAdd_Click(sender, new RoutedEventArgs());
+        if (!e.IsRepeat)
+        {
+            AgentKeyAdd_Click(sender, new RoutedEventArgs());
+        }
     }
 
     internal void ForgetPassphrase() => HideAgentPassphrase();
@@ -244,6 +251,7 @@ public partial class SettingsPage : UserControl
     {
         AgentPassphraseRow.Visibility = Visibility.Collapsed;
         AgentKeyPassphrase.Clear();
+        _agentShare = null;
     }
 
     /// <summary>Lists the agent's keys (off the UI thread); <paramref name="done"/> goes before the count.</summary>
@@ -284,8 +292,14 @@ public partial class SettingsPage : UserControl
         string count = keys.Count == 1 ? "1 key" : $"{keys.Count} keys";
         if (done is not null)
         {
+            _agentShare = null; // its warning is gone from the line
             SayAgent($"{done} · {count}", "Ok");
             return;
+        }
+
+        if (_agentShare is not null)
+        {
+            return; // the warning about a share stays until it is answered
         }
 
         bool windows = SshAgent.PipePath.Equals(@"\\.\pipe\openssh-ssh-agent", StringComparison.OrdinalIgnoreCase);
@@ -383,7 +397,25 @@ public partial class SettingsPage : UserControl
             return;
         }
 
-        string path = Session.ResolveKeyPath(chosen);
+        switch (Session.KindOfKey(chosen, out string path))
+        {
+            case PathKind.Device:
+                SayAgent($"key path not supported: {path}", "Bad");
+                return;
+
+            // The list holds every saved session's key: the first Add says that
+            // this one is on a share, the second opens it (PLAN.md 2.3), but
+            // not the second half of a double click, before that was read.
+            case PathKind.Network when path != _agentShare:
+                _agentShare = path;
+                _agentShareSaid = Stopwatch.GetTimestamp();
+                SayAgent($"the key is on a network share ({path}) · Add again to open it", "Warn");
+                return;
+
+            case PathKind.Network when Stopwatch.GetElapsedTime(_agentShareSaid) < TimeSpan.FromMilliseconds(500):
+                return;
+        }
+
         string? passphrase = AgentPassphraseRow.Visibility == Visibility.Visible ? AgentKeyPassphrase.Password : null;
         _agentBusy = true;
         AgentKeyAddButton.IsEnabled = false;

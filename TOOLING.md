@@ -254,9 +254,10 @@ ssh.slnx -c Release` works too.
   pinned stable release with `fkshh.patch` and **committed** in
   `external/terminal/bin` with `SHA256SUMS`; `external/terminal/terminal.props`
   references them from `Ssh.App` and `Ssh.Tests`. The same build makes ConPTY's
-  `conpty.dll` and `OpenConsole.exe` (the local tab's pseudo console; the patch
-  does not change what they do: OpenConsole compiles the keyword hook in the
-  shared renderer, unused there), committed and shipped the same way: they
+  `conpty.dll` and `OpenConsole.exe` (the local tab's pseudo console; of the
+  patch OpenConsole has the limits of one write, see
+  [The terminal patch's limits](#the-terminal-patchs-limits), and compiles the
+  keyword hook in the shared renderer, unused there), committed and shipped the same way: they
   unpack with the control, and `UnpackedCopies` cleans them with it. A normal
   build never builds them. To move to a new release (`check-updates.ps1`
   reports one), set `$Tag` and `$Commit` in `external/terminal/build.ps1`, run
@@ -458,6 +459,9 @@ that one by hand. A new patch version adds its row here.
 | fkshh.22 | `MeasureRoundTrip`, `RoundTrip`, `LowestRoundTrip`: times the reply to a keepalive request, for the latency figure (replaced .12 and .13, which asked Windows) | `BaseClient`, `Session` | `A_shared_shell_runs_on_the_same_connection` | upstream times one |
 | fkshh.23 | `CopyDataAsync`, `SupportsCopyData`: the server copies a file itself (`copy-data`) | **new:** `Sftp/Requests/ExtendedRequests/CopyDataRequest`; `Sftp/ISftpSession`, `Sftp/SftpSession`, `SftpClient` | `A_server_copies_to_itself` | upstream has `copy-data` |
 | fkshh.24 | what the server sends a forwarded connection waits in a queue bounded by a 2 MiB window, and a writer of its own passes it on, so a local program that stops reading holds up neither the connection nor its closing; what came before a close still reaches the program; a program behind a remote forward is told when the far side has finished; no channel sends data or a window adjust after its own close, for which OpenSSH ends the connection; 128 connections may arrive at once, not 5 | **new:** `Channels/ForwardedOutput`; `Channels/Channel`, `ChannelDirectTcpip`, `ChannelForwardedTcpip`, `ChannelStreamForwarding`, `ForwardedPortDynamic`, `ForwardedPortLocal` | `A_program_that_stops_reading_keeps_its_tab` (L); D and R tried by hand on 2026-12-23 | upstream does not write to the program on its receive thread |
+| fkshh.25 | a message that cannot be read ends its connection as an `SshConnectionException` (`the server sent a message that cannot be read`), one on the file transfer's channel fails what waits there as an `SshException`, and the latency measurement never throws; an answer without what was asked (no name for a path, "ok" to an open or a stat, more of a file than was asked, a file handle that fills a packet) is an `SshException` too; an upload that ends as the last answers come in waits for every one of them; `SftpClient.OpenUploadAsync`: a file that stays open for writing, setting its attributes and closing | **new:** `Sftp/SftpUploadFile`; `Session`, `SubsystemSession`, `SftpClient`, `Sftp/ISftpSession`, `Sftp/SftpSession`, `Sftp/Requests/SftpReadRequest` | no test; tried by hand on 2026-12-24 against servers on this PC that answer wrongly | upstream wraps what its parsers throw, and has a file that uploads through one open handle |
+| fkshh.26 | an open upload takes another file's bytes on the server (`SftpUploadFile.CopyFromAsync`, `copy-data` through the open file; `CopyDataAsync` shares its blocks), and a folder is made with its permissions (`SftpClient.CreateDirectoryAsync` with a mode) | `SftpClient`, `Sftp/SftpUploadFile`, `Sftp/ISftpSession`, `Sftp/SftpSession`, `Sftp/Requests/SftpMkDirRequest` | `A_server_copies_to_itself` | upstream has both |
+| fkshh.27 | the end of a connection never waits for a send that the server holds: the socket is closed under it, the send ends with the reason, and what the receive thread tells the others comes after; a send that waited for a channel's window when the channel was disposed ends as one on a closed channel; an SFTP answer above 1 MiB is not read (`the server sent a message that cannot be read`); a folder's list that is cancelled closes the folder; a forwarded port whose stop throws keeps neither the others nor the connection open; `OpenUploadAsync` with `CreateNew` asks for an empty file too, as `UploadFileAsync` does, for a server that takes no notice of `CreateNew` | `Session`, `Channels/Channel`, `Sftp/SftpSession`, `SftpClient`, `SshClient` | `A_server_without_sftp_says_so` (the 1 MiB limit); the rest tried by hand on 2026-12-24 against servers on this PC | upstream closes a socket without waiting for its sender, and limits an answer |
 
 `version.json` holds the version. The app also reaches SSH.NET internals by
 reflection (`Session.OpenShellWithEnvironment`), which no patch conflict shows:
@@ -468,6 +472,50 @@ reflection (`Session.OpenShellWithEnvironment`), which no patch conflict shows:
 do not apply, one line each. They are the first line of
 `ChannelForwardedTcpip.cs` (a byte-order mark), a `WaitForKeyExchange` call in
 `Session.cs`, a `Discard` call in `ShellStream.cs`, and `version.json`.
+
+### The terminal patch's limits
+
+The control holds its lock for the whole of one write (one `TerminalSendOutput`;
+in OpenConsole one `WriteCharsVT`), and the window waits for that lock. So
+`external/terminal/fkshh.patch` limits what one write can ask for (PLAN.md 6).
+`OutputStateMachineEngine::BeginWrite`, called where a write comes in
+(`Terminal::Write`, `WriteCharsVT`), gives each write full limits again; a macro
+belongs to the write that calls it. What goes over is left out, without an error.
+
+| Limit for one write | Where |
+|---|---|
+| 262,144 characters of macro text, whatever number of calls | `MacroBuffer::InvokeMacro`, `_macroTextLeft` |
+| 4,000,000 letters repeated by REP | `OutputStateMachineEngine`, `_repeatedLeft` |
+| 2,000,000 rows copied, filled or changed (a scroll of 100 rows between margins is 100), or other work that takes as long | `AdaptDispatch::_TakeRows` |
+| 400,000,000 sixel pixels | `SixelParser::_takePixels` |
+| 262,144 characters of answers (reports, colours, device attributes) | `AdaptDispatch::_Answer` |
+
+One frame, which also needs the lock, draws at most 32 characters of a cell, and
+at most 65,536 characters beyond the fourth of their cells
+(`AtlasEngine::PaintBufferLine`). The text itself keeps them all.
+
+A read of 32 KiB of ordinary output comes nowhere near them. The rest is speed
+with the same result:
+
+- `AdaptDispatch::_CopyRect` copies cells inside margins (scrolls, inserted and
+  deleted characters and columns, DECCRA) by the row, where upstream goes cell
+  by cell; a scroll of 300 x 100 cells takes some 20 µs. One difference: a wide character cut by the edge of
+  the area becomes a space there, and no longer spills over the edge.
+- `TextBuffer::ClearScrollback` takes rows back instead of blanking them, so an
+  erase after a long history reads only the rows in use.
+- The selective erases, DECCARA and DECRARA go by the run of cells with the same
+  attributes, not by the cell.
+- `TextBuffer::_PruneHyperlinks` looks for links that are gone once for many of
+  them (half the length of the buffer, 1,000 to 16,000), not for every row that
+  scrolls out with one. The link that is open, and that of the saved cursor, stay.
+- A bell, a title and a note without a callback do nothing (upstream throws and
+  catches).
+
+`AdaptDispatch::_WriteToBuffer` is upstream's to the letter: a change there costs
+its part of the PGO profile, and plain output some 5 %.
+
+When moving to a new release, look at every new place that copies or fills
+rows in `adaptDispatch.cpp`: it needs `_TakeRows` too.
 
 ## Tests
 
@@ -1586,7 +1634,7 @@ connected tabs running `top` use about 264 MB, all in one process.
 **SSH.NET with a patch.** SSH.NET has neither GSS-API nor agent or X11
 forwarding, and keeps what they would need internal.
 `external/sshnet/build.ps1` fetches upstream's 2026.0.1 tag by commit, applies
-`external/sshnet/fkshh.patch` and packs `SSH.NET 2026.0.1-fkshh.24` into
+`external/sshnet/fkshh.patch` and packs `SSH.NET 2026.0.1-fkshh.27` into
 `external/sshnet/packages` (gitignored), which `nuget.config` makes the only
 source for SSH.NET. The patch's parts are listed under
 [The SSH.NET patch, change by change](#the-sshnet-patch-change-by-change). A

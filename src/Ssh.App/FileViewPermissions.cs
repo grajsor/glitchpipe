@@ -128,7 +128,7 @@ public partial class FileView
             catch (Exception ex)
             {
                 // Nobody awaits this task: nothing may escape it.
-                ended = !files.IsConnected || ex is SshConnectionException or ObjectDisposedException ? "connection lost" : OneLine(ex.Message);
+                ended = !files.HasConnection || ex is SshConnectionException or ObjectDisposedException ? "connection lost" : OneLine(ex.Message);
             }
 
             if (_disposed)
@@ -177,7 +177,7 @@ public partial class FileView
 
     /// <summary>A server that no longer answers counts as gone: each name would wait out its minute.</summary>
     private static bool IsServerGone(RemoteFiles files, Exception ex) =>
-        ex is SshConnectionException or SshOperationTimeoutException or ObjectDisposedException || !files.IsConnected;
+        ex is SshConnectionException or SshOperationTimeoutException or ObjectDisposedException || !files.HasConnection;
 
     /// <summary>The line at the end; a name that had the mode already is not counted as changed.</summary>
     private static (string Text, string Brush) PermissionsResult(RemotePermissions work, string? ended, string[] links)

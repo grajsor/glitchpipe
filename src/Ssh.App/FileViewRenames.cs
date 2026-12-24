@@ -117,7 +117,8 @@ public partial class FileView
         IFileSide side = window.Local ? _local : files;
         RenamePage page = window.Page;
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
-        bool IsGone(Exception ex) => !window.Local && IsServerGone(files, ex.InnerException ?? ex);
+        // The names are changed on the panes' own channel: without it nothing more is.
+        bool IsGone(Exception ex) => !window.Local && (!files.IsConnected || IsServerGone(files, ex.InnerException ?? ex));
         try
         {
             page.Begin();

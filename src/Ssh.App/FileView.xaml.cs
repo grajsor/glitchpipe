@@ -95,6 +95,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     private bool _reopening;
     private DateTime _retryAfter;
     private FilesState _lastState = FilesState.Connected;
+    private string _failedStatus = string.Empty;
     private string _pillQuestion = string.Empty;
     private bool _naming;
     private bool _shownBefore;
@@ -170,8 +171,8 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         Console.Focused += () => _consoleHadFocus = true;
         Console.PaneRequested += () => _activePane?.FocusList();
         Console.PaneKey += RunKey;
-        LeftPane.Failed += message => ShowStatus(message, "Bad");
-        RightPane.Failed += message => ShowStatus(message, "Bad");
+        LeftPane.Failed += ShowFailed;
+        RightPane.Failed += ShowFailed;
         LeftPane.Warned += message => ShowStatus(message, "Warn");
         RightPane.Warned += message => ShowStatus(message, "Warn");
         LeftPane.StarClicked += OpenFavourites;
@@ -1996,6 +1997,15 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
                 if (!_reopening && DateTime.UtcNow >= _retryAfter)
                 {
                     await ReopenAsync().ConfigureAwait(true);
+                    if (_files.IsConnected)
+                    {
+                        // Its line stays; a channel that ends right after is news again.
+                        state = FilesState.Connected;
+                    }
+                }
+                else if (!_reopening && _lastState == FilesState.Connected && !ShowsFailed)
+                {
+                    ShowStatus($"connection lost · {_files.WhyEnded}", "Warn");
                 }
 
                 break;
@@ -2030,7 +2040,12 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
                 return;
             }
 
+            // A server that ends every channel at once, or answers each wrongly, is asked every 15 s like one that refuses.
+            _retryAfter = DateTime.UtcNow.AddSeconds(15);
             RemoteFiles old = _files;
+
+            // Only the channel ended, with what a pane asked for: why that failed is still the news.
+            string? failed = ShowsFailed && old.HasConnection ? _failedStatus : null;
             CopyQueue? queue = _queue;
             _files = files;
             _queueFiles = files;
@@ -2051,7 +2066,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
                 string folder = pane.Folder;
                 pane.Reattach(files);
-                if (await pane.GoAsync(folder, quiet: true).ConfigureAwait(true) is { } gone &&
+                if (await pane.GoAsync(folder, quiet: true).ConfigureAwait(true) is { } gone && files.IsConnected &&
                     ReferenceEquals(pane.Side, files) && string.Equals(pane.Folder, folder, StringComparison.Ordinal))
                 {
                     // The folder did not come back: really go home, rows and prompt with it.
@@ -2061,13 +2076,23 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             }
 
             _ = Task.Run(async () => await old.DisposeAsync().ConfigureAwait(false));
-            if (wentHome is null)
+            if (!files.IsConnected)
             {
-                UpdateStatus();
+                ShowStatus($"connection lost · {files.WhyEnded}", "Warn");
+            }
+            else if (wentHome is not null)
+            {
+                ShowStatus(wentHome, "Warn");
+            }
+            else if (failed is not null)
+            {
+                ShowFailed(failed);
             }
             else
             {
-                ShowStatus(wentHome, "Warn");
+                // The connection is back: the edit's line gives way to the connected one.
+                _editStatus = null;
+                UpdateStatus();
             }
         }
         finally
@@ -2252,7 +2277,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
                 ? await LocalViewSource.OpenAsync(Path.Combine(folder, entry.Name)).ConfigureAwait(true)
                 : await RemoteViewSource.OpenAsync(side as RemoteFiles ?? _files, side.Join(folder, entry.Name)).ConfigureAwait(true);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Renci.SshNet.Common.SshException or InvalidOperationException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SshException or System.Net.Sockets.SocketException or InvalidOperationException)
         {
             say($"{entry.Name}: {ex.Message}", "Bad");
             return;
@@ -2272,7 +2297,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
                 {
                     source.Dispose();
                 }
-                catch (Exception ex) when (ex is Renci.SshNet.Common.SshException or ObjectDisposedException or IOException)
+                catch (Exception ex) when (ex is SshException or System.Net.Sockets.SocketException or InvalidOperationException or IOException)
                 {
                     // A source the connection left behind is already gone.
                 }
@@ -2445,7 +2470,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
                 channel.DownloadFile(remotePath, stream);
             }).ConfigureAwait(true);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or InvalidOperationException or Renci.SshNet.Common.SshException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or InvalidOperationException or SshException or System.Net.Sockets.SocketException)
         {
             say($"{entry.Name}: {ex.Message}", "Bad");
             return;
@@ -2534,7 +2559,8 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             return;
         }
 
-        string status = $"connected · {_files.Name}";
+        bool connected = _files.IsConnected;
+        string status = connected ? $"connected · {_files.Name}" : $"connection lost · {_files.WhyEnded}";
         IReadOnlyList<FileEntry> selected = _activePane.Selected;
         if (selected.Count > 0)
         {
@@ -2547,9 +2573,19 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             }
         }
 
-        ShowStatus(status, "Dim");
+        ShowStatus(status, connected ? "Dim" : "Warn");
         _selectionStatus = StatusLine.Text;
     }
+
+    /// <summary>What a pane could not do, and why.</summary>
+    private void ShowFailed(string message)
+    {
+        ShowStatus(message, "Bad");
+        _failedStatus = StatusLine.Text;
+    }
+
+    /// <summary>The line still says what a pane could not do.</summary>
+    private bool ShowsFailed => _failedStatus.Length > 0 && StatusLine.Text == _failedStatus;
 
     private void ShowStatus(string text, string brush)
     {

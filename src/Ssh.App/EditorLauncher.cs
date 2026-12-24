@@ -15,7 +15,7 @@ public enum EditorAction
     /// <summary>The type's own <c>edit</c> action: a type Windows would otherwise run.</summary>
     Edit,
 
-    /// <summary>Notepad: a type Windows would run, with no <c>edit</c> action.</summary>
+    /// <summary>Notepad: a type Windows would run, with no <c>edit</c> action, or a name without an extension.</summary>
     Notepad,
 }
 
@@ -79,12 +79,17 @@ public static class EditorLauncher
     /// <summary>cmd.exe expands <c>%…%</c> even inside quotes: a batch program never gets such a name.</summary>
     private static void RefuseForBatch(string program, string path)
     {
-        string extension = Path.GetExtension(program.Trim().Trim('"'));
-        if ((extension.Equals(".cmd", StringComparison.OrdinalIgnoreCase) || extension.Equals(".bat", StringComparison.OrdinalIgnoreCase)) &&
-            path.Contains('%', StringComparison.Ordinal))
+        if (IsBatch(program) && path.Contains('%', StringComparison.Ordinal))
         {
             throw new InvalidOperationException("a file name with % is not passed to a batch file");
         }
+    }
+
+    /// <summary>Whether Windows runs this program through cmd.exe, which reads its command line again.</summary>
+    internal static bool IsBatch(string program)
+    {
+        string extension = Path.GetExtension(program.Trim().Trim('"'));
+        return extension.Equals(".cmd", StringComparison.OrdinalIgnoreCase) || extension.Equals(".bat", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>
@@ -119,8 +124,9 @@ public static class EditorLauncher
     public static EditorAction ActionFor(string path) => ActionFor(path, Runs, HasEditVerb);
 
     /// <summary>
-    /// The rule itself: a type Windows runs is edited, never opened; every
-    /// other type opens as Windows has it.
+    /// The rule itself: a type Windows runs is edited, never opened; a name
+    /// without an extension opens in Notepad; every other type opens as
+    /// Windows has it.
     /// </summary>
     public static EditorAction ActionFor(string path, Func<string, bool> runs, Func<string, bool> hasEditVerb)
     {
@@ -128,7 +134,14 @@ public static class EditorLauncher
         ArgumentNullException.ThrowIfNull(runs);
         ArgumentNullException.ThrowIfNull(hasEditVerb);
         string extension = Path.GetExtension(path);
-        if (extension.Length == 0 || !runs(extension))
+        if (extension.Length == 0 || extension.Any(char.IsWhiteSpace))
+        {
+            // Windows sees no extension here, a space ends one for it, and
+            // would look for a program of that name (README.cmd) first.
+            return EditorAction.Notepad;
+        }
+
+        if (!runs(extension))
         {
             return EditorAction.Default;
         }
@@ -143,13 +156,27 @@ public static class EditorLauncher
     private static readonly string[] InterpreterScripts =
     [
         ".sh", ".bash", ".zsh", ".ksh", ".csh", ".py", ".pyw", ".pyz", ".pyzw", ".pl", ".pm", ".rb", ".rbw",
+        ".pyc", ".pyo", ".wlua", ".phar", ".a3x",
         ".php", ".jar", ".jnlp", ".ps1", ".psm1", ".psd1", ".tcl", ".lua", ".awk", ".r", ".ahk", ".au3", ".scpt",
+    ];
+
+    /// <summary>
+    /// Types that connect, install or set something when they are opened, and that
+    /// Windows does not list as dangerous either: remote sessions, app packages,
+    /// troubleshooters, themes, and searches that can lead to a server elsewhere.
+    /// </summary>
+    private static readonly string[] ActsWhenOpened =
+    [
+        ".rdp", ".ica", ".msrcincident", ".application", ".xbap", ".msix", ".msixbundle", ".appx", ".appxbundle", ".appinstaller",
+        ".winget", ".vsix", ".wsb", ".diagcab", ".diagcfg", ".diagpkg", ".themepack", ".deskthemepack",
+        ".search-ms", ".searchconnector-ms", ".osdx",
     ];
 
     /// <summary>
     /// Whether opening a file of this type runs it: a type in <c>PATHEXT</c>,
     /// one Windows itself lists as dangerous to open (programs, scripts,
-    /// shortcuts, installers), or a script for an interpreter.
+    /// shortcuts, installers), a script for an interpreter, or one that
+    /// connects, installs or sets something.
     /// </summary>
     public static bool Runs(string extension)
     {
@@ -158,6 +185,7 @@ public static class EditorLauncher
             .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         return pathExt.Contains(extension, StringComparer.OrdinalIgnoreCase) ||
             InterpreterScripts.Contains(extension, StringComparer.OrdinalIgnoreCase) ||
+            ActsWhenOpened.Contains(extension, StringComparer.OrdinalIgnoreCase) ||
             AssocIsDangerous(extension);
     }
 

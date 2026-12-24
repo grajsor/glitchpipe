@@ -65,7 +65,7 @@ public sealed class CopyPace
             {
                 return;
             }
-            catch (Exception ex) when (ex is SshException or SshConnectionException or IOException or ObjectDisposedException or InvalidOperationException)
+            catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
             {
                 // A dead connection ends the copy; the copy itself reports it.
             }

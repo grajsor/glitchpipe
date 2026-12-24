@@ -93,14 +93,21 @@ internal sealed class SeenFolder(SeenFolder? parent = null)
             // Windows drops the last dot or blank of a name: this would list another folder, maybe the one it is in.
             return Path.GetFileName(folder) is { Length: > 0 } name && FileNames.WindowsProblem(name) is { } problem
                 ? throw new IOException(problem)
-                : await new LocalFiles().ListAsync(folder).ConfigureAwait(false);
+                : await new LocalFiles().ListAsync(folder, stop).ConfigureAwait(false);
         }
 
         var entries = new List<FileEntry>();
         bool any = false;
+        int names = 0;
         await foreach (ISftpFile file in channel.ListDirectoryAsync(folder, stop).ConfigureAwait(false))
         {
             any = true;
+            names += RemoteFiles.CountOf(file.Name);
+            if (names > RemoteFiles.MostNames)
+            {
+                throw new IOException(RemoteFiles.TooManyNames);
+            }
+
             if (file.Name is not ("." or ".."))
             {
                 entries.Add(EntryOf(file.Name, file.Attributes));

@@ -36,8 +36,9 @@ public sealed class WakeTests
 
         Assert.AreEqual(
             "-mac 9c:6b:00:86:08:9e -check-host 192.168.0.9 -check-port 3389 -skip-check",
-            Wake.ProgramArguments("9C-6B-00-86-08-9E", "192.168.0.9", 3389),
+            Wake.ProgramArguments(@"C:\wake.exe", "9C-6B-00-86-08-9E", "192.168.0.9", 3389),
             "the wake program's arguments");
+        Assert.IsNull(Wake.ProgramArguments("wake.cmd", "9c:6b:00:86:08:9e", "nas&ver", 22), "a host that is no host name is not given to the program");
 
         // A MAC typed wrong in an unsaved form ends the attempt with a message, not an exception.
         Assert.AreEqual(

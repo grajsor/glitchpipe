@@ -94,7 +94,7 @@ public sealed class RemoteViewSource : IViewSource
             // reads SSH.NET fetches past it on every seek (vetting G-12).
             _stream.MaxReadAhead = 4;
         }
-        catch (Exception ex) when (ex is SshException or InvalidOperationException or IOException)
+        catch (Exception ex) when (ex is SshException or System.Net.Sockets.SocketException or InvalidOperationException or IOException)
         {
             _channel.Dispose();
             throw new IOException($"could not read {Name}: {(ex is SftpException { StatusCode: StatusCode.Failure } ? FileWords.CouldNotOpen : ex.Message)}", ex);
@@ -109,7 +109,8 @@ public sealed class RemoteViewSource : IViewSource
 
     public long Length { get; }
 
-    public Task<int> ReadAsync(long offset, Memory<byte> buffer, CancellationToken cancellationToken)
+    /// <summary>Off the caller's thread: SSH.NET sends before it first waits, and a server that takes nothing holds the sender.</summary>
+    public Task<int> ReadAsync(long offset, Memory<byte> buffer, CancellationToken cancellationToken) => Task.Run(async () =>
     {
         try
         {
@@ -118,13 +119,14 @@ public sealed class RemoteViewSource : IViewSource
                 _ = _stream.Seek(offset, SeekOrigin.Begin);
             }
 
-            return _stream.ReadAsync(buffer, cancellationToken).AsTask();
+            return await _stream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is SshException or IOException or ObjectDisposedException)
+        catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
         {
-            throw new IOException($"{Name}: {ex.Message}", ex);
+            // Of any kind: the viewer may close the source while this reads.
+            throw new IOException(ex.Message, ex);
         }
-    }
+    }, cancellationToken);
 
     /// <summary>
     /// On the same channel, with SSH.NET's own read-ahead: a search reads on and
@@ -145,14 +147,15 @@ public sealed class RemoteViewSource : IViewSource
 
     public void Dispose()
     {
-        // A close that throws on a dying connection still lets the channel go (vetting R45-11).
+        // The channel first: it ends whatever still waits on it, the file's own close too. One that throws
+        // on a dying connection still lets the other go (vetting R45-11).
         try
         {
-            _stream.Dispose();
+            _channel.Dispose();
         }
         finally
         {
-            _channel.Dispose();
+            _stream.Dispose();
         }
     }
 }

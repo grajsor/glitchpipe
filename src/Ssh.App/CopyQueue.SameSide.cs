@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
@@ -325,7 +326,7 @@ public sealed partial class CopyQueue
             string destination = Path.Combine(item.ToFolder, folderName);
             if (Directory.Exists(destination))
             {
-                IReadOnlyList<FileEntry> children = await here.ListAsync(sourcePath).ConfigureAwait(false);
+                IReadOnlyList<FileEntry> children = await here.ListAsync(sourcePath, askToken).ConfigureAwait(false);
                 if (!await CopyAllAsync(
                     ChildItems(children, batch, item.Seen, child => new CopyItem(CopyDirection.OnThisPc, sourcePath, child, destination, null, item.Overwrite, FileWork.Move, item.Ask)),
                     batch,
@@ -352,7 +353,7 @@ public sealed partial class CopyQueue
             if (!batch.Filter.IsEmpty)
             {
                 Directory.CreateDirectory(destination);
-                IReadOnlyList<FileEntry> children = await here.ListAsync(sourcePath).ConfigureAwait(false);
+                IReadOnlyList<FileEntry> children = await here.ListAsync(sourcePath, askToken).ConfigureAwait(false);
                 if (!await CopyAllAsync(
                     ChildItems(children, batch, item.Seen, child => new CopyItem(CopyDirection.OnThisPc, sourcePath, child, destination, null, item.Overwrite, FileWork.Move, item.Ask)),
                     batch,
@@ -813,7 +814,7 @@ public sealed partial class CopyQueue
 
     private async Task<bool> MoveServerFolderChildrenAsync(CopyItem item, string sourcePath, string destination, Batch batch, CancellationToken askToken)
     {
-        IReadOnlyList<FileEntry> children = await _server.ListAsync(sourcePath).ConfigureAwait(false);
+        IReadOnlyList<FileEntry> children = await _server.ListAsync(sourcePath, Channel(), askToken).ConfigureAwait(false);
         var childItems = new List<CopyItem>(children.Count);
         foreach (FileEntry child in children)
         {
@@ -869,7 +870,7 @@ public sealed partial class CopyQueue
                 return;
             }
 
-            if (await _server.ResolveLinkAsync(sourcePath, entry, problem => batch.Skipped.Add(problem)).ConfigureAwait(false) is not { } resolved)
+            if (await _server.ResolveLinkAsync(sourcePath, entry, problem => batch.Skipped.Add(problem), Channel()).ConfigureAwait(false) is not { } resolved)
             {
                 return;
             }
@@ -917,7 +918,7 @@ public sealed partial class CopyQueue
             await CreateServerFolderAsync(destination, source).ConfigureAwait(false);
         }
 
-        IReadOnlyList<FileEntry> children = await _server.ListAsync(sourcePath).ConfigureAwait(false);
+        IReadOnlyList<FileEntry> children = await _server.ListAsync(sourcePath, Channel(), askToken).ConfigureAwait(false);
         if (!await CopyAllAsync(
             ChildItems(children, batch, item.Seen, child => new CopyItem(CopyDirection.OnServer, sourcePath, child, destination, null, item.Overwrite, item.Work, item.Ask, null, moveByCopy)),
             batch,
@@ -939,25 +940,43 @@ public sealed partial class CopyQueue
 
     private async Task CreateServerFolderAsync(string destination, SftpFileAttributes source)
     {
-        await Channel().CreateDirectoryAsync(destination, CancellationToken.None).ConfigureAwait(false);
-
         // Before its files arrive, and also when a copy stops halfway: no more
         // open than the source folder, but always open to its owner.
-        await SetFolderModeAsync(destination, (ModeOf(source) % 100) + 700).ConfigureAwait(false);
+        short mode = (short)((ModeOf(source) % 100) + 700);
+        await Channel().CreateDirectoryAsync(destination, mode, CancellationToken.None).ConfigureAwait(false);
+
+        // A server may take no notice of the mode, never of more than that.
+        SftpFileAttributes made = await Channel().GetAttributesAsync(destination, CancellationToken.None).ConfigureAwait(false);
+        if ((Bits(ModeOf(made) % PermissionMask) & ~Bits(mode)) != 0)
+        {
+            SetFolder(destination, made, mode);
+        }
     }
+
+    /// <summary>A mode's bits, from its octal digits read as a decimal number.</summary>
+    private static int Bits(int mode) => Convert.ToInt32(mode.ToString(CultureInfo.InvariantCulture), 8);
 
     private async Task FinishServerFolderAsync(string destination, SftpFileAttributes source, Batch batch)
     {
-        await SetFolderModeAsync(destination, ModeOf(source) % PermissionMask).ConfigureAwait(false);
-        Channel().SetLastWriteTimeUtc(destination, source.LastWriteTimeUtc);
+        SftpFileAttributes made = await Channel().GetAttributesAsync(destination, CancellationToken.None).ConfigureAwait(false);
+        Stamp(made, source.LastWriteTimeUtc);
+        SetFolder(destination, made, ModeOf(source) % PermissionMask);
         batch.ServerWritten.Add(destination);
     }
 
-    /// <summary>A new folder's mode; the setgid bit the server gave it stays.</summary>
-    private async Task SetFolderModeAsync(string path, int mode)
+    /// <summary>
+    /// A new folder's mode, where it differs from what it has; the setgid bit the server gave it stays. SFTP cannot set
+    /// a folder through an open handle, so it is done by name, right after the name was seen to be a folder.
+    /// </summary>
+    private void SetFolder(string path, SftpFileAttributes made, int mode)
     {
-        SftpFileAttributes made = await Channel().GetAttributesAsync(path, CancellationToken.None).ConfigureAwait(false);
-        Channel().ChangePermissions(path, (short)(made.IsGroupIDBitSet ? mode + SetGidBit : mode));
+        if (!made.IsDirectory)
+        {
+            throw new IOException(ChangedOnServer);
+        }
+
+        made.SetPermissions((short)(made.IsGroupIDBitSet ? mode + SetGidBit : mode));
+        Channel().SetAttributes(path, made);
     }
 
     private async Task CopyServerFileAsync(CopyItem item, FileEntry entry, string sourcePath, string destination, Batch batch, CancellationToken askToken)
@@ -971,12 +990,12 @@ public sealed partial class CopyQueue
 
         SftpFileAttributes source = await Channel().GetAttributesAsync(sourcePath, CancellationToken.None).ConfigureAwait(false);
         SftpFileAttributes? found = await RemoteAttributesAsync(destination).ConfigureAwait(false);
-        bool overwrite = false;
         bool keepOriginalUnknown = false;
         string? written = destination;
+        SftpFileAttributes? there = found;
         if (found is not null)
         {
-            (SftpFileAttributes there, written) = await BehindLinkAsync(destination, found).ConfigureAwait(false);
+            (there, written) = await BehindLinkAsync(destination, found).ConfigureAwait(false);
             if (there.IsDirectory)
             {
                 batch.Skipped.Add(new CopyProblem(entry.Name, "already there"));
@@ -1020,7 +1039,6 @@ public sealed partial class CopyQueue
                 return;
             }
 
-            overwrite = decision.Overwrite;
             if (_stopped)
             {
                 return;
@@ -1045,11 +1063,23 @@ public sealed partial class CopyQueue
             }
         }
 
-        bool copied = found is null
-            ? await CopyServerNewFileAsync(item, entry, sourcePath, source, destination, batch).ConfigureAwait(false)
-            : await CopyServerExistingFileAsync(item, entry, sourcePath, source, destination, written, found, overwrite, keepOriginalUnknown, batch).ConfigureAwait(false);
-        if (!copied)
+        try
         {
+            bool copied = found is null || there is null
+                ? await CopyServerNewFileAsync(item, entry, sourcePath, source, destination, batch).ConfigureAwait(false)
+                : await TellIfEmptiedAsync(
+                    () => CopyServerExistingFileAsync(item, entry, sourcePath, source, destination, written, found, there, keepOriginalUnknown, batch),
+                    written,
+                    there,
+                    batch).ConfigureAwait(false);
+            if (!copied)
+            {
+                return;
+            }
+        }
+        catch (ServerCopyChangedException)
+        {
+            batch.Failed.Add(new CopyProblem(entry.Name, "it changed during the copy"));
             return;
         }
 
@@ -1082,54 +1112,33 @@ public sealed partial class CopyQueue
     private async Task<bool> CopyServerNewFileAsync(CopyItem item, FileEntry entry, string sourcePath, SftpFileAttributes source, string destination, Batch batch)
     {
         string part = destination + ".shh-part";
+        ServerTarget? target = null;
         try
         {
-            await CreateServerPartAsync(part).ConfigureAwait(false);
-            Channel().ChangePermissions(part, (short)PrivateFileMode);
-            await FillServerFileAsync(sourcePath, part, source, entry.Name, item.ToFolder, item.Work, inPlace: false).ConfigureAwait(false);
+            target = await CreatePartAnewAsync(part).ConfigureAwait(false);
+            SftpFileAttributes made = await AttributesOfAsync(target).ConfigureAwait(false);
+            await SetAttributesAsync(target, made, PrivateFileMode).ConfigureAwait(false);
+            await FillServerFileAsync(sourcePath, target, source, entry.Name, item.ToFolder, item.Work, inPlace: false).ConfigureAwait(false);
             if (_stopped)
             {
+                target.Dispose();
                 await TryDeleteServerFileAsync(part).ConfigureAwait(false);
                 return false;
             }
 
-            if (!await ServerSourceUnchangedAsync(sourcePath, source, part).ConfigureAwait(false))
-            {
-                await TryDeleteServerFileAsync(part).ConfigureAwait(false);
-                batch.Failed.Add(new CopyProblem(entry.Name, "it changed during the copy"));
-                return false;
-            }
-
-            Channel().ChangePermissions(part, (short)(ModeOf(source) % PermissionMask));
-            Channel().SetLastWriteTimeUtc(part, source.LastWriteTimeUtc);
+            SftpFileAttributes filled = await FilledAsync(sourcePath, source, target).ConfigureAwait(false);
+            await SetAttributesAsync(target, filled, (short)(ModeOf(source) % PermissionMask), source.LastWriteTimeUtc).ConfigureAwait(false);
+            await target.CloseAsync().ConfigureAwait(false);
             await EnsureAsSeenAsync(item.Seen, remote: true, destination, CancellationToken.None).ConfigureAwait(false);
             await Channel().RenameFileAsync(part, destination, CancellationToken.None).ConfigureAwait(false);
             await MarkLikeAsync(sourcePath, destination, batch).ConfigureAwait(false);
             return true;
         }
-        catch (ServerCopyChangedException)
-        {
-            await TryDeleteServerFileAsync(part).ConfigureAwait(false);
-            batch.Failed.Add(new CopyProblem(entry.Name, "it changed during the copy"));
-            return false;
-        }
         catch
         {
+            target?.Dispose();
             await TryDeleteServerFileAsync(part).ConfigureAwait(false);
             throw;
-        }
-    }
-
-    private async Task CreateServerPartAsync(string part)
-    {
-        try
-        {
-            await using SftpFileStream empty = await Channel().OpenAsync(part, FileMode.CreateNew, FileAccess.Write, CancellationToken.None).ConfigureAwait(false);
-        }
-        catch (SshException)
-        {
-            await DeleteRemoteFileAsync(part).ConfigureAwait(false);
-            await using SftpFileStream again = await Channel().OpenAsync(part, FileMode.CreateNew, FileAccess.Write, CancellationToken.None).ConfigureAwait(false);
         }
     }
 
@@ -1141,70 +1150,62 @@ public sealed partial class CopyQueue
         string destination,
         string? written,
         SftpFileAttributes found,
-        bool overwrite,
+        SftpFileAttributes there,
         bool keepOriginalUnknown,
         Batch batch)
     {
+        // What has the part's name goes first, as for an upload (ReplaceExistingAsync).
         string part = destination + ".shh-part";
-        await using (SftpFileStream access = await Channel().OpenAsync(destination, FileMode.Open, FileAccess.Write, CancellationToken.None).ConfigureAwait(false))
+        bool byPart = !keepOriginalUnknown && !found.IsSymbolicLink;
+        if (byPart)
+        {
+            await DeleteRemoteFileAsync(part).ConfigureAwait(false);
+        }
+
+        // Writable at all, before the file there is changed.
+        using (await Channel().OpenUploadAsync(destination, FileMode.Open, CancellationToken.None).ConfigureAwait(false))
         {
         }
 
-        bool inPlace = keepOriginalUnknown || found.IsSymbolicLink;
-        if (!inPlace)
+        ServerTarget? target = null;
+        if (byPart)
         {
-            await TryDeleteServerFileAsync(part).ConfigureAwait(false);
             try
             {
-                await using SftpFileStream empty = await Channel().OpenAsync(part, FileMode.CreateNew, FileAccess.Write, CancellationToken.None).ConfigureAwait(false);
+                target = await CreatePartAsync(part).ConfigureAwait(false);
             }
             catch (SftpPermissionDeniedException)
             {
-                inPlace = true;
+                // In place, below.
             }
         }
 
-        if (!inPlace)
+        if (target is null)
         {
-            try
-            {
-                Channel().ChangePermissions(part, ModeOf(found));
-                if (!await AdoptIdentityAsync(part, found).ConfigureAwait(false))
-                {
-                    await TryDeleteServerFileAsync(part).ConfigureAwait(false);
-                    inPlace = true;
-                }
-            }
-            catch
-            {
-                await TryDeleteServerFileAsync(part).ConfigureAwait(false);
-                throw;
-            }
-        }
-
-        if (inPlace)
-        {
-            return await CopyServerIntoExistingAsync(item, entry, sourcePath, source, destination, written, batch).ConfigureAwait(false);
+            return await CopyServerIntoExistingAsync(item, entry, sourcePath, source, destination, written, there, batch).ConfigureAwait(false);
         }
 
         try
         {
-            await FillServerFileAsync(sourcePath, part, source, entry.Name, item.ToFolder, item.Work, inPlace: false).ConfigureAwait(false);
+            SftpFileAttributes made = await AttributesOfAsync(target).ConfigureAwait(false);
+            if (!await AdoptIdentityAsync(target, made, found).ConfigureAwait(false))
+            {
+                target.Dispose();
+                await TryDeleteServerFileAsync(part).ConfigureAwait(false);
+                return await CopyServerIntoExistingAsync(item, entry, sourcePath, source, destination, written, there, batch).ConfigureAwait(false);
+            }
+
+            await FillServerFileAsync(sourcePath, target, source, entry.Name, item.ToFolder, item.Work, inPlace: false).ConfigureAwait(false);
             if (_stopped)
             {
+                target.Dispose();
                 await TryDeleteServerFileAsync(part).ConfigureAwait(false);
                 return false;
             }
 
-            if (!await ServerSourceUnchangedAsync(sourcePath, source, part).ConfigureAwait(false))
-            {
-                await TryDeleteServerFileAsync(part).ConfigureAwait(false);
-                batch.Failed.Add(new CopyProblem(entry.Name, "it changed during the copy"));
-                return false;
-            }
-
-            Channel().ChangePermissions(part, ModeOf(found));
-            Channel().SetLastWriteTimeUtc(part, source.LastWriteTimeUtc);
+            SftpFileAttributes filled = await FilledAsync(sourcePath, source, target).ConfigureAwait(false);
+            await SetAttributesAsync(target, filled, ModeOf(found), source.LastWriteTimeUtc).ConfigureAwait(false);
+            await target.CloseAsync().ConfigureAwait(false);
             await EnsureAsSeenAsync(item.Seen, remote: true, destination, CancellationToken.None).ConfigureAwait(false);
             try
             {
@@ -1214,20 +1215,15 @@ public sealed partial class CopyQueue
                 (ex is SftpException { StatusCode: StatusCode.OperationUnsupported }))
             {
                 await TryDeleteServerFileAsync(part).ConfigureAwait(false);
-                return await CopyServerIntoExistingAsync(item, entry, sourcePath, source, destination, written, batch).ConfigureAwait(false);
+                return await CopyServerIntoExistingAsync(item, entry, sourcePath, source, destination, written, there, batch).ConfigureAwait(false);
             }
 
             await MarkLikeAsync(sourcePath, destination, batch).ConfigureAwait(false);
             return true;
         }
-        catch (ServerCopyChangedException)
-        {
-            await TryDeleteServerFileAsync(part).ConfigureAwait(false);
-            batch.Failed.Add(new CopyProblem(entry.Name, "it changed during the copy"));
-            return false;
-        }
         catch
         {
+            target.Dispose();
             await TryDeleteServerFileAsync(part).ConfigureAwait(false);
             throw;
         }
@@ -1248,15 +1244,17 @@ public sealed partial class CopyQueue
     /// Writes into the file that is there. A failure or a stop after the first byte leaves it half new, half old, and
     /// so does a source that changed meanwhile: the report says so, and the file is remembered as half.
     /// </summary>
-    private async Task<bool> CopyServerIntoExistingAsync(CopyItem item, FileEntry entry, string sourcePath, SftpFileAttributes source, string destination, string? written, Batch batch)
+    private async Task<bool> CopyServerIntoExistingAsync(CopyItem item, FileEntry entry, string sourcePath, SftpFileAttributes source, string destination, string? written, SftpFileAttributes there, Batch batch)
     {
-        string real = await RealPathAsync(written ?? destination, batch).ConfigureAwait(false);
+        string named = written ?? destination;
+        string real = await RealPathAsync(named, batch).ConfigureAwait(false);
+        using ServerTarget target = await OpenSeenAsync(destination, named, written is null ? null : there, real).ConfigureAwait(false);
         bool wasHalf = _continued.IsHalf(real);
         var begun = new StrongBox<bool>();
         _continued.MarkHalf(real);
         try
         {
-            await FillServerFileAsync(sourcePath, destination, source, entry.Name, item.ToFolder, item.Work, inPlace: true, begun).ConfigureAwait(false);
+            await FillServerFileAsync(sourcePath, target, source, entry.Name, item.ToFolder, item.Work, inPlace: true, begun).ConfigureAwait(false);
             if (_stopped)
             {
                 throw new OperationCanceledException("the copy was stopped");
@@ -1267,13 +1265,16 @@ public sealed partial class CopyQueue
             {
                 throw new ServerCopyChangedException();
             }
+
+            await EnsureLengthAsync(target, there, source.Size).ConfigureAwait(false);
         }
-        catch (Exception ex) when (begun.Value)
+        catch (Exception ex)
         {
-            throw new IncompleteCopyException(ex, ex is ServerCopyChangedException ? SourceChanged : null);
-        }
-        catch
-        {
+            if (begun.Value && !await IsUntouchedAsync(ex, target, there).ConfigureAwait(false))
+            {
+                throw new IncompleteCopyException(ex, ex is ServerCopyChangedException ? SourceChanged : null);
+            }
+
             if (!wasHalf)
             {
                 _continued.MarkWhole(real);
@@ -1282,23 +1283,36 @@ public sealed partial class CopyQueue
             throw;
         }
 
+        SftpException? refused = await StampAndCloseAsync(target, source.LastWriteTimeUtc).ConfigureAwait(false);
         _continued.MarkLike(await RealPathAsync(sourcePath, batch).ConfigureAwait(false), real);
-        try
+        return refused is null ? true : throw refused;
+    }
+
+    /// <summary>
+    /// A copy on the server was refused: at the source, or at the first block, of which some may be there. The open file
+    /// itself tells.
+    /// </summary>
+    private async Task<bool> IsUntouchedAsync(Exception why, ServerTarget target, SftpFileAttributes there)
+    {
+        if (why is not (SftpPermissionDeniedException or SftpPathNotFoundException))
         {
-            Channel().SetLastWriteTimeUtc(destination, source.LastWriteTimeUtc);
-        }
-        catch (SftpPermissionDeniedException)
-        {
-            // Written in place in another owner's file: the bytes are there, the time is not ours to set.
+            return false;
         }
 
-        return true;
+        try
+        {
+            return IsSameFile(there, await AttributesOfAsync(target).ConfigureAwait(false));
+        }
+        catch (Exception ex) when (ex is not (OutOfMemoryException or StackOverflowException))
+        {
+            return false;
+        }
     }
 
     /// <param name="begun">Set for a file written in place, before the first byte that may reach it.</param>
     private async Task FillServerFileAsync(
         string sourcePath,
-        string destinationPath,
+        ServerTarget target,
         SftpFileAttributes source,
         string name,
         string toFolder,
@@ -1314,23 +1328,21 @@ public sealed partial class CopyQueue
         {
             bool moved = false;
 
-            // The first block can fail with some of it written: only a refusal to open one of the two files leaves
-            // the one there as it was.
+            // The first block can fail with some of it written: only a refusal to open the source leaves the file
+            // there as it was.
             begun?.Value = true;
             try
             {
-                await Channel().CopyDataAsync(
-                    sourcePath,
-                    destinationPath,
-                    length,
-                    ServerCopyBlock,
-                    done =>
-                    {
-                        moved = true;
-                        progress.Report(done);
-                        return !_stopped;
-                    },
-                    CancellationToken.None).ConfigureAwait(false);
+                bool Go(long done)
+                {
+                    moved = true;
+                    progress.Report(done);
+                    return !_stopped;
+                }
+
+                await (target.Open is { } open
+                    ? open.CopyFromAsync(sourcePath, length, ServerCopyBlock, Go, CancellationToken.None)
+                    : Channel().CopyDataAsync(sourcePath, target.Path, length, ServerCopyBlock, Go, CancellationToken.None)).ConfigureAwait(false);
             }
             catch (SshException ex) when (ex is SftpException { StatusCode: StatusCode.Eof } ||
                 (ex.GetType() == typeof(SshException) && ex.Message == ShortWriteMessage))
@@ -1344,14 +1356,9 @@ public sealed partial class CopyQueue
 
                 throw;
             }
-            catch (SftpException ex) when (!moved && ex is SftpPermissionDeniedException or SftpPathNotFoundException)
-            {
-                begun?.Value = false;
-                throw;
-            }
             catch (SftpException ex) when (!moved && ex.StatusCode == StatusCode.Failure)
             {
-                // The copy opens both files itself: only when the source alone refuses too is it the source.
+                // The copy opens the source itself: only when that alone refuses too was nothing copied.
                 try
                 {
                     await using (await OpenSourceAsync(sourcePath).ConfigureAwait(false))
@@ -1369,65 +1376,41 @@ public sealed partial class CopyQueue
 
             if (inPlace && !_stopped)
             {
-                await using SftpFileStream target = await Channel().OpenAsync(destinationPath, FileMode.Open, FileAccess.Write, CancellationToken.None).ConfigureAwait(false);
-                target.SetLength(length);
+                await SetLengthAsync(target, length).ConfigureAwait(false);
             }
 
             return;
         }
 
-        if (!inPlace)
+        await using SftpFileStream input = await OpenSourceAsync(sourcePath).ConfigureAwait(false);
+        PacedStream paced = Paced(input);
+        try
         {
-            await using SftpFileStream input = await OpenSourceAsync(sourcePath).ConfigureAwait(false);
-            var paced = Paced(input);
-            try
-            {
-                await UploadPacedAsync(paced, destinationPath, canOverride: true, progress).ConfigureAwait(false);
-            }
-            finally
-            {
-                MarkMovedIf(paced);
-            }
-
-            return;
+            await WriteFromAsync(target, paced, 0, progress).ConfigureAwait(false);
+        }
+        finally
+        {
+            begun?.Value = paced.BytesRead > 0;
         }
 
-        await using SftpFileStream readable = await OpenSourceAsync(sourcePath).ConfigureAwait(false);
-        await using SftpFileStream writable = await Channel().OpenAsync(destinationPath, FileMode.Open, FileAccess.Write, CancellationToken.None).ConfigureAwait(false);
-        var sourcePaced = Paced(readable);
-        byte[] buffer = new byte[ReadBlock];
-        long copied = 0;
-        while (!_stopped)
-        {
-            int read = await sourcePaced.ReadAsync(buffer, CancellationToken.None).ConfigureAwait(false);
-            if (read == 0)
-            {
-                break;
-            }
-
-            MarkMoved();
-            begun?.Value = true;
-            await writable.WriteAsync(buffer.AsMemory(0, read), CancellationToken.None).ConfigureAwait(false);
-            copied += read;
-            progress.Report(copied);
-        }
-
-        if (!_stopped)
+        if (inPlace && !_stopped)
         {
             begun?.Value = true;
-            writable.SetLength(copied);
+            await SetLengthAsync(target, paced.BytesRead).ConfigureAwait(false);
         }
     }
 
-    private async Task<bool> ServerSourceUnchangedAsync(string sourcePath, SftpFileAttributes source, string part)
+    /// <summary>The part's attributes once it is filled; throws when the source is not what was copied, or the part not as long.</summary>
+    private async Task<SftpFileAttributes> FilledAsync(string sourcePath, SftpFileAttributes source, ServerTarget target)
     {
         SftpFileAttributes? after = await RemoteAttributesAsync(sourcePath).ConfigureAwait(false);
-        SftpFileAttributes? partNow = await RemoteAttributesAsync(part).ConfigureAwait(false);
+        SftpFileAttributes filled = await AttributesOfAsync(target).ConfigureAwait(false);
         return after is not null &&
             after.Size == source.Size &&
             after.LastWriteTimeUtc == source.LastWriteTimeUtc &&
-            partNow is not null &&
-            partNow.Size == source.Size;
+            filled.Size == source.Size
+            ? filled
+            : throw new ServerCopyChangedException();
     }
 
     private async Task<bool> MoveServerSourceAfterCopyAsync(string sourcePath, FileEntry entry, SftpFileAttributes start, string destination, Batch batch)

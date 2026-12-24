@@ -277,9 +277,17 @@ public static class SessionImport
                     session = session with { Jump = jump };
                 }
 
+                // Only a direct session wakes its host (PLAN.md 3.14).
+                bool wakes = session.WakeMac.Length > 0 && session.Jump.Length == 0 && session.Proxy.Length == 0;
                 if (!SavedSession.TryValidate(session, after, out string error))
                 {
                     reason = error;
+                }
+                else if (wakes && !Wake.IsHostName(session.Host, batch: true))
+                {
+                    // Whatever the wake program is by the time it connects. Not in
+                    // TryValidate: a saved one would make the whole file unreadable.
+                    reason = Wake.NoHostName;
                 }
                 else
                 {
@@ -302,6 +310,11 @@ public static class SessionImport
                         notes.Add(session.ForwardAllAgentKeys ? "forwards every agent key" : "forwards the agent");
                     }
 
+                    if (session.Auth == SavedSessionAuth.Kerberos && session.DelegateKerberos)
+                    {
+                        notes.Add("delegates the Kerberos ticket");
+                    }
+
                     if (session.LoginCommands.Length > 0 || session.Commands.Length > 0)
                     {
                         notes.Add("runs commands after login");
@@ -322,6 +335,11 @@ public static class SessionImport
                         notes.Add("forwards X11");
                     }
 
+                    if (wakes)
+                    {
+                        notes.Add("wakes a host");
+                    }
+
                     if (session.Protocol == SessionProtocol.Rdp && (session.Rdp.Drives || session.Rdp.Printers || session.Rdp.SmartCards))
                     {
                         notes.Add("shares this PC's drives, printers or smart cards");
@@ -329,14 +347,14 @@ public static class SessionImport
 
                     if (session.Auth == SavedSessionAuth.Key && session.KeyPath.Length > 0)
                     {
-                        switch (PathKinds.Of(session.KeyPath))
+                        switch (Session.KindOfKey(session.KeyPath, out string opened))
                         {
                             case PathKind.Network:
                                 notes.Add("key path is on a network share · not checked here");
                                 break;
 
                             case PathKind.Device:
-                                notes.Add($"key path not supported: {session.KeyPath}");
+                                notes.Add($"key path not supported: {opened}");
                                 break;
 
                             default:

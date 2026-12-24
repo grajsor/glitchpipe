@@ -3,8 +3,7 @@
 # microsoft/terminal release with fkshh.patch: the native
 # Microsoft.Terminal.Control.dll (the VT parser and renderer) and the managed
 # WPF wrapper Microsoft.Terminal.Wpf.dll, plus ConPTY's conpty.dll and the
-# OpenConsole.exe it starts (the local tab's pseudo console, behaving as
-# upstream's), into
+# OpenConsole.exe it starts (the local tab's pseudo console), into
 # external/terminal/bin, with their SHA-256 sums in
 # external/terminal/bin/SHA256SUMS.
 #
@@ -14,12 +13,18 @@
 # when) or to change fkshh.patch; then run the suite and commit bin/ with the
 # new $Tag/$Commit here.
 #
-# Apart from what it adds, the patch changes upstream's code in one place:
-# ROW::_init is kept out of line, because MSVC 14.52 otherwise puts AVX outside
-# its check (see "no AVX outside its check" below).
+# Apart from what it adds, the patch changes upstream's code in two ways:
+# - ROW::_init is kept out of line, because MSVC 14.52 otherwise puts AVX
+#   outside its check (see "no AVX outside its check" below).
+# - One write has limits (PLAN.md 6), as the terminal is locked until it ends:
+#   262,144 characters of macro text, 4 million repeated letters (REP), and as
+#   much copying and drawing as takes a fraction of a second; the rest is left
+#   out. What was slow without need is faster. OpenConsole.exe has the same
+#   (AdaptDispatch and the text buffer are shared). Listed in TOOLING.md, "The
+#   terminal patch's limits".
 #
-# What the patch adds to the native DLL (fourteen exports; nothing upstream
-# changes behaviour), and the FkshhPgd link option below:
+# What the patch adds to the native DLL (fourteen exports), and the FkshhPgd
+# link option below:
 #   FkshhSetHistorySize(lines)            history for terminals created after the call (was a literal 9001)
 #   FkshhSetWordDelimiters(term, chars)   the core's word delimiters (the WPF control never set them)
 #   FkshhSetSnapOnInput(term, bool)       the core's scroll-to-bottom on typing
@@ -150,9 +155,9 @@ try {
     # --- ConPTY: conpty.dll and the OpenConsole.exe it starts beside itself ---
     # The local tab's pseudo console (PLAN.md 3.15). Windows' own copy redraws
     # the screen on a resize and moves some sequences ahead of their text; this
-    # release's passes the program's output through. fkshh.patch changes
-    # neither's behaviour: OpenConsole.exe compiles the patch's keyword hook in
-    # the shared renderer, which only the terminal core implements.
+    # release's passes the program's output through. Of fkshh.patch
+    # OpenConsole.exe has the limits of one write (above); it also compiles the
+    # keyword hook in the shared renderer, which only the terminal core implements.
     & $msbuild src\winconpty\dll\winconptydll.vcxproj @props
     if ($LASTEXITCODE -ne 0) { Fail "conpty.dll failed to build ($LASTEXITCODE)" }
     & $msbuild src\host\exe\Host.EXE.vcxproj @props

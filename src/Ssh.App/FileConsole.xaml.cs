@@ -148,7 +148,9 @@ public partial class FileConsole : UserControl
     {
         _closed = true;
         ComponentDispatcher.ThreadFilterMessage -= Filter;
-        _running?.Cancel();
+
+        // Not Cancel: the command would go on, and close its channel, on this thread.
+        _ = _running?.CancelAsync();
         _commands?.Close();
         if (_host is not null)
         {
@@ -421,7 +423,7 @@ public partial class FileConsole : UserControl
         {
             completion = await Task.Run(() => _commands.CompleteAsync(line, cursor)).ConfigureAwait(true);
         }
-        catch (Exception ex) when (ex is SshException or IOException or InvalidOperationException or ObjectDisposedException)
+        catch (Exception ex) when (ex is SshException or System.Net.Sockets.SocketException or IOException or InvalidOperationException)
         {
             return;
         }
@@ -463,7 +465,7 @@ public partial class FileConsole : UserControl
     {
         if (_running is { } running)
         {
-            running.Cancel();
+            _ = running.CancelAsync();
             return;
         }
 

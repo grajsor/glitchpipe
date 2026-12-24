@@ -892,7 +892,9 @@ public static class SshConfig
             path = Path.Combine(baseDirectory, path);
         }
 
-        if (PathKinds.Of(path) is PathKind.Network or PathKind.Device)
+        // A profile Windows keeps on a share is the user's own, as for a key (Session.KindOfKey).
+        PathKind kind = PathKinds.Of(path);
+        if (kind == PathKind.Device || (kind == PathKind.Network && !Session.IsInOwnProfile(path, home)))
         {
             notes.Add($"include not followed: {path}");
             yield break;

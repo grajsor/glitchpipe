@@ -139,10 +139,10 @@ public sealed partial class LiveTests
         }
 
         // A server whose SFTP start writes text and then stops (vetting E-7):
-        // the open must give up and say so instead of waiting for ever. It gives
-        // up after the connection's timeout, 3 s here (the app's is 10 s), and
-        // the channel's 5 s close wait: 10 s is past that 8 s and short of the
-        // 15 s the app's own timeout would take (the 2026-12-14 slow-test findings, D).
+        // the open must give up and say so instead of waiting for ever. The text
+        // is no length an answer has, so it gives up at once, after the channel's
+        // 5 s close wait at most: 10 s is past that and short of the 15 s the
+        // app's own timeout would take (the 2026-12-14 slow-test findings, D).
         (Session stuck, _) = await OpenShellAsync(
             ModernPort,
             PasswordAuth(),
@@ -166,7 +166,7 @@ public sealed partial class LiveTests
             }
 
             Assert.IsNull(opened);
-            Assert.AreEqual("the server's file transfer (SFTP) did not answer", filesRefusal);
+            Assert.AreEqual("the server's file transfer (SFTP) sent something else · does a login script print text?", filesRefusal);
             Assert.AreEqual(1, stuck.SharedCount, "the file tab's channel count was released");
         }
     }
@@ -553,6 +553,9 @@ public sealed partial class LiveTests
         string local = Path.Combine(_directory, "local");
         Directory.CreateDirectory(local);
         File.WriteAllText(Path.Combine(local, "up.txt"), "hello");
+        // No editor starts: the app writes down what it would have opened.
+        Environment.SetEnvironmentVariable("SSH_OPEN_EDITOR", Path.Combine(_directory, "opened.txt"));
+        Environment.SetEnvironmentVariable("SSH_EDIT_DIR", Path.Combine(_directory, "edit"));
         try
         {
             Assert.AreEqual("safe", RemoteRun($"cat '{remote}/victim.txt'"), "the fixture made the victim");
@@ -571,11 +574,33 @@ public sealed partial class LiveTests
                     Assert.AreEqual("safe", RemoteRun($"cat '{remote}/victim.txt'"), $"the link's target is untouched: {RemoteRun($"ls -l '{remote}'")}");
                     Assert.AreEqual("hello", RemoteRun($"cat '{remote}/up.txt'"), "the copy is whole");
                     Assert.AreEqual(string.Empty, RemoteRun($"find '{remote}' -name '*.shh-part'"));
+
+                    // Nor by a copy over a file that is there.
+                    File.WriteAllText(Path.Combine(local, "up.txt"), "again");
+                    RemoteRun($"ln -s victim.txt '{remote}/up.txt.shh-part'");
+                    CopyReport over = await RunCopyAsync(
+                        queue,
+                        [new CopyItem(CopyDirection.ToServer, local, new FileEntry("up.txt", FileKind.File, 5, DateTime.UtcNow, false), remote, Overwrite: true)],
+                        TimeSpan.FromSeconds(30));
+                    Assert.AreEqual(1, over.Copied, over.Summary);
+                    Assert.AreEqual("safe again", RemoteRun($"cat '{remote}/victim.txt'; printf ' '; cat '{remote}/up.txt'"), "the link's target is untouched, the file replaced");
+
+                    // A file that became a link while it was edited is not saved through it.
+                    using var edits = new ServerEdits(() => Task.FromResult((files, queue)), "fixture");
+                    await edits.OpenAsync(remote, (await files.ListAsync(remote)).Single(entry => entry.Name == "up.txt"));
+                    string copy = File.ReadAllLines(Path.Combine(_directory, "opened.txt")).Single().Split('\t')[1];
+                    RemoteRun($"rm '{remote}/up.txt' && ln -s victim.txt '{remote}/up.txt'");
+                    File.WriteAllText(copy, "edited");
+                    Assert.IsFalse(await edits.SaveUnsentAsync(), "the save says that it did not go");
+                    Assert.AreEqual("it is a link now", edits.FailedSaves.Single().Reason);
+                    Assert.AreEqual("safe", RemoteRun($"cat '{remote}/victim.txt'"), "the edit did not go through the link");
                 }
             }
         }
         finally
         {
+            Environment.SetEnvironmentVariable("SSH_OPEN_EDITOR", null);
+            Environment.SetEnvironmentVariable("SSH_EDIT_DIR", null);
             RemoteRun($"rm -rf '{remote}'");
         }
     }
