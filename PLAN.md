@@ -265,12 +265,13 @@ patch is written to be offered upstream; what upstream takes leaves it.
   only after the host key, wherever an SSH tab would ask for it in its terminal:
   also after a refused key, after the user was asked, and for a target typed in
   the drawer or on the command line. Unless it is the session's own, the user's
-  case must match, and a user with a `:` has none. A jump host's login after a
-  refused key the same (3.9). A refused one prints
+  case must match, and a user with a `:` has none. A jump host's own login
+  asks instead, after a refused key (3.9). A refused one prints
   `the server refused the saved password` and the terminal asks, and the tab asks
   from then on, so that nothing sends it again by itself: until a login with a
   saved password works, a password is saved or the session is opened anew. A connection lost right
-  after the saved password was sent, twice in a row, counts as refused.
+  after the saved password was sent, twice in a row, counts as refused; a wrong code
+  after an accepted password does not.
 - Credential Manager's names ignore case: a password saved or removed under a name
   replaces or removes the one in other capitals too.
 - A paste is filtered like Windows Terminal: every C0/C1 control and DEL
@@ -2351,7 +2352,7 @@ written whole. The open window keeps its own values until its next start.
 A save from Settings while the file could not be opened does not rewrite it:
 the new settings apply in memory (`Current`, so the tabs follow them), the
 Startup page's order is still written to `sessions.json`, and the Settings
-message line says `settings.json could not be read at start · these settings
+message line says `settings.json is not overwritten this run · these settings
 last until the app closes`; `Apply` stays open to show it and `OK` closes. The
 save offer's Never is kept in memory the same way.
 
@@ -3382,7 +3383,7 @@ renamed over the old one, so a failed or stopped copy leaves the old file
 whole. On this PC the same: the part file has the old file's access rules before its
 first byte, those a file brought along from another folder too, so a private file
 stays private; for a link
-they are those of the file it leads to. Where they cannot be kept (the user may not
+they are those of the file it leads to, when its drive has such rules. Where they cannot be kept (the user may not
 read them, or could not put a file with them in place) the copy is made and the result
 says `the old file's access rules could not be kept · it has the folder's`. The part file is always made new, never opened when something of that
 name is there, and what it gets (its content, permissions, owner and time) goes

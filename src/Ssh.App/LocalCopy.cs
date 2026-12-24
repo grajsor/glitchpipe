@@ -114,7 +114,8 @@ internal static class LocalCopy
                 return null;
             }
 
-            if ((file.Attributes & FileAttributes.ReparsePoint) != 0 && file.ResolveLinkTarget(returnFinalTarget: true) is FileInfo target)
+            bool link = (file.Attributes & FileAttributes.ReparsePoint) != 0;
+            if (link && file.ResolveLinkTarget(returnFinalTarget: true) is FileInfo target)
             {
                 file = target;
             }
@@ -122,7 +123,11 @@ internal static class LocalCopy
             string name = Extended(file.FullName);
             byte[]? rules = ReadRules((byte[] buffer, int size, out int needed) => GetFileSecurityW(name, DaclInformation, buffer, size, out needed), out int error);
             kept = error != ErrorAccessDenied;
-            return rules is null ? null : new OldRules(name, rules, write);
+
+            // A drive without rules answers with no list, which here would mean everybody: a link may lead to one.
+            return rules is null || (link && new RawSecurityDescriptor(rules, 0).DiscretionaryAcl is null)
+                ? null
+                : new OldRules(name, rules, write);
         }
         catch (UnauthorizedAccessException)
         {

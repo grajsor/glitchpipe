@@ -90,7 +90,7 @@ public partial class LocalProgramPage : UserControl
         if (!written)
         {
             // As Settings says it: the program applies until the app closes (F345-1).
-            ShowMessage("settings.json could not be read at start · this program lasts until the app closes", "Warn");
+            ShowMessage("settings.json is not overwritten this run · this program lasts until the app closes", "Warn");
         }
 
         Saved?.Invoke(written);

@@ -4963,61 +4963,63 @@ public partial class MainWindow : Window, ITabDragSink
         AskNotice(text, "Open Folder", () => ExplorerOpener.SelectFile(copy));
     }
 
+    /// <summary>
+    /// What the saved passwords still have to follow: a session that was deleted while its Undo was offered, and, once,
+    /// the jump hosts in the remote desktops' names (PLAN.md 3.13, 4.1). Not while sessions.json cannot be read.
+    /// </summary>
+    private static void FollowSessionsAtStart(WindowPlacement? placement)
+    {
+        bool named = placement is { JumpHostsNamed: true };
+        string forget = placement?.ForgetAtStart ?? string.Empty;
+        if ((named && forget.Length == 0) || new SavedSessionStore().Load() is not { Error: null } stored)
+        {
+            return;
+        }
+
+        SavedSession? deleted = forget.Length > 0 ? SavedSessionStore.FromJson(forget) : null;
+        if (deleted is not null && stored.Sessions.Any(session => string.Equals(session.Name, deleted.Name, StringComparison.OrdinalIgnoreCase)))
+        {
+            deleted = null;
+        }
+
+        try
+        {
+            // With the deleted one, or its password could be taken for another's.
+            List<SavedSession> before = deleted is null ? [.. stored.Sessions] : [.. stored.Sessions, deleted];
+            if (!named)
+            {
+                SavedPasswords.NameJumpHosts(before);
+            }
+
+            if (deleted is not null)
+            {
+                SavedPasswords.FollowJumpHosts(before, stored.Sessions);
+                if (deleted.Auth == SavedSessionAuth.Password)
+                {
+                    SavedPasswords.ForgetUnused(SavedPasswords.CredentialTargetOf(deleted, before), stored.Sessions);
+                }
+
+                SavedPasswords.ForgetUnusedProxy(deleted, stored.Sessions);
+            }
+
+            if (placement is not null)
+            {
+                WindowPlacement.Save(placement with { ForgetAtStart = null, JumpHostsNamed = true });
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        {
+            // The next start tries again.
+        }
+    }
+
     private void ShowCrashNotice()
     {
         // Read before any return: closing writes both back.
         WindowPlacement? placement = WindowPlacement.Load();
         _crashNoticed = placement?.CrashNoticed ?? string.Empty;
         _rdpClipboardNoticed = placement?.RdpClipboardNoticed ?? false;
-        bool namesDone = placement is { JumpHostsNamed: true };
-        SavedSessionLoadResult? stored = !namesDone || placement?.ForgetAtStart is { Length: > 0 } ? new SavedSessionStore().Load() : null;
-        if (stored is { Error: null } && placement?.ForgetAtStart is { Length: > 0 } forget &&
-            SavedSessionStore.FromJson(forget) is { } pendingDelete)
-        {
-            if (!stored.Sessions.Any(session => string.Equals(session.Name, pendingDelete.Name, StringComparison.OrdinalIgnoreCase)))
-            {
-                try
-                {
-                    List<SavedSession> before = [.. stored.Sessions, pendingDelete];
-                    SavedPasswords.FollowJumpHosts(before, stored.Sessions);
-                    if (pendingDelete.Auth == SavedSessionAuth.Password)
-                    {
-                        SavedPasswords.ForgetUnused(SavedPasswords.CredentialTargetOf(pendingDelete, before), stored.Sessions);
-                    }
-
-                    SavedPasswords.ForgetUnusedProxy(pendingDelete, stored.Sessions);
-                }
-                catch (System.ComponentModel.Win32Exception)
-                {
-                }
-            }
-
-            try
-            {
-                placement = (placement ?? NormalPlacement) with { ForgetAtStart = null };
-                WindowPlacement.Save(placement);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-            }
-        }
-
-        // After it: a password whose session is gone must not be given to another.
-        if (stored is { Error: null } && !namesDone)
-        {
-            try
-            {
-                SavedPasswords.NameJumpHosts(stored.Sessions);
-                if (placement is not null)
-                {
-                    WindowPlacement.Save(placement with { JumpHostsNamed = true });
-                }
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
-            {
-                // The next start tries again.
-            }
-        }
+        FollowSessionsAtStart(placement);
 
         string? report = CrashReport.Newest();
         if (report is null)

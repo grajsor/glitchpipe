@@ -227,6 +227,9 @@ public sealed class SshConnectException : Exception
     /// <summary>The login did not go through, for whatever reason; false once the server took it and only the shell failed.</summary>
     public bool LoginFailed { get; init; }
 
+    /// <summary>The server took the password and wanted one more step, which failed: a code, say.</summary>
+    public bool PasswordAccepted { get; init; }
+
     /// <summary>The user cancelled a login question (passphrase or password).</summary>
     public bool Cancelled { get; init; }
 
@@ -2501,6 +2504,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                 Cancelled = cancelled,
                 PasswordAllowed = passwordAllowed,
                 LoginFailed = true,
+                PasswordAccepted = passwordMethod?.Accepted == true,
                 Retryable = IsRetryable(ex),
                 ChangedHostKey = _changedHostKey,
             };

@@ -690,7 +690,14 @@ public sealed record AppSettings
                 return false;
             }
 
+            // The copy takes a read-only or hidden mark along, and with it no later one could replace it.
+            if (File.Exists(BadFilePath))
+            {
+                File.SetAttributes(BadFilePath, FileAttributes.Normal);
+            }
+
             File.Copy(FilePath, BadFilePath, overwrite: true);
+            File.SetAttributes(BadFilePath, FileAttributes.Normal);
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -797,7 +804,10 @@ public sealed record AppSettings
                 // Half a character in a value that stays as it is (a setting this
                 // build does not know): it cannot be written again, so the file is
                 // kept aside before it is written whole.
-                _ = KeepBadFile();
+                if (!KeepBadFile())
+                {
+                    throw new IOException($"{Path.GetFileName(FilePath)} could not be kept as {Path.GetFileName(BadFilePath)}");
+                }
             }
         }
 

@@ -2030,6 +2030,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _connectFromForm = false;
         _typedSecret = TypedSecretKind.None;
         _refusedSaved = (string.Empty, 0);
+        _lostAtSaved = string.Empty;
         _loginReuse?.Dispose();
         _loginReuse = null;
         if (session.Protocol == SessionProtocol.Rdp)
@@ -4478,7 +4479,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>Drops the tab's live connection without ending the tab (PLAN.md 3.7).</summary>
     private async Task DropLiveConnectionAsync()
     {
-        if (IsRdp)
+        if (_rdpView is not null) // what is connected: the form may say the other protocol by now
         {
             DisposeRdpView();
             _connected = false;
@@ -4771,13 +4772,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return RefuseConnect();
         }
 
-        if (!retrying)
-        {
-            StopReconnect();
-        }
-
-        HideSaveOffer();
-
         _font = FormFont();
         _fontSize = FormFontSize();
         bool logWanted = retrying ? _logWanted : LogCheck.IsChecked == true;
@@ -4899,6 +4893,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             };
         }
 
+        // Only now: a question of the form's own above leaves the tab's reconnect running.
+        if (!retrying)
+        {
+            StopReconnect();
+        }
+
+        HideSaveOffer();
         if (!await KeyPathsAllowedAsync(auth, jump))
         {
             SetConnecting(false);
@@ -5030,9 +5031,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
             // The saved password was the last one sent, and the login failed: the next one asks, or this one would
             // be sent for good. A line that is only lost may be the network's doing, once.
-            if (!_connectFromForm && _usedSavedPassword && !passwordAsked && ex is { LoginFailed: true, Cancelled: false })
+            string lostBefore = _lostAtSaved;
+            _lostAtSaved = string.Empty;
+            if (!_connectFromForm && _usedSavedPassword && !passwordAsked &&
+                ex is { LoginFailed: true, Cancelled: false, PasswordAccepted: false })
             {
-                if (!ex.Retryable || _lostAtSaved == target)
+                if (!ex.Retryable || lostBefore == target)
                 {
                     _refusedSaved = (target, SavedPasswords.Writes);
                 }
@@ -5311,7 +5315,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             // terminal first, before the target's (PLAN.md 3.9, spec goal 2).
             // It has no form of its own, so this is set for a form connect as
             // well; a saved password is used without asking.
-            (string jumpLoginUser, string jumpLoginHost, int jumpLoginPort) = Session.ParseTarget(hop.Target);
+            (string jumpLoginUser, string jumpLoginHost, _) = Session.ParseTarget(hop.Target);
             bool jumpHeaderShown = false;
             bool jumpUserShown = false;
             void ShowJumpHeader()
@@ -5348,9 +5352,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                     ResumeDialogAfterPrompt();
                 }
             };
-
-            // After a refused key, as in the jump host's own tab (PLAN.md 2.4).
-            hop.Auth.SavedPassword = () => SavedPasswords.ReadForLogin(jumpLoginUser, jumpLoginHost, jumpLoginPort);
             hop.Auth.AskPassword = attempt =>
             {
                 jumpTypedPassword = true;
@@ -6629,6 +6630,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return;
         }
 
+        bool fromForm = _connecting && _connectFromForm;
         bool refused = end.Failed && string.Equals(end.Message, "login failed", StringComparison.Ordinal);
         bool saveRefused = _rdpPendingSave is not null;
         SavedSession? refusedSession = _rdpSession;
@@ -6700,7 +6702,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return;
         }
 
-        if (IsFormShown)
+        if (fromForm && IsFormShown)
         {
             AfterFailure();
         }

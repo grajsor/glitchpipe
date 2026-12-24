@@ -83,8 +83,18 @@ public static class SavedPasswords
                 Persist = CredPersistLocalMachine,
                 UserName = target,
             };
-            ForgetOtherCapitals(target);
-            if (!CredWrite(ref credential, 0))
+
+            // Credential Manager can hold a name twice, in other capitals, and reads either one: once this one can be
+            // written both go, or an old password could answer for it.
+            bool twice = NameOf(target) is { } name && !string.Equals(name, target, StringComparison.Ordinal);
+            bool written = CredWrite(ref credential, 0);
+            if (written && twice)
+            {
+                Delete(target);
+                written = CredWrite(ref credential, 0);
+            }
+
+            if (!written)
             {
                 int error = Marshal.GetLastWin32Error();
                 Trace("write", target, Result(error));
@@ -97,18 +107,6 @@ public static class SavedPasswords
         finally
         {
             Marshal.ZeroFreeCoTaskMemUnicode(blob);
-        }
-    }
-
-    /// <summary>
-    /// Credential Manager can hold a name twice, in other capitals, and reads either one: the ones that are not
-    /// written as <paramref name="target"/> go, or an old password could answer for the new.
-    /// </summary>
-    private static void ForgetOtherCapitals(string target)
-    {
-        for (int found = 0; found < 8 && NameOf(target) is { } name && !string.Equals(name, target, StringComparison.Ordinal); found++)
-        {
-            Delete(target);
         }
     }
 
@@ -272,9 +270,9 @@ public static class SavedPasswords
             }
 
             string[] ways = [.. same.Select(session => CredentialTargetOf(session, sessions)).Distinct(StringComparer.OrdinalIgnoreCase)];
-            if (ways is [{ } way] && !Exists(way))
+            if (ways is [{ } way])
             {
-                Write(way, kept);
+                Write(way, kept); // over one that is there: only an older version, used since, writes the older name
             }
 
             Delete(same.Key);

@@ -7686,7 +7686,7 @@ public sealed partial class AcceptanceTests
               { "name": "xrdp-tunnel", "folder": "", "host": "127.0.0.1", "port": 3390, "user": "sshtest",
                 "auth": "password", "protocol": "rdp", "jump": "modern", "rdp": {} } ] }
             """);
-        AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:3390", Password);
+        AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:3390", Password); // its name before 2026-12-24: the start gives it the jump host's
 
         await using AppDriver app = await StartAsync();
         await app.OpenSavedAsync("xrdp-tunnel");
@@ -7749,7 +7749,7 @@ public sealed partial class AcceptanceTests
             """);
         TryDelete(Path.Combine(_directory, "keys"));
         AppDriver.DeleteCredentials(app.CredentialPrefix);
-        AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:3390", Password);
+        AppDriver.SavePasswordFor(_directory, $"rdp:sshtest@127.0.0.1:3390 via {FixtureHost.Address}:2222", Password);
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Empty); // the jump host is unknown
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
             { "version": 3, "sessions": [
@@ -7758,7 +7758,7 @@ public sealed partial class AcceptanceTests
               { "name": "xrdp-tunnel", "folder": "", "host": "127.0.0.1", "port": 3390, "user": "sshtest",
                 "auth": "password", "protocol": "rdp", "jump": "hop", "rdp": {} } ] }
             """);
-        AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:3390", Password);
+        AppDriver.SavePasswordFor(_directory, $"rdp:sshtest@127.0.0.1:3390 via {FixtureHost.Address}:2222", Password);
 
         await app.EditSavedAsync("xrdp-tunnel");
         await AppDriver.WaitAsync(() => app.IsShown("ConnectButton"), Short, "the session's form");
@@ -16234,7 +16234,7 @@ public sealed partial class AcceptanceTests
         }));
         TryDelete(Path.Combine(_directory, "keys"));
         AppDriver.DeleteCredentials(app.CredentialPrefix);
-        AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:3390", Password);
+        AppDriver.SavePasswordFor(_directory, $"rdp:sshtest@127.0.0.1:3390 via {FixtureHost.Address}:2222", Password);
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine(2222));
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
         {
@@ -16253,7 +16253,7 @@ public sealed partial class AcceptanceTests
                 },
             },
         }));
-        AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:3390", Password);
+        AppDriver.SavePasswordFor(_directory, $"rdp:sshtest@127.0.0.1:3390 via {FixtureHost.Address}:2222", Password);
 
         await app.OpenSavedAsync("xrdp-tunnel");
         await AppDriver.WaitAsync(() => app.IsShown("RdpLoginDialog"), TimeSpan.FromSeconds(30), "the jump host's passphrase dialog");
@@ -16309,7 +16309,7 @@ public sealed partial class AcceptanceTests
                 "auth": "password", "protocol": "rdp", "jump": "modern", "rdp": {} } ] }
             """);
         AppDriver.DeleteCredentials(app.CredentialPrefix);
-        AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:1", Password);
+        AppDriver.SavePasswordFor(_directory, $"rdp:sshtest@127.0.0.1:1 via {FixtureHost.Address}:2222", Password);
         Directory.CreateDirectory(Path.Combine(_directory, "keys"));
         File.Delete(Path.Combine(_directory, "keys", "id_ed25519"));
         File.Copy(Out("client_ed25519"), Path.Combine(_directory, "keys", "id_ed25519"));
@@ -16320,7 +16320,7 @@ public sealed partial class AcceptanceTests
               { "name": "nowhere", "folder": "", "host": "127.0.0.1", "port": 1, "user": "sshtest",
                 "auth": "password", "protocol": "rdp", "jump": "modern", "rdp": {} } ] }
             """);
-        AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:1", Password);
+        AppDriver.SavePasswordFor(_directory, $"rdp:sshtest@127.0.0.1:1 via {FixtureHost.Address}:2222", Password);
 
         await OpenSavedSessionAsync(app, "nowhere");
         await AppDriver.WaitAsync(
@@ -16348,7 +16348,7 @@ public sealed partial class AcceptanceTests
                 "auth": "password", "protocol": "rdp", "rdp": {} } ] }
             """);
         AppDriver.DeleteCredentials(app.CredentialPrefix);
-        AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:3390", Password);
+        AppDriver.SavePasswordFor(_directory, $"rdp:sshtest@127.0.0.1:3390 via {FixtureHost.Address}:2222", Password);
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
             { "version": 3, "sessions": [
               { "name": "modern", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
@@ -16358,7 +16358,7 @@ public sealed partial class AcceptanceTests
               { "name": "other", "folder": "", "host": "{{FixtureHost.Address}}", "port": 3390, "user": "sshtest",
                 "auth": "password", "protocol": "rdp", "rdp": {} } ] }
             """);
-        AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:3390", Password);
+        AppDriver.SavePasswordFor(_directory, $"rdp:sshtest@127.0.0.1:3390 via {FixtureHost.Address}:2222", Password);
 
         await OpenSavedSessionAsync(app, "xrdp-tunnel");
 
@@ -16638,7 +16638,7 @@ public sealed partial class AcceptanceTests
               { "name": "xrdp-slow", "folder": "", "host": "127.0.0.1", "port": 3390, "user": "sshtest",
                 "auth": "password", "protocol": "rdp", "jump": "slow", "rdp": {} } ] }
             """);
-        AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:3390", Password);
+        AppDriver.SavePasswordFor(_directory, $"rdp:sshtest@127.0.0.1:3390 via 127.0.0.1:{relay.Port}", Password);
     }
 
     /// <summary>A second tab keeps the app up; the first opens xrdp-slow through the held tunnel.</summary>
@@ -17463,12 +17463,12 @@ public sealed partial class AcceptanceTests
             "three refused passwords end the tab");
         Assert.IsTrue(app.IsShown("StatusReconnect"), "the ended tab offers Reconnect");
 
-        int refused = Occurrences(term.Text(), Refused);
+        int asked = Occurrences(term.Text(), "Password:");
         app.Invoke("StatusReconnect");
         await AppDriver.WaitAsync(
-            () => Occurrences(term.Text(), Refused) > refused,
+            () => Occurrences(term.Text(), "Password:") > asked,
             Short,
-            "the reconnect asks again");
+            "the reconnect asks, and does not send the refused one again");
         await term.TypeAsync(Password);
         await term.EnterAsync();
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the right password connects");
