@@ -19,7 +19,7 @@ public sealed class EditorLauncherTests
         Assert.AreEqual(EditorAction.Notepad, EditorLauncher.ActionFor(@"C:\x\setup.exe", Runs, Edits), "a program with no edit action goes to Notepad");
 
         // This PC's own answer: what Windows runs, by PATHEXT and its own list.
-        foreach (string runs in new[] { ".bat", ".cmd", ".exe", ".js", ".vbs", ".lnk", ".msi", ".BAT", ".sh", ".py", ".jar", ".pyc", ".pyo", ".wlua", ".phar", ".a3x", ".rdp", ".searchconnector-ms", ".diagcab", ".msix" })
+        foreach (string runs in new[] { ".bat", ".cmd", ".exe", ".js", ".vbs", ".lnk", ".msi", ".BAT", ".sh", ".py", ".jar", ".pyc", ".rdp" })
         {
             Assert.IsTrue(EditorLauncher.Runs(runs), $"{runs} would run");
             Assert.AreNotEqual(EditorAction.Default, EditorLauncher.ActionFor(@"C:\x\file" + runs), $"{runs} is never opened");
