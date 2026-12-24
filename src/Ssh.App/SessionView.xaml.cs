@@ -4821,7 +4821,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         // connect could not ask. Not left as this tab's cancel, which would read as the user's.
         void EndQuestion()
         {
-            if (ReferenceEquals(_connectCancel, thisConnect))
+            if (!thisConnect.IsCancellationRequested && ReferenceEquals(_connectCancel, thisConnect))
             {
                 _connectCancel = null;
             }
@@ -5355,6 +5355,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
     }
 
+    /// <summary>A connecting tab's badge, from the thread that asks; one whose connect has ended meanwhile keeps what that said.</summary>
     private void SetBadgeOnUi(string text, Brush brush)
     {
         if (_disposed)
@@ -5372,7 +5373,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         {
             Dispatcher.Invoke(() =>
             {
-                if (!_disposed)
+                if (!_disposed && _connecting)
                 {
                     SetBadge(text, brush);
                 }

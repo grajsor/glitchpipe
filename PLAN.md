@@ -181,10 +181,11 @@ The form's authentication `method` is one of:
   (`authentication failed: keyboard-interactive was cancelled`); no answer
   within 120 s of printing it says `authentication failed: no answer within
   120 s`. The time a question is open does not count against the connection's
-  own limit, and the server has 120 s for every answer it is given (a push to a
-  phone, a slow directory); then the connect fails with `the server did not
-  answer the login within 120 s`. A question that is still open when its
-  connection fails goes with it. A server that asks for a second step after accepting the key or the
+  own limit, and the server has 120 s to answer a password, a code or the request
+  for one (a push to a phone, a slow directory); then the connect fails with `the
+  server did not answer the login within 120 s`. A server that asks more than 50
+  questions in one login is given up. Cancel closes the connection at once, and a
+  question the server asked goes with its connection. A server that asks for a second step after accepting the key or the
   password (AuthenticationMethods publickey,keyboard-interactive or
   password,keyboard-interactive) gets every prompt of that step asked in the
   terminal the same way, before any password fallback; the accepted password
@@ -1158,10 +1159,10 @@ without reconnecting the jump); cancelling the target's login closes it.
   keyboard, so typing goes there without a click: once the tab is shown, the
   view focuses its host and then that input window (`SetFocus` works across
   the two threads, whose input Windows links for a child window). A desktop that
-  connects, or is back after a reconnect, gets the keyboard the same way, but only
-  in the active tab of the window in front, and not while a dialog, a question, the
-  drawer, a card or a sheet has it: the control would take it from wherever the
-  user is typing (`GrabFocusOnConnect`, off).
+  connects, or is back after a reconnect, gets the keyboard the same way, but only in the active tab of the window in front, and not while a dialog, a question,
+  the drawer, a card, a menu or a sheet has it: the control would take it from
+  wherever the user is typing (`GrabFocusOnConnect`, off). It gets it when that
+  closes, or when its window is in front again.
 - **Checked by `WindowsRdpTests`** (`TestCategory=WindowsRdp`, opt-in with
   `SSH_WINRDP_HOST`, ACCEPTANCE.md): each measurement above that the fixture
   cannot show.

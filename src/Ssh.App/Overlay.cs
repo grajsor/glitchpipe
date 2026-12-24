@@ -86,17 +86,14 @@ public sealed class Overlay
                 // Alt+F4 is its Cancel, as in a dialog. The one window is shown again and again: closed, the
                 // next restore of the main window would end the app. When the main window closes, this one
                 // closes with it whatever it says here.
-                if (_open)
+                e.Cancel = true;
+                _ = window.Dispatcher.BeginInvoke(() =>
                 {
-                    e.Cancel = true;
-                    _ = window.Dispatcher.BeginInvoke(() =>
+                    if (_open && !_sheetGone)
                     {
-                        if (_open && !_sheetGone)
-                        {
-                            CancelRequested?.Invoke();
-                        }
-                    });
-                }
+                        CancelRequested?.Invoke();
+                    }
+                });
             };
         }
         else

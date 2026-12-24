@@ -318,6 +318,7 @@ public sealed partial class RdpView : UserControl, IDisposable
         FullScreenRequested = null;
         LoggedOn = null;
         LogonAssumed = null;
+        DesktopShown = null;
         StatusChanged = null;
         RoundTripMeasured = null;
         Ended = null;

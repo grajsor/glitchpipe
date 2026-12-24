@@ -212,6 +212,17 @@ public partial class MainWindow : Window, ITabDragSink
         {
             AppWindows.Activated(this);
             UpdateRdpKeyHook();
+
+            // A remote desktop that arrived while something else was in front did not get the keyboard. Not when
+            // the press that brought this window forward gave it to something here.
+            _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+            {
+                if (_active is SessionView { RdpDesktopConnected: true } desktop && TabMayTakeKeyboard &&
+                    Keyboard.FocusedElement is null or MainWindow)
+                {
+                    desktop.RefreshFocus();
+                }
+            });
         };
     }
 
@@ -4177,9 +4188,15 @@ public partial class MainWindow : Window, ITabDragSink
         (!IsEnabled && !question.AllowOverModal) ||
         (question.Source == QuestionSource.App && !question.WasShown && AnyOverlayHasKeyboard());
 
-    /// <summary>A tab may take the keyboard by itself: no dialog, question or overlay has it, nor another of the app's windows.</summary>
+    /// <summary>
+    /// A tab may take the keyboard by itself: no dialog or question has it, no drawer, card, menu or sheet (to WPF
+    /// each is a window of its own), nor another of the app's windows.
+    /// </summary>
     internal bool TabMayTakeKeyboard =>
-        IsEnabled && !QuestionCardOpen && !AnyOverlayHasKeyboard() &&
+        IsEnabled && !QuestionCardOpen &&
+        (Keyboard.FocusedElement is not DependencyObject focused ||
+            PresentationSource.FromDependencyObject(focused) is not { } source ||
+            ReferenceEquals(source, PresentationSource.FromVisual(this))) &&
         (AppWindows.InFront() is not { } front || ReferenceEquals(front, this));
 
     private bool AnyOverlayHasKeyboard() =>
@@ -4441,7 +4458,8 @@ public partial class MainWindow : Window, ITabDragSink
 
         // A question moved in from another window remembers that window's focus (M-8);
         // a dialog this window owns (the connection form, Settings) is its own.
-        if (_focusBeforeAsk is UIElement { IsVisible: true, IsEnabled: true } element && ReferenceEquals(MainWindowOf(element), this))
+        // The window itself is nobody's place to type: then the tab has it.
+        if (_focusBeforeAsk is UIElement { IsVisible: true, IsEnabled: true } element and not Window && ReferenceEquals(MainWindowOf(element), this))
         {
             _ = element.Focus();
             return;
