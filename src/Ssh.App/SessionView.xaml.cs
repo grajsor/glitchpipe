@@ -8108,7 +8108,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         int button = msg.message is >= WmLButtonDown and <= WmMButtonDblClk ? 1 << ButtonOf(msg.message) : 0;
         bool release = msg.message is WmLButtonUp or WmMButtonUp or WmRButtonUp;
         bool pressedHere = release && (_ownButtons & button) != 0;
-        bool programs = !shift && !_selectionGesture;
+        // Shift makes the wheel fast (PLAN.md 6). Not in a selection, whose Shift it is, and not where a
+        // program takes the mouse beside the history: there Shift is what scrolls the history.
+        int turns = msg.message == WmMouseWheel && shift && (keys & MkControl) == 0 &&
+            !_selectionGesture && (_ownButtons & 1) == 0 &&
+            (tracking == MouseTracking.None || _bridge.Modes.AlternateScreen)
+            ? FastWheelTurns
+            : 1;
+        bool programs = (!shift || turns > 1) && !_selectionGesture;
         if (release)
         {
             _ownButtons &= ~button;
@@ -8140,7 +8147,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             }
 
             handled = true;
-            ReportMouse(msg, keys, tracking);
+            for (int turn = 0; turn < turns; turn++)
+            {
+                ReportMouse(msg, keys, tracking);
+            }
+
             return;
         }
 
@@ -8172,7 +8183,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                     GestureShift(ref msg, tracking);
                 }
 
-                DispatchWheel(ref msg, ref handled);
+                DispatchWheel(ref msg, ref handled, turns);
                 return;
 
             case WmRButtonDown or WmRButtonDblClk:
@@ -8301,11 +8312,38 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// screen it makes arrow keys of it (PLAN.md 6), which nobody typed: they
     /// are this tab's only.
     /// </summary>
-    private static void DispatchWheel(ref MSG msg, ref bool handled)
+    private static void DispatchWheel(ref MSG msg, ref bool handled, int turns = 1)
     {
         handled = true;
         MSG wheel = msg;
-        TerminalBridge.NotTyped(() => _ = DispatchMessage(ref wheel));
+        if (turns == 1)
+        {
+            TerminalBridge.NotTyped(() => _ = DispatchMessage(ref wheel));
+            return;
+        }
+
+        // The control makes one arrow key of a message, however far it turns, and none
+        // while Shift is held: it looks at this thread's keys, so they say no for a moment.
+        wheel.wParam &= ~MkShift;
+        byte[] held = new byte[256];
+        _ = GetKeyboardState(held);
+        byte[] plain = [.. held];
+        plain[VkShift] = 0;
+        _ = SetKeyboardState(plain);
+        try
+        {
+            TerminalBridge.NotTyped(() =>
+            {
+                for (int turn = 0; turn < turns; turn++)
+                {
+                    _ = DispatchMessage(ref wheel);
+                }
+            });
+        }
+        finally
+        {
+            _ = SetKeyboardState(held);
+        }
     }
 
     private int CountClicks(MSG msg, bool doubleClick)
@@ -8527,6 +8565,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private const int WmMButtonDblClk = 0x209;
     private const int WmMouseWheel = 0x20A;
     private const int WmMouseHWheel = 0x20E;
+    private const int FastWheelTurns = 5;
     private const int WmCaptureChanged = 0x215;
     private const int WmSetCursor = 0x20;
     private const int WmMouseLeave = 0x2A3;
@@ -8538,6 +8577,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private const int MkControl = 0x8;
     private const int MkAnyButton = 0x1 | 0x2 | 0x10;
     private const int VkTab = 0x09;
+    private const int VkShift = 0x10;
     private const int VkPrior = 0x21;
     private const int VkDown = 0x28;
 
@@ -8589,6 +8629,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     [DllImport("user32.dll")]
     private static extern IntPtr DispatchMessage(ref MSG msg);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetKeyboardState([Out] byte[] keys);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetKeyboardState(byte[] keys);
 
     [DllImport("user32.dll")]
     private static extern IntPtr SetCapture(IntPtr hwnd);

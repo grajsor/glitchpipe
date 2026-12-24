@@ -204,8 +204,8 @@ to date, and checks again when you open it.
 **And more:** RDP full screen that sends Windows' own key combinations to
 the remote desktop when you want it to, wake-on-LAN before connecting,
 commands run after login, the taskbar's jump list of your favorite and
-recent sessions, a `Ctrl`+click on any link, and a paste box that shows a
-multi-line paste before it runs.
+recent sessions, a `Ctrl`+click on any link, `Shift` with the wheel to scroll
+five times as fast, and a paste box that shows a multi-line paste before it runs.
 
 ## How fast
 
