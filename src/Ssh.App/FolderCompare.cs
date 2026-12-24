@@ -149,6 +149,42 @@ public static class FolderCompare
         return pairs;
     }
 
+    /// <summary>
+    /// Both lists with every file of this PC that has a partner asked itself (<see cref="LocalFiles.Asked"/>).
+    /// A folder is null for a side that is a server. It can take a while: never on the window's thread.
+    /// </summary>
+    internal static (IReadOnlyList<FileEntry> Left, IReadOnlyList<FileEntry> Right) Asked(
+        List<(int Left, int Right)> pairs,
+        IReadOnlyList<FileEntry> left,
+        string? leftFolder,
+        IReadOnlyList<FileEntry> right,
+        string? rightFolder,
+        CancellationToken stop)
+    {
+        FileEntry[] leftNow = [.. left];
+        FileEntry[] rightNow = [.. right];
+        foreach ((int l, int r) in pairs)
+        {
+            stop.ThrowIfCancellationRequested();
+            if (left[l].Kind != FileKind.File || right[r].Kind != FileKind.File)
+            {
+                continue;
+            }
+
+            if (leftFolder is not null)
+            {
+                leftNow[l] = LocalFiles.Asked(leftFolder, left[l]);
+            }
+
+            if (rightFolder is not null)
+            {
+                rightNow[r] = LocalFiles.Asked(rightFolder, right[r]);
+            }
+        }
+
+        return (leftNow, rightNow);
+    }
+
     /// <summary>A folder and a file of one name are two things, each only on its side. No name has a slash.</summary>
     private static string Key(FileEntry entry) => entry.Kind == FileKind.Folder ? "/" + entry.Name : entry.Name;
 }
