@@ -15,6 +15,11 @@ public sealed class PathKindTests
     [DataRow(@"\\?\C:\key", PathKind.Device)]
     [DataRow(@"\\.\pipe\key", PathKind.Device)]
     [DataRow(@"\??\UNC\server\share\key", PathKind.Device)]
+    [DataRow("COM1", PathKind.Device)]
+    [DataRow("nul.", PathKind.Device)]
+    [DataRow("~/NUL", PathKind.Device)]
+    [DataRow(@"C:\keys\NUL:", PathKind.Device)]
+    [DataRow(@"C:\keys\null", PathKind.Local)]
     public void A_path_is_classified(string path, PathKind expected) =>
         Assert.AreEqual(expected, PathKinds.Of(path), path);
 

@@ -76,7 +76,8 @@ public static class Wake
     /// <summary>
     /// Whether <paramref name="host"/> is a name or an address a wake program
     /// may be given (PLAN.md 3.14): letters, their marks and digits of any
-    /// script, <c>. - _ :</c> and <c>%</c>, not starting with <c>-</c>. A batch
+    /// script, the joiners and the middle dot some names have, <c>. - _ :</c>
+    /// and <c>%</c>, not starting with <c>-</c>. A batch
     /// program gets at most one <c>%</c> (an address's zone): two name a variable.
     /// </summary>
     public static bool IsHostName(string host, bool batch)
@@ -85,7 +86,7 @@ public static class Wake
         return host.Length > 0 && host[0] != '-' &&
             host.EnumerateRunes().All(rune => Rune.IsLetterOrDigit(rune) ||
                 Rune.GetUnicodeCategory(rune) is UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark ||
-                rune.Value is '.' or '-' or '_' or ':' or '%') &&
+                rune.Value is '.' or '-' or '_' or ':' or '%' or '\u200c' or '\u200d' or '\u00b7') &&
             (!batch || host.Count(c => c == '%') <= 1);
     }
 
