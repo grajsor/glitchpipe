@@ -732,7 +732,9 @@ public sealed partial class LiveTests
         try
         {
             _ = NewKeyDirectory();
-            SshConnectException? error = await ConnectFailureAsync(ModernPort, DefaultKeyAuth());
+            SshConnectException? error = await ConnectFailureAsync(
+                ModernPort,
+                new AuthRequest { Kind = AuthKind.Key, AskPassword = _ => null, PasswordAfterKeyOnly = true });
 
             Assert.IsNotNull(error);
             Assert.AreEqual(
@@ -1609,7 +1611,7 @@ public sealed partial class LiveTests
     {
         SshConnectException? error = await JumpFailureAsync(2299, KeyAuth("client_ed25519"));
         Assert.IsNotNull(error);
-        StringAssert.StartsWith(error.Message, $"jump host jump could not reach [{TestHost}]:2299: ");
+        StringAssert.StartsWith(error.Message, $"jump host jump could not reach [{TestHost}]:2299: connect failed");
         Assert.IsTrue(error.Retryable);
     }
 

@@ -164,8 +164,8 @@ public sealed record ConnectOptions
 }
 
 /// <summary>
-/// The first hop of a connection: a saved session's target and the auth it
-/// connects with without asking (a key, Kerberos or a saved password).
+/// A hop on the way to the target: a saved session's target and the auth it
+/// connects with; <paramref name="Via"/> is the one before it.
 /// </summary>
 public sealed record JumpHost(string Name, string Target, AuthRequest Auth, JumpHost? Via = null);
 
@@ -229,8 +229,8 @@ public sealed class SshConnectException : Exception
     public ChangedHostKey? ChangedHostKey { get; init; }
 
     /// <summary>
-    /// The server refused the key but said a password (or keyboard-interactive)
-    /// may still work, so the UI can ask for one, as ssh(1) does.
+    /// The server refused the key, or there is no default one, and a password (or
+    /// keyboard-interactive) may still work, so the UI can ask for one, as ssh(1) does.
     /// </summary>
     public bool PasswordAllowed { get; init; }
 
@@ -252,7 +252,7 @@ public sealed class SshConnectException : Exception
     /// </summary>
     public bool Retryable { get; init; }
 
-    /// <summary>The jump host whose own connection failed; null when it was the target's.</summary>
+    /// <summary>The jump host whose own connection failed; null when it was the target's, or the way to a host failed.</summary>
     public JumpHost? Hop { get; init; }
 }
 
@@ -2557,8 +2557,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         // SSH.NET's cancellable connect: a cancel closes the socket while it
         // connects or reads the server's identification, where Connect() kept
         // it until its own 10 s timeout (the 2026-12-14 slow-test findings,
-        // E4). Key exchange and login run as in Connect() and are not
-        // cancellable; the wait below still lets the caller go at once.
+        // E4), and so it does during key exchange and login (fkshh.28).
         Task connect = Task.Run(() => client.ConnectAsync(cancellationToken), CancellationToken.None);
         try
         {
@@ -2598,7 +2597,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             string message = cancelled
                 ? "login cancelled"
                 : ex is SshAuthenticationException && auth.Kind != AuthKind.Kerberos
-                    ? DescribeRefusal(taken, passwordSent)
+                    ? DescribeRefusedLogin(taken, passwordSent)
                     : DescribeConnectError(ex, auth, host, port, proxy);
             // After a refused key the server lists the methods that can still
             // succeed; ssh(1) goes on to ask for a password when one is there.
@@ -2766,7 +2765,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         }
 
         // What the server said no to, which is not always what the login began with.
-        string DescribeRefusal(string[]? taken, bool passwordSent)
+        string DescribeRefusedLogin(string[]? taken, bool passwordSent)
         {
             string takes = taken is { Length: > 0 } ? OneLine(string.Join(", ", taken)) : string.Empty;
             string? accepted = keyMethod?.KeyAccepted == true ? "the key"

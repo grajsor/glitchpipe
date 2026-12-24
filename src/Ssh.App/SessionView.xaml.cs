@@ -5114,12 +5114,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 (auth.Kind == AuthKind.Password || passwordAsked || jump is not null) &&
                 ex.Message.Contains("authentication failed", StringComparison.Ordinal) &&
                 !ex.Message.Contains("no answer within", StringComparison.Ordinal) &&
-                !ex.Message.EndsWith("was cancelled", StringComparison.Ordinal))
+                !ex.Message.EndsWith("was cancelled", StringComparison.Ordinal) &&
+                !ex.Message.Contains("the server accepted", StringComparison.Ordinal))
             {
                 // Three refused passwords (or the server's own limit) end the
                 // tab, including a refused key's password fallback and a jump
                 // host's refused login. A question that timed out or was
-                // cancelled keeps its own message on the status line.
+                // cancelled, and a step after an accepted one, keep their own
+                // message on the status line.
                 ShowEnded("login failed", "failed", BadBrush);
                 return false;
             }
@@ -5303,8 +5305,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             {
                 // A reused password goes in silently: its refusal still
                 // says which host and user are asking.
-                string refused = SavedPasswordRefused(own) ? "the server refused the saved password\r\n"
-                    : attempt == 0 ? string.Empty : "Access denied\r\n";
+                string refused = RefusedPassword(own, attempt);
                 passwordAsked = true;
                 SuspendDialogForPrompt();
                 if (_dialogSuspendedForPrompt)
@@ -5390,9 +5391,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 FocusTerminalOnUi();
                 try
                 {
-                    string refused = SavedPasswordRefused(login) ? "the server refused the saved password\r\n"
-                        : attempt == 0 ? string.Empty : "Access denied\r\n";
-                    return AskLogin(refused + "Password: ", hidden: true, cancellationToken);
+                    return AskLogin(RefusedPassword(login, attempt) + "Password: ", hidden: true, cancellationToken);
                 }
                 finally
                 {
@@ -5644,6 +5643,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _refusedSaved[login.Target] = SavedPasswords.Writes;
         return !login.StepAsked;
     }
+
+    /// <summary>What a terminal says above the question for a password, when the one before it was refused.</summary>
+    private string RefusedPassword(SavedLogin login, int attempt) =>
+        SavedPasswordRefused(login) ? "the server refused the saved password\r\n"
+        : attempt == 0 ? string.Empty : "Access denied\r\n";
 
     /// <summary>
     /// A connect is over; <paramref name="logins"/> are in the order they were made. The login that
