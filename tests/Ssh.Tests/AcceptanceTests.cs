@@ -1522,6 +1522,7 @@ public sealed partial class AcceptanceTests
 
         // A hidden tab keeps receiving output at full speed.
         await pages[4].TypeAsync("q");
+        await pages[4].WaitForAsync("\n$"); // top takes what is typed before it has quit
         await pages[4].RunAsync("seq 1 300000; echo bg-$((12+12))");
         AppDriver.Click(app.Pills()[0]);
         var watch = Stopwatch.StartNew();
@@ -1532,6 +1533,7 @@ public sealed partial class AcceptanceTests
         // Ctrl+Tab / Ctrl+Shift+T/W shortcuts need real modifier keys, which
         // posted messages cannot fake: they are in ACCEPTANCE.md's manual list.)
         await pages[0].TypeAsync("q");
+        await pages[0].WaitForAsync("\n$");
         await pages[0].RunAsync("vim -u NONE");
         await pages[0].WaitForAsync("\n~\n");
         AppDriver.Click(app.Pills()[1]);
