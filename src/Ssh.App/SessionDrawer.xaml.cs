@@ -1557,6 +1557,7 @@ public partial class SessionDrawer : UserControl
         }
 
         SavedSession? password = _undoPassword;
+        IReadOnlyList<SavedSession> before = _undoSessions ?? _sessions;
         _undoOffered = false;
         DrawerUndo.Visibility = Visibility.Collapsed;
         _undoSessions = null;
@@ -1570,10 +1571,10 @@ public partial class SessionDrawer : UserControl
             return;
         }
 
-        ForgetPassword(password);
+        ForgetPassword(password, before);
     }
 
-    private void ForgetPassword(SavedSession? session)
+    private void ForgetPassword(SavedSession? session, IReadOnlyList<SavedSession> before)
     {
         if (session is null)
         {
@@ -1582,9 +1583,11 @@ public partial class SessionDrawer : UserControl
 
         try
         {
+            // A remote desktop whose jump host was deleted keeps its password, for when it has one again.
+            SavedPasswords.FollowJumpHosts(before, _sessions);
             if (session.Auth == SavedSessionAuth.Password)
             {
-                SavedPasswords.ForgetUnused(SavedPasswords.CredentialTargetOf(session), _sessions);
+                SavedPasswords.ForgetUnused(SavedPasswords.CredentialTargetOf(session, before), _sessions);
             }
 
             SavedPasswords.ForgetUnusedProxy(session, _sessions);
@@ -1645,7 +1648,7 @@ public partial class SessionDrawer : UserControl
             return;
         }
 
-        if (RestoreOrForget(() => _store.Restore(sessions, folders, colours), () => ForgetPassword(password)) is { } failed)
+        if (RestoreOrForget(() => _store.Restore(sessions, folders, colours), () => ForgetPassword(password, sessions)) is { } failed)
         {
             SetMessage(failed.Message, failed.Tone);
             return;

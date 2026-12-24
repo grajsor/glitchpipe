@@ -17444,7 +17444,8 @@ public sealed partial class AcceptanceTests
         await app.OpenSavedAsync("pw");
 
         Term term = await app.ActiveTerminalAsync();
-        await term.WaitForAsync("Access denied\nPassword:", Short);
+        const string Refused = "the server refused the saved password";
+        await term.WaitForAsync($"{Refused}\nPassword:", Short);
         Assert.IsFalse(app.Find("ConnectDialog") is not null, "no dialog for the opened session");
         await AppDriver.WaitAsync(
             () => app.Pills()[0].Current.ItemStatus.Contains("asks", StringComparison.Ordinal),
@@ -17454,10 +17455,6 @@ public sealed partial class AcceptanceTests
         await term.TypeAsync("wrong-one");
         await term.EnterAsync();
         await term.WaitForAsync("Access denied\nPassword:", Short);
-        await AppDriver.WaitAsync(
-            () => Occurrences(term.Text(), "Access denied") == 2,
-            Short,
-            "the second Access denied");
         await term.TypeAsync("wrong-two");
         await term.EnterAsync();
         await AppDriver.WaitAsync(
@@ -17466,10 +17463,10 @@ public sealed partial class AcceptanceTests
             "three refused passwords end the tab");
         Assert.IsTrue(app.IsShown("StatusReconnect"), "the ended tab offers Reconnect");
 
-        int accessDenied = Occurrences(term.Text(), "Access denied");
+        int refused = Occurrences(term.Text(), Refused);
         app.Invoke("StatusReconnect");
         await AppDriver.WaitAsync(
-            () => Occurrences(term.Text(), "Access denied") > accessDenied,
+            () => Occurrences(term.Text(), Refused) > refused,
             Short,
             "the reconnect asks again");
         await term.TypeAsync(Password);

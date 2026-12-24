@@ -55,7 +55,7 @@ public partial class ExportSheet : UserControl
         {
             foreach (SavedSession session in Sorted(_sessions))
             {
-                var row = new ExportRow(session);
+                var row = new ExportRow(session, _sessions);
                 row.PropertyChanged += (_, args) =>
                 {
                     if (args.PropertyName == nameof(ExportRow.Selected))
@@ -348,8 +348,8 @@ public partial class ExportSheet : UserControl
             {
                 foreach (SavedSession session in sessions)
                 {
-                    string target = SavedPasswords.CredentialTargetOf(session);
-                    if (session.Auth == SavedSessionAuth.Password && SavedPasswords.Read(target) is { } password)
+                    string target = SavedPasswords.CredentialTargetOf(session, _sessions);
+                    if (session.Auth == SavedSessionAuth.Password && SavedPasswords.Read(target, _sessions) is { } password)
                     {
                         passwords[target] = password;
                     }
@@ -512,13 +512,13 @@ public partial class ExportSheet : UserControl
         private bool _selected = true;
         private string _note = string.Empty;
 
-        public ExportRow(SavedSession session)
+        public ExportRow(SavedSession session, IReadOnlyList<SavedSession> sessions)
         {
             Session = session;
             try
             {
                 HasPassword = session.Auth == SavedSessionAuth.Password &&
-                    SavedPasswords.Exists(SavedPasswords.CredentialTargetOf(session));
+                    SavedPasswords.Exists(SavedPasswords.CredentialTargetOf(session, sessions), sessions);
             }
             catch (System.ComponentModel.Win32Exception)
             {
