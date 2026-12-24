@@ -122,7 +122,7 @@ public partial class ExportSheet : UserControl
 
     private bool _busy;
 
-    private void Cancel()
+    internal void Cancel()
     {
         _exportGeneration++;
         _busy = false;

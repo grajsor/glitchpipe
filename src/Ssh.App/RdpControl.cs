@@ -172,6 +172,7 @@ public sealed class RdpControl : AxHost
         dynamic secured = ocx.SecuredSettings3;
         advanced.ContainerHandledFullScreen = 1;
         advanced.DisplayConnectionBar = false;
+        advanced.GrabFocusOnConnect = false; // the tab gives it the keyboard (RdpView.DesktopShown)
         RdpConnectionBar.Watch();
 
         ocx.Server = connection.Server;

@@ -1522,6 +1522,7 @@ public sealed partial class AcceptanceTests
 
         // A hidden tab keeps receiving output at full speed.
         await pages[4].TypeAsync("q");
+        await pages[4].WaitForAsync("\n$"); // top takes what is typed before it has quit
         await pages[4].RunAsync("seq 1 300000; echo bg-$((12+12))");
         AppDriver.Click(app.Pills()[0]);
         var watch = Stopwatch.StartNew();
@@ -1532,6 +1533,7 @@ public sealed partial class AcceptanceTests
         // Ctrl+Tab / Ctrl+Shift+T/W shortcuts need real modifier keys, which
         // posted messages cannot fake: they are in ACCEPTANCE.md's manual list.)
         await pages[0].TypeAsync("q");
+        await pages[0].WaitForAsync("\n$");
         await pages[0].RunAsync("vim -u NONE");
         await pages[0].WaitForAsync("\n~\n");
         AppDriver.Click(app.Pills()[1]);
@@ -2601,10 +2603,11 @@ public sealed partial class AcceptanceTests
         Assert.AreNotEqual(IntPtr.Zero, input, "precondition: the remote desktop's input window is there");
         _ = GetClientRect(input, out FullScreenRect inputClient);
         double k = w1 / (double)(inputClient.Right - inputClient.Left);
-        AppDriver.PostMove(input, 41, 37);
         await AppDriver.WaitAsync(
             () =>
             {
+                // Each time: a window that comes up under the real pointer gets a move there from Windows, after ours.
+                AppDriver.PostMove(input, 41, 37);
                 (int x, int y) = RemotePointer();
                 return Math.Abs(x - (41 * k)) <= 3 && Math.Abs(y - (37 * k)) <= 3;
             },
@@ -2633,10 +2636,10 @@ public sealed partial class AcceptanceTests
         Assert.AreNotEqual(IntPtr.Zero, movedInput, "the moved remote desktop's input window is there");
         _ = GetClientRect(movedInput, out FullScreenRect movedClient);
         double movedK = w2 / (double)(movedClient.Right - movedClient.Left);
-        AppDriver.PostMove(movedInput, 137, 91);
         await AppDriver.WaitAsync(
             () =>
             {
+                AppDriver.PostMove(movedInput, 137, 91);
                 (int x, int y) = RemotePointer();
                 return Math.Abs(x - (137 * movedK)) <= 3 && Math.Abs(y - (91 * movedK)) <= 3;
             },

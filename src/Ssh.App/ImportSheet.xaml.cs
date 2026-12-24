@@ -113,7 +113,7 @@ public partial class ImportSheet : UserControl
         Cancel();
     }
 
-    private void Cancel()
+    internal void Cancel()
     {
         _generation++;
         _scanning = false;

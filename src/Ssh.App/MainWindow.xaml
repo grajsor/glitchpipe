@@ -45,6 +45,7 @@
         <ContextMenu x:Key="TabMenu"
                      x:Shared="False"
                      Opened="TabMenu_Opened"
+                     Closed="TabMenu_Closed"
                      PreviewKeyDown="TabMenu_PreviewKeyDown">
             <MenuItem Header="Copy"
                       Click="TabMenuCopy_Click"

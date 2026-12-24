@@ -66,6 +66,7 @@ public sealed partial class RdpView : UserControl, IDisposable
         _life.PhaseChanged += OnPhaseChanged;
         _life.Ended += OnEnded;
         Host.Child = _control;
+        Host.MessageHook += PassKeyboardOn;
     }
 
     /// <summary>The size the remote desktop was last set to.</summary>
@@ -85,6 +86,9 @@ public sealed partial class RdpView : UserControl, IDisposable
 
     /// <summary>The server confirmed the logon (not the assumed xrdp logon).</summary>
     public event Action? LoggedOn;
+
+    /// <summary>The desktop is on screen: at the connect, and again after a reconnect, which hides it.</summary>
+    public event Action? DesktopShown;
 
     /// <summary>The logon wait expired without the server confirming it.</summary>
     public event Action? LogonAssumed;
@@ -151,19 +155,41 @@ public sealed partial class RdpView : UserControl, IDisposable
         }
 
         Host.Focus();
-        _ = Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
-        {
-            if (_disposed || !IsVisible || !_control.IsHandleCreated)
-            {
-                return;
-            }
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Loaded, FocusInput);
+    }
 
-            IntPtr input = FindChild(_control.Handle, InputWindowClass);
-            if (input != IntPtr.Zero)
+    private void FocusInput()
+    {
+        if (_disposed || !IsVisible || !_control.IsHandleCreated)
+        {
+            return;
+        }
+
+        IntPtr input = FindChild(_control.Handle, InputWindowClass);
+        if (input != IntPtr.Zero)
+        {
+            _ = SetFocus(input);
+        }
+    }
+
+    /// <summary>
+    /// The window around the control reads no keys. WPF gives it the focus when the main window gets it back, so it
+    /// goes on to the desktop, by the same rule as at the connect.
+    /// </summary>
+    private IntPtr PassKeyboardOn(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (message == SetFocusMessage)
+        {
+            _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
             {
-                _ = SetFocus(input);
-            }
-        });
+                if (DesktopConnected && GetFocus() == hwnd && Window.GetWindow(this) is MainWindow { TabMayTakeKeyboard: true })
+                {
+                    FocusInput();
+                }
+            });
+        }
+
+        return IntPtr.Zero;
     }
 
     /// <summary>True when the control's own input window has the keyboard focus.</summary>
@@ -197,6 +223,9 @@ public sealed partial class RdpView : UserControl, IDisposable
     // WM_CLOSE
     private const uint CloseMessage = 0x0010;
 
+    // WM_SETFOCUS
+    private const int SetFocusMessage = 0x0007;
+
     private static IntPtr FindChild(IntPtr parent, string className)
     {
         IntPtr child = IntPtr.Zero;
@@ -227,6 +256,9 @@ public sealed partial class RdpView : UserControl, IDisposable
 
     [DllImport("user32.dll")]
     private static extern IntPtr SetFocus(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetFocus();
 
     [DllImport("user32.dll")]
     private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint process);
@@ -315,6 +347,7 @@ public sealed partial class RdpView : UserControl, IDisposable
         FullScreenRequested = null;
         LoggedOn = null;
         LogonAssumed = null;
+        DesktopShown = null;
         StatusChanged = null;
         RoundTripMeasured = null;
         Ended = null;
@@ -745,6 +778,7 @@ public sealed partial class RdpView : UserControl, IDisposable
         {
             case RdpPhase.Connected:
                 StatusChanged?.Invoke(ConnectedStatus());
+                DesktopShown?.Invoke();
                 break;
             case RdpPhase.Reconnecting:
             case RdpPhase.ResizeReconnecting:

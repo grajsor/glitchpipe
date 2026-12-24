@@ -921,6 +921,13 @@ public sealed class TerminalBridge : ITerminalConnection
             ArrayPool<char>.Shared.Return(chars);
         }
 
+        // The control reads a text up to its first NUL, and a terminal ignores one. Before the guard, so that
+        // it sees what the control sees.
+        if (text.Contains('\0'))
+        {
+            text = text.Replace("\0", string.Empty, StringComparison.Ordinal);
+        }
+
         bool rang;
         bool blocked = false;
         lock (_showGate)
@@ -1067,6 +1074,11 @@ public sealed class TerminalBridge : ITerminalConnection
 
     private void WriteInput(string data)
     {
+        if (data.Length == 0)
+        {
+            data = "\0"; // Ctrl+Space: the control's text ends at the NUL that it is, and it never hands over an empty one
+        }
+
         Send(data);
         if (_showing == 0 && data is not "\u001b[I" and not "\u001b[O")
         {

@@ -41,6 +41,7 @@ public sealed class Overlay
     private readonly OverlayKind _kind;
     private readonly Popup? _popup;
     private readonly Window? _sheetWindow;
+    private bool _sheetGone;
     private IntPtr _popupHandle;
 
     /// <summary>The popup window <see cref="StayAboveMain"/> has run for in this opening (vetting C-5, R126-5).</summary>
@@ -78,6 +79,21 @@ public sealed class Overlay
                 Focusable = false,
                 IsTabStop = false,
                 Content = content,
+            };
+            _sheetWindow.Closed += (_, _) => _sheetGone = true;
+            _sheetWindow.Closing += (_, e) =>
+            {
+                // Alt+F4 is its Cancel, as in a dialog. The one window is shown again and again: closed, the
+                // next restore of the main window would end the app. When the main window closes, this one
+                // closes with it whatever it says here.
+                e.Cancel = true;
+                _ = window.Dispatcher.BeginInvoke(() =>
+                {
+                    if (_open && !_sheetGone)
+                    {
+                        CancelRequested?.Invoke();
+                    }
+                });
             };
         }
         else
@@ -129,6 +145,9 @@ public sealed class Overlay
 
     /// <summary>Raised once each time the overlay closes, however it closed.</summary>
     public event Action? Closed;
+
+    /// <summary>Alt+F4 in a sheet: its content cancels, as with Escape.</summary>
+    public event Action? CancelRequested;
 
     /// <summary>
     /// Elements whose presses do not light-dismiss a drawer or card: the header

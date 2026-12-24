@@ -2958,6 +2958,9 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                     ? $"authentication failed: the server refused the key {OneLine(auth.KeyPath)}"
                     : "authentication failed: the server refused the key";
 
+            case SshOperationTimeoutException login when login.Message.StartsWith("the server did not answer the login", StringComparison.Ordinal):
+                return login.Message;
+
             case SshOperationTimeoutException:
                 return string.Create(CultureInfo.InvariantCulture, $"timed out connecting to {DisplayHost(host, port)} after {_options.Timeout.TotalSeconds:0.#} s");
 

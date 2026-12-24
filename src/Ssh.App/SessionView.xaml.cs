@@ -4266,6 +4266,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             rdp.Ended -= OnRdpEnded;
             rdp.LoggedOn -= OnRdpLoggedOn;
             rdp.LogonAssumed -= OnRdpLogonAssumed;
+            rdp.DesktopShown -= GiveDesktopKeyboard;
             rdp.Dispose();
             RdpHost.Content = null;
         }
@@ -4760,8 +4761,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         _ = _connectCancel?.CancelAsync();
-        _connectCancel = new CancellationTokenSource();
-        CancellationToken cancellationToken = _connectCancel.Token;
+        var thisConnect = new CancellationTokenSource();
+        _connectCancel = thisConnect;
+        CancellationToken cancellationToken = thisConnect.Token;
 
         // Every SSH connect asks the server's keyboard-interactive prompts in
         // this tab's terminal, whether the form or the drawer started it.
@@ -4815,8 +4817,21 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         bool jumpTypedPassphrase = false;
         FocusTerminal();
 
+        // A question that is still open ends with its connection: it would take the next key, and the next
+        // connect could not ask. Not left as this tab's cancel, which would read as the user's.
+        void EndQuestion()
+        {
+            if (!thisConnect.IsCancellationRequested && ReferenceEquals(_connectCancel, thisConnect))
+            {
+                _connectCancel = null;
+            }
+
+            _ = thisConnect.CancelAsync();
+        }
+
         async Task<bool> ConnectFailedAsync(SshConnectException ex, Session? session)
         {
+            EndQuestion();
             if (session is not null)
             {
                 await session.DisposeAsync();
@@ -5213,6 +5228,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or System.Net.Sockets.SocketException)
         {
+            EndQuestion();
             await session.DisposeAsync();
             SetConnecting(false);
             StopBusy();
@@ -5339,6 +5355,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
     }
 
+    /// <summary>A connecting tab's badge, from the thread that asks; one whose connect has ended meanwhile keeps what that said.</summary>
     private void SetBadgeOnUi(string text, Brush brush)
     {
         if (_disposed)
@@ -5356,7 +5373,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         {
             Dispatcher.Invoke(() =>
             {
-                if (!_disposed)
+                if (!_disposed && _connecting)
                 {
                     SetBadge(text, brush);
                 }
@@ -6085,6 +6102,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         view.Ended += OnRdpEnded;
         view.LoggedOn += OnRdpLoggedOn;
         view.LogonAssumed += OnRdpLogonAssumed;
+        view.DesktopShown += GiveDesktopKeyboard;
         RdpView? previous = _rdpView;
         _rdpView = view;
         _rdpRecorded = false;
@@ -6237,6 +6255,18 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         SetStatus(text, WarnBrush);
+    }
+
+    /// <summary>
+    /// The desktop is there, at the connect or again after a reconnect: it gets the keyboard, unless that is somewhere
+    /// else. The control would take it wherever the user is typing (PLAN.md 3.13).
+    /// </summary>
+    private void GiveDesktopKeyboard()
+    {
+        if (!_disposed && Window.GetWindow(this) is MainWindow { TabMayTakeKeyboard: true })
+        {
+            RefreshFocus();
+        }
     }
 
     /// <summary>The control's own measurement, shown when nothing better answers.</summary>
@@ -6473,6 +6503,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         view.StatusChanged -= OnRdpStatus;
         view.RoundTripMeasured -= OnRdpRoundTrip;
         view.Ended -= OnRdpEnded;
+        view.DesktopShown -= GiveDesktopKeyboard;
         StopLatencyTimer();
         RdpHost.Content = null;
         // Only this event-path deferral stays: disposing inline would re-enter

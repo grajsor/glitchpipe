@@ -13,7 +13,7 @@ param()
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-$Version = '2026.0.1-fkshh.27'
+$Version = '2026.0.1-fkshh.28'
 $Commit = 'eaa52dba9555ca1ce57972557277c46733987dc5'   # tag 2026.0.1
 $packages = Join-Path $PSScriptRoot 'packages'
 $package = Join-Path $packages "SSH.NET.$Version.nupkg"

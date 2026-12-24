@@ -203,7 +203,7 @@ public sealed class WindowsRdpTests
         await ConnectedAsync(app);
         await LoggedOnAsync(app);
 
-        // The control takes the keyboard when it connects; this also proves
+        // The tab gives the desktop the keyboard when it connects; this also proves
         // the check below can see the control's input window.
         await AppDriver.WaitAsync(() => FocusedClass(app) == InputWindowClass, TimeSpan.FromSeconds(10), "the connected desktop to have the keyboard");
 

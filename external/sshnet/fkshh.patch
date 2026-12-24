@@ -1,5 +1,5 @@
 diff --git a/src/Renci.SshNet/BaseClient.cs b/src/Renci.SshNet/BaseClient.cs
-index 243d83d..f8a2ce3 100644
+index 243d83d..d74ec77 100644
 --- a/src/Renci.SshNet/BaseClient.cs
 +++ b/src/Renci.SshNet/BaseClient.cs
 @@ -1,4 +1,4 @@
@@ -133,6 +133,15 @@ index 243d83d..f8a2ce3 100644
                  if (session is not null)
                  {
                      DisposeSession(session);
+@@ -315,7 +394,7 @@ public async Task ConnectAsync(CancellationToken cancellationToken)
+ 
+                 try
+                 {
+-                    Session = await CreateAndConnectSessionAsync(linkedCancellationTokenSource.Token).ConfigureAwait(false);
++                    Session = await CreateAndConnectSessionAsync(linkedCancellationTokenSource.Token, cancellationToken).ConfigureAwait(false);
+                 }
+                 catch (OperationCanceledException ex) when (timeoutCancellationTokenSource.IsCancellationRequested)
+                 {
 @@ -332,8 +411,12 @@ public async Task ConnectAsync(CancellationToken cancellationToken)
              catch
              {
@@ -160,7 +169,26 @@ index 243d83d..f8a2ce3 100644
          }
  
          /// <summary>
-@@ -608,7 +694,10 @@ private void DisposeSession()
+@@ -572,7 +658,7 @@ private ISession CreateAndConnectSession()
+             }
+         }
+ 
+-        private async Task<ISession> CreateAndConnectSessionAsync(CancellationToken cancellationToken)
++        private async Task<ISession> CreateAndConnectSessionAsync(CancellationToken cancellationToken, CancellationToken cancelled)
+         {
+             var session = _serviceFactory.CreateSession(ConnectionInfo, _serviceFactory.CreateSocketFactory());
+             session.ServerIdentificationReceived += Session_ServerIdentificationReceived;
+@@ -581,6 +667,9 @@ private async Task<ISession> CreateAndConnectSessionAsync(CancellationToken canc
+ 
+             try
+             {
++                // fkshh.28: the key exchange and the login take no token, and a login may wait long: a cancel closes the
++                // connection under them. Only the caller's: the other token also ends with the connection's timeout.
++                using var closes = cancelled.Register(() => (session as Renci.SshNet.Session)?.SocketDisconnectAndDispose());
+                 await session.ConnectAsync(cancellationToken).ConfigureAwait(false);
+                 return session;
+             }
+@@ -608,7 +697,10 @@ private void DisposeSession()
              if (session != null)
              {
                  Session = null;
@@ -1854,6 +1882,79 @@ index 7c40ba9..2d403b7 100644
          /// <summary>
          /// Disconnects from the server.
          /// </summary>
+diff --git a/src/Renci.SshNet/KeyboardInteractiveAuthenticationMethod.cs b/src/Renci.SshNet/KeyboardInteractiveAuthenticationMethod.cs
+index 89eb804..1097f12 100644
+--- a/src/Renci.SshNet/KeyboardInteractiveAuthenticationMethod.cs
++++ b/src/Renci.SshNet/KeyboardInteractiveAuthenticationMethod.cs
+@@ -7,6 +7,7 @@
+ using Renci.SshNet.Common;
+ using Renci.SshNet.Messages;
+ using Renci.SshNet.Messages.Authentication;
++using Renci.SshNet.Messages.Transport;
+ 
+ namespace Renci.SshNet
+ {
+@@ -15,6 +16,9 @@ namespace Renci.SshNet
+     /// </summary>
+     public class KeyboardInteractiveAuthenticationMethod : AuthenticationMethod
+     {
++        // fkshh.28: more than any login asks; a server that never stops asking would keep it going for ever.
++        private const int MostQuestions = 50;
++
+         private readonly RequestMessageKeyboardInteractive _requestMessage;
+         private AuthenticationResult _authenticationResult = AuthenticationResult.Failure;
+         private Session _session;
+@@ -22,6 +26,11 @@ public class KeyboardInteractiveAuthenticationMethod : AuthenticationMethod
+         private Exception _exception;
+         private bool _isDisposed;
+ 
++        // fkshh.28: a question is open, and when the request or the last answer was sent (see Session.WaitForLogin).
++        private volatile bool _asking;
++        private long _sentAt;
++        private int _questions;
++
+         /// <summary>
+         /// Gets the name of the authentication method.
+         /// </summary>
+@@ -66,8 +75,9 @@ public override AuthenticationResult Authenticate(Session session)
+ 
+             try
+             {
++                _sentAt = Environment.TickCount64;
+                 session.SendMessage(_requestMessage);
+-                session.WaitOnHandle(_authenticationCompleted);
++                session.WaitForLogin(_authenticationCompleted, () => _asking, () => Interlocked.Read(ref _sentAt));
+             }
+             finally
+             {
+@@ -117,6 +127,16 @@ private void Session_UserAuthenticationInformationRequestReceived(object sender,
+                                                               informationRequestMessage.Language,
+                                                               informationRequestMessage.Prompts);
+ 
++            if (++_questions > MostQuestions)
++            {
++                _exception = new SshConnectionException(
++                    $"the server asked more than {MostQuestions} questions in one login",
++                    DisconnectReason.ByApplication);
++                _ = _authenticationCompleted.Set();
++                return;
++            }
++
++            _asking = true;
+             ThreadAbstraction.ExecuteThread(() =>
+                 {
+                     try
+@@ -140,6 +160,10 @@ private void Session_UserAuthenticationInformationRequestReceived(object sender,
+                             informationResponse.Responses.Add(prompt.Response);
+                         }
+ 
++                        // Before the send, which a server that reads nothing can hold.
++                        _ = Interlocked.Exchange(ref _sentAt, Environment.TickCount64);
++                        _asking = false;
++
+                         // Send information response message
+                         _session.SendMessage(informationResponse);
+                     }
 diff --git a/src/Renci.SshNet/Messages/Authentication/GssapiErrorMessage.cs b/src/Renci.SshNet/Messages/Authentication/GssapiErrorMessage.cs
 new file mode 100644
 index 0000000..d5b1c37
@@ -2302,10 +2403,10 @@ index 0000000..79568ba
 +}
 diff --git a/src/Renci.SshNet/PromptedPasswordAuthenticationMethod.cs b/src/Renci.SshNet/PromptedPasswordAuthenticationMethod.cs
 new file mode 100644
-index 0000000..1988026
+index 0000000..cf0055f
 --- /dev/null
 +++ b/src/Renci.SshNet/PromptedPasswordAuthenticationMethod.cs
-@@ -0,0 +1,171 @@
+@@ -0,0 +1,173 @@
 +#nullable enable
 +using System;
 +using System.Runtime.ExceptionServices;
@@ -2410,11 +2511,13 @@ index 0000000..1988026
 +                    _authenticationResult = AuthenticationResult.Failure;
 +                    _exception = null;
 +
++                    // The server may ask somebody else first, as with a push to a phone (fkshh.28).
++                    var sentAt = Environment.TickCount64;
 +                    session.SendMessage(new RequestMessagePassword(
 +                        ServiceName.Connection,
 +                        Username,
 +                        Encoding.UTF8.GetBytes(password)));
-+                    session.WaitOnHandle(_authenticationCompleted);
++                    session.WaitForLogin(_authenticationCompleted, static () => false, () => sentAt);
 +
 +                    if (_exception is not null)
 +                    {
@@ -2495,7 +2598,7 @@ index 3b0eada..2d26c38 100644
          // Blowfish parameters
          private const int BLOWFISH_NUM_ROUNDS = 16;
 diff --git a/src/Renci.SshNet/Session.cs b/src/Renci.SshNet/Session.cs
-index ac548b2..306cfc6 100644
+index ac548b2..8a5c048 100644
 --- a/src/Renci.SshNet/Session.cs
 +++ b/src/Renci.SshNet/Session.cs
 @@ -402,6 +402,11 @@ public string ClientVersion
@@ -2794,7 +2897,7 @@ index ac548b2..306cfc6 100644
              RequestFailureReceived?.Invoke(this, new MessageEventArgs<RequestFailureMessage>(message));
          }
  
-@@ -1796,7 +1991,49 @@ internal void OnChannelFailureReceived(ChannelFailureMessage message)
+@@ -1796,7 +1991,83 @@ internal void OnChannelFailureReceived(ChannelFailureMessage message)
  
          private void KeyExchange_HostKeyReceived(object sender, HostKeyEventArgs e)
          {
@@ -2842,12 +2945,49 @@ index ac548b2..306cfc6 100644
 +                    }
 +                }
 +            }
++        }
++
++        /// <summary>
++        /// How long the server may take over each step of a login (fkshh): a push to a phone, a slow directory.
++        /// sshd gives the whole login as long.
++        /// </summary>
++        private static readonly TimeSpan LoginAnswerLimit = TimeSpan.FromSeconds(120);
++
++        /// <summary>
++        /// Waits for what the server says to a login (fkshh): <see cref="LoginAnswerLimit"/> from what it was sent
++        /// last, not the connection's timeout. The time a question is open does not count.
++        /// </summary>
++        /// <param name="verdict">Set when the server accepts or refuses.</param>
++        /// <param name="asking">Whether somebody is being asked right now.</param>
++        /// <param name="sentAt">The <see cref="Environment.TickCount64"/> of the last request or answer sent.</param>
++        internal void WaitForLogin(WaitHandle verdict, Func<bool> asking, Func<long> sentAt)
++        {
++            while (true)
++            {
++                try
++                {
++                    WaitOnHandle(verdict);
++                    return;
++                }
++                catch (SshOperationTimeoutException ex)
++                {
++                    if (!asking() && Environment.TickCount64 - sentAt() >= (long)LoginAnswerLimit.TotalMilliseconds)
++                    {
++                        throw new SshOperationTimeoutException(
++                            string.Format(CultureInfo.InvariantCulture, "the server did not answer the login within {0:0} s", LoginAnswerLimit.TotalSeconds),
++                            ex);
++                    }
++                }
++            }
          }
  
          /// <summary>
-@@ -1886,7 +2123,14 @@ private static int TrySocketRead(Socket socket, byte[] buffer, int offset, int l
+@@ -1884,9 +2155,16 @@ private static int TrySocketRead(Socket socket, byte[] buffer, int offset, int l
+         /// <summary>
+         /// Shuts down and disposes the socket.
          /// </summary>
-         private void SocketDisconnectAndDispose()
+-        private void SocketDisconnectAndDispose()
++        internal void SocketDisconnectAndDispose()
          {
 -            lock (_socketDisposeLock)
 +            // fkshh.27: a send that the server holds keeps this lock until its socket is closed.
@@ -2861,7 +3001,7 @@ index ac548b2..306cfc6 100644
              {
                  if (_socket is null)
                  {
-@@ -1907,7 +2151,7 @@ private void SocketDisconnectAndDispose()
+@@ -1907,7 +2185,7 @@ private void SocketDisconnectAndDispose()
                          // was already shut down.
                          _socket.Shutdown(SocketShutdown.Both);
                      }
@@ -2870,7 +3010,7 @@ index ac548b2..306cfc6 100644
                      {
                          _logger.LogInformation(ex, "Failure shutting down socket");
                      }
-@@ -1918,6 +2162,10 @@ private void SocketDisconnectAndDispose()
+@@ -1918,6 +2196,10 @@ private void SocketDisconnectAndDispose()
                  _logger.LogDebug("[{SessionId}] Disposed socket.", SessionIdHex);
                  _socket = null;
              }
@@ -2881,7 +3021,7 @@ index ac548b2..306cfc6 100644
          }
  
          /// <summary>
-@@ -1955,7 +2203,9 @@ private void MessageListener()
+@@ -1955,7 +2237,9 @@ private void MessageListener()
              }
              catch (Exception exp)
              {
@@ -2892,7 +3032,7 @@ index ac548b2..306cfc6 100644
              }
              finally
              {
-@@ -1982,6 +2232,8 @@ private void RaiseError(Exception exp)
+@@ -1982,6 +2266,8 @@ private void RaiseError(Exception exp)
              _exception = exp;
              _ = _exceptionWaitHandle.Set();
  
@@ -2901,7 +3041,7 @@ index ac548b2..306cfc6 100644
              ErrorOccured?.Invoke(this, new ExceptionEventArgs(exp));
  
              if (exp is SshConnectionException connectionException)
-@@ -2184,6 +2436,29 @@ IChannelDirectTcpip ISession.CreateChannelDirectTcpip()
+@@ -2184,6 +2470,29 @@ IChannelDirectTcpip ISession.CreateChannelDirectTcpip()
              return new ChannelDirectTcpip(this, NextChannelNumber, InitialLocalWindowSize, LocalChannelDataPacketSize);
          }
  
@@ -2931,7 +3071,7 @@ index ac548b2..306cfc6 100644
          /// <summary>
          /// Creates a "forwarded-tcpip" SSH channel.
          /// </summary>
-@@ -2228,7 +2503,7 @@ void ISession.SendMessage(Message message)
+@@ -2228,7 +2537,7 @@ void ISession.SendMessage(Message message)
          /// <exception cref="InvalidOperationException">The size of the packet exceeds the maximum size defined by the protocol.</exception>
          /// <remarks>
          /// This methods returns <see langword="false"/> when the attempt to send the message results in a
@@ -5002,14 +5142,14 @@ index 3185cf5..61b34d3 100644
  
              _logger.LogInformation(error, "Raised exception");
 diff --git a/version.json b/version.json
-index 47fd8a1..5ecf1d2 100644
+index 47fd8a1..991ab37 100644
 --- a/version.json
 +++ b/version.json
 @@ -1,6 +1,6 @@
  {
    "$schema": "https://raw.githubusercontent.com/dotnet/Nerdbank.GitVersioning/main/src/NerdBank.GitVersioning/version.schema.json",
 -  "version": "2026.0.1",
-+  "version": "2026.0.1-fkshh.27",
++  "version": "2026.0.1-fkshh.28",
    "assemblyVersion": {
      "precision": "revision"
    },

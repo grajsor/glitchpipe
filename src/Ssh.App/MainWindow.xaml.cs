@@ -212,6 +212,9 @@ public partial class MainWindow : Window, ITabDragSink
         {
             AppWindows.Activated(this);
             UpdateRdpKeyHook();
+
+            // A remote desktop that arrived while something else was in front did not get the keyboard.
+            _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, GiveDesktopKeyboard);
         };
     }
 
@@ -4177,6 +4180,30 @@ public partial class MainWindow : Window, ITabDragSink
         (!IsEnabled && !question.AllowOverModal) ||
         (question.Source == QuestionSource.App && !question.WasShown && AnyOverlayHasKeyboard());
 
+    /// <summary>
+    /// A tab may take the keyboard by itself: no dialog or question has it, no drawer, card, menu or sheet (to WPF
+    /// each is a window of its own), nor another of the app's windows.
+    /// </summary>
+    internal bool TabMayTakeKeyboard =>
+        IsEnabled && !QuestionCardOpen &&
+        (Keyboard.FocusedElement is not DependencyObject focused ||
+            PresentationSource.FromDependencyObject(focused) is not { } source ||
+            ReferenceEquals(source, PresentationSource.FromVisual(this))) &&
+        (AppWindows.InFront() is not { } front || ReferenceEquals(front, this));
+
+    /// <summary>
+    /// The connected desktop in front gets the keyboard when nothing in this window uses it. The menu's button does
+    /// not: it only keeps the focus from the menu.
+    /// </summary>
+    private void GiveDesktopKeyboard()
+    {
+        if (_active is SessionView { RdpDesktopConnected: true } desktop && TabMayTakeKeyboard &&
+            (Keyboard.FocusedElement is null or MainWindow || ReferenceEquals(Keyboard.FocusedElement, TabMenuButton)))
+        {
+            desktop.RefreshFocus();
+        }
+    }
+
     private bool AnyOverlayHasKeyboard() =>
         _drawer.HasKeyboard ||
         _forwardsCard?.HasKeyboard == true ||
@@ -4436,7 +4463,8 @@ public partial class MainWindow : Window, ITabDragSink
 
         // A question moved in from another window remembers that window's focus (M-8);
         // a dialog this window owns (the connection form, Settings) is its own.
-        if (_focusBeforeAsk is UIElement { IsVisible: true, IsEnabled: true } element && ReferenceEquals(MainWindowOf(element), this))
+        // The window itself is nobody's place to type: then the tab has it.
+        if (_focusBeforeAsk is UIElement { IsVisible: true, IsEnabled: true } element and not Window && ReferenceEquals(MainWindowOf(element), this))
         {
             _ = element.Focus();
             return;
@@ -5136,6 +5164,7 @@ public partial class MainWindow : Window, ITabDragSink
 
         var content = new ImportSheet();
         var sheet = new Overlay(this, ContentArea, content, OverlayKind.Sheet) { Shortcuts = HandleFormKey };
+        sheet.CancelRequested += content.Cancel;
         sheet.Closed += OnOverlayClosed;
         sheet.Closed += ShowCurrentQuestion;
         sheet.Closed += () => RememberCloseReason(sheet);
@@ -5153,6 +5182,7 @@ public partial class MainWindow : Window, ITabDragSink
 
         var content = new ExportSheet();
         var sheet = new Overlay(this, ContentArea, content, OverlayKind.Sheet) { Shortcuts = HandleFormKey };
+        sheet.CancelRequested += content.Cancel;
         sheet.Closed += OnOverlayClosed;
         sheet.Closed += ShowCurrentQuestion;
         sheet.Closed += () => RememberCloseReason(sheet);
@@ -6133,6 +6163,9 @@ public partial class MainWindow : Window, ITabDragSink
             item.ToolTip = tooltip;
         }
     }
+
+    private void TabMenu_Closed(object sender, RoutedEventArgs e) =>
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, GiveDesktopKeyboard);
 
     private void TabMenu_PreviewKeyDown(object sender, KeyEventArgs e)
     {
