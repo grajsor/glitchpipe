@@ -19,15 +19,47 @@ public enum PaneSign
 /// <summary>How many of each there are; a pair counts once, <paramref name="OneSide"/> adds up both sides.</summary>
 public readonly record struct FolderCounts(int OneSide, int Newer, int Differs, int Same)
 {
-    public bool AllSame => OneSide + Newer + Differs == 0;
+    /// <summary>Files a cut copy left half written: they have no sign, but they are not the same.</summary>
+    public int Half { get; init; }
+
+    public bool AllSame => OneSide + Newer + Differs + Half == 0;
+}
+
+/// <summary>
+/// What a comparison was told by this PC's files. Kept while its signs are shown: only a file that is
+/// new or listed differently is asked then. One thread at a time.
+/// </summary>
+internal sealed class CompareAnswers
+{
+    private readonly Dictionary<string, (FileEntry Listed, FileEntry Now)> _files = new(StringComparer.Ordinal);
+
+    public FileEntry Ask(string folder, FileEntry listed)
+    {
+        string path = SeenFolder.Join(local: true, folder, listed.Name);
+        if (!_files.TryGetValue(path, out (FileEntry Listed, FileEntry Now) known) || known.Listed != listed)
+        {
+            _files[path] = known = (listed, LocalFiles.Asked(folder, listed));
+        }
+
+        return known.Now;
+    }
+
+    /// <summary>The answer there is, without asking; else the file as it is listed.</summary>
+    public FileEntry Known(string folder, FileEntry listed) =>
+        _files.TryGetValue(SeenFolder.Join(local: true, folder, listed.Name), out (FileEntry Listed, FileEntry Now) known) && known.Listed == listed
+            ? known.Now
+            : listed;
 }
 
 /// <summary>Two folders compared by name, size and changed time, without opening the folders in them (PLAN.md 7.1).</summary>
 public static class FolderCompare
 {
-    /// <summary>A sign for every entry of both lists, in their order.</summary>
+    /// <summary>
+    /// A sign for every entry of both lists, in their order. What <paramref name="isHalf"/> names (the
+    /// left side's when true) has none: it is newer than the whole one, and must not be copied.
+    /// </summary>
     public static (PaneSign[] Left, PaneSign[] Right, FolderCounts Counts) Compare(
-        IReadOnlyList<FileEntry> left, IReadOnlyList<FileEntry> right, bool ignoreCase)
+        IReadOnlyList<FileEntry> left, IReadOnlyList<FileEntry> right, bool ignoreCase, Func<bool, FileEntry, bool>? isHalf = null)
     {
         ArgumentNullException.ThrowIfNull(left);
         ArgumentNullException.ThrowIfNull(right);
@@ -37,11 +69,17 @@ public static class FolderCompare
         var rightSigns = new PaneSign[right.Count];
         Array.Fill(leftSigns, PaneSign.OnlyHere);
         Array.Fill(rightSigns, PaneSign.OnlyHere);
-        int newer = 0, differs = 0, same = 0, pairs = 0;
+        int newer = 0, differs = 0, same = 0, pairs = 0, half = 0, halfAlone = 0;
         foreach ((int l, int r) in Pairs(left, right, ignoreCase))
         {
             pairs++;
             (leftSigns[l], rightSigns[r]) = Signs(left[l], right[r]);
+            if (isHalf is not null && leftSigns[l] is not (PaneSign.Same or PaneSign.None) && (isHalf(true, left[l]) || isHalf(false, right[r])))
+            {
+                leftSigns[l] = rightSigns[r] = PaneSign.None;
+                half++;
+            }
+
             switch (leftSigns[l])
             {
                 case PaneSign.Newer or PaneSign.Older:
@@ -56,7 +94,25 @@ public static class FolderCompare
             }
         }
 
-        return (leftSigns, rightSigns, new FolderCounts(left.Count + right.Count - (2 * pairs), newer, differs, same));
+        if (isHalf is not null)
+        {
+            LeaveAlone(true, left, leftSigns);
+            LeaveAlone(false, right, rightSigns);
+        }
+
+        return (leftSigns, rightSigns, new FolderCounts(left.Count + right.Count - (2 * pairs) - halfAlone, newer, differs, same) { Half = half + halfAlone });
+
+        void LeaveAlone(bool onLeft, IReadOnlyList<FileEntry> entries, PaneSign[] signs)
+        {
+            for (int i = 0; i < signs.Length; i++)
+            {
+                if (signs[i] == PaneSign.OnlyHere && isHalf(onLeft, entries[i]))
+                {
+                    signs[i] = PaneSign.None;
+                    halfAlone++;
+                }
+            }
+        }
     }
 
     internal static (PaneSign Left, PaneSign Right) Signs(FileEntry left, FileEntry right)
@@ -150,8 +206,9 @@ public static class FolderCompare
     }
 
     /// <summary>
-    /// Both lists with every file of this PC that has a partner asked itself (<see cref="LocalFiles.Asked"/>).
-    /// A folder is null for a side that is a server. It can take a while: never on the window's thread.
+    /// Both lists with every file of this PC that has a partner asked itself: <paramref name="ask"/> is
+    /// <see cref="LocalFiles.Asked"/> or answers in its place. A folder is null for a side that is a server.
+    /// Asking can take a while: never on the window's thread.
     /// </summary>
     internal static (IReadOnlyList<FileEntry> Left, IReadOnlyList<FileEntry> Right) Asked(
         List<(int Left, int Right)> pairs,
@@ -159,6 +216,7 @@ public static class FolderCompare
         string? leftFolder,
         IReadOnlyList<FileEntry> right,
         string? rightFolder,
+        Func<string, FileEntry, FileEntry> ask,
         CancellationToken stop)
     {
         FileEntry[] leftNow = [.. left];
@@ -173,12 +231,12 @@ public static class FolderCompare
 
             if (leftFolder is not null)
             {
-                leftNow[l] = LocalFiles.Asked(leftFolder, left[l]);
+                leftNow[l] = ask(leftFolder, left[l]);
             }
 
             if (rightFolder is not null)
             {
-                rightNow[r] = LocalFiles.Asked(rightFolder, right[r]);
+                rightNow[r] = ask(rightFolder, right[r]);
             }
         }
 

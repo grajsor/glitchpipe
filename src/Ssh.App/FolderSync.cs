@@ -21,7 +21,7 @@ internal sealed class FolderSync
 
     private const string OtherKind = "not the same kind on both sides";
 
-    private const string Half = "half of a copy that was cut: copy it again";
+    private const string Half = "a copy over it was cut: check it and copy it again";
 
     private readonly SyncSide _left;
     private readonly SyncSide _right;
@@ -30,6 +30,9 @@ internal sealed class FolderSync
     private readonly IProgress<int> _progress;
     private readonly CancellationToken _stop;
     private readonly ContinuedUploads? _copies;
+
+    /// <summary>The two folders with every link in their paths followed, as a half file is remembered; links inside them are left out.</summary>
+    private readonly (string Left, string Right) _real;
     private readonly bool _ignoreCase;
     private readonly StringComparer _names;
 
@@ -52,9 +55,9 @@ internal sealed class FolderSync
     private int _read;
     private long _shown = Environment.TickCount64;
 
-    private FolderSync(SyncSide left, SyncSide right, bool inside, SyncLister list, IProgress<int> progress, ContinuedUploads? copies, CancellationToken stop)
+    private FolderSync(SyncSide left, SyncSide right, bool inside, SyncLister list, IProgress<int> progress, ContinuedUploads? copies, (string Left, string Right) real, CancellationToken stop)
     {
-        (_left, _right, _inside, _list, _progress, _copies, _stop) = (left, right, inside, list, progress, copies, stop);
+        (_left, _right, _inside, _list, _progress, _copies, _real, _stop) = (left, right, inside, list, progress, copies, real, stop);
         _ignoreCase = left.Local || right.Local;
         _names = _ignoreCase ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
     }
@@ -87,6 +90,7 @@ internal sealed class FolderSync
         ContinuedUploads? copies = null)
     {
         SftpClient? channel = null;
+        (string Left, string Right) real = (left.Folder, right.Folder);
         try
         {
             channel = left.Local && right.Local ? null : server.OpenCopyChannel();
@@ -98,6 +102,20 @@ internal sealed class FolderSync
                 if (Problem(left, right, one, other) is { } problem)
                 {
                     throw new IOException(problem);
+                }
+
+                real = (one, other);
+            }
+            else if (copies?.HasHalf == true)
+            {
+                try
+                {
+                    string resolved = await channel!.ResolvePathAsync((left.Local ? right : left).Folder, stop).ConfigureAwait(false);
+                    real = left.Local ? (left.Folder, resolved) : (resolved, right.Folder);
+                }
+                catch (SshException) when (server.IsConnected)
+                {
+                    // The folder as it is written has to do.
                 }
             }
 
@@ -117,7 +135,7 @@ internal sealed class FolderSync
                 }
             }
 
-            return await ReadAsync(left, right, inside, ListAsync, progress, stop, copies).ConfigureAwait(false);
+            return await new FolderSync(left, right, inside, ListAsync, progress, copies, real, stop).RunAsync().ConfigureAwait(false);
         }
         finally
         {
@@ -135,7 +153,7 @@ internal sealed class FolderSync
     public static Task<SyncList> ReadAsync(
         SyncSide left, SyncSide right, bool inside, SyncLister list, IProgress<int> progress, CancellationToken stop,
         ContinuedUploads? copies = null) =>
-        new FolderSync(left, right, inside, list, progress, copies, stop).RunAsync();
+        new FolderSync(left, right, inside, list, progress, copies, (left.Folder, right.Folder), stop).RunAsync();
 
     private async Task<SyncList> RunAsync()
     {
@@ -295,7 +313,7 @@ internal sealed class FolderSync
         List<(int Left, int Right)> pairs = FolderCompare.Pairs(left, right, _ignoreCase);
 
         // Before the lock: thousands of files are asked one by one, and the other folders go on meanwhile.
-        (left, right) = FolderCompare.Asked(pairs, left, _left.Local ? leftFolder : null, right, _right.Local ? rightFolder : null, _stop);
+        (left, right) = FolderCompare.Asked(pairs, left, _left.Local ? leftFolder : null, right, _right.Local ? rightFolder : null, LocalFiles.Asked, _stop);
         var leftDone = new bool[left.Count];
         var rightDone = new bool[right.Count];
         lock (_lock)
@@ -371,16 +389,14 @@ internal sealed class FolderSync
             return;
         }
 
-        if (IsHalf(left) || IsHalf(right))
-        {
-            Hold(left, right, Half);
-            return;
-        }
-
         PaneSign sign = FolderCompare.Signs(one, other).Left;
         if (sign == PaneSign.Same)
         {
             _same++;
+        }
+        else if (IsHalf(left) || IsHalf(right))
+        {
+            Hold(left, right, Half);
         }
         else
         {
@@ -459,7 +475,16 @@ internal sealed class FolderSync
         entry.Kind == FileKind.File && entry.Name.EndsWith(".shh-part", StringComparison.OrdinalIgnoreCase) ? "a part of a copy that is not whole" : null;
 
     /// <summary>A file on the server that a copy began to write in place and did not finish: newer than the whole one, and not whole.</summary>
-    private bool IsHalf(SyncPart part) => !part.Side.Local && _copies?.IsHalf(PathOf(part)) == true;
+    private bool IsHalf(SyncPart part)
+    {
+        if (part.Side.Local || _copies is null)
+        {
+            return false;
+        }
+
+        string below = PathOf(part)[part.Side.Folder.Length..].TrimStart('/');
+        return _copies.IsHalf(SeenFolder.Join(local: false, ReferenceEquals(part.Side, _left) ? _real.Left : _real.Right, below));
+    }
 
     private static string PathOf(SyncPart part) => SeenFolder.Join(part.Side.Local, part.Folder, part.Entry!.Name);
 
