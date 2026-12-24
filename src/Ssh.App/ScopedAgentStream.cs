@@ -25,6 +25,7 @@ public sealed class ScopedAgentStream : Stream
     private readonly object _gate = new();
     private readonly List<byte> _incoming = [];
     private readonly List<byte[]> _outgoing = [];
+    private int _outgoingBytes;
     private readonly SemaphoreSlim _signal = new(0);
     private bool _ended;
 
@@ -68,7 +69,19 @@ public sealed class ScopedAgentStream : Stream
 
     public override bool CanRead => true;
     public override bool CanSeek => false;
-    public override bool CanWrite => true;
+
+    /// <summary>False once the channel has ended: SSH.NET then ends it, also under an answer the server does not take.</summary>
+    public override bool CanWrite
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return !_ended;
+            }
+        }
+    }
+
     public override long Length => throw new NotSupportedException();
     public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
 
@@ -148,6 +161,7 @@ public sealed class ScopedAgentStream : Stream
 
             byte[] next = _outgoing[0];
             int count = Math.Min(buffer.Length, next.Length);
+            _outgoingBytes -= count;
             next.AsSpan(0, count).CopyTo(buffer);
             if (count == next.Length)
             {
@@ -272,7 +286,18 @@ public sealed class ScopedAgentStream : Stream
             {
                 if (!_ended)
                 {
-                    _outgoing.Add(FrameAnswer(answer));
+                    byte[] frame = FrameAnswer(answer);
+                    _outgoing.Add(frame);
+                    _outgoingBytes += frame.Length;
+
+                    // Bounded like the requests: a server that takes no answers ends the channel.
+                    if (_outgoingBytes > 2 * MaxFrame)
+                    {
+                        _ended = true;
+                        _incoming.Clear();
+                        _outgoing.Clear();
+                    }
+
                     Monitor.PulseAll(_gate);
                     _signal.Release();
                 }
