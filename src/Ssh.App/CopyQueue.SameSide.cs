@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
@@ -939,37 +940,42 @@ public sealed partial class CopyQueue
 
     private async Task CreateServerFolderAsync(string destination, SftpFileAttributes source)
     {
-        await Channel().CreateDirectoryAsync(destination, CancellationToken.None).ConfigureAwait(false);
-
         // Before its files arrive, and also when a copy stops halfway: no more
         // open than the source folder, but always open to its owner.
-        await SetFolderAsync(destination, (ModeOf(source) % 100) + 700).ConfigureAwait(false);
+        short mode = (short)((ModeOf(source) % 100) + 700);
+        await Channel().CreateDirectoryAsync(destination, mode, CancellationToken.None).ConfigureAwait(false);
+
+        // A server may take no notice of the mode, never of more than that.
+        SftpFileAttributes made = await Channel().GetAttributesAsync(destination, CancellationToken.None).ConfigureAwait(false);
+        if ((Bits(ModeOf(made) % PermissionMask) & ~Bits(mode)) != 0)
+        {
+            SetFolder(destination, made, mode);
+        }
     }
+
+    /// <summary>A mode's bits, from its octal digits read as a decimal number.</summary>
+    private static int Bits(int mode) => Convert.ToInt32(mode.ToString(CultureInfo.InvariantCulture), 8);
 
     private async Task FinishServerFolderAsync(string destination, SftpFileAttributes source, Batch batch)
     {
-        await SetFolderAsync(destination, ModeOf(source) % PermissionMask, source.LastWriteTimeUtc).ConfigureAwait(false);
+        SftpFileAttributes made = await Channel().GetAttributesAsync(destination, CancellationToken.None).ConfigureAwait(false);
+        Stamp(made, source.LastWriteTimeUtc);
+        SetFolder(destination, made, ModeOf(source) % PermissionMask);
         batch.ServerWritten.Add(destination);
     }
 
     /// <summary>
-    /// A new folder's mode, and its time; the setgid bit the server gave it stays. SFTP cannot open a folder to set
-    /// them, so it is done by name, right after the name was seen to be a folder.
+    /// A new folder's mode, where it differs from what it has; the setgid bit the server gave it stays. SFTP cannot set
+    /// a folder through an open handle, so it is done by name, right after the name was seen to be a folder.
     /// </summary>
-    private async Task SetFolderAsync(string path, int mode, DateTime? changed = null)
+    private void SetFolder(string path, SftpFileAttributes made, int mode)
     {
-        SftpFileAttributes made = await Channel().GetAttributesAsync(path, CancellationToken.None).ConfigureAwait(false);
         if (!made.IsDirectory)
         {
             throw new IOException(ChangedOnServer);
         }
 
         made.SetPermissions((short)(made.IsGroupIDBitSet ? mode + SetGidBit : mode));
-        if (changed is { } value)
-        {
-            Stamp(made, value);
-        }
-
         Channel().SetAttributes(path, made);
     }
 
@@ -1292,14 +1298,13 @@ public sealed partial class CopyQueue
         {
             bool moved = false;
 
-            // The first block can fail with some of it written: only a refusal to open one of the two files leaves
-            // the one there as it was.
+            // The first block can fail with some of it written: only a refusal to open the source leaves the file
+            // there as it was.
             begun?.Value = true;
             try
             {
-                await Channel().CopyDataAsync(
+                await target.CopyFromAsync(
                     sourcePath,
-                    destinationPath,
                     length,
                     ServerCopyBlock,
                     done =>
@@ -1329,7 +1334,7 @@ public sealed partial class CopyQueue
             }
             catch (SftpException ex) when (!moved && ex.StatusCode == StatusCode.Failure)
             {
-                // The copy opens both files itself: only when the source alone refuses too is it the source.
+                // The copy opens the source itself: only when that alone refuses too was nothing copied.
                 try
                 {
                     await using (await OpenSourceAsync(sourcePath).ConfigureAwait(false))

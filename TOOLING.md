@@ -459,6 +459,7 @@ that one by hand. A new patch version adds its row here.
 | fkshh.23 | `CopyDataAsync`, `SupportsCopyData`: the server copies a file itself (`copy-data`) | **new:** `Sftp/Requests/ExtendedRequests/CopyDataRequest`; `Sftp/ISftpSession`, `Sftp/SftpSession`, `SftpClient` | `A_server_copies_to_itself` | upstream has `copy-data` |
 | fkshh.24 | what the server sends a forwarded connection waits in a queue bounded by a 2 MiB window, and a writer of its own passes it on, so a local program that stops reading holds up neither the connection nor its closing; what came before a close still reaches the program; a program behind a remote forward is told when the far side has finished; no channel sends data or a window adjust after its own close, for which OpenSSH ends the connection; 128 connections may arrive at once, not 5 | **new:** `Channels/ForwardedOutput`; `Channels/Channel`, `ChannelDirectTcpip`, `ChannelForwardedTcpip`, `ChannelStreamForwarding`, `ForwardedPortDynamic`, `ForwardedPortLocal` | `A_program_that_stops_reading_keeps_its_tab` (L); D and R tried by hand on 2026-12-23 | upstream does not write to the program on its receive thread |
 | fkshh.25 | a message that cannot be read ends its connection as an `SshConnectionException` (`the server sent a message that cannot be read`), one on the file transfer's channel fails what waits there as an `SshException`, and the latency measurement never throws; an answer without what was asked (no name for a path, "ok" to an open or a stat, more of a file than was asked, a file handle that fills a packet) is an `SshException` too; an upload that ends as the last answers come in waits for every one of them; `SftpClient.OpenUploadAsync`: a file that stays open for writing, setting its attributes and closing | **new:** `Sftp/SftpUploadFile`; `Session`, `SubsystemSession`, `SftpClient`, `Sftp/ISftpSession`, `Sftp/SftpSession`, `Sftp/Requests/SftpReadRequest` | no test; tried by hand on 2026-12-24 against servers on this PC that answer wrongly | upstream wraps what its parsers throw, and has a file that uploads through one open handle |
+| fkshh.26 | an open upload takes another file's bytes on the server (`SftpUploadFile.CopyFromAsync`, `copy-data` through the open file; `CopyDataAsync` shares its blocks), and a folder is made with its permissions (`SftpClient.CreateDirectoryAsync` with a mode) | `SftpClient`, `Sftp/SftpUploadFile`, `Sftp/ISftpSession`, `Sftp/SftpSession`, `Sftp/Requests/SftpMkDirRequest` | `A_server_copies_to_itself` | upstream has both |
 
 `version.json` holds the version. The app also reaches SSH.NET internals by
 reflection (`Session.OpenShellWithEnvironment`), which no patch conflict shows:
@@ -1587,7 +1588,7 @@ connected tabs running `top` use about 264 MB, all in one process.
 **SSH.NET with a patch.** SSH.NET has neither GSS-API nor agent or X11
 forwarding, and keeps what they would need internal.
 `external/sshnet/build.ps1` fetches upstream's 2026.0.1 tag by commit, applies
-`external/sshnet/fkshh.patch` and packs `SSH.NET 2026.0.1-fkshh.25` into
+`external/sshnet/fkshh.patch` and packs `SSH.NET 2026.0.1-fkshh.26` into
 `external/sshnet/packages` (gitignored), which `nuget.config` makes the only
 source for SSH.NET. The patch's parts are listed under
 [The SSH.NET patch, change by change](#the-sshnet-patch-change-by-change). A
