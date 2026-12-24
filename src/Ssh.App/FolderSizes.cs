@@ -186,7 +186,7 @@ internal sealed class FolderSizes
                         continue;
                     }
 
-                    foreach (FileEntry entry in await request.Side.ListAsync(folder).ConfigureAwait(false))
+                    foreach (FileEntry entry in await request.Side.ListAsync(folder, stop).ConfigureAwait(false))
                     {
                         stop.ThrowIfCancellationRequested();
                         if (entry.Kind == FileKind.Folder)

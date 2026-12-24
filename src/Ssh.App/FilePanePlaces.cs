@@ -148,6 +148,7 @@ public partial class FilePane
         LeavePlace();
         EndMark();
         _generation++;
+        EndListing();
         _opening = false;
         _listing = false;
         _reloadAfter = false;

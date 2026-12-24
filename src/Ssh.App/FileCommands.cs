@@ -1382,7 +1382,7 @@ public sealed class FileCommands(IFileDesk desk)
         IReadOnlyList<FileEntry> entries;
         try
         {
-            entries = await desk.Here.ListAsync(parent).ConfigureAwait(false);
+            entries = await desk.Here.ListAsync(parent, stop).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException)
         {

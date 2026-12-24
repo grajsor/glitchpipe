@@ -48,7 +48,22 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
     /// the window's: SSH.NET sends before it first waits, and a server that takes nothing holds the
     /// sender. What it throws while it sends becomes an <see cref="IOException"/>, which every caller names.
     /// </summary>
-    private Task<T> AskAsync<T>(Func<SftpClient, Task<T>> ask, SftpClient? own = null) => Task.Run(async () =>
+    private async Task<T> AskAsync<T>(Func<SftpClient, Task<T>> ask, SftpClient? own = null, CancellationToken stop = default)
+    {
+        Task<T> asked = Task.Run(() => AskHereAsync(ask, own), stop);
+        try
+        {
+            return await asked.WaitAsync(stop).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested)
+        {
+            // It may be held in a send: left alone, and what it ends with is nobody's fault to report.
+            _ = asked.ContinueWith(static left => _ = left.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+            throw;
+        }
+    }
+
+    private async Task<T> AskHereAsync<T>(Func<SftpClient, Task<T>> ask, SftpClient? own)
     {
         try
         {
@@ -63,7 +78,7 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
         {
             throw new IOException(ex.Message, ex);
         }
-    });
+    }
 
     /// <summary><c>user@host:port</c>, the connection this side lives on.</summary>
     public string Server => $"{_session.User}@{_session.Host}:{_session.Port}";
@@ -106,24 +121,47 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
         return await AskAsync(browsing => browsing.ResolvePathAsync(path, CancellationToken.None)).ConfigureAwait(false);
     }
 
-    public Task<IReadOnlyList<FileEntry>> ListAsync(string folder) => ListAsync(folder, own: null);
+    /// <summary>
+    /// The most names read from one folder: more than any real one has, so that a server whose list
+    /// never ends cannot fill the memory. Long names count for more, one for each 256 letters.
+    /// </summary>
+    internal const int MostNames = 2_000_000;
 
-    /// <summary>The same for a copy, on its own channel: what becomes of the panes' is nothing to it.</summary>
-    internal Task<IReadOnlyList<FileEntry>> ListAsync(string folder, SftpClient? own) => AskAsync<IReadOnlyList<FileEntry>>(async browsing =>
+    /// <summary>What a pane says of a folder that was cut there, and why a copy does not take it.</summary>
+    internal static string TooManyNames { get; } = $"more than {MostNames.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} names";
+
+    /// <summary>A list that ends at <see cref="MostNames"/> though the folder does not.</summary>
+    internal sealed class CutList(IEnumerable<FileEntry> entries) : List<FileEntry>(entries);
+
+    /// <summary>For a pane: a <see cref="CutList"/> when the folder has more than <see cref="MostNames"/>.</summary>
+    public Task<IReadOnlyList<FileEntry>> ListAsync(string folder, CancellationToken cancellationToken = default) => ListAsync(folder, own: null, cancellationToken);
+
+    /// <summary>
+    /// The same for a copy, on its own channel: what becomes of the panes' is nothing to it. A folder
+    /// with too many names throws, as half of one must not pass for the whole.
+    /// </summary>
+    internal Task<IReadOnlyList<FileEntry>> ListAsync(string folder, SftpClient? own, CancellationToken stop) => AskAsync<IReadOnlyList<FileEntry>>(async browsing =>
     {
         var entries = new List<FileEntry>();
-        await foreach (ISftpFile file in browsing.ListDirectoryAsync(folder, CancellationToken.None).ConfigureAwait(false))
+        int names = 0;
+        await foreach (ISftpFile file in browsing.ListDirectoryAsync(folder, stop).ConfigureAwait(false))
         {
             if (file.Name is "." or "..")
             {
                 continue;
             }
 
+            names += 1 + (file.Name.Length / 256);
+            if (names > MostNames)
+            {
+                return own is null ? new CutList(entries) : throw new IOException(TooManyNames);
+            }
+
             entries.Add(Entry(file));
         }
 
         return entries;
-    }, own);
+    }, own, stop);
 
     /// <summary>A listed name's entry; a link is a link, whatever it points to.</summary>
     internal static FileEntry Entry(ISftpFile file)

@@ -52,7 +52,7 @@ public sealed class LocalFiles : IFileSide
         return Task.FromResult(Path.GetFullPath(path));
     }
 
-    public Task<IReadOnlyList<FileEntry>> ListAsync(string folder) => Task.Run<IReadOnlyList<FileEntry>>(() =>
+    public Task<IReadOnlyList<FileEntry>> ListAsync(string folder, CancellationToken cancellationToken = default) => Task.Run<IReadOnlyList<FileEntry>>(() =>
     {
         if (folder.Length == 0)
         {
@@ -62,7 +62,7 @@ public sealed class LocalFiles : IFileSide
         }
 
         return Enumerate(folder).ToList();
-    });
+    }, cancellationToken);
 
     /// <summary>What a folder holds, one by one as Windows gives it; not for the list of drives.</summary>
     internal static IEnumerable<FileEntry> Enumerate(string folder) =>

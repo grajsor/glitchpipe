@@ -1062,6 +1062,11 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
             throw;
         }
+        catch (OperationCanceledException) when (askToken.IsCancellationRequested)
+        {
+            // Stopped, and not failed.
+            return true;
+        }
         catch (Exception ex)
         {
             batch.Failed.Add(new CopyProblem(item.Entry.Name, OneLine(ex.Message)));
@@ -1794,7 +1799,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
             bool wasThere = Directory.Exists(target);
             Directory.CreateDirectory(target);
-            IReadOnlyList<FileEntry> children = await _server.ListAsync(remotePath, Channel()).ConfigureAwait(false);
+            IReadOnlyList<FileEntry> children = await _server.ListAsync(remotePath, Channel(), askToken).ConfigureAwait(false);
             if (!await CopyAllAsync(
                 ChildItems(children, batch, seen, child => new CopyItem(CopyDirection.ToHere, remotePath, child, target, null, overwrite, work, ask)),
                 batch,
@@ -2183,7 +2188,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
                 await Channel().CreateDirectoryAsync(target, CancellationToken.None).ConfigureAwait(false);
             }
 
-            IReadOnlyList<FileEntry> children = await here.ListAsync(localPath).ConfigureAwait(false);
+            IReadOnlyList<FileEntry> children = await here.ListAsync(localPath, askToken).ConfigureAwait(false);
             if (!await CopyAllAsync(
                 ChildItems(children, batch, seen, child => new CopyItem(CopyDirection.ToServer, localPath, child, target, null, overwrite, work, ask)),
                 batch,
@@ -3277,7 +3282,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         IReadOnlyList<FileEntry> entries;
         try
         {
-            entries = await here.ListAsync(path).ConfigureAwait(false);
+            entries = await here.ListAsync(path, stop).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

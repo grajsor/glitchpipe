@@ -444,7 +444,7 @@ public sealed class ServerDrag : StandardOleMarshalObject, IDataObject, IDataObj
                 IReadOnlyList<FileEntry> children;
                 try
                 {
-                    children = await _files.ListAsync(childPath, Channel()).ConfigureAwait(false);
+                    children = await _files.ListAsync(childPath, Channel(), CancellationToken.None).ConfigureAwait(false);
                 }
                 catch (SftpPermissionDeniedException)
                 {
