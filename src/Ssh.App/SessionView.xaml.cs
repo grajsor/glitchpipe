@@ -281,6 +281,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private bool _awaitingReconnect;
     private TypedSecretKind _typedSecret;
 
+    /// <summary>The running attempt has asked the user something: it is not tried again on its own.</summary>
+    private volatile bool _attemptAsked;
+
     /// <summary>The original's reconnect rule, handed to a Duplicate (T-1).</summary>
     internal TypedSecretKind TypedSecret => _typedSecret;
     private SshConnectException? _retryFailure;
@@ -4423,6 +4426,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         {
             // This end is the app's own: the tab is not ending, it is reconnecting.
             old.Closed -= OnSessionClosed;
+            old.DataReceived -= _bridge.Output; // its shell may print until it has closed
+            old.DataReceived -= NoteShellFirstOutput;
             old.ForwardsChanged -= OnForwardsChanged;
             old.AgentSignatureUsed -= OnAgentSignatureUsed;
             old.Backlog.Full -= OnBacklogFull;
@@ -5345,6 +5350,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// </summary>
     private string? AskLogin(string question, bool hidden, CancellationToken cancel)
     {
+        _attemptAsked = true;
         SetBadgeOnUi("asks", WarnBrush);
         try
         {
@@ -6770,6 +6776,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return;
         }
 
+        _attemptAsked = true;
         _rdpJumpLoginRequest = request;
         if (!IsActive)
         {
@@ -6830,6 +6837,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         SetBadge("asks", WarnBrush);
 
         dialog.Cancelled += () => AnswerRdpJumpLogin(request, null);
+        dialog.Closed += (_, _) => page.ClearSecret(); // half typed, when the connection took the question with it
         page.Answered += answered =>
         {
             string? password = answered ? page.Password : null;
@@ -9002,6 +9010,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         _retryAttempt++;
         _retryFailure = null;
+        _attemptAsked = false;
         _connectFromForm = false; // r and the timer: what is missing is asked for in the terminal
         _connectCancel?.Dispose();
         _connectCancel = null; // an earlier attempt's cancel is not this one's
@@ -9054,6 +9063,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 AskReplaceChangedHostKey(changedKey);
             }
 
+            return;
+        }
+
+        if (_attemptAsked)
+        {
+            // The connection went with the question. Nobody may be there: on its own
+            // it would ask again and again (PLAN.md 3.7).
+            ShowNotice($"[could not reconnect: {why} · press r to retry]\r\n");
+            ShowEnded(why, "closed", BadBrush);
             return;
         }
 

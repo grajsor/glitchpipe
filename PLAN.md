@@ -759,7 +759,10 @@ refusal should decide (7.1).
   passphrase ends in the tab with `Reconnect`; `r` or Reconnect asks again in
   that terminal (`Enter passphrase for …`, or the login lines), whatever the
   session was connected from. A typed jump-host password or passphrase counts
-  the same way. A typed proxy password asks
+  the same way, and so does an attempt that lost its connection after it had asked
+  something (a server ends a login nobody answers):
+  `[could not reconnect: reason · press r to retry]`, and nothing is scheduled.
+  A typed proxy password asks
   `Password for proxy …` there. Key, Kerberos and saved-password sessions
   retry on their own. A Duplicate follows its original's rule here: a
   saved-password original retries on its own, a typed-secret one asks again.
@@ -2364,7 +2367,9 @@ the defaults; a bad one, as above.
   (`FkshhSetKeywords`): whole words, case ignored, or `/…/` ICU regexes,
   coloured within 100 ms while output streams. A regex that needs more than 64 ms
   for one look at the screen is left out until the keywords change, and the
-  message line says `highlight <colour>: /…/ is too slow and is left out`. Drawn by the control, so copy, Log to File and Find see the
+  message line says `highlight <colour>: /…/ is too slow and is left out` for one
+  that is slow on Settings' own sample text (a regex can be slow only on what a
+  terminal shows, and is left out there without a word). Drawn by the control, so copy, Log to File and Find see the
   server's text unchanged; a plain hit wins over an overlapping regex hit. Off
   by default, with the starter words `error failed fatal` (red) and
   `warning timeout` (yellow).
