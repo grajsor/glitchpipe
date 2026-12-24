@@ -51,6 +51,10 @@ public sealed class FileWordsTests
     [DataRow("a'b", "\"a'b\"")]
     [DataRow("a\"b'c", null)]
     [DataRow("a\u0001b", null)]
+    [DataRow("old\\", "\"old\\\"")]
+    [DataRow("a;", "\"a;\"")]
+    [DataRow(">>", "\">>\"")]
+    [DataRow("a&b", "a&b")]
     public void Names_are_quoted(string name, string? expected)
     {
         string? quoted = FileWords.Quote(name);
@@ -63,6 +67,42 @@ public sealed class FileWordsTests
             Assert.AreEqual(expected, quoted, name);
         }
     }
+
+    /// <summary>A line that would delete, overwrite or change something else than it says; null: it runs.</summary>
+    [TestMethod]
+    [DataRow(@"rm -r old\ logs", "quote a name with a blank: \"old logs\"")]
+    [DataRow(@"cd a\ b\ c", "quote a name with a blank: \"a b c\"")]
+    [DataRow(@"get -r my\ dir C:\x", "quote a name with a blank: \"my dir\"")]
+    [DataRow(@"put C:\my\ up\ x", "quote a name with a blank: \"up x\"")]
+    [DataRow("rm a.txt && put b.txt", "one command a line · quote a name with &&")]
+    [DataRow("ls | grep a", "one command a line · quote a name with |")]
+    [DataRow("rm \"my dir\"; ls", "one command a line · quote a name with ;")]
+    [DataRow("exit; ls", "one command a line · quote a name with ;")]
+    [DataRow("get -r a b c", "get: one name and where to put it · mget copies several")]
+    [DataRow("put a b c", "put: one name and where to put it · mput copies several")]
+    [DataRow("cd my dir", "cd: one folder · quote a name with a blank")]
+    [DataRow(@"lcd C:\Program Files", "lcd: one folder · quote a name with a blank")]
+    [DataRow("rename my file.txt new.txt", "rename: two names · quote a name with a blank")]
+    [DataRow("ln -s a b c", "ln: -s <target> <name> · quote a name with a blank")]
+    [DataRow("chmod 600 key.pem \"", "\"\": nothing matches")]
+    [DataRow("cd ''", "\"\": nothing matches")]
+    [DataRow("rm a \"\" b", "\"\": nothing matches")]
+    [DataRow(@"put C:\my\ x", null)]
+    [DataRow(@"put -r C:\my\ x", null)]
+    [DataRow(@"lls C:\my\ ", null)]
+    [DataRow(@"get a.txt C:\x\", null)]
+    [DataRow(@"get -r a C:\x\ ", null)]
+    [DataRow("rm \"a;\"", null)]
+    [DataRow("rm '&&' \"old\\\" b", null)]
+    [DataRow(@"rm a\b", null)]
+    [DataRow("rm a&b", null)]
+    [DataRow("mkdir a>b", null)]
+    [DataRow("ls -la *.log", null)]
+    [DataRow("cd", null)]
+    [DataRow("get a.txt b.txt -r", null)]
+    [DataRow("rm a b c d", null)]
+    public void Lines_that_say_something_else_are_refused(string line, string? refusal) =>
+        Assert.AreEqual(refusal, FileCommands.Refusal(line, FileWords.Split(line)), line);
 
     [TestMethod]
     public void Control_characters_are_shown()

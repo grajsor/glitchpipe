@@ -3,8 +3,11 @@ using System.Text;
 
 namespace Ssh.App;
 
-/// <summary>One word of the command line: its text, whether any of it was quoted, where it starts and ends.</summary>
-public sealed record FileWord(string Text, bool Quoted, int Start, int End = 0);
+/// <summary>
+/// One word of the command line: its text, whether any of it was quoted, where it
+/// starts and ends, and whether its last character stood outside quotes.
+/// </summary>
+public sealed record FileWord(string Text, bool Quoted, int Start, int End = 0, bool EndsBare = false);
 
 /// <summary>
 /// The command line's words, wildcards, quoting and the safe text it prints
@@ -15,6 +18,9 @@ public static class FileWords
 {
     /// <summary>Why a server file that is there did not open, when the server only said "Failure".</summary>
     public const string CouldNotOpen = "the server could not open it, it may be in use";
+
+    /// <summary>What a shell reads as a sign of its own between commands or files, never as a name.</summary>
+    public static bool IsShellSign(string text) => text is "&&" or "||" or "|" or ";" or "&" or ">" or ">>" or "<";
 
     public static IReadOnlyList<FileWord> Split(string line)
     {
@@ -38,6 +44,7 @@ public static class FileWords
             int start = i;
             var text = new StringBuilder();
             bool quoted = false;
+            bool endsBare = false;
 
             // A quoted ~ alone is a name, not home: "~" is ./~ (review F021).
             // "~/my dir", as Tab writes a home path with a blank, stays home.
@@ -48,6 +55,7 @@ public static class FileWords
                 {
                     char quote = line[i++];
                     quoted = true;
+                    endsBare = false;
                     while (i < line.Length && line[i] != quote)
                     {
                         text.Append(line[i++]);
@@ -62,10 +70,11 @@ public static class FileWords
                 }
 
                 text.Append(line[i++]);
+                endsBare = true;
             }
 
             bool literalTilde = tildeQuoted && (text.Length == 1 || text[1] != '/');
-            words.Add(new FileWord(literalTilde ? "./" + text : text.ToString(), quoted, start, i));
+            words.Add(new FileWord(literalTilde ? "./" + text : text.ToString(), quoted, start, i, endsBare));
         }
 
         return words;
@@ -143,8 +152,10 @@ public static class FileWords
             return "\"\"";
         }
 
-        // Quoted, too, when bare it would be a wildcard, an option or home (review F021, F022).
-        bool needs = name.Contains(' ') || name.AsSpan().IndexOfAny('*', '?') >= 0 || name[0] == '-' || name == "~";
+        // Quoted, too, when bare it would be a wildcard, an option or home (review F021, F022),
+        // or a line with it would be refused (FileCommands.Refusal).
+        bool needs = name.Contains(' ') || name.AsSpan().IndexOfAny('*', '?') >= 0 || name[0] == '-' || name == "~" ||
+            name[^1] is '\\' or ';' || IsShellSign(name);
         return needs ? "\"" + name + "\"" : name;
     }
 

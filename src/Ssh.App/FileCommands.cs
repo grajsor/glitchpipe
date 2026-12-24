@@ -83,6 +83,12 @@ public sealed class FileCommands(IFileDesk desk)
             return;
         }
 
+        if (Refusal(line, words) is { } refusal)
+        {
+            desk.Print(FileWords.Visible(refusal));
+            return;
+        }
+
         _serverFolder = desk.ServerFolder;
         _hereFolder = desk.HereFolder;
 
@@ -212,6 +218,78 @@ public sealed class FileCommands(IFileDesk desk)
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// Why the line is refused before any of it is done, or null: it would delete,
+    /// overwrite or change something else than it says (PLAN.md 7.1).
+    /// </summary>
+    internal static string? Refusal(string line, IReadOnlyList<FileWord> words)
+    {
+        foreach (FileWord word in words)
+        {
+            string? sign = !word.Quoted && FileWords.IsShellSign(word.Text) ? word.Text
+                : word.EndsBare && word.Text.EndsWith(';') ? ";"
+                : null;
+            if (sign is not null)
+            {
+                return $"one command a line · quote a name with {sign}";
+            }
+        }
+
+        string command = words[0].Text;
+        bool hasOptions = command is "ls" or "lls" or "get" or "put" or "mget" or "mput" or "rm" or "rmdir" or "mkdir" or "lmkdir" or "ln";
+        FileWord[] names = [.. words.Skip(1).Where(word => !hasOptions || !IsOption(word))];
+        for (int i = 0; i < names.Length; i++)
+        {
+            if (SideFor(command, i) is (true, not null) && EndsInEscape(line, names[i]))
+            {
+                return Unescaped(line, words, names[i]);
+            }
+        }
+
+        string? tooMany = command switch
+        {
+            "cd" or "lcd" when names.Length > 1 => "one folder · quote a name with a blank",
+            "get" or "put" when names.Length > 2 => $"one name and where to put it · m{command} copies several",
+            "rename" when names.Length > 2 => "two names · quote a name with a blank",
+            "ln" when names.Length > 2 => "-s <target> <name> · quote a name with a blank",
+            _ => null,
+        };
+        if (tooMany is not null)
+        {
+            return $"{command}: {tooMany}";
+        }
+
+        // No text would be the root or the home folder further on.
+        return names.Where((word, i) => word.Text.Length == 0 && SideFor(command, i).Word is not null).Any()
+            ? "\"\": nothing matches"
+            : null;
+    }
+
+    /// <summary>A shell's <c>\</c> before a blank: here the word ends at the blank, and the rest is another name.</summary>
+    private static bool EndsInEscape(string line, FileWord word) =>
+        word.EndsBare && word.Text.EndsWith('\\') && word.End < line.Length;
+
+    /// <summary>The name the user meant, as this line takes it: the words that a shell would have read as one.</summary>
+    private static string Unescaped(string line, IReadOnlyList<FileWord> words, FileWord first)
+    {
+        var name = new System.Text.StringBuilder();
+        bool goesOn = true;
+        foreach (FileWord word in words.SkipWhile(word => word != first))
+        {
+            if (!goesOn)
+            {
+                break;
+            }
+
+            goesOn = EndsInEscape(line, word);
+            _ = goesOn ? name.Append(word.Text.AsSpan(0, word.Text.Length - 1)).Append(' ') : name.Append(word.Text);
+        }
+
+        return FileWords.Quote(name.ToString()) is { } quoted
+            ? $"quote a name with a blank: {quoted}"
+            : "quote a name with a blank";
     }
 
     /// <summary>
@@ -1397,13 +1475,15 @@ public sealed class FileCommands(IFileDesk desk)
         }
     }
 
+    private static bool IsOption(FileWord word) => !word.Quoted && word.Text.Length > 1 && word.Text[0] == '-';
+
     private bool TryFlags(string command, FileWord[] args, string allowed, out string flags, out FileWord[] words)
     {
         var letters = new System.Text.StringBuilder();
         var rest = new List<FileWord>();
         foreach (FileWord word in args)
         {
-            if (!word.Quoted && word.Text.Length > 1 && word.Text[0] == '-')
+            if (IsOption(word))
             {
                 foreach (char letter in word.Text[1..])
                 {
