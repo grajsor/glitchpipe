@@ -530,11 +530,14 @@ One forward per line, as OpenSSH writes them; IPv6 in brackets; at most 32:
   `already forwarded: <display>`. While the tab is not connected the rows say
   `not connected` and Add and Remove are disabled. Switching tabs closes the
   card. The tab's set is what a reconnect restarts, including Duplicate Tab's
-  copy; it belongs to the tab until `Save to session`, which is offered only
-  for a tab opened from a saved session and only while the set differs, and
-  replaces only that session's `forwards` in `sessions.json` (every other field
-  and session stays as on disk). Closing the tab without saving loses the
-  changes; the card says `changes are for this tab only` while they differ. After a
+  copy. In a tab opened from a saved session, Add and Remove are saved in that
+  session at once (the user, 2026-12-24): only that one forward is added to or
+  taken out of its `forwards` in `sessions.json`, every other forward, field and
+  session stays as on disk. While the tab's set still differs from the saved
+  one (it could not be saved, or it was started from an edit in the form that
+  was not saved) the card says `changes are for this tab only` and offers `Save to
+  session`, which writes the tab's whole set. A tab with no saved session says
+  only the first, and closing it loses the changes. After a
   disconnect, Connect and Edit Session… show the tab's set: a manual Connect
   starts what the form shows (an edit there wins), and so does the form's
   `Reconnect`; an automatic retry restarts the tab's set. The form's Save writes
@@ -3632,15 +3635,17 @@ makes it literal: no wildcard, and a quoted `~` alone is a name, never home.
 A line that would do something else than it says is refused before any of it is
 done. A backslash is a letter, not the shell's way to write a blank: a name for
 the server that ends in one right before a blank, unquoted, says
-`quote a name with a blank: "old logs"` (a folder here, `C:\my\ `, may end so).
-A line is one command: `&&`, `||`, `|`, `;`, `&`, `>`, `>>` or `<` as a word of its own, or a word
-that ends in `;`, unquoted, says `one command a line · quote a name with <what it was>`. More names than the command takes
+`quote a name with a blank: "old logs"` (a folder here, `C:\my\ `, may end so; but `put` and `mput` without `-r` take no
+folder, so there a bare `my\ ` is refused too).
+A line is one command: unquoted, `;`, `&&` or `||` anywhere, a word that begins with `&`, `|`, `<` or `>`, and `#` as
+a word of its own say `one command a line · quote a name with <what it was>` (`a&b` and `a>b` are names). A quote that opens
+inside a word and is never closed (`rm key's`) says `quote a name with a ': "key's"`. More names than the command takes
 are refused, `get: one name and where to put it · mget copies several` (`put` and
 `mput` alike), `cd: one folder · quote a name with a blank` (`lcd` too), `rename: two names ·
 quote a name with a blank`, `ln: -s <target> <name> · quote a name with a blank`;
-and an empty name is `"": nothing matches`, never the root or home folder.
+and an empty name is `"": nothing matches`, never the root or home folder (nor is one of blanks only, on this PC).
 Completion quotes a name holding `*`, `?` or a blank, starting with `-`, ending
-in `\` or `;`, or that is `~` or one of those signs. A command keeps the folders it started in, however the panes move
+in `\`, that is `~`, or that would be refused as above. A command keeps the folders it started in, however the panes move
 while it runs. Ctrl+Up goes
 to the pane last used (the keyboard goes back to the part that had it), Ctrl+Down to the command line; the F-keys work from
 either; Ctrl+C stops a running command at once, else drops the line, else stops
